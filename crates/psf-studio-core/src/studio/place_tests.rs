@@ -892,3 +892,209 @@ fn groups_nest_as_deep_as_seiza_draws_them() {
     document.place_layer(outermost, 1, groups.last().copied());
     assert!(document.ancestors(outermost).is_empty());
 }
+
+/// The stack a view draws, as words: each layer's name, and "begin" and
+/// "end" with a group's name.
+fn drawn(document: &Document, view: &View) -> Vec<String> {
+    let name = |id: &Uuid| {
+        document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == *id)
+            .map_or("gone".to_string(), |layer| layer.name.clone())
+    };
+    plan(document, view)
+        .stack
+        .iter()
+        .map(|entry| match entry {
+            StackEntry::Band { layer, .. }
+            | StackEntry::Adjustment { layer }
+            | StackEntry::Made { layer, .. } => name(layer),
+            StackEntry::GroupBegin { group } => format!("begin {}", name(group)),
+            StackEntry::GroupEnd { group } => format!("end {}", name(group)),
+        })
+        .collect()
+}
+
+/// Red, green and blue, with blue in a group S, and S and green in a group
+/// G: G = [S = [blue], green], then red on top. Returns the document, the
+/// band layers' ids as first stored (blue, green, red), S and G.
+fn nested_groups() -> (Document, [Uuid; 3], Uuid, Uuid) {
+    let mut document = document(&["red", "green", "blue"]);
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let (blue, green, red) = (ids[0], ids[1], ids[2]);
+    let inner = document.group_layer(blue).unwrap();
+    let outer = document.group_layer(inner).unwrap();
+    document.layer_mut(inner).unwrap().name = "S".into();
+    document.layer_mut(outer).unwrap().name = "G".into();
+    let at = document.block_of(outer).map(|block| *block.end()).unwrap();
+    assert!(document.place_layer(green, at, Some(outer)));
+    assert_eq!(
+        stack_of(&document),
+        [
+            "B as blue in group",
+            "S in group",
+            "G as green in group",
+            "G",
+            "R as red"
+        ]
+    );
+    (document, [blue, green, red], inner, outer)
+}
+
+fn members_up_to(id: Uuid) -> View {
+    View {
+        subject: Subject::MembersUpTo(id),
+        up_to: UpTo::EndOf(StageKind::Combine),
+        stretch: DisplayStretch::Document,
+        own_until: None,
+    }
+}
+
+#[test]
+fn members_up_to_a_group_draw_the_groups_among_them() {
+    let (document, [_, green, _], inner, _) = nested_groups();
+    // What is beneath a layer above S in G: S blends its member on its own.
+    // G, which they are all inside, is left out.
+    assert_eq!(
+        drawn(&document, &members_up_to(inner)),
+        ["begin S", "B as blue", "end S"]
+    );
+    assert_eq!(
+        drawn(&document, &members_up_to(green)),
+        ["begin S", "B as blue", "end S", "G as green"]
+    );
+}
+
+#[test]
+fn a_group_with_nothing_that_shows_pixels_is_not_drawn() {
+    let mut document = document(&["red", "green", "blue"]);
+    // An empty group on top, and a group holding only an adjustment.
+    let empty = LayerRecord::new("Empty", LayerSource::Group);
+    document.insert_layer(usize::MAX, empty).unwrap();
+    let exposure = adjustment("Exposure");
+    let exposure_id = exposure.id;
+    document.insert_layer(usize::MAX, exposure).unwrap();
+    let holder = document.group_layer(exposure_id).unwrap();
+    assert_eq!(
+        drawn(&document, &Place::Combined.view()),
+        ["B as blue", "G as green", "R as red"]
+    );
+    // A group whose layers pass through is drawn as its layers: the
+    // adjustment changes the layers beneath it.
+    document.layer_mut(holder).unwrap().pass_through = true;
+    assert_eq!(
+        drawn(&document, &Place::Combined.view()),
+        ["B as blue", "G as green", "R as red", "Exposure"]
+    );
+}
+
+#[test]
+fn an_adjustment_added_above_a_member_stays_in_its_group() {
+    let (mut document, [blue, _, _], inner, outer) = nested_groups();
+    let above_member = adjustment("Curves");
+    let curves = above_member.id;
+    document
+        .insert_layer_above(Some(blue), above_member)
+        .unwrap();
+    // Above a group: in the group around it.
+    let above_group = adjustment("Exposure");
+    let exposure = above_group.id;
+    document
+        .insert_layer_above(Some(inner), above_group)
+        .unwrap();
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let at = |id: Uuid| ids.iter().position(|other| *other == id).unwrap();
+    assert_eq!(at(curves), at(blue) + 1);
+    assert_eq!(document.ancestors(curves), [outer, inner]);
+    assert_eq!(at(exposure), at(inner) + 1);
+    assert_eq!(document.ancestors(exposure), [outer]);
+    // With no layer, on top of the stack.
+    let top = adjustment("Saturation");
+    let saturation = top.id;
+    document.insert_layer_above(None, top).unwrap();
+    assert_eq!(document.layers().last().unwrap().id, saturation);
+    assert!(document.ancestors(saturation).is_empty());
+}
+
+#[test]
+fn a_nested_groups_own_adjustment_becomes_a_layer_in_the_group_around_it() {
+    let (mut document, _, inner, outer) = nested_groups();
+    let step = StepRecord::new(StepKind::Operation {
+        operation: "Exposure".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({ "amount": 0.7 }),
+    });
+    let id = step.id;
+    document.insert_layer_step(inner, step).unwrap();
+    let layer = document.detach_adjustment(id).unwrap();
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let at = |id: Uuid| ids.iter().position(|other| *other == id).unwrap();
+    // Right above S, still in G: the layers above S moved up by one.
+    assert_eq!(at(layer), at(inner) + 1);
+    assert_eq!(document.ancestors(layer), [outer]);
+}
+
+#[test]
+fn a_layer_leaving_a_removed_shared_mask_keeps_the_mask_painted_on_it() {
+    let mut document = document(&["red", "green", "blue"]);
+    let red = document.layers()[2].id;
+    let stroke = Stroke {
+        points: vec![[5.0, 5.0]],
+        radius: 3.0,
+        hardness: 0.5,
+        mode: StrokeMode::Add,
+    };
+    document.paint_layer_mask(red, stroke).unwrap();
+    let mask = document.add_mask(SharedMask::new(names(&["red"])));
+    assert!(document.set_layer_shared_mask(red, Some((mask, false))));
+    assert!(document.layers()[2].painted_too.is_some());
+    assert!(document.remove_mask(mask).is_some());
+    let layer = &document.layers()[2];
+    assert!(matches!(layer.mask, Some(MaskRecord::Painted(_))));
+    assert!(layer.painted_too.is_none());
+}
+
+#[test]
+fn before_a_group_is_the_stack_beneath_its_deepest_members() {
+    let (document, _, _, outer) = nested_groups();
+    let whole = Place::Layer {
+        layer: outer,
+        alone: false,
+    };
+    // Nothing is beneath G's members, however deep.
+    assert_eq!(whole.before(&document), whole);
+    // Before red, above G, is G.
+    let red = document.layers().last().unwrap().id;
+    let top = Place::Layer {
+        layer: red,
+        alone: false,
+    };
+    assert_eq!(top.before(&document), whole);
+    // With red beneath G, before G is red.
+    let mut lower = document.clone();
+    assert!(lower.place_layer(red, 0, None));
+    assert_eq!(
+        whole.before(&lower),
+        Place::Layer {
+            layer: red,
+            alone: false
+        }
+    );
+}
+
+#[test]
+fn a_group_dropped_among_its_own_members_stays_where_it_is() {
+    let (mut document, [blue, _, _], inner, outer) = nested_groups();
+    let before = document.clone();
+    // S placed into itself, or G among S's members, is refused.
+    assert!(!document.place_layer(inner, 0, Some(inner)));
+    let at = document
+        .layers()
+        .iter()
+        .position(|layer| layer.id == blue)
+        .unwrap();
+    assert!(!document.place_layer(outer, at + 1, Some(inner)));
+    assert_eq!(document, before);
+    assert_eq!(document.ancestors(inner), [outer]);
+}

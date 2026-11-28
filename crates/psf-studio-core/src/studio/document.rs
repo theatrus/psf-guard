@@ -739,7 +739,7 @@ impl Document {
     }
 
     /// Takes a shared mask out of the document. The layers that used it
-    /// then show everywhere.
+    /// then show everywhere, or where a mask painted on them as well shows.
     pub fn remove_mask(&mut self, id: Uuid) -> Option<SharedMask> {
         let at = self.masks.iter().position(|mask| mask.id == id)?;
         let clear = |record: &mut Option<MaskRecord>| {
@@ -752,7 +752,11 @@ impl Document {
                 clear(&mut step.mask);
             }
             for layer in &mut stage.layers {
-                clear(&mut layer.mask);
+                // A painted mask kept behind the shared one becomes the
+                // layer's mask, as it does when the layer leaves the mask.
+                if matches!(&layer.mask, Some(MaskRecord::Shared { mask, .. }) if *mask == id) {
+                    layer.mask = layer.painted_too.take().map(MaskRecord::Painted);
+                }
                 for step in &mut layer.steps {
                     clear(&mut step.mask);
                 }
@@ -861,6 +865,21 @@ impl Document {
         layers.insert(index.min(layers.len()), layer);
         self.keep_groups_together();
         Ok(())
+    }
+
+    /// Puts a layer right above `target`, in the group `target` is in: a
+    /// member's group, or for a group the group around it. With no target,
+    /// or one that is gone, the layer goes on top of the stack, in no group.
+    pub fn insert_layer_above(
+        &mut self,
+        target: Option<Uuid>,
+        mut layer: LayerRecord,
+    ) -> Result<(), StudioError> {
+        let layers = self.layers();
+        let found = target.and_then(|id| layers.iter().position(|other| other.id == id));
+        let index = found.map_or(layers.len(), |at| at + 1);
+        layer.group = found.and_then(|at| layers[at].group);
+        self.insert_layer(index, layer)
     }
 
     /// Restores the rules of groups after the stack changed: a group's
@@ -1047,11 +1066,6 @@ impl Document {
         self.remove_layer(group).is_some()
     }
 
-    /// Moves a layer so that it lands under the layer that is at `position`
-    /// now, counted from the bottom, as a member of `group` or of none. A
-    /// group moves with its members and joins no group.
-    ///
-    /// Returns whether the document has the layer.
     /// Lists the layers a palette made in the palette's order from the top,
     /// as palettes now stack them. A document saved before stacks them in
     /// the palette's order from the bottom, so R, G and B read B, G, R in
@@ -1109,19 +1123,28 @@ impl Document {
         moved
     }
 
+    /// Moves a layer so that it lands under the layer that is at `position`
+    /// now, counted from the bottom, as a member of `group` or of none. A
+    /// group moves with its members.
+    ///
+    /// Returns `false`, and changes nothing, when the document has no such
+    /// layer, when `group` is the layer itself or inside it, or when groups
+    /// would nest deeper than [`MAX_GROUP_DEPTH`].
     pub fn place_layer(&mut self, id: Uuid, position: usize, group: Option<Uuid>) -> bool {
         let Some(block) = self.block_of(id) else {
             return false;
         };
-        // A group joins a group only outside itself, and no deeper than
-        // groups go.
+        // A group joins a group only outside itself. A place inside itself,
+        // such as among its own members, is refused: the group stays where
+        // it is, in the group it was in.
+        if group.is_some_and(|group| group == id || self.ancestors(group).contains(&id)) {
+            return false;
+        }
+        // A layer joins a group no deeper than groups go.
         let joins = group.filter(|group| {
-            *group != id
-                && !self.ancestors(*group).contains(&id)
-                && self
-                    .layers()
-                    .iter()
-                    .any(|layer| layer.id == *group && layer.source == LayerSource::Group)
+            self.layers()
+                .iter()
+                .any(|layer| layer.id == *group && layer.source == LayerSource::Group)
         });
         let before = self.stages[StageKind::Combine as usize].layers.clone();
         let layers = &mut self.stages[StageKind::Combine as usize].layers;
@@ -1411,13 +1434,10 @@ impl Document {
         layer.visible = visible;
         layer.mask = mask;
         layer.opacity = opacity;
-        // Above its owner, in the owner's group: a group's own step becomes
-        // a layer above the group, a member's stays in the member's group.
-        layer.group = if layers[at].source == LayerSource::Group {
-            None
-        } else {
-            layers[at].group
-        };
+        // Right above its owner, in the group the owner is in: a group's
+        // own step becomes a layer above the group, in the group around it
+        // if it has one, and a member's stays in the member's group.
+        layer.group = layers[at].group;
         let id = layer.id;
         layers.insert(at + 1, layer);
         self.keep_groups_together();
