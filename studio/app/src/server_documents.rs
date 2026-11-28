@@ -866,7 +866,8 @@ impl Studio {
                 }
                 self.tell_export(
                     "The export was not saved to the project: another picture was opened \
-                     before the picture's changes reached the server. The exported file is kept.",
+                     before the exported picture's changes reached the server. The exported \
+                     file is kept.",
                 );
                 return;
             }
