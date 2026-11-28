@@ -1574,8 +1574,15 @@ impl Studio {
             // is: their results are read as they are found.
             Some(Ok(())) if late => {
                 self.tools.run = None;
-                self.tools.status = "The tools ran. The canvas shows their result.".to_string();
-                self.follow_late();
+                if ran_on.is_some() && ran_on == self.tools.store {
+                    self.tools.status = "The tools ran. The canvas shows their result.".to_string();
+                    self.follow_late();
+                } else {
+                    self.tools.queued = false;
+                    self.tools.late_after = false;
+                    self.tools.status =
+                        "The tools ran on the picture open before this one.".to_string();
+                }
             }
             Some(Ok(())) => {
                 self.tools.run = None;
