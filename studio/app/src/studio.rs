@@ -4,8 +4,8 @@ use crate::store_tiles::{BandState, BandStretch, Bands};
 use crate::studio_model::{CropRecord, Document, Place, Row, Split, Stroke, StrokeMode};
 use gpui::{
     actions, prelude::*, px, size, App, Bounds, Context, KeyBinding, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window, WindowBounds,
-    WindowOptions,
+    MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window,
+    WindowBounds, WindowOptions,
 };
 
 actions!(studio, [Undo, Redo, Quit]);
@@ -367,6 +367,16 @@ impl CanvasState {
             center: [(left + right) / 2.0, (top + bottom) / 2.0],
             zoom: self.fit_zoom(),
         };
+    }
+
+    /// Multiplies the zoom by `factor`, between half the fit and 800%,
+    /// keeping the document point `anchor` under the pointer.
+    pub fn zoom_about(&mut self, anchor: [f64; 2], factor: f64) {
+        let zoom = (self.view.zoom * factor).clamp(self.fit_zoom() * 0.5, 8.0);
+        let ratio = self.view.zoom / zoom;
+        self.view.center[0] = anchor[0] + (self.view.center[0] - anchor[0]) * ratio;
+        self.view.center[1] = anchor[1] + (self.view.center[1] - anchor[1]) * ratio;
+        self.view.zoom = zoom;
     }
 
     /// Each pane's scene packed for the GPU, with its stretches: Seiza's
@@ -1348,18 +1358,30 @@ impl Studio {
         // Requests from the control socket are answered within a few
         // frames, as a person's clicks are.
         #[cfg(target_os = "macos")]
-        cx.spawn(async move |this, cx| loop {
+        cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_millis(25))
                 .await;
             let updated = this.update(cx, |this, cx| {
-                if this.control.is_some() {
-                    this.follow_control();
-                    cx.notify();
-                }
+                this.control.as_ref()?;
+                this.follow_control();
+                cx.notify();
+                this.control
+                    .as_mut()
+                    .map(|control| std::mem::take(&mut control.pinches))
             });
-            if updated.is_err() {
+            let Ok(pinches) = updated else {
                 break;
+            };
+            // Sent once Studio is no longer being updated, since the
+            // window hands each one to Studio's own listener.
+            for pinch in pinches.unwrap_or_default() {
+                let sent = cx.update(|window, cx| {
+                    window.dispatch_event(gpui::PlatformInput::Pinch(pinch), cx);
+                });
+                if sent.is_err() {
+                    break;
+                }
             }
         })
         .detach();
@@ -1747,13 +1769,17 @@ impl Studio {
                     ScrollDelta::Pixels(delta) => f64::from(delta.y) * 0.01,
                     ScrollDelta::Lines(delta) => delta.y as f64 * 0.25,
                 };
-                let zoom = (canvas.view.zoom * steps.exp()).clamp(canvas.fit_zoom() * 0.5, 8.0);
-                let ratio = canvas.view.zoom / zoom;
-                canvas.view.center[0] = anchor[0] + (canvas.view.center[0] - anchor[0]) * ratio;
-                canvas.view.center[1] = anchor[1] + (canvas.view.center[1] - anchor[1]) * ratio;
-                canvas.view.zoom = zoom;
+                canvas.zoom_about(anchor, steps.exp());
             }
         });
+    }
+
+    /// A trackpad pinch zooms about the point between the fingers.
+    fn pinch(&mut self, event: &PinchEvent, _: &mut Window, _: &mut Context<Self>) {
+        let anchor = self.to_document(event.position);
+        // macOS reports each step of a pinch as the change in scale it adds.
+        let factor = (1.0 + f64::from(event.delta)).max(0.01);
+        self.canvas.edit(|canvas| canvas.zoom_about(anchor, factor));
     }
 
     fn readout(&self) -> Vec<String> {
@@ -2043,3 +2069,37 @@ mod widgets;
 #[cfg(windows)]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::CanvasState;
+
+    /// Where the document point `at` is drawn, relative to the pane's centre.
+    fn on_screen(canvas: &CanvasState, at: [f64; 2]) -> [f64; 2] {
+        [
+            (at[0] - canvas.view.center[0]) * canvas.view.zoom,
+            (at[1] - canvas.view.center[1]) * canvas.view.zoom,
+        ]
+    }
+
+    #[test]
+    fn a_pinch_zooms_about_the_point_between_the_fingers() {
+        let mut canvas = CanvasState::new();
+        canvas.document_size = (4000, 3000);
+        canvas.surface_size = (1000, 750);
+        canvas.fit();
+        let fit = canvas.view.zoom;
+        let anchor = [1000.0, 500.0];
+        let before = on_screen(&canvas, anchor);
+
+        canvas.zoom_about(anchor, 1.5);
+        assert!((canvas.view.zoom - fit * 1.5).abs() < 1e-12);
+        let after = on_screen(&canvas, anchor);
+        assert!((after[0] - before[0]).abs() < 1e-9 && (after[1] - before[1]).abs() < 1e-9);
+
+        canvas.zoom_about(anchor, 1e6);
+        assert_eq!(canvas.view.zoom, 8.0);
+        canvas.zoom_about(anchor, 1e-6);
+        assert!((canvas.view.zoom - fit * 0.5).abs() < 1e-12);
+    }
+}

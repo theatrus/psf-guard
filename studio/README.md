@@ -133,7 +133,7 @@ measure it. The external editor button is disabled.
 cargo run --release -p psf-studio
 ```
 
-Drag to pan. Scroll with Command held to zoom. Choose **Brush** and drag to
+Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. Choose **Brush** and drag to
 paint a mask. Drag a band's slider to change its midtone; click a band's name
 to turn the band off.
 

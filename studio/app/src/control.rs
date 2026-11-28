@@ -50,6 +50,9 @@ pub(super) struct Control {
     captures: Vec<PendingCapture>,
     next_capture: u64,
     pub path: PathBuf,
+    /// Pinches a request asked for, sent to the window once this frame's
+    /// requests are answered, as the trackpad's would be.
+    pub pinches: Vec<gpui::PinchEvent>,
 }
 
 /// Where this user's Studio sockets and captures are kept:
@@ -99,6 +102,7 @@ impl Control {
             captures: Vec::new(),
             next_capture: 1,
             path,
+            pinches: Vec::new(),
         })
     }
 }
@@ -516,6 +520,27 @@ impl Studio {
                     Ok(json!({ "running": self.is_running() }))
                 }
                 _ => Err("`files` (a list of stack files) is needed".to_string()),
+            },
+            // A trackpad pinch at `x`, `y` in window points, `delta` the
+            // change in scale (0.1 zooms in 10%).
+            "pinch" => match (
+                params["x"].as_f64(),
+                params["y"].as_f64(),
+                params["delta"].as_f64(),
+            ) {
+                (Some(x), Some(y), Some(delta)) => {
+                    if let Some(control) = self.control.as_mut() {
+                        control.pinches.push(gpui::PinchEvent {
+                            position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
+                            delta: delta as f32,
+                            phase: gpui::TouchPhase::Moved,
+                            ..Default::default()
+                        });
+                    }
+                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+                    Ok(json!({ "zoom_before": zoom }))
+                }
+                _ => Err("`x`, `y` and `delta` are needed".to_string()),
             },
             "rename" => match params["name"].as_str() {
                 Some(name) => self.rename_picture(name).map(|()| {

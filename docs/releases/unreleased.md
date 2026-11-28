@@ -10,6 +10,8 @@
   from the Start menu or use **Open in PSF Studio** from a target's stacks.
   Studio opens, edits, and exports stack files. It uses Windows keyboard
   shortcuts and stores PSF Guard sign-ins in Windows Credential Manager.
+- On a Mac, pinch on the trackpad to zoom PSF Studio's canvas. The zoom
+  follows the point between your fingers.
 
 - PSF Guard now uses Seiza 0.57. Seiza's stacking output changed, so stacks
   and color previews made before this update are stacked again the next
