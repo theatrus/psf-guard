@@ -223,14 +223,41 @@ pub fn correct_channel_backgrounds(
     channels: &mut [(StackColorRole, &mut LinearImage)],
     extraction: &StackBackgroundExtraction,
     regions: impl Fn(StackColorRole) -> Vec<ProtectedRegion>,
+    observe: impl FnMut(StackColorRole, BackgroundEvent<'_>) -> Result<(), String>,
+) -> Result<(), String> {
+    correct_channel_backgrounds_in_frames(
+        channels,
+        extraction,
+        |_| extraction.config.protected_regions.clone(),
+        regions,
+        observe,
+    )
+}
+
+/// [`correct_channel_backgrounds`] for channels that are not all on one
+/// grid. The regions in the settings are fractions of one grid, so each
+/// channel fitted in its own frame needs them moved there first: `drawn`
+/// gives them for each channel, in place of the settings' own.
+pub fn correct_channel_backgrounds_in_frames(
+    channels: &mut [(StackColorRole, &mut LinearImage)],
+    extraction: &StackBackgroundExtraction,
+    drawn: impl Fn(StackColorRole) -> Vec<ProtectedRegion>,
+    regions: impl Fn(StackColorRole) -> Vec<ProtectedRegion>,
     mut observe: impl FnMut(StackColorRole, BackgroundEvent<'_>) -> Result<(), String>,
 ) -> Result<(), String> {
+    let own = |role: StackColorRole| StackBackgroundExtraction {
+        config: BackgroundConfig {
+            protected_regions: drawn(role),
+            ..extraction.config.clone()
+        },
+        ..extraction.clone()
+    };
     let mut fitted = Vec::with_capacity(channels.len());
     for (role, image) in channels.iter() {
         let role = *role;
         observe(role, BackgroundEvent::Fitting)?;
         let mut retried = Ok(());
-        let (fit, fallback) = fit_channel_background(image, extraction, regions(role), |error| {
+        let (fit, fallback) = fit_channel_background(image, &own(role), regions(role), |error| {
             retried = observe(role, BackgroundEvent::RetryingWithoutProtection(error));
         })
         .map_err(|error| format!("Failed to fit {} background: {error}", role.label()))?;
@@ -252,7 +279,7 @@ pub fn correct_channel_backgrounds(
             && !fit_uses_model(&fit, shared)
         {
             observe(role, BackgroundEvent::Refitting)?;
-            fit = refit_channel_background(image, extraction, regions(role), &fit, shared)
+            fit = refit_channel_background(image, &own(role), regions(role), &fit, shared)
                 .map_err(|error| format!("Failed to refit {} background: {error}", role.label()))?;
         }
         observe(role, BackgroundEvent::Correcting)?;
@@ -286,6 +313,80 @@ fn regions_to_protect(
         regions.extend(catalog);
     }
     regions
+}
+
+/// Protected regions drawn as fractions of the reference grid, moved into
+/// a channel's own frame: the frame `frame` pixels wide and high that
+/// `transform` carries onto the reference grid, `reference` pixels wide and
+/// high. A fraction is of the width or height less one pixel, as Seiza's
+/// background fit reads it.
+///
+/// The move is affine, so an ellipse stays an ellipse and a polygon a
+/// polygon, and each covers the same sky as the region drawn.
+pub fn protected_regions_in_frame(
+    regions: &[ProtectedRegion],
+    reference: (usize, usize),
+    frame: (usize, usize),
+    transform: seiza_stacking::SimilarityTransform,
+) -> Vec<ProtectedRegion> {
+    let span = |extent: usize| extent.saturating_sub(1).max(1) as f64;
+    let (reference_x, reference_y) = (span(reference.0), span(reference.1));
+    let (frame_x, frame_y) = (span(frame.0), span(frame.1));
+    // A fraction of the reference grid to a fraction of the frame.
+    let point = |[x, y]: [f64; 2]| -> [f64; 2] {
+        let (x, y) = transform.inverse_apply(x * reference_x, y * reference_y);
+        [x / frame_x, y / frame_y]
+    };
+    // The linear part of that move, as a matrix.
+    let origin = point([0.0, 0.0]);
+    let across = point([1.0, 0.0]);
+    let down = point([0.0, 1.0]);
+    let linear = [
+        [across[0] - origin[0], down[0] - origin[0]],
+        [across[1] - origin[1], down[1] - origin[1]],
+    ];
+    regions
+        .iter()
+        .map(|region| match region {
+            ProtectedRegion::Ellipse {
+                center,
+                radii,
+                rotation_degrees,
+            } => {
+                // The ellipse is the unit disc under S = R(rotation) D(radii);
+                // moved, it is the disc under M S, whose axes are the square
+                // roots of the eigenvalues of (M S)(M S)ᵀ.
+                let (sin, cos) = rotation_degrees.to_radians().sin_cos();
+                let shape = [
+                    [cos * radii[0], -sin * radii[1]],
+                    [sin * radii[0], cos * radii[1]],
+                ];
+                let moved = |row: usize, column: usize| {
+                    linear[row][0] * shape[0][column] + linear[row][1] * shape[1][column]
+                };
+                let s = [[moved(0, 0), moved(0, 1)], [moved(1, 0), moved(1, 1)]];
+                let a = s[0][0] * s[0][0] + s[0][1] * s[0][1];
+                let b = s[0][0] * s[1][0] + s[0][1] * s[1][1];
+                let c = s[1][0] * s[1][0] + s[1][1] * s[1][1];
+                let middle = (a + c) / 2.0;
+                let spread = ((a - c) / 2.0).hypot(b);
+                ProtectedRegion::Ellipse {
+                    center: point(*center),
+                    radii: [
+                        (middle + spread).max(0.0).sqrt(),
+                        (middle - spread).max(0.0).sqrt(),
+                    ],
+                    rotation_degrees: (0.5 * (2.0 * b).atan2(a - c)).to_degrees(),
+                }
+            }
+            ProtectedRegion::Polygon { points } => ProtectedRegion::Polygon {
+                points: points.iter().map(|at| point(*at)).collect(),
+            },
+            // A kind this build does not know cannot be moved, and is kept
+            // as drawn.
+            other => other.clone(),
+        })
+        .collect()
 }
 
 pub fn fit_channel_background(
@@ -767,6 +868,92 @@ mod tests {
         assert_eq!(protected(false), 1);
     }
     use seiza_background::{BackgroundConfig, CorrectionMode};
+
+    /// Whether `point`, in fractions, is inside an ellipse, as Seiza's
+    /// background fit tests it.
+    fn inside(region: &ProtectedRegion, point: [f64; 2]) -> bool {
+        let ProtectedRegion::Ellipse {
+            center,
+            radii,
+            rotation_degrees,
+        } = region
+        else {
+            panic!("an ellipse was expected");
+        };
+        let (sin, cos) = rotation_degrees.to_radians().sin_cos();
+        let (dx, dy) = (point[0] - center[0], point[1] - center[1]);
+        let x = (cos * dx + sin * dy) / radii[0];
+        let y = (-sin * dx + cos * dy) / radii[1];
+        x * x + y * y <= 1.0
+    }
+
+    /// A region drawn on the reference grid covers the same sky in a
+    /// channel shifted, rotated and of another size: each pixel of the
+    /// channel is inside the moved region exactly when the reference pixel
+    /// it lands on is inside the region drawn.
+    #[test]
+    fn a_protected_region_moves_into_a_channels_own_frame() {
+        let reference = (192, 128);
+        let frame = (180, 140);
+        let transform = SimilarityTransform {
+            scale: 1.02,
+            rotation_radians: 0.3,
+            translation_x: 14.0,
+            translation_y: -9.0,
+        };
+        let drawn = ProtectedRegion::Ellipse {
+            center: [0.45, 0.55],
+            radii: [0.2, 0.1],
+            rotation_degrees: 25.0,
+        };
+        let moved =
+            protected_regions_in_frame(std::slice::from_ref(&drawn), reference, frame, transform);
+        let (mut agree, mut inside_count) = (0, 0);
+        for y in 0..frame.1 {
+            for x in 0..frame.0 {
+                let own = [
+                    x as f64 / (frame.0 - 1) as f64,
+                    y as f64 / (frame.1 - 1) as f64,
+                ];
+                let (rx, ry) = transform.apply(x as f64, y as f64);
+                let on_reference = [rx / (reference.0 - 1) as f64, ry / (reference.1 - 1) as f64];
+                let expected = inside(&drawn, on_reference);
+                // A pixel within a hair of the edge may round either way.
+                if expected == inside(&moved[0], own) {
+                    agree += 1;
+                }
+                inside_count += usize::from(expected);
+            }
+        }
+        assert!(inside_count > 1000, "{inside_count}");
+        assert!(agree + 4 >= frame.0 * frame.1, "{agree}");
+        // Unmoved, the region would cover other pixels.
+        let unmoved = (0..frame.0 * frame.1)
+            .filter(|at| {
+                let (x, y) = (at % frame.0, at / frame.0);
+                let own = [
+                    x as f64 / (frame.0 - 1) as f64,
+                    y as f64 / (frame.1 - 1) as f64,
+                ];
+                let (rx, ry) = transform.apply(x as f64, y as f64);
+                let on_reference = [rx / (reference.0 - 1) as f64, ry / (reference.1 - 1) as f64];
+                inside(&drawn, own) != inside(&drawn, on_reference)
+            })
+            .count();
+        assert!(unmoved > 500, "{unmoved}");
+        // A polygon's corners move as points do.
+        let polygon = ProtectedRegion::Polygon {
+            points: vec![[0.2, 0.2], [0.8, 0.2], [0.5, 0.8]],
+        };
+        let ProtectedRegion::Polygon { points } =
+            &protected_regions_in_frame(&[polygon], reference, frame, transform)[0]
+        else {
+            panic!("a polygon stays a polygon");
+        };
+        let (x, y) = (points[0][0] * 179.0, points[0][1] * 139.0);
+        let (rx, ry) = transform.apply(x, y);
+        assert!((rx - 0.2 * 191.0).abs() < 1e-9 && (ry - 0.2 * 127.0).abs() < 1e-9);
+    }
 
     #[test]
     fn stars_unscreened_screen_back_onto_the_starless_image() {

@@ -213,8 +213,11 @@ pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
 /// each that is on and [`changes_input`]. Each is listed with its id,
 /// name, band and settings, so a store's record of them tells whether the
 /// document has moved on since. The strength of a Background extraction
-/// step is left out when no step after it changes the input: the canvas
-/// applies that strength itself.
+/// step is left out when no step after it changes the input and the store
+/// bakes nothing from the input's last state: the canvas then applies that
+/// strength itself. A layered stretch or continuum subtraction is made from
+/// the last state when the store is prepared ([`bakes_last_state`]), so a
+/// change of strength needs the store prepared again.
 pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
     let steps: Vec<&StepRecord> = document
         .stage(StageKind::Linear)
@@ -222,6 +225,7 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
         .iter()
         .filter(|step| step.enabled && changes_input(step, channel))
         .collect();
+    let baked = bakes_last_state(document, channel);
     steps
         .iter()
         .enumerate()
@@ -232,6 +236,7 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             };
             if step.kind.name() == op::BACKGROUND
                 && at + 1 == steps.len()
+                && !baked
                 && let Some(settings) = settings.as_object_mut()
             {
                 settings.remove("strength");
@@ -254,6 +259,70 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             })
         }))
         .collect()
+}
+
+/// Whether preparing a store makes a plane from `channel` in its last
+/// linear state, with a last background correction at its strength:
+///
+/// - when one of the channel's stretches is a layered stretch, which is
+///   resolved over the whole image and stored stretched;
+/// - when continuum subtraction is on and the channel is a line it
+///   subtracts, or the broadband under such a line: red under H-alpha and
+///   SII, green and blue under OIII.
+pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
+    use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
+    let settings_of = |step: &StepRecord| match &step.kind {
+        StepKind::Operation { settings, .. } if step.enabled => Some(settings.clone()),
+        _ => None,
+    };
+    let layered = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == op::STRETCH && step.band.as_deref() == Some(channel))
+        .filter_map(settings_of)
+        .filter_map(|settings| serde_json::from_value::<StackStretchRequest>(settings).ok())
+        .any(|stretch| {
+            matches!(
+                stretch.model,
+                seiza_stretch::StretchModel::Layered(_)
+                    | seiza_stretch::StretchModel::LayeredHdr(_)
+            )
+        });
+    if layered {
+        return true;
+    }
+    // The last continuum subtraction that is on, as the store's settings
+    // take it.
+    let Some(emission) = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .rev()
+        .filter(|step| step.kind.name() == op::EMISSION)
+        .filter_map(settings_of)
+        .find_map(|settings| serde_json::from_value::<EmissionProcessing>(settings).ok())
+    else {
+        return false;
+    };
+    if emission.mode == ContinuumMode::Off {
+        return false;
+    }
+    let channels = document.channels();
+    emission.lines.keys().any(|line| {
+        let Ok(name) = role_name(*line) else {
+            return false;
+        };
+        if !channels.contains(&name) {
+            return false;
+        }
+        let under: &[&str] = if name == "oiii" {
+            &["green", "blue"]
+        } else {
+            &["red"]
+        };
+        name == channel || under.contains(&channel)
+    })
 }
 
 /// The color group PSF Guard's color tools run on in a document with
