@@ -98,7 +98,11 @@
     or a queued tool run of the previous picture to it. **Run tools** is
     unavailable while another picture is opening. Clicked while the picture
     reloads after a run, **Run tools** starts once the picture is open.
-  - Quitting stops the tools Studio started.
+  - Quitting stops the tools Studio started, and removes the partial store
+    a stopped run leaves.
+  - An export that fails or is stopped no longer leaves half a file, or
+    replaces the file it was saving over: Studio writes a hidden file
+    beside it and renames it into place when it is complete.
   - An empty group no longer turns the picture beneath it black. **Add
     above** on a layer in a group keeps the new adjustment in the group, and
     removing a shared mask keeps a mask painted on the layer.

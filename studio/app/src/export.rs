@@ -371,14 +371,17 @@ fn export(
             eprintln!("the preview was not written: {reason}");
         }
     }
-    match extension(&run.path).as_deref() {
-        Some("avif") => save_hdr(&run.path, width, height, &image.data),
+    // The file is written beside its place and renamed over it, so a
+    // failed or stopped export never leaves half a file at the chosen path.
+    let written = temporary_beside(&run.path);
+    let saved = match extension(&run.path).as_deref() {
+        Some("avif") => save_hdr(&written, width, height, &image.data),
         Some("tif" | "tiff") => {
             let profile = psf_studio_color::space_profile(WORKING_SPACE)?;
             if tiff_float {
                 // Every value as it is, HDR's above 1 included.
                 seiza_image_io::save_float_tiff(
-                    &run.path,
+                    &written,
                     width,
                     height,
                     seiza_fits::F32ImageData::RgbInterleaved(&image.data),
@@ -386,16 +389,45 @@ fn export(
                 )
                 .map_err(|error| error.to_string())
             } else {
-                save(&run.path, width, height, &image.data, Some(&profile))
+                save(&written, width, height, &image.data, Some(&profile))
             }
         }
         Some("png") => {
             let shown = for_display(&image.data, WorkingSpace::DisplayP3);
             let profile = psf_studio_color::space_profile(WorkingSpace::DisplayP3)?;
-            save(&run.path, width, height, &shown, Some(&profile))
+            save(&written, width, height, &shown, Some(&profile))
         }
-        _ => save(&run.path, width, height, &image.data, None),
+        _ => save(&written, width, height, &image.data, None),
+    };
+    let moved = saved.and_then(|()| {
+        std::fs::rename(&written, &run.path).map_err(|error| {
+            format!(
+                "the file was written but not moved to {}: {error}",
+                run.path.display()
+            )
+        })
+    });
+    if moved.is_err() {
+        let _ = std::fs::remove_file(&written);
     }
+    moved
+}
+
+/// A hidden file beside `path` to write an export to before it is renamed
+/// into place: `.<name>.<random>.<extension>`, with the extension kept so
+/// the writer picks the same format.
+fn temporary_beside(path: &Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let random = uuid::Uuid::new_v4().simple().to_string();
+    let mut name = format!(".{stem}.{}", &random[..8]);
+    if let Some(extension) = path.extension() {
+        name.push('.');
+        name.push_str(&extension.to_string_lossy());
+    }
+    path.with_file_name(name)
 }
 
 /// Interleaved RGB in the working space, mapped into `display`'s primaries
@@ -653,6 +685,24 @@ fn parity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_is_written_beside_its_place_with_its_extension() {
+        let path = Path::new("/pictures/M31 final.TIF");
+        let written = temporary_beside(path);
+        assert_eq!(written.parent(), path.parent());
+        let name = written.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with(".M31 final."), "{name}");
+        assert_eq!(extension(&written).as_deref(), Some("tif"));
+        assert_ne!(temporary_beside(path), written);
+        assert_eq!(
+            written
+                .with_extension("")
+                .extension()
+                .map(|random| random.len()),
+            Some(8)
+        );
+    }
 
     #[test]
     fn a_preview_is_the_picture_scaled_to_its_long_side() {
