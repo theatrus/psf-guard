@@ -124,15 +124,37 @@ fn read_edited(path: &Path, levels: usize) -> Result<Vec<DerivedPlane>, String> 
         .collect())
 }
 
+/// Whether `path` is one of the files in `written`, which Studio wrote for
+/// an editor, with its size and time still as Studio wrote it: a file no
+/// editor saved over.
+fn still_as_written(written: &[(PathBuf, FileStamp)], path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    let modified_nanos = metadata
+        .modified()
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |since| {
+            u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+        });
+    written.iter().any(|(at, stamp)| {
+        at == path && (stamp.bytes, stamp.modified_nanos) == (metadata.len(), modified_nanos)
+    })
+}
+
 impl Studio {
     /// Exports Studio's final picture for an editor, then opens it there.
+    /// The file goes over the file out with an editor, or another file
+    /// Studio wrote for an editor, while no editor has saved over it.
     pub(super) fn open_in_editor(&mut self) {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return;
         };
         let junction = &self.document.stage(StageKind::Finish).junction;
+        let written = &self.editor_written;
         let path = editor_file(self.document_path(), &store, &self.document.name, |path| {
-            junction.may_overwrite(path)
+            junction.may_overwrite(path) || still_as_written(written, path)
         });
         self.start_export_for(path, Some(editor_upstream(&self.document)));
     }
@@ -163,6 +185,9 @@ impl Studio {
         upstream: &str,
         stamp: FileStamp,
     ) -> Result<(), String> {
+        self.editor_written.retain(|(written, _)| written != path);
+        self.editor_written
+            .push((path.to_path_buf(), stamp.clone()));
         self.studio_change(|this| {
             this.document
                 .junction_mut(StageKind::Finish)
@@ -335,6 +360,27 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_studio_wrote_and_no_editor_saved_over_may_be_written_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = folder.path().join("Iris.edit.tif");
+        std::fs::write(&first, b"Studio's picture").unwrap();
+        let stamp = FileStamp::of(&first).unwrap();
+        let written = vec![(first.clone(), stamp.clone())];
+        assert!(still_as_written(&written, &first));
+        // A file Studio did not write, or one not there.
+        let other = folder.path().join("Iris.edit-2.tif");
+        std::fs::write(&other, b"Studio's picture").unwrap();
+        assert!(!still_as_written(&written, &other));
+        assert!(!still_as_written(
+            &written,
+            &folder.path().join("Iris.edit-3.tif")
+        ));
+        // An editor saved over it: its size changed.
+        std::fs::write(&first, b"Studio's picture, retouched").unwrap();
+        assert!(!still_as_written(&written, &first));
+    }
 
     #[test]
     fn the_file_for_an_editor_sits_beside_the_document() {

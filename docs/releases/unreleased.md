@@ -93,7 +93,9 @@
 - PSF Studio fixes:
   - **Open in external editor** no longer writes over a file you edited.
     When that file has changed, Studio writes a new one beside it, and
-    **Open again** exports Studio's picture, not the earlier edit.
+    **Open again** exports Studio's picture, not the earlier edit. A file
+    Studio wrote that no editor saved over is written again rather than
+    adding another file.
   - Opening another picture no longer applies an export, an editor's save
     or a queued tool run of the previous picture to it. **Run tools** is
     unavailable while another picture is opening. Clicked while the picture

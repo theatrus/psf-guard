@@ -1186,6 +1186,10 @@ pub struct Studio {
     export: Option<Arc<export::ExportRun>>,
     /// The file an editor saved, while it is read.
     editor_reading: Option<editor::EditorReading>,
+    /// The files Studio wrote for an editor, each with its stamp as
+    /// written. One whose size and time are unchanged was never edited, so
+    /// the next export for an editor may write over it.
+    editor_written: Vec<(std::path::PathBuf, crate::studio_model::FileStamp)>,
     /// When the file out with an editor was last looked at.
     editor_looked: Option<Instant>,
     /// The PSF Guard panel: servers Studio is connected to, and browsing
@@ -1511,6 +1515,7 @@ impl Studio {
             final_peak: 1.0,
             export: None,
             editor_reading: None,
+            editor_written: Vec::new(),
             editor_looked: None,
             servers: Default::default(),
             server_save: server_documents::ServerSave::new(),
