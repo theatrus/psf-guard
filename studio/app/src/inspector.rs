@@ -55,15 +55,12 @@ impl Studio {
             .map(|other| other.id)
     }
 
-    /// Puts a new adjustment layer right above `layer` and selects it.
+    /// Puts a new adjustment layer right above `layer`, in the group `layer`
+    /// is in, and selects it.
     fn add_adjustment_above(&mut self, layer: Option<Uuid>, name: &str) {
-        let layers = self.document.layers();
-        let above = layer
-            .and_then(|id| layers.iter().position(|other| other.id == id))
-            .map_or(layers.len(), |at| at + 1);
         let adjustment = crate::studio_model::adjustment_layer(operation(name, Accepts::Display));
         let id = adjustment.id;
-        if self.document.insert_layer(above, adjustment).is_ok() {
+        if self.document.insert_layer_above(layer, adjustment).is_ok() {
             self.selected = Row::Layer(id);
         }
     }

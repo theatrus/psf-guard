@@ -339,10 +339,10 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             None => &[],
         },
     };
-    // One member alone, or members up to one, are shown as they are, not as
-    // their group blends them.
-    let within_groups = (drawn.len() != 1 || drawn[0].group.is_none())
-        && !matches!(view.subject, Subject::MembersUpTo(_));
+    // One member alone is shown as it is, not as its group blends it. The
+    // members of a group up to one are shown in the groups among them: the
+    // groups they are all inside are left out below.
+    let within_groups = drawn.len() != 1 || drawn[0].group.is_none();
     let gray = matches!(view.subject, Subject::Layer(_))
         && drawn.len() == 1
         && matches!(drawn[0].source, LayerSource::Band { .. });
@@ -370,6 +370,22 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         Subject::Layer(id) | Subject::MembersUpTo(id) => document.ancestors(*id),
         _ => Vec::new(),
     };
+    // Groups that blend on their own and hold no layer that shows pixels,
+    // however deep. Such a group's blend starts from black, so drawing it
+    // would cover the layers beneath it with black; the adjustments in it
+    // have no members beneath them to change. It is not drawn.
+    let hollow: Vec<Uuid> = layers
+        .iter()
+        .filter(|group| group.source == LayerSource::Group && !group.pass_through)
+        .filter(|group| {
+            document.block_of(group.id).is_some_and(|block| {
+                !layers[block]
+                    .iter()
+                    .any(|member| member.source.shows_pixels())
+            })
+        })
+        .map(|group| group.id)
+        .collect();
     // The groups whose members are being listed, outermost first.
     let mut open: Vec<Uuid> = Vec::new();
     for layer in drawn {
@@ -393,6 +409,9 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         };
         if layer.source == LayerSource::Group && !layer.pass_through {
             chain.push(layer.id);
+        }
+        if chain.iter().any(|group| hollow.contains(group)) {
+            continue;
         }
         while !chain.starts_with(&open) {
             let group = open.pop().expect("a group that is open");
