@@ -90,6 +90,28 @@
   so instead of reporting that the target has no channel stacks. A save
   sent again after a lost reply no longer shows a conflict or makes a
   second document.
+- PSF Studio fixes:
+  - **Open in external editor** no longer writes over a file you edited.
+    When that file has changed, Studio writes a new one beside it, and
+    **Open again** exports Studio's picture, not the earlier edit.
+  - Opening another picture no longer applies an export, an editor's save
+    or a queued tool run of the previous picture to it. **Run tools** is
+    unavailable while a picture is still opening.
+  - Quitting stops the tools Studio started.
+  - An empty group no longer turns the picture beneath it black. **Add
+    above** on a layer in a group keeps the new adjustment in the group, and
+    removing a shared mask keeps a mask painted on the layer.
+  - An automatic output stretch above another stretch or a Tone step is
+    measured from the picture beneath them, not from it with them applied
+    twice. The histogram and output stretches follow new samples of the
+    whole image.
+  - Protected background regions cover the same sky in every channel,
+    including one from another camera. With the layered stretch, changing a
+    background extraction's strength lists the input under **Run tools**,
+    since the stretched picture is made from it.
+  - One Undo step is one slider drag, one click or one request from an
+    assistant, and Undo after opening a picture no longer removes inputs
+    Studio added.
 - A project's stacks page lists its PSF Studio documents, with a preview,
   who saved each one and from which computer, the exports to download,
   **Open in PSF Studio**, and for an editor **Save as a Color setup** and
