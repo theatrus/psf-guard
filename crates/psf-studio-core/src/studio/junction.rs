@@ -130,12 +130,60 @@ impl Junction {
     /// `upstream` is a key for everything before the junction. The caller
     /// writes the file first.
     pub fn exported(&mut self, path: &Path, upstream: &str) -> Result<(), StudioError> {
+        let stamp = FileStamp::of(path)?;
+        self.exported_as(path, upstream, stamp);
+        Ok(())
+    }
+
+    /// Records that the stage's result was written to `path` for an editor,
+    /// with the file's stamp made when it was written. Hashing a large file
+    /// takes time, so a caller with a user interface stamps the file on
+    /// another thread and records it here.
+    pub fn exported_as(&mut self, path: &Path, upstream: &str, stamp: FileStamp) {
         self.state = JunctionState::Exported {
             path: path.to_path_buf(),
-            exported: FileStamp::of(path)?,
+            exported: stamp,
             upstream: upstream.to_string(),
         };
-        Ok(())
+    }
+
+    /// The stamp the file out with an editor was last seen with: as Studio
+    /// wrote it, or as the editor last saved it.
+    fn known(&self) -> Option<(&Path, &FileStamp)> {
+        match &self.state {
+            JunctionState::Computed => None,
+            JunctionState::Exported { path, exported, .. } => Some((path, exported)),
+            JunctionState::Edited { path, edited, .. } => Some((path, edited)),
+        }
+    }
+
+    /// Whether `path` may be written over for an editor: a file that is not
+    /// there, or the file out with an editor while its size and time are
+    /// still as Studio wrote it. Any other file may hold a person's edit.
+    pub fn may_overwrite(&self, path: &Path) -> bool {
+        let Ok((bytes, modified_nanos)) = size_and_time(path) else {
+            return !path.exists();
+        };
+        matches!(
+            &self.state,
+            JunctionState::Exported { path: out, exported, .. }
+                if out == path
+                    && (exported.bytes, exported.modified_nanos) == (bytes, modified_nanos)
+        )
+    }
+
+    /// The file out with an editor when its size or time differ from the
+    /// last stamp, so it must be stamped again to tell whether it was
+    /// edited. Reads only the file's size and time.
+    pub fn file_to_stamp(&self) -> Result<Option<PathBuf>, StudioError> {
+        let Some((path, known)) = self.known() else {
+            return Ok(None);
+        };
+        let (bytes, modified_nanos) = size_and_time(path)?;
+        Ok(
+            ((bytes, modified_nanos) != (known.bytes, known.modified_nanos))
+                .then(|| path.to_path_buf()),
+        )
     }
 
     /// Looks at the exported file again and returns whether an edit has
@@ -145,8 +193,20 @@ impl Junction {
     /// rewritten with the same content is not an edit. A file edited back to
     /// exactly what Studio wrote returns the junction to waiting.
     pub fn check_for_edit(&mut self) -> Result<bool, StudioError> {
+        let Some(path) = self.file_to_stamp()? else {
+            return Ok(false);
+        };
+        let now = FileStamp::of(&path)?;
+        Ok(self.take_stamp(&path, now))
+    }
+
+    /// Takes in a new stamp of the file out with an editor, as
+    /// [`Self::check_for_edit`] makes it, and returns whether an edit has
+    /// arrived. A stamp of another file, such as one made before the picture
+    /// was exported again, changes nothing.
+    pub fn take_stamp(&mut self, stamped: &Path, now: FileStamp) -> bool {
         let (path, exported, known, upstream) = match &self.state {
-            JunctionState::Computed => return Ok(false),
+            JunctionState::Computed => return false,
             JunctionState::Exported {
                 path,
                 exported,
@@ -159,11 +219,9 @@ impl Junction {
                 upstream,
             } => (path, exported, edited, upstream),
         };
-        let (bytes, modified_nanos) = size_and_time(path)?;
-        if (bytes, modified_nanos) == (known.bytes, known.modified_nanos) {
-            return Ok(false);
+        if path != stamped {
+            return false;
         }
-        let now = FileStamp::of(path)?;
         let changed = now.sha256 != known.sha256;
         self.state = if now.sha256 == exported.sha256 {
             JunctionState::Exported {
@@ -179,7 +237,7 @@ impl Junction {
                 upstream: upstream.clone(),
             }
         };
-        Ok(changed)
+        changed
     }
 
     /// Goes back to the stage's own result. The file is left where it is.
@@ -210,6 +268,37 @@ impl Junction {
             }
             JunctionState::Edited { .. } => JunctionStatus::EditedFromOlderResult,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_file_as_studio_wrote_it_may_be_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("picture.edit.tif");
+        let mut junction = Junction::default();
+        // A file that is not there yet.
+        assert!(junction.may_overwrite(&path));
+        std::fs::write(&path, b"as Studio wrote it").unwrap();
+        // A file no export recorded may be a person's.
+        assert!(!junction.may_overwrite(&path));
+        let stamp = FileStamp::of(&path).unwrap();
+        junction.exported_as(&path, "key", stamp);
+        assert!(junction.may_overwrite(&path));
+        // Once the editor saves it, it holds the person's edit.
+        std::fs::write(&path, b"corrected in an editor, and longer").unwrap();
+        assert!(!junction.may_overwrite(&path));
+        assert_eq!(junction.file_to_stamp().unwrap(), Some(path.clone()));
+        let edited = FileStamp::of(&path).unwrap();
+        // A stamp of another file changes nothing.
+        assert!(!junction.take_stamp(&folder.path().join("other.tif"), edited.clone()));
+        assert!(junction.take_stamp(&path, edited));
+        assert_eq!(junction.edited_file(), Some(path.as_path()));
+        assert_eq!(junction.file_to_stamp().unwrap(), None);
+        assert!(!junction.may_overwrite(&path));
     }
 }
 

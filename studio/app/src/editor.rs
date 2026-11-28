@@ -1,16 +1,19 @@
 //! The round trip to another editor: the picture written out for an
 //! editor such as Photoshop, and the file it saves read back in.
 //!
-//! **Open in external editor** exports the final picture as a 16-bit TIFF
-//! beside the document, records the Finish stage's junction as exported,
-//! and opens the file in its default app. Studio looks at the file about
+//! **Open in external editor** exports Studio's final picture as a 16-bit
+//! TIFF beside the document, records the Finish stage's junction as
+//! exported, and opens the file in its default app. A file there that may
+//! hold a person's edit is never written over: the export takes the next
+//! free name, such as `Iris.edit-2.tif`. Studio looks at the file about
 //! once a second. When the editor saves a change, the junction is edited,
 //! Studio reads the file, and the canvas and the export draw it in place of
 //! Studio's picture, until **Use Studio's result** goes back.
 
+use super::tools::PictureId;
 use super::Studio;
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-use crate::studio_model::{open_in_editor_command, Document, JunctionStatus, StageKind};
+use crate::studio_model::{open_in_editor_command, Document, FileStamp, JunctionStatus, StageKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,13 +21,28 @@ use std::time::{Duration, Instant};
 /// How often the file out with an editor is looked at.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
+/// How many numbered names the file for an editor tries before it takes a
+/// name no other file can have.
+const NUMBERED_NAMES: usize = 100;
+
 /// The edited file's planes, or why it could not be read.
 type Read = Result<Vec<DerivedPlane>, String>;
 
-/// The edited file as it is read on a thread of its own.
+/// What is done with the file out with an editor on a thread of its own.
+enum Work {
+    /// The file stamped again, as its size or time changed: hashing tells
+    /// an edit from a file saved unchanged.
+    Stamping(Arc<Mutex<Option<Result<FileStamp, String>>>>),
+    /// The edited file read as planes.
+    Reading(Arc<Mutex<Option<Read>>>),
+}
+
+/// The file out with an editor as it is stamped or read on a thread of its
+/// own, for the picture open when the work started.
 pub(super) struct EditorReading {
     path: PathBuf,
-    done: Arc<Mutex<Option<Read>>>,
+    picture: PictureId,
+    work: Work,
 }
 
 /// A key for everything before the Finish stage's junction: the document
@@ -38,8 +56,15 @@ pub(super) fn editor_upstream(document: &Document) -> String {
 }
 
 /// The file the picture is written to for an editor: beside the document,
-/// or beside the store when the document has not been saved.
-pub(super) fn editor_file(document: Option<&Path>, store: &Path, name: &str) -> PathBuf {
+/// or beside the store when the document has not been saved. The first of
+/// `<name>.edit.tif`, `<name>.edit-2.tif`, … that `may_overwrite` allows,
+/// so a file a person edited is never written over.
+pub(super) fn editor_file(
+    document: Option<&Path>,
+    store: &Path,
+    name: &str,
+    may_overwrite: impl Fn(&Path) -> bool,
+) -> PathBuf {
     let folder = document
         .and_then(Path::parent)
         .or_else(|| store.parent())
@@ -48,7 +73,15 @@ pub(super) fn editor_file(document: Option<&Path>, store: &Path, name: &str) -> 
         || name.to_string(),
         |stem| stem.to_string_lossy().to_string(),
     );
-    folder.join(format!("{stem}.edit.tif"))
+    (1..=NUMBERED_NAMES)
+        .map(|number| match number {
+            1 => folder.join(format!("{stem}.edit.tif")),
+            number => folder.join(format!("{stem}.edit-{number}.tif")),
+        })
+        .find(|path| may_overwrite(path))
+        .unwrap_or_else(|| {
+            folder.join(format!("{stem}.edit-{}.tif", uuid::Uuid::new_v4().simple()))
+        })
 }
 
 /// The edited file's channels as planes, one per channel of red, green and
@@ -87,12 +120,15 @@ fn read_edited(path: &Path, levels: usize) -> Result<Vec<DerivedPlane>, String> 
 }
 
 impl Studio {
-    /// Exports the final picture for an editor, then opens it there.
+    /// Exports Studio's final picture for an editor, then opens it there.
     pub(super) fn open_in_editor(&mut self) {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return;
         };
-        let path = editor_file(self.document_path(), &store, &self.document.name);
+        let junction = &self.document.stage(StageKind::Finish).junction;
+        let path = editor_file(self.document_path(), &store, &self.document.name, |path| {
+            junction.may_overwrite(path)
+        });
         self.start_export_for(path, Some(editor_upstream(&self.document)));
     }
 
@@ -113,19 +149,31 @@ impl Studio {
             .status(&editor_upstream(&self.document))
     }
 
-    /// Records the file an export wrote for an editor and opens it there.
+    /// Records the file an export wrote for an editor, with the stamp the
+    /// export made of it, and opens it there. Recording it is not an edit
+    /// to undo.
     pub(super) fn exported_for_editor(
         &mut self,
         path: &Path,
         upstream: &str,
+        stamp: FileStamp,
     ) -> Result<(), String> {
-        self.document
-            .junction_mut(StageKind::Finish)
-            .exported(path, upstream)
-            .map_err(|error| error.to_string())?;
-        open_in_editor_command(None, path)
+        self.studio_change(|this| {
+            this.document
+                .junction_mut(StageKind::Finish)
+                .exported_as(path, upstream, stamp)
+        });
+        // A file an editor saved before is no longer what the canvas draws.
+        self.editor_reading = None;
+        self.drop_edited_planes();
+        let mut child = open_in_editor_command(None, path)
             .spawn()
             .map_err(|error| format!("it could not be opened: {error}"))?;
+        // `open` and its kin end once the editor has the file; waiting for
+        // them on a thread of their own leaves no finished process behind.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         Ok(())
     }
 
@@ -138,44 +186,93 @@ impl Studio {
         }
     }
 
-    /// Looks at the file out with an editor, reads it when it has been
-    /// edited, and takes in what was read.
+    /// Looks at the file out with an editor, stamps it again when its size
+    /// or time changed, reads it when it has been edited, and takes in what
+    /// was read. The stamping and the reading run on threads of their own.
     pub(super) fn follow_editor(&mut self) {
-        if let Some(reading) = &self.editor_reading {
-            let done = reading.done.lock().expect("edited file").take();
-            if let Some(done) = done {
-                self.editor_reading = None;
-                match done {
-                    Ok(planes) => {
-                        self.drop_edited_planes();
-                        self.derived.extend(planes.into_iter().map(Arc::new));
-                        self.show_derived_planes();
-                        self.tell_export("The edited file is in. The canvas shows it.");
+        let mut edited = false;
+        if let Some(reading) = self.editor_reading.take() {
+            // Work for a picture no longer open is dropped.
+            if reading.picture != self.picture_id() {
+                return;
+            }
+            match &reading.work {
+                Work::Reading(done) => {
+                    let Some(done) = done.lock().expect("edited file").take() else {
+                        self.editor_reading = Some(reading);
+                        return;
+                    };
+                    let still_out = self
+                        .document
+                        .stage(StageKind::Finish)
+                        .junction
+                        .edited_file()
+                        == Some(reading.path.as_path());
+                    match done {
+                        Ok(planes) if still_out => {
+                            self.drop_edited_planes();
+                            self.derived.extend(planes.into_iter().map(Arc::new));
+                            self.show_derived_planes();
+                            self.tell_export("The edited file is in. The canvas shows it.");
+                        }
+                        Ok(_) => {}
+                        Err(reason) => {
+                            self.tell_export(&format!("The edited file was not read: {reason}"))
+                        }
                     }
-                    Err(reason) => {
-                        self.tell_export(&format!("The edited file was not read: {reason}"))
+                    self.refresh_canvas();
+                    return;
+                }
+                Work::Stamping(done) => {
+                    let Some(done) = done.lock().expect("editor file stamp").take() else {
+                        self.editor_reading = Some(reading);
+                        return;
+                    };
+                    match done {
+                        // The editor's save is not an edit to undo.
+                        Ok(stamp) => self.studio_change(|this| {
+                            edited = this
+                                .document
+                                .junction_mut(StageKind::Finish)
+                                .take_stamp(&reading.path, stamp);
+                        }),
+                        Err(reason) => {
+                            self.tell_export(&format!(
+                                "The file out with the editor was not read: {reason}"
+                            ));
+                            return;
+                        }
                     }
                 }
-                self.refresh_canvas();
             }
-            return;
+        } else {
+            let junction = &self.document.stage(StageKind::Finish).junction;
+            if junction.state == Default::default() {
+                return;
+            }
+            if self
+                .editor_looked
+                .is_some_and(|last| last.elapsed() < LOOK_EVERY)
+            {
+                return;
+            }
+            self.editor_looked = Some(Instant::now());
+            // Only the file's size and time are read here.
+            if let Ok(Some(path)) = junction.file_to_stamp() {
+                let done = Arc::new(Mutex::new(None));
+                let (stamped, at) = (done.clone(), path.clone());
+                std::thread::spawn(move || {
+                    let stamp = FileStamp::of(&at).map_err(|error| error.to_string());
+                    *stamped.lock().expect("editor file stamp") = Some(stamp);
+                });
+                self.editor_reading = Some(EditorReading {
+                    path,
+                    picture: self.picture_id(),
+                    work: Work::Stamping(done),
+                });
+                return;
+            }
         }
-        let junction = &self.document.stage(StageKind::Finish).junction;
-        if junction.edited_file().is_none() && junction.state == Default::default() {
-            return;
-        }
-        if self
-            .editor_looked
-            .is_some_and(|last| last.elapsed() < LOOK_EVERY)
-        {
-            return;
-        }
-        self.editor_looked = Some(Instant::now());
-        let edited = self
-            .document
-            .junction_mut(StageKind::Finish)
-            .check_for_edit()
-            .unwrap_or(false);
         // An edit, or an edited file not read since the document opened.
         let unread = self
             .document
@@ -201,22 +298,28 @@ impl Studio {
         };
         let done = Arc::new(Mutex::new(None));
         let levels = usize::from(self.levels).max(1);
-        let reading = EditorReading {
-            path: path.clone(),
-            done: done.clone(),
-        };
+        let (read, at) = (done.clone(), path.clone());
         std::thread::spawn(move || {
-            let read = read_edited(&path, levels);
-            *done.lock().expect("edited file") = Some(read);
+            let planes = read_edited(&at, levels);
+            *read.lock().expect("edited file") = Some(planes);
         });
         self.tell_export(&format!(
             "Reading {}…",
-            reading
-                .path
-                .file_name()
+            path.file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().to_string())
         ));
-        self.editor_reading = Some(reading);
+        self.editor_reading = Some(EditorReading {
+            path,
+            picture: self.picture_id(),
+            work: Work::Reading(done),
+        });
+    }
+
+    /// Forgets the file out with an editor being stamped or read, and when
+    /// it was last looked at: another picture is open.
+    pub(super) fn forget_editor_work(&mut self) {
+        self.editor_reading = None;
+        self.editor_looked = None;
     }
 }
 
@@ -228,12 +331,42 @@ mod tests {
     fn the_file_for_an_editor_sits_beside_the_document() {
         let store = Path::new("/data/iris.pgtiles");
         assert_eq!(
-            editor_file(Some(Path::new("/work/Iris v2.json")), store, "Iris"),
+            editor_file(Some(Path::new("/work/Iris v2.json")), store, "Iris", |_| {
+                true
+            }),
             Path::new("/work/Iris v2.edit.tif")
         );
         assert_eq!(
-            editor_file(None, store, "Iris"),
+            editor_file(None, store, "Iris", |_| true),
             Path::new("/data/Iris.edit.tif")
         );
+    }
+
+    #[test]
+    fn a_file_that_may_hold_an_edit_is_never_written_over() {
+        let store = Path::new("/data/iris.pgtiles");
+        let document = Some(Path::new("/work/Iris.json"));
+        // The first file holds a person's edit, so the next name is taken.
+        let taken = [Path::new("/work/Iris.edit.tif")];
+        assert_eq!(
+            editor_file(document, store, "Iris", |path| !taken.contains(&path)),
+            Path::new("/work/Iris.edit-2.tif")
+        );
+        let taken = [
+            Path::new("/work/Iris.edit.tif"),
+            Path::new("/work/Iris.edit-2.tif"),
+        ];
+        assert_eq!(
+            editor_file(document, store, "Iris", |path| !taken.contains(&path)),
+            Path::new("/work/Iris.edit-3.tif")
+        );
+        // With every numbered name taken, a name no file has.
+        let fallback = editor_file(document, store, "Iris", |_| false);
+        let name = fallback.file_name().unwrap().to_string_lossy().to_string();
+        assert!(
+            name.starts_with("Iris.edit-") && name.ends_with(".tif"),
+            "{name}"
+        );
+        assert_eq!(fallback.parent(), Some(Path::new("/work")));
     }
 }

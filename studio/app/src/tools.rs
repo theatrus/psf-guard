@@ -110,7 +110,27 @@ pub(super) struct Run {
     /// Whether the run is of tool steps on a layer or the picture, which
     /// leaves the store as it is.
     late: bool,
+    /// The store the picture open when the run started draws: the one a
+    /// run of the tools prepares again.
+    store: Option<PathBuf>,
 }
+
+/// Which picture a piece of work was started for: its store and the file
+/// its document is saved to. Work that ends after another picture opened
+/// is not taken in by the picture open then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct PictureId {
+    store: Option<PathBuf>,
+    document: Option<PathBuf>,
+}
+
+/// How long quitting waits for a stopped run or export to end before the
+/// programs a run started are ended at once.
+const QUIT_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How many tasks work out planes from the whole image at once: each reads
+/// the whole store.
+const DERIVE_SLOTS: usize = 2;
 
 /// The processing tools of the app.
 pub(super) struct Tools {
@@ -141,6 +161,13 @@ pub(super) struct Tools {
     /// Whether the tool steps on layers and the picture run once the store
     /// a run prepares is open.
     late_after: bool,
+    /// Planes worked out from the whole image whose task failed, with the
+    /// reason. A failed plane is not worked out again until the store
+    /// changes or the scenes stop asking for it and ask again.
+    derive_failed: Vec<(crate::derived::DerivedKey, String)>,
+    /// Whether Studio is quitting: the run and the export were stopped, and
+    /// no new run starts.
+    quitting: bool,
 }
 
 /// The program of the PSF Guard app this Studio ships inside: from
@@ -221,6 +248,18 @@ fn stop_process_tree(process: u32) {
     }
 }
 
+/// Ends a run's process group at once, for a program that did not stop
+/// when asked. Windows' `taskkill /F` already ends it at once.
+fn end_process_tree(process: u32) {
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .arg("-KILL")
+        .arg(format!("-{process}"))
+        .status();
+    #[cfg(windows)]
+    stop_process_tree(process);
+}
+
 impl Tools {
     /// Asks the program for the tools, without waiting for the answer.
     pub(super) fn new(options: &Options) -> Self {
@@ -234,7 +273,9 @@ impl Tools {
             .or_else(|| std::env::var_os("PSF_GUARD").map(PathBuf::from))
             .or_else(|| nearby_psf_guard(&std::env::current_exe().ok()?))
             .unwrap_or_else(psf_guard_on_path);
-        {
+        // Without the program there is nothing to list: the Tools block
+        // says PSF Guard is not on this computer.
+        if installed(&binary_path) {
             let binary = binary_path.clone();
             let listing = listing.clone();
             std::thread::spawn(move || {
@@ -271,6 +312,8 @@ impl Tools {
             prepared: None,
             queued: false,
             late_after: false,
+            derive_failed: Vec::new(),
+            quitting: false,
         }
     }
 }
@@ -874,6 +917,10 @@ impl Studio {
             Some("Processing tools run through PSF Guard, which is not on this computer. Install PSF Guard to run them.")
         } else if self.tools.store.is_none() || self.tools.document.is_none() {
             Some("Tools run on a store of channel stacks. This document has none.")
+        } else if self.store_opening.is_some() {
+            // The store and document a run would read are those of the
+            // picture shown until the one opening is ready.
+            Some("The picture is still opening. Run tools once the canvas shows it.")
         } else {
             None
         }
@@ -889,8 +936,15 @@ impl Studio {
         ) else {
             return;
         };
+        if self.tools.quitting {
+            return;
+        }
         if self.tools.run.is_some() {
             self.tools.queued = true;
+            return;
+        }
+        if let Some(why) = self.cannot_run() {
+            self.tools.status = format!("Not run: {why}");
             return;
         }
         // With the store prepared for the document, only the tool steps on
@@ -900,11 +954,12 @@ impl Studio {
             self.run_late_tools();
             return;
         }
-        self.tools.late_after = true;
-        if let Err(error) = std::fs::write(&document, self.document.to_json()) {
-            self.tools.status = format!("The document could not be saved: {error}");
+        // The run reads the document from its file, so it must be saved.
+        if let Err(error) = self.save_document_now() {
+            self.tools.status = format!("Not run: the document could not be saved ({error})");
             return;
         }
+        self.tools.late_after = true;
         let mut command = Command::new(&binary);
         command
             .arg("studio-prepare")
@@ -915,7 +970,10 @@ impl Studio {
             .arg("--output")
             .arg(&store);
         let chains = self.all_chains();
-        self.start_run(command, None);
+        if !self.start_run(command, None) {
+            self.tools.late_after = false;
+            return;
+        }
         if let Some(run) = &self.tools.run {
             run.lock().expect("tool run").chains = Some(chains);
         }
@@ -925,21 +983,37 @@ impl Studio {
     /// since it was last saved. The file is written beside its place and
     /// renamed over it, so a crash never leaves half a document.
     pub(super) fn save_document(&mut self) {
+        if let Err(error) = self.save_document_now() {
+            self.tools.status = format!("Not saved: {error}");
+        }
+    }
+
+    /// [`Self::save_document`], with why the document could not be saved.
+    fn save_document_now(&mut self) -> Result<(), String> {
         let Some(path) = self.tools.document.clone() else {
-            return;
+            return Ok(());
         };
         let text = self.document.to_json();
         if text == self.tools.saved {
-            return;
+            return Ok(());
         }
         let temporary = path.with_extension("json.saving");
-        let saved =
-            std::fs::write(&temporary, &text).and_then(|()| std::fs::rename(&temporary, &path));
-        match saved {
-            Ok(()) => self.tools.saved = text,
-            Err(error) => {
-                self.tools.status = format!("Not saved: {error}");
-            }
+        std::fs::write(&temporary, &text)
+            .and_then(|()| std::fs::rename(&temporary, &path))
+            .map_err(|error| {
+                let _ = std::fs::remove_file(&temporary);
+                error.to_string()
+            })?;
+        self.tools.saved = text;
+        Ok(())
+    }
+
+    /// The picture open now, for work that must end on the picture it
+    /// started for.
+    pub(super) fn picture_id(&self) -> PictureId {
+        PictureId {
+            store: self.tools.store.clone(),
+            document: self.tools.document.clone(),
         }
     }
 
@@ -1006,6 +1080,52 @@ impl Studio {
         }
     }
 
+    /// Stops the work Studio has under way when it quits: the run of
+    /// `psf-guard` and the tools it started, the export, and the tasks that
+    /// work out planes. Waits up to [`QUIT_STOP_WAIT`] for the run's program
+    /// and the export to end, then ends the program's process group at
+    /// once. Removes the control socket and its captures. Only the first
+    /// call does anything.
+    pub(super) fn stop_work_for_quit(&mut self) {
+        if self.tools.quitting {
+            return;
+        }
+        self.tools.quitting = true;
+        self.tools.queued = false;
+        self.tools.late_after = false;
+        self.stop_run();
+        if let Some(export) = &self.export {
+            export.stop();
+        }
+        for task in &self.derive_tasks {
+            task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(task) = &self.whole_samples {
+            task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let program = |tools: &Tools| {
+            tools
+                .run
+                .as_ref()
+                .and_then(|run| run.lock().ok().and_then(|run| run.process))
+        };
+        let deadline = std::time::Instant::now() + QUIT_STOP_WAIT;
+        while std::time::Instant::now() < deadline {
+            let exporting = self.export.as_ref().is_some_and(|export| !export.ended());
+            if program(&self.tools).is_none() && !exporting {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if let Some(process) = program(&self.tools) {
+            end_process_tree(process);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(control) = &mut self.control {
+            control.remove_files();
+        }
+    }
+
     /// Starts sampling every band over the whole image, for the stretches,
     /// in place of the patches read when the store was opened.
     pub(super) fn start_whole_samples(&mut self) {
@@ -1021,8 +1141,13 @@ impl Studio {
     }
 
     /// Takes in the planes worked out from the whole image that are done,
-    /// and starts tasks for the ones the canvas's stretches wait for: two
-    /// at a time, as each reads the whole store.
+    /// and starts tasks for the ones the canvas's stretches wait for:
+    /// [`DERIVE_SLOTS`] at a time, as each reads the whole store. Once the
+    /// scenes are built, a plane no scene reads is dropped, and a task for
+    /// a plane no scene waits for is stopped, so a slider dragged through
+    /// many amounts keeps neither their planes nor their tasks. A plane
+    /// whose task failed is not worked out again while the scenes still
+    /// ask for it.
     pub(super) fn follow_derived(&mut self) {
         // The stretches resolved again from the whole image's samples.
         let sampled = self
@@ -1057,32 +1182,93 @@ impl Studio {
                 }
                 Some(Err(error)) => {
                     self.tools.status = format!("{} stopped: {error}", task.describe());
+                    self.tools.derive_failed.push((task.key.clone(), error));
                 }
             }
         }
         self.derive_tasks = running;
-        if finished {
-            self.show_derived();
-        }
         let Some(store) = self.base_bands.store.clone() else {
+            if finished {
+                self.show_derived();
+            }
             return;
         };
         let scenes = self.canvas.read(|shared| shared.canvas.scenes.clone());
-        let mut wanted: Vec<crate::derived::DerivedKey> = Vec::new();
+        let mut missing: Vec<crate::derived::DerivedKey> = Vec::new();
         for key in scenes.iter().flat_map(|scene| scene.missing_planes()) {
-            if !wanted.contains(&key) {
-                wanted.push(key);
+            if !missing.contains(&key) {
+                missing.push(key);
             }
         }
-        for key in wanted {
-            let known = self.derived.iter().any(|plane| plane.key == key)
-                || self.derive_tasks.iter().any(|task| task.key == key);
-            if known {
-                continue;
+        // Scenes being built may read planes the scenes drawn now do not,
+        // so nothing is dropped or stopped until the canvas has the scenes
+        // of the latest request.
+        let settled = !scenes.is_empty()
+            && scenes
+                .iter()
+                .all(|scene| scene.version == self.scene_version);
+        let read: Vec<crate::derived::DerivedKey> =
+            if settled && self.derived.iter().any(|plane| worked_out_here(&plane.key)) {
+                // The pictures sampled for the output stretches and the
+                // histogram read planes too.
+                let probes = self.canvas.read(|shared| {
+                    [
+                        shared.canvas.probe.clone(),
+                        shared.canvas.final_probe.clone(),
+                    ]
+                });
+                scenes
+                    .iter()
+                    .flat_map(|scene| scene.planes_read())
+                    .chain(
+                        probes
+                            .iter()
+                            .flatten()
+                            .flat_map(|probe| probe.scene.planes_read()),
+                    )
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        if settled {
+            // A failed plane the scenes no longer ask for may be tried
+            // again when they ask for it again.
+            self.tools
+                .derive_failed
+                .retain(|(key, _)| missing.contains(key));
+        }
+        let plan = {
+            let planes: Vec<_> = self.derived.iter().map(|plane| &plane.key).collect();
+            let tasks: Vec<_> = self.derive_tasks.iter().map(|task| &task.key).collect();
+            let failed: Vec<_> = self
+                .tools
+                .derive_failed
+                .iter()
+                .map(|(key, _)| key)
+                .collect();
+            plan_derived(&DerivedState {
+                planes: &planes,
+                tasks: &tasks,
+                failed: &failed,
+                read: &read,
+                missing: &missing,
+                settled,
+            })
+        };
+        for at in plan.stop_tasks.iter().rev() {
+            let task = self.derive_tasks.remove(*at);
+            task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if !plan.drop_planes.is_empty() {
+            for at in plan.drop_planes.iter().rev() {
+                self.derived.remove(*at);
             }
-            if self.derive_tasks.len() >= 2 {
-                break;
-            }
+            finished = true;
+        }
+        if finished {
+            self.show_derived();
+        }
+        for key in plan.start {
             let reads = key
                 .bands
                 .iter()
@@ -1092,6 +1278,16 @@ impl Studio {
             self.derive_tasks
                 .push(crate::derived::DeriveTask::start(store.clone(), key, reads));
         }
+    }
+
+    /// Whether a plane the scenes wait for failed to be worked out, so
+    /// nothing is working it out.
+    #[cfg(target_os = "macos")]
+    pub(super) fn derive_failed(&self, key: &crate::derived::DerivedKey) -> bool {
+        self.tools
+            .derive_failed
+            .iter()
+            .any(|(failed, _)| failed == key)
     }
 
     /// Draws the store with the planes worked out from it, which load again
@@ -1181,12 +1377,30 @@ impl Studio {
         self.psf_guard().is_some_and(|program| installed(&program))
     }
 
+    /// Whether a new run may start; when it may not, the top bar says why.
+    fn may_start_run(&mut self) -> bool {
+        if self.tools.quitting {
+            return false;
+        }
+        if self.tools.run.is_some() {
+            self.tools.status =
+                "Not started: a run is under way. Stop it, or wait for it to end.".to_string();
+            return false;
+        }
+        true
+    }
+
     /// Starts a run of `psf-guard` and follows what it prints. With
     /// `opens`, the run prepares a picture, and its store and document are
-    /// opened when it ends.
-    pub(super) fn start_run(&mut self, command: Command, opens: Option<(PathBuf, PathBuf)>) {
-        if self.tools.run.is_some() {
-            return;
+    /// opened when it ends. Returns whether the run started: none starts
+    /// while another is under way.
+    pub(super) fn start_run(
+        &mut self,
+        command: Command,
+        opens: Option<(PathBuf, PathBuf)>,
+    ) -> bool {
+        if !self.may_start_run() {
+            return false;
         }
         let run = Arc::new(Mutex::new(Run {
             line: "Starting…".to_string(),
@@ -1197,25 +1411,28 @@ impl Studio {
             stopped: false,
             started: std::time::Instant::now(),
             late: false,
+            store: self.tools.store.clone(),
         }));
         self.tools.run = Some(run.clone());
         std::thread::spawn(move || {
             let outcome = run_program(&run, command);
             run.lock().expect("tool run").done = Some(outcome);
         });
+        true
     }
 
     /// Starts `job` on a thread of its own as the run in hand: it shows on
     /// the progress line, and Stop stops the program it is running. With
     /// `opens`, the job prepares a picture, and its store and document are
-    /// opened when it ends; without, the store is not opened again.
+    /// opened when it ends; without, the store is not opened again. Returns
+    /// whether the job started: none starts while a run is under way.
     pub(super) fn start_job(
         &mut self,
         opens: Option<(PathBuf, PathBuf)>,
         job: impl FnOnce(&Arc<Mutex<Run>>) -> Result<(), String> + Send + 'static,
-    ) {
-        if self.tools.run.is_some() {
-            return;
+    ) -> bool {
+        if !self.may_start_run() {
+            return false;
         }
         let run = Arc::new(Mutex::new(Run {
             line: "Starting…".to_string(),
@@ -1226,6 +1443,7 @@ impl Studio {
             process: None,
             stopped: false,
             started: std::time::Instant::now(),
+            store: self.tools.store.clone(),
         }));
         self.tools.run = Some(run.clone());
         std::thread::spawn(move || {
@@ -1247,6 +1465,7 @@ impl Studio {
                 outcome
             });
         });
+        true
     }
 
     pub(super) fn follow_tools(&mut self) {
@@ -1269,7 +1488,7 @@ impl Studio {
             }
             return;
         };
-        let (line, done, opens, chains, late) = {
+        let (line, done, opens, chains, late, ran_on) = {
             let mut run = run.lock().expect("tool run");
             (
                 run.line.clone(),
@@ -1277,6 +1496,7 @@ impl Studio {
                 run.opens.clone(),
                 run.chains.clone(),
                 run.late,
+                run.store.clone(),
             )
         };
         self.tools.status = line;
@@ -1293,12 +1513,23 @@ impl Studio {
                 self.tools.run = None;
                 match opens {
                     Some((store, document)) => self.show_picture(store, document),
-                    None => {
+                    // The store the run prepared is drawn again only while
+                    // its picture is the one open, and no other is opening.
+                    None if ran_on.is_some()
+                        && ran_on == self.tools.store
+                        && self.store_opening.is_none() =>
+                    {
                         self.tools.status =
                             "The tools ran. The canvas shows their result.".to_string();
                         // The store holds the tools the run was given, not
                         // any changed while it ran.
                         self.reload_store(chains);
+                    }
+                    None => {
+                        self.tools.queued = false;
+                        self.tools.late_after = false;
+                        self.tools.status =
+                            "The tools ran on the picture open before this one.".to_string();
                     }
                 }
             }
@@ -1308,10 +1539,7 @@ impl Studio {
                 self.tools.late_after = false;
                 // A stopped run leaves the store it was writing behind.
                 if error == "stopped" && !late {
-                    let store = opens
-                        .as_ref()
-                        .map(|(store, _)| store.clone())
-                        .or_else(|| self.tools.store.clone());
+                    let store = opens.as_ref().map(|(store, _)| store.clone()).or(ran_on);
                     if let Some(store) = store {
                         remove_partial_stores(&store);
                     }
@@ -1357,7 +1585,16 @@ impl Studio {
         document: Option<(PathBuf, crate::studio_model::Document)>,
         ran: Option<serde_json::Value>,
     ) {
-        self.store_opening = Some(StoreOpening::start(path, document, ran));
+        // The picture on screen opened again, with its document as it is
+        // shown: edits made while its store opens are kept.
+        let shown = document.as_ref().is_some_and(|(document_path, opened)| {
+            Some(document_path) == self.tools.document.as_ref()
+                && Some(&path) == self.tools.store.as_ref()
+                && opened.to_json() == self.document.to_json()
+        });
+        let mut opening = StoreOpening::start(path, document, ran);
+        opening.shown = shown;
+        self.store_opening = Some(opening);
     }
 
     /// Shows the store the opening task opened, once it is open.
@@ -1391,8 +1628,25 @@ impl Studio {
         };
         // The picture on screen keeps its last edits.
         self.save_document();
+        let opened = PictureId {
+            store: Some(task.path.clone()),
+            document: Some(document_path.clone()),
+        };
+        // The picture on screen, opened again with the document it showed:
+        // the edits made while its store opened are kept, and Undo still
+        // reaches back past them.
+        if task.shown && opened == self.picture_id() {
+            self.tools.status = String::new();
+            self.show_source(source, bands, None);
+            self.canvas.edit(|canvas| canvas.fit());
+            return;
+        }
+        // Work started for the picture before does not carry over to this
+        // one: an export, the editor's file, and a run asked for next.
+        if opened != self.picture_id() {
+            self.forget_picture_work();
+        }
         self.document = document;
-        self.history.reset(self.document.to_json());
         self.document_is_saved();
         self.tools.store = Some(task.path);
         self.tools.document = Some(document_path);
@@ -1404,8 +1658,21 @@ impl Studio {
         self.drag = None;
         self.alone = false;
         self.mask_shown = false;
+        // Undo goes back no further than the document as it opened, with
+        // the inputs the store brings, which `show_source` takes in.
+        self.history.reset(self.document.to_json());
         self.show_source(source, bands, None);
         self.canvas.edit(|canvas| canvas.fit());
+    }
+
+    /// Forgets the work started for the picture open before another: a
+    /// run asked for next, the tool steps to run after the store opens,
+    /// the editor's file being read, and the export, which writes its file
+    /// but records nothing in the new picture.
+    fn forget_picture_work(&mut self) {
+        self.tools.queued = false;
+        self.tools.late_after = false;
+        self.forget_editor_work();
     }
 
     /// Draws a store's tiles from now on.
@@ -1427,6 +1694,7 @@ impl Studio {
         }
         self.derive_tasks.clear();
         self.derived.clear();
+        self.tools.derive_failed.clear();
         self.analysed.clear();
         self.bands_generation += 1;
         self.start_whole_samples();
@@ -1439,7 +1707,9 @@ impl Studio {
             shared.canvas.inputs = Arc::new(self.band_info.gpu_inputs());
             shared.new_source = Some(source);
         }
-        self.take_in_new_inputs();
+        // The inputs the store brings, such as the stars a run took out,
+        // are Studio's change, not an edit for Undo to take back.
+        self.studio_change(Self::take_in_new_inputs);
         self.tools_are_prepared(ran);
         self.refresh_canvas();
     }
@@ -2037,6 +2307,9 @@ pub(super) struct StoreOpening {
     document: Option<(PathBuf, crate::studio_model::Document)>,
     /// The tools the run that prepared the store was given.
     ran: Option<serde_json::Value>,
+    /// Whether `document` is the picture on screen as it was shown when the
+    /// opening started, so the document on screen is kept when it opens.
+    shown: bool,
     done: Arc<Mutex<Option<Opened>>>,
     started: std::time::Instant,
 }
@@ -2060,10 +2333,94 @@ impl StoreOpening {
             path,
             document,
             ran,
+            shown: false,
             done,
             started: std::time::Instant::now(),
         }
     }
+}
+
+/// Whether a plane is worked out here from the store by a task, as opposed
+/// to read from a file an editor or a tool wrote, which other code keeps.
+fn worked_out_here(key: &crate::derived::DerivedKey) -> bool {
+    !matches!(
+        key.kind,
+        crate::derived::DerivedKind::Edited { .. } | crate::derived::DerivedKind::Tool { .. }
+    )
+}
+
+/// The planes worked out from the whole image and their tasks, as
+/// [`plan_derived`] reads them.
+struct DerivedState<'a> {
+    /// The planes the canvas has.
+    planes: &'a [&'a crate::derived::DerivedKey],
+    /// The planes being worked out.
+    tasks: &'a [&'a crate::derived::DerivedKey],
+    /// The planes whose task failed.
+    failed: &'a [&'a crate::derived::DerivedKey],
+    /// The planes the scenes draw from, done or not.
+    read: &'a [crate::derived::DerivedKey],
+    /// The planes the scenes wait for.
+    missing: &'a [crate::derived::DerivedKey],
+    /// Whether the scenes drawn are the latest: until they are, nothing is
+    /// dropped or stopped.
+    settled: bool,
+}
+
+/// What to do with the planes worked out from the whole image.
+#[derive(Debug, Default, PartialEq)]
+struct DerivedPlan {
+    /// The places, in order, of the planes no scene reads, to drop.
+    drop_planes: Vec<usize>,
+    /// The places, in order, of the tasks for planes no scene waits for, to
+    /// stop.
+    stop_tasks: Vec<usize>,
+    /// The planes to start working out, in the order the scenes wait for
+    /// them, as many as the free slots allow.
+    start: Vec<crate::derived::DerivedKey>,
+}
+
+/// Plans the planes worked out from the whole image: drops those no scene
+/// reads, stops the tasks for those no scene waits for, and starts tasks
+/// for those the scenes wait for that are neither done, under way, nor
+/// failed, up to [`DERIVE_SLOTS`] tasks at once. Planes read from a file
+/// are left alone.
+fn plan_derived(state: &DerivedState) -> DerivedPlan {
+    let mut plan = DerivedPlan::default();
+    if state.settled {
+        plan.drop_planes = state
+            .planes
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| {
+                worked_out_here(key) && !state.read.contains(key) && !state.missing.contains(key)
+            })
+            .map(|(at, _)| at)
+            .collect();
+        plan.stop_tasks = state
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| !state.missing.contains(key))
+            .map(|(at, _)| at)
+            .collect();
+    }
+    let mut running = state.tasks.len() - plan.stop_tasks.len();
+    for key in state.missing {
+        if running >= DERIVE_SLOTS {
+            break;
+        }
+        let known = state.planes.contains(&key)
+            || state.tasks.contains(&key)
+            || state.failed.contains(&key)
+            || plan.start.contains(key);
+        if known || !worked_out_here(key) {
+            continue;
+        }
+        plan.start.push(key.clone());
+        running += 1;
+    }
+    plan
 }
 
 /// Which of `channels` have Linear steps in `now` other than those in
@@ -2193,6 +2550,112 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn stars_at(amount_milli: u32) -> crate::derived::DerivedKey {
+        crate::derived::DerivedKey {
+            kind: crate::derived::DerivedKind::StretchedStars {
+                pick: 0,
+                amount_milli,
+                reduced: false,
+            },
+            bands: vec![0, 1, 2],
+            states: Vec::new(),
+            range: (0.0, 1.0),
+        }
+    }
+
+    #[test]
+    fn planes_no_scene_reads_go_and_their_tasks_stop() {
+        let edited = crate::derived::DerivedKey {
+            kind: crate::derived::DerivedKind::Edited { channel: 0 },
+            bands: Vec::new(),
+            states: Vec::new(),
+            range: (0.0, 1.0),
+        };
+        // A star stretch dragged from 100 to 400 thousandths: the planes
+        // of 100 and 200 are done, 300 is under way, and the scenes now
+        // read 400 alone.
+        let (done_100, done_200, running_300, wanted_400) =
+            (stars_at(100), stars_at(200), stars_at(300), stars_at(400));
+        let planes = [&done_100, &edited, &done_200];
+        let tasks = [&running_300];
+        let state = DerivedState {
+            planes: &planes,
+            tasks: &tasks,
+            failed: &[],
+            read: std::slice::from_ref(&wanted_400),
+            missing: std::slice::from_ref(&wanted_400),
+            settled: true,
+        };
+        assert_eq!(
+            plan_derived(&state),
+            DerivedPlan {
+                // The edited file's plane is the editor's to keep.
+                drop_planes: vec![0, 2],
+                stop_tasks: vec![0],
+                start: vec![wanted_400.clone()],
+            }
+        );
+        // While new scenes are built, nothing goes and nothing stops; the
+        // slots stay full.
+        let building = DerivedState {
+            settled: false,
+            ..state
+        };
+        let tasks = [&running_300, &done_100];
+        let full = DerivedState {
+            tasks: &tasks,
+            ..building
+        };
+        assert_eq!(plan_derived(&building).drop_planes, Vec::<usize>::new());
+        assert_eq!(plan_derived(&building).start, vec![wanted_400.clone()]);
+        assert_eq!(plan_derived(&full), DerivedPlan::default());
+        // A plane a scene reads stays.
+        let planes = [&wanted_400];
+        let kept = DerivedState {
+            planes: &planes,
+            tasks: &[],
+            failed: &[],
+            read: std::slice::from_ref(&wanted_400),
+            missing: &[],
+            settled: true,
+        };
+        assert_eq!(plan_derived(&kept), DerivedPlan::default());
+    }
+
+    #[test]
+    fn a_plane_that_failed_is_not_worked_out_again() {
+        let (failed, other) = (stars_at(100), stars_at(200));
+        let missing = [failed.clone(), other.clone()];
+        let state = DerivedState {
+            planes: &[],
+            tasks: &[],
+            failed: &[&failed],
+            read: &missing,
+            missing: &missing,
+            settled: true,
+        };
+        assert_eq!(plan_derived(&state).start, vec![other]);
+        // A plane read from a file is never worked out here.
+        let tool = crate::derived::DerivedKey {
+            kind: crate::derived::DerivedKind::Tool {
+                step: uuid::Uuid::nil(),
+                channel: 0,
+                stars: false,
+            },
+            bands: Vec::new(),
+            states: Vec::new(),
+            range: (0.0, 1.0),
+        };
+        let missing = [tool];
+        let from_file = DerivedState {
+            failed: &[],
+            read: &missing,
+            missing: &missing,
+            ..state
+        };
+        assert!(plan_derived(&from_file).start.is_empty());
     }
 
     #[test]
