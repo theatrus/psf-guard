@@ -654,7 +654,7 @@ fn build(
         caches.final_wanted = None;
         return None;
     }
-    canvas.edit(|state| {
+    canvas.edit_scenes(job.scene_version, |state| {
         if let Some(probe) = probe {
             state.probe = probe;
         }

@@ -630,6 +630,12 @@ struct Shared {
     /// A document for the canvas to draw from now on, in place of the one
     /// it has: set by the UI, taken by the render thread.
     new_source: Option<Arc<dyn psf_studio_render::TileSource>>,
+    /// Sources with planes worked out from the store, each with the first
+    /// scene version built for its channel numbering, oldest first. A
+    /// source becomes `new_source` when the scene worker writes scenes of
+    /// that version or later: removing a plane renumbers the planes after
+    /// it, and the scenes drawn until then read the old numbers.
+    held_sources: Vec<(u64, HeldSource)>,
     /// Set by the UI when the canvas changed; cleared by the render thread.
     dirty: bool,
     /// When the oldest input not yet drawn arrived.
@@ -664,6 +670,21 @@ impl Shared {
     }
 }
 
+/// A source for the canvas, and where each of its tile channels is on the
+/// GPU.
+struct HeldSource {
+    source: Arc<dyn psf_studio_render::TileSource>,
+    inputs: Arc<Vec<GpuInput>>,
+}
+
+/// Takes the newest of `held` whose first version is `version` or earlier,
+/// and drops the older ones, which newer scenes have replaced. `held` is
+/// oldest first.
+fn take_held<T>(held: &mut Vec<(u64, T)>, version: u64) -> Option<T> {
+    let at = held.iter().rposition(|(from, _)| *from <= version)?;
+    held.drain(..=at).last().map(|(_, value)| value)
+}
+
 /// The UI thread's side of the canvas.
 #[derive(Clone)]
 struct CanvasHandle(Arc<(Mutex<Shared>, Condvar)>);
@@ -672,6 +693,23 @@ impl CanvasHandle {
     /// Changes the canvas and wakes the render thread.
     fn edit<R>(&self, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
         let mut shared = self.0 .0.lock().expect("canvas state");
+        let result = edit(&mut shared.canvas);
+        shared.dirty = true;
+        shared.input_at.get_or_insert_with(Instant::now);
+        self.0 .1.notify_one();
+        result
+    }
+
+    /// Changes the canvas as [`Self::edit`] does, with scenes of
+    /// `version`: a source held for scenes of that version or earlier is
+    /// drawn from with them, so the scenes and the source number the tile
+    /// channels alike.
+    fn edit_scenes<R>(&self, version: u64, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
+        let mut shared = self.0 .0.lock().expect("canvas state");
+        if let Some(held) = take_held(&mut shared.held_sources, version) {
+            shared.canvas.inputs = held.inputs;
+            shared.new_source = Some(held.source);
+        }
         let result = edit(&mut shared.canvas);
         shared.dirty = true;
         shared.input_at.get_or_insert_with(Instant::now);
@@ -1223,6 +1261,7 @@ impl Studio {
             Mutex::new(Shared {
                 canvas: CanvasState::new(),
                 new_source: None,
+                held_sources: Vec::new(),
                 dirty: true,
                 input_at: None,
                 readout: Readout::default(),

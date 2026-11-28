@@ -1339,11 +1339,19 @@ impl Studio {
             store,
             planes: self.derived.clone(),
         });
-        {
-            let mut shared = self.canvas.0 .0.lock().expect("canvas state");
-            shared.canvas.inputs = Arc::new(self.band_info.gpu_inputs());
-            shared.new_source = Some(source);
-        }
+        // A plane removed from the middle renumbers the planes after it, so
+        // the canvas draws from the new source only with scenes built for
+        // it: those of the version the refresh below sends, or later.
+        let first_version = self.scene_version + 1;
+        self.canvas.read_mut(|shared| {
+            shared.held_sources.push((
+                first_version,
+                super::HeldSource {
+                    source,
+                    inputs: Arc::new(self.band_info.gpu_inputs()),
+                },
+            ))
+        });
         self.refresh_canvas();
     }
 
@@ -1737,6 +1745,8 @@ impl Studio {
             shared.canvas.band_count = self.band_info.len();
             shared.canvas.inputs = Arc::new(self.band_info.gpu_inputs());
             shared.new_source = Some(source);
+            // Sources with planes of the store before are not drawn.
+            shared.held_sources.clear();
         }
         // The inputs the store brings, such as the stars a run took out,
         // are Studio's change, not an edit for Undo to take back.
@@ -2560,6 +2570,23 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_with_renumbered_planes_waits_for_its_scenes() {
+        use super::super::take_held;
+        // Sources held for scenes of versions 4 and 6.
+        let mut held = vec![(4, "planes a, c"), (6, "planes c")];
+        // Scenes of version 3 read the numbering drawn now.
+        assert_eq!(take_held(&mut held, 3), None);
+        assert_eq!(held.len(), 2);
+        // Scenes of version 4 take the first source.
+        assert_eq!(take_held(&mut held, 4), Some("planes a, c"));
+        assert_eq!(held, [(6, "planes c")]);
+        // Scenes of version 7 take the newest, and nothing older is left.
+        let mut held = vec![(4, "planes a, c"), (6, "planes c")];
+        assert_eq!(take_held(&mut held, 7), Some("planes c"));
+        assert!(held.is_empty());
+    }
 
     #[test]
     fn tools_run_while_the_picture_shown_opens_again() {
