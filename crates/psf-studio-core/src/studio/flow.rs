@@ -234,9 +234,15 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
                 StepKind::Operation { settings, .. } => settings.clone(),
                 StepKind::Heal { .. } => Value::Null,
             };
+            // A strength in full is left out too: stores prepared before
+            // the strength was recorded made their planes at it, so they
+            // are not asked to run again for it.
             if step.kind.name() == op::BACKGROUND
                 && at + 1 == steps.len()
-                && !baked
+                && (!baked
+                    || settings["strength"]
+                        .as_f64()
+                        .is_none_or(|strength| strength >= 1.0))
                 && let Some(settings) = settings.as_object_mut()
             {
                 settings.remove("strength");

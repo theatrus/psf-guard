@@ -31,8 +31,13 @@ type Read = Result<Vec<DerivedPlane>, String>;
 /// What is done with the file out with an editor on a thread of its own.
 enum Work {
     /// The file stamped again, as its size or time changed: hashing tells
-    /// an edit from a file saved unchanged.
-    Stamping(Arc<Mutex<Option<Result<FileStamp, String>>>>),
+    /// an edit from a file saved unchanged. With the junction as it was
+    /// when the stamping started: a stamp that comes back after the
+    /// picture was exported again describes the file before that export.
+    Stamping(
+        Arc<Mutex<Option<Result<FileStamp, String>>>>,
+        crate::studio_model::Junction,
+    ),
     /// The edited file read as planes.
     Reading(Arc<Mutex<Option<Read>>>),
 }
@@ -223,11 +228,15 @@ impl Studio {
                     self.refresh_canvas();
                     return;
                 }
-                Work::Stamping(done) => {
+                Work::Stamping(done, since) => {
                     let Some(done) = done.lock().expect("editor file stamp").take() else {
                         self.editor_reading = Some(reading);
                         return;
                     };
+                    // Exported again since: the next look stamps the new file.
+                    if self.document.stage(StageKind::Finish).junction != *since {
+                        return;
+                    }
                     match done {
                         // The editor's save is not an edit to undo.
                         Ok(stamp) => self.studio_change(|this| {
@@ -268,7 +277,7 @@ impl Studio {
                 self.editor_reading = Some(EditorReading {
                     path,
                     picture: self.picture_id(),
-                    work: Work::Stamping(done),
+                    work: Work::Stamping(done, junction.clone()),
                 });
                 return;
             }

@@ -108,7 +108,8 @@
   - Protected background regions cover the same sky in every channel,
     including one from another camera. With the layered stretch, changing a
     background extraction's strength lists the input under **Run tools**,
-    since the stretched picture is made from it.
+    since the stretched picture is made from it. A picture whose strength
+    is below 100% lists those inputs once after this update.
   - One Undo step is one slider drag, one click or one request from an
     assistant, and Undo after opening a picture no longer removes inputs
     Studio added.

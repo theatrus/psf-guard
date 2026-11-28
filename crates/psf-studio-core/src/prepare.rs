@@ -352,15 +352,23 @@ where
     if stopped() {
         bail!("stopped");
     }
-    // A record beside the store describes it. The old one goes first, so a
-    // run that fails after the new store is in place never leaves the old
-    // store's record beside it.
+    // A record carries its store's key, so a record left beside a new store
+    // by a run that failed after the store was written is not read. A
+    // record written before records carried a key cannot be told apart,
+    // so it goes first. A record with a key stays: when writing the store
+    // fails, the old store stays, and so does its record.
     let record = prepared_record_path(output);
-    match std::fs::remove_file(&record) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(error).with_context(|| format!("removing {}", record.display()));
+    let keyed = std::fs::read_to_string(&record)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|old| old.get("store_key").is_some());
+    if !keyed {
+        match std::fs::remove_file(&record) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("removing {}", record.display()));
+            }
         }
     }
     let started = Instant::now();
@@ -1096,7 +1104,44 @@ pub fn write_atomically(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
+    if written.is_ok() {
+        remove_abandoned_writes(path);
+    }
     written
+}
+
+/// Removes the temporary files of writes to `path` that a crash or a kill
+/// left behind: `<path>.<id>.writing` files more than an hour old. A newer
+/// one may belong to a write another process has under way.
+fn remove_abandoned_writes(path: &Path) {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let file = file.to_string_lossy();
+        let Some(id) = file
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(".writing"))
+        else {
+            continue;
+        };
+        let abandoned = id.len() == 32
+            && id.chars().all(|character| character.is_ascii_hexdigit())
+            && entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(3600));
+        if abandoned {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

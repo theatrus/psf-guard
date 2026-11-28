@@ -413,6 +413,12 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         if chain.iter().any(|group| hollow.contains(group)) {
             continue;
         }
+        // A layer clipped to a group that is not drawn shows nothing, as a
+        // layer clipped to an empty one does.
+        let clip = layer.clipped.then(|| clip_of(layer)).flatten();
+        if clip.is_some_and(|base| hollow.contains(&base)) {
+            continue;
+        }
         while !chain.starts_with(&open) {
             let group = open.pop().expect("a group that is open");
             stack.push(StackEntry::GroupEnd { group });
@@ -426,7 +432,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 stack.push(StackEntry::Band {
                     layer: layer.id,
                     channel: channels.len(),
-                    clip: layer.clipped.then(|| clip_of(layer)).flatten(),
+                    clip,
                 });
                 channels.push(channel_plan(band));
             }
@@ -442,7 +448,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             // removal took out.
             LayerSource::Step { .. } => stack.push(StackEntry::Made {
                 layer: layer.id,
-                clip: layer.clipped.then(|| clip_of(layer)).flatten(),
+                clip,
             }),
         }
     }
@@ -452,6 +458,8 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
     }
     let own_steps: Vec<Uuid> = drawn
         .iter()
+        // A group that is not drawn has no steps of its own drawn.
+        .filter(|layer| !hollow.contains(&layer.id))
         .flat_map(|layer| {
             let limit = view.own_until.filter(|limit| limit.layer == layer.id);
             let count = match limit {

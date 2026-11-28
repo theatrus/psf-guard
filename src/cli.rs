@@ -1179,9 +1179,10 @@ pub enum Commands {
         #[arg(long)]
         db: String,
 
-        /// An API token, when the server requires one. PSF_GUARD_TOKEN,
-        /// which PSF Studio sets, is used instead when it is set. Prefer it:
-        /// an argument is visible to every process on the machine.
+        /// An API token, when the server requires one. Without it,
+        /// PSF_GUARD_TOKEN is used, which PSF Studio sets. Prefer the
+        /// variable: an argument is visible to every process on the
+        /// machine.
         #[arg(long)]
         token: Option<String>,
 
@@ -1282,7 +1283,8 @@ pub enum Commands {
         #[arg(long)]
         db: Option<String>,
 
-        /// An API token, when the server asks for one
+        /// An API token, when the server requires one. Without it,
+        /// PSF_GUARD_TOKEN is used, which PSF Studio sets.
         #[arg(long)]
         token: Option<String>,
 

@@ -972,6 +972,12 @@ fn a_group_with_nothing_that_shows_pixels_is_not_drawn() {
     // An empty group on top, and a group holding only an adjustment.
     let empty = LayerRecord::new("Empty", LayerSource::Group);
     document.insert_layer(usize::MAX, empty).unwrap();
+    // A layer clipped to the empty group shows nothing, as one clipped to
+    // an empty layer does.
+    let mut clipped =
+        LayerRecord::new("Red over nothing", LayerSource::Band { band: "red".into() });
+    clipped.clipped = true;
+    document.insert_layer(usize::MAX, clipped).unwrap();
     let exposure = adjustment("Exposure");
     let exposure_id = exposure.id;
     document.insert_layer(usize::MAX, exposure).unwrap();

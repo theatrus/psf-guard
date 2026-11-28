@@ -65,22 +65,21 @@ fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Result<SyncPa
     })
 }
 
-/// Resolve the peer key from a file, an argument, or the environment.
-///
 /// The API token `psf-guard studio` and `psf-guard studio-sources` send:
-/// `PSF_GUARD_TOKEN` first, which PSF Studio sets because an argument is
-/// visible in `ps`, then `--token`.
+/// `--token` when it is given, else `PSF_GUARD_TOKEN`, which PSF Studio
+/// sets because an argument is visible in `ps`. A token given on the
+/// command line wins, so a variable left set for another server is not
+/// sent in its place.
 fn studio_token(argument: Option<String>, environment: Option<String>) -> Option<String> {
-    environment
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            argument
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        })
+    let given = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    given(argument).or_else(|| given(environment))
 }
 
+/// Resolve the peer key from a file, an argument, or the environment.
 fn read_peer_token(token: Option<&str>, token_file: Option<&str>) -> Result<String> {
     if let Some(path) = token_file {
         let contents = std::fs::read_to_string(path)
@@ -2391,12 +2390,17 @@ mod tests {
     use super::studio_token;
 
     #[test]
-    fn studio_takes_the_environment_token_before_the_argument() {
+    fn studio_takes_the_token_argument_before_the_environment() {
         let some = |value: &str| Some(value.to_string());
         assert_eq!(
-            studio_token(some("argument"), some(" psfg_env ")),
+            studio_token(some(" psfg_arg "), some("psfg_env")),
+            some("psfg_arg")
+        );
+        assert_eq!(
+            studio_token(some("  "), some(" psfg_env ")),
             some("psfg_env")
         );
+        assert_eq!(studio_token(None, some("psfg_env")), some("psfg_env"));
         assert_eq!(studio_token(some("psfg_arg"), some("  ")), some("psfg_arg"));
         assert_eq!(studio_token(some("psfg_arg"), None), some("psfg_arg"));
         assert_eq!(studio_token(None, None), None);
