@@ -914,13 +914,26 @@ impl Studio {
             Some("Processing tools run through PSF Guard, which is not on this computer. Install PSF Guard to run them.")
         } else if self.tools.store.is_none() || self.tools.document.is_none() {
             Some("Tools run on a store of channel stacks. This document has none.")
-        } else if self.store_opening.is_some() {
+        } else if self.other_picture_opening() {
             // The store and document a run would read are those of the
             // picture shown until the one opening is ready.
             Some("The picture is still opening. Run tools once the canvas shows it.")
         } else {
             None
         }
+    }
+
+    /// Whether a picture other than the one shown is opening. The store of
+    /// the picture shown opens again after every run, and a run asked for
+    /// then waits for it.
+    fn other_picture_opening(&self) -> bool {
+        self.store_opening.as_ref().is_some_and(|opening| {
+            !opens_same_picture(
+                &opening.path,
+                opening.document.as_ref().map(|(path, _)| path),
+                &self.picture_id(),
+            )
+        })
     }
 
     /// Saves the document and has `psf-guard` prepare the store again for
@@ -942,6 +955,12 @@ impl Studio {
         }
         if let Some(why) = self.cannot_run() {
             self.tools.status = format!("Not run: {why}");
+            return;
+        }
+        // The picture's store opening again, after a run: the run starts
+        // once the store is open.
+        if self.store_opening.is_some() {
+            self.tools.queued = true;
             return;
         }
         // With the store prepared for the document, only the tool steps on
@@ -1920,7 +1939,8 @@ impl Studio {
         let changed = !self.inputs_to_run().is_empty();
         if self.cannot_run().is_none() {
             let label = match (running, self.tools.queued) {
-                (false, _) => "Run tools",
+                (false, false) => "Run tools",
+                (false, true) => "Runs once the picture is open",
                 (true, false) => "Run again after this run",
                 (true, true) => "Runs again after this run",
             };
@@ -1928,7 +1948,7 @@ impl Studio {
                 .child(Self::act(
                     label,
                     "tools-run",
-                    running && self.tools.queued,
+                    self.tools.queued,
                     cx,
                     |this| this.run_tools(),
                 ))
@@ -2285,6 +2305,17 @@ impl Studio {
     }
 }
 
+/// Whether a store opening at `path`, with the document at `document` or
+/// with the document shown, is the picture `shown`.
+fn opens_same_picture(
+    path: &std::path::Path,
+    document: Option<&PathBuf>,
+    shown: &PictureId,
+) -> bool {
+    shown.store.as_deref() == Some(path)
+        && document.is_none_or(|document| shown.document.as_ref() == Some(document))
+}
+
 /// The store a run writes: the one it prepares a picture in, or the store
 /// of the picture it ran on. A run of tool steps on a layer or the picture
 /// writes none.
@@ -2529,6 +2560,41 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tools_run_while_the_picture_shown_opens_again() {
+        let shown = PictureId {
+            store: Some(PathBuf::from("/pictures/m31.pgtiles")),
+            document: Some(PathBuf::from("/pictures/m31.json")),
+        };
+        // The store opening again after a run, with the document shown.
+        assert!(opens_same_picture(
+            std::path::Path::new("/pictures/m31.pgtiles"),
+            None,
+            &shown
+        ));
+        assert!(opens_same_picture(
+            std::path::Path::new("/pictures/m31.pgtiles"),
+            Some(&PathBuf::from("/pictures/m31.json")),
+            &shown
+        ));
+        // Another picture, or another document on the same store.
+        assert!(!opens_same_picture(
+            std::path::Path::new("/pictures/m42.pgtiles"),
+            None,
+            &shown
+        ));
+        assert!(!opens_same_picture(
+            std::path::Path::new("/pictures/m31.pgtiles"),
+            Some(&PathBuf::from("/pictures/m31 copy.json")),
+            &shown
+        ));
+        assert!(!opens_same_picture(
+            std::path::Path::new("/pictures/m31.pgtiles"),
+            None,
+            &PictureId::default()
+        ));
+    }
 
     #[test]
     fn a_run_stopped_by_quitting_leaves_no_partial_store() {

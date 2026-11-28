@@ -534,7 +534,10 @@ impl Studio {
                 } else {
                     let running = self.is_running();
                     self.run_tools();
-                    Ok(json!({ "started": !running, "queued": self.run_is_queued() }))
+                    Ok(json!({
+                        "started": !running && self.is_running(),
+                        "queued": self.run_is_queued(),
+                    }))
                 }
             }
             "setup" => {

@@ -4042,7 +4042,7 @@ impl Studio {
             // Tools changed since the store was prepared: the picture shows
             // the store's tools until they run.
             .when_some(
-                (!self.is_running() && self.cannot_run().is_none())
+                (!self.is_running() && self.store_opening.is_none() && self.cannot_run().is_none())
                     .then(|| {
                         let mut names: Vec<String> = self
                             .inputs_to_run()

@@ -96,7 +96,8 @@
     **Open again** exports Studio's picture, not the earlier edit.
   - Opening another picture no longer applies an export, an editor's save
     or a queued tool run of the previous picture to it. **Run tools** is
-    unavailable while a picture is still opening.
+    unavailable while another picture is opening. Clicked while the picture
+    reloads after a run, **Run tools** starts once the picture is open.
   - Quitting stops the tools Studio started.
   - An empty group no longer turns the picture beneath it black. **Add
     above** on a layer in a group keeps the new adjustment in the group, and
