@@ -82,9 +82,9 @@
   or **Open the newer version**. Quitting PSF Studio saves to the server
   first.
 - PSF Studio asks before it adds a server from a link. A link to a server
-  with sign-in that Studio is not connected to starts the code connect, and
-  the target opens once you allow the code. A link to a server without
-  sign-in opens only after you click **Add and open**. Large exports now
+  that Studio is not connected to opens only after you click **Add and
+  open**; Studio connects to that server only then. On a server with
+  sign-in, the target opens once you allow the code. Large exports now
   reach the project: Studio no longer stops an upload or a download after
   30 seconds. When Studio is signed out of a server, opening a target says
   so instead of reporting that the target has no channel stacks. A save

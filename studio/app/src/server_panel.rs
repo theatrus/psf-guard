@@ -287,12 +287,44 @@ fn open_in_browser(url: &str) {
     };
 }
 
-/// A link's target, waiting for the person to accept the account its ticket
-/// connected as.
-pub(super) struct LinkConnect {
-    pub record: ServerRecord,
-    pub token: String,
-    pub target: super::open::TargetLink,
+/// How Studio connects to a link's server that is not in the list yet,
+/// once the person adds the server.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LinkServer {
+    /// The link carries a ticket, which Studio trades for a token.
+    Ticket,
+    /// The server has sign-in: Studio connects with a code the person
+    /// allows in the browser.
+    SignsIn,
+    /// The server has no sign-in.
+    NoSignIn,
+}
+
+/// A link to a server that is not in the list, waiting for the person to
+/// add the server or not. Studio contacts the server only to check whether
+/// it has sign-in; it connects or trades a ticket only after the person
+/// adds the server.
+pub(super) struct UnknownServer {
+    pub link: super::open::TargetLink,
+    pub kind: LinkServer,
+}
+
+/// What opening a link does first: open the target with the server's
+/// connection, ask the person to add the server, or check whether the
+/// server has sign-in before asking.
+#[derive(Debug, PartialEq)]
+enum LinkStep {
+    Open,
+    Ask(LinkServer),
+    Check,
+}
+
+fn link_step(known: bool, ticket: bool) -> LinkStep {
+    match (known, ticket) {
+        (true, _) => LinkStep::Open,
+        (false, true) => LinkStep::Ask(LinkServer::Ticket),
+        (false, false) => LinkStep::Check,
+    }
 }
 
 /// The panel's state.
@@ -326,16 +358,14 @@ pub(super) struct ServerPanel {
     /// A target asked to open that has no channel stacks, waiting for the
     /// person to build them in PSF Guard or not.
     pub no_stacks: Option<super::open::TargetLink>,
-    /// A link's ticket traded for a token, waiting for the person.
-    pub link: Option<LinkConnect>,
-    /// A link's ticket being traded.
+    /// A link's ticket being traded, after the person added its server.
     pub trading: Option<(super::open::TargetLink, Load<servers::TokenAnswer>)>,
     /// A link with no ticket to a server Studio is not connected to, while
     /// Studio checks whether the server has sign-in.
     checking_link: Option<(super::open::TargetLink, Load<servers::AuthStatus>)>,
-    /// A link to a server without sign-in, waiting for the person to add
-    /// the server or not.
-    pub unknown_server: Option<super::open::TargetLink>,
+    /// A link to a server that is not in the list, waiting for the person
+    /// to add the server or not.
+    pub unknown_server: Option<UnknownServer>,
     /// A link to open once the connect under way finishes.
     open_after_connect: Option<super::open::TargetLink>,
 }
@@ -363,7 +393,6 @@ impl Default for ServerPanel {
             fetching: None,
             reframed: None,
             no_stacks: None,
-            link: None,
             trading: None,
             checking_link: None,
             unknown_server: None,
@@ -745,10 +774,11 @@ impl Studio {
     }
 
     /// A link to a server Studio is connected to opens with that
-    /// connection; a link that carries a ticket connects first. A link to
-    /// another server without a ticket is checked: a server with sign-in
-    /// starts a code connect, and a server without sign-in is added only
-    /// when the person confirms it.
+    /// connection. A link to a server that is not in the list opens only
+    /// after the person adds the server: Studio asks before it trades the
+    /// link's ticket or starts a code connect. A link without a ticket is
+    /// checked first, so the question can say whether the server has
+    /// sign-in.
     pub(super) fn open_link(&mut self, mut link: super::open::TargetLink) {
         match normal_address(&link.server) {
             Ok(address) => link.server = address,
@@ -764,8 +794,11 @@ impl Studio {
             return;
         }
         let known = self.servers.list.find(&link.server).cloned();
-        match (known, &link.ticket) {
-            (Some(record), _) => {
+        match link_step(known.is_some(), link.ticket.is_some()) {
+            LinkStep::Open => {
+                let Some(record) = known else {
+                    return;
+                };
                 let token = if record.signs_in {
                     kept_token(&record.address)
                 } else {
@@ -783,17 +816,11 @@ impl Studio {
                 let which = link.document.clone().map_or(Which::Latest, Which::Document);
                 self.open_server_document(link, which, false);
             }
-            (None, Some(ticket)) => {
-                let client = Client::new(&link.server, None);
-                let ticket = ticket.clone();
-                let name = computer_name();
-                let trade = Load::start(Origin::of(&client), move || {
-                    client.trade_ticket(&ticket, &name)
-                });
-                self.servers.trading = Some((link, trade));
-                self.say("Connecting to the server the link came from…");
+            LinkStep::Ask(kind) => {
+                self.servers.unknown_server = Some(UnknownServer { link, kind });
+                self.servers.open = true;
             }
-            (None, None) => {
+            LinkStep::Check => {
                 let client = Client::new(&link.server, None);
                 let check = Load::start(Origin::of(&client), move || client.auth_status());
                 self.servers.checking_link = Some((link, check));
@@ -803,9 +830,7 @@ impl Studio {
     }
 
     /// Takes in the check of a link's server that Studio is not connected
-    /// to. A server with sign-in starts a code connect, which opens the
-    /// target once the person allows it; a server without sign-in waits for
-    /// the person to add it.
+    /// to, and asks the person whether to add the server.
     fn follow_link_check(&mut self) {
         let Some((_, check)) = &mut self.servers.checking_link else {
             return;
@@ -817,42 +842,66 @@ impl Studio {
             return;
         };
         match status {
-            Ok(status) if status.authentication_required => {
-                self.cancel_connect();
-                self.servers.open = true;
-                self.servers.address = link.server.clone();
-                self.servers.open_after_connect = Some(link);
-                self.start_connect();
-            }
-            Ok(_) => {
-                self.servers.unknown_server = Some(link);
+            Ok(status) => {
+                let kind = if status.authentication_required {
+                    LinkServer::SignsIn
+                } else {
+                    LinkServer::NoSignIn
+                };
+                self.servers.unknown_server = Some(UnknownServer { link, kind });
                 self.servers.open = true;
             }
             Err(failure) => self.say(&format!("The link did not connect: {failure}")),
         }
     }
 
-    /// The person added, or not, the server without sign-in that a link
-    /// came from.
+    /// The person added, or not, the server that a link came from. Only
+    /// now does Studio trade the link's ticket or start a code connect.
     fn accept_unknown_server(&mut self, accept: bool) {
-        let Some(link) = self.servers.unknown_server.take() else {
+        let Some(UnknownServer { link, kind }) = self.servers.unknown_server.take() else {
             return;
         };
-        self.servers.open = false;
         if !accept {
+            self.servers.open = false;
             return;
         }
-        self.servers.keep_server(ServerRecord {
-            address: link.server.clone(),
-            signs_in: false,
-            username: None,
-            saves_documents: true,
-            expires_at: None,
-        });
-        let which = link.document.clone().map_or(Which::Latest, Which::Document);
-        self.open_server_document(link, which, false);
+        match kind {
+            LinkServer::Ticket => {
+                self.servers.open = false;
+                let Some(ticket) = link.ticket.clone() else {
+                    return;
+                };
+                let client = Client::new(&link.server, None);
+                let name = computer_name();
+                let trade = Load::start(Origin::of(&client), move || {
+                    client.trade_ticket(&ticket, &name)
+                });
+                self.servers.trading = Some((link, trade));
+                self.say("Connecting to the server the link came from…");
+            }
+            LinkServer::SignsIn => {
+                self.cancel_connect();
+                self.servers.address = link.server.clone();
+                self.servers.open_after_connect = Some(link);
+                self.start_connect();
+            }
+            LinkServer::NoSignIn => {
+                self.servers.open = false;
+                self.servers.keep_server(ServerRecord {
+                    address: link.server.clone(),
+                    signs_in: false,
+                    username: None,
+                    saves_documents: true,
+                    expires_at: None,
+                });
+                let which = link.document.clone().map_or(Which::Latest, Which::Document);
+                self.open_server_document(link, which, false);
+            }
+        }
     }
 
+    /// Takes in the trade of a link's ticket, which starts only after the
+    /// person added the link's server, and opens the target.
     fn follow_link_ticket(&mut self) {
         let Some((_, trade)) = &mut self.servers.trading else {
             return;
@@ -863,54 +912,36 @@ impl Studio {
         let Some((link, Load::Done(answer))) = self.servers.trading.take() else {
             return;
         };
-        match answer {
-            Ok(answer) if answer.status == "approved" && answer.token.is_some() => {
-                let record = ServerRecord {
-                    address: link.server.clone(),
-                    signs_in: true,
-                    username: answer.username.clone(),
-                    saves_documents: answer.saves_documents.unwrap_or(false),
-                    expires_at: answer.expires_at,
-                };
-                self.servers.link = Some(LinkConnect {
-                    record,
-                    token: answer.token.unwrap_or_default(),
-                    target: link,
-                });
-                self.servers.open = true;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(failure) => {
+                self.say(&format!("The link did not connect: {failure}"));
+                return;
             }
-            Ok(_) => self
-                .say("The link's ticket has expired. Click Open in PSF-Studio in PSF Guard again."),
-            Err(failure) => self.say(&format!("The link did not connect: {failure}")),
-        }
-    }
-
-    /// The person accepted, or not, the account a link's ticket connected
-    /// Studio as.
-    fn accept_link(&mut self, accept: bool) {
-        let Some(link) = self.servers.link.take() else {
+        };
+        let (true, Some(token)) = (answer.status == "approved", answer.token) else {
+            self.say("The link's ticket has expired. Click Open in PSF-Studio in PSF Guard again.");
             return;
         };
-        if !accept {
-            let client = Client::new(&link.record.address, Some(link.token));
-            std::thread::spawn(move || {
-                let _ = client.disconnect();
-            });
-            self.servers.open = false;
+        if let Err(reason) = keep_token(&link.server, &token) {
+            self.say(&format!("The link did not connect: {reason}"));
             return;
         }
-        if let Err(reason) = keep_token(&link.record.address, &link.token) {
-            self.servers.message = Some(reason);
-            return;
-        }
-        self.servers.keep_server(link.record);
-        self.servers.open = false;
-        let which = link
-            .target
-            .document
-            .clone()
-            .map_or(Which::Latest, Which::Document);
-        self.open_server_document(link.target, which, false);
+        let address = link.server.clone();
+        let message = match &answer.username {
+            Some(username) => format!("Connected to {address} as {username}."),
+            None => format!("Connected to {address}."),
+        };
+        self.servers.keep_server(ServerRecord {
+            address,
+            signs_in: true,
+            username: answer.username,
+            saves_documents: answer.saves_documents.unwrap_or(false),
+            expires_at: answer.expires_at,
+        });
+        self.say(&message);
+        let which = link.document.clone().map_or(Which::Latest, Which::Document);
+        self.open_server_document(link, which, false);
     }
 
     fn panel_button(
@@ -1078,9 +1109,7 @@ impl Studio {
         if !self.servers.open {
             return None;
         }
-        let card = if self.servers.link.is_some() {
-            self.link_card(cx)
-        } else if self.servers.unknown_server.is_some() {
+        let card = if self.servers.unknown_server.is_some() {
             self.unknown_server_card(cx)
         } else if self.servers.reframed.is_some() {
             self.reframed_card(cx)
@@ -1203,58 +1232,13 @@ impl Studio {
             .into_any_element()
     }
 
-    fn link_card(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let Some(link) = &self.servers.link else {
-            return div().into_any_element();
-        };
-        let account = link.record.username.clone().unwrap_or_default();
-        div()
-            .w(px(460.0))
-            .p_4()
-            .rounded_md()
-            .bg(rgb(PANE))
-            .text_color(rgb(TEXT))
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("Connect to {} as {account}?", link.record.address)),
-            )
-            .child(Self::note(
-                "A PSF Guard link asks Studio to connect to this server. Connect only if you \
-                 opened the link yourself.",
-            ))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(Self::panel_button(
-                        "Connect",
-                        "link-accept",
-                        true,
-                        cx,
-                        |this, _, _| this.accept_link(true),
-                    ))
-                    .child(Self::panel_button(
-                        "Cancel",
-                        "link-cancel",
-                        true,
-                        cx,
-                        |this, _, _| this.accept_link(false),
-                    )),
-            )
-            .into_any_element()
-    }
-
-    /// Asks the person whether to add a server without sign-in that a link
-    /// came from.
+    /// Asks the person whether to add the server that a link came from.
     fn unknown_server_card(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let Some(link) = &self.servers.unknown_server else {
+        let Some(unknown) = &self.servers.unknown_server else {
             return div().into_any_element();
         };
-        let address = link.server.clone();
+        let address = unknown.link.server.clone();
+        let kind = unknown.kind;
         div()
             .w(px(460.0))
             .p_4()
@@ -1269,15 +1253,17 @@ impl Studio {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(format!("Add {address} to PSF Studio?")),
             )
-            .child(Self::note(format!(
-                "A PSF Guard link opens a target on {address}. This server has no sign-in, so \
-                 anyone who can reach it can read and change its documents. Add it only if you \
-                 opened the link yourself and you know the server."
-            )))
+            .child(Self::note(unknown_server_note(&address, kind)))
             .when(servers::sends_in_the_clear(&address), |card| {
-                card.child(Self::note(
-                    "The server uses plain HTTP, so documents travel unencrypted.",
-                ))
+                card.child(Self::note(match kind {
+                    LinkServer::NoSignIn => {
+                        "The server uses plain HTTP, so documents travel unencrypted."
+                    }
+                    LinkServer::Ticket | LinkServer::SignsIn => {
+                        "The server uses plain HTTP, so the token and documents travel \
+                         unencrypted."
+                    }
+                }))
             })
             .child(
                 div()
@@ -1913,9 +1899,49 @@ impl Studio {
     }
 }
 
+/// The question's explanation of what adding a link's server does.
+fn unknown_server_note(address: &str, kind: LinkServer) -> String {
+    let what = match kind {
+        LinkServer::Ticket => {
+            format!("Studio connects to {address} with the PSF Guard account that made the link.")
+        }
+        LinkServer::SignsIn => "This server has sign-in. Studio shows a code to allow in \
+                                the browser, then opens the target."
+            .to_string(),
+        LinkServer::NoSignIn => "This server has no sign-in, so anyone who can reach it can \
+                                 read and change its documents."
+            .to_string(),
+    };
+    format!(
+        "A PSF Guard link opens a target on {address}, a server Studio is not connected to. \
+         {what} Add the server only if you opened the link yourself and you know the server."
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_to_a_server_not_in_the_list_asks_before_it_connects() {
+        // A known server opens with its connection, ticket or not.
+        assert_eq!(link_step(true, true), LinkStep::Open);
+        assert_eq!(link_step(true, false), LinkStep::Open);
+        // A ticket is not traded until the person adds the server.
+        assert_eq!(link_step(false, true), LinkStep::Ask(LinkServer::Ticket));
+        // A link without a ticket is only checked for sign-in; the check
+        // leads to the question, never to a connect.
+        assert_eq!(link_step(false, false), LinkStep::Check);
+        for kind in [
+            LinkServer::Ticket,
+            LinkServer::SignsIn,
+            LinkServer::NoSignIn,
+        ] {
+            let note = unknown_server_note("https://guard.example", kind);
+            assert!(note.contains("https://guard.example"), "{note}");
+            assert!(note.contains("Add the server only if"), "{note}");
+        }
+    }
 
     #[test]
     fn a_save_reads_as_how_long_ago_it_was() {

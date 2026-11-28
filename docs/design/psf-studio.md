@@ -375,15 +375,18 @@ that person's role.
   when the person clicks the button: one use, about a minute. Studio trades
   the ticket at `/api/auth/studio/token` for a token, as if the person had
   approved a code.
-- Before Studio stores a token from a link, it asks “Connect to <server> as
-  <username>?”. A link can come from anywhere, and a ticket from someone
-  else's server would otherwise connect Studio to that server without the
-  person choosing it.
+- Before Studio contacts a server that is not in its list to connect, it
+  asks “Add <server> to PSF Studio?” and goes on only on **Add and open**.
+  A link can come from anywhere, and a link to someone else's server would
+  otherwise connect Studio to that server without the person choosing it.
+  Only after **Add and open** does Studio trade the link's ticket or start
+  a code connect.
 - A link with no ticket to a server Studio is not connected to, such as one
-  opened with a middle click, is checked first. On a server with sign-in,
-  Studio starts the code connect and opens the target once the person
-  allows the code. On a server without sign-in, Studio asks “Add <server>
-  to PSF Studio?” and adds it only on **Add and open**.
+  opened with a middle click, is checked first, so the question can say
+  whether the server has sign-in. On a server with sign-in, **Add and
+  open** starts the code connect, and Studio opens the target once the
+  person allows the code. On a server without sign-in, **Add and open**
+  adds the server and opens the target.
 
 ##### When something goes wrong
 
