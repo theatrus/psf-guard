@@ -671,6 +671,31 @@ pub(super) fn beneath_other_layers(document: &Document) -> std::collections::Has
     found
 }
 
+/// The steps of the adjustment layers on top of the stack, by their ids: the
+/// shown layers outside any group, above which only such layers lie, that
+/// change the picture as a Finish step does.
+fn steps_on_top(document: &Document) -> std::collections::HashSet<Uuid> {
+    document
+        .layers()
+        .iter()
+        .rev()
+        .filter(|layer| layer.visible)
+        .map_while(|layer| {
+            layer
+                .source
+                .adjustment_step()
+                .filter(|step| layer.group.is_none() && is_step_layer(step))
+        })
+        .map(|step| step.id)
+        .collect()
+}
+
+/// Whether a step is Tone with Texture, which measures the picture's noise.
+fn has_texture(step: &StepRecord) -> bool {
+    matches!(&step.kind, StepKind::Operation { operation, settings, .. }
+        if operation == tone_step::OPERATION && tone_step::from_settings(settings).texture != 0.0)
+}
+
 /// An output stretch step's settings, when it is one.
 fn output_stretch_config(step: &StepRecord) -> Option<seiza_stretch::StretchConfig> {
     match &step.kind {
@@ -1365,6 +1390,63 @@ fn push_heal(
     }
 }
 
+/// The offset a heal of `stroke` copies from, with its whole source inside
+/// an image of `size`. A source outside the image has nothing to copy: the
+/// canvas would copy what is around the image, and an export would leave
+/// the pixels as they are.
+///
+/// `wanted` is the offset an Option-click set, moved inside the image when
+/// its source is not. Without one, the source is three radii away: to the
+/// right, or the first of left, below and above that fits.
+pub(super) fn heal_offset_inside(
+    stroke: &Stroke,
+    wanted: Option<[i64; 2]>,
+    size: (u32, u32),
+) -> [i64; 2] {
+    let reach = stroke.radius.max(0.0);
+    // For each axis, the offsets whose source stays inside the image.
+    let range = |axis: usize, limit: u32| -> Option<(i64, i64)> {
+        let (low, high) = stroke
+            .points
+            .iter()
+            .map(|point| point[axis])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), value| {
+                (low.min(value), high.max(value))
+            });
+        if limit == 0 || !low.is_finite() || !high.is_finite() {
+            return None;
+        }
+        let least = (reach - low).ceil() as i64;
+        let most = (limit as f32 - reach - high).floor() as i64;
+        (least <= most).then_some((least, most))
+    };
+    let ranges = [range(0, size.0), range(1, size.1)];
+    let fits = |offset: [i64; 2]| {
+        ranges
+            .iter()
+            .zip(offset)
+            .all(|(range, value)| range.is_none_or(|(least, most)| (least..=most).contains(&value)))
+    };
+    let inside = |offset: [i64; 2]| -> [i64; 2] {
+        std::array::from_fn(|axis| match ranges[axis] {
+            Some((least, most)) => offset[axis].clamp(least, most),
+            // A stroke as wide as the image: the source is left as set.
+            None => offset[axis],
+        })
+    };
+    match wanted {
+        Some(offset) => inside(offset),
+        None => {
+            let away = (stroke.radius * 3.0) as i64;
+            let tries = [[away, 0], [-away, 0], [0, away], [0, -away]];
+            tries
+                .into_iter()
+                .find(|offset| fits(*offset))
+                .unwrap_or_else(|| inside(tries[0]))
+        }
+    }
+}
+
 /// What a pane's label names: the place the pane draws, which is the place
 /// its scene was built for, and the place a newer scene is being built for,
 /// if the pane is on its way there. A pane with no scene yet names the place
@@ -1413,19 +1495,22 @@ pub(super) fn needs_picture(document: &Document) -> bool {
 
 impl Scene {
     /// What the combined picture is made of, as a number that changes when
-    /// it does: the store's tiles, the layers with their stretches, masks
-    /// and heals, the inputs' states and the crop.
+    /// it does: the store's tiles, the samples of the bands that their
+    /// stretches are analysed from (`bands_generation`), the layers with
+    /// their stretches, masks and heals, the narrowband balance, the planes
+    /// worked out from the whole image, the inputs' states and the crop.
     pub(super) fn picture_id(
         &self,
         source_generation: u64,
+        bands_generation: u64,
         states: &[BandState],
         crop: Option<[f32; 4]>,
     ) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&source_generation, &mut hasher);
+        std::hash::Hash::hash(&(source_generation, bands_generation), &mut hasher);
         std::hash::Hash::hash(
             &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
                 self.headroom,
                 self.knee,
                 self.layers,
@@ -1434,6 +1519,8 @@ impl Scene {
                 self.layer_stretches,
                 self.computed,
                 self.heals,
+                self.balance,
+                self.planes,
                 states,
                 crop,
             ),
@@ -1476,6 +1563,63 @@ pub(super) fn scene(
     chains: &mut output_stretch::ResolvedChains,
     view_stretch: &[StretchModel],
 ) -> (Scene, Vec<BandState>) {
+    let (scene, states, _) = scene_sampled_at(
+        document,
+        bands,
+        view,
+        version,
+        picture_samples,
+        chains,
+        view_stretch,
+    );
+    (scene, states)
+}
+
+/// The scene of the final picture that the canvas samples for the steps on
+/// top that read samples of the picture: the output stretches resolved from
+/// it and Texture. The scene ends beneath the first of them, so a stretch is
+/// not resolved from samples it is already in, nor from the steps above it.
+pub(super) fn sampled_scene(
+    document: &Document,
+    bands: &Bands,
+    version: u64,
+    chains: &mut output_stretch::ResolvedChains,
+    view_stretch: &[StretchModel],
+) -> (Scene, Vec<BandState>) {
+    let (mut scene, states, sampled_at) = scene_sampled_at(
+        document,
+        bands,
+        &Place::Final.view(),
+        version,
+        None,
+        chains,
+        view_stretch,
+    );
+    // A step from there up that is drawn in the stack, such as one behind a
+    // shared mask, ends the sampled scene. Only steps on top lie above it.
+    if let Some(at) = sampled_at
+        && let Some(cut) = scene
+            .layers
+            .iter()
+            .position(|layer| matches!(layer.mark, Mark::Step(index) if index >= at))
+    {
+        scene.layers.truncate(cut);
+        scene.heals.retain(|heal| heal.layer < cut);
+    }
+    (scene, states)
+}
+
+/// [`scene`], and the place in the scene's steps from which the picture's
+/// samples leave the steps out.
+fn scene_sampled_at(
+    document: &Document,
+    bands: &Bands,
+    view: &View,
+    version: u64,
+    picture_samples: Option<(u64, &[f32])>,
+    chains: &mut output_stretch::ResolvedChains,
+    view_stretch: &[StretchModel],
+) -> (Scene, Vec<BandState>, Option<usize>) {
     let planned = plan(document, view);
     let mut states = vec![BandState::default(); bands.len()];
     let mut layers: Vec<Layer> = Vec::new();
@@ -1567,6 +1711,21 @@ pub(super) fn scene(
     let (alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
         .into_iter()
         .partition(|step| beneath_others.contains(&step.id));
+    // The picture is sampled beneath the first step on top of the stack
+    // that reads the samples: the first stretch of the chain, which is
+    // resolved from them. With no chain, beneath the first Tone step whose
+    // Texture measures them. Each stretch of a chain is resolved from the
+    // samples with only the stretches before it applied, so a chain decides
+    // the place.
+    let on_top_steps = steps_on_top(document);
+    let reads_samples = |step: &StepRecord| {
+        on_top_steps.contains(&step.id)
+            && if chained.is_empty() {
+                has_texture(step)
+            } else {
+                chained.iter().any(|chained| chained.id == step.id)
+            }
+    };
     let configs: Vec<_> = chained
         .iter()
         .filter_map(|step| output_stretch_config(step))
@@ -1603,9 +1762,14 @@ pub(super) fn scene(
     }
     // What each layer marked as a step does.
     let mut steps: Vec<FinishKind> = Vec::new();
-    // The steps in the stack so far, for Texture, which measures the
-    // picture's noise as the steps before it leave it.
+    // The steps in the stack since the place the picture is sampled, for
+    // Texture, which measures the picture's noise as the steps before it
+    // leave it.
     let mut stacked: Vec<FinishStep> = Vec::new();
+    // Where the picture is sampled, as the place in `steps` of the first
+    // step on top that reads the samples: the steps from there up are left
+    // out of the samples.
+    let mut sampled_at: Option<usize> = None;
     for entry in entries {
         let name = |layer: Option<&LayerRecord>| {
             layer.map_or("a layer".to_string(), |layer| layer.name.clone())
@@ -1755,6 +1919,10 @@ pub(super) fn scene(
                 } if adjustment_kind(operation).is_some() => (operation, settings),
                 LayerSource::Adjust { step } => {
                     if layer.visible {
+                        if sampled_at.is_none() && reads_samples(step) {
+                            sampled_at = Some(steps.len());
+                            stacked.clear();
+                        }
                         let mut parts = StackParts {
                             layers: &mut layers,
                             layer_bands: &mut layer_bands,
@@ -1780,10 +1948,13 @@ pub(super) fn scene(
                             Pushed::Layer => masked.push((layers.len() - 1, layer)),
                             Pushed::Channels(count) => masked
                                 .extend((layers.len() - count..layers.len()).map(|at| (at, layer))),
-                            // Every index into the old layers goes with them.
+                            // Every index into the old layers goes with them,
+                            // and the picture starts again from the tool's
+                            // image.
                             Pushed::Replaced => {
                                 masked.clear();
                                 shared_wanted.clear();
+                                sampled_at = None;
                             }
                             Pushed::Nothing => {}
                         }
@@ -2093,6 +2264,7 @@ pub(super) fn scene(
         masked.clear();
         shared_wanted.clear();
         steps.clear();
+        sampled_at = None;
         push_tool_image(
             &mut layers,
             &mut layer_bands,
@@ -2341,8 +2513,6 @@ pub(super) fn scene(
                 })
                 .collect()
         };
-        let added = mask_for(strokes(StrokeMode::Add));
-        let removed = mask_for(strokes(StrokeMode::Subtract));
         let Some(shared) = shared else {
             // A layer is never drawn without its mask.
             layers[at].opacity = 0.0;
@@ -2360,6 +2530,10 @@ pub(super) fn scene(
             omitted.push(format!("{name}, behind two shared masks"));
             continue;
         }
+        // Made only for a mask that is drawn, so an entry left out uploads
+        // no strokes.
+        let added = mask_for(strokes(StrokeMode::Add));
+        let removed = mask_for(strokes(StrokeMode::Subtract));
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
@@ -2375,6 +2549,9 @@ pub(super) fn scene(
     // GPU draws with the pixels around each one: a heal, or Tone's local
     // contrast.
     let mut on_top = Vec::new();
+    // Of the steps drawn as Finish steps, how many lie beneath the place
+    // the picture is sampled.
+    let mut sampled_finish = 0;
     while let Some(last) = layers.last()
         && let Mark::Step(index) = last.mark
         && last.computed.is_none()
@@ -2386,12 +2563,16 @@ pub(super) fn scene(
             mask: last.mask,
             range: last.range,
         });
+        if sampled_at.is_none_or(|at| index < at) {
+            sampled_finish += 1;
+        }
         layers.pop();
     }
     on_top.reverse();
     // Steps of the stack drawn as Finish steps are part of the combined
-    // picture; the Finish stage's own come after them.
-    let stacked_finish = on_top.len();
+    // picture; the Finish stage's own come after them. The samples of the
+    // combined picture leave out those from where it is sampled up.
+    let stacked_finish = sampled_finish;
     on_top.append(&mut finish);
     let finish = on_top;
     // The narrowband balance, once resolved for these stretches.
@@ -2424,7 +2605,7 @@ pub(super) fn scene(
         wanted_planes,
         place: None,
     };
-    (scene, states)
+    (scene, states, sampled_at)
 }
 
 impl Studio {
@@ -2928,10 +3109,10 @@ impl Studio {
             }
             Tool::Heal => {
                 // Copy from where an Option-click set, or from three radii
-                // to the right.
-                let offset = self
-                    .heal_offset
-                    .unwrap_or([(stroke.radius * 3.0) as i64, 0]);
+                // away, to the right where the image has room. The source
+                // is kept inside the image.
+                let size = self.canvas.read(|shared| shared.canvas.document_size);
+                let offset = heal_offset_inside(&stroke, self.heal_offset, size);
                 if let Some(row) = self.add_heal(stroke, offset) {
                     self.selected = row;
                 }
@@ -4547,6 +4728,258 @@ mod tests {
             "the Tone step is drawn as a Finish step"
         );
         assert_eq!(drawn.combined(&[]).finish.len(), drawn.finish.len());
+    }
+
+    /// A document of H-alpha and OIII with nothing on the picture, and its
+    /// bands.
+    fn bare_document() -> (crate::studio_model::Document, super::Bands) {
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = super::flow_document(&inputs);
+        let adjustments: Vec<_> = document
+            .layers()
+            .iter()
+            .filter(|layer| layer.source.is_adjustment())
+            .map(|layer| layer.id)
+            .collect();
+        for id in adjustments {
+            document.remove_layer(id);
+        }
+        let mut bands = super::Bands::default();
+        bands.names = inputs.to_vec();
+        bands.tile_band = vec![0, 1];
+        bands.steps = vec![Vec::new(), Vec::new()];
+        (document, bands)
+    }
+
+    fn picture_step(
+        operation: &str,
+        settings: serde_json::Value,
+    ) -> crate::studio_model::StepRecord {
+        crate::studio_model::StepRecord::new(crate::studio_model::StepKind::Operation {
+            operation: operation.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings,
+        })
+    }
+
+    /// The output stretches on top are resolved from samples of the picture
+    /// beneath the first of them, not from samples they are already in; a
+    /// Tone step above them is left out of the samples as well.
+    #[test]
+    fn the_picture_is_sampled_beneath_the_first_stretch_on_top() {
+        use super::{new_stretch, sampled_scene, scene};
+        use crate::canvas::Mark;
+        use crate::studio_model::{flow_operations, MaskRecord, Place, SharedMask};
+        use seiza_compose::picture::FinishKind;
+        let (mut document, bands) = bare_document();
+        let tone = || {
+            picture_step(
+                crate::tone_step::OPERATION,
+                crate::tone_step::new_settings(),
+            )
+        };
+        let stretch = |kind: &str| {
+            picture_step(
+                flow_operations::OUTPUT_STRETCH,
+                serde_json::json!({ "model": new_stretch(kind), "color_strategy": "linked" }),
+            )
+        };
+        // Tone, then GHS and an automatic stretch, then Tone again.
+        document.add_picture_step(tone());
+        document.add_picture_step(stretch("ghs"));
+        document.add_picture_step(stretch("auto-mtf"));
+        let top = document.add_picture_step(tone());
+        let draw = |document: &crate::studio_model::Document| {
+            scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut Default::default(),
+                &[],
+            )
+            .0
+        };
+        let sampled = |document: &crate::studio_model::Document| {
+            sampled_scene(document, &bands, 0, &mut Default::default(), &[]).0
+        };
+        let kinds = |steps: &[seiza_compose::picture::FinishStep]| -> Vec<&'static str> {
+            steps
+                .iter()
+                .map(|step| match step.kind {
+                    FinishKind::Tone(_) => "tone",
+                    FinishKind::Stretch(_) => "stretch",
+                    _ => "other",
+                })
+                .collect()
+        };
+        // The automatic stretch waits for samples; the rest are drawn.
+        let drawn = draw(&document);
+        assert_eq!(kinds(&drawn.finish), ["tone", "stretch", "tone"]);
+        // The samples hold the first Tone alone: the stretches and the Tone
+        // above them are left out.
+        assert_eq!(kinds(&drawn.combined(&[]).finish), ["tone"]);
+        assert_eq!(kinds(&sampled(&document).combined(&[]).finish), ["tone"]);
+
+        // Behind a shared mask, the top Tone is drawn in the stack, and so
+        // are the steps beneath it. The sampled scene ends at the first
+        // stretch.
+        let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+        document.layer_mut(top).unwrap().mask = Some(MaskRecord::Shared {
+            mask,
+            inverted: false,
+        });
+        let marked = |scene: &super::Scene| -> Vec<&'static str> {
+            scene
+                .layers
+                .iter()
+                .filter_map(|layer| match layer.mark {
+                    Mark::Step(index) => Some(match scene.steps[index] {
+                        FinishKind::Tone(_) => "tone",
+                        FinishKind::Stretch(_) => "stretch",
+                        _ => "other",
+                    }),
+                    _ => None,
+                })
+                .collect()
+        };
+        let drawn = draw(&document);
+        assert_eq!(marked(&drawn), ["tone", "stretch", "tone"]);
+        assert_eq!(marked(&sampled(&document)), ["tone"]);
+    }
+
+    /// The id of the sampled picture follows the bands' samples, the
+    /// narrowband balance and the planes worked out from the whole image.
+    #[test]
+    fn the_picture_id_follows_samples_balance_and_planes() {
+        let mut scene = super::Scene::default();
+        let id = |scene: &super::Scene, bands_generation: u64| {
+            scene.picture_id(1, bands_generation, &[], None)
+        };
+        let first = id(&scene, 0);
+        assert_ne!(first, id(&scene, 1));
+        scene.balance = vec![(1, 0.1, 0.25)];
+        let balanced = id(&scene, 0);
+        assert_ne!(first, balanced);
+        scene.planes = std::sync::Arc::new(vec![(
+            crate::derived::DerivedKey {
+                kind: crate::derived::DerivedKind::Edited { channel: 0 },
+                bands: Vec::new(),
+                states: Vec::new(),
+                range: (0.0, 1.0),
+            },
+            4,
+        )]);
+        assert_ne!(balanced, id(&scene, 0));
+    }
+
+    /// A layer whose shared mask cannot be drawn is left out with its
+    /// mask's touch-ups: they are not uploaded.
+    #[test]
+    fn touch_ups_of_a_mask_left_out_are_not_uploaded() {
+        use super::scene;
+        use crate::studio_model::{MaskRecord, Place, SharedMask, Stroke, StrokeMode};
+        let (mut document, bands) = bare_document();
+        // A mask of an input the bands do not have.
+        let mut shared = SharedMask::new(vec!["sii".to_string()]);
+        shared.touch_ups = vec![
+            Stroke {
+                points: vec![[4.0, 4.0], [20.0, 9.0]],
+                radius: 3.0,
+                hardness: 0.5,
+                mode: StrokeMode::Add,
+            },
+            Stroke {
+                points: vec![[8.0, 8.0]],
+                radius: 3.0,
+                hardness: 0.5,
+                mode: StrokeMode::Subtract,
+            },
+        ];
+        let mask = document.add_mask(shared);
+        let layer = document.layers()[0].id;
+        document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+            mask,
+            inverted: false,
+        });
+        let (drawn, _) = scene(
+            &document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        assert!(drawn
+            .omitted
+            .iter()
+            .any(|words| words.ends_with("for its mask")));
+        assert!(drawn.masks.is_empty(), "{} masks", drawn.masks.len());
+    }
+
+    /// With no stretch on top, Texture measures the picture beneath its
+    /// Tone step, which the samples leave out.
+    #[test]
+    fn texture_measures_the_picture_beneath_its_tone_step() {
+        use super::scene;
+        use crate::studio_model::Place;
+        let (mut document, bands) = bare_document();
+        document.add_picture_step(picture_step(
+            crate::tone_step::OPERATION,
+            crate::tone_step::new_settings(),
+        ));
+        let mut texture = crate::tone_step::new_settings();
+        texture["texture"] = serde_json::json!(0.5);
+        document.add_picture_step(picture_step(crate::tone_step::OPERATION, texture));
+        assert!(super::needs_picture(&document));
+        let (drawn, _) = scene(
+            &document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        assert_eq!(drawn.finish.len(), 2);
+        assert_eq!(drawn.combined(&[]).finish.len(), 1);
+    }
+
+    #[test]
+    fn a_heal_copies_from_inside_the_image() {
+        use super::heal_offset_inside;
+        use crate::studio_model::{Stroke, StrokeMode};
+        let stroke = |x: f32, y: f32| Stroke {
+            points: vec![[x, y]],
+            radius: 5.0,
+            hardness: 0.6,
+            mode: StrokeMode::Add,
+        };
+        let size = (100, 60);
+        // Room to the right: three radii there.
+        assert_eq!(heal_offset_inside(&stroke(20.0, 30.0), None, size), [15, 0]);
+        // At the right edge, to the left.
+        assert_eq!(
+            heal_offset_inside(&stroke(90.0, 30.0), None, size),
+            [-15, 0]
+        );
+        // A source set outside the image is moved to its edge.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([80, -40]), size),
+            [45, -25]
+        );
+        // One inside is left as it is.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([-20, 10]), size),
+            [-20, 10]
+        );
+        // With no image yet, nothing is moved.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([500, 0]), (0, 0)),
+            [500, 0]
+        );
     }
 
     #[test]

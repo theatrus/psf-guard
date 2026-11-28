@@ -8,7 +8,7 @@
 //! The worker writes the scenes to the canvas, which the render thread
 //! draws, and leaves what the UI thread needs to know for it to pick up.
 
-use super::panes::{balance_source, beneath_other_layers, needs_picture, scene};
+use super::panes::{balance_source, beneath_other_layers, needs_picture, sampled_scene, scene};
 use super::{picture_patches, CanvasHandle, PictureRequest, Scene};
 use crate::output_stretch::ResolvedChains;
 use crate::store_tiles::{BandState, BandStretch, Bands};
@@ -246,8 +246,13 @@ impl SceneWorker {
 #[derive(Default)]
 struct Caches {
     bands_generation: u64,
+    source_generation: u64,
     /// Stretch analyses already made, by each band's state.
     analysed: Vec<(Vec<BandState>, Arc<Vec<BandStretch>>)>,
+    /// The id of what the narrowband balance in `chains` was resolved
+    /// from, with the bands' samples: `None` when it is not resolved for
+    /// the samples in hand.
+    balance_id: Option<u64>,
     chains: ResolvedChains,
     picture_wanted: Option<u64>,
     final_wanted: Option<u64>,
@@ -255,6 +260,23 @@ struct Caches {
 }
 
 impl Caches {
+    /// Called before a job reads anything kept. New samples of the bands,
+    /// or a new store: every analysis is made again, and the balance is
+    /// resolved again. Until it is, the canvas keeps the balance and the
+    /// samples beneath stretches it has, unless they are of another store.
+    fn follow_generations(&mut self, bands_generation: u64, source_generation: u64) {
+        if self.bands_generation != bands_generation {
+            self.bands_generation = bands_generation;
+            self.analysed.clear();
+            self.balance_id = None;
+        }
+        if self.source_generation != source_generation {
+            self.source_generation = source_generation;
+            self.chains.balance = None;
+            self.chains.beneath.clear();
+        }
+    }
+
     fn analysis(&mut self, bands: &Bands, states: &[BandState]) -> Arc<Vec<BandStretch>> {
         if let Some((_, known)) = self.analysed.iter().find(|(at, _)| at == states) {
             return known.clone();
@@ -300,6 +322,7 @@ fn run(
         // Scenes a newer request replaces are not drawn: they may be of a
         // store the canvas no longer shows.
         let superseded = || shared.0.lock().expect("scene worker").job.is_some();
+        caches.follow_generations(job.bands_generation, job.source_generation);
         prepare_beneath(&job, &mut caches, beneath);
         prepare_balance(&job, &mut caches, beneath);
         *published.lock().expect("published") = caches.chains.resolved();
@@ -386,7 +409,12 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         beneath.stretches = caches.analysis(&job.band_info, &states);
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         std::hash::Hash::hash(
-            &beneath.picture_id(job.source_generation, &states, job.crop),
+            &beneath.picture_id(
+                job.source_generation,
+                job.bands_generation,
+                &states,
+                job.crop,
+            ),
             &mut hasher,
         );
         std::hash::Hash::hash(&beneath.finish_words(), &mut hasher);
@@ -434,16 +462,18 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         &states,
     ) else {
         caches.chains.balance = None;
+        caches.balance_id = None;
         return;
     };
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&(source.id, job.bands_generation), &mut hasher);
-    let id = std::hash::Hasher::finish(&hasher);
-    if caches
-        .chains
-        .balance
-        .as_ref()
-        .is_some_and(|(known, _)| *known == source.id)
+    // The balance is resolved from the bands' samples as well: new samples
+    // resolve it again, though the stretches are the same.
+    let id = balance_id(source.id, job.bands_generation);
+    if caches.balance_id == Some(id)
+        && caches
+            .chains
+            .balance
+            .as_ref()
+            .is_some_and(|(known, _)| *known == source.id)
     {
         return;
     }
@@ -459,6 +489,7 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
             .map(|((band, _), curve)| (*band, curve[0], curve[1]))
             .collect();
         caches.chains.balance = Some((source.id, list));
+        caches.balance_id = Some(id);
         return;
     }
     picture.stretches = caches.analysis(&job.band_info, &states);
@@ -482,6 +513,14 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         id,
         work: Box::new(move || balance_quarter(&reads, width, height, &options)),
     });
+}
+
+/// The id of a narrowband balance resolved from `source` with the bands'
+/// samples of `bands_generation`.
+fn balance_id(source: u64, bands_generation: u64) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::hash::Hash::hash(&(source, bands_generation), &mut hasher);
+    std::hash::Hasher::finish(&hasher)
 }
 
 /// The narrowband balance of H-alpha, OIII and maybe SII, each at a quarter
@@ -532,10 +571,6 @@ fn build(
     canvas: &CanvasHandle,
     superseded: &dyn Fn() -> bool,
 ) -> Option<SceneOutcome> {
-    if caches.bands_generation != job.bands_generation {
-        caches.bands_generation = job.bands_generation;
-        caches.analysed.clear();
-    }
     let samples = job
         .picture_samples
         .as_ref()
@@ -650,20 +685,24 @@ fn picture_request(job: &SceneJob, caches: &mut Caches) -> Option<Option<Arc<Pic
         return caches.picture_wanted.take().map(|_| None);
     }
     // Stretches beneath other layers are drawn in the sampled picture, from
-    // the samples of what is beneath them.
+    // the samples of what is beneath them. The picture is sampled beneath
+    // the steps on top that read the samples.
     let mut chains = ResolvedChains::from_resolved(&caches.chains.resolved());
-    let (mut scene, states) = scene(
+    let (mut scene, states) = sampled_scene(
         &job.document,
         &job.band_info,
-        &Place::Final.view(),
         job.scene_version,
-        None,
         &mut chains,
         &job.view_stretch,
     );
     scene.stretches = caches.analysis(&job.band_info, &states);
     let (patches, size) = picture_patches(patch_rect(job));
-    let id = scene.picture_id(job.source_generation, &states, job.crop);
+    let id = scene.picture_id(
+        job.source_generation,
+        job.bands_generation,
+        &states,
+        job.crop,
+    );
     if caches.picture_wanted == Some(id) {
         return None;
     }
@@ -681,6 +720,35 @@ fn picture_request(job: &SceneJob, caches: &mut Caches) -> Option<Option<Arc<Pic
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// New samples of the bands make the analyses and the balance again;
+    /// a new store also drops the balance and the samples beneath
+    /// stretches, which are of the store before.
+    #[test]
+    fn new_samples_and_a_new_store_are_followed_before_a_job_reads_them() {
+        let mut caches = Caches::default();
+        caches
+            .analysed
+            .push((Vec::new(), Arc::new(Vec::<BandStretch>::new())));
+        caches.balance_id = Some(balance_id(3, 0));
+        caches.chains.balance = Some((3, vec![(1, 0.1, 0.2)]));
+        caches
+            .chains
+            .beneath
+            .insert(uuid::Uuid::new_v4(), (5, Arc::new(Vec::new())));
+        caches.follow_generations(1, 0);
+        assert!(caches.analysed.is_empty());
+        assert_eq!(caches.balance_id, None);
+        // The same store: the balance and samples in hand are drawn until
+        // new ones are resolved.
+        assert!(caches.chains.balance.is_some());
+        assert_eq!(caches.chains.beneath.len(), 1);
+        caches.follow_generations(1, 1);
+        assert!(caches.chains.balance.is_none());
+        assert!(caches.chains.beneath.is_empty());
+        // The balance's id differs for the samples of each generation.
+        assert_ne!(balance_id(3, 0), balance_id(3, 1));
+    }
 
     /// H-alpha bright, OIII faint: OIII gets a curve, through each band's
     /// transfer, and H-alpha, the reference, none.

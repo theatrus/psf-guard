@@ -4,9 +4,6 @@
 /// The bins of each channel, across 0 to 1.
 pub const BINS: usize = 128;
 
-/// Rec. 709 luminance, as the canvas weighs it.
-const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
-
 /// A value at or past this is clipped to white; at or below its distance
 /// from 0, to black.
 const CLIPPED: f32 = 1.0 / 1024.0;
@@ -45,7 +42,9 @@ impl Histogram {
             for (channel, value) in pixel.iter().enumerate() {
                 bins[channel][bin(*value)] += 1;
             }
-            let luminance = LUMA[0] * pixel[0] + LUMA[1] * pixel[1] + LUMA[2] * pixel[2];
+            // The samples are in the canvas's working space, so luminance
+            // is weighed as Seiza weighs it there.
+            let luminance = crate::canvas::WORKING_SPACE.luma(*pixel);
             bins[3][bin(luminance)] += 1;
             if pixel.iter().any(|value| *value >= peak * (1.0 - CLIPPED)) {
                 white += 1;
@@ -99,6 +98,17 @@ mod tests {
         assert_eq!(histogram.bins[1][BINS / 4], 2);
         assert_eq!(histogram.bins[1][BINS / 2], 1);
         assert_eq!(histogram.peak(), 2);
+    }
+
+    #[test]
+    fn luminance_is_weighed_in_the_working_space() {
+        // Blue at full: Rec. 2020 gives it 0.0593 of white, Rec. 709 0.0722.
+        let histogram = Histogram::of(&[0.0, 0.0, 1.0], 1, 1.0);
+        let bin = histogram.bins[3]
+            .iter()
+            .position(|count| *count == 1)
+            .unwrap();
+        assert_eq!(bin, (0.0593 * BINS as f32) as usize);
     }
 
     #[test]
