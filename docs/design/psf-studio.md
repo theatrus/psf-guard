@@ -318,7 +318,9 @@ that person's role.
 ##### What PSF Guard adds
 
 - `POST /api/auth/studio/connect`, open without sign-in and rate-limited
-  like `/api/auth/login`. Studio sends its computer name. The server returns
+  apart from `/api/auth/login`, so starting connects never blocks a person
+  from signing in. A pending connect is kept for at least three minutes
+  however many others start. Studio sends its computer name. The server returns
   a secret connect id, a short user code, the approval page's address, an
   expiry ten minutes away and a polling interval. The server keeps pending
   connects in memory, as it keeps pairing codes.
@@ -377,6 +379,11 @@ that person's role.
   <username>?”. A link can come from anywhere, and a ticket from someone
   else's server would otherwise connect Studio to that server without the
   person choosing it.
+- A link with no ticket to a server Studio is not connected to, such as one
+  opened with a middle click, is checked first. On a server with sign-in,
+  Studio starts the code connect and opens the target once the person
+  allows the code. On a server without sign-in, Studio asks “Add <server>
+  to PSF Studio?” and adds it only on **Add and open**.
 
 ##### When something goes wrong
 
@@ -519,11 +526,18 @@ All below `/api/db/{db}/studio-documents`, which the Studio token scope
 allows:
 
 - `GET ?project=&target=`: the documents of a project or target.
-- `POST`: a new document, with its first revision.
+- `POST`: a new document, with its first revision. Studio chooses the
+  document's `id` and keeps it in the picture's link before it sends the
+  create. A create sent again with that id, after its reply was lost,
+  answers the document the first one made; it answers 409 when another
+  save came after it.
 - `GET /{id}` and `GET /{id}/revisions/{revision}`: the record and a
   revision's JSON.
 - `PUT /{id}` with the revision the save started from. When another save
-  arrived first, the server answers 409 with the newer revision.
+  arrived first, the server answers 409 with the newer revision. Each
+  revision records the SHA-256 of its text: a save sent again after a lost
+  reply, whose text is the current revision's and whose base is the one
+  before it, is answered as saved.
 - `HEAD` and `PUT /files/{sha256}`: check for a file, and upload it. The
   server checks the hash and limits the size.
 - `GET /files/{sha256}`: download a file.

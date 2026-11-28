@@ -76,6 +76,15 @@
   the same document, the second keeps its edits and offers **Save as a copy**
   or **Open the newer version**. Quitting PSF Studio saves to the server
   first.
+- PSF Studio asks before it adds a server from a link. A link to a server
+  with sign-in that Studio is not connected to starts the code connect, and
+  the target opens once you allow the code. A link to a server without
+  sign-in opens only after you click **Add and open**. Large exports now
+  reach the project: Studio no longer stops an upload or a download after
+  30 seconds. When Studio is signed out of a server, opening a target says
+  so instead of reporting that the target has no channel stacks. A save
+  sent again after a lost reply no longer shows a conflict or makes a
+  second document.
 - A project's stacks page lists its PSF Studio documents, with a preview,
   who saved each one and from which computer, the exports to download,
   **Open in PSF Studio**, and for an editor **Save as a Color setup** and
