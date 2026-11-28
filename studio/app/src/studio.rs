@@ -1834,10 +1834,27 @@ impl Studio {
     }
 }
 
+/// Core Graphics' color space, which Studio only passes along by pointer.
+/// Its encoding is the one `CAMetalLayer.colorspace` declares, so the
+/// return-type check of a debug build accepts the message.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct CGColorSpace {
+    _opaque: [u8; 0],
+}
+
+// SAFETY: a `CGColorSpaceRef` is a pointer to this opaque struct, encoded
+// as `^{CGColorSpace=}`.
+#[cfg(target_os = "macos")]
+unsafe impl objc2::encode::RefEncode for CGColorSpace {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGColorSpace", &[]));
+}
+
 #[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGColorSpaceCopyName(space: *const std::ffi::c_void) -> *mut AnyObject;
+    fn CGColorSpaceCopyName(space: *const CGColorSpace) -> *mut AnyObject;
 }
 
 /// Describes the Metal layer wgpu draws the canvas into: its pixel format,
@@ -1870,7 +1887,7 @@ unsafe fn layer_description(view: &AnyObject) -> Option<String> {
             }
             let pixel_format: usize = msg_send![layer, pixelFormat];
             let extended: bool = msg_send![layer, wantsExtendedDynamicRangeContent];
-            let space: *const std::ffi::c_void = msg_send![layer, colorspace];
+            let space: *const CGColorSpace = msg_send![layer, colorspace];
             let name = if space.is_null() {
                 "none set".to_string()
             } else {
