@@ -8,8 +8,9 @@
 use super::panes::scene;
 use super::Studio;
 use crate::canvas::WORKING_SPACE;
+use crate::derived::DerivedKind;
 use crate::store_tiles::StoreSource;
-use crate::studio_model::Place;
+use crate::studio_model::{FileStamp, Place, StageKind};
 use gpui::Context;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
@@ -25,19 +26,29 @@ pub(super) struct ExportRun {
     /// The share of the picture rendered, in thousandths.
     progress: AtomicU32,
     stop: AtomicBool,
-    /// Set when the export has ended: the file written, or why not.
-    done: Mutex<Option<Result<(), String>>>,
+    /// Set when the export has ended: the file written, with its stamp for
+    /// an editor, or why it was not.
+    done: Mutex<Option<Result<Option<FileStamp>, String>>>,
     /// For an editor: the key for everything before the junction when the
     /// file was written. The file then opens in its default app.
     for_editor: Option<String>,
     /// Where a small image of the picture is written, for a picture on a
     /// server: the preview its document's list shows.
     pub preview: Option<PathBuf>,
+    /// The picture the export was started for. When another picture is
+    /// open by the time it ends, the file is kept but nothing is recorded
+    /// in the open picture's document.
+    picture: super::tools::PictureId,
 }
 
 impl ExportRun {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the export has ended.
+    pub(super) fn ended(&self) -> bool {
+        self.done.lock().map_or(true, |done| done.is_some())
     }
 }
 
@@ -123,8 +134,14 @@ impl Studio {
             return;
         };
         // The scene is built on the export's thread, from the document as
-        // it is now.
-        let document = self.document.clone();
+        // it is now. An editor gets Studio's own picture, never a file an
+        // editor saved before, so its edit is not exported as the result.
+        let mut document = self.document.clone();
+        let mut planes = self.derived.clone();
+        if for_editor.is_some() {
+            document.junction_mut(StageKind::Finish).use_computed();
+            planes.retain(|plane| !matches!(plane.key.kind, DerivedKind::Edited { .. }));
+        }
         let band_info = self.band_info.clone();
         let picture_samples = self.picture_samples.clone();
         let scene_version = self.scene_version;
@@ -141,19 +158,22 @@ impl Studio {
         let region = within(rect, (width, height));
         // An editor reads 16 bits.
         let tiff_float = self.tiff_float && for_editor.is_none();
-        let planes = self.derived.clone();
         let resolved = self.scene_worker.resolved();
+        // A file for an editor is not saved to the server's project, so it
+        // needs no preview.
+        let preview = (self.server_save.linked() && for_editor.is_none()).then(|| {
+            std::env::temp_dir()
+                .join("psf-studio-previews")
+                .join(format!("{}.png", uuid::Uuid::new_v4().simple()))
+        });
         let run = Arc::new(ExportRun {
             path: path.clone(),
             progress: AtomicU32::new(0),
             stop: AtomicBool::new(false),
             done: Mutex::new(None),
             for_editor,
-            preview: self.server_save.linked().then(|| {
-                std::env::temp_dir()
-                    .join("psf-studio-previews")
-                    .join(format!("{}.png", uuid::Uuid::new_v4().simple()))
-            }),
+            preview,
+            picture: self.picture_id(),
         });
         self.export = Some(run.clone());
         self.tell_export(&format!("Exporting {}…", file_name(&path)));
@@ -173,7 +193,15 @@ impl Studio {
             );
             final_scene.stretches = Arc::new(band_info.stretches(&states).unwrap_or_default());
             let picture = final_scene.picture(&[]);
-            let result = export(&picture, &store, &planes, region, tiff_float, &run);
+            let result =
+                export(&picture, &store, &planes, region, tiff_float, &run).and_then(|()| {
+                    // An editor's file is stamped here, off the UI thread:
+                    // hashing a large file takes time.
+                    run.for_editor
+                        .as_ref()
+                        .map(|_| FileStamp::of(&run.path).map_err(|error| error.to_string()))
+                        .transpose()
+                });
             *run.done.lock().expect("export result") = Some(result);
         });
     }
@@ -185,31 +213,51 @@ impl Studio {
         };
         let done = run.done.lock().expect("export result").take();
         let name = file_name(&run.path);
+        let Some(done) = done else {
+            let share = run.progress.load(Ordering::Relaxed) as f32 / 10.0;
+            self.tell_export(&format!("Exporting {name}: {share:.0}%"));
+            return;
+        };
+        self.export = None;
+        let current = run.picture == self.picture_id();
         match done {
-            None => {
-                let share = run.progress.load(Ordering::Relaxed) as f32 / 10.0;
-                self.tell_export(&format!("Exporting {name}: {share:.0}%"));
+            // Another picture opened while the file was written: the file
+            // stays, and the picture now open records nothing of it.
+            Ok(_) if !current => {
+                remove_preview(&run);
+                self.tell_export(&format!(
+                    "Exported {name} from the picture open before this one."
+                ));
             }
-            Some(Ok(())) => {
-                self.export = None;
-                match &run.for_editor {
-                    Some(upstream) => match self.exported_for_editor(&run.path, upstream) {
+            Ok(stamp) => match (&run.for_editor, stamp) {
+                (Some(upstream), Some(stamp)) => {
+                    match self.exported_for_editor(&run.path, upstream, stamp) {
                         Ok(()) => self.tell_export(&format!(
                             "Opened {name} in its default app. Save it there to bring the edit back."
                         )),
-                        Err(reason) => self.tell_export(&format!("{name} was written, but {reason}")),
-                    },
-                    None => {
-                        self.tell_export(&format!("Exported {name}."));
-                        self.export_finished(&run.path, run.preview.clone());
+                        Err(reason) => {
+                            self.tell_export(&format!("{name} was written, but {reason}"))
+                        }
                     }
                 }
-            }
-            Some(Err(reason)) => {
-                self.export = None;
+                _ => {
+                    self.tell_export(&format!("Exported {name}."));
+                    self.export_finished(&run.path, run.preview.clone());
+                }
+            },
+            Err(reason) => {
+                remove_preview(&run);
                 self.tell_export(&format!("{name} was not exported: {reason}"));
             }
         }
+    }
+}
+
+/// Removes the preview an export wrote for its picture's server, when the
+/// export will not be sent there.
+fn remove_preview(run: &ExportRun) {
+    if let Some(preview) = &run.preview {
+        let _ = std::fs::remove_file(preview);
     }
 }
 

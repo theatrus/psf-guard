@@ -455,6 +455,20 @@ impl Scene {
         missing
     }
 
+    /// The planes worked out from the whole image that the scene draws
+    /// from: those its picture reads, and those it waits for.
+    pub(super) fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
+        let inputs = self.picture(&[]).inputs();
+        let mut read: Vec<_> = self
+            .planes
+            .iter()
+            .filter(|(_, channel)| inputs.contains(channel))
+            .map(|(key, _)| key.clone())
+            .collect();
+        read.extend(self.missing_planes());
+        read
+    }
+
     fn transfers_missing(
         &self,
         nudges: &[f64],
@@ -1539,6 +1553,8 @@ impl Studio {
         };
         let value = (f32::from(x - bounds.origin.x) / f32::from(bounds.size.width).max(1.0))
             .clamp(0.0, 1.0);
+        // A drag of one slider is one edit to undo.
+        self.edit_continues(id);
         self.slider_moved(id, value);
         self.refresh_canvas();
     }

@@ -441,7 +441,11 @@ impl Studio {
             let mut planes = planes;
             let folder = folder(&store);
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+            let stopped = || super::tools::is_stopped(run);
             for step in &pending {
+                if stopped() {
+                    return Err("stopped".to_string());
+                }
                 // The image the tool takes, as the steps before it leave it.
                 super::tools::set_line(run, &format!("{}: rendering its image", step.words));
                 let image = render_input(
@@ -452,7 +456,11 @@ impl Studio {
                     &resolved,
                     &store,
                     step,
+                    &stopped,
                 )?;
+                if stopped() {
+                    return Err("stopped".to_string());
+                }
                 let input = folder.join(format!("{}.input.fits", step.identity));
                 write_fits(&input, &image)?;
                 let mut command = Command::new(&binary);
@@ -498,7 +506,8 @@ impl Studio {
 
 /// The image a late step's tool takes, rendered at full resolution: the
 /// layer alone in gray, as one channel, or the picture in the working
-/// space, as three.
+/// space, as three. The render ends early once `stopped` is true.
+#[allow(clippy::too_many_arguments)]
 fn render_input(
     document: &Document,
     base: &Arc<crate::store_tiles::Bands>,
@@ -507,6 +516,7 @@ fn render_input(
     resolved: &crate::output_stretch::Resolved,
     store: &Path,
     step: &LateStep,
+    stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<seiza_stacking_image::Image, String> {
     let place = match step.on {
         LateOn::Beneath(layer) => {
@@ -538,6 +548,7 @@ fn render_input(
                         store,
                         step,
                         &view,
+                        stopped,
                     );
                 }
                 None => Place::Layer {
@@ -578,6 +589,7 @@ fn render_input(
         store,
         step,
         &place.view(),
+        stopped,
     )
 }
 
@@ -593,6 +605,7 @@ fn render_view(
     store: &Path,
     step: &LateStep,
     view: &crate::studio_model::View,
+    stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<seiza_stacking_image::Image, String> {
     let bands = base.with_derived(planes);
     let (mut scene, states) = super::panes::scene(
@@ -627,9 +640,15 @@ fn render_view(
         &picture,
         &source,
         region,
-        &seiza_compose::render::RenderOptions::default(),
+        &seiza_compose::render::RenderOptions {
+            stop: Some(stopped),
+            ..seiza_compose::render::RenderOptions::default()
+        },
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| match error {
+        seiza_compose::Error::Cancelled => "stopped".to_string(),
+        error => error.to_string(),
+    })?;
     let (width, height) = (rendered.width, rendered.height);
     Ok(match step.on {
         // A layer alone is gray: its first channel is the layer.

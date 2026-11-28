@@ -5,8 +5,8 @@ use super::Studio;
 use crate::studio_model::{Document, Row};
 use std::time::{Duration, Instant};
 
-/// Edits closer together than this are one edit, so a slider dragged
-/// across its range is undone at once.
+/// Changes of one continuing edit closer together than this are one edit,
+/// so a slider dragged across its range is undone at once.
 const MERGE: Duration = Duration::from_millis(700);
 
 /// The most edits Undo goes back through.
@@ -17,6 +17,9 @@ const DEPTH: usize = 200;
 struct Edit {
     text: String,
     words: String,
+    /// The continuing edit it was, such as one slider's drag, which later
+    /// changes of the same edit join.
+    continuing: Option<u64>,
 }
 
 /// The document's edits, kept as the document's text before each.
@@ -30,6 +33,8 @@ pub(super) struct History {
     current: String,
     /// When the document last changed, while a change may still join it.
     changed_at: Option<Instant>,
+    /// The continuing edit the next change belongs to, when it is one.
+    next_continues: Option<u64>,
 }
 
 impl History {
@@ -41,22 +46,37 @@ impl History {
         };
     }
 
-    /// Records the document as it is `now`. A change soon after the last
-    /// one joins it. `describe` words the edit from the document's text
-    /// before it and after it. Returns whether the document changed.
+    /// Marks the next change as part of the continuing edit `key`, such as
+    /// one slider's drag: it joins the last edit when that was the same
+    /// continuing edit, soon before.
+    pub(super) fn continues(&mut self, key: u64) {
+        self.next_continues = Some(key);
+    }
+
+    /// Records the document as it is `now`. A change joins the last edit
+    /// only when both are the same continuing edit, marked by
+    /// [`Self::continues`], and it comes soon after. Any other change, such
+    /// as a click or a request from the control socket, is an edit of its
+    /// own. `describe` words the edit from the document's text before it
+    /// and after it. Returns whether the document changed.
     pub(super) fn note(
         &mut self,
         now: String,
         at: Instant,
         describe: impl FnOnce(&str, &str) -> String,
     ) -> bool {
+        let continuing = self.next_continues.take();
         if now == self.current {
             return false;
         }
-        let joins = self
-            .changed_at
-            .is_some_and(|last| at.saturating_duration_since(last) < MERGE)
-            && !self.undo.is_empty();
+        let joins = continuing.is_some()
+            && self
+                .changed_at
+                .is_some_and(|last| at.saturating_duration_since(last) < MERGE)
+            && self
+                .undo
+                .last()
+                .is_some_and(|last| last.continuing == continuing);
         let before = std::mem::replace(&mut self.current, now);
         if joins {
             let last = self.undo.last_mut().expect("an edit to join");
@@ -66,6 +86,7 @@ impl History {
             self.undo.push(Edit {
                 text: before,
                 words,
+                continuing,
             });
             if self.undo.len() > DEPTH {
                 self.undo.remove(0);
@@ -76,11 +97,29 @@ impl History {
         true
     }
 
+    /// Takes the document as it is `now` without an edit to undo: a change
+    /// Studio made itself, such as the inputs a new store brought or the
+    /// file an external editor saved. The edits before it keep their
+    /// places, and the next change is an edit of its own.
+    pub(super) fn absorb(&mut self, now: String) {
+        self.current = now;
+        self.changed_at = None;
+        self.next_continues = None;
+    }
+
     /// The document before the last edit, which becomes the document.
     pub(super) fn undo(&mut self) -> Option<&str> {
-        let Edit { text, words } = self.undo.pop()?;
+        let Edit {
+            text,
+            words,
+            continuing,
+        } = self.undo.pop()?;
         let after = std::mem::replace(&mut self.current, text);
-        self.redo.push(Edit { text: after, words });
+        self.redo.push(Edit {
+            text: after,
+            words,
+            continuing,
+        });
         self.changed_at = None;
         Some(&self.current)
     }
@@ -88,11 +127,16 @@ impl History {
     /// The document after the last edit undone, which becomes the
     /// document.
     pub(super) fn redo(&mut self) -> Option<&str> {
-        let Edit { text, words } = self.redo.pop()?;
+        let Edit {
+            text,
+            words,
+            continuing,
+        } = self.redo.pop()?;
         let before = std::mem::replace(&mut self.current, text);
         self.undo.push(Edit {
             text: before,
             words,
+            continuing,
         });
         self.changed_at = None;
         Some(&self.current)
@@ -134,6 +178,24 @@ impl Studio {
         } else {
             self.history.can_undo()
         }
+    }
+
+    /// Marks the next change to the document as part of the continuing
+    /// edit `key`, such as the drag of one slider, so the changes of that
+    /// edit are undone at once.
+    pub(super) fn edit_continues(&mut self, key: impl std::hash::Hash) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        self.history.continues(std::hash::Hasher::finish(&hasher));
+    }
+
+    /// Makes a change to the document that Studio makes itself, such as
+    /// taking in the inputs a store brought, which Undo does not take back.
+    /// Edits a person made before it are recorded first.
+    pub(super) fn studio_change(&mut self, change: impl FnOnce(&mut Self)) {
+        self.note_edit();
+        change(self);
+        self.history.absorb(self.document.to_json());
     }
 
     /// Records the document in the history after an edit.
@@ -239,9 +301,11 @@ mod tests {
         history.reset("a".to_string());
         assert!(!history.can_undo());
         assert!(!history.note_plain("a".to_string(), start));
+        history.continues(1);
         assert!(history.note_plain("b".to_string(), start));
-        // A drag: changes in quick succession join the first.
+        // A drag: changes of one slider in quick succession join the first.
         for (at, text) in [(100, "c"), (200, "d"), (300, "e")] {
+            history.continues(1);
             assert!(history.note_plain(text.to_string(), start + Duration::from_millis(at)));
         }
         // A later change is an edit of its own.
@@ -255,6 +319,54 @@ mod tests {
         assert!(!history.can_redo());
         assert_eq!(history.undo(), Some("e"));
         assert!(history.can_redo());
+    }
+
+    #[test]
+    fn only_changes_of_one_continuing_edit_join() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let mut history = History::default();
+        history.reset("a".to_string());
+        // Requests from the control socket, a few milliseconds apart, are
+        // an edit each.
+        for (millis, text) in [(0, "b"), (5, "c"), (10, "d")] {
+            assert!(history.note_plain(text.to_string(), at(millis)));
+        }
+        assert_eq!(history.words().0.len(), 3);
+        // A slider's drag joins itself, but not the request before it, nor
+        // another slider moved straight after it.
+        history.continues(7);
+        history.note_plain("e".to_string(), at(20));
+        history.continues(7);
+        history.note_plain("f".to_string(), at(40));
+        history.continues(8);
+        history.note_plain("g".to_string(), at(60));
+        // A click straight after a drag is an edit of its own.
+        history.note_plain("h".to_string(), at(80));
+        assert_eq!(history.words().0.len(), 6);
+        assert_eq!(history.undo(), Some("g"));
+        assert_eq!(history.undo(), Some("f"));
+        assert_eq!(history.undo(), Some("d"));
+        // A mark for a change that changed nothing is not kept for the
+        // change after it.
+        history.continues(9);
+        assert!(!history.note_plain("d".to_string(), at(100)));
+        history.continues(9);
+        history.note_plain("x".to_string(), at(110));
+        history.note_plain("y".to_string(), at(120));
+        assert_eq!(history.undo(), Some("x"));
+    }
+
+    #[test]
+    fn a_change_studio_makes_is_not_an_edit_to_undo() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("opened".to_string());
+        history.absorb("opened with its stars".to_string());
+        assert!(!history.can_undo());
+        history.note_plain("edited".to_string(), start);
+        assert_eq!(history.undo(), Some("opened with its stars"));
+        assert!(!history.can_undo());
     }
 
     #[test]

@@ -470,6 +470,7 @@ impl Studio {
         if !QUIT_ASKED.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        self.stop_work_for_quit();
         // The last edit is saved here first, however soon the quit came.
         self.save_document();
         let asked = *self

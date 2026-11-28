@@ -20,6 +20,7 @@ use psf_studio_render::Captured;
 use seiza_compose::render::{render_image, RenderOptions};
 use seiza_compose::ReferenceRegion;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,43 @@ pub(super) struct Control {
     captures: Vec<PendingCapture>,
     next_capture: u64,
     pub path: PathBuf,
+    /// The PNG files written for captures and samples, oldest first. A
+    /// client reads a file after its reply, so the files stay until
+    /// [`KEPT_FILES`] newer ones are written, or Studio quits.
+    files: VecDeque<PathBuf>,
+}
+
+/// How many capture and sample files are kept for clients to read.
+const KEPT_FILES: usize = 16;
+
+impl Control {
+    /// Keeps `path` for a client to read, and removes the oldest file when
+    /// more than [`KEPT_FILES`] are kept.
+    fn keep_file(&mut self, path: PathBuf) {
+        // A file written again counts as the newest.
+        self.files.retain(|kept| *kept != path);
+        self.files.push_back(path);
+        while self.files.len() > KEPT_FILES {
+            if let Some(oldest) = self.files.pop_front() {
+                let _ = std::fs::remove_file(oldest);
+            }
+        }
+    }
+
+    /// Removes the socket and every capture and sample file kept, for
+    /// quitting. A client can no longer connect afterwards.
+    pub(super) fn remove_files(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+        for file in self.files.drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.remove_files();
+    }
 }
 
 /// Where this user's Studio sockets and captures are kept:
@@ -99,6 +137,7 @@ impl Control {
             captures: Vec::new(),
             next_capture: 1,
             path,
+            files: VecDeque::new(),
         })
     }
 }
@@ -512,8 +551,11 @@ impl Studio {
             // opens them.
             "open_files" => match serde_json::from_value::<Vec<PathBuf>>(params["files"].clone()) {
                 Ok(files) if !files.is_empty() => {
-                    self.open_files(files);
-                    Ok(json!({ "running": self.is_running() }))
+                    if self.open_files(files) {
+                        Ok(json!({ "started": true, "running": self.is_running() }))
+                    } else {
+                        Err(self.run_status().to_string())
+                    }
                 }
                 _ => Err("`files` (a list of stack files) is needed".to_string()),
             },
@@ -732,6 +774,8 @@ impl Studio {
                 .iter()
                 .flat_map(|scene| scene.missing_planes())
                 .filter(|key| self.derived.iter().all(|plane| plane.key != *key))
+                // A plane that failed is not worked out again.
+                .filter(|key| !self.derive_failed(key))
                 .count()
         });
         if self.derive_tasks.is_empty() && waiting > 0 {
@@ -851,6 +895,9 @@ impl Studio {
             .and_then(|pane| self.places.get(pane))
             .map(|place| place.label(&self.document));
         let path = control_dir().join(format!("capture-{}-{id}.png", std::process::id()));
+        if let Some(control) = self.control.as_mut() {
+            control.keep_file(path.clone());
+        }
         std::thread::spawn(move || {
             let _ = pending
                 .reply
@@ -899,6 +946,9 @@ impl Studio {
             std::process::id(),
             self.scene_version
         ));
+        if let Some(control) = self.control.as_mut() {
+            control.keep_file(path.clone());
+        }
         std::thread::spawn(move || {
             let answer = (|| -> Result<Value, String> {
                 let (store, _) = crate::store_tiles::open_store(&store)?;

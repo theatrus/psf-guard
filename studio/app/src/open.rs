@@ -130,7 +130,8 @@ pub(super) fn target_picture_name(link: &TargetLink) -> String {
 
 impl Studio {
     /// Starts `psf-guard studio` for one picture and opens it when the
-    /// run ends.
+    /// run ends. Returns whether the run started; while another run is
+    /// under way none starts, and the top bar says so.
     ///
     /// A server's token goes to `psf-guard` in `PSF_GUARD_TOKEN`, not as an
     /// argument, which every process on the computer can read.
@@ -139,9 +140,9 @@ impl Studio {
         name: &str,
         arguments: Vec<std::ffi::OsString>,
         token: Option<String>,
-    ) {
+    ) -> bool {
         let Some(binary) = self.psf_guard() else {
-            return;
+            return false;
         };
         let folder = pictures_folder();
         let name = file_name(name);
@@ -160,17 +161,18 @@ impl Studio {
         };
         let store = folder.join(format!("{name}.pgtiles"));
         let document = folder.join(format!("{name}.json"));
-        self.start_run(command, Some((store, document)));
+        self.start_run(command, Some((store, document)))
     }
 
     /// Opens a target's channel stacks from a PSF Guard server as the
     /// picture `name`, with the server's token when it signs people in.
+    /// Returns whether the run that prepares it started.
     pub(super) fn open_target_named(
         &mut self,
         link: &TargetLink,
         token: Option<String>,
         name: &str,
-    ) {
+    ) -> bool {
         self.prepare_and_open(
             name,
             vec![
@@ -184,14 +186,15 @@ impl Studio {
                 link.target.to_string().into(),
             ],
             token,
-        );
+        )
     }
 
     /// Opens stack files, one per channel, each file's channel read from
-    /// its FILTER header or its name.
-    pub(super) fn open_files(&mut self, mut files: Vec<PathBuf>) {
+    /// its FILTER header or its name. Returns whether the run that prepares
+    /// them started.
+    pub(super) fn open_files(&mut self, mut files: Vec<PathBuf>) -> bool {
         if files.is_empty() {
-            return;
+            return false;
         }
         files.sort();
         // The same files are the same picture.
@@ -214,20 +217,20 @@ impl Studio {
         );
         let name = format!("{stem}-{identity}");
         if !self.psf_guard_installed() {
-            self.prepare_files_here(&name, files);
-            return;
+            return self.prepare_files_here(&name, files);
         }
         let mut arguments = Vec::new();
         for file in files {
             arguments.push("--file".into());
             arguments.push(file.into());
         }
-        self.prepare_and_open(&name, arguments, None);
+        self.prepare_and_open(&name, arguments, None)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
-    /// thread of its own, and opens it when it is ready.
-    fn prepare_files_here(&mut self, name: &str, files: Vec<PathBuf>) {
+    /// thread of its own, and opens it when it is ready. Returns whether
+    /// the job started.
+    fn prepare_files_here(&mut self, name: &str, files: Vec<PathBuf>) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
         let store = folder.join(format!("{name}.pgtiles"));
@@ -242,7 +245,7 @@ impl Studio {
                 &|| super::tools::is_stopped(run),
             )
             .map_err(|error| format!("{error:#}"))
-        });
+        })
     }
 
     /// Asks which stack files to open, then opens them.
@@ -258,6 +261,7 @@ impl Studio {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
+                // When a run is under way the top bar says it did not start.
                 this.open_files(files);
                 cx.notify();
             });
