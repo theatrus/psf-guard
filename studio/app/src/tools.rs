@@ -143,6 +143,9 @@ pub(super) struct Tools {
     document: Option<PathBuf>,
     /// The tools, once the program has listed them, or why it could not.
     listing: Arc<Mutex<Listed>>,
+    /// Whether the program was asked for the tools: at launch, or once the
+    /// program is installed.
+    listing_started: bool,
     tools: Vec<ToolInfo>,
     /// The run in hand.
     run: Option<Arc<Mutex<Run>>>,
@@ -263,6 +266,29 @@ fn end_process_tree(process: u32) {
     stop_process_tree(process);
 }
 
+/// Asks `binary` for its tools on a thread of its own, and leaves the
+/// answer in `listing`.
+fn start_listing(binary: PathBuf, listing: Arc<Mutex<Listed>>) {
+    std::thread::spawn(move || {
+        let mut command = Command::new(&binary);
+        #[cfg(windows)]
+        hide_console(&mut command);
+        let listed = command
+            .arg("studio-tools")
+            .output()
+            .map_err(|error| format!("{} did not start: {error}", binary.display()))
+            .and_then(|output| {
+                if output.status.success() {
+                    serde_json::from_slice(&output.stdout)
+                        .map_err(|error| format!("its list of tools was not read: {error}"))
+                } else {
+                    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+                }
+            });
+        *listing.lock().expect("tool listing") = Some(listed);
+    });
+}
+
 impl Tools {
     /// Asks the program for the tools, without waiting for the answer.
     pub(super) fn new(options: &Options) -> Self {
@@ -277,28 +303,11 @@ impl Tools {
             .or_else(|| nearby_psf_guard(&std::env::current_exe().ok()?))
             .unwrap_or_else(psf_guard_on_path);
         // Without the program there is nothing to list: the Tools block
-        // says PSF Guard is not on this computer.
-        if installed(&binary_path) {
-            let binary = binary_path.clone();
-            let listing = listing.clone();
-            std::thread::spawn(move || {
-                let mut command = Command::new(&binary);
-                #[cfg(windows)]
-                hide_console(&mut command);
-                let listed = command
-                    .arg("studio-tools")
-                    .output()
-                    .map_err(|error| format!("{} did not start: {error}", binary.display()))
-                    .and_then(|output| {
-                        if output.status.success() {
-                            serde_json::from_slice(&output.stdout)
-                                .map_err(|error| format!("its list of tools was not read: {error}"))
-                        } else {
-                            Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-                        }
-                    });
-                *listing.lock().expect("tool listing") = Some(listed);
-            });
+        // says PSF Guard is not on this computer, and the tools are listed
+        // once it is installed.
+        let listing_started = installed(&binary_path);
+        if listing_started {
+            start_listing(binary_path.clone(), listing.clone());
         }
         Self {
             binary: Some(binary_path),
@@ -308,6 +317,7 @@ impl Tools {
                 .clone()
                 .or_else(|| Some(options.open.as_ref()?.with_extension("json"))),
             listing,
+            listing_started,
             tools: Vec::new(),
             run: None,
             status: String::new(),
@@ -1520,6 +1530,13 @@ impl Studio {
     }
 
     pub(super) fn follow_tools(&mut self) {
+        // PSF Guard installed since Studio started: its tools are listed now.
+        if !self.tools.listing_started
+            && let Some(binary) = self.psf_guard().filter(|binary| installed(binary))
+        {
+            self.tools.listing_started = true;
+            start_listing(binary, self.tools.listing.clone());
+        }
         if let Some(listed) = self.tools.listing.lock().expect("tool listing").take() {
             match listed {
                 Ok(tools) => self.tools.tools = tools,
