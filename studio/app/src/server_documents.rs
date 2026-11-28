@@ -773,8 +773,14 @@ impl Studio {
         let Some(running) = self.server_save.running.take() else {
             return;
         };
+        // The picture open now, not the link kept for the picture open
+        // before: the kept link is refreshed later in the same tick.
+        let open_now = self.document_path() == Some(running.document.as_path());
+        if open_now {
+            self.current_link();
+        }
         let (path, mut link) = match self.server_save.link.clone() {
-            Some((path, link)) if path == running.document => (path, link),
+            Some((path, link)) if open_now && path == running.document => (path, link),
             _ => {
                 if let Some(target) = save_finished_closed(&running, outcome) {
                     self.refresh_documents_of(&target);
