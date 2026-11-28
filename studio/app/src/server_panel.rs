@@ -327,6 +327,15 @@ fn link_step(known: bool, ticket: bool) -> LinkStep {
     }
 }
 
+/// A project's targets, with the channel stacks of each that has them.
+#[derive(Clone, Default)]
+struct TargetList {
+    targets: Vec<Target>,
+    stacked: Vec<StackedTarget>,
+    /// Why the channel stacks were not listed, when the targets were.
+    stacks_failed: Option<String>,
+}
+
 /// The panel's state.
 pub(super) struct ServerPanel {
     pub open: bool,
@@ -340,7 +349,7 @@ pub(super) struct ServerPanel {
     database: Option<String>,
     projects: Load<Vec<Project>>,
     project: Option<i32>,
-    targets: Load<(Vec<Target>, Vec<StackedTarget>)>,
+    targets: Load<TargetList>,
     target: Option<i32>,
     /// The chosen target's Studio documents on the server.
     documents: Load<Vec<DocumentSummary>>,
@@ -575,10 +584,16 @@ impl Studio {
         panel.targets = Load::start(Origin::of(&client), move || {
             let targets = client.targets(&database, project)?;
             // A project without channel stacks answers an empty list. A
-            // failed request, such as one made after Studio was signed
-            // out, is reported rather than shown as no stacks.
-            let stacked = client.stacked_targets(&database, project)?;
-            Ok((targets, stacked))
+            // sign-out or an unreachable server is reported rather than
+            // shown as no stacks; any other failure of the stacks' list
+            // leaves the targets listed, with a note.
+            let (stacked, stacks_failed) =
+                servers::listed_or_empty(client.stacked_targets(&database, project))?;
+            Ok(TargetList {
+                targets,
+                stacked,
+                stacks_failed,
+            })
         });
         panel.project = Some(project);
     }
@@ -750,8 +765,10 @@ impl Studio {
     /// The chosen target's name, once its project's targets are listed.
     fn chosen_target_name(&self) -> Option<String> {
         let chosen = self.servers.target?;
-        let (targets, _) = self.servers.targets.done()?;
-        targets
+        self.servers
+            .targets
+            .done()?
+            .targets
             .iter()
             .find(|target| target.id == chosen)
             .map(|target| target.name.clone())
@@ -1402,20 +1419,33 @@ impl Studio {
             .into_any_element()
         });
         let chosen_target = panel.target;
-        let (targets, stacked) = panel.targets.done().cloned().unwrap_or_default();
+        let TargetList {
+            targets,
+            stacked,
+            stacks_failed,
+        } = panel.targets.done().cloned().unwrap_or_default();
+        let no_stacks = if stacks_failed.is_some() {
+            "Channel stacks not listed"
+        } else {
+            "No channel stacks yet"
+        };
         let target_rows: Vec<gpui::AnyElement> = match &panel.targets {
             Load::Done(Ok(_)) if targets.is_empty() => {
                 vec![Self::note("No targets").into_any_element()]
             }
-            Load::Done(Ok(_)) => targets
+            Load::Done(Ok(_)) => stacks_failed
                 .iter()
-                .map(|target| {
+                .map(|reason| {
+                    Self::note(format!("The channel stacks were not listed: {reason}"))
+                        .into_any_element()
+                })
+                .chain(targets.iter().map(|target| {
                     let id = target.id;
                     let stacks = stacked.iter().find(|stacked| stacked.target_id == id);
                     let detail = stacks
                         .filter(|stacks| !stacks.source_candidates.is_empty())
                         .map_or_else(
-                            || "No channel stacks yet".to_string(),
+                            || no_stacks.to_string(),
                             |stacks| {
                                 stacks
                                     .source_candidates
@@ -1436,7 +1466,7 @@ impl Studio {
                         move |this| this.choose_target(id),
                     )
                     .into_any_element()
-                })
+                }))
                 .collect(),
             Load::Idle => Vec::new(),
             Load::Loading(..) => vec![Self::note("Loading…").into_any_element()],
@@ -1753,7 +1783,7 @@ impl Studio {
             "project": panel.project,
             "targets": listed(
                 panel.targets.failure(),
-                json!(panel.targets.done().map(|(targets, stacked)| targets
+                json!(panel.targets.done().map(|TargetList { targets, stacked, .. }| targets
                     .iter()
                     .map(|target| {
                         let channels: Vec<_> = stacked

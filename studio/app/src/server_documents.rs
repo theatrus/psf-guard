@@ -1231,10 +1231,13 @@ impl Studio {
                 std::fs::create_dir_all(&folder)
                     .map_err(|error| Failure::Failed(error.to_string()))?;
                 // A target opens from its channel stacks; without them there
-                // is nothing to prepare. A failed request, such as one made
-                // after Studio was signed out, is reported as it is.
-                let now = client
-                    .stacked_targets(&target.database, target.project)?
+                // is nothing to prepare. A sign-out or an unreachable server
+                // is reported as it is; any other failure of the stacks'
+                // list reads as no stacks.
+                let (stacked, _) = super::servers::listed_or_empty(
+                    client.stacked_targets(&target.database, target.project),
+                )?;
+                let now = stacked
                     .into_iter()
                     .find(|stacked| stacked.target_id == target.target)
                     .map(|stacked| stacked.source_candidates)

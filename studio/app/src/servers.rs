@@ -668,6 +668,20 @@ impl Client {
     }
 }
 
+/// A list the server gave, or an empty one with the reason when the
+/// request failed for any reason but sign-in or reach. A failure of one
+/// list, such as a project's channel stacks, then leaves the lists beside
+/// it to show; a sign-out or an unreachable server still fails them all.
+pub fn listed_or_empty<T>(
+    listed: Result<Vec<T>, Failure>,
+) -> Result<(Vec<T>, Option<String>), Failure> {
+    match listed {
+        Ok(list) => Ok((list, None)),
+        Err(failure @ (Failure::SignedOut | Failure::Unreachable(_))) => Err(failure),
+        Err(other) => Ok((Vec::new(), Some(other.to_string()))),
+    }
+}
+
 /// A Studio document on a server, as its list shows it.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct DocumentSummary {
@@ -925,6 +939,27 @@ fn path_part(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_list_of_stacks_reads_as_empty_unless_signed_out_or_unreachable() {
+        assert_eq!(listed_or_empty(Ok(vec![1, 2])), Ok((vec![1, 2], None)));
+        assert_eq!(
+            listed_or_empty::<i32>(Err(Failure::Failed("no such database".to_string()))),
+            Ok((Vec::new(), Some("no such database".to_string())))
+        );
+        assert_eq!(
+            listed_or_empty::<i32>(Err(Failure::Refused("read-only".to_string()))),
+            Ok((Vec::new(), Some("read-only".to_string())))
+        );
+        assert_eq!(
+            listed_or_empty::<i32>(Err(Failure::SignedOut)),
+            Err(Failure::SignedOut)
+        );
+        assert_eq!(
+            listed_or_empty::<i32>(Err(Failure::Unreachable("timed out".to_string()))),
+            Err(Failure::Unreachable("timed out".to_string()))
+        );
+    }
 
     #[test]
     fn the_stacks_page_opens_on_the_target() {
