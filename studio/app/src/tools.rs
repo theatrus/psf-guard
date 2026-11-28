@@ -1079,10 +1079,11 @@ impl Studio {
 
     /// Stops the work Studio has under way when it quits: the run of
     /// `psf-guard` and the tools it started, the export, and the tasks that
-    /// work out planes. Waits up to [`QUIT_STOP_WAIT`] for the run's program
-    /// and the export to end, then ends the program's process group at
-    /// once. Removes the control socket and its captures. Only the first
-    /// call does anything.
+    /// work out planes. Waits up to [`QUIT_STOP_WAIT`] for the run, whether
+    /// a program or a job on a thread of Studio's, and the export to end,
+    /// then ends the program's process group at once. Removes the partial
+    /// files the run left beside the store it was writing, the control
+    /// socket and its captures. Only the first call does anything.
     pub(super) fn stop_work_for_quit(&mut self) {
         if self.tools.quitting {
             return;
@@ -1106,16 +1107,31 @@ impl Studio {
                 .as_ref()
                 .and_then(|run| run.lock().ok().and_then(|run| run.process))
         };
+        // A job on a thread of Studio's has no program to wait for: the
+        // run has ended once its outcome is set.
+        let run_ended = |tools: &Tools| {
+            tools
+                .run
+                .as_ref()
+                .is_none_or(|run| run.lock().map_or(true, |run| run.done.is_some()))
+        };
         let deadline = std::time::Instant::now() + QUIT_STOP_WAIT;
         while std::time::Instant::now() < deadline {
             let exporting = self.export.as_ref().is_some_and(|export| !export.ended());
-            if program(&self.tools).is_none() && !exporting {
+            if run_ended(&self.tools) && !exporting {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         if let Some(process) = program(&self.tools) {
             end_process_tree(process);
+        }
+        let written = self.tools.run.as_ref().and_then(|run| {
+            let run = run.lock().ok()?;
+            store_written(run.opens.as_ref(), run.late, run.store.as_ref())
+        });
+        if let Some(store) = written {
+            remove_partial_stores(&store);
         }
         #[cfg(target_os = "macos")]
         if let Some(control) = &mut self.control {
@@ -1535,11 +1551,10 @@ impl Studio {
                 self.tools.queued = false;
                 self.tools.late_after = false;
                 // A stopped run leaves the store it was writing behind.
-                if error == "stopped" && !late {
-                    let store = opens.as_ref().map(|(store, _)| store.clone()).or(ran_on);
-                    if let Some(store) = store {
-                        remove_partial_stores(&store);
-                    }
+                if error == "stopped"
+                    && let Some(store) = store_written(opens.as_ref(), late, ran_on.as_ref())
+                {
+                    remove_partial_stores(&store);
                 }
                 self.tools.status = format!("Not finished: {error}");
             }
@@ -2270,6 +2285,21 @@ impl Studio {
     }
 }
 
+/// The store a run writes: the one it prepares a picture in, or the store
+/// of the picture it ran on. A run of tool steps on a layer or the picture
+/// writes none.
+fn store_written(
+    opens: Option<&(PathBuf, PathBuf)>,
+    late: bool,
+    ran_on: Option<&PathBuf>,
+) -> Option<PathBuf> {
+    match opens {
+        Some((store, _)) => Some(store.clone()),
+        None if late => None,
+        None => ran_on.cloned(),
+    }
+}
+
 /// Removes the partial files a stopped run left beside a store: a store
 /// `picture.pgtiles` is written to `picture.partial-<id>` and renamed when
 /// it is complete.
@@ -2499,6 +2529,37 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_stopped_by_quitting_leaves_no_partial_store() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        let prepared = folder.path().join("prepared.pgtiles");
+        let document = folder.path().join("prepared.json");
+        // A run that prepares a picture writes the picture's store; a run
+        // of the tools writes the store of the picture it ran on; a run of
+        // tool steps on a layer writes none.
+        let opens = (prepared.clone(), document);
+        assert_eq!(
+            store_written(Some(&opens), false, Some(&store)),
+            Some(prepared)
+        );
+        assert_eq!(
+            store_written(None, false, Some(&store)),
+            Some(store.clone())
+        );
+        assert_eq!(store_written(None, true, Some(&store)), None);
+        std::fs::write(&store, b"store").unwrap();
+        std::fs::write(folder.path().join("picture.partial-1a2b"), b"half").unwrap();
+        std::fs::write(folder.path().join("other.partial-1a2b"), b"other").unwrap();
+        remove_partial_stores(&store);
+        let mut left: Vec<_> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["other.partial-1a2b", "picture.pgtiles"]);
+    }
 
     #[cfg(windows)]
     #[test]
