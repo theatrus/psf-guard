@@ -432,10 +432,7 @@ impl Studio {
                     .and_then(recorded)
             })
             .or_else(|| {
-                let record =
-                    std::fs::read_to_string(store.as_deref()?.with_extension("prepared.json"))
-                        .ok()?;
-                let record: serde_json::Value = serde_json::from_str(&record).ok()?;
+                let record = psf_studio_core::prepare::read_prepared_record(store.as_deref()?)?;
                 let mut program = record["program"].as_object()?.clone();
                 program.insert("format".to_string(), 2.into());
                 program.insert("continuum".to_string(), now["continuum"].clone());

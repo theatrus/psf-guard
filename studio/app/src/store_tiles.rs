@@ -671,11 +671,9 @@ impl Bands {
     /// stretch of each channel on its own pulls each toward its own median
     /// and undoes the balance.
     fn read_calibration(&mut self, store: &Path) {
-        let record = store.with_extension("prepared.json");
-        let Some(record) = std::fs::read_to_string(record)
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        else {
+        // A record written for another store, as when a run replaced the
+        // store and stopped before writing its record, is not read.
+        let Some(record) = psf_studio_core::prepare::read_prepared_record(store) else {
             return;
         };
         self.automatic_crop = record["crop"].as_array().and_then(|values| {
@@ -1446,10 +1444,7 @@ fn analyse_synthetic() -> Bands {
 /// its channels are divided by.
 pub fn open_store(path: &Path) -> Result<(StoreTiles, Bands), String> {
     let mut store = StoreTiles::open(path).map_err(|error| error.to_string())?;
-    let record = std::fs::read_to_string(path.with_extension("prepared.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .unwrap_or_default();
+    let record = psf_studio_core::prepare::read_prepared_record(path).unwrap_or_default();
     // The planes already stretched for display keep a scale of 1.
     store.display = record["display"]
         .as_array()
