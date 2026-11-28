@@ -165,6 +165,9 @@ pub(super) struct Tools {
     /// reason. A failed plane is not worked out again until the store
     /// changes or the scenes stop asking for it and ask again.
     derive_failed: Vec<(crate::derived::DerivedKey, String)>,
+    /// Tasks that work out planes, stopped but still reading the store
+    /// until they notice: each keeps its slot until it ends.
+    derive_stopping: Vec<crate::derived::DeriveTask>,
     /// Whether Studio is quitting: the run and the export were stopped, and
     /// no new run starts.
     quitting: bool,
@@ -313,6 +316,7 @@ impl Tools {
             queued: false,
             late_after: false,
             derive_failed: Vec::new(),
+            derive_stopping: Vec::new(),
             quitting: false,
         }
     }
@@ -1219,6 +1223,11 @@ impl Studio {
             }
         }
         self.derive_tasks = running;
+        // A stopped task's outcome is of no use; its slot is free once it
+        // has ended.
+        self.tools
+            .derive_stopping
+            .retain(|task| task.done.lock().expect("derived plane").is_none());
         let Some(store) = self.base_bands.store.clone() else {
             if finished {
                 self.show_derived();
@@ -1281,6 +1290,7 @@ impl Studio {
             plan_derived(&DerivedState {
                 planes: &planes,
                 tasks: &tasks,
+                stopping: self.tools.derive_stopping.len(),
                 failed: &failed,
                 read: &read,
                 missing: &missing,
@@ -1290,6 +1300,7 @@ impl Studio {
         for at in plan.stop_tasks.iter().rev() {
             let task = self.derive_tasks.remove(*at);
             task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.tools.derive_stopping.push(task);
         }
         if !plan.drop_planes.is_empty() {
             for at in plan.drop_planes.iter().rev() {
@@ -1728,10 +1739,10 @@ impl Studio {
         // Planes of the store before are of no use now, the tools' results
         // among them: they are read again for this store.
         self.late = super::late_tools::Late::default();
-        for task in &self.derive_tasks {
+        for task in std::mem::take(&mut self.derive_tasks) {
             task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.tools.derive_stopping.push(task);
         }
-        self.derive_tasks.clear();
         self.derived.clear();
         self.tools.derive_failed.clear();
         self.analysed.clear();
@@ -2424,6 +2435,9 @@ struct DerivedState<'a> {
     planes: &'a [&'a crate::derived::DerivedKey],
     /// The planes being worked out.
     tasks: &'a [&'a crate::derived::DerivedKey],
+    /// How many stopped tasks have not ended yet: each still reads the
+    /// store, so each keeps a slot.
+    stopping: usize,
     /// The planes whose task failed.
     failed: &'a [&'a crate::derived::DerivedKey],
     /// The planes the scenes draw from, done or not.
@@ -2451,8 +2465,8 @@ struct DerivedPlan {
 /// Plans the planes worked out from the whole image: drops those no scene
 /// reads, stops the tasks for those no scene waits for, and starts tasks
 /// for those the scenes wait for that are neither done, under way, nor
-/// failed, up to [`DERIVE_SLOTS`] tasks at once. Planes read from a file
-/// are left alone.
+/// failed, up to [`DERIVE_SLOTS`] tasks at once, stopped tasks that have
+/// not ended among them. Planes read from a file are left alone.
 fn plan_derived(state: &DerivedState) -> DerivedPlan {
     let mut plan = DerivedPlan::default();
     if state.settled {
@@ -2473,7 +2487,9 @@ fn plan_derived(state: &DerivedState) -> DerivedPlan {
             .map(|(at, _)| at)
             .collect();
     }
-    let mut running = state.tasks.len() - plan.stop_tasks.len();
+    // A task stopped now keeps reading until it notices, so it keeps its
+    // slot, as the tasks stopped before that have not ended do.
+    let mut running = state.tasks.len() + state.stopping;
     for key in state.missing {
         if running >= DERIVE_SLOTS {
             break;
@@ -2734,6 +2750,7 @@ mod tests {
         let state = DerivedState {
             planes: &planes,
             tasks: &tasks,
+            stopping: 0,
             failed: &[],
             read: std::slice::from_ref(&wanted_400),
             missing: std::slice::from_ref(&wanted_400),
@@ -2767,12 +2784,44 @@ mod tests {
         let kept = DerivedState {
             planes: &planes,
             tasks: &[],
+            stopping: 0,
             failed: &[],
             read: std::slice::from_ref(&wanted_400),
             missing: &[],
             settled: true,
         };
         assert_eq!(plan_derived(&kept), DerivedPlan::default());
+        // Both slots hold tasks no scene waits for: they stop, and keep
+        // their slots until they end, so nothing starts yet.
+        let tasks = [&done_100, &running_300];
+        let both_stop = DerivedState {
+            planes: &[],
+            tasks: &tasks,
+            stopping: 0,
+            failed: &[],
+            read: std::slice::from_ref(&wanted_400),
+            missing: std::slice::from_ref(&wanted_400),
+            settled: true,
+        };
+        assert_eq!(
+            plan_derived(&both_stop),
+            DerivedPlan {
+                drop_planes: Vec::new(),
+                stop_tasks: vec![0, 1],
+                start: Vec::new(),
+            }
+        );
+        let winding_down = DerivedState {
+            tasks: &[],
+            stopping: 2,
+            ..both_stop
+        };
+        assert!(plan_derived(&winding_down).start.is_empty());
+        let one_ended = DerivedState {
+            stopping: 1,
+            ..winding_down
+        };
+        assert_eq!(plan_derived(&one_ended).start, vec![wanted_400.clone()]);
     }
 
     #[test]
@@ -2782,6 +2831,7 @@ mod tests {
         let state = DerivedState {
             planes: &[],
             tasks: &[],
+            stopping: 0,
             failed: &[&failed],
             read: &missing,
             missing: &missing,
