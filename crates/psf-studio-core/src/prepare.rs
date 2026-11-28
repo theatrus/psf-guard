@@ -1439,7 +1439,7 @@ mod tests {
             serde_json::from_value(serde_json::json!([{ "model": { "type": "layered" } }]))
                 .unwrap();
         let stretches = BTreeMap::from([(StackColorRole::Ha, stages.clone())]);
-        let added = stretch_whole_images(&mut prepared, &stretches, false, &[], &|_| {});
+        let added = stretch_whole_images(&mut prepared, &stretches, false, &[], &[], &|_| {});
         assert_eq!(added, ["ha@stretched"]);
         let (expected, _) = stretch_for_display(&half, &stages).unwrap();
         assert_eq!(prepared.plane("ha@stretched").unwrap().data, expected.data);

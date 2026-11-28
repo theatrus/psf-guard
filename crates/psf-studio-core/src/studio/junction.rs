@@ -271,37 +271,6 @@ impl Junction {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_file_as_studio_wrote_it_may_be_written_over() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("picture.edit.tif");
-        let mut junction = Junction::default();
-        // A file that is not there yet.
-        assert!(junction.may_overwrite(&path));
-        std::fs::write(&path, b"as Studio wrote it").unwrap();
-        // A file no export recorded may be a person's.
-        assert!(!junction.may_overwrite(&path));
-        let stamp = FileStamp::of(&path).unwrap();
-        junction.exported_as(&path, "key", stamp);
-        assert!(junction.may_overwrite(&path));
-        // Once the editor saves it, it holds the person's edit.
-        std::fs::write(&path, b"corrected in an editor, and longer").unwrap();
-        assert!(!junction.may_overwrite(&path));
-        assert_eq!(junction.file_to_stamp().unwrap(), Some(path.clone()));
-        let edited = FileStamp::of(&path).unwrap();
-        // A stamp of another file changes nothing.
-        assert!(!junction.take_stamp(&folder.path().join("other.tif"), edited.clone()));
-        assert!(junction.take_stamp(&path, edited));
-        assert_eq!(junction.edited_file(), Some(path.as_path()));
-        assert_eq!(junction.file_to_stamp().unwrap(), None);
-        assert!(!junction.may_overwrite(&path));
-    }
-}
-
 /// The command that opens `file` in an external editor.
 ///
 /// `editor` is the application to use: on macOS an application's name, such
@@ -330,5 +299,36 @@ pub fn open_in_editor_command(editor: Option<&str>, file: &Path) -> Command {
         let mut command = Command::new("xdg-open");
         command.arg(file);
         command
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_file_as_studio_wrote_it_may_be_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("picture.edit.tif");
+        let mut junction = Junction::default();
+        // A file that is not there yet.
+        assert!(junction.may_overwrite(&path));
+        std::fs::write(&path, b"as Studio wrote it").unwrap();
+        // A file no export recorded may be a person's.
+        assert!(!junction.may_overwrite(&path));
+        let stamp = FileStamp::of(&path).unwrap();
+        junction.exported_as(&path, "key", stamp);
+        assert!(junction.may_overwrite(&path));
+        // Once the editor saves it, it holds the person's edit.
+        std::fs::write(&path, b"corrected in an editor, and longer").unwrap();
+        assert!(!junction.may_overwrite(&path));
+        assert_eq!(junction.file_to_stamp().unwrap(), Some(path.clone()));
+        let edited = FileStamp::of(&path).unwrap();
+        // A stamp of another file changes nothing.
+        assert!(!junction.take_stamp(&folder.path().join("other.tif"), edited.clone()));
+        assert!(junction.take_stamp(&path, edited));
+        assert_eq!(junction.edited_file(), Some(path.as_path()));
+        assert_eq!(junction.file_to_stamp().unwrap(), None);
+        assert!(!junction.may_overwrite(&path));
     }
 }
