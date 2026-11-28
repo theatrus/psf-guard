@@ -15,8 +15,13 @@ use std::time::Duration;
 
 /// The service name for Studio's saved tokens.
 const KEYCHAIN_SERVICE: &str = "PSF Studio";
-/// How long a request may take before Studio gives up on it.
+/// How long a request for JSON may take before Studio gives up on it.
 const REQUEST_SECONDS: u64 = 30;
+/// How long a file transfer may take to connect, and how long it may wait
+/// for the server to read or send its next bytes. A transfer has no limit
+/// on its whole length, since an export may be several gigabytes.
+const TRANSFER_CONNECT_SECONDS: u64 = 30;
+const TRANSFER_STALL_SECONDS: u64 = 120;
 
 /// A server Studio connected to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -348,9 +353,29 @@ impl std::fmt::Display for Failure {
 /// A connection to one server, with its token when it signs people in.
 #[derive(Clone)]
 pub struct Client {
+    /// For requests that send and read JSON: each has `REQUEST_SECONDS`.
     agent: ureq::Agent,
+    /// For files and documents, which may be large: see
+    /// `TRANSFER_STALL_SECONDS`.
+    transfer: ureq::Agent,
     pub address: String,
     token: Option<String>,
+}
+
+/// How long a client's requests may take.
+#[derive(Clone, Copy, Debug)]
+struct Limits {
+    request: Duration,
+    connect: Duration,
+    stall: Duration,
+}
+
+impl Limits {
+    const NORMAL: Self = Self {
+        request: Duration::from_secs(REQUEST_SECONDS),
+        connect: Duration::from_secs(TRANSFER_CONNECT_SECONDS),
+        stall: Duration::from_secs(TRANSFER_STALL_SECONDS),
+    };
 }
 
 /// What `/api/auth/status` answers.
@@ -509,16 +534,34 @@ pub struct StackedTarget {
 
 impl Client {
     pub fn new(address: &str, token: Option<String>) -> Self {
+        Self::with_limits(address, token, Limits::NORMAL)
+    }
+
+    fn with_limits(address: &str, token: Option<String>, limits: Limits) -> Self {
         let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(REQUEST_SECONDS)))
+            .timeout_global(Some(limits.request))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let transfer = ureq::Agent::config_builder()
+            .timeout_resolve(Some(limits.connect))
+            .timeout_connect(Some(limits.connect))
+            .timeout_per_read(Some(limits.stall))
+            .timeout_per_write(Some(limits.stall))
             .http_status_as_error(false)
             .build()
             .into();
         Self {
             agent,
+            transfer,
             address: address.to_string(),
             token,
         }
+    }
+
+    /// The token the client sends, if any.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     /// The `data` of a reply, or why there is none.
@@ -734,7 +777,7 @@ impl Client {
             path_part(id)
         ));
         let mut response = self
-            .with_token(self.agent.get(url))
+            .with_token(self.transfer.get(url))
             .call()
             .map_err(|error| Failure::Unreachable(error.to_string()))?;
         match response.status().as_u16() {
@@ -757,7 +800,7 @@ impl Client {
     pub fn upload_file(&self, database: &str, sha256: &str, path: &Path) -> Result<(), Failure> {
         let url = self.file_url(database, sha256);
         let known = self
-            .with_token(self.agent.head(&url))
+            .with_token(self.transfer.head(&url))
             .call()
             .map_err(|error| Failure::Unreachable(error.to_string()))?;
         if known.status().as_u16() == 200 {
@@ -766,13 +809,13 @@ impl Client {
         let file = std::fs::File::open(path).map_err(|error| {
             Failure::Failed(format!("{} could not be read: {error}", path.display()))
         })?;
-        Self::answer::<Value>(self.with_token(self.agent.put(&url)).send(&file)).map(|_| ())
+        Self::answer::<Value>(self.with_token(self.transfer.put(&url)).send(&file)).map(|_| ())
     }
 
     /// Downloads a file to `path`, through a temporary file beside it.
     pub fn download_file(&self, database: &str, sha256: &str, path: &Path) -> Result<(), Failure> {
         let mut response = self
-            .with_token(self.agent.get(self.file_url(database, sha256)))
+            .with_token(self.transfer.get(self.file_url(database, sha256)))
             .call()
             .map_err(|error| Failure::Unreachable(error.to_string()))?;
         match response.status().as_u16() {
@@ -798,8 +841,18 @@ impl Client {
         })
     }
 
-    pub fn create_document(&self, database: &str, body: Value) -> Result<DocumentRecord, Failure> {
-        self.post(&self.documents_url(database), body)
+    /// Saves a new document. A create sent again with the same `id`, after
+    /// its reply was lost, answers the document it made; it is a conflict
+    /// when another computer saved the document since.
+    pub fn create_document(
+        &self,
+        database: &str,
+        body: Value,
+    ) -> Result<DocumentRecord, SaveFailure> {
+        let response = self
+            .with_token(self.agent.post(self.url(&self.documents_url(database))))
+            .send_json(body);
+        Self::saved(response)
     }
 
     /// Saves a revision, or answers the server's current one when another
@@ -815,9 +868,16 @@ impl Client {
             self.documents_url(database),
             path_part(id)
         ));
-        let mut response = self
-            .with_token(self.agent.put(url))
-            .send_json(body)
+        let response = self.with_token(self.agent.put(url)).send_json(body);
+        Self::saved(response)
+    }
+
+    /// The record a save answered, or the server's record when another
+    /// computer saved first: 409.
+    fn saved(
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<DocumentRecord, SaveFailure> {
+        let mut response = response
             .map_err(|error| SaveFailure::Failed(Failure::Unreachable(error.to_string())))?;
         if response.status().as_u16() == 409 {
             let body: Value = response.body_mut().read_json().unwrap_or(Value::Null);
@@ -979,6 +1039,76 @@ mod tests {
             stacks_changed(&[recorded("r", 1, 6000)], &[now("r2", 1, 6100)]),
             StacksChanged::Reframed
         );
+    }
+
+    /// A server that answers each request, once its headers are read, with
+    /// `body` sent in `pieces` with `pause` before each.
+    fn slow_server(body: &'static [u8], pieces: usize, pause: Duration) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    line.clear();
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                for piece in body.chunks(body.len().div_ceil(pieces)) {
+                    std::thread::sleep(pause);
+                    let _ = stream.write_all(piece);
+                    let _ = stream.flush();
+                }
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_file_transfer_is_not_cut_off_by_the_limit_on_a_request() {
+        let limits = Limits {
+            request: Duration::from_millis(400),
+            connect: Duration::from_secs(5),
+            stall: Duration::from_secs(5),
+        };
+        // The file takes about 900 ms in all, longer than a request may.
+        let body: &'static [u8] = &[7; 3000];
+        let address = slow_server(body, 3, Duration::from_millis(300));
+        let client = Client::with_limits(&address, None, limits);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("export.tif");
+        client
+            .download_file("main", &"a".repeat(64), &path)
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        // A JSON request that takes as long is given up.
+        let slow_json: &'static [u8] = br#"{"success":true,"data":[]}"#;
+        let address = slow_server(slow_json, 3, Duration::from_millis(300));
+        let client = Client::with_limits(&address, None, limits);
+        assert!(client.databases().is_err());
+    }
+
+    #[test]
+    fn a_file_transfer_gives_up_when_the_server_stops_sending() {
+        let limits = Limits {
+            request: Duration::from_secs(5),
+            connect: Duration::from_secs(5),
+            stall: Duration::from_millis(200),
+        };
+        let address = slow_server(&[7; 100], 2, Duration::from_millis(800));
+        let client = Client::with_limits(&address, None, limits);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("export.tif");
+        assert!(client
+            .download_file("main", &"a".repeat(64), &path)
+            .is_err());
+        assert!(!path.exists());
     }
 
     #[test]

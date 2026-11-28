@@ -78,7 +78,9 @@ pub async fn list_route(
     Ok(Json(ApiResponse::success(list)).into_response())
 }
 
-/// `POST /studio-documents`: a new document and its first revision.
+/// `POST /studio-documents`: a new document and its first revision. A
+/// create sent again with the same `id` answers the document it made; see
+/// `StudioDocuments::create`.
 pub async fn create_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
@@ -87,8 +89,29 @@ pub async fn create_route(
 ) -> Result<Response, AppError> {
     let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    let record = blocking(&state, move || store.create(new, &by, unix_now())).await?;
-    Ok(Json(ApiResponse::success(record)).into_response())
+    let saved = blocking(&state, move || store.create(new, &by, unix_now())).await?;
+    Ok(saved_response(saved))
+}
+
+/// A save's answer: the record, or 409 with the record as it is when
+/// another save arrived first.
+fn saved_response(saved: Saved) -> Response {
+    match saved {
+        Saved::Saved(record) => Json(ApiResponse::success(record)).into_response(),
+        Saved::Conflict(record) => (
+            StatusCode::CONFLICT,
+            Json(ApiResponse {
+                success: false,
+                error: Some(format!(
+                    "Revision {} was saved after the one this save started from",
+                    record.current().revision
+                )),
+                data: Some(record),
+                status: None,
+            }),
+        )
+            .into_response(),
+    }
 }
 
 /// `GET /studio-documents/{id}`: the record, with its revision list.
@@ -146,7 +169,8 @@ pub async fn processing_route(
 }
 
 /// `PUT /studio-documents/{id}`: a new revision. When another save arrived
-/// first, 409 with the record as it is.
+/// first, 409 with the record as it is. A save sent again after its reply
+/// was lost is answered as saved.
 pub async fn save_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
@@ -157,20 +181,7 @@ pub async fn save_route(
     let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
     match blocking(&state, move || store.save(&id, save, &by, unix_now())).await? {
-        Some(Saved::Saved(record)) => Ok(Json(ApiResponse::success(record)).into_response()),
-        Some(Saved::Conflict(record)) => Ok((
-            StatusCode::CONFLICT,
-            Json(ApiResponse {
-                success: false,
-                error: Some(format!(
-                    "Revision {} was saved after the one this save started from",
-                    record.current().revision
-                )),
-                data: Some(record),
-                status: None,
-            }),
-        )
-            .into_response()),
+        Some(saved) => Ok(saved_response(saved)),
         None => Err(AppError::NotFound),
     }
 }

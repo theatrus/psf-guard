@@ -23,6 +23,12 @@ pub use psf_studio_core::channels::{
     LinearStep, LinearTools, Pass, RegisteredChannels, SHIFTED_PASS,
 };
 
+/// Whether `job_id` is a stack job id as PSF Guard makes them: 64
+/// hexadecimal digits, the rule the server's stack routes check.
+pub fn is_job_id(job_id: &str) -> bool {
+    job_id.len() == 64 && job_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// One database on a PSF Guard server.
 pub struct Server {
     client: reqwest::Client,
@@ -130,6 +136,17 @@ impl Server {
         let stacks: Vec<StackColorSource> =
             serde_json::from_value(target["source_candidates"].clone())
                 .context("reading the target's channel stacks")?;
+        // A downloaded stack's file is named after its job, so an id the
+        // server's stack routes would refuse is refused here before it is
+        // part of a path or a URL.
+        if let Some(stack) = stacks.iter().find(|stack| !is_job_id(&stack.job_id)) {
+            bail!(
+                "the server listed the {} stack with the job id {:?}, which is not 64 \
+                 hexadecimal digits",
+                stack.filter_name,
+                stack.job_id
+            );
+        }
         let mut one_each: Vec<StackColorSource> = Vec::new();
         for stack in stacks {
             if one_each.iter().any(|kept| kept.role == stack.role) {
@@ -307,6 +324,19 @@ mod tests {
             provider: provider.to_string(),
             parameters: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn only_a_job_id_of_64_hex_digits_is_taken_from_a_server() {
+        assert!(is_job_id(&"a1".repeat(32)));
+        assert!(is_job_id(&"AB".repeat(32)));
+        assert!(!is_job_id(""));
+        assert!(!is_job_id(&"a".repeat(63)));
+        assert!(!is_job_id(&"g".repeat(64)));
+        assert!(!is_job_id(&format!("../{}", "a".repeat(61))));
+        assert!(!is_job_id(&format!("{}/..", "a".repeat(61))));
+        // 64 bytes, but not 64 digits.
+        assert!(!is_job_id(&format!("{}é", "a".repeat(62))));
     }
 
     #[test]

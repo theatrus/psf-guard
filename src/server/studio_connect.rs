@@ -42,8 +42,19 @@ pub const TICKET_SECONDS: i64 = 60;
 pub const STUDIO_TOKEN_DAYS: u32 = 90;
 /// How often Studio asks whether a code was approved.
 pub const POLL_SECONDS: u64 = 2;
-/// The most connects that wait at once; the oldest goes first.
-const MAX_PENDING: usize = 64;
+/// The most connects that wait at once. When the list is full, the oldest
+/// connect older than `KEEP_PENDING_SECONDS` is dropped for a new one.
+const MAX_PENDING: usize = 256;
+/// How long a connect stays in the list however many others start: the
+/// time a person needs to open the approval page and check the code.
+const KEEP_PENDING_SECONDS: i64 = 3 * 60;
+/// How many connects may start at once, and how many more each second,
+/// from every computer together. This limit is separate from sign-in
+/// attempts, so starting connects never stops a person from signing in.
+/// At this rate fewer than `MAX_PENDING` connects start in
+/// `KEEP_PENDING_SECONDS`, so a new connect always finds room.
+const CONNECT_BURST: f64 = 8.0;
+const CONNECTS_PER_SECOND: f64 = 0.5;
 const MAX_CLIENT_NAME: usize = 60;
 /// Letters and digits a person cannot mistake for one another: no 0, O, 1,
 /// I or L.
@@ -78,6 +89,30 @@ struct Ticket {
 pub struct StudioConnects {
     pending: Mutex<HashMap<String, Pending>>,
     tickets: Mutex<HashMap<String, Ticket>>,
+    starts: Mutex<StartLimit>,
+}
+
+/// The connects that may start now, refilled at `CONNECTS_PER_SECOND`.
+#[derive(Default)]
+struct StartLimit {
+    used: f64,
+    last: Option<std::time::Instant>,
+}
+
+impl StartLimit {
+    /// Takes one start, unless `CONNECT_BURST` starts were taken recently.
+    fn claim(&mut self, now: std::time::Instant) -> bool {
+        if let Some(last) = self.last {
+            let refilled = now.saturating_duration_since(last).as_secs_f64() * CONNECTS_PER_SECOND;
+            self.used = (self.used - refilled).max(0.0);
+        }
+        self.last = Some(now);
+        if self.used + 1.0 > CONNECT_BURST {
+            return false;
+        }
+        self.used += 1.0;
+        true
+    }
 }
 
 fn random_hex() -> String {
@@ -109,12 +144,46 @@ fn normal_code(code: &str) -> String {
     }
 }
 
+/// Whether a character changes how text around it is shown instead of
+/// showing itself: a control character, or a Unicode format character
+/// (general category Cf) such as a bidirectional override, a zero-width
+/// joiner or a soft hyphen, or a line or paragraph separator. A computer
+/// name with a bidirectional override could show the approval page a name
+/// other than the one Studio sent.
+fn is_hidden(letter: char) -> bool {
+    letter.is_control()
+        || matches!(
+            letter,
+            '\u{00AD}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08E2}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0001}'
+                | '\u{E0020}'..='\u{E007F}'
+        )
+}
+
 /// A computer's name as Studio sent it, kept short and printable.
 fn client_name(name: Option<&str>) -> String {
     let name: String = name
         .unwrap_or_default()
         .chars()
-        .filter(|letter| !letter.is_control())
+        .filter(|letter| !is_hidden(*letter))
         .take(MAX_CLIENT_NAME)
         .collect();
     let name = name.trim();
@@ -143,24 +212,31 @@ impl StudioConnects {
         Self::default()
     }
 
+    /// Whether a connect may start now: see `CONNECTS_PER_SECOND`.
+    fn claim_start(&self) -> bool {
+        self.starts.lock().unwrap().claim(std::time::Instant::now())
+    }
+
     /// Start a connect: the connect id, which only Studio sees, and the user
-    /// code, which the person checks.
-    fn start(&self, client_name: String, now: i64) -> (String, String, i64) {
+    /// code, which the person checks. `None` when the list is full of
+    /// connects younger than `KEEP_PENDING_SECONDS`.
+    fn start(&self, client_name: String, now: i64) -> Option<(String, String, i64)> {
+        let mut pending = self.pending.lock().unwrap();
+        pending.retain(|_, entry| entry.expires_at > now);
+        if pending.len() >= MAX_PENDING {
+            // A connect that started `KEEP_PENDING_SECONDS` ago or earlier
+            // expires by this time.
+            let expires_by = now - KEEP_PENDING_SECONDS + CONNECT_SECONDS;
+            let oldest = pending
+                .iter()
+                .filter(|(_, entry)| entry.expires_at <= expires_by)
+                .min_by_key(|(_, entry)| entry.expires_at)
+                .map(|(key, _)| key.clone())?;
+            pending.remove(&oldest);
+        }
         let connect_id = random_hex();
         let code = user_code();
         let expires_at = now + CONNECT_SECONDS;
-        let mut pending = self.pending.lock().unwrap();
-        pending.retain(|_, entry| entry.expires_at > now);
-        while pending.len() >= MAX_PENDING {
-            let Some(oldest) = pending
-                .iter()
-                .min_by_key(|(_, entry)| entry.expires_at)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            pending.remove(&oldest);
-        }
         pending.insert(
             hash_token(&connect_id),
             Pending {
@@ -170,7 +246,7 @@ impl StudioConnects {
                 decision: Decision::Waiting,
             },
         );
-        (connect_id, code, expires_at)
+        Some((connect_id, code, expires_at))
     }
 
     /// The computer a waiting code is for, and when the code expires.
@@ -307,17 +383,21 @@ pub async fn connect_route(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ConnectRequest>,
 ) -> Response {
-    let Some(auth) = state.server_auth() else {
+    if state.server_auth().is_none() {
         return AppError::BadRequest(
             "This server has no sign-in, so PSF Studio connects without a code".to_string(),
         )
         .into_response();
-    };
-    if !auth.claim_login_slot() {
-        return too_many();
     }
     let name = client_name(request.client_name.as_deref());
-    let (connect_id, user_code, expires_at) = state.studio_connects.start(name.clone(), unix_now());
+    let started = if state.studio_connects.claim_start() {
+        state.studio_connects.start(name.clone(), unix_now())
+    } else {
+        None
+    };
+    let Some((connect_id, user_code, expires_at)) = started else {
+        return too_many();
+    };
     tracing::info!("PSF Studio on {name} started a connect");
     Json(ApiResponse::success(ConnectStarted {
         approve_path: format!("/#/studio-connect?code={user_code}"),
@@ -659,7 +739,7 @@ mod tests {
     #[test]
     fn an_allowed_code_mints_once() {
         let connects = StudioConnects::new();
-        let (id, code, _) = connects.start("Mac".to_string(), 100);
+        let (id, code, _) = connects.start("Mac".to_string(), 100).unwrap();
         assert_eq!(connects.trade_connect(&id, 101), Trade::Waiting);
         assert_eq!(
             connects.waiting(&code.to_lowercase(), 101),
@@ -689,12 +769,12 @@ mod tests {
     #[test]
     fn a_denied_or_late_code_mints_nothing() {
         let connects = StudioConnects::new();
-        let (id, code, _) = connects.start("Mac".to_string(), 100);
+        let (id, code, _) = connects.start("Mac".to_string(), 100).unwrap();
         connects.decide(&code, Decision::Denied, 101);
         assert_eq!(connects.trade_connect(&id, 102), Trade::Denied);
         assert_eq!(connects.trade_connect(&id, 103), Trade::Expired);
 
-        let (id, code, expires_at) = connects.start("Mac".to_string(), 100);
+        let (id, code, expires_at) = connects.start("Mac".to_string(), 100).unwrap();
         assert_eq!(
             connects.decide(&code, Decision::Allowed("ana".to_string()), expires_at),
             None,
@@ -727,12 +807,38 @@ mod tests {
     }
 
     #[test]
-    fn waiting_connects_are_capped() {
+    fn waiting_connects_are_capped_and_a_recent_one_is_never_dropped() {
         let connects = StudioConnects::new();
-        for at in 0..(MAX_PENDING as i64 + 10) {
-            connects.start("Mac".to_string(), 100 + at);
+        let (first, _, _) = connects.start("Mac".to_string(), 100).unwrap();
+        for _ in 1..MAX_PENDING {
+            assert!(connects.start("Other".to_string(), 101).is_some());
         }
+        // The list is full of connects younger than KEEP_PENDING_SECONDS:
+        // a new one is refused, and none of them is dropped.
+        assert_eq!(connects.start("Late".to_string(), 102), None);
         assert_eq!(connects.pending.lock().unwrap().len(), MAX_PENDING);
+        assert_eq!(connects.trade_connect(&first, 103), Trade::Waiting);
+        // Once the oldest is old enough, it makes room for a new one.
+        let later = 100 + KEEP_PENDING_SECONDS;
+        assert!(connects.start("Later".to_string(), later).is_some());
+        assert_eq!(connects.pending.lock().unwrap().len(), MAX_PENDING);
+        assert_eq!(connects.trade_connect(&first, later), Trade::Expired);
+    }
+
+    #[test]
+    fn connects_start_at_a_limited_rate_of_their_own() {
+        let mut limit = StartLimit::default();
+        let start = std::time::Instant::now();
+        for _ in 0..CONNECT_BURST as usize {
+            assert!(limit.claim(start));
+        }
+        assert!(!limit.claim(start));
+        let refill = std::time::Duration::from_secs_f64(1.0 / CONNECTS_PER_SECOND);
+        assert!(limit.claim(start + refill));
+        assert!(!limit.claim(start + refill));
+        // Fewer connects than the list holds can start while each is kept.
+        let kept = CONNECT_BURST + KEEP_PENDING_SECONDS as f64 * CONNECTS_PER_SECOND;
+        assert!(kept < MAX_PENDING as f64);
     }
 
     #[test]
@@ -740,5 +846,15 @@ mod tests {
         assert_eq!(client_name(None), "a computer");
         assert_eq!(client_name(Some(" \u{7}Mac\n")), "Mac");
         assert_eq!(client_name(Some(&"x".repeat(200))).len(), MAX_CLIENT_NAME);
+        // Bidirectional overrides and zero-width characters are dropped,
+        // so the page shows the name as Studio sent it.
+        assert_eq!(
+            client_name(Some(
+                "\u{202E}caM s'ana\u{202C}\u{200B}\u{2066}x\u{2069}\u{FEFF}"
+            )),
+            "caM s'anax"
+        );
+        assert_eq!(client_name(Some("\u{200F}\u{00AD}")), "a computer");
+        assert_eq!(client_name(Some("Observatory Mac")), "Observatory Mac");
     }
 }

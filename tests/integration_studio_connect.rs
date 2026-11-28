@@ -486,7 +486,14 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
     assert_eq!(status, StatusCode::OK, "{saved}");
     assert_eq!(saved["data"]["revisions"][1]["revision"], 2);
     assert_eq!(saved["data"]["revisions"][1]["saved_by"], "editor");
-    let (status, conflict) = call(Method::PUT, format!("{base}/{id}"), save).await;
+    // The first save sent again, as after a lost reply, is saved once.
+    let (status, again) = call(Method::PUT, format!("{base}/{id}"), save).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"]["revisions"].as_array().unwrap().len(), 2);
+    let other: Value =
+        serde_json::from_str(&psf_guard::studio::Document::new("Other").to_json()).unwrap();
+    let stale = json!({ "base_revision": 1, "document": other });
+    let (status, conflict) = call(Method::PUT, format!("{base}/{id}"), stale).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(conflict["data"]["revisions"][1]["revision"], 2);
 
@@ -529,6 +536,97 @@ async fn studio_saves_revisions_files_and_exports_and_a_stale_save_conflicts() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = call(Method::GET, format!("{base}/files/{sha}"), Value::Null).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_create_sent_again_with_its_id_makes_one_document() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = app(&directory);
+    let (token, _) = connected(&app, "editor").await;
+    let base = "/api/db/test/studio-documents";
+    let id = "0b1c8f9e-7d6a-4c3b-9a8e-1f2d3c4b5a69";
+    let mut new = new_document();
+    new["id"] = json!(id);
+    let (status, created, _) =
+        send(&app, Method::POST, base, new.clone(), None, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_eq!(created["data"]["id"], id);
+    let (status, again, _) = send(&app, Method::POST, base, new.clone(), None, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["data"], created["data"]);
+    let (_, listed, _) = send(
+        &app,
+        Method::GET,
+        &format!("{base}?project=11"),
+        Value::Null,
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(listed["data"].as_array().unwrap().len(), 1);
+
+    // Once another computer saved, the same create is a conflict.
+    let changed: Value =
+        serde_json::from_str(&psf_guard::studio::Document::new("Changed").to_json()).unwrap();
+    let save = json!({ "base_revision": 1, "document": changed });
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        &format!("{base}/{id}"),
+        save,
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, conflict, _) = send(&app, Method::POST, base, new, None, Some(&token)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    assert_eq!(conflict["data"]["revisions"][1]["revision"], 2);
+}
+
+#[tokio::test]
+async fn starting_connects_spends_no_sign_in_attempts_and_has_its_own_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = app(&directory);
+    // More connects than sign-in attempts may come at once.
+    let mut code = String::new();
+    for _ in 0..8 {
+        let (status, started, _) = send(
+            &app,
+            Method::POST,
+            "/api/auth/studio/connect",
+            json!({"client_name": "\u{202E}caM\u{202C} Observatory\u{200B}"}),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        code = started["data"]["user_code"].as_str().unwrap().to_string();
+    }
+    let (status, refused, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/studio/connect",
+        json!({"client_name": "Mac"}),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{refused}");
+    // A person still signs in, and the approval page shows the computer's
+    // name without its bidirectional overrides.
+    let cookie = login(&app, "editor").await;
+    let (status, shown, _) = send(
+        &app,
+        Method::GET,
+        &format!("/api/auth/studio/approve?code={code}"),
+        Value::Null,
+        Some(&cookie),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["data"]["client_name"], "caM Observatory");
 }
 
 #[tokio::test]

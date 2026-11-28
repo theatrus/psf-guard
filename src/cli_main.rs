@@ -67,11 +67,9 @@ fn open_sync_pair(from: &str, to: &str, registry: Option<&str>) -> Result<SyncPa
 
 /// Resolve the peer key from a file, an argument, or the environment.
 ///
-/// A file first, then the environment, then the argument: `--token` is
-/// visible in `ps` to every user on the machine, so it is the last resort
-/// rather than the obvious one.
-/// The API token `psf-guard studio` sends: `PSF_GUARD_TOKEN` first, which
-/// PSF Studio sets because an argument is visible in `ps`, then `--token`.
+/// The API token `psf-guard studio` and `psf-guard studio-sources` send:
+/// `PSF_GUARD_TOKEN` first, which PSF Studio sets because an argument is
+/// visible in `ps`, then `--token`.
 fn studio_token(argument: Option<String>, environment: Option<String>) -> Option<String> {
     environment
         .map(|value| value.trim().to_string())
@@ -1416,7 +1414,7 @@ pub fn main() -> Result<()> {
                 crate::commands::studio_sources::StudioSourcesOptions {
                     server,
                     database: db,
-                    token,
+                    token: studio_token(token, std::env::var("PSF_GUARD_TOKEN").ok()),
                     project_id: project,
                     target_id: target,
                     channels,

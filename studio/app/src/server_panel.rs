@@ -76,34 +76,64 @@ fn ago(then: i64, now: i64) -> String {
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
+/// The server a fetch was made to, and the token it sent.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Origin {
+    address: String,
+    token: Option<String>,
+}
+
+impl Origin {
+    fn of(client: &Client) -> Self {
+        Self {
+            address: client.address.clone(),
+            token: client.token().map(str::to_string),
+        }
+    }
+
+    /// Whether a 401 to this fetch means the token Studio keeps for its
+    /// server is no longer good: the fetch sent that same token. A token
+    /// kept since, by connecting again, is left alone.
+    fn revokes(&self, kept: Option<&str>) -> bool {
+        self.token.is_some() && self.token.as_deref() == kept
+    }
+}
+
 /// Something fetched on a thread of its own.
 pub(super) enum Load<T> {
     Idle,
-    Loading(Arc<Mutex<Option<Result<T, Failure>>>>),
+    Loading(Arc<Mutex<Option<Result<T, Failure>>>>, Origin),
     Done(Result<T, Failure>),
 }
 
 impl<T: Send + 'static> Load<T> {
-    fn start(fetch: impl FnOnce() -> Result<T, Failure> + Send + 'static) -> Self {
+    fn start(origin: Origin, fetch: impl FnOnce() -> Result<T, Failure> + Send + 'static) -> Self {
         let slot = Arc::new(Mutex::new(None));
         let filled = slot.clone();
         std::thread::spawn(move || {
             let result = fetch();
             *filled.lock().expect("load") = Some(result);
         });
-        Self::Loading(slot)
+        Self::Loading(slot, origin)
     }
 
-    /// Takes in a finished fetch. Whether it finished now.
-    fn follow(&mut self) -> bool {
-        let Self::Loading(slot) = self else {
-            return false;
+    /// Takes in a finished fetch. The server it was made to, when it
+    /// finished now.
+    fn follow(&mut self) -> Option<Origin> {
+        let Self::Loading(slot, origin) = self else {
+            return None;
         };
-        let Some(result) = slot.lock().expect("load").take() else {
-            return false;
-        };
+        let result = slot.lock().expect("load").take()?;
+        let origin = origin.clone();
         *self = Self::Done(result);
-        true
+        Some(origin)
+    }
+
+    /// Takes in a finished fetch, and returns why it failed, with the
+    /// server it was made to.
+    fn follow_failure(&mut self) -> Option<(Origin, Failure)> {
+        let origin = self.follow()?;
+        self.failure().map(|failure| (origin, failure.clone()))
     }
 
     fn done(&self) -> Option<&T> {
@@ -300,6 +330,14 @@ pub(super) struct ServerPanel {
     pub link: Option<LinkConnect>,
     /// A link's ticket being traded.
     pub trading: Option<(super::open::TargetLink, Load<servers::TokenAnswer>)>,
+    /// A link with no ticket to a server Studio is not connected to, while
+    /// Studio checks whether the server has sign-in.
+    checking_link: Option<(super::open::TargetLink, Load<servers::AuthStatus>)>,
+    /// A link to a server without sign-in, waiting for the person to add
+    /// the server or not.
+    pub unknown_server: Option<super::open::TargetLink>,
+    /// A link to open once the connect under way finishes.
+    open_after_connect: Option<super::open::TargetLink>,
 }
 
 impl Default for ServerPanel {
@@ -327,6 +365,9 @@ impl Default for ServerPanel {
             no_stacks: None,
             link: None,
             trading: None,
+            checking_link: None,
+            unknown_server: None,
+            open_after_connect: None,
         }
     }
 }
@@ -353,21 +394,33 @@ impl ServerPanel {
         }
     }
 
+    /// Drops a target's listed documents and revisions, with any fetch of
+    /// them under way, once another server, database or project is chosen.
+    fn forget_documents(&mut self) {
+        self.documents = Load::Idle;
+        self.document = Which::Latest;
+        self.revisions = Load::Idle;
+        self.revisions_of = None;
+    }
+
     pub(super) fn keep_server(&mut self, record: ServerRecord) {
         self.list.keep(record);
         self.save_list();
     }
 
-    /// A failure as the panel words it, and what it changes: a server that
-    /// signed Studio out is shown signed out.
-    fn take_failure(&mut self, failure: &Failure) -> String {
-        if *failure == Failure::SignedOut
-            && let Some(address) = self.server.clone()
-        {
-            forget_token(&address);
-            return "Studio is signed out of this server: its connection was revoked or has \
-                    expired. Choose Connect again."
-                .to_string();
+    /// A failure as the panel words it, and what it changes: the token of
+    /// the server that signed Studio out is deleted, whichever server is
+    /// chosen now.
+    fn take_failure(&mut self, origin: &Origin, failure: &Failure) -> String {
+        if *failure == Failure::SignedOut {
+            if origin.revokes(kept_token(&origin.address).as_deref()) {
+                forget_token(&origin.address);
+            }
+            return format!(
+                "Studio is signed out of {}: its connection was revoked or has expired. Choose \
+                 Connect again.",
+                origin.address
+            );
         }
         failure.to_string()
     }
@@ -408,46 +461,38 @@ impl Studio {
                         None => format!("Connected to {address}, which has no sign-in."),
                     });
                     panel.keep_server(record);
+                    let link = panel
+                        .open_after_connect
+                        .take()
+                        .filter(|link| link.server == address);
                     self.choose_server(address);
+                    if let Some(link) = link {
+                        self.servers.open = false;
+                        let which = link.document.clone().map_or(Which::Latest, Which::Document);
+                        self.open_server_document(link, which, false);
+                    }
                     return;
                 }
                 Connecting::Failed(reason) => {
                     panel.connecting = None;
+                    panel.open_after_connect = None;
                     panel.message = Some(reason);
                 }
                 _ => {}
             }
         }
-        let mut failures = Vec::new();
-        if panel.databases.follow()
-            && let Some(failure) = panel.databases.failure()
-        {
-            failures.push(failure.clone());
-        }
-        if panel.projects.follow()
-            && let Some(failure) = panel.projects.failure()
-        {
-            failures.push(failure.clone());
-        }
-        if panel.targets.follow()
-            && let Some(failure) = panel.targets.failure()
-        {
-            failures.push(failure.clone());
-        }
-        if panel.documents.follow()
-            && let Some(failure) = panel.documents.failure()
-        {
-            failures.push(failure.clone());
-        }
-        if panel.revisions.follow()
-            && let Some(failure) = panel.revisions.failure()
-        {
-            failures.push(failure.clone());
-        }
-        if let Some(failure) = failures.first() {
-            let message = panel.take_failure(failure);
+        let failures = [
+            panel.databases.follow_failure(),
+            panel.projects.follow_failure(),
+            panel.targets.follow_failure(),
+            panel.documents.follow_failure(),
+            panel.revisions.follow_failure(),
+        ];
+        if let Some((origin, failure)) = failures.into_iter().flatten().next() {
+            let message = panel.take_failure(&origin, &failure);
             panel.message = Some(message);
         }
+        self.follow_link_check();
         self.follow_link_ticket();
         self.follow_fetching();
     }
@@ -459,8 +504,9 @@ impl Studio {
         panel.target = None;
         panel.projects = Load::Idle;
         panel.targets = Load::Idle;
+        panel.forget_documents();
         panel.databases = match panel.client(&address) {
-            Some(client) => Load::start(move || client.databases()),
+            Some(client) => Load::start(Origin::of(&client), move || client.databases()),
             None => Load::Done(Err(Failure::SignedOut)),
         };
         panel.server = Some(address);
@@ -478,8 +524,9 @@ impl Studio {
         panel.project = None;
         panel.target = None;
         panel.targets = Load::Idle;
+        panel.forget_documents();
         let id = database.clone();
-        panel.projects = Load::start(move || client.projects(&id));
+        panel.projects = Load::start(Origin::of(&client), move || client.projects(&id));
         panel.database = Some(database);
     }
 
@@ -495,13 +542,13 @@ impl Studio {
             return;
         };
         panel.target = None;
-        panel.targets = Load::start(move || {
+        panel.forget_documents();
+        panel.targets = Load::start(Origin::of(&client), move || {
             let targets = client.targets(&database, project)?;
-            // A project without color stacks has no list; its targets show
-            // without stacks.
-            let stacked = client
-                .stacked_targets(&database, project)
-                .unwrap_or_default();
+            // A project without channel stacks answers an empty list. A
+            // failed request, such as one made after Studio was signed
+            // out, is reported rather than shown as no stacks.
+            let stacked = client.stacked_targets(&database, project)?;
             Ok((targets, stacked))
         });
         panel.project = Some(project);
@@ -523,7 +570,9 @@ impl Studio {
         panel.document = Which::Latest;
         panel.revisions = Load::Idle;
         panel.revisions_of = None;
-        panel.documents = Load::start(move || client.documents(&database, project, target));
+        panel.documents = Load::start(Origin::of(&client), move || {
+            client.documents(&database, project, target)
+        });
     }
 
     /// Chooses one of the target's documents, and lists its earlier
@@ -544,7 +593,9 @@ impl Studio {
             return;
         };
         let of = id.clone();
-        panel.revisions = Load::start(move || client.document_record(&database, &of));
+        panel.revisions = Load::start(Origin::of(&client), move || {
+            client.document_record(&database, &of)
+        });
         panel.revisions_of = Some(id);
     }
 
@@ -600,6 +651,7 @@ impl Studio {
         if let Some(run) = self.servers.connecting.take() {
             run.cancel.store(true, Ordering::Relaxed);
         }
+        self.servers.open_after_connect = None;
         self.servers.message = None;
     }
 
@@ -621,6 +673,7 @@ impl Studio {
             self.servers.databases = Load::Idle;
             self.servers.projects = Load::Idle;
             self.servers.targets = Load::Idle;
+            self.servers.forget_documents();
         }
         self.servers.message = Some(format!("Signed out of {address}."));
     }
@@ -692,8 +745,24 @@ impl Studio {
     }
 
     /// A link to a server Studio is connected to opens with that
-    /// connection; a link that carries a ticket connects first.
-    pub(super) fn open_link(&mut self, link: super::open::TargetLink) {
+    /// connection; a link that carries a ticket connects first. A link to
+    /// another server without a ticket is checked: a server with sign-in
+    /// starts a code connect, and a server without sign-in is added only
+    /// when the person confirms it.
+    pub(super) fn open_link(&mut self, mut link: super::open::TargetLink) {
+        match normal_address(&link.server) {
+            Ok(address) => link.server = address,
+            Err(reason) => {
+                self.say(&format!("The link was not opened: {reason}"));
+                return;
+            }
+        }
+        if let Some(document) = &link.document
+            && !super::server_documents::is_document_id(document)
+        {
+            self.say("The link was not opened: its document id is not one PSF Guard makes");
+            return;
+        }
         let known = self.servers.list.find(&link.server).cloned();
         match (known, &link.ticket) {
             (Some(record), _) => {
@@ -718,31 +787,77 @@ impl Studio {
                 let client = Client::new(&link.server, None);
                 let ticket = ticket.clone();
                 let name = computer_name();
-                let trade = Load::start(move || client.trade_ticket(&ticket, &name));
+                let trade = Load::start(Origin::of(&client), move || {
+                    client.trade_ticket(&ticket, &name)
+                });
                 self.servers.trading = Some((link, trade));
                 self.say("Connecting to the server the link came from…");
             }
-            // A server without sign-in needs no ticket: Studio connects
-            // to it as it opens the target.
             (None, None) => {
-                self.servers.keep_server(ServerRecord {
-                    address: link.server.clone(),
-                    signs_in: false,
-                    username: None,
-                    saves_documents: true,
-                    expires_at: None,
-                });
-                let which = link.document.clone().map_or(Which::Latest, Which::Document);
-                self.open_server_document(link, which, false);
+                let client = Client::new(&link.server, None);
+                let check = Load::start(Origin::of(&client), move || client.auth_status());
+                self.servers.checking_link = Some((link, check));
+                self.say("Checking the server the link came from…");
             }
         }
+    }
+
+    /// Takes in the check of a link's server that Studio is not connected
+    /// to. A server with sign-in starts a code connect, which opens the
+    /// target once the person allows it; a server without sign-in waits for
+    /// the person to add it.
+    fn follow_link_check(&mut self) {
+        let Some((_, check)) = &mut self.servers.checking_link else {
+            return;
+        };
+        if check.follow().is_none() {
+            return;
+        }
+        let Some((link, Load::Done(status))) = self.servers.checking_link.take() else {
+            return;
+        };
+        match status {
+            Ok(status) if status.authentication_required => {
+                self.cancel_connect();
+                self.servers.open = true;
+                self.servers.address = link.server.clone();
+                self.servers.open_after_connect = Some(link);
+                self.start_connect();
+            }
+            Ok(_) => {
+                self.servers.unknown_server = Some(link);
+                self.servers.open = true;
+            }
+            Err(failure) => self.say(&format!("The link did not connect: {failure}")),
+        }
+    }
+
+    /// The person added, or not, the server without sign-in that a link
+    /// came from.
+    fn accept_unknown_server(&mut self, accept: bool) {
+        let Some(link) = self.servers.unknown_server.take() else {
+            return;
+        };
+        self.servers.open = false;
+        if !accept {
+            return;
+        }
+        self.servers.keep_server(ServerRecord {
+            address: link.server.clone(),
+            signs_in: false,
+            username: None,
+            saves_documents: true,
+            expires_at: None,
+        });
+        let which = link.document.clone().map_or(Which::Latest, Which::Document);
+        self.open_server_document(link, which, false);
     }
 
     fn follow_link_ticket(&mut self) {
         let Some((_, trade)) = &mut self.servers.trading else {
             return;
         };
-        if !trade.follow() {
+        if trade.follow().is_none() {
             return;
         }
         let Some((link, Load::Done(answer))) = self.servers.trading.take() else {
@@ -878,7 +993,7 @@ impl Studio {
     ) -> Vec<gpui::AnyElement> {
         match load {
             Load::Idle => Vec::new(),
-            Load::Loading(_) => vec![Self::note("Loading…").into_any_element()],
+            Load::Loading(..) => vec![Self::note("Loading…").into_any_element()],
             Load::Done(Err(_)) => vec![Self::note("Not loaded").into_any_element()],
             Load::Done(Ok(items)) if items.is_empty() => {
                 vec![Self::note(empty.to_string()).into_any_element()]
@@ -965,6 +1080,8 @@ impl Studio {
         }
         let card = if self.servers.link.is_some() {
             self.link_card(cx)
+        } else if self.servers.unknown_server.is_some() {
+            self.unknown_server_card(cx)
         } else if self.servers.reframed.is_some() {
             self.reframed_card(cx)
         } else if self.servers.no_stacks.is_some() {
@@ -1131,6 +1248,59 @@ impl Studio {
             .into_any_element()
     }
 
+    /// Asks the person whether to add a server without sign-in that a link
+    /// came from.
+    fn unknown_server_card(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(link) = &self.servers.unknown_server else {
+            return div().into_any_element();
+        };
+        let address = link.server.clone();
+        div()
+            .w(px(460.0))
+            .p_4()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .text_color(rgb(TEXT))
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(format!("Add {address} to PSF Studio?")),
+            )
+            .child(Self::note(format!(
+                "A PSF Guard link opens a target on {address}. This server has no sign-in, so \
+                 anyone who can reach it can read and change its documents. Add it only if you \
+                 opened the link yourself and you know the server."
+            )))
+            .when(servers::sends_in_the_clear(&address), |card| {
+                card.child(Self::note(
+                    "The server uses plain HTTP, so documents travel unencrypted.",
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(Self::panel_button(
+                        "Add and open",
+                        "unknown-server-accept",
+                        true,
+                        cx,
+                        |this, _, _| this.accept_unknown_server(true),
+                    ))
+                    .child(Self::panel_button(
+                        "Cancel",
+                        "unknown-server-cancel",
+                        true,
+                        cx,
+                        |this, _, _| this.accept_unknown_server(false),
+                    )),
+            )
+            .into_any_element()
+    }
+
     fn browse_card(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let panel = &self.servers;
         let chosen_server = panel.server.clone();
@@ -1283,7 +1453,7 @@ impl Studio {
                 })
                 .collect(),
             Load::Idle => Vec::new(),
-            Load::Loading(_) => vec![Self::note("Loading…").into_any_element()],
+            Load::Loading(..) => vec![Self::note("Loading…").into_any_element()],
             Load::Done(Err(_)) => vec![Self::note("Not loaded").into_any_element()],
         };
         let chosen_document = panel.document.clone();
@@ -1767,19 +1937,52 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_load_takes_in_its_result_once() {
-        let mut load = Load::start(|| Ok::<_, Failure>(vec![1, 2]));
-        let mut finished = false;
+    fn origin(address: &str, token: Option<&str>) -> Origin {
+        Origin {
+            address: address.to_string(),
+            token: token.map(str::to_string),
+        }
+    }
+
+    /// Follows a load until it finishes, and returns the server it was
+    /// made to.
+    fn finish<T: Send + 'static>(load: &mut Load<T>) -> Option<Origin> {
         for _ in 0..200 {
-            if load.follow() {
-                finished = true;
-                break;
+            if let Some(origin) = load.follow() {
+                return Some(origin);
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(finished);
+        None
+    }
+
+    #[test]
+    fn a_load_takes_in_its_result_once() {
+        let from = origin("http://a.local", None);
+        let mut load = Load::start(from.clone(), || Ok::<_, Failure>(vec![1, 2]));
+        assert_eq!(finish(&mut load), Some(from));
         assert_eq!(load.done(), Some(&vec![1, 2]));
-        assert!(!load.follow());
+        assert!(load.follow().is_none());
+    }
+
+    #[test]
+    fn a_sign_out_is_taken_for_the_server_the_load_was_made_to() {
+        // A load started for server A finishes after server B was chosen:
+        // its failure comes with A's address and token, not B's.
+        let a = origin("https://a.example", Some("psfg_a"));
+        let mut load = Load::start(a.clone(), || Err::<Vec<i32>, _>(Failure::SignedOut));
+        let (from, failure) = loop {
+            if let Some(found) = load.follow_failure() {
+                break found;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(from, a);
+        assert_eq!(failure, Failure::SignedOut);
+        // A's token is deleted only while it is the one the load sent.
+        assert!(a.revokes(Some("psfg_a")));
+        assert!(!a.revokes(Some("psfg_new")));
+        assert!(!a.revokes(None));
+        assert!(!origin("http://b.local", None).revokes(None));
     }
 }

@@ -82,6 +82,11 @@ pub struct RevisionEntry {
     /// A small image of the picture, when one was saved with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// The SHA-256 of the revision's document text, as the store wrote it.
+    /// A save or create sent again after its reply was lost is recognized
+    /// by it. Revisions saved before this was kept have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_sha256: Option<String>,
 }
 
 /// An export saved to the project.
@@ -183,6 +188,12 @@ impl From<&DocumentRecord> for DocumentSummary {
 /// A new document and its first revision.
 #[derive(Clone, Debug, Deserialize)]
 pub struct NewDocument {
+    /// The id PSF Studio chose for the document. When a document with this
+    /// id is already saved, the create was sent again after its reply was
+    /// lost, and the store answers that document instead of making a
+    /// second one. The store chooses an id when none is given.
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     pub project_id: i32,
     #[serde(default)]
@@ -228,6 +239,15 @@ pub enum Saved {
     Saved(DocumentRecord),
     /// Another save arrived first: the record as it is.
     Conflict(DocumentRecord),
+}
+
+/// The SHA-256 of a document's text, in lowercase hex.
+fn text_sha256(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// An export recorded against a revision. The file is uploaded first.
@@ -461,12 +481,32 @@ impl StudioDocuments {
         write_atomically(&path, text.as_bytes())
     }
 
-    pub fn create(&self, new: NewDocument, by: &str, now: i64) -> Result<DocumentRecord> {
+    /// Saves a new document. When `new` gives the id of a document already
+    /// saved for the same project and target, the create was sent again:
+    /// the document is answered as saved when its current revision holds
+    /// the same text, and as a conflict when another save came after it.
+    pub fn create(&self, new: NewDocument, by: &str, now: i64) -> Result<Saved> {
         let name = clean_name(&new.name)?;
         let text = document_text(&new.document)?;
+        let id = match &new.id {
+            Some(id) if !valid_id(id) => bail!("{id:?} is not a document id"),
+            Some(id) => id.clone(),
+            None => uuid::Uuid::new_v4().hyphenated().to_string(),
+        };
+        if let Some(record) = self.record(&id)? {
+            if record.project_id != new.project_id || record.target_id != new.target_id {
+                bail!("the document {id} belongs to another project or target");
+            }
+            let same = record.current().text_sha256.as_deref() == Some(text_sha256(&text).as_str());
+            return Ok(if same {
+                Saved::Saved(record)
+            } else {
+                Saved::Conflict(record)
+            });
+        }
         self.check_files(&new.files, new.preview.as_deref())?;
         let record = DocumentRecord {
-            id: uuid::Uuid::new_v4().hyphenated().to_string(),
+            id,
             name,
             project_id: new.project_id,
             target_id: new.target_id,
@@ -481,12 +521,13 @@ impl StudioDocuments {
                 saved_from: clean_computer(new.saved_from.as_deref()),
                 files: new.files,
                 preview: new.preview,
+                text_sha256: Some(text_sha256(&text)),
             }],
             exports: Vec::new(),
         };
         self.write_revision(&record.id, 1, &text)?;
         self.write_record(&record)?;
-        Ok(record)
+        Ok(Saved::Saved(record))
     }
 
     /// Renames a document without a new revision. `None` when there is no
@@ -501,14 +542,25 @@ impl StudioDocuments {
     }
 
     /// Saves a new revision, unless another save arrived first.
+    ///
+    /// A save sent again after its reply was lost finds the revision it
+    /// made: the one after its base, current, with the same text. It is
+    /// answered as saved, not as a conflict.
     pub fn save(&self, id: &str, save: Save, by: &str, now: i64) -> Result<Option<Saved>> {
         let Some(mut record) = self.record(id)? else {
             return Ok(None);
         };
-        if record.current().revision != save.base_revision {
-            return Ok(Some(Saved::Conflict(record)));
-        }
         let text = document_text(&save.document)?;
+        if record.current().revision != save.base_revision {
+            let current = record.current();
+            let repeated = current.revision == save.base_revision + 1
+                && current.text_sha256.as_deref() == Some(text_sha256(&text).as_str());
+            return Ok(Some(if repeated {
+                Saved::Saved(record)
+            } else {
+                Saved::Conflict(record)
+            }));
+        }
         self.check_files(&save.files, save.preview.as_deref())?;
         if let Some(name) = &save.name {
             record.name = clean_name(name)?;
@@ -525,6 +577,7 @@ impl StudioDocuments {
             saved_from: clean_computer(save.saved_from.as_deref()),
             files: save.files,
             preview: save.preview,
+            text_sha256: Some(text_sha256(&text)),
         });
         let dropped = self.prune(&mut record);
         self.write_record(&record)?;
@@ -672,6 +725,18 @@ impl StudioDocuments {
 mod tests {
     use super::*;
 
+    impl Saved {
+        /// The record a save or create that was not a conflict saved.
+        fn record(self) -> DocumentRecord {
+            match self {
+                Saved::Saved(record) => record,
+                Saved::Conflict(record) => {
+                    panic!("a conflict with revision {}", record.current().revision)
+                }
+            }
+        }
+    }
+
     fn document() -> Value {
         serde_json::from_str(&crate::studio::Document::new("Iris").to_json()).unwrap()
     }
@@ -694,6 +759,7 @@ mod tests {
 
     fn new_document(files: Vec<FileUse>) -> NewDocument {
         NewDocument {
+            id: None,
             name: "Iris".to_string(),
             project_id: 11,
             target_id: Some(17),
@@ -710,7 +776,10 @@ mod tests {
     fn a_document_is_saved_as_revisions_and_a_stale_save_conflicts() {
         let folder = tempfile::tempdir().unwrap();
         let store = store(&folder);
-        let created = store.create(new_document(Vec::new()), "ana", 100).unwrap();
+        let created = store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
         assert_eq!(created.current().revision, 1);
         let save = |base| Save {
             base_revision: base,
@@ -727,15 +796,102 @@ mod tests {
         };
         assert_eq!(saved.current().revision, 2);
         assert_eq!(saved.current().saved_by, "ben");
-        // A save from revision 1 arrives after revision 2.
+        // A save of other text from revision 1 arrives after revision 2.
+        let other = Save {
+            document: serde_json::from_str(&crate::studio::Document::new("Other").to_json())
+                .unwrap(),
+            ..save(1)
+        };
         assert!(matches!(
-            store.save(&created.id, save(1), "ana", 300).unwrap(),
+            store.save(&created.id, other, "ana", 300).unwrap(),
             Some(Saved::Conflict(record)) if record.current().revision == 2
         ));
         assert!(store.revision(&created.id, 2).unwrap().is_some());
         assert_eq!(store.list(Some(11), None).unwrap()[0].revision, 2);
         assert!(store.list(Some(12), None).unwrap().is_empty());
         assert!(store.list(None, Some(17)).unwrap().len() == 1);
+    }
+
+    #[test]
+    fn a_save_or_create_sent_again_after_a_lost_reply_is_saved_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let new = || NewDocument {
+            id: Some(id.clone()),
+            ..new_document(Vec::new())
+        };
+        let created = store.create(new(), "ana", 100).unwrap().record();
+        assert_eq!(created.id, id);
+        // The same create again finds the document it made.
+        let again = store.create(new(), "ana", 101).unwrap().record();
+        assert_eq!(again, created);
+        assert_eq!(store.list(Some(11), None).unwrap().len(), 1);
+        // The same id for another target is refused.
+        assert!(store
+            .create(
+                NewDocument {
+                    target_id: Some(18),
+                    ..new()
+                },
+                "ana",
+                102
+            )
+            .is_err());
+        assert!(store
+            .create(
+                NewDocument {
+                    id: Some("../x".to_string()),
+                    ..new_document(Vec::new())
+                },
+                "ana",
+                102
+            )
+            .is_err());
+
+        let text = |name: &str| -> Value {
+            serde_json::from_str(&crate::studio::Document::new(name).to_json()).unwrap()
+        };
+        let save = |base, name: &str| Save {
+            base_revision: base,
+            document: text(name),
+            files: Vec::new(),
+            preview: None,
+            name: None,
+            stacks: None,
+            saved_from: None,
+        };
+        let saved = store
+            .save(&id, save(1, "Iris 2"), "ana", 200)
+            .unwrap()
+            .unwrap()
+            .record();
+        assert_eq!(saved.current().revision, 2);
+        // The same save again is answered as saved, with no third revision.
+        let again = store
+            .save(&id, save(1, "Iris 2"), "ana", 201)
+            .unwrap()
+            .unwrap()
+            .record();
+        assert_eq!(again.current().revision, 2);
+        assert_eq!(again.revisions.len(), 2);
+        // Other text from revision 1 is a conflict.
+        assert!(matches!(
+            store.save(&id, save(1, "Other"), "ben", 202).unwrap(),
+            Some(Saved::Conflict(record)) if record.current().revision == 2
+        ));
+        // A create sent again after another save came is a conflict.
+        assert!(matches!(
+            store.create(new(), "ana", 203).unwrap(),
+            Saved::Conflict(record) if record.current().revision == 2
+        ));
+        // A save from an older revision with the same text is still a
+        // conflict once a later revision is current.
+        store.save(&id, save(2, "Iris 3"), "ben", 300).unwrap();
+        assert!(matches!(
+            store.save(&id, save(1, "Iris 2"), "ana", 301).unwrap(),
+            Some(Saved::Conflict(record)) if record.current().revision == 3
+        ));
     }
 
     #[test]
@@ -751,7 +907,8 @@ mod tests {
                 "ana",
                 100,
             )
-            .unwrap();
+            .unwrap()
+            .record();
         assert_eq!(created.current().saved_from.as_deref(), Some("StudioMac"));
         let save = Save {
             base_revision: 1,
@@ -822,7 +979,8 @@ mod tests {
                 "ana",
                 100,
             )
-            .unwrap();
+            .unwrap()
+            .record();
         assert!(store.has_file(&sha).unwrap());
         assert!(store.file_path("../etc/passwd").is_err());
         assert!(store.record("../x").is_err());
@@ -833,7 +991,10 @@ mod tests {
     fn old_revisions_go_but_an_exported_one_stays() {
         let folder = tempfile::tempdir().unwrap();
         let store = store(&folder);
-        let created = store.create(new_document(Vec::new()), "ana", 100).unwrap();
+        let created = store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
         let export = put_file(&store, b"exported picture");
         store
             .add_export(
@@ -901,10 +1062,12 @@ mod tests {
         };
         let first = store
             .create(new_document(vec![uses(&shared), uses(&own)]), "ana", 100)
-            .unwrap();
+            .unwrap()
+            .record();
         store
             .create(new_document(vec![uses(&shared)]), "ana", 100)
-            .unwrap();
+            .unwrap()
+            .record();
         // Uploaded now, used by nothing yet: kept for the save that uses it.
         let pending = put_file(&store, b"pending");
         let now = std::time::SystemTime::now()
