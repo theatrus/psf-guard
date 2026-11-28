@@ -4371,7 +4371,16 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     persons.color_defaults = refresh.color_defaults.clone();
     automatic::compose_colors_after(&state, &ctx, &persons);
     let retried = state.stack_previews.get_color(&first.job_id).unwrap();
-    assert_eq!(retried.state, StackJobState::Queued);
+    // A small composition takes the quick lane, which the reserved main
+    // lane does not hold, so a runner may have started it already.
+    assert!(
+        matches!(
+            retried.state,
+            StackJobState::Queued | StackJobState::Running
+        ),
+        "tried again: {:?}",
+        retried.state
+    );
     assert!(!retried.automatic);
     state.stack_previews.request_cancel(&first.job_id);
     drop(busy);
