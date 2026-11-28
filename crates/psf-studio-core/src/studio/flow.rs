@@ -191,6 +191,24 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
         || band.is_some_and(|band| color_group_of(channel).is_some_and(|(group, _)| group == band))
 }
 
+/// Whether the stars a star removal takes out of `channel` are kept linear
+/// in the store, for PSF Studio to stretch with the document's Star stretch
+/// as it draws: `channel` is red, green or blue, an enabled Star stretch is
+/// in the document, and an enabled star removal changes the channel.
+/// Otherwise a channel stretched by the layered stretch has its stars
+/// stretched with it when the store is prepared.
+pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
+    ["red", "green", "blue"].contains(&channel)
+        && document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .any(|step| step.enabled && step.kind.name() == op::STAR_STRETCH)
+        && document.stage(StageKind::Linear).steps.iter().any(|step| {
+            step.enabled && step.kind.name() == op::STAR_REMOVAL && changes_input(step, channel)
+        })
+}
+
 /// The Linear steps that preparing a store runs for `channel`, in order:
 /// each that is on and [`changes_input`]. Each is listed with its id,
 /// name, band and settings, so a store's record of them tells whether the
@@ -225,6 +243,16 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
                 "settings": settings,
             })
         })
+        // Whether the stars are kept linear for the Star stretch decides
+        // how the store holds them, so turning the Star stretch on or off
+        // asks for the store to be prepared again. Its amount is drawn
+        // live, so it is left out.
+        .chain(stars_follow_star_stretch(document, channel).then(|| {
+            serde_json::json!({
+                "operation": op::STAR_STRETCH,
+                "settings": "stars kept linear",
+            })
+        }))
         .collect()
 }
 

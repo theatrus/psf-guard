@@ -495,3 +495,42 @@ fn an_inputs_program_lists_what_changes_it_in_order() {
         .get("strength")
         .is_none());
 }
+
+#[test]
+fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
+    let mut document = Document::new("Stars");
+    let stars = tool_step(json!({ "provider": "sxt" })).for_band("rgb");
+    document
+        .insert_step(StageKind::Linear, usize::MAX, stars)
+        .unwrap();
+    // Without a Star stretch the stars follow their channel's stretch.
+    assert!(!stars_follow_star_stretch(&document, "red"));
+    let before = input_program(&document, "red");
+
+    document.add_star_stretch();
+    for channel in ["red", "green", "blue"] {
+        assert!(stars_follow_star_stretch(&document, channel));
+    }
+    assert!(!stars_follow_star_stretch(&document, "ha"));
+    assert!(!stars_follow_star_stretch(&document, "red@stars"));
+    // Adding the Star stretch changes the program, so the store is
+    // prepared again with the stars linear.
+    let with = input_program(&document, "red");
+    assert_ne!(with, before);
+    assert_eq!(with.last().unwrap()["operation"], op::STAR_STRETCH);
+
+    // Its amount is drawn live, so it leaves the program as it was.
+    let id = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::STAR_STRETCH)
+        .unwrap()
+        .id;
+    assert!(document.set_step_settings(id, json!({ "amount": 1.0 })));
+    assert_eq!(input_program(&document, "red"), with);
+
+    // Turned off, the stars follow their channel's stretch again.
+    document.set_step_enabled(id, false);
+    assert_eq!(input_program(&document, "red"), before);
+}

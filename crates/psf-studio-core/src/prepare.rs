@@ -17,7 +17,8 @@ use crate::color::{
 };
 use crate::studio::{
     color_setup_from_document, flow_operations as op, input_program, is_tool_step, stars_channel,
-    stretched_channel, Document, StageKind, StepKind, StoreOptions, TileStore,
+    stars_follow_star_stretch, stretched_channel, Document, StageKind, StepKind, StoreOptions,
+    TileStore,
 };
 use anyhow::{bail, Context, Result};
 use seiza_stacking::LinearImage;
@@ -203,11 +204,20 @@ where
         );
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
+    // The stars of red, green and blue under a Star stretch stay linear:
+    // PSF Studio stretches them by its amount as it draws.
+    let linear_stars: Vec<String> = document
+        .channels()
+        .iter()
+        .filter(|channel| stars_follow_star_stretch(document, channel))
+        .map(|channel| stars_channel(channel))
+        .collect();
     for name in stretch_whole_images(
         &mut prepared,
         &input_stretches,
         calibrated,
         &display,
+        &linear_stars,
         report,
     ) {
         report(&format!("  {name}: stretched for display"));
@@ -731,14 +741,16 @@ pub fn linear_steps<T: DeserializeOwned>(
 /// The stars of such a channel follow it: the channel with its stars put
 /// back is stretched with the very stretch the starless channel got, and
 /// the stars are unscreened from that, so they screen back onto the
-/// starless channel as they were. Stars the star stretch already made are
-/// left as they are. A line with its continuum subtracted is stretched as
-/// its channel's stretch chain resolves for it.
+/// starless channel as they were. Stars already stretched for display, and
+/// the stars in `linear_stars`, which the Star stretch stretches as PSF
+/// Studio draws, are left as they are. A line with its continuum
+/// subtracted is stretched as its channel's stretch chain resolves for it.
 fn stretch_whole_images(
     prepared: &mut RegisteredChannels,
     stretches: &BTreeMap<StackColorRole, Vec<StackStretchRequest>>,
     calibrated: bool,
     already_display: &[String],
+    linear_stars: &[String],
     report: &dyn Fn(&str),
 ) -> Vec<String> {
     use seiza_stretch::StretchModel;
@@ -842,7 +854,9 @@ fn stretch_whole_images(
         // The stars, with the starless image's own stretch.
         let wanted = group.iter().all(|(_, name)| {
             let stars = stars_channel(name);
-            prepared.names.contains(&stars) && !already_display.contains(&stars)
+            prepared.names.contains(&stars)
+                && !already_display.contains(&stars)
+                && !linear_stars.contains(&stars)
         });
         if wanted {
             let with_stars: Option<Vec<LinearImage>> = group

@@ -10,6 +10,11 @@
   from the Start menu or use **Open in PSF Studio** from a target's stacks.
   Studio opens, edits, and exports stack files. It uses Windows keyboard
   shortcuts and stores PSF Guard sign-ins in Windows Credential Manager.
+- PSF Studio's **Star stretch** amount now changes the RGB stars on the
+  canvas. Before, a picture whose inputs used the layered stretch had its
+  stars stretched with them when it was prepared, and the amount did
+  nothing. Pictures prepared before list red, green and blue under
+  **Run tools**; run them once to prepare the stars again.
 
 - PSF Guard now uses Seiza 0.57. Seiza's stacking output changed, so stacks
   and color previews made before this update are stacked again the next
