@@ -4188,7 +4188,7 @@ impl Studio {
             .flex()
             .items_center()
             .gap_2()
-            .child(div().w(px(104.0)).text_xs().child(label))
+            .child(self.typed_label(label, id, cx))
             .child(self.slider(id, value, cx))
     }
 
@@ -4664,6 +4664,10 @@ impl Render for Studio {
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(windows)]
         let bitmap = self.windows_canvas(window);
+        // A typed value being placed takes one try for each drawing.
+        if self.follow_slider_search() {
+            cx.notify();
+        }
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
         let large_histogram = self.histogram_popover();

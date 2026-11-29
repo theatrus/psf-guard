@@ -2493,7 +2493,12 @@ view stretch) lands on two decimals in a plain drag and on any value in a
 fine one, shows a value's decimals beyond two up to four, and turns its
 number into a field on a click, where a typed value is placed as typed.
 The other sliders (percentages, sizes in pixels, logarithmic scales) have
-the fine drag only.
+the fine drag, and their number can be clicked and typed over as well.
+Such a slider has no range of its own to place a typed number in, so
+Studio finds the position at which the slider's label shows the number
+(`sliders::Search`): each end first, to learn which way the number runs,
+then halving between them, one position for each drawing of the window.
+The value is set to the digits the label shows.
 
 #### The eyedropper
 

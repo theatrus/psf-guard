@@ -94,7 +94,7 @@ enum Tool {
 }
 
 /// A slider in a pane.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SliderId {
     /// One setting of the selected stretch step, by its place in the list
     /// of that stretch's settings.
@@ -1428,6 +1428,11 @@ pub struct Studio {
     slider_grab: Option<sliders::Grab>,
     /// The slider whose value is being typed, with the text so far.
     slider_entry: Option<(SliderId, String)>,
+    /// Each slider's label as last drawn, for a slider with no value
+    /// range of its own: a typed value is placed where the label shows it.
+    slider_labels: RefCell<HashMap<SliderId, String>>,
+    /// The search under way for where a slider shows a typed value.
+    slider_search: Option<sliders::Search>,
     entry_focus: Option<gpui::FocusHandle>,
     /// Whether a picture has just opened and the canvas has not yet shown
     /// it as the document has it.
@@ -1845,6 +1850,8 @@ impl Studio {
             slider_ranges: RefCell::default(),
             slider_grab: None,
             slider_entry: None,
+            slider_labels: RefCell::default(),
+            slider_search: None,
             entry_focus: None,
             opening: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),

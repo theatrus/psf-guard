@@ -201,7 +201,9 @@
   balance, an adjustment's amount, the HDR knee and the view stretch),
   click the number to type a value with as many digits as you want; a
   value with more than two decimals is shown with them. A plain drag still
-  lands on two decimals.
+  lands on two decimals. Every other slider in the right pane takes a
+  typed number too, to the digits it shows: click the 40 of **Opacity
+  40%**, type, and press Return.
 - With **HDR** on, PSF Studio's histogram runs to the picture's peak
   instead of ending at white, with a line at SDR white, so the highlights
   above white show.

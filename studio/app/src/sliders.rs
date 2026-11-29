@@ -11,6 +11,11 @@
 //!   value with as many digits as wanted and press Return. Escape leaves
 //!   the value as it was.
 //!
+//! - **Every other slider's number** can be clicked and typed over too.
+//!   Such a slider's value is placed where the slider shows the number
+//!   typed, to the digits it shows: 40 in "Opacity 40%", 24 in "Size 24
+//!   px".
+//!
 //! A value with more than two decimals is shown with them, up to four.
 
 use super::panes::{CONTROL, SELECTED};
@@ -57,6 +62,15 @@ pub(super) fn shown(value: f64, signed: bool) -> String {
     text
 }
 
+/// A number as a field starts with it: as short as it can be written.
+fn shown_plain(value: f64) -> String {
+    let mut text = format!("{value:.MOST_DECIMALS$}");
+    while text.contains('.') && (text.ends_with('0') || text.ends_with('.')) {
+        text.pop();
+    }
+    text
+}
+
 /// The position a drag lands on: `position` moved to the nearest value of
 /// two decimals in `range`, kept inside it.
 pub(super) fn landed(position: f32, range: ValueRange) -> f32 {
@@ -79,7 +93,265 @@ pub(super) fn typed_position(text: &str, range: ValueRange) -> Option<f32> {
         .then(|| ((value.clamp(range.low, range.high) - range.low) / span) as f32)
 }
 
+/// The last number in a slider's label, such as the 40 of "Opacity 40%":
+/// where it starts and ends in the text, and its value. `None` for a
+/// label with no number, such as "To the brightest".
+pub(super) fn label_number(label: &str) -> Option<(usize, usize, f64)> {
+    let bytes = label.as_bytes();
+    let mut end = bytes.len();
+    while end > 0 && !bytes[end - 1].is_ascii_digit() {
+        end -= 1;
+    }
+    let mut start = end;
+    while start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.') {
+        start -= 1;
+    }
+    // A sign right before the digits is the number's. The minus may be
+    // the typographic one.
+    let before = label[..start].chars().next_back();
+    if matches!(before, Some('-' | '+' | '−')) {
+        start -= before.map_or(0, char::len_utf8);
+    }
+    let text = label[start..end].replace('−', "-");
+    let value = text.trim_start_matches('+').parse().ok()?;
+    (start < end).then_some((start, end, value))
+}
+
+/// A search for the position at which a slider shows a typed number. The
+/// slider's own code turns a position into a value, and its label shows
+/// the value, so the position is found by trying: each end first, to
+/// learn which way the number runs, then halving between them. One
+/// position is tried for each time the window is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Search {
+    pub id: SliderId,
+    target: f64,
+    /// The positions the answer is between.
+    low: f32,
+    high: f32,
+    /// The number shown at position 0, once known, and at position 1.
+    at_low: Option<f64>,
+    at_high: Option<f64>,
+    /// The position last tried, whose label the next step reads.
+    tried: f32,
+    steps: u8,
+    /// Whether the window has been drawn since the first position was
+    /// tried: until it has, the label is still the one from before.
+    drawn: bool,
+}
+
+/// The most halvings a search makes: a position to one part in 65,000.
+const SEARCH_STEPS: u8 = 16;
+
+impl Search {
+    pub(super) fn new(id: SliderId, target: f64) -> Self {
+        Self {
+            id,
+            target,
+            low: 0.0,
+            high: 1.0,
+            at_low: None,
+            at_high: None,
+            tried: 0.0,
+            steps: 0,
+            drawn: false,
+        }
+    }
+
+    /// Takes the number the slider shows at the position last tried, and
+    /// gives the next position to try, or `Err` with the position to end
+    /// on.
+    pub(super) fn next(&mut self, shown: f64) -> Result<f32, f32> {
+        let (Some(at_low), Some(at_high)) = (self.at_low, self.at_high) else {
+            // The two ends first.
+            if self.at_low.is_none() {
+                self.at_low = Some(shown);
+                self.tried = 1.0;
+                return Ok(1.0);
+            }
+            self.at_high = Some(shown);
+            let (at_low, at_high) = (self.at_low.unwrap_or(shown), shown);
+            // A number outside what the slider shows ends at that end.
+            let rising = at_high >= at_low;
+            if (rising && self.target <= at_low) || (!rising && self.target >= at_low) {
+                return Err(0.0);
+            }
+            if (rising && self.target >= at_high) || (!rising && self.target <= at_high) {
+                return Err(1.0);
+            }
+            self.tried = 0.5;
+            return Ok(0.5);
+        };
+        let rising = at_high >= at_low;
+        if shown == self.target || self.steps >= SEARCH_STEPS {
+            return Err(self.tried);
+        }
+        if (shown < self.target) == rising {
+            self.low = self.tried;
+        } else {
+            self.high = self.tried;
+        }
+        self.steps += 1;
+        self.tried = (self.low + self.high) / 2.0;
+        Ok(self.tried)
+    }
+}
+
 impl Studio {
+    /// Carries a search for a typed value on by one step, as the window
+    /// is drawn: reads what the slider showed for the position last tried
+    /// and tries the next. Returns whether a search is under way, so the
+    /// window is drawn again.
+    pub(super) fn follow_slider_search(&mut self) -> bool {
+        let Some(mut search) = self.slider_search else {
+            return false;
+        };
+        if !search.drawn {
+            search.drawn = true;
+            self.slider_search = Some(search);
+            return true;
+        }
+        let shown = self
+            .slider_labels
+            .borrow()
+            .get(&search.id)
+            .and_then(|label| label_number(label))
+            .map(|(_, _, value)| value);
+        let Some(shown) = shown else {
+            // The slider is gone, or shows no number now.
+            self.slider_search = None;
+            self.refresh_canvas();
+            return false;
+        };
+        match search.next(shown) {
+            Ok(position) => {
+                self.slider_search = Some(search);
+                self.slider_moved(search.id, position);
+                true
+            }
+            Err(position) => {
+                self.slider_search = None;
+                self.slider_positions
+                    .borrow_mut()
+                    .insert(search.id, position);
+                self.slider_moved(search.id, position);
+                self.refresh_canvas();
+                false
+            }
+        }
+    }
+
+    /// Types `target` into the slider whose label starts with `name`, as
+    /// a click on its number, the digits and Return do. Returns the label
+    /// it had, or `None` for no such slider on screen.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn type_slider_named(&mut self, name: &str, target: f64) -> Option<String> {
+        let found = self
+            .slider_labels
+            .borrow()
+            .iter()
+            .find(|(_, label)| label.starts_with(name))
+            .map(|(id, label)| (*id, label.clone()));
+        let (id, label) = found?;
+        self.search_slider(id, target);
+        Some(label)
+    }
+
+    /// The labels of the sliders on screen that take a typed value by
+    /// search.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(super) fn slider_labels_shown(&self) -> Vec<String> {
+        self.slider_labels.borrow().values().cloned().collect()
+    }
+
+    /// Starts placing the slider `id` at the position where it shows
+    /// `target`.
+    fn search_slider(&mut self, id: SliderId, target: f64) {
+        self.edit_continues(id);
+        self.slider_search = Some(Search::new(id, target));
+        self.slider_moved(id, 0.0);
+    }
+
+    /// The label of a slider with no value range of its own: its text,
+    /// which a click turns into a field for its number.
+    pub(super) fn typed_label(
+        &self,
+        label: String,
+        id: SliderId,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        use std::hash::{Hash, Hasher};
+        self.slider_labels.borrow_mut().insert(id, label.clone());
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        id.hash(&mut hasher);
+        let key = hasher.finish() as usize;
+        let Some((start, end, value)) = label_number(&label) else {
+            return div().w(px(104.0)).text_xs().child(label).into_any_element();
+        };
+        let typing = self
+            .slider_entry
+            .as_ref()
+            .filter(|(typed, _)| *typed == id)
+            .map(|(_, text)| text.clone());
+        let (before, after) = (label[..start].to_string(), label[end..].to_string());
+        let number = match typing {
+            Some(text) => {
+                let focus = self
+                    .entry_focus
+                    .clone()
+                    .unwrap_or_else(|| cx.focus_handle());
+                div()
+                    .id(("slider-typed", key))
+                    .track_focus(&focus)
+                    .min_w(px(36.0))
+                    .px_1()
+                    .rounded_sm()
+                    .bg(rgb(CONTROL))
+                    .border_1()
+                    .border_color(rgb(SELECTED))
+                    .cursor_text()
+                    .child(format!("{text}▏"))
+                    .on_key_down(cx.listener(
+                        move |this, event: &gpui::KeyDownEvent, window, cx| {
+                            this.type_in_slider(id, None, &event.keystroke, window, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        },
+                    ))
+            }
+            None => div()
+                .id(("slider-shown", key))
+                .rounded_sm()
+                .cursor_text()
+                .hover(|number| number.bg(rgb(CONTROL)))
+                .child(label[start..end].to_string())
+                .tooltip(super::top_bar::tip(
+                    "Type a value",
+                    "Click to type a value, then press Return. Hold Shift while dragging the slider to move it finely.",
+                ))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let focus = this
+                        .entry_focus
+                        .get_or_insert_with(|| cx.focus_handle())
+                        .clone();
+                    this.slider_entry = Some((id, shown_plain(value)));
+                    focus.focus(window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                })),
+        };
+        div()
+            .w(px(104.0))
+            .text_xs()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .child(before)
+            .child(number)
+            .child(after)
+            .into_any_element()
+    }
+
     /// Starts a drag of the slider `id` with the pointer at `x`. A plain
     /// press puts the slider under the pointer; with `fine`, it stays
     /// where it is and moves from there.
@@ -205,7 +477,7 @@ impl Studio {
                     .cursor_text()
                     .child(format!("{text}▏"))
                     .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                        this.type_in_slider(id, range, &event.keystroke, window, cx);
+                        this.type_in_slider(id, Some(range), &event.keystroke, window, cx);
                         cx.stop_propagation();
                         cx.notify();
                     }))
@@ -254,7 +526,7 @@ impl Studio {
     fn type_in_slider(
         &mut self,
         id: SliderId,
-        range: ValueRange,
+        range: Option<ValueRange>,
         keystroke: &gpui::Keystroke,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
@@ -275,15 +547,23 @@ impl Studio {
         } else if keystroke.key == "enter" {
             let typed = text.clone();
             self.slider_entry = None;
-            match typed_position(&typed, range) {
-                Some(position) => {
-                    self.slider_positions.borrow_mut().insert(id, position);
-                    self.slider_moved(id, position);
-                    self.refresh_canvas();
+            let number: Option<f64> = typed.trim().trim_start_matches('+').parse().ok();
+            match (range, number.filter(|value| value.is_finite())) {
+                // A slider with a range of its own is placed directly.
+                (Some(range), Some(_)) => {
+                    if let Some(position) = typed_position(&typed, range) {
+                        self.slider_positions.borrow_mut().insert(id, position);
+                        self.slider_moved(id, position);
+                        self.refresh_canvas();
+                    }
                 }
-                None => self.say(&format!(
-                    "“{typed}” is not a number, so the value was left."
-                )),
+                // Any other is placed where it shows the number.
+                (None, Some(target)) => self.search_slider(id, target),
+                (_, None) => {
+                    self.say(&format!(
+                        "“{typed}” is not a number, so the value was left."
+                    ));
+                }
             }
             self.focus.focus(window, cx);
         } else if keystroke.key == "escape" {
@@ -311,6 +591,53 @@ mod tests {
         low: -5.0,
         high: 15.0,
     };
+
+    #[test]
+    fn a_label_s_number_is_found_with_its_sign() {
+        assert_eq!(label_number("Opacity 40%"), Some((8, 10, 40.0)));
+        assert_eq!(label_number("Size 24 px").map(|found| found.2), Some(24.0));
+        assert_eq!(
+            label_number("Shadows clip -2.80").map(|found| found.2),
+            Some(-2.8)
+        );
+        assert_eq!(
+            label_number("Exposure +0.50").map(|found| found.2),
+            Some(0.5)
+        );
+        assert_eq!(
+            label_number("Threshold 80σ").map(|found| found.2),
+            Some(80.0)
+        );
+        assert_eq!(label_number("Hue 240°").map(|found| found.2), Some(240.0));
+        assert_eq!(label_number("To the brightest"), None);
+        assert_eq!(label_number(""), None);
+    }
+
+    #[test]
+    fn a_search_finds_where_a_slider_shows_a_typed_number() {
+        // Sliders as their labels show them: a percentage, a size on a
+        // square scale, and one that runs downward.
+        let percent = |position: f32| (f64::from(position) * 100.0).round();
+        let size = |position: f32| (2.0 + f64::from(position * position) * 198.0).round();
+        let falling = |position: f32| ((1.0 - f64::from(position)) * 8.0 * 10.0).round() / 10.0;
+        let find = |shows: &dyn Fn(f32) -> f64, target: f64| {
+            let mut search = Search::new(SliderId::Opacity, target);
+            let mut position = 0.0;
+            loop {
+                match search.next(shows(position)) {
+                    Ok(next) => position = next,
+                    Err(end) => return end,
+                }
+            }
+        };
+        assert_eq!(percent(find(&percent, 37.0)), 37.0);
+        assert_eq!(size(find(&size, 24.0)), 24.0);
+        assert_eq!(falling(find(&falling, 2.5)), 2.5);
+        // Outside what the slider shows: the nearer end.
+        assert_eq!(find(&percent, 250.0), 1.0);
+        assert_eq!(find(&percent, -5.0), 0.0);
+        assert_eq!(find(&falling, 99.0), 0.0);
+    }
 
     #[test]
     fn a_value_shows_two_decimals_or_the_ones_it_has() {

@@ -281,6 +281,16 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // Types `value` into the slider on screen whose label starts
+            // with `name`, as a click on its number and Return do. With no
+            // name, lists the sliders' labels.
+            "type_slider" => match (params["name"].as_str(), params["value"].as_f64()) {
+                (Some(name), Some(value)) => match self.type_slider_named(name, value) {
+                    Some(label) => Ok(json!({ "was": label })),
+                    None => Err(format!("no slider on screen starts with `{name}`")),
+                },
+                _ => Ok(json!({ "sliders": self.slider_labels_shown() })),
+            },
             // The canvas's sample precision, as Settings sets it: `float`
             // for 32-bit samples.
             "canvas_samples" => {
