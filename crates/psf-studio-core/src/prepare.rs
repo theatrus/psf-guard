@@ -15,6 +15,7 @@ use crate::color::{
     interleave, role_name, stretch_for_display, unscreen, EmissionProcessing, StackColorRole,
     StackStretchRequest,
 };
+use crate::osc::OscSplit;
 use crate::studio::{
     color_setup_from_document, flow_operations as op, input_program, is_tool_step, stars_channel,
     stars_follow_star_stretch, stretched_channel, Document, StageKind, StepKind, StoreOptions,
@@ -619,7 +620,7 @@ pub fn write_file_sources(
                     "source_to_output": seiza_stacking::AffineTransform::IDENTITY,
                 })
             });
-            Ok(serde_json::json!({
+            let mut record = serde_json::json!({
                 "role": stack.role,
                 "filter_name": role_name(stack.role)?,
                 "label": stack.label,
@@ -632,7 +633,13 @@ pub fn write_file_sources(
                 "reference_image_id": null,
                 "sky_orientation": orientation,
                 "registration_transform": null,
-            }))
+            });
+            // Only a channel split from a one-shot-color stack says so, so
+            // the list of a picture from mono files reads as it did.
+            if let Some(origin) = &stack.osc {
+                record["osc"] = serde_json::to_value(origin)?;
+            }
+            Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
     write_atomically(
@@ -657,6 +664,23 @@ pub struct StackFile {
     pub revision: String,
     /// The file's name, for a person to read.
     pub label: String,
+    /// The one-shot-color stack this channel was split from, when the
+    /// picture's file is one: `path` is then the channel's own file, made
+    /// from it.
+    pub osc: Option<OscOrigin>,
+}
+
+/// The one-shot-color stack file a channel stack was split from, as a
+/// picture's sources folder records it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OscOrigin {
+    /// The one-shot-color stack's file, as a whole path.
+    pub file: PathBuf,
+    /// The stack's FILTER header, when it has one.
+    #[serde(default)]
+    pub filter: Option<String>,
+    /// How the stack was split.
+    pub split: OscSplit,
 }
 
 impl StackFile {
@@ -690,6 +714,7 @@ impl StackFile {
             revision: format!("{}-{modified}", stamp.len()),
             label,
             path,
+            osc: None,
         })
     }
 
@@ -754,6 +779,119 @@ pub fn channel_of_file(path: &Path) -> Result<StackColorRole> {
             path.display()
         )
     })
+}
+
+/// How a one-shot-color stack file is split unless a person says: by its
+/// FILTER header, or failing that by the file's name
+/// ([`OscMode::for_filter`](crate::osc::OscMode::for_filter)). Returns the
+/// FILTER header with it.
+pub fn default_split_of_file(path: &Path) -> Result<(OscSplit, Option<String>)> {
+    let header =
+        seiza_image_io::read_header(path).with_context(|| format!("reading {}", path.display()))?;
+    let filter = crate::image_io::header_text(&header.cards, "FILTER")
+        .map(|filter| filter.trim().to_string())
+        .filter(|filter| !filter.is_empty());
+    let named = filter.clone().unwrap_or_else(|| {
+        path.file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
+    Ok((OscSplit::for_filter(&named), filter))
+}
+
+/// The channel stacks of the one-shot-color stack file at `path`, split as
+/// `split` says: one stack file per channel in `folder`, the picture's
+/// sources folder.
+///
+/// Each channel's file is named by its identity, which is made of the
+/// stack file's identity, the split's key and the channel. So a file that
+/// is there already is this stack split this way, and is kept; a changed
+/// stack file, another mode or other responses give other files.
+pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<Vec<StackFile>> {
+    use sha2::{Digest, Sha256};
+    // The stack's own identity and revision, as a mono stack file has them.
+    let stack = StackFile::new(StackColorRole::Luminance, path)?;
+    let (_, filter) = default_split_of_file(&stack.path)?;
+    let key = split.key();
+    let files: Vec<StackFile> = split
+        .mode
+        .roles()
+        .iter()
+        .map(|&role| {
+            let name = role_name(role)?;
+            let mut hasher = Sha256::new();
+            hasher.update(format!("osc|{}|{key}|{name}", stack.identity).as_bytes());
+            let identity: String = hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            Ok(StackFile {
+                role,
+                path: folder.join(stack_file_name(&identity, 0)),
+                identity,
+                revision: stack.revision.clone(),
+                label: format!("{} · {}", stack.label, role.label()),
+                osc: Some(OscOrigin {
+                    file: stack.path.clone(),
+                    filter: filter.clone(),
+                    split: split.clone(),
+                }),
+            })
+        })
+        .collect::<Result<_>>()?;
+    if files.iter().all(|file| file.path.is_file()) {
+        return Ok(files);
+    }
+    std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    let frame = crate::osc::open_stack(&stack.path)?;
+    let (channels, _) = crate::osc::split_stack(&frame.image, split)?;
+    for (file, channel) in files.iter().zip(&channels) {
+        debug_assert_eq!(file.role, channel.role);
+        crate::osc::write_channel(&file.path, channel, &frame.headers, split)?;
+    }
+    Ok(files)
+}
+
+/// The one-shot-color stack files a picture's sources folder lists, each
+/// once, in the list's order. Empty for a picture from mono stacks or from
+/// a server.
+pub fn osc_origins(folder: &Path) -> Vec<OscOrigin> {
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut origins: Vec<OscOrigin> = Vec::new();
+    for record in &records {
+        if let Ok(origin) = serde_json::from_value::<OscOrigin>(record["osc"].clone())
+            && !origins.iter().any(|kept| kept.file == origin.file)
+        {
+            origins.push(origin);
+        }
+    }
+    origins
+}
+
+/// The stack files a picture was opened from, each once, in its sources
+/// folder's order: a one-shot-color stack's own file for the channels split
+/// from it, and each mono stack's file. `None` when the folder lists a
+/// stack that is not a file of this computer's, as a server's is.
+pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(SOURCES_FILE)).ok()?).ok()?;
+    let paths: BTreeMap<String, PathBuf> =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(PATHS_FILE)).ok()?).ok()?;
+    let mut files: Vec<PathBuf> = Vec::new();
+    for record in &records {
+        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+            Ok(origin) => origin.file,
+            Err(_) => paths.get(record["job_id"].as_str()?)?.clone(),
+        };
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    (!files.is_empty()).then_some(files)
 }
 
 /// What a picture from stack files is called: what the first file shows,
@@ -2058,6 +2196,7 @@ mod tests {
             identity: file_identity(path, 1, 2),
             revision: "1-2".to_string(),
             label: "M42".to_string(),
+            osc: None,
         };
         let folder = tempfile::tempdir().unwrap();
         let sources = folder.path().join("sources");
@@ -2082,5 +2221,251 @@ mod tests {
         )
         .unwrap();
         assert_eq!(channel_of_file(&path).unwrap(), StackColorRole::Oiii);
+    }
+
+    /// A 192 x 128 one-shot-color stack through `filter`, as an integrated
+    /// stack: three planes and no Bayer headers. H-alpha is the sky of
+    /// [`sky`] and OIII a fainter copy of it over a slope down the frame,
+    /// each as an IMX571 records it, over a sky level with a little noise.
+    fn write_osc(folder: &Path, file: &str, filter: Option<&str>) -> PathBuf {
+        use seiza_compose::LineResponse;
+        let (width, height) = (192, 128);
+        let (ha, oiii) = (LineResponse::IMX571_HA, LineResponse::IMX571_OIII);
+        let mut state = 0x9e37_79b9_u32;
+        let mut noise = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state as f32 / u32::MAX as f32 - 0.5) * 0.002
+        };
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for at in 0..width * height {
+            let (x, y) = ((at % width) as f64, (at / width) as f64);
+            let h = f64::from(sky(x, y));
+            let o = 0.4 * h + 0.02 * y / height as f64;
+            for (r, line) in [
+                (ha.red, oiii.red),
+                (ha.green, oiii.green),
+                (ha.blue, oiii.blue),
+            ] {
+                pixels.push((0.03 + h * r + o * line) as f32 + noise());
+            }
+        }
+        let mut cards = vec![
+            WriteHeaderCard::new("IMAGETYP", HeaderValue::String("LIGHT".into())),
+            WriteHeaderCard::new("OBJECT", HeaderValue::String("NGC 2238".into())),
+        ];
+        if let Some(filter) = filter {
+            cards.push(WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String(filter.into()),
+            ));
+        }
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::RgbInterleaved(&pixels),
+            &cards,
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// Prepares a picture from `stacks` with no tools, and returns its
+    /// record and whether color calibration was asked for red, green and
+    /// blue together.
+    fn prepare_files(folder: &Path, stacks: &[StackFile]) -> (serde_json::Value, bool) {
+        let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let output = folder.join("picture.pgtiles");
+        let prepare_stacks: Vec<PrepareStack> = stacks.iter().map(StackFile::stack).collect();
+        let had_rgb = std::sync::atomic::AtomicBool::new(false);
+        prepare_store(Prepare {
+            stacks: &prepare_stacks,
+            document: &document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|channels| {
+                let has = |name: &str| channels.names.iter().any(|own| own == name);
+                if has("red") && has("green") && has("blue") {
+                    had_rgb.store(true, std::sync::atomic::Ordering::Relaxed);
+                    Calibration::Skipped {
+                        why: "this test has no star catalog".to_string(),
+                    }
+                } else {
+                    Calibration::NotAsked
+                }
+            },
+            report: &|_| {},
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        assert!(output.is_file());
+        let record = serde_json::from_str(
+            &std::fs::read_to_string(output.with_extension("prepared.json")).unwrap(),
+        )
+        .unwrap();
+        (record, had_rgb.into_inner())
+    }
+
+    /// A stack through a dual-band filter opens as H-alpha and OIII: its
+    /// mode comes from its FILTER, each channel is a stack file in the
+    /// sources folder, the folder's list says where they came from, and the
+    /// picture prepares as a narrowband one.
+    #[test]
+    fn a_dual_band_one_shot_color_stack_becomes_h_alpha_and_oiii() {
+        use crate::osc::{OscMode, OscSplit};
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_osc(folder.path(), "rosette.xisf", Some("L-eXtreme"));
+        let whole = std::fs::canonicalize(&file).unwrap();
+        assert_eq!(crate::osc::planes(&file).unwrap(), 3);
+        let (split, filter) = default_split_of_file(&file).unwrap();
+        assert_eq!(split, OscSplit::of(OscMode::HaOiii));
+        assert_eq!(filter.as_deref(), Some("L-eXtreme"));
+
+        let sources = folder.path().join("picture.sources");
+        let lines = osc_stack_files(&file, &split, &sources).unwrap();
+        let roles: Vec<StackColorRole> = lines.iter().map(|stack| stack.role).collect();
+        assert_eq!(roles, [StackColorRole::Ha, StackColorRole::Oiii]);
+        for stack in &lines {
+            assert_eq!(stack.path.parent(), Some(sources.as_path()));
+            assert_eq!(crate::osc::planes(&stack.path).unwrap(), 1);
+            assert_eq!(channel_of_file(&stack.path).unwrap(), stack.role);
+            let origin = stack.osc.as_ref().unwrap();
+            assert_eq!((&origin.file, &origin.split), (&whole, &split));
+        }
+        // H-alpha's stars are where the stack's are, and the channel is not
+        // the red plane: the OIII that red records is taken off.
+        let ha = crate::image_io::open_linear_frame(&lines[0].path).unwrap();
+        let stack = crate::image_io::open_linear_frame(&file).unwrap();
+        assert_eq!((ha.image.width, ha.image.height), (192, 128));
+        assert!(ha
+            .image
+            .data
+            .iter()
+            .zip(stack.image.data.iter().step_by(3))
+            .any(|(line, red)| (line - red).abs() > 1e-4));
+
+        // The same stack split the same way is the same files, left alone.
+        let written =
+            |stack: &StackFile| std::fs::metadata(&stack.path).unwrap().modified().unwrap();
+        let before: Vec<_> = lines.iter().map(written).collect();
+        let again = osc_stack_files(&file, &split, &sources).unwrap();
+        assert_eq!(
+            again
+                .iter()
+                .map(|stack| &stack.identity)
+                .collect::<Vec<_>>(),
+            lines
+                .iter()
+                .map(|stack| &stack.identity)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(again.iter().map(written).collect::<Vec<_>>(), before);
+        // Another mode is other files, of other identities.
+        let rgb = osc_stack_files(&file, &OscSplit::of(OscMode::Rgb), &sources).unwrap();
+        assert_eq!(rgb.len(), 3);
+        assert!(rgb
+            .iter()
+            .all(|channel| lines.iter().all(|line| line.identity != channel.identity)));
+
+        // The sources folder lists the channels and the stack they are of.
+        write_file_sources(&sources, &lines, (192, 128)).unwrap();
+        assert_eq!(
+            osc_origins(&sources),
+            [OscOrigin {
+                file: whole.clone(),
+                filter: Some("L-eXtreme".to_string()),
+                split: split.clone(),
+            }]
+        );
+        assert_eq!(picture_files(&sources), Some(vec![whole]));
+        let listed = stacks_of_sources(&sources).unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|stack| (stack.role, &stack.path))
+                .collect::<Vec<_>>(),
+            lines
+                .iter()
+                .map(|stack| (stack.role, &stack.path))
+                .collect::<Vec<_>>()
+        );
+
+        let (record, had_rgb) = prepare_files(folder.path(), &lines);
+        assert!(!had_rgb);
+        assert!(record["program"]["ha"].is_array(), "{record}");
+        assert!(record["program"]["oiii"].is_array(), "{record}");
+        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
+            .iter()
+            .map(|recipe| recipe.name)
+            .collect();
+        assert!(recipes.contains(&"Narrowband"), "{recipes:?}");
+        assert!(!recipes.contains(&"RGB"), "{recipes:?}");
+    }
+
+    /// A stack with no dual-band filter opens as red, green and blue, the
+    /// planes as they are, and its colors are calibrated as three mono
+    /// stacks' are.
+    #[test]
+    fn a_broadband_one_shot_color_stack_becomes_red_green_and_blue() {
+        use crate::osc::{OscMode, OscSplit};
+        let folder = tempfile::tempdir().unwrap();
+        // No FILTER header: the mode comes from the file's name.
+        let file = write_osc(folder.path(), "M45_NoFilter_RGB.xisf", None);
+        let (split, filter) = default_split_of_file(&file).unwrap();
+        assert_eq!((split.clone(), filter), (OscSplit::of(OscMode::Rgb), None));
+        let named = write_osc(folder.path(), "M101_L-Extreme_master.xisf", None);
+        assert_eq!(
+            default_split_of_file(&named).unwrap().0,
+            OscSplit::of(OscMode::HaOiii)
+        );
+
+        let sources = folder.path().join("picture.sources");
+        let planes = osc_stack_files(&file, &split, &sources).unwrap();
+        let roles: Vec<StackColorRole> = planes.iter().map(|stack| stack.role).collect();
+        assert_eq!(
+            roles,
+            [
+                StackColorRole::Red,
+                StackColorRole::Green,
+                StackColorRole::Blue
+            ]
+        );
+        let stack = crate::image_io::open_linear_frame(&file).unwrap();
+        for (at, channel) in planes.iter().enumerate() {
+            let frame = crate::image_io::open_linear_frame(&channel.path).unwrap();
+            assert!(frame
+                .image
+                .data
+                .iter()
+                .zip(stack.image.data.iter().skip(at).step_by(3))
+                .all(|(channel, plane)| channel == plane));
+        }
+        let (record, had_rgb) = prepare_files(folder.path(), &planes);
+        assert!(had_rgb);
+        assert_eq!(record["calibration"]["status"], "skipped", "{record}");
+        let document = picture_document("M 45", &roles, None).unwrap();
+        let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
+            .iter()
+            .map(|recipe| recipe.name)
+            .collect();
+        assert!(recipes.contains(&"RGB"), "{recipes:?}");
+        assert!(recipes.contains(&"RGB with RGB stars"), "{recipes:?}");
+
+        // A mono stack is not split.
+        let mono = write_ha(folder.path());
+        assert!(osc_stack_files(&mono, &split, &sources).is_err());
+        // A picture of mono files lists no one-shot-color stack.
+        let other = folder.path().join("other.sources");
+        let ha = StackFile::new(StackColorRole::Ha, &mono).unwrap();
+        write_file_sources(&other, std::slice::from_ref(&ha), (192, 128)).unwrap();
+        assert!(osc_origins(&other).is_empty());
+        assert_eq!(picture_files(&other), Some(vec![ha.path.clone()]));
     }
 }

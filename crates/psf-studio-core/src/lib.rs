@@ -10,6 +10,8 @@
 //!   background extraction, display stretches.
 //! - [`prepare`]: preparing a picture: a tile store from channel stacks and
 //!   a document.
+//! - [`osc`]: a one-shot-color stack split into channel stacks: red, green
+//!   and blue, or the lines a dual-band filter passes.
 //! - `calibration` (with the `calibration` feature): color calibration of
 //!   red, green and blue against Gaia, the plate solve it rests on, and
 //!   where the catalogs are.
@@ -41,6 +43,7 @@ pub mod image_io;
 pub mod image_steps;
 #[cfg(feature = "noise-model")]
 pub mod noise_model;
+pub mod osc;
 pub mod prepare;
 #[cfg(feature = "downloads")]
 pub mod run_download;

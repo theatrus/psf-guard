@@ -22,29 +22,29 @@ license = "MIT OR Apache-2.0"
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 # The compositor the canvas and an export draw with: Seiza's, on the CPU and
-# on the GPU. Pinned to the Seiza star-reduction-shrink branch until a
-# release has its star reduction.
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
+# on the GPU. Pinned to a Seiza commit, now on its osc-bands branch, until a
+# release has its star reduction and its split of a one-shot-color stack.
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
 
 # The Seiza crates PSF Guard's source and the app use from crates.io, taken
 # from the same commit as seiza-compose so the two agree on their types.
 [patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
+seiza = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
 # The noise model, which PSF Studio runs in its own process.
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
 # Seiza's catalog and model downloads, which Settings installs with.
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "159dbc52ac1851b4f9fd1fce61a4b824c22b1d64" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "c01de4b04c215d293d0c6a2bd93d5a59806ea3fc" }
 
 [profile.release]
 debug = 1
