@@ -1014,7 +1014,7 @@ impl LinearTools for NoTools {
 }
 
 /// A new picture's document: PSF Guard's default color setup for these
-/// channels, with the layered stretch Studio starts from.
+/// channels, with the Layered, HDR stretch Studio starts from.
 pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
     let settings: serde_json::Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS)?;
     let names = roles
@@ -1023,7 +1023,7 @@ pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
         .collect::<Result<Vec<_>, _>>()?;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut document = crate::studio::document_from_color_setup(title, &settings, &names)?;
-    document.use_layered_stretch();
+    document.use_starting_stretch();
     Ok(document)
 }
 

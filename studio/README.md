@@ -500,9 +500,11 @@ cargo run -- studio-store /path/to/master.fits --output /tmp/master.pgtiles
 
 The canvas takes the document's size, pyramid levels and bands from the
 store. One band is shown as a gray layer, three as red, green and blue, and
-any other count as that many layers, up to eight. Each band's stretch is
-Seiza's automatic midtones stretch, resolved from patches of the image at
-full resolution; the band's slider sets where the background lands.
+any other count as that many layers, up to eight. Each band starts with
+Seiza's **Layered, HDR** stretch at Seiza's values; **Background** sets
+where the sky lands. With the picture's HDR off, the stretch rolls off to
+SDR white. A stretch you add after a band's first one, and a new Output
+stretch, start as **Generalized hyperbolic**.
 
 ## Drive Studio from an assistant on macOS
 

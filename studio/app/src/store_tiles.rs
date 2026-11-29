@@ -1957,6 +1957,40 @@ mod tests {
             stage,
             TransferStage::Clamp { high, .. } if (*high - 1.0).abs() < 1e-4
         )));
+        // Drawn over the whole band, the SDR picture stays within white.
+        // The core, 50 times the sky here, rolls off toward white and
+        // keeps its shape: it is not one flat value. The stretch a new
+        // Stretch step starts with draws the same.
+        let draw = |transfer: &Transfer| {
+            let mut drawn = full.clone();
+            transfer.apply_at(&mut drawn, [0, 0], width);
+            drawn
+        };
+        let drawn = draw(&sdr);
+        assert!(drawn.iter().all(|value| (0.0..=1.0).contains(value)));
+        // Along a row from the core outward, each pixel is darker than
+        // the one before it until the sky.
+        let row = |x: usize| drawn[32 * width + x];
+        for x in 35..46 {
+            assert!(row(x) > row(x + 1), "{} then {}", row(x), row(x + 1));
+        }
+        assert!(row(35) > 0.99 && row(46) < 0.5, "{} {}", row(35), row(46));
+        let near_white = drawn.iter().filter(|value| **value > 0.9999).count();
+        assert!(near_white * 100 < drawn.len(), "{near_white} pixels");
+        let starting: StretchModel = serde_json::from_value(
+            crate::studio_model::starting_settings(crate::studio_model::flow_operations::STRETCH)
+                ["model"]
+                .clone(),
+        )
+        .unwrap();
+        let started = band.transfer(
+            std::slice::from_ref(&starting),
+            0.0,
+            (0.0, 0.75),
+            &|_| None,
+            &mut Vec::new(),
+        );
+        assert_eq!(draw(&started), drawn);
         // A second stretch after the HDR one keeps the headroom: it shapes
         // the range up to SDR white, and the transfer reaches the peak.
         let midtones: StretchModel = serde_json::from_value(serde_json::json!({

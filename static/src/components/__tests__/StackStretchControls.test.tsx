@@ -9,6 +9,7 @@ import type {
   StackStretchPreview,
   StackViewProcessingRequest,
 } from '../../api/types';
+import { startingStretchModel } from '../../api/stepDefaults';
 import StackStretchControls from '../StackStretchControls';
 
 const request: StackViewProcessingRequest = {
@@ -71,6 +72,35 @@ describe('StackStretchControls saved processing', () => {
     await waitFor(() => expect(apply).toHaveBeenCalledWith(
       { ...request, model: { type: 'identity' } }, expect.any(Function), expect.any(AbortSignal)
     ));
+  });
+
+  it('starts a view with no processing as Layered, HDR and sends it only on Apply', async () => {
+    const apply = vi.fn().mockResolvedValue(applied);
+    render(<StackStretchControls label="Test R" channels={1} apply={apply}
+      onApplied={vi.fn()} onRevert={vi.fn().mockResolvedValue(undefined)} />, { wrapper: wrapper() });
+    fireEvent.click(screen.getByText('View processing'));
+    // The stack is still drawn with the server's stretch.
+    expect(screen.getByText('Deconvolution off · default stretch')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Test R stretch model' })).toHaveValue('layered-hdr');
+    expect(screen.getByRole('spinbutton', { name: 'Test R Core compression' })).toHaveValue(0.7);
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply processing' }));
+    await waitFor(() => expect(apply).toHaveBeenCalledWith(
+      {
+        model: startingStretchModel('layered-hdr'),
+        color_strategy: 'linked',
+        deconvolution: null,
+        rc_astro: null,
+      },
+      expect.any(Function), expect.any(AbortSignal)
+    ));
+  });
+
+  it('starts a view of a stretched stack with no stretch', () => {
+    render(<StackStretchControls label="Test R" channels={3} displayReferred apply={vi.fn()}
+      onApplied={vi.fn()} onRevert={vi.fn().mockResolvedValue(undefined)} />, { wrapper: wrapper() });
+    fireEvent.click(screen.getByText('View processing'));
+    expect(screen.getByRole('combobox', { name: 'Test R stretch model' })).toHaveValue('identity');
   });
 
   it('keeps Revert disabled until the applied selection cache has finished updating', async () => {

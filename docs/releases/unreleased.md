@@ -6,6 +6,22 @@
 
 ## Changes
 
+- A new stretch now starts as **Layered, HDR** in PSF Studio and in the web
+  UI. In PSF Studio, a new picture's inputs start with it, where they
+  started with **Layered**; with the picture's HDR off it rolls off to SDR
+  white. A stretch you add after an input's first one, and a new Output
+  stretch, still start as **Generalized hyperbolic**. In the web UI,
+  **Layered, HDR** is a new choice under **Model**, with PSF Studio's
+  settings: **Background**, **Black point**, **Contrast**, **Knee**, **Core
+  compression**, **Core from, σ**, **Core size, px** and **Sky floor**.
+  **View processing** on a stack with no processing applied opens with it
+  selected, and **Add stage** on a color build's input with no stretch
+  stage adds it, where both started as **Auto MTF**. Previews and color
+  builds are SDR, so the brightest structure rolls off to white. Nothing
+  you have saved changes: a stack with no processing applied is still drawn
+  with Auto MTF until you click **Apply processing**, and stretches, setups
+  and the **Default** Color setup keep their stretch.
+
 - A stretch you choose in the web UI now starts from the same values as in
   PSF Studio. Four kinds start differently than before: **Asinh** at a
   strength of 50, where it was 10; **Percentile asinh** at percentiles of

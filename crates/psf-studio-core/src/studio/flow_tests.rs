@@ -272,7 +272,7 @@ fn settings_of_the_wrong_shape_are_refused() {
 }
 
 #[test]
-fn studio_starts_from_the_layered_stretch_and_keeps_a_chosen_one() {
+fn studio_starts_from_the_layered_hdr_stretch_and_keeps_a_chosen_one() {
     let settings: Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS).unwrap();
     let mut document = document_from_color_setup("Default", &settings, &["ha", "oiii"]).unwrap();
     let kinds = |document: &Document| -> Vec<String> {
@@ -296,13 +296,24 @@ fn studio_starts_from_the_layered_stretch_and_keeps_a_chosen_one() {
         first,
         serde_json::json!({ "model": { "type": "asinh", "black": 0.0, "white": 1.0, "strength": 50.0 } }),
     );
-    document.use_layered_stretch();
+    document.use_starting_stretch();
     let after = kinds(&document);
     assert_eq!(after[0], "asinh");
-    assert!(after[1..].iter().all(|kind| kind == "layered"));
+    assert!(after[1..].iter().all(|kind| kind == "layered-hdr"));
     assert_eq!(stretched_channel("ha"), "ha@stretched");
     // PSF Guard's settings take the layered stretch as any other.
     assert!(color_setup_from_document(&document).is_ok());
+    // An input with a stretch gets a later one of a kind drawn from
+    // samples; an input with none starts as Layered, HDR, with every
+    // setting written out.
+    let later = document.new_stretch_settings(Some("oiii"));
+    assert_eq!(later, super::starting_later_stretch_settings());
+    assert_eq!(later["model"]["type"], "ghs");
+    let first = document.new_stretch_settings(Some("file"));
+    assert_eq!(first, super::starting_settings(op::STRETCH));
+    assert_eq!(first["model"], super::starting_stretch("layered-hdr"));
+    assert_eq!(first["model"]["core_compression"], 0.7);
+    assert_eq!(first["model"]["knee"], 0.75);
 }
 
 fn plain_step(name: &str, band: Option<&str>, settings: Value) -> StepRecord {

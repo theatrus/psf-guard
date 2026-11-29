@@ -14,7 +14,7 @@ use super::panes::scene;
 use super::Studio;
 use crate::store_tiles::StoreSource;
 use crate::studio_model::{
-    channel_label, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
+    channel_label, flow_operations, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
 };
 use psf_studio_render::Captured;
 use seiza_compose::render::{render_image, RenderOptions};
@@ -630,10 +630,16 @@ impl Studio {
                             // The settings given, with the value the step
                             // runs with for each one left out; with none
                             // given, the settings a new step starts with.
-                            settings: crate::studio_model::filled_settings(
-                                operation,
-                                params.get("settings").unwrap_or(&Value::Null),
-                            ),
+                            settings: match params.get("settings").filter(|given| !given.is_null())
+                            {
+                                Some(given) => {
+                                    crate::studio_model::filled_settings(operation, given)
+                                }
+                                None if operation == flow_operations::STRETCH => {
+                                    self.document.new_stretch_settings(params["band"].as_str())
+                                }
+                                None => crate::studio_model::starting_settings(operation),
+                            },
                         });
                         if let Some(band) = params["band"].as_str() {
                             step = step.for_band(band);

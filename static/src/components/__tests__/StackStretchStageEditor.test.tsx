@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { StackStretchRequest } from '../../api/types';
 import StackStretchStageEditor from '../StackStretchStageEditor';
-import { defaultStretchRequest } from '../stackStretchModels';
+import { defaultStretchRequest, newStretchRequest, stretchModelLabels } from '../stackStretchModels';
 
-function Editor({ seen, channels = 3 }: { seen: StackStretchRequest[]; channels?: 1 | 3 }) {
-  const [request, setRequest] = useState(defaultStretchRequest());
+function Editor({
+  seen, channels = 3, start = defaultStretchRequest('auto-mtf'),
+}: { seen: StackStretchRequest[]; channels?: 1 | 3; start?: StackStretchRequest }) {
+  const [request, setRequest] = useState(start);
   return (
     <StackStretchStageEditor
       label="Stack"
@@ -99,6 +101,77 @@ describe('StackStretchStageEditor', () => {
     expect(seen.at(-1)!.model).toMatchObject({
       type: 'layered', contrast_recovery: 0.6, saturation_amount: 0.3, lightness_mask: false,
     });
+  });
+
+  it('offers Layered, HDR under the name PSF Studio gives it, with its settings and help', () => {
+    const seen: StackStretchRequest[] = [];
+    render(<Editor seen={seen} />);
+    expect(stretchModelLabels['layered-hdr']).toBe('Layered, HDR');
+    expect(screen.getByRole('option', { name: 'Layered, HDR' })).toHaveValue('layered-hdr');
+    fireEvent.change(screen.getByLabelText('Stack stretch color strategy'), { target: { value: 'unlinked' } });
+    fireEvent.change(screen.getByLabelText('Stack stretch model'), { target: { value: 'layered-hdr' } });
+    // Seiza's starting values, with every setting written out.
+    expect(seen.at(-1)).toEqual({
+      model: {
+        type: 'layered-hdr',
+        target_background: 0.15,
+        aggressiveness: 0.5,
+        dynamic_range_compression: 0,
+        scale_separation: 256,
+        contrast_recovery: 0,
+        saturation_amount: 0,
+        saturation_boost: 0.5,
+        lightness_mask: true,
+        sky_floor: 0,
+        headroom: 2,
+        knee: 0.75,
+        core_compression: 0.7,
+        core_threshold: 100,
+        core_scale: 12,
+      },
+      color_strategy: 'linked',
+    });
+    expect(screen.queryByLabelText('Stack stretch color strategy')).not.toBeInTheDocument();
+    // PSF Studio's labels, in its order.
+    const shown: [string, number][] = [
+      ['Background', 0.15], ['Black point', 0.5], ['Contrast', 0], ['Knee', 0.75],
+      ['Core compression', 0.7], ['Core from, σ', 100], ['Core size, px', 12], ['Sky floor', 0],
+    ];
+    for (const [label, value] of shown) {
+      expect(screen.getByLabelText(`Stack ${label}`)).toHaveValue(value);
+    }
+    const fields = screen.getAllByRole('spinbutton').map((field) => field.getAttribute('aria-label'));
+    expect(fields).toEqual(shown.map(([label]) => `Stack ${label}`));
+    // The plain layered stretch's star-core setting is not this stretch's.
+    expect(screen.queryByLabelText('Stack Dynamic range compression')).not.toBeInTheDocument();
+    const help = screen.getByText(/lowers the broad brightness of a bright core/);
+    for (const [label] of shown) expect(help).toHaveTextContent(label);
+    expect(help).toHaveTextContent('rolls off to white here');
+    fireEvent.change(screen.getByLabelText('Stack Core compression'), { target: { value: '0.4' } });
+    fireEvent.change(screen.getByLabelText('Stack Core from, σ'), { target: { value: '60' } });
+    expect(seen.at(-1)!.model).toMatchObject({
+      type: 'layered-hdr', core_compression: 0.4, core_threshold: 60, knee: 0.75,
+    });
+  });
+
+  it('starts a new stretch as Layered, HDR and shows a stored stretch as it was stored', () => {
+    expect(newStretchRequest()).toEqual(defaultStretchRequest('layered-hdr'));
+    const seen: StackStretchRequest[] = [];
+    const { unmount } = render(<Editor seen={seen} start={newStretchRequest()} />);
+    expect(screen.getByLabelText('Stack stretch model')).toHaveValue('layered-hdr');
+    expect(screen.getByLabelText('Stack Core compression')).toHaveValue(0.7);
+    unmount();
+    // A stored model keeps its kind and values; nothing is sent until a
+    // person changes a setting.
+    const stored: StackStretchRequest = {
+      model: { type: 'auto-mtf', target_median: 0.31, shadows_clip: -2.1 },
+      color_strategy: 'unlinked',
+    };
+    render(<Editor seen={seen} start={stored} />);
+    expect(screen.getByLabelText('Stack stretch model')).toHaveValue('auto-mtf');
+    expect(screen.getByLabelText('Stack Target median')).toHaveValue(0.31);
+    expect(screen.getByLabelText('Stack stretch color strategy')).toHaveValue('unlinked');
+    expect(seen).toEqual([]);
   });
 
   it('leaves saturation out of a mono layered stretch', () => {

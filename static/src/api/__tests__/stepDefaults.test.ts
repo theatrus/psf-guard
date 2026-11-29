@@ -11,6 +11,7 @@ import {
   startingNarrowbandBalance,
   startingStarStretchAmount,
   startingStretchColorStrategy,
+  startingStretchKind,
   startingStretchModel,
   type BackgroundModelKind,
 } from '../stepDefaults';
@@ -45,6 +46,12 @@ describe('step starting values', () => {
     expect(Object.keys(generated.stretch.models).sort()).toEqual([...offeredStretches].sort());
   });
 
+  it('starts a new stretch as the kind the core starts one as', () => {
+    expect(generated.stretch.starting_kind).toBe('layered-hdr');
+    expect(startingStretchKind()).toBe(generated.stretch.starting_kind);
+    expect(offeredStretches).toContain(startingStretchKind());
+  });
+
   it('has the settings each stretch editor shows', () => {
     // The fields the editor reads for each kind. A field Seiza renames would
     // leave its control empty.
@@ -65,6 +72,10 @@ describe('step starting values', () => {
       layered: [
         'target_background', 'aggressiveness', 'dynamic_range_compression', 'scale_separation',
         'contrast_recovery', 'saturation_amount', 'saturation_boost', 'lightness_mask',
+      ],
+      'layered-hdr': [
+        'target_background', 'aggressiveness', 'contrast_recovery', 'knee', 'core_compression',
+        'core_threshold', 'core_scale', 'sky_floor',
       ],
     };
     for (const type of offeredStretches) {
@@ -130,6 +141,8 @@ describe('step starting values', () => {
     const lacking = await import('../stepDefaults');
     expect(lacking.startingStretchModel('identity')).toEqual({ type: 'identity' });
     expect(() => lacking.startingStretchModel('ghs')).toThrow(/no starting model for the "ghs" stretch/);
+    // The starting kind must be a kind the file has a model for.
+    expect(() => lacking.startingStretchKind()).toThrow(/"layered-hdr" stretch/);
     expect(() => lacking.startingBackgroundModel('multiscale')).toThrow(/"multiscale" background model/);
     vi.resetModules();
   });

@@ -30,7 +30,7 @@ import {
 } from './rcAstroSchema';
 import { validateDeconvolution } from './stackDeconvolution';
 import StackStretchStageEditor from './StackStretchStageEditor';
-import { defaultStretchRequest, stretchModelLabels } from './stackStretchModels';
+import { defaultStretchRequest, newStretchRequest, stretchModelLabels } from './stackStretchModels';
 import {
   colorCalibrationApplies,
   defaultBackgroundModel,
@@ -504,8 +504,11 @@ function BackgroundControls({
 function StageLane({
   label, stages, channels, deconvolution, deconvolutionResult, rcAstro, rcAstroResult, inherited,
   disabled, onChange, onDeconvolutionChange, onRcAstroChange, phase = 'stretch', sharedReference,
+  output = false,
 }: {
   phase?: 'linear' | 'stretch';
+  /** The stretches of the composed picture, not of one input. */
+  output?: boolean;
   label: string;
   stages: StackStretchRequest[];
   channels: 1 | 3;
@@ -540,6 +543,13 @@ function StageLane({
     [next[index], next[destination]] = [next[destination], next[index]];
     onChange(next);
   };
+  // The first stretch of an input starts as the kind a new stretch starts
+  // as: Layered, HDR. A layered stretch is made for a linear stack, so a
+  // stage added after another stretch, and a stretch of the composed
+  // picture, start as Auto MTF.
+  const addedStage = () => stages.length === 0 && !output
+    ? newStretchRequest()
+    : defaultStretchRequest('auto-mtf');
 
   return (
     <section className="stack-color-stage-lane" aria-label={`${label} ${phase === 'linear' ? 'linear processing' : 'stretch stack'}`}>
@@ -593,7 +603,7 @@ function StageLane({
       {phase === 'stretch' && <>
       {sharedReference ? <p>Uses the stretch resolved from {sharedReference}.</p> : <>
       {stages.length === 0 && (
-        <p>{label === 'RGB output' ? 'No additional output stretch.' : 'Normalized only — no stretch stages.'}</p>
+        <p>{output ? 'No additional output stretch.' : 'Normalized only — no stretch stages.'}</p>
       )}
       {stages.map((stage, index) => (
         <div className="stack-color-stage" key={`${index}:${stage.model.type}`}>
@@ -623,7 +633,7 @@ function StageLane({
         </div>
       ))}
       <button className="stack-color-add-stage" type="button" disabled={disabled}
-        onClick={() => onChange([...stages, defaultStretchRequest('auto-mtf')])}>
+        onClick={() => onChange([...stages, addedStage()])}>
         Add stage
       </button>
       </>}
@@ -1511,6 +1521,7 @@ export default function StackColorProcessingControls({
           >
             <StageLane
               label="RGB output"
+              output
               stages={draft.output_stretches}
               channels={3}
               disabled={disabled}

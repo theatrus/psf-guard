@@ -9,6 +9,7 @@ import { server } from '../../test/msw-server';
 import StackColorProcessingControls from '../StackColorProcessingControls';
 import { defaultColorProcessing, automaticNarrowbandProcessing } from '../stackColorProcessing';
 import { defaultDeconvolutionConfig } from '../stackDeconvolution';
+import { defaultStretchRequest } from '../stackStretchModels';
 
 // The setups bar inside the editor reads the global setups list.
 function renderWithQueries(element: ReactElement) {
@@ -37,6 +38,35 @@ describe('StackColorProcessingControls', () => {
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
       narrowband: expect.objectContaining({ shared_stretch: true, balance: expect.objectContaining({ oiii_boost: 1.5 }) }),
     }));
+  });
+
+  it('starts the first stage of an input as Layered, HDR and leaves stored stages as they are', async () => {
+    const onApply = vi.fn();
+    const applied = defaultColorProcessing(['red', 'green', 'blue']);
+    applied.input_stretches.red = [];
+    delete applied.color_calibration;
+    const stored = structuredClone(applied.input_stretches.green ?? []);
+    renderWithQueries(<StackColorProcessingControls label="RGB" roles={['red', 'green', 'blue']}
+      applied={applied} backgrounds={{}} protections={{}} fallbacks={{}} deconvolutions={{}}
+      disabled={false} onApply={onApply} />);
+    await openProcessingFlow();
+    const lane = (name: string) => screen.getByRole('region', { name: `${name} stretch stack` });
+    // An input with no stretch: the first stage is Layered, HDR.
+    await userEvent.click(within(lane('R input')).getByRole('button', { name: 'Add stage' }));
+    expect(within(lane('R input')).getByText('Stage 1 · Layered, HDR')).toBeInTheDocument();
+    // A stage after another stretch, and an output stretch, start as Auto MTF.
+    await userEvent.click(within(lane('G input')).getByRole('button', { name: 'Add stage' }));
+    expect(within(lane('G input')).getByText('Stage 1 · Auto MTF')).toBeInTheDocument();
+    expect(within(lane('G input')).getByText('Stage 2 · Auto MTF')).toBeInTheDocument();
+    await userEvent.click(within(lane('RGB output')).getByRole('button', { name: 'Add stage' }));
+    expect(within(lane('RGB output')).getByText('Stage 1 · Auto MTF')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply processing stack' }));
+    const sent = onApply.mock.calls[0][0];
+    expect(sent.input_stretches.red).toEqual([defaultStretchRequest('layered-hdr')]);
+    expect(sent.input_stretches.green).toEqual([...stored, defaultStretchRequest('auto-mtf')]);
+    // A stored stage is sent as it was stored.
+    expect(sent.input_stretches.blue).toEqual(stored);
+    expect(sent.output_stretches).toEqual([defaultStretchRequest('auto-mtf')]);
   });
 
   it('disables shared H-alpha stretching and balance for Foraxx', async () => {

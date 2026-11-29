@@ -90,7 +90,7 @@ mod tests {
         let typed = document_from_processing("M 31", &default_processing(), &roles).unwrap();
         let mut shared = psf_studio_core::prepare::new_document("M 31", &roles).unwrap();
         let mut typed = typed;
-        typed.use_layered_stretch();
+        typed.use_starting_stretch();
         shared.name = typed.name.clone();
         assert_eq!(
             as_json(&processing_from_document(&shared).unwrap()),

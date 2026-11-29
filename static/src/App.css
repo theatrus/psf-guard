@@ -4531,6 +4531,12 @@
   font-size: 0.62rem;
 }
 
+/* The help under a stretch's settings spans the editor's columns. */
+.stack-stretch-fields > .stack-stretch-help {
+  grid-column: 1 / -1;
+  line-height: 1.5;
+}
+
 .stack-stretch-error {
   color: var(--color-error);
 }

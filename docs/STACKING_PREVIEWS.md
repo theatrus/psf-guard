@@ -2038,8 +2038,18 @@ RC-Astro artifacts it still needs.
 
 The controls expose Seiza's identity, explicit linear, asinh,
 percentile-asinh, MTF, Generalized Hyperbolic Stretch (GHS), Auto-MTF, median
-anchor, and layered models. Auto-MTF with PSF Guard's established target median and
-shadow clipping is the default for linear mono-stack artifacts.
+anchor, layered, and layered HDR models. Auto-MTF with PSF Guard's established target median and
+shadow clipping is the default for linear mono-stack artifacts: a stack with
+no processing applied is drawn with it.
+
+A stretch you add starts as **Layered, HDR**, as in PSF Studio. **View
+processing** on a stack with no processing applied opens with Layered, HDR
+selected; the stack changes when you click **Apply processing**. In a color
+build's processing stack, **Add stage** on an input with no stretch stage
+adds a Layered, HDR stage. **Add stage** after another stage, and on **RGB
+output**, adds an Auto MTF stage, because a layered stretch is made for a
+linear stack. Stretches and setups you have saved are not changed, and the
+built-in **Default** Color setup keeps one Auto MTF stage per input.
 
 When you choose a model, its settings start at the same values as a new
 stretch of that kind in PSF Studio: **Asinh** and **Percentile asinh** at a
@@ -2070,6 +2080,33 @@ balance: calibrate colour first, or a cast stays in the result. On colour
 stages, **Saturation** lifts colour without changing hue or brightness;
 **Saturation boost** favours weakly coloured pixels, and **Lightness mask**
 keeps dark background noise from gaining colour.
+
+**Layered, HDR** is the layered stretch with a compression of bright cores
+in place of **Dynamic range compression**. **Background** (0.15 to start)
+is the brightness the sky's median is stretched to. **Black point** (0–1)
+sets how close to the sky the black point is: 6 robust sigmas below the
+sky's median at 0, and 1.5 at 1. **Contrast** (0–1) keeps more local
+contrast on bright structure. **Knee** (0.75 to start) is the brightness
+above which the curve rolls off toward white. **Core compression** (0–1,
+0.7 to start) lowers the broad brightness of a bright core, such as a
+galaxy's center, and keeps the detail in it; 0 compresses nothing. **Core
+from, σ** (100 to start) is how far above the sky the compression starts,
+in robust sigmas of the sky's noise. **Core size, px** (12 to start) is the
+size of the structure that is compressed: about a third of the bright
+object's radius. **Sky floor** (0–0.5) is the stretched level drawn as
+black; 0 keeps every level. Colour follows luminance, as for Layered, so
+the stage shows no **Color** choice.
+
+PSF Guard's previews and color builds are SDR pictures. PSF Studio draws
+Layered, HDR above SDR white when a picture's HDR is on; PSF Guard runs the
+same model with no headroom, so the brightest structure rolls off to white.
+The model keeps the headroom it was saved with, for PSF Studio.
+
+When red, green and blue share one layered or Layered, HDR stage, PSF Guard
+stretches them together after color calibration. If that calibration cannot
+run, the build fails with Seiza's message that a layered stretch needs
+linked channels; give the channels another stretch or fix the calibration.
+
 Explicit black, white, shadow, and highlight points use normalized zero–one
 display units. PSF Guard maps a robust 0.1%–99.9% range from linear FITS into
 that domain before invoking Seiza. After an application, the card shows the raw
@@ -2680,7 +2717,7 @@ composition. Which deconvolution and RC-Astro steps each input runs is set
 under **Deconvolution and RC-Astro**, described below. Expand those input lanes
 or RGB output to add, edit, remove, and reorder Seiza
 identity, linear, asinh, percentile-asinh, MTF, GHS, Auto-MTF, median anchor,
-and layered stages.
+layered and Layered, HDR stages.
 **Apply processing stack** starts a new cached color job; **Revert edits**
 returns to the last rendered pipeline and **Reset defaults** restores additive
 background extraction, deconvolution and RC-Astro steps from each channel card,

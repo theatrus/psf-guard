@@ -1388,6 +1388,40 @@ export type StackStretchModel =
       /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
        *  every level. The web UI has no control for it. */
       sky_floor?: number;
+    }
+  | {
+      /** The layered stretch with a compression of bright cores. PSF Studio
+       *  draws it into an HDR picture's headroom. PSF Guard's previews and
+       *  color builds are SDR, so the server runs it with no headroom and
+       *  its curve rolls off to white. */
+      type: 'layered-hdr';
+      target_background: number;
+      aggressiveness: number;
+      /** Seiza writes this out but the stretch does not use it: the core
+       *  compression takes its place. */
+      dynamic_range_compression: number;
+      /** Pixels that split large structure from detail, 8 through 1024. */
+      scale_separation: number;
+      contrast_recovery: number;
+      saturation_amount: number;
+      saturation_boost: number;
+      lightness_mask: boolean;
+      /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
+       *  every level. */
+      sky_floor: number;
+      /** Stops above SDR white that PSF Studio's HDR picture reaches, 0
+       *  through 4. The server does not read it. */
+      headroom: number;
+      /** The curve's output, 0.3 through 0.95, above which it rolls off. */
+      knee: number;
+      /** How much of a bright core's large-scale range is taken out, 0
+       *  through 1. */
+      core_compression: number;
+      /** Where the compression starts, in robust sigmas above the sky. */
+      core_threshold: number;
+      /** The size of the structure that is compressed, as a blur in pixels,
+       *  1 through 256. */
+      core_scale: number;
     };
 
 export interface StackStretchRequest {

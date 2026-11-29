@@ -32,6 +32,7 @@ export type NarrowbandBalance =
  *  `stepDefaults.test.ts` checks that each value has this form. */
 interface StepDefaultsFile {
   stretch: {
+    starting_kind: string;
     color_strategy: StackStretchColorStrategy;
     models: Partial<Record<string, StackStretchModel>>;
   };
@@ -66,6 +67,13 @@ export function startingStretchModel(type: StretchModelType): StackStretchModel 
     throw new Error(`stepDefaults.json has a "${model.type}" model for the "${type}" stretch.`);
   }
   return model;
+}
+
+/** The kind a stretch starts as when a person adds one: the kind PSF Studio
+ *  starts an input's first Stretch step as. */
+export function startingStretchKind(): StretchModelType {
+  const kind = starting(file.stretch.starting_kind, 'starting stretch kind') as StretchModelType;
+  return startingStretchModel(kind).type;
 }
 
 /** How a new stretch treats color. */

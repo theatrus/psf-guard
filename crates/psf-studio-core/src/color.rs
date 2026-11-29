@@ -81,9 +81,23 @@ pub struct StackStretchRequest {
 }
 
 impl StackStretchRequest {
+    /// The stretch as PSF Guard runs it for a preview, a color build or a
+    /// store's stretched plane. Each of those is an SDR picture, so a
+    /// Layered, HDR stretch runs with no headroom: its curve rolls off to
+    /// SDR white, as PSF Studio draws the stretch in a picture with HDR
+    /// off. With the headroom the model stores, every value above SDR white
+    /// would be drawn as white. The stored model is not changed.
     pub fn config(&self) -> StretchConfig {
+        let model = match &self.model {
+            StretchModel::LayeredHdr(params) => {
+                let mut params = *params;
+                params.hdr.headroom = 0.0;
+                StretchModel::LayeredHdr(params)
+            }
+            other => other.clone(),
+        };
         StretchConfig {
-            model: self.model.clone(),
+            model,
             color_strategy: self.color_strategy,
             max_analysis_samples: STRETCH_ANALYSIS_SAMPLES,
         }

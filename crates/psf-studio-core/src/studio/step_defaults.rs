@@ -126,10 +126,33 @@ pub const AMOUNT: &str = "amount";
 /// measured from the image, and have a default for every other setting.
 const STARTING_STAR_WIDTH: f32 = 3.1;
 
-/// The kind of stretch a new Stretch or Output stretch step starts as.
-/// Seiza has no default kind. A generalized hyperbolic stretch needs no
-/// samples of the picture, so the canvas draws it at once.
-const STARTING_STRETCH_KIND: &str = "ghs";
+/// The kind of stretch an input's first Stretch step starts as: Layered,
+/// HDR. Seiza has no default kind. In a picture with HDR off the stretch
+/// reaches no headroom, so its curve rolls off to SDR white.
+const STARTING_STRETCH_KIND: &str = "layered-hdr";
+
+/// The kind an Output stretch step starts as, and a Stretch step added
+/// after another stretch of the same input. A layered stretch reads maps
+/// of the input as stacked, so it is drawn only as an input's first
+/// stretch, and not as a stretch of the combined picture. A generalized
+/// hyperbolic stretch needs no samples of the picture, so the canvas draws
+/// it at once.
+const STARTING_LATER_STRETCH_KIND: &str = "ghs";
+
+/// The kind of stretch an input's first Stretch step starts as, which is
+/// also the kind a new stretch starts as in PSF Guard's web UI.
+pub fn starting_stretch_kind() -> &'static str {
+    STARTING_STRETCH_KIND
+}
+
+/// The settings a Stretch step starts with when its input already has a
+/// stretch before it, every setting written out.
+pub fn starting_later_stretch_settings() -> Value {
+    filled_settings(
+        op::STRETCH,
+        &json!({ "model": starting_stretch(STARTING_LATER_STRETCH_KIND) }),
+    )
+}
 
 /// The step setting that holds the sky floor of a stretch with none of its
 /// own, beside the stretch's model. PSF Studio's own setting: Seiza and
@@ -411,8 +434,9 @@ fn laid_over(fill: Value, own: &Value) -> Value {
 /// for a tool step, whose settings start from its provider's schema.
 pub fn starting_settings(operation: &str) -> Value {
     let seed = match operation {
-        op::STRETCH | op::OUTPUT_STRETCH => {
-            json!({ "model": starting_stretch(STARTING_STRETCH_KIND) })
+        op::STRETCH => json!({ "model": starting_stretch(STARTING_STRETCH_KIND) }),
+        op::OUTPUT_STRETCH => {
+            json!({ "model": starting_stretch(STARTING_LATER_STRETCH_KIND) })
         }
         // PSF Guard's default setup, read as the run reads it, so the step
         // also holds the settings the setup leaves to Seiza.
@@ -644,12 +668,41 @@ mod tests {
         assert_eq!(sky_floor(&mtf), 0.0);
         assert_eq!(sky_floor(&json!({ "sky_floor": 0.1 })), 0.1);
         assert_eq!(step_setting(op::OUTPUT_STRETCH, &mtf, SKY_FLOOR), None);
-        // A new step holds its whole model.
-        for operation in [op::STRETCH, op::OUTPUT_STRETCH] {
-            let starting = starting_settings(operation);
-            assert_eq!(starting["model"], starting_stretch("ghs"));
-            assert_eq!(read(&starting)["color_strategy"], "linked");
+        // A new step holds its whole model. An input's first stretch is
+        // Layered, HDR, with Seiza's value for every setting.
+        let first = starting_settings(op::STRETCH);
+        assert_eq!(starting_stretch_kind(), "layered-hdr");
+        assert_eq!(first["model"], starting_stretch("layered-hdr"));
+        let seiza =
+            serde_json::to_value(seiza_stretch::StretchModel::LayeredHdr(Default::default()))
+                .unwrap();
+        assert_eq!(first["model"], seiza);
+        for key in [
+            "target_background",
+            "aggressiveness",
+            "contrast_recovery",
+            "knee",
+            "core_compression",
+            "core_threshold",
+            "core_scale",
+            "sky_floor",
+            "headroom",
+        ] {
+            assert!(first["model"][key].is_number(), "{key}: {first}");
         }
+        assert_eq!(first["color_strategy"], "linked");
+        // A layered stretch has a sky floor of its own, in its model.
+        assert!(first.get(SKY_FLOOR).is_none());
+        // An output stretch, and a stretch after another of the same
+        // input, start as a kind that is drawn from samples.
+        let later = starting_later_stretch_settings();
+        let output = starting_settings(op::OUTPUT_STRETCH);
+        for starting in [&later, &output] {
+            assert_eq!(starting["model"], starting_stretch("ghs"));
+            assert_eq!(read(starting)["color_strategy"], "linked");
+        }
+        assert_eq!(later[SKY_FLOOR], 0.0);
+        assert!(output.get(SKY_FLOOR).is_none());
         // A treatment of color the step has is kept.
         let unlinked = json!({ "model": { "type": "layered" }, "color_strategy": "unlinked" });
         assert_eq!(
@@ -806,7 +859,7 @@ mod tests {
         let channels = ["luminance", "red", "green", "blue", "ha", "oiii", "sii"];
         let mut document =
             super::super::document_from_color_setup("New", &setup, &channels).unwrap();
-        document.use_layered_stretch();
+        document.use_starting_stretch();
         document.add_star_stretch();
         let layers = document
             .layers()

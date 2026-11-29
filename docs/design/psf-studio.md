@@ -3126,6 +3126,25 @@ To add an operation, add it to `STEP_OPERATIONS` and to `fill_for`, and
 make new steps with `starting_settings`. Do not write a default in an
 inspector, in the canvas or in the code that runs the step.
 
+The module also has the kind a new stretch starts as, which Seiza has no
+default for:
+
+- **An input's first Stretch step** starts as Layered, HDR
+  (`STARTING_STRETCH_KIND`, `layered-hdr`) with Seiza's values. A new
+  document's stretches are changed to it by
+  `Document::use_starting_stretch`. In a picture with HDR off the stretch
+  reaches no headroom: the canvas runs it with a headroom of 0, so the
+  curve rolls off to SDR white, and clamps the result at white.
+- **A Stretch step added after another stretch of the same input, and an
+  Output stretch,** start as Generalized hyperbolic
+  (`STARTING_LATER_STRETCH_KIND`, `ghs`). A layered stretch reads maps of
+  the input as stacked, so the canvas draws it only as an input's first
+  stretch and never as a stretch of the combined picture.
+  `Document::new_stretch_settings(band)` chooses between the two, for the
+  inspector's **Add stretch** and the control socket's `add_step`.
+
+The view stretch is not a step and stays Automatic midtones.
+
 Filling never rewrites a stored document. A store's record of the steps
 it was prepared with is made from the settings as stored, so a document
 saved with settings left out keeps its records.
@@ -3133,7 +3152,8 @@ saved with settings left out keeps its records.
 PSF Guard's web UI reads the same values. It draws a control before it
 can ask the server, so it reads them from a file in the frontend,
 `static/src/generated/stepDefaults.json`, which `src/web_step_defaults.rs`
-writes from the core: each stretch kind's starting model, deconvolution,
+writes from the core: the kind a new stretch starts as
+(`stretch.starting_kind`), each stretch kind's starting model, deconvolution,
 the Star stretch amount, continuum subtraction, background extraction and
 each background model, color calibration and the narrowband balance. The
 file holds no value of its own. The test
@@ -3151,7 +3171,12 @@ that the file lacks. To give the web UI a new step, add the step's
 starting settings to `web_step_defaults()`, rewrite the file, and read the
 value through that module. Do not write a starting value in a component.
 The server's stretch for a stack with none stored,
-`default_linear_config()`, also reads the core's Auto MTF model.
+`default_linear_config()`, also reads the core's Auto MTF model. That
+stretch and the stored default Color setup stay Auto MTF, so pictures that
+already exist do not change; only a stretch a person adds starts as
+Layered, HDR. PSF Guard's previews and color builds are SDR, so
+`StackStretchRequest::config()` runs a Layered, HDR model with a headroom
+of 0, as the canvas does with HDR off.
 
 ### Output stretches (2026-11-26)
 
@@ -4273,9 +4298,10 @@ Unscreen Stars off: `psf-guard` sets those settings itself
 new stars become inputs; they get a layer of their own only when the
 picture has no stars layer yet, so the stars are not added twice.
 
-**The layered stretch** is Studio's default in place of the automatic
-midtones stretch: a new document's stretches are changed by
-`Document::use_layered_stretch`, and PSF Guard's own default setup is not.
+**The Layered, HDR stretch** is Studio's default in place of the automatic
+midtones stretch (plain Layered until 2026-11-29): a new document's
+stretches are changed by `Document::use_starting_stretch`, and PSF Guard's
+own default setup is not.
 The layered stretch blurs the image, so it cannot be a table resolved from
 samples. The preparation runs each such channel's whole stretch chain with
 Seiza's stretch stack (`color_steps::stretch_for_display`) on the

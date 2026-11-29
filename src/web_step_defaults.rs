@@ -11,6 +11,7 @@
 use crate::studio::flow_operations as op;
 use crate::studio::{
     starting_background_model, starting_balance, starting_settings, starting_stretch,
+    starting_stretch_kind,
 };
 use serde_json::{json, Map, Value};
 
@@ -19,7 +20,7 @@ pub const WEB_STEP_DEFAULTS_PATH: &str = "static/src/generated/stepDefaults.json
 
 /// The stretch kinds the web UI offers. `static/src/api/stepDefaults.ts`
 /// fails its test when the UI offers a kind this list lacks.
-pub const WEB_STRETCH_KINDS: [&str; 9] = [
+pub const WEB_STRETCH_KINDS: [&str; 10] = [
     "identity",
     "linear",
     "asinh",
@@ -29,6 +30,7 @@ pub const WEB_STRETCH_KINDS: [&str; 9] = [
     "auto-mtf",
     "median-anchor",
     "layered",
+    "layered-hdr",
 ];
 
 /// The kinds of background model the web UI offers.
@@ -70,6 +72,9 @@ pub fn web_step_defaults() -> Value {
         .collect();
     json!({
         "stretch": {
+            // The kind a stretch starts as when a person adds one: the
+            // kind of an input's first Stretch step in PSF Studio.
+            "starting_kind": starting_stretch_kind(),
             "color_strategy": stretch["color_strategy"],
             "models": stretch_models,
         },
@@ -155,6 +160,20 @@ mod tests {
             assert_eq!(&balance[key], value, "{key}");
         }
         assert!(balance["max_samples"].is_number(), "{balance}");
+    }
+
+    /// A new stretch in the web UI starts as the kind PSF Studio starts an
+    /// input's first Stretch step as, with that step's model.
+    #[test]
+    fn the_web_starts_a_new_stretch_as_the_core_s_starting_kind() {
+        let defaults = web_step_defaults();
+        let kind = defaults["stretch"]["starting_kind"].as_str().unwrap();
+        assert_eq!(kind, "layered-hdr");
+        assert!(WEB_STRETCH_KINDS.contains(&kind));
+        assert_eq!(
+            defaults["stretch"]["models"][kind],
+            starting_settings(op::STRETCH)["model"]
+        );
     }
 
     /// Every kind the web UI offers starts as a model of that kind, so the

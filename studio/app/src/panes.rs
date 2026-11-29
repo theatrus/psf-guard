@@ -88,6 +88,19 @@ pub(super) fn output_stretch_step() -> StepRecord {
     operation(flow_operations::OUTPUT_STRETCH, Accepts::Display)
 }
 
+/// A new Stretch step for the input `band` of `document`: Layered, HDR for
+/// the input's first stretch, and a generalized hyperbolic stretch after
+/// another stretch. The core crate chooses.
+pub(super) fn stretch_step(document: &Document, band: Option<&str>) -> StepRecord {
+    let mut step = StepRecord::new(StepKind::Operation {
+        operation: flow_operations::STRETCH.to_string(),
+        accepts: Accepts::Linear,
+        settings: document.new_stretch_settings(band),
+    });
+    step.band = band.map(str::to_string);
+    step
+}
+
 /// PSF Guard's built-in default color setup.
 const DEFAULT_COLOR_SETUP: &str = psf_studio_core::DEFAULT_COLOR_SETTINGS;
 
@@ -99,8 +112,8 @@ pub(super) fn flow_document(inputs: &[String]) -> Document {
     let settings = serde_json::from_str(DEFAULT_COLOR_SETUP).expect("the default setup is JSON");
     let mut document = document_from_color_setup("Untitled", &settings, &channels)
         .expect("the default setup makes a document");
-    // Studio starts from the layered stretch.
-    document.use_layered_stretch();
+    // Studio starts from the Layered, HDR stretch.
+    document.use_starting_stretch();
     // When no palette fits the inputs, each still gets a layer in a color
     // of its own, so nothing a store holds is left out of the first picture.
     let plain: Vec<Uuid> = document
@@ -6326,6 +6339,68 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// A new Stretch step is Layered, HDR, with a value written for every
+    /// setting its sliders show. A stretch added to an input that has one
+    /// is a generalized hyperbolic stretch, which the canvas draws from
+    /// what the first stretch left; so is a new Output stretch.
+    #[test]
+    fn a_new_stretch_step_is_layered_hdr_with_every_setting_written() {
+        use super::{flow_document, new_stretch};
+        use crate::studio_model::{flow_operations, StageKind, StepKind};
+        let settings_of = |step: &super::StepRecord| match &step.kind {
+            StepKind::Operation { settings, .. } => settings.clone(),
+            _ => panic!("a stretch is an operation"),
+        };
+        // A new picture's inputs each start with the stretch.
+        let mut document = flow_document(&["ha".to_string(), "oiii".to_string()]);
+        let stretches: Vec<_> = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| step.kind.name() == flow_operations::STRETCH)
+            .map(settings_of)
+            .collect();
+        assert!(stretches.len() >= 2, "{}", stretches.len());
+        for settings in &stretches {
+            assert_eq!(settings["model"], new_stretch("layered-hdr"));
+        }
+        // The first stretch of an input with none.
+        let first = settings_of(&super::stretch_step(&document, Some("file")));
+        let model = &first["model"];
+        assert_eq!(model["type"], "layered-hdr");
+        assert_eq!(first["color_strategy"], "linked");
+        let label = |kind: &str| {
+            super::STRETCHES
+                .iter()
+                .find(|(name, _)| *name == kind)
+                .map(|(_, label)| *label)
+        };
+        assert_eq!(label("layered-hdr"), Some("Layered, HDR"));
+        let sliders = super::stretch_settings("layered-hdr");
+        assert_eq!(sliders.len(), 8);
+        for (key, label, low, high) in sliders {
+            let value = model[*key].as_f64().unwrap_or(f64::NAN);
+            assert!((*low..=*high).contains(&value), "{label}: {value}");
+        }
+        assert_eq!(model["target_background"], 0.15);
+        assert_eq!(model["aggressiveness"], 0.5);
+        assert_eq!(model["knee"], 0.75);
+        assert_eq!(model["core_compression"], 0.7);
+        assert_eq!(model["core_threshold"], 100.0);
+        assert_eq!(model["core_scale"], 12.0);
+        // A stretch after another of the same input, and an output stretch.
+        let later = super::stretch_step(&document, Some("ha"));
+        assert_eq!(later.band.as_deref(), Some("ha"));
+        assert_eq!(settings_of(&later)["model"], new_stretch("ghs"));
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, later)
+            .expect("a step");
+        assert_eq!(
+            settings_of(&super::output_stretch_step())["model"],
+            new_stretch("ghs")
+        );
     }
 
     /// The amount a slider shows for a step that stores none is the amount

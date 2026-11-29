@@ -2862,10 +2862,127 @@ pub(super) fn apply_response(
     }
 }
 
+/// A small stack in physical units for stretch tests: a noisy sky near
+/// 500, a few stars, and a broad core 60 times the sky at the centre.
+#[cfg(test)]
+pub(super) fn core_test_stack(width: usize, height: usize) -> LinearImage {
+    let data = (0..width * height)
+        .map(|index| {
+            let (x, y) = ((index % width) as f32, (index / width) as f32);
+            let noise = ((index * 7919) % 101) as f32 * 0.2;
+            let blob = |cx: f32, cy: f32, peak: f32, sigma: f32| {
+                let r2 = (x - cx).powi(2) + (y - cy).powi(2);
+                peak * (-r2 / (2.0 * sigma * sigma)).exp()
+            };
+            500.0
+                + noise
+                + blob(width as f32 / 2.0, height as f32 / 2.0, 30_000.0, 9.0)
+                + blob(12.0, 10.0, 8_000.0, 1.2)
+                + blob(width as f32 - 20.0, 15.0, 3_000.0, 1.2)
+        })
+        .collect();
+    LinearImage::new(width, height, 1, data).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use seiza_stretch::StretchParams;
+
+    /// A Layered, HDR stretch stores 2 stops of headroom, which an SDR
+    /// preview cannot show. The server runs it with none, as PSF Studio does
+    /// in a picture with HDR off: the mono preview stays within white, and
+    /// the core rolls off toward white with its shape kept.
+    #[test]
+    fn a_layered_hdr_request_from_the_browser_renders_a_mono_preview_within_sdr_white() {
+        let request: StackViewProcessingRequest = serde_json::from_value(serde_json::json!({
+            "model": crate::studio::starting_stretch("layered-hdr"),
+            "color_strategy": "linked"
+        }))
+        .unwrap();
+        let StretchModel::LayeredHdr(stored) = &request.stretch.model else {
+            panic!("a Layered, HDR model");
+        };
+        assert_eq!(stored.hdr.headroom, 2.0);
+        let config = request.stretch.config();
+        let StretchModel::LayeredHdr(run) = &config.model else {
+            panic!("a Layered, HDR model");
+        };
+        assert_eq!(run.hdr.headroom, 0.0);
+        assert_eq!(run.hdr.core_compression, stored.hdr.core_compression);
+        assert_eq!(run.layered, stored.layered);
+
+        let (width, height) = (128, 96);
+        let image = core_test_stack(width, height);
+        let cache = tempfile::tempdir().unwrap();
+        let screen = cache.path().join("screen.png");
+        let original = cache.path().join("original.png");
+        let plan = render_image_previews_atomic(
+            &image,
+            &config,
+            StackStretchSourceTransfer::Linear,
+            &screen,
+            &original,
+        )
+        .unwrap();
+        assert_eq!(plan["curves"][0]["type"], "layered");
+        assert!(screen.is_file());
+        let drawn = image::open(&original).unwrap().into_luma8();
+        assert_eq!(drawn.dimensions(), (width as u32, height as u32));
+        let mut levels = drawn.clone().into_raw();
+        levels.sort_unstable();
+        // The sky lands on the stretch's target background.
+        let median = f32::from(levels[levels.len() / 2]) / 255.0;
+        assert!((median - 0.15).abs() < 0.03, "median {median}");
+        // The core is not one flat value: along a row from its centre each
+        // step outward is no brighter, and the row passes through many
+        // levels on its way to the sky.
+        let white = levels.iter().filter(|level| **level == 255).count();
+        let row: Vec<u8> = (width / 2..width / 2 + 40)
+            .map(|x| drawn.get_pixel(x as u32, (height / 2) as u32)[0])
+            .collect();
+        assert!(
+            row.windows(2)
+                .all(|pair| pair[0] >= pair[1] || pair[1] < 100),
+            "{row:?}"
+        );
+        let mut distinct = row.clone();
+        distinct.dedup();
+        assert!(distinct.len() > 20, "{row:?}");
+        assert!(row[0] == 255 && row[39] < 100, "{row:?}");
+
+        // The same render in floating point never leaves 0 to 1. With the
+        // headroom as stored, the core is above white, which an 8-bit
+        // preview would draw as flat white.
+        let (normalized, _) = normalize_linear_image(&image).unwrap();
+        let stretched = |config: &StretchConfig| {
+            let analysis =
+                StretchAnalysis::analyze(&normalized.data, 1, config.max_analysis_samples).unwrap();
+            config
+                .resolve(&analysis)
+                .unwrap()
+                .apply_f32_image(&normalized.data, image_shape(&normalized))
+                .unwrap()
+        };
+        let sdr = stretched(&config);
+        assert!(sdr.iter().all(|value| (0.0..=1.0).contains(value)));
+        let as_stored = stretched(&StretchConfig {
+            model: request.stretch.model.clone(),
+            ..config.clone()
+        });
+        let above = as_stored.iter().filter(|value| **value > 1.0).count();
+        assert!(above > 5 * white, "{above} above white, {white} at white");
+        // Fewer pixels reach white than with the stretch a stack with no
+        // stored stretch is drawn with.
+        let automatic = stretched(&default_linear_config());
+        let at_white = |stretched: &[f32]| stretched.iter().filter(|v| **v >= 0.998).count();
+        assert!(
+            at_white(&sdr) < at_white(&automatic),
+            "{} against {}",
+            at_white(&sdr),
+            at_white(&automatic)
+        );
+    }
 
     /// Stacks with no stored stretch are drawn with this stretch each time
     /// they are shown. Changing these values in the core changes how those
@@ -3336,6 +3453,26 @@ mod tests {
             }),
             serde_json::json!({
                 "model": {"type": "auto-mtf", "target_median": 0.2, "shadows_clip": -2.8},
+                "color_strategy": "linked"
+            }),
+            serde_json::json!({
+                "model": {
+                    "type": "layered-hdr",
+                    "target_background": 0.15,
+                    "aggressiveness": 0.5,
+                    "dynamic_range_compression": 0.0,
+                    "scale_separation": 256,
+                    "contrast_recovery": 0.0,
+                    "saturation_amount": 0.0,
+                    "saturation_boost": 0.5,
+                    "lightness_mask": true,
+                    "sky_floor": 0.0,
+                    "headroom": 2.0,
+                    "knee": 0.75,
+                    "core_compression": 0.7,
+                    "core_threshold": 100.0,
+                    "core_scale": 12.0
+                },
                 "color_strategy": "linked"
             }),
         ];

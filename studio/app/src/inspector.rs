@@ -6,7 +6,8 @@
 
 use super::panes::{
     amount, amount_in, amount_range, is_drawn, mask_words, new_stretch, operation,
-    output_stretch_step, stretch_settings, ADJUSTMENTS, MAX_SKY_FLOOR, PANE, STRETCHES,
+    output_stretch_step, stretch_settings, stretch_step, ADJUSTMENTS, MAX_SKY_FLOOR, PANE,
+    STRETCHES,
 };
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
@@ -667,7 +668,7 @@ impl Studio {
                 let mut next = if output {
                     output_stretch_step()
                 } else {
-                    operation(flow_operations::STRETCH, Accepts::Linear)
+                    stretch_step(&this.document, band.as_deref())
                 };
                 next.band = band.clone();
                 let new = next.id;

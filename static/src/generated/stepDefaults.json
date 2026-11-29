@@ -158,6 +158,23 @@
         "target_background": 0.15,
         "type": "layered"
       },
+      "layered-hdr": {
+        "aggressiveness": 0.5,
+        "contrast_recovery": 0.0,
+        "core_compression": 0.7,
+        "core_scale": 12.0,
+        "core_threshold": 100.0,
+        "dynamic_range_compression": 0.0,
+        "headroom": 2.0,
+        "knee": 0.75,
+        "lightness_mask": true,
+        "saturation_amount": 0.0,
+        "saturation_boost": 0.5,
+        "scale_separation": 256,
+        "sky_floor": 0.0,
+        "target_background": 0.15,
+        "type": "layered-hdr"
+      },
       "linear": {
         "black": 0.0,
         "type": "linear",
@@ -184,6 +201,7 @@
         "type": "percentile-asinh",
         "white_percentile": 0.999
       }
-    }
+    },
+    "starting_kind": "layered-hdr"
   }
 }

@@ -10317,6 +10317,89 @@ mod tests {
         assert_eq!(stretched.plans.len(), 1);
     }
 
+    /// A channel of a color build with a Layered, HDR stretch: the build
+    /// runs the stage with no headroom, so the channel it composes stays
+    /// within 0 to 1 with its core's shape kept, and a registration gap
+    /// stays a gap.
+    #[test]
+    fn a_layered_hdr_channel_stretch_stays_within_sdr_white_in_a_color_build() {
+        let stage: super::super::stretch::StackStretchRequest =
+            serde_json::from_value(serde_json::json!({
+                "model": crate::studio::starting_stretch("layered-hdr"),
+                "color_strategy": "linked"
+            }))
+            .unwrap();
+        let (width, height) = (128, 96);
+        let stack = super::super::stretch::core_test_stack(width, height);
+        let (mut image, _) = super::super::stretch::normalize_linear_image(&stack).unwrap();
+        let gap = 5 * width + 70;
+        image.data[gap] = f32::NAN;
+        // As the build makes a channel's stack of stages.
+        let stages = [stage.clone()];
+        let configs = stages
+            .iter()
+            .map(super::super::stretch::StackStretchRequest::config)
+            .collect::<Vec<_>>();
+        let stretch = StretchStack::new(configs).unwrap();
+        let output = apply_input_stretch_stack(
+            &stretch,
+            &image.data,
+            super::super::stretch::image_shape(&image),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(output.plans.len(), 1);
+        assert!(output.data[gap].is_nan());
+        let covered: Vec<f32> = output
+            .data
+            .iter()
+            .copied()
+            .filter(|value| value.is_finite())
+            .collect();
+        assert_eq!(covered.len(), width * height - 1);
+        assert!(covered.iter().all(|value| (0.0..=1.0).contains(value)));
+        let mut sorted = covered.clone();
+        sorted.sort_unstable_by(f32::total_cmp);
+        let median = sorted[sorted.len() / 2];
+        assert!((median - 0.15).abs() < 0.03, "median {median}");
+        // Outward from the core each sample is darker, down to the sky.
+        let row = |x: usize| output.data[(height / 2) * width + x];
+        for x in width / 2 + 6..width / 2 + 30 {
+            assert!(row(x) > row(x + 1), "{} then {}", row(x), row(x + 1));
+        }
+        assert!(row(width / 2 + 6) > 0.99 && row(width / 2 + 30) < 0.6);
+        let white = covered.iter().filter(|value| **value >= 0.998).count();
+        // With the headroom the model stores, the core would be above 1.
+        let as_stored = StretchStack::new(vec![seiza_stretch::StretchConfig {
+            model: stage.model.clone(),
+            ..stage.config()
+        }])
+        .unwrap();
+        let hdr = apply_input_stretch_stack(
+            &as_stored,
+            &image.data,
+            super::super::stretch::image_shape(&image),
+            |_| {},
+        )
+        .unwrap();
+        let above = hdr.data.iter().filter(|value| **value > 1.0).count();
+        assert!(above > 5 * white, "{above} above white, {white} at white");
+
+        // Red, green and blue that share the stage are stretched together
+        // on the calibrated composition, linked, through the same model.
+        let rgb = color_calibration::interleave(&image, &image, &image).unwrap();
+        let shared = composition_stretch(std::slice::from_ref(&stage), &[], true)
+            .unwrap()
+            .unwrap();
+        let (composed, plans) = stretch_linear_composition(&rgb, &shared).unwrap();
+        assert_eq!(plans.len(), 1);
+        assert!(composed
+            .data
+            .iter()
+            .filter(|value| value.is_finite())
+            .all(|value| (0.0..=1.0).contains(value)));
+    }
+
     #[test]
     fn shared_channel_stretches_wait_for_the_composition_and_custom_ones_do_not() {
         let auto = || super::super::stretch::StackStretchRequest {

@@ -1003,10 +1003,11 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
 }
 
 impl Document {
-    /// Gives every input the layered stretch in place of the automatic
-    /// midtones stretch: Studio's default. A stretch a person chose, of any
-    /// other kind, is left as it is.
-    pub fn use_layered_stretch(&mut self) {
+    /// Gives every input the stretch a new Stretch step starts as, Layered,
+    /// HDR, in place of the automatic midtones stretch of PSF Guard's
+    /// default setup. A stretch a person chose, of any other kind, is left
+    /// as it is.
+    pub fn use_starting_stretch(&mut self) {
         let automatic: Vec<(uuid::Uuid, Value)> = self
             .stage(StageKind::Stretch)
             .steps
@@ -1022,8 +1023,24 @@ impl Document {
         for (id, mut settings) in automatic {
             // Every setting written out, so the step holds what it runs
             // with.
-            settings["model"] = super::starting_stretch("layered");
+            settings["model"] = super::starting_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
+        }
+    }
+
+    /// The settings a new Stretch step of `band` starts with. The first
+    /// stretch of an input starts as Layered, HDR. A layered stretch reads
+    /// maps of the input as stacked, so a stretch added to an input that
+    /// already has one starts as a kind that is drawn from samples of what
+    /// the stretch before it left.
+    pub fn new_stretch_settings(&self, band: Option<&str>) -> Value {
+        let has_stretch = self.stage(StageKind::Stretch).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::STRETCH && step.band.as_deref() == band
+        });
+        if has_stretch {
+            super::starting_later_stretch_settings()
+        } else {
+            super::starting_settings(flow_operations::STRETCH)
         }
     }
 }

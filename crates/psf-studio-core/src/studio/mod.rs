@@ -85,7 +85,8 @@ pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{
     core_compression, filled_settings, shifted_pass, sky_floor, stars_shown,
-    starting_background_model, starting_balance, starting_multiscale_background, starting_settings,
+    starting_background_model, starting_balance, starting_later_stretch_settings,
+    starting_multiscale_background, starting_settings, starting_stretch_kind,
     starting_surface_background, step_amount, step_operations, step_setting, Source, AMOUNT,
     BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
