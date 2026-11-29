@@ -748,7 +748,9 @@ mod tests {
             (4, 3)
         );
         // The stack is read where it is, as a file a person keeps.
-        assert_eq!(super::stack_path(&sources, &listed[0]), stack.path);
+        let prepared = psf_studio_core::prepare::stacks_of_sources(&sources).unwrap();
+        assert_eq!(prepared[0].path, stack.path);
+        assert_eq!(prepared[0].key, stack.stack().key);
         assert!(sources.join(PATHS_FILE).is_file());
     }
 
