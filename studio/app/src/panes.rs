@@ -4661,6 +4661,7 @@ impl Render for Studio {
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
         let large_histogram = self.histogram_popover();
+        let layer_menu = self.layer_menu_popup(cx);
         div()
             .size_full()
             .relative()
@@ -4686,8 +4687,13 @@ impl Render for Studio {
                 // Escape gives up an armed eyedropper, or else closes the
                 // View stretch panel.
                 let escape = event.keystroke.key == "escape";
-                let closes = escape && (this.picking.is_some() || this.view_stretch_open);
-                if escape && this.picking.is_some() {
+                let closes = escape
+                    && (this.layer_menu.is_some()
+                        || this.picking.is_some()
+                        || this.view_stretch_open);
+                if escape && this.layer_menu.take().is_some() {
+                    // The layer menu closes first.
+                } else if escape && this.picking.is_some() {
                     this.arm_pick(None);
                 } else if escape {
                     this.view_stretch_open = false;
@@ -4814,6 +4820,7 @@ impl Render for Studio {
                     }),
             )
             .children(large_histogram)
+            .children(layer_menu)
             .children(view_stretch)
             .children(server_panel)
     }

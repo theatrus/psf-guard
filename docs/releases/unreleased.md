@@ -154,6 +154,17 @@
   picture and its HDR exports. The HDR button is the word **HDR**.
 - In PSF Studio's layers list, **Combined** and **Final picture** are
   under a **Picture** heading, apart from the masks.
+- In PSF Studio's layers list, each layer has an eye to show or hide it,
+  in place of the words "shown" and "hidden". A right click on a layer
+  opens a menu with **Hide** or **Show**, **Move up**, **Move down** and
+  **Remove**. While a layer is dragged, a line marks the gap it will go
+  to; a row lights only when the layer would go into it, as a group's
+  member or as a layer's own adjustment.
+- The histogram of one input in PSF Studio is drawn in gray. It showed
+  red, green and blue bars that did not line up.
+- While a PSF Studio eyedropper is waiting for a click, the pointer over
+  the picture is a crosshair and the loupe is on. On a **Tone curve** the
+  eyedropper adds a point at the brightness clicked.
 - PSF Studio has a recipe **RGB with RGB stars**: red, green and blue
   without their stars, and the stars over them with a stretch of their
   own. Choosing it removes the stars with your star removal tool and adds

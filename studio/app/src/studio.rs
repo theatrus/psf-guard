@@ -1427,6 +1427,11 @@ pub struct Studio {
     /// whether the pointer is over its lower half, where a drop places the
     /// dragged layer below it.
     drop_lower: Option<(uuid::Uuid, bool)>,
+    /// The layer being dragged while the pointer is over a layer's row,
+    /// for the mark of where it would go.
+    drop_dragged: Option<uuid::Uuid>,
+    /// The layer whose menu a right click opened, and where.
+    layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,
     /// The window's own focus, so Undo, Redo and other keys reach it when
     /// no control has the keyboard.
     focus: gpui::FocusHandle,
@@ -1816,6 +1821,8 @@ impl Studio {
             history: history::History::default(),
             history_kept: 0,
             drop_lower: None,
+            drop_dragged: None,
+            layer_menu: None,
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
             start: start::Start::new(example),

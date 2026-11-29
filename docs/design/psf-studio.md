@@ -2486,7 +2486,14 @@ stretch gets its samples as they are; the picture beneath an adjustment or
 a step; or a layer on its own for the layer's own mask by brightness. A
 square of five pixels about the click is rendered on the CPU as an export
 renders it, and the setting takes the mean brightness. The control socket
-has `pick` for the same.
+has `pick` for the same. While a pick is armed the pointer over the canvas
+is a crosshair and the loupe is on, and goes back as it was afterwards. A
+Tone curve's eyedropper adds a control point at the brightness clicked.
+
+The histogram of one input, or of one input's layer on its own, draws the
+luminance alone (`Histogram::gray`): such a picture goes through three
+channels whose values differ in the last bit, so their bars do not
+coincide.
 
 #### Which stretch draws a pane
 
@@ -3183,7 +3190,14 @@ beneath it and can be dragged anywhere in the stack:
   menu's choices are listed under the row. **Adjustment** and **Tool** add
   another such layer right above the selected layer, or on top of every
   layer when no layer is selected; **Layer** puts a layer that shows an
-  input into the selected part. The picture's own rows, Combined and Final
+  input into the selected part. Each layer's row ends in an eye that shows
+  or hides it. A right click on a layer's row opens a menu at the pointer
+  (`layer_menu_popup`): Hide or Show, Move up, Move down, and Remove, or
+  for a group Ungroup and Delete group and its layers. While a layer is
+  dragged over another layer's row, a line marks the gap above or below
+  that row where it would go (`drop_place`); the row itself lights only
+  when the drop goes into it, as a group's member or a layer's own
+  adjustment. The picture's own rows, Combined and Final
   picture, follow the masks under a rule and the heading **Picture**. Dragging Exposure, Curves, Saturation
   or a tool onto a layer makes it that layer's own; any other step layer
   moves like a layer.

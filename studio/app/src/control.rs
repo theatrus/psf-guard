@@ -281,6 +281,25 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // Opens the menu a right click on the layer's row opens, at the
+            // window point `x`, `y`; with no layer, closes it.
+            "layer_menu" => {
+                self.layer_menu = uuid_param(params, "layer").ok().map(|layer| {
+                    let at = |name: &str| gpui::px(params[name].as_f64().unwrap_or(120.0) as f32);
+                    (layer, gpui::point(at("x"), at("y")))
+                });
+                Ok(json!({ "open": self.layer_menu.is_some() }))
+            }
+            // Marks where the layer `dragged` would go if dropped on the row
+            // of `over`, on its lower half when `lower`, as a drag over that
+            // row does; with no `over`, takes the mark away.
+            "drag_over" => {
+                let over = uuid_param(params, "over").ok();
+                self.drop_lower =
+                    over.map(|over| (over, params["lower"].as_bool().unwrap_or(false)));
+                self.drop_dragged = over.and(uuid_param(params, "dragged").ok());
+                Ok(json!({ "marked": self.drop_lower.is_some() }))
+            }
             // Sets a setting of the selected step from the picture at the
             // document pixel `x`, `y`, as its eyedropper and a click do:
             // `setting` is a stretch setting's key, such as
