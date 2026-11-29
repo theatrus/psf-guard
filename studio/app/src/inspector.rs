@@ -711,7 +711,7 @@ impl Studio {
             ));
         }
         block.children(Self::help(
-            "Star width is the full width at half maximum of the stars in this stack, in pixels: measure a few unsaturated stars. Passes and Amount set how far the picture is sharpened; Amount blends the sharpened picture into the stack. Noise floor damps changes smaller than that share of the range, and Largest change limits each pass. Check bright stars for dark rings, and lower Amount or Passes if they show. A change runs when the tools run.",
+            "Star width is the full width at half maximum of the stars in this stack, in pixels: measure a few unsaturated stars. Passes and Amount set how far the picture is sharpened; Amount blends the sharpened picture into the stack. Noise floor damps changes smaller than that share of the range, and Max change limits each pass. Check bright stars for dark rings, and lower Amount or Passes if they show. A change runs when the tools run.",
         ))
     }
 
@@ -719,6 +719,14 @@ impl Studio {
     /// input's stretch or have one of their own, and a button for each.
     fn stars_stretch_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let input = channel.strip_suffix("@stars")?.to_string();
+        // Under the Star stretch, the stars are stretched by that step, and
+        // a stretch of their own would not be drawn.
+        if crate::studio_model::stars_follow_star_stretch(&self.document, &input) {
+            return Some(column().child(Self::field(
+                "Stretch",
+                Self::note("By the Star stretch step"),
+            )));
+        }
         let own: Option<Uuid> = self
             .document
             .stage(StageKind::Stretch)

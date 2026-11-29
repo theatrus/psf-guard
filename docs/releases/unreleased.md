@@ -58,7 +58,7 @@
   of an older document.
 - PSF Studio can add **Deconvolution** to an input (**Add deconvolution**
   on the input) and change its settings: star width, passes, amount, noise
-  floor and largest change. It runs when the tools run.
+  floor and max change. It runs when the tools run.
 - **Core compression** and the layered stretches are offered only on an
   input's first Stretch step in PSF Studio, where they are applied. Before,
   core compression set on a later Stretch step was applied before the

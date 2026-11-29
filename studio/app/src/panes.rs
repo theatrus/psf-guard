@@ -191,7 +191,7 @@ pub(super) const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
     ("iterations", "Passes", 1.0, 30.0),
     ("amount", "Amount", 0.0, 1.0),
     ("noise_fraction", "Noise floor", 0.0, 0.02),
-    ("max_correction", "Largest change", 1.0, 5.0),
+    ("max_correction", "Max change", 1.0, 5.0),
 ];
 
 /// A new Deconvolution step's settings: the ones PSF Guard starts a
