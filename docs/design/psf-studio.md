@@ -2837,25 +2837,27 @@ inspector, **Stretch on their own** copies its input's Stretch step for
 `<input>@stars`, and **Follow the input's stretch** removes it again.
 
 **Star reduction** on a stars layer, or on a group of stars layers such as
-RGB stars, makes the stars smaller. Each star is blended toward a one-pixel
-cross erosion of itself, Seiza's `cross_erosion`, which its RGB star
-reduction also uses. A group's stars are reduced together: the erosion is
-measured on the brightest of its stars inputs at each pixel, and every
-input is scaled by the same amount, so the stars keep their colors. A
-layer's own amount, above 0%, is used in place of its group's.
+RGB stars, makes the stars smaller with Seiza's star reduction, as PSF
+Guard's RGB star reduction does: `StarPatches` finds each star on the
+brightest of the group's stars inputs, and each star is drawn again
+smaller about its center, up to half its size at 100%, from its own
+samples. Every input uses the same stars, so they keep their colors.
+Bright cores are dimmed more than faint stars, and the faintest stars fade
+out. A layer's own amount, above 0%, is used in place of its group's.
 
-The reduced stars are planes worked out from the whole image, as the
-luminance of a layered stretch is: the first change works them out, one
-plane per stars input, and the canvas draws the stars as they are until
-then. The amount only blends between the two, so moving the slider draws
-at once. The planes are made before the stretch; for stars the store
-keeps stretched for display, that matches Seiza's reduction, and for
-linear stars it matches it at 0% and 100%. A stars layer whose background
+The reduced stars are planes worked out from the whole image at the
+amount set, as the luminance of a layered stretch is. While the plane for
+a new amount is worked out, the canvas draws the plane of the nearest
+amount it has, or the stars unreduced if it has none. Stars under the
+star stretch are reduced after it. Linear stars are found on their
+brightest input stretched as Seiza's star stretch does by default, so the
+star floor is set where stars show. A stars layer whose background
 correction is blended in cannot be reduced too, and its pane says so.
 
-On the Cat's Eye, full reduction left 85 of 148 star pixels above a
-display value of 96 in a 400-pixel square of sky, and took a quarter of
-the square's star light.
+An earlier version blended each star toward a one-pixel cross erosion.
+On the Iris at a star stretch of 8, that dimmed small stars without making
+the bright ones smaller, and turned stars grey: the colour of a strongly
+stretched star is in its glow, and its core is white.
 
 #### Star removal on a color group (2026-11-25)
 

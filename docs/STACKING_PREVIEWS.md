@@ -2939,9 +2939,10 @@ Open a narrowband card's **Processing stack → Combine and restore stars** and
 adjust **RGB star reduction**.
 It applies when **Stars** resolves to RGB, after BXT/NXT, Gaia calibration and
 SXT extraction. Keep 0 for the original extracted stars; start around 0.3–0.4
-for a gentler star field. Higher amounts make stars smaller and fainter and
-can remove faint stars. One linked RGB adjustment preserves the star layer's
-color ratios. The starless nebula and linear downloads are unchanged.
+for a gentler star field. Higher amounts draw each star smaller about its
+center, up to half its size at 1, dim bright cores more than faint stars, and
+fade out the faintest stars. Each star keeps its profile and the star layer's
+colors. The starless nebula and linear downloads are unchanged.
 
 BXT's **Sharpen Stars** and **Adjust Star Halos** remain independently
 configurable under **RGB star processing** (or **RGB branch processing** on a

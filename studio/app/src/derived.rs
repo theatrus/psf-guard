@@ -27,22 +27,22 @@ pub enum DerivedKind {
     /// The fine blur of one band, or of the luminance of three, for
     /// star-core compression.
     Fine,
-    /// The stars of one of the bands, `bands[n]`, made smaller: scaled by
-    /// how much a one-pixel cross erosion lowers the brightest of the
-    /// bands at each pixel, as Seiza's RGB star reduction does, so the
-    /// bands' colors keep. A layer blends toward it by its reduction.
-    ReducedStars(usize),
+    /// The stars of one of the bands, `bands[pick]`, reduced by
+    /// `amount_milli` thousandths as Seiza's star reduction does: each star
+    /// drawn smaller about its center, with the stars found once from the
+    /// brightest of the bands so the bands' colors keep.
+    ReducedStars { pick: usize, amount_milli: u32 },
     /// The stars of red, green or blue (`pick`), stretched as Seiza's RGB
     /// star stretch does at `amount_milli` thousandths: each star sample
     /// over the range of the three channels with their stars, then a
     /// midtones curve. `bands` are red, green and blue as their star
-    /// removal left them, then their stars. With `reduced`, the stretched
-    /// stars are also made smaller in full, which a layer blends toward by
-    /// its reduction.
+    /// removal left them, then their stars. Above 0, `reduced_milli`
+    /// thousandths of Seiza's star reduction then draw the stretched stars
+    /// smaller.
     StretchedStars {
         pick: usize,
         amount_milli: u32,
-        reduced: bool,
+        reduced_milli: u32,
     },
     /// One channel of the picture as an external editor saved it, read
     /// from the file.
@@ -203,7 +203,7 @@ impl DeriveTask {
         match self.key.kind {
             DerivedKind::Luminance => "Measuring the luminance of red, green and blue",
             DerivedKind::Fine => "Measuring star cores",
-            DerivedKind::ReducedStars(_) => "Reducing stars",
+            DerivedKind::ReducedStars { .. } => "Reducing stars",
             DerivedKind::StretchedStars { .. } => "Stretching stars",
             DerivedKind::Edited { .. } => "Reading the edited file",
             DerivedKind::Tool { .. } => "Reading a tool's result",
@@ -233,14 +233,14 @@ fn work_out(
     if let DerivedKind::StretchedStars {
         pick,
         amount_milli,
-        reduced,
+        reduced_milli,
     } = key.kind
     {
         return stretched_stars(
             store,
             key,
             reads,
-            (pick, amount_milli, reduced),
+            (pick, amount_milli, reduced_milli),
             progress,
             stop,
         );
@@ -250,10 +250,12 @@ fn work_out(
     let unit = |value: f32| (value - black) / span;
     let mut values = vec![f32::NAN; width * height];
     // For reduced stars: the brightest of the bands at each pixel, which
-    // the erosion is measured on, while `values` holds the one reduced.
+    // the stars are found on, while `values` holds the one reduced.
     let reduced = match key.kind {
-        DerivedKind::ReducedStars(pick) if pick < reads.len() => Some(pick),
-        DerivedKind::ReducedStars(_) => return Err("no such band to reduce".to_string()),
+        DerivedKind::ReducedStars { pick, amount_milli } if pick < reads.len() => {
+            Some((pick, amount_milli))
+        }
+        DerivedKind::ReducedStars { .. } => return Err("no such band to reduce".to_string()),
         DerivedKind::Tool { .. } | DerivedKind::Edited { .. } => {
             return Err("it is read from its file".to_string());
         }
@@ -284,7 +286,7 @@ fn work_out(
             unit(value)
         };
         for pixel in 0..width * rows {
-            if let Some(pick) = reduced {
+            if let Some((pick, _)) = reduced {
                 // Stars are bright on black: a value below black is none.
                 values[y * width + pixel] = band(&reads[pick], pixel).max(0.0);
                 brightest[y * width + pixel] = reads
@@ -310,8 +312,16 @@ fn work_out(
     if key.kind == DerivedKind::Fine {
         values = seiza_stretch::fine_luminance(&values, width, height);
     }
-    if reduced.is_some() {
-        reduce_stars(&mut values, &brightest, width, height);
+    if let Some((_, amount_milli)) = reduced {
+        // These stars are not stretched yet; they are found on the
+        // brightest band stretched as Seiza's star stretch does by
+        // default, where its floor is set.
+        let gain = 3.0_f32.powi(5);
+        for value in &mut brightest {
+            let x = value.clamp(0.0, 1.0);
+            *value = gain * x / (1.0 + (gain - 1.0) * x);
+        }
+        values = reduce_stars(&values, &brightest, width, height, amount_milli);
     }
     progress.store(900, Ordering::Relaxed);
     let scale = values
@@ -360,9 +370,6 @@ impl DerivedPlane {
     }
 }
 
-/// One band's stars, `stars`, made smaller: each sample scaled by how much
-/// Seiza's one-pixel cross erosion lowers `brightest`, the brightest of the
-/// bands reduced together, at that pixel.
 /// The stretched stars `key` names, from the store at full resolution: two
 /// passes, the first for the range of red, green and blue with their stars,
 /// the second for the stars stretched over it, as Seiza's RGB star stretch.
@@ -370,7 +377,7 @@ fn stretched_stars(
     store: &StoreTiles,
     key: &DerivedKey,
     reads: &[BandRead],
-    (pick, amount_milli, reduced): (usize, u32, bool),
+    (pick, amount_milli, reduced_milli): (usize, u32, u32),
     progress: &AtomicU32,
     stop: &AtomicBool,
 ) -> Result<DerivedPlane, String> {
@@ -443,6 +450,7 @@ fn stretched_stars(
         (gain * x / (1.0 + (gain - 1.0) * x)) as f32
     };
     let mut values = vec![f32::NAN; width * height];
+    let reduced = reduced_milli > 0;
     let mut brightest = if reduced {
         vec![f32::NAN; width * height]
     } else {
@@ -462,7 +470,7 @@ fn stretched_stars(
         1,
     )?;
     if reduced {
-        reduce_stars(&mut values, &brightest, width, height);
+        values = reduce_stars(&values, &brightest, width, height, reduced_milli);
     }
     progress.store(900, Ordering::Relaxed);
     let mut levels = vec![(width, height, values)];
@@ -479,15 +487,18 @@ fn stretched_stars(
     })
 }
 
-fn reduce_stars(stars: &mut [f32], brightest: &[f32], width: usize, height: usize) {
-    let eroded = seiza_compose::cross_erosion(brightest, width, height);
-    for ((value, before), after) in stars.iter_mut().zip(brightest).zip(&eroded) {
-        *value = if *before > 0.0 {
-            *value * after / before
-        } else {
-            0.0
-        };
-    }
+/// One band's stars, `stars`, reduced by `amount_milli` thousandths with
+/// Seiza's star reduction, the stars found on `brightest`, the brightest of
+/// the bands reduced together.
+fn reduce_stars(
+    stars: &[f32],
+    brightest: &[f32],
+    width: usize,
+    height: usize,
+    amount_milli: u32,
+) -> Vec<f32> {
+    seiza_compose::StarPatches::find(brightest, width, height)
+        .reduce(stars, amount_milli as f32 / 1000.0)
 }
 
 /// A level of half the width and height: each sample the mean of the
@@ -522,43 +533,26 @@ mod tests {
 
     #[test]
     fn reduced_stars_shrink_and_keep_their_colors() {
-        // A star three pixels wide in red, half as bright in green.
-        let red = [
-            0.0, 0.0, 0.0, 0.0, 0.0, //
-            0.0, 0.4, 0.8, 0.4, 0.0, //
-            0.0, 0.0, 0.0, 0.0, 0.0,
-        ];
-        let green: Vec<f32> = red.iter().map(|value| value / 2.0).collect();
-        let brightest = red;
-        let mut reduced_red = red;
-        let mut reduced_green = green.clone();
-        reduce_stars(&mut reduced_red, &brightest, 5, 3);
-        reduce_stars(&mut reduced_green, &brightest, 5, 3);
-        // Inside, every sample takes its darkest neighbour's level: the
-        // black above and below.
-        assert_eq!(reduced_red[6], 0.0);
-        assert_eq!(reduced_red[7], 0.0);
-        // The colours keep: green stays half of red wherever red is lit.
-        for at in 0..red.len() {
-            assert!((reduced_green[at] - reduced_red[at] / 2.0).abs() < 1e-6);
-        }
-        // A wide star: a three by three core of 1 in a ring of 0.5. Its
-        // centre keeps its level, and the core's edge falls to the ring's.
-        let mut wide = vec![0.0_f32; 49];
-        for y in 1..6 {
-            for x in 1..6 {
-                wide[y * 7 + x] = if (2..5).contains(&x) && (2..5).contains(&y) {
-                    1.0
-                } else {
-                    0.5
-                };
+        // A round star in red, 0.6 as bright in green.
+        let (width, height) = (31, 31);
+        let red: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f32 - 15.0, (at / width) as f32 - 15.0);
+                0.9 * (-(x * x + y * y) / 18.0).exp()
+            })
+            .collect();
+        let green: Vec<f32> = red.iter().map(|value| value * 0.6).collect();
+        let lit = |plane: &[f32]| plane.iter().filter(|value| **value > 0.1).count();
+        assert_eq!(reduce_stars(&red, &red, width, height, 0), red);
+        let half = reduce_stars(&red, &red, width, height, 500);
+        let full = reduce_stars(&red, &red, width, height, 1000);
+        assert!(lit(&full) < lit(&half) && lit(&half) < lit(&red));
+        let full_green = reduce_stars(&green, &red, width, height, 1000);
+        for (red, green) in full.iter().zip(&full_green) {
+            if *red > 1e-3 {
+                assert!((green / red - 0.6).abs() < 1e-4);
             }
         }
-        let mut stars = wide.clone();
-        reduce_stars(&mut stars, &wide, 7, 7);
-        assert_eq!(stars[3 * 7 + 3], 1.0);
-        assert_eq!(stars[3 * 7 + 2], 0.5);
-        assert_eq!(stars[7 + 3], 0.0);
     }
 
     #[test]

@@ -2748,7 +2748,7 @@ mod tests {
             kind: crate::derived::DerivedKind::StretchedStars {
                 pick: 0,
                 amount_milli,
-                reduced: false,
+                reduced_milli: 0,
             },
             bands: vec![0, 1, 2],
             states: Vec::new(),

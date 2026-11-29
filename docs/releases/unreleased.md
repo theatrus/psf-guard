@@ -15,8 +15,16 @@
   stars stretched with them when it was prepared, and the amount did
   nothing. Pictures prepared before list red, green and blue under
   **Run tools**; run them once to prepare the stars again.
+- **Star reduction** now draws each star smaller and keeps its colors, in
+  PSF Studio and in PSF Guard's **RGB star reduction**. At 100% each star
+  is about half its size, bright cores are dimmed more than faint stars,
+  and the faintest stars fade out. Before, reduction dimmed small stars
+  without making large ones smaller and turned colored stars grey. Seiza's
+  color output version changed with it, so color previews are composed
+  again the next time they are viewed. For a color-calibrated preview with
+  RGB star removal, that runs star removal on its RGB again.
 
-- PSF Guard now uses Seiza 0.57. Seiza's stacking output changed, so stacks
+- PSF Guard now uses Seiza 0.58. Seiza's stacking output changed, so stacks
   and color previews made before this update are stacked again the next
   time they are needed. When an expanded mosaic is reintegrated, its panel
   backgrounds now match. Processing tools such as RC-Astro now receive the

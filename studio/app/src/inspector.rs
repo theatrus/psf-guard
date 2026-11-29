@@ -1027,9 +1027,9 @@ impl Studio {
             .flatten()
             .filter(|amount| *amount > 0.0);
         let help = if group {
-            "Makes the group's stars smaller: each is blended toward a one-pixel erosion of itself. The stars of its layers are reduced together, so their colors keep. The first change works out the reduced stars from the whole image, which takes a moment."
+            "Makes the group's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. The stars of its layers are reduced together, so their colors keep. Each new amount works out the reduced stars from the whole image, which takes a moment."
         } else {
-            "Makes this layer's stars smaller: each is blended toward a one-pixel erosion of itself. Above 0%, this layer's amount is used in place of its group's. The first change works out the reduced stars from the whole image, which takes a moment."
+            "Makes this layer's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. Above 0%, this layer's amount is used in place of its group's. Each new amount works out the reduced stars from the whole image, which takes a moment."
         };
         Some(
             div()

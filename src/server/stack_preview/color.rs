@@ -7456,10 +7456,11 @@ mod tests {
         // seiza-background version, so it was recorded again for Seiza
         // 0.57 (seiza-stacking output 0.62.0, seiza-background 0.4.0) and
         // again when color composition moved to seiza-compose (output
-        // 0.1.0); each recomposes every color build.
+        // 0.1.0), and when its star reduction began drawing stars smaller
+        // (output 0.3.0); each recomposes every color build.
         assert_eq!(
             id,
-            "5f0a10c9fc28cc8465555da701d7d1116a7f0bb0b333535f1f0cbf0ed91e5d0d"
+            "e8a71922746cc81c83d824d1e7c016847e4ee70d5c0b634ad6b4e98ee764150a"
         );
     }
 

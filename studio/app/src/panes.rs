@@ -966,7 +966,7 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
 }
 
 /// The planes of the stars of red, green or blue stretched by the document's
-/// star stretch, and of them reduced in full with `reduction`, when the
+/// star stretch, and of them reduced by `reduction`, when the
 /// stars layer `channel` shows has them: worked out from the whole image,
 /// so a plane not done yet is asked for in `wanted` and the stars are drawn
 /// as their input is stretched until then. `None` for any other channel,
@@ -1023,11 +1023,11 @@ fn stretched_stars_planes(
         })
         .chain(stars.iter().map(|_| BandState::default()))
         .collect();
-    let key = |reduced: bool| DerivedKey {
+    let key = |reduced_milli: u32| DerivedKey {
         kind: DerivedKind::StretchedStars {
             pick,
             amount_milli: (strength * 1000.0).round() as u32,
-            reduced,
+            reduced_milli,
         },
         bands: starless.iter().chain(&stars).copied().collect(),
         states: states.clone(),
@@ -1044,11 +1044,50 @@ fn stretched_stars_planes(
         }
         found
     };
-    let plane = find(key(false))?;
+    let plane = find(key(0))?;
     let reduced = reduction
-        .filter(|amount| *amount > 0.0)
-        .and_then(|amount| Some((find(key(true))?, amount)));
+        .map(reduction_milli)
+        .filter(|milli| *milli > 0)
+        .and_then(|milli| {
+            reduced_plane(bands, key(milli), wanted, |known| match known.kind {
+                DerivedKind::StretchedStars { reduced_milli, .. } if reduced_milli > 0 => {
+                    let mut same = known.clone();
+                    same.kind = key(milli).kind;
+                    (same == key(milli)).then_some(reduced_milli)
+                }
+                _ => None,
+            })
+        });
     Some((plane, reduced))
+}
+
+/// A star reduction in thousandths.
+fn reduction_milli(amount: f32) -> u32 {
+    (amount.clamp(0.0, 1.0) * 1000.0).round() as u32
+}
+
+/// The plane of stars reduced as `key` asks, drawn in full; until it is
+/// done, it is asked for in `wanted` and the plane of the same stars at the
+/// nearest other reduction stands in, so moving the slider does not show
+/// the stars unreduced. `amount_of` gives the reduction of a known plane
+/// of the same stars, or `None` for any other plane.
+fn reduced_plane(
+    bands: &Bands,
+    key: DerivedKey,
+    wanted: &mut Vec<DerivedKey>,
+    amount_of: impl Fn(&DerivedKey) -> Option<u32>,
+) -> Option<(usize, f32)> {
+    let known = bands.derived_planes();
+    if let Some((_, plane)) = known.iter().find(|(known, _)| *known == key) {
+        return Some((*plane, 1.0));
+    }
+    let target = amount_of(&key).unwrap_or(0);
+    wanted.push(key);
+    known
+        .iter()
+        .filter_map(|(known, plane)| Some((amount_of(known)?, *plane)))
+        .min_by_key(|(milli, _)| milli.abs_diff(target))
+        .map(|(_, plane)| (plane, 1.0))
 }
 
 /// The layer a clipped layer or group is clipped to: the nearest layer
@@ -1984,7 +2023,7 @@ fn scene_sampled_at(
         states[band] = state;
         // The stars of red, green and blue under the star stretch are drawn
         // from the planes of them stretched, worked out from the whole
-        // image at the amount set, and blended toward them reduced.
+        // image at the amount set, or from them reduced.
         let stretched = layer.filter(|_| !display).and_then(|layer| {
             stretched_stars_planes(
                 document,
@@ -1994,8 +2033,8 @@ fn scene_sampled_at(
                 &mut wanted_planes,
             )
         });
-        // Stars a layer reduces are read blended toward the plane of them
-        // reduced, which is worked out from the whole image.
+        // Stars a layer reduces are read from the plane of them reduced,
+        // which is worked out from the whole image.
         // A background correction blended in by nothing leaves the slot free.
         let blended = blended.filter(|(_, amount)| *amount > 0.0);
         let blended = match (
@@ -2043,21 +2082,21 @@ fn scene_sampled_at(
                     .iter()
                     .position(|(other, _)| *other == band)
                     .and_then(|pick| {
-                        let key = DerivedKey {
-                            kind: DerivedKind::ReducedStars(pick),
+                        let key = |amount_milli: u32| DerivedKey {
+                            kind: DerivedKind::ReducedStars { pick, amount_milli },
                             bands: linked.iter().map(|(band, _)| *band).collect(),
                             states: linked.iter().map(|(_, state)| *state).collect(),
                             range: (0.0, 1.0),
                         };
-                        let found = bands
-                            .derived_planes()
-                            .into_iter()
-                            .find(|(known, _)| *known == key)
-                            .map(|(_, plane)| (plane, amount));
-                        if found.is_none() {
-                            wanted_planes.push(key);
-                        }
-                        found
+                        let milli = reduction_milli(amount);
+                        reduced_plane(bands, key(milli), &mut wanted_planes, |known| {
+                            match known.kind {
+                                DerivedKind::ReducedStars { amount_milli, .. } => {
+                                    (*known == key(amount_milli)).then_some(amount_milli)
+                                }
+                                _ => None,
+                            }
+                        })
                     })
             }
         };
