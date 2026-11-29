@@ -6,8 +6,8 @@
 //! shows, but a steep stretch of faint sky spreads the few distinct levels
 //! apart, which shows in the histogram as spikes in a pattern. A person can
 //! have the canvas hold 32-bit floats instead, at twice the memory. The
-//! choice is read when Studio starts, since the canvas's tiles are made
-//! with it.
+//! choice is kept for the next start and applied at once: the canvas makes
+//! its tiles again.
 
 use super::panes::PANE;
 use super::{servers, Studio};
@@ -61,9 +61,19 @@ impl Studio {
         self.canvas.read(|shared| shared.readout.float_tiles)
     }
 
-    /// Keeps the choice of sample precision for the next start.
-    fn choose_float_tiles(&mut self, float_tiles: bool) {
+    /// Keeps the choice of sample precision, and has the canvas make its
+    /// tiles again at it now.
+    pub(super) fn choose_float_tiles(&mut self, float_tiles: bool) {
         self.canvas_settings.float_tiles = float_tiles;
+        self.canvas
+            .0
+             .0
+            .lock()
+            .expect("canvas state")
+            .float_tiles_wanted = Some(float_tiles);
+        // What was sampled at the other precision is sampled again.
+        self.source_generation += 1;
+        self.refresh_canvas();
         if let Err(error) = self.canvas_settings.write(&file()) {
             self.say(&format!("The canvas setting was not saved: {error}"));
         }
@@ -75,10 +85,11 @@ impl Studio {
         let chosen = self.canvas_settings.float_tiles;
         let now = self.canvas_is_float();
         let state = match (chosen, now) {
-            (true, true) => "The canvas holds 32-bit samples.".to_string(),
-            (false, false) => "The canvas holds 16-bit samples.".to_string(),
-            (true, false) => "The canvas holds 16-bit samples now. It will hold 32-bit samples the next time PSF Studio is opened, where this computer's graphics can.".to_string(),
-            (false, true) => "The canvas holds 32-bit samples now. It will hold 16-bit samples the next time PSF Studio is opened.".to_string(),
+            (true, true) => "The canvas holds 32-bit samples.",
+            (false, false) => "The canvas holds 16-bit samples.",
+            // Asked for, and either not made yet or not possible here.
+            (true, false) => "The canvas holds 16-bit samples. If it stays so, this computer's graphics cannot draw 32-bit samples.",
+            (false, true) => "The canvas is changing to 16-bit samples.",
         };
         div()
             .flex()

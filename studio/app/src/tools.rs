@@ -1948,8 +1948,11 @@ impl Studio {
                     "Automatically: the tools run a moment after a change that needs them, such as a tool's setting or how the stars are stretched. A run you stop, or one that fails, is not started again until the tools change; Run tools starts it.",
                 ));
             if changed && !running {
-                let waits = !automatic || self.auto_run.gave_up(self.run_needed());
-                block = block.child(div().text_xs().child(if waits {
+                let needed = self.run_needed();
+                let waits = !automatic || self.auto_run.gave_up(needed);
+                block = block.child(div().text_xs().child(if automatic && needed.is_none() {
+                    "No layer uses the inputs whose tools changed, so they have not run: a run prepares every input again. Run tools runs them now, and they run when a layer uses one."
+                } else if waits {
                     "The store was prepared with other tools. Run tools to update the picture."
                 } else {
                     "The store was prepared with other tools. They run in a moment."

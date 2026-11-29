@@ -260,6 +260,9 @@ pub struct Renderer {
     /// The most bytes of tiles kept on the GPU.
     cache_budget_bytes: u64,
     producer: TileProducer,
+    /// The document drawn, kept to make its tiles again at another
+    /// precision.
+    source: Arc<dyn TileSource>,
     /// Whether the tiles are 32-bit floats on the GPU.
     float_tiles: bool,
     /// The threads that compute tiles.
@@ -750,7 +753,8 @@ impl Renderer {
             surface_offers,
             cache,
             cache_budget_bytes,
-            producer: TileProducer::new(workers, source, float_tiles),
+            producer: TileProducer::new(workers, source.clone(), float_tiles),
+            source,
             float_tiles,
             workers,
             pyramid,
@@ -787,7 +791,8 @@ impl Renderer {
             self.float_tiles,
         );
         self.cache = cache;
-        self.producer = TileProducer::new(self.workers, source, self.float_tiles);
+        self.producer = TileProducer::new(self.workers, source.clone(), self.float_tiles);
+        self.source = source;
         self.pyramid = pyramid;
         self.last = LastFrame::default();
     }
@@ -804,6 +809,23 @@ impl Renderer {
     }
 
     /// The formats and color spaces the surface offered.
+    /// Holds the tiles as 32-bit floats from now on, where the GPU filters
+    /// that format, or as half floats. The tiles are made again; returns
+    /// whether the precision changed.
+    pub fn set_float_tiles(&mut self, wanted: bool) -> bool {
+        let float_tiles = wanted
+            && self
+                .device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
+        if float_tiles == self.float_tiles {
+            return false;
+        }
+        self.float_tiles = float_tiles;
+        self.replace_source(self.source.clone());
+        true
+    }
+
     /// Whether the canvas holds its tiles as 32-bit floats.
     pub fn float_tiles(&self) -> bool {
         self.float_tiles

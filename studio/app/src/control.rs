@@ -281,6 +281,14 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // The canvas's sample precision, as Settings sets it: `float`
+            // for 32-bit samples.
+            "canvas_samples" => {
+                if let Some(float) = params["float"].as_bool() {
+                    self.choose_float_tiles(float);
+                }
+                Ok(json!({ "float": self.canvas_is_float() }))
+            }
             // Opens the menu a right click on the layer's row opens, at the
             // window point `x`, `y`; with no layer, closes it.
             "layer_menu" => {

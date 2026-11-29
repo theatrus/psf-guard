@@ -2508,7 +2508,8 @@ apart, and a histogram bin that catches one level more than its neighbors
 stands up as a spike in a regular pattern, so on such a canvas the counts
 are smoothed along the scale (`Histogram::smooth`). **Settings › Canvas ›
 Samples** keeps a choice of 32-bit samples in `canvas.json`
-(`canvas_settings.rs`), read at the next start: the tiles are then
+(`canvas_settings.rs`) and applies it at once (`Renderer::set_float_tiles`
+makes the tiles again): the tiles are then
 `R32Float` where the GPU filters that format (`Output::float_tiles`,
 `TileSource::tile_float`), at twice the memory, and the histogram is drawn
 as counted. On M 27 at one pixel the canvas then read 0.5493, 0.6655,

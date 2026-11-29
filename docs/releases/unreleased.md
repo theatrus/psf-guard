@@ -195,11 +195,14 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
+- In PSF Studio, a tool chosen for an input that no layer uses no longer
+  starts a run by itself, since a run prepares every input again. **Run
+  tools** runs it, and it runs when a layer uses the input.
 - PSF Studio's histogram no longer shows spikes in a regular pattern. They
   came from the canvas holding 16-bit samples, which a steep stretch
   spreads apart; the counts are now smoothed. **Settings › Canvas ›
-  Samples** can make the canvas hold 32-bit samples from the next start,
-  at twice the graphics memory, and the histogram is then drawn as
+  Samples** makes the canvas hold 32-bit samples, at once and for later
+  starts, at twice the graphics memory, and the histogram is then drawn as
   counted. Exports always used the picture's full precision.
 - The histogram of one input in PSF Studio is drawn in gray. It showed
   red, green and blue bars that did not line up.

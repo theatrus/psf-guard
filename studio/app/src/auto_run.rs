@@ -80,7 +80,14 @@ impl Studio {
         if self.cannot_run().is_some() {
             return None;
         }
-        let inputs = self.inputs_to_run();
+        // An input no layer or mask reads changes nothing in the picture,
+        // so its tools do not start a run by themselves: preparing writes
+        // every input's store again. Run tools still runs them.
+        let inputs: Vec<String> = self
+            .inputs_to_run()
+            .into_iter()
+            .filter(|input| self.input_in_use(input))
+            .collect();
         let late: Vec<String> = self
             .late_to_run()
             .into_iter()
@@ -94,6 +101,24 @@ impl Studio {
         late.hash(&mut hasher);
         self.tools_signature().hash(&mut hasher);
         Some(hasher.finish())
+    }
+
+    /// Whether the picture reads `input`: a layer shows it or a state of
+    /// it, such as its stars, or a shared mask is made from it.
+    pub(super) fn input_in_use(&self, input: &str) -> bool {
+        // A state of an input, such as `red@stars`, is in use with it.
+        let base = |name: &str| name.split('@').next().unwrap_or(name).to_string();
+        let input = base(input);
+        let of = |name: &str| base(name) == input;
+        self.document
+            .routes()
+            .iter()
+            .any(|route| route.input == input)
+            || self
+                .document
+                .masks()
+                .iter()
+                .any(|mask| mask.inputs.iter().any(|read| of(read)))
     }
 
     /// Starts the tools when a change needs them and nothing else is

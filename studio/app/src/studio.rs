@@ -700,6 +700,9 @@ struct Shared {
     /// A document for the canvas to draw from now on, in place of the one
     /// it has: set by the UI, taken by the render thread.
     new_source: Option<Arc<dyn psf_studio_render::TileSource>>,
+    /// The sample precision to hold tiles at from now on, set by the UI
+    /// and taken by the render thread.
+    float_tiles_wanted: Option<bool>,
     /// Sources with planes worked out from the store, each with the first
     /// scene version built for its channel numbering, oldest first. A
     /// source becomes `new_source` when the scene worker writes scenes of
@@ -841,6 +844,10 @@ fn render_thread(
             shared.dirty = false;
             if let Some(source) = shared.new_source.take() {
                 renderer.replace_source(source);
+            }
+            // The precision a person chose in Settings, applied at once.
+            if let Some(float_tiles) = shared.float_tiles_wanted.take() {
+                renderer.set_float_tiles(float_tiles);
             }
             canvas.surface_size = shared.canvas.surface_size;
             canvas.document_size = shared.canvas.document_size;
@@ -1480,6 +1487,7 @@ impl Studio {
             Mutex::new(Shared {
                 canvas: CanvasState::new(),
                 new_source: None,
+                float_tiles_wanted: None,
                 held_sources: Vec::new(),
                 dirty: true,
                 input_at: None,
