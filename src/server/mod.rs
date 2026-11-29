@@ -195,7 +195,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     sky_map_admin::configure(registry.sky_maps.as_ref());
 }
 
-/// Have this server's noise model runs lease their threads from the shared
+/// Have this server's Seiza model runs lease their threads from the shared
 /// budget when the job that waits for them holds none: a person's run at
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.

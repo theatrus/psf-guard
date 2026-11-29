@@ -1263,7 +1263,64 @@ fn a_noise_model_step_goes_only_to_a_worker_that_offers_the_same_model() {
         summary.noise_model.as_deref(),
         Some("noise-v1 cpu f32, seiza-model 0.1.0, band scale 5, ONNX Runtime 1.31.1")
     );
+    assert_eq!(summary.sharpen_model, None);
     assert_eq!(summary.rc_astro, ["RC-Astro nxt 2.6.6"]);
+}
+
+#[test]
+fn a_sharpen_model_step_goes_only_to_a_worker_that_offers_the_sharpen_model() {
+    use crate::remote_work::noise_model::testing::identity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let board = board(dir.path(), Timings::default());
+    let wanted = identity("sharpen-v1");
+    let needs = TaskNeeds::step(&wanted.schema());
+    let ticket = board.ticket().unwrap();
+    ticket
+        .submit(NewTask {
+            kind: TaskKind::ProcessingStep,
+            ..task("sharpen", true, needs.clone())
+        })
+        .unwrap();
+
+    // BlurXTerminator, the noise model and another sharpen model all leave
+    // the task where it is.
+    for (name, offered) in [
+        ("bxt-only", schema("bxt", "2.6.6", true)),
+        ("noise-model", identity("noise-v1").schema()),
+        ("other-model", identity("sharpen-v2").schema()),
+    ] {
+        let session = board.register(
+            name,
+            registration(name, step_offers(vec![offered]), FileAccess::default()),
+            false,
+        );
+        assert!(board.try_claim(&session).unwrap().is_none(), "{name}");
+        assert!(!board.remote_can_run(&needs), "{name}");
+    }
+    let session = board.register(
+        "same",
+        registration(
+            "same",
+            step_offers(vec![identity("noise-v1").schema(), wanted.schema()]),
+            FileAccess::default(),
+        ),
+        false,
+    );
+    assert!(board.remote_can_run(&needs));
+    let claimed = board.try_claim(&session).unwrap().unwrap();
+    assert_eq!(claimed.label, "sharpen");
+    // The worker's summary shows each model it runs.
+    let (sessions, _) = board.summary();
+    let summary = sessions.iter().find(|found| found.name == "same").unwrap();
+    assert_eq!(
+        summary.sharpen_model.as_deref(),
+        Some("sharpen-v1 cpu f32, seiza-model 0.1.0, ONNX Runtime 1.31.1")
+    );
+    assert_eq!(
+        summary.noise_model.as_deref(),
+        Some("noise-v1 cpu f32, seiza-model 0.1.0, band scale 5, ONNX Runtime 1.31.1")
+    );
 }
 
 #[test]

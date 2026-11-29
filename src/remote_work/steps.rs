@@ -100,6 +100,8 @@ pub enum Remedy {
     License,
     /// Download ONNX Runtime and the noise model in Settings.
     DownloadNoiseModel,
+    /// Download ONNX Runtime and the sharpen model in Settings.
+    DownloadSharpenModel,
     /// Change where processing steps run in Settings › Workers: the only
     /// machines that have the provider are ones the placement leaves out.
     ChangePlacement,
@@ -162,7 +164,12 @@ pub trait StepRunner: Sync {
 pub fn runner(engine: Engine) -> &'static dyn StepRunner {
     match engine {
         Engine::RcAstro => &super::rc_astro::RcAstroEngine,
-        Engine::SeizaNoiseModel => &super::noise_model::SeizaNoiseEngine,
+        Engine::SeizaNoiseModel => {
+            &super::noise_model::SeizaModelEngine(super::noise_model::Model::Noise)
+        }
+        Engine::SeizaSharpenModel => {
+            &super::noise_model::SeizaModelEngine(super::noise_model::Model::Sharpen)
+        }
     }
 }
 
@@ -183,12 +190,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_noise_model_is_the_provider_the_shared_list_names() {
-        use psf_studio_core::tools::steps::{NOISE_MODEL, NOISE_MODEL_NAME};
-        assert_eq!(super::super::noise_model::TOOL, NOISE_MODEL);
-        assert_eq!(super::super::noise_model::NAME, NOISE_MODEL_NAME);
-        let listed = provider(NOISE_MODEL).unwrap();
-        assert_eq!(listed.engine, Engine::SeizaNoiseModel);
+    fn each_seiza_model_is_the_provider_the_shared_list_names() {
+        use super::super::noise_model::Model;
+        use psf_studio_core::tools::steps::{
+            NOISE_MODEL, NOISE_MODEL_NAME, SHARPEN_MODEL, SHARPEN_MODEL_NAME,
+        };
+        assert_eq!(Model::Noise.tool(), NOISE_MODEL);
+        assert_eq!(Model::Noise.name(), NOISE_MODEL_NAME);
+        assert_eq!(Model::Sharpen.tool(), SHARPEN_MODEL);
+        assert_eq!(Model::Sharpen.name(), SHARPEN_MODEL_NAME);
+        for (model, engine, category) in [
+            (Model::Noise, Engine::SeizaNoiseModel, Category::Denoise),
+            (Model::Sharpen, Engine::SeizaSharpenModel, Category::Sharpen),
+        ] {
+            let listed = provider(model.tool()).unwrap();
+            assert_eq!(listed.engine, engine);
+            assert_eq!(listed.category, category);
+            // The category a list of tools gives is the stored spelling.
+            assert_eq!(
+                serde_json::to_value(category).unwrap(),
+                serde_json::json!(model.category())
+            );
+        }
         assert_eq!(category_of("nxt"), Some(Category::Denoise));
+        // Each model says what to download when no machine has it.
+        assert_eq!(
+            runner(Engine::SeizaSharpenModel).missing(),
+            (
+                super::super::noise_model::SHARPEN_NOT_INSTALLED,
+                Remedy::DownloadSharpenModel
+            )
+        );
+        assert_eq!(
+            runner(Engine::SeizaNoiseModel).missing().1,
+            Remedy::DownloadNoiseModel
+        );
     }
 }

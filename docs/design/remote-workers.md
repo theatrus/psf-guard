@@ -181,8 +181,9 @@ step whichever worker ran the earlier steps.
 ## Processing steps by provider
 
 A chain's steps are grouped by category (`sharpen`, `denoise`,
-`star_removal`), each run by one provider: an RC-Astro tool, or Seiza's
-noise model (`noise-model`, a `denoise` provider). `remote_work/steps.rs`
+`star_removal`), each run by one provider: an RC-Astro tool, Seiza's
+noise model (`noise-model`, a `denoise` provider) or Seiza's sharpen model
+(`sharpen-model`, a `sharpen` provider). `remote_work/steps.rs`
 lists the providers, and every other part reads that list, so a new model
 is one more provider and an engine behind the same interface.
 
@@ -247,16 +248,27 @@ is one more provider and an engine behind the same interface.
   with `steps::identity_json`, which writes each step as `{tool,
   parameters}`: color jobs, stretches and emission inputs keep the ids they
   had before providers.
-- **The model's code is shared with PSF Studio.** The model through
-  `seiza-model` (`SeizaEngine`), where its downloads are found (`Config`),
-  what identifies a run (`Identity`) and the step's amounts are in
-  `crates/psf-studio-core/src/noise_model.rs`, behind that crate's
-  `noise-model` feature. `remote_work::noise_model` re-exports them at the
-  paths PSF Guard uses and keeps what is PSF Guard's: the worker task, its
-  `ComputePool` and the downloads. PSF Studio runs the same engine in its
-  own process through `NoiseModel`, on a pool of its own threads, and reads
-  the same `noise-model` folder, so a model PSF Guard downloaded runs in
-  both. `Config::program` is the program its messages name.
+- **The models' code is shared with PSF Studio.** The models through
+  `seiza-model` (`SeizaEngine`), where their downloads are found
+  (`Config`), what identifies a run (`Identity`) and a step's settings
+  (`Settings`) are in `crates/psf-studio-core/src/noise_model.rs`, behind
+  that crate's `noise-model` feature. `remote_work::noise_model` re-exports
+  them at the paths PSF Guard uses and keeps what is PSF Guard's: the
+  worker task, its `ComputePool` and the downloads. PSF Studio runs the
+  same engine in its own process through `ModelTool`, on a pool of its own
+  threads, and reads the same `noise-model` folder, so a model PSF Guard
+  downloaded runs in both. `Config::program` is the program its messages
+  name.
+- **One code path for both models.** `Model` is which model a step runs:
+  `Noise` or `Sharpen`. `Engine::identity(model)` and `Engine::run` serve
+  both, as do `Config::bundle(model)`, `install::download_model` and the
+  worker task `SeizaModelEngine(model)`. An `Identity` with its `sharpen`
+  card is a sharpen model's: its schema has the shares and the holds, with
+  the card's defaults, and its version line has no band scale. A task
+  carries `Settings`, written as `amounts` for the noise model, as before,
+  and as `sharpen` for the sharpen model. The sharpen model's card has no
+  hole guard, so the chain fills an image's holes before the step, as it
+  does for an RC-Astro tool.
 - **Downloads.** Neither side fetches anything by itself. The server's
   download is a tracked job (`server/noise_model.rs`) with a row in the job
   line; a worker's is `psf-guard-cli noise-model download` or the desktop

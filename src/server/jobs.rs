@@ -1650,10 +1650,16 @@ fn license_check_row(check: &crate::server::workers::license::RunningCheck) -> J
     }
 }
 
-/// A download of ONNX Runtime or the noise model a person started in
-/// Settings › Stacking. Settings is a dialog, not a view, so the
-/// row has no link.
+/// A download of ONNX Runtime, the noise model or the sharpen model a
+/// person started in Settings › Processing › Processing tools. Settings is
+/// a dialog, not a view, so the row has no link.
 fn noise_model_download_row(progress: &crate::server::noise_model::DownloadProgress) -> JobRow {
+    use crate::server::noise_model::DownloadPart;
+    let (title, subject) = match progress.part {
+        Some(DownloadPart::Runtime) => ("Downloading ONNX Runtime", "Noise model"),
+        Some(DownloadPart::SharpenModel) => ("Downloading the sharpen model", "Sharpen model"),
+        _ => ("Downloading the noise model", "Noise model"),
+    };
     JobRow {
         detail: progress.message.clone(),
         percent: match progress.bytes_total {
@@ -1667,13 +1673,8 @@ fn noise_model_download_row(progress: &crate::server::noise_model::DownloadProgr
         ..JobRow::new(
             format!("noise-model:{}", progress.started_at.unwrap_or(0)),
             RowKind::Catalog,
-            match progress.part {
-                Some(crate::server::noise_model::DownloadPart::Runtime) => {
-                    "Downloading ONNX Runtime"
-                }
-                _ => "Downloading the noise model",
-            },
-            "Noise model",
+            title,
+            subject,
         )
     }
 }

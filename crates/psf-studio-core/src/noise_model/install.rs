@@ -1,7 +1,7 @@
-//! Downloads of ONNX Runtime and the noise model. Both start only when a
+//! Downloads of ONNX Runtime and Seiza's models. Each starts only when a
 //! person asks: a button in Settings on the server, a command on a worker.
 //!
-//! The model comes through Seiza, which verifies each file against its
+//! A model comes through Seiza, which verifies each file against its
 //! manifest. Seiza does not fetch ONNX Runtime, so PSF Guard downloads
 //! Microsoft's release archive for this platform, checks it against the
 //! SHA-256 below, and unpacks the libraries into its own folder. The
@@ -10,7 +10,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use super::{Config, LIBRARY_FILE};
+use super::{Config, Model, LIBRARY_FILE};
 
 /// The release's version as a literal, so [`SOURCES`] can be built from it.
 macro_rules! onnxruntime_version {
@@ -515,14 +515,18 @@ fn write_entry(entry: &mut dyn Read, to: &Path, executable: bool) -> Result<(), 
     Ok(())
 }
 
-/// Download the latest noise model Seiza publishes into `config`'s folder
-/// and return its name. Seiza verifies every file. A model PSF Guard
-/// downloaded before is removed, so one model is installed at a time.
+/// Download the latest `model` Seiza publishes into `config`'s folder and
+/// return its name. Seiza verifies every file. An older model of the same
+/// kind that was downloaded before is removed, so one noise model and one
+/// sharpen model are installed at a time.
 pub async fn download_model(
     config: &Config,
+    model: Model,
     report: &(dyn Fn(Step) + Send + Sync),
 ) -> Result<String, String> {
     use seiza_download::DownloadEvent;
+
+    let noun = model.noun();
 
     // The manifest is read fresh, so "latest" means latest.
     let manager = seiza_download::ModelManager::builder()
@@ -533,10 +537,10 @@ pub async fn download_model(
     let bundle = store
         .download(
             &manager,
-            seiza_model::Published::Latest(seiza_model::Task::Denoise),
+            seiza_model::Published::Latest(model.task()),
             |event| match event {
                 DownloadEvent::FetchingManifest { .. } => {
-                    report(Step::say("Checking which noise model is the latest…"))
+                    report(Step::say(format!("Checking which {noun} is the latest…")))
                 }
                 DownloadEvent::DownloadStarted { name, bytes } => report(Step {
                     message: format!("Downloading {name}…"),
@@ -563,10 +567,10 @@ pub async fn download_model(
             },
         )
         .await
-        .map_err(|error| format!("The noise model could not be downloaded: {error}"))?;
+        .map_err(|error| format!("The {noun} could not be downloaded: {error}"))?;
     let name = bundle.card().name.clone();
     for other in store.list().map_err(|error| error.to_string())? {
-        if other.card().task == seiza_model::Task::Denoise && other.card().name != name {
+        if other.card().task == model.task() && other.card().name != name {
             let _ = store.remove(&other.card().name);
         }
     }
@@ -896,6 +900,7 @@ mod tests {
         let config = Config {
             onnxruntime: None,
             folder: folder.path().to_path_buf(),
+            more_models: None,
             use_gpu: true,
             program: "PSF Guard".into(),
         };

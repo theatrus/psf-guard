@@ -848,7 +848,8 @@ pub fn restore_coverage(input: &LinearImage, output: &mut LinearImage) -> Result
 }
 
 /// The cards that say what processed a result: RC-Astro's tools, Seiza's
-/// noise model, or both.
+/// models, or both. The first model a chain ran is in `SEIZAMDL` and a
+/// second in `SEIZAMD2`.
 fn rc_astro_cards(result: &StackRcAstroResult) -> Vec<seiza_fits::WriteHeaderCard> {
     let text = |key: &str, value: &str, comment: &str| {
         seiza_fits::WriteHeaderCard::new(key, seiza_fits::HeaderValue::String(value.into()))
@@ -862,9 +863,13 @@ fn rc_astro_cards(result: &StackRcAstroResult) -> Vec<seiza_fits::WriteHeaderCar
             "processed by RC-Astro standalone tools",
         ));
     }
-    if let Some(version) = result.steps.iter().find_map(|step| step.version.as_deref()) {
+    let models = result
+        .steps
+        .iter()
+        .filter_map(|step| step.version.as_deref());
+    for (key, version) in ["SEIZAMDL", "SEIZAMD2"].into_iter().zip(models) {
         let model = version.split(' ').next().unwrap_or(version);
-        cards.push(text("SEIZAMDL", model, "Seiza learned model"));
+        cards.push(text(key, model, "Seiza learned model"));
     }
     cards.push(text("SEIZATRF", "LINEAR", "linear sample transfer"));
     cards

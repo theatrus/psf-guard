@@ -12,6 +12,8 @@ export const processingCapabilitiesKey = ['rc-astro-capabilities'] as const;
 
 /** Seiza's noise model among the providers. */
 export const NOISE_MODEL_PROVIDER = 'noise-model';
+/** Seiza's sharpen model among the providers. */
+export const SHARPEN_MODEL_PROVIDER = 'sharpen-model';
 
 /** The categories in the order a chain runs them. */
 export const PROCESSING_CATEGORIES: ReadonlyArray<{ category: ProcessingCategory; label: string }> = [
@@ -24,6 +26,7 @@ export const PROCESSING_CATEGORIES: ReadonlyArray<{ category: ProcessingCategory
  *  provider list and for a saved step the server no longer lists. */
 const knownCategories: Record<string, ProcessingCategory> = {
   bxt: 'sharpen',
+  [SHARPEN_MODEL_PROVIDER]: 'sharpen',
   nxt: 'denoise',
   [NOISE_MODEL_PROVIDER]: 'denoise',
   sxt: 'star_removal',

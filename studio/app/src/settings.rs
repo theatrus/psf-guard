@@ -2,8 +2,9 @@
 //!
 //! Color calibration reads Gaia's photometry, a plate solve of a stack file
 //! reads the star catalog and the blind index, and the Seiza noise model
-//! tool runs a model through ONNX Runtime. The page lists the five, says
-//! where each is on this computer, and installs the ones that are missing.
+//! and Seiza sharpen model tools each run a model through ONNX Runtime. The
+//! page lists the six, says where each is on this computer, and installs
+//! the ones that are missing.
 //!
 //! A file can come from three places, in this order of preference:
 //!
@@ -20,7 +21,7 @@
 //!    for ONNX Runtime its release archive, checked against its SHA-256:
 //!    the code PSF Guard's own installer runs, in `psf_studio_core`.
 //!
-//! Catalogs are installed into Seiza's standard folder, and the model and
+//! Catalogs are installed into Seiza's standard folder, and the models and
 //! ONNX Runtime into the noise model folder PSF Guard uses, so a PSF Guard
 //! on this computer reads what Studio installed.
 
@@ -57,15 +58,17 @@ pub enum Item {
     StarCatalog,
     BlindIndex,
     NoiseModel,
+    SharpenModel,
     OnnxRuntime,
 }
 
 impl Item {
-    pub const ALL: [Item; 5] = [
+    pub const ALL: [Item; 6] = [
         Item::GaiaPhotometry,
         Item::StarCatalog,
         Item::BlindIndex,
         Item::NoiseModel,
+        Item::SharpenModel,
         Item::OnnxRuntime,
     ];
 
@@ -77,7 +80,18 @@ impl Item {
             Item::StarCatalog => "star_catalog",
             Item::BlindIndex => "blind_index",
             Item::NoiseModel => "noise_model",
+            Item::SharpenModel => "sharpen_model",
             Item::OnnxRuntime => "onnx_runtime",
+        }
+    }
+
+    /// The Seiza model the item is, when it is one. A model's key is also
+    /// the kind a PSF Guard server lists the model's files by.
+    pub fn model(self) -> Option<model::Model> {
+        match self {
+            Item::NoiseModel => Some(model::Model::Noise),
+            Item::SharpenModel => Some(model::Model::Sharpen),
+            _ => None,
         }
     }
 
@@ -93,7 +107,8 @@ impl Item {
             Item::GaiaPhotometry => "Gaia photometry",
             Item::StarCatalog => "Star catalog",
             Item::BlindIndex => "Blind index",
-            Item::NoiseModel => "Seiza noise model",
+            Item::NoiseModel => model::NAME,
+            Item::SharpenModel => model::SHARPEN_NAME,
             Item::OnnxRuntime => "ONNX Runtime",
         }
     }
@@ -111,7 +126,12 @@ impl Item {
                 "Lets Studio plate solve a stack file whose header does not record where it points."
             }
             Item::NoiseModel => "The model the Seiza noise model tool runs to reduce noise.",
-            Item::OnnxRuntime => "The library that runs the Seiza noise model.",
+            Item::SharpenModel => {
+                "The model the Seiza sharpen model tool runs to sharpen stars and detail."
+            }
+            Item::OnnxRuntime => {
+                "The library that runs the Seiza noise model and the Seiza sharpen model."
+            }
         }
     }
 
@@ -121,7 +141,7 @@ impl Item {
             Item::GaiaPhotometry => Some(0),
             Item::StarCatalog => Some(1),
             Item::BlindIndex => Some(2),
-            Item::NoiseModel | Item::OnnxRuntime => None,
+            Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
         }
     }
 
@@ -132,7 +152,7 @@ impl Item {
             Item::GaiaPhotometry => &[Dataset::GaiaPhotometry],
             Item::StarCatalog => &[Dataset::StarsDeepGaia17],
             Item::BlindIndex => &[Dataset::BlindGaia16],
-            Item::NoiseModel | Item::OnnxRuntime => &[],
+            Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => &[],
         }
     }
 
@@ -145,6 +165,7 @@ impl Item {
             Item::StarCatalog => "1.5 GB",
             Item::BlindIndex => "1.6 GB",
             Item::NoiseModel => "560 MB",
+            Item::SharpenModel => "1 GB",
             Item::OnnxRuntime => "",
         }
     }
@@ -168,7 +189,8 @@ pub struct Kept {
     /// The folder the server keeps its catalogs in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_folder: Option<PathBuf>,
-    /// The folder the server keeps its noise model and ONNX Runtime in.
+    /// The folder the server keeps its noise model, its sharpen model and
+    /// ONNX Runtime in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noise_model_folder: Option<PathBuf>,
     /// The server the folders came from.
@@ -251,7 +273,7 @@ pub(super) fn solve_folder() -> Option<PathBuf> {
     }
 }
 
-/// Studio's own noise model folders: where it installs the model and ONNX
+/// Studio's own noise model folders: where it installs the models and ONNX
 /// Runtime, which is the folder PSF Guard on this computer uses.
 fn own_noise_config() -> model::Config {
     let mut config = model::Config::new(None, true);
@@ -259,35 +281,26 @@ fn own_noise_config() -> model::Config {
     config
 }
 
-/// The noise model's folders as Studio reads them: `own`, with the model
-/// or the ONNX Runtime of the server on this computer where `own` has
-/// none.
+/// The models' folders as Studio reads them: `own`, with a model or the
+/// ONNX Runtime of the server on this computer where `own` has none. Each
+/// model is looked for on its own, so Studio's noise model and the
+/// server's sharpen model are both read.
 pub fn noise_config_from(own: model::Config, server: Option<&Path>) -> model::Config {
     let mut config = own;
     let Some(server) = server.filter(|folder| *folder != config.folder && folder.is_dir()) else {
         return config;
     };
-    let has_model = |folder: &Path| {
-        let mut at = config.clone();
-        at.folder = folder.to_path_buf();
-        at.bundle().is_ok()
-    };
+    let mut at_server = config.clone();
+    at_server.folder = server.to_path_buf();
+    config.more_models = Some(at_server.models());
     let runtime_in = |folder: &Path| model::current_folder(folder).filter(|found| found.is_dir());
-    let own_runtime = runtime_in(&config.folder);
-    if !has_model(&config.folder) && has_model(server) {
-        // The server's model, with Studio's own ONNX Runtime when it has
-        // one; the server's is found in the server's folder otherwise.
-        if config.onnxruntime.is_none() {
-            config.onnxruntime = own_runtime;
-        }
-        config.folder = server.to_path_buf();
-    } else if own_runtime.is_none() && config.onnxruntime.is_none() {
+    if config.onnxruntime.is_none() && runtime_in(&config.folder).is_none() {
         config.onnxruntime = runtime_in(server);
     }
     config
 }
 
-/// The noise model's folders as Studio reads them now.
+/// The models' folders as Studio reads them now.
 pub(super) fn noise_config() -> model::Config {
     noise_config_from(
         own_noise_config(),
@@ -323,7 +336,7 @@ pub struct Found {
 }
 
 /// Where `item` is on this computer, if it is. `standard` is where
-/// catalogs are installed and `own` where the model and ONNX Runtime are.
+/// catalogs are installed and `own` where the models and ONNX Runtime are.
 pub fn found_in(
     item: Item,
     standard: &GaiaSource,
@@ -346,9 +359,9 @@ pub fn found_in(
             .as_deref()
             .is_some_and(|server| server != own.folder && path.starts_with(server))
     };
-    if item == Item::NoiseModel {
-        let name = config.bundle().ok()?.card().name.clone();
-        let path = config.models().join(&name);
+    if let Some(model) = item.model() {
+        let bundle = config.bundle(model).ok()?;
+        let (name, path) = (bundle.card().name.clone(), bundle.root().to_path_buf());
         return Some(Found {
             bytes: Some(folder_bytes(&path)),
             from_server: in_server(&path),
@@ -397,16 +410,18 @@ pub fn reads_in_place(address: &str, files: &ServedFiles) -> bool {
             .catalog_folder
             .as_ref()
             .is_some_and(|folder| same(folder.join(&file.name), file.bytes)),
-        "noise_model" => files.noise_model_folder.as_ref().is_some_and(|folder| {
-            plain_parts(&file.name).is_some_and(|parts| {
-                same(
-                    parts
-                        .iter()
-                        .fold(folder.join("models"), |at, part| at.join(part)),
-                    file.bytes,
-                )
+        "noise_model" | "sharpen_model" => {
+            files.noise_model_folder.as_ref().is_some_and(|folder| {
+                plain_parts(&file.name).is_some_and(|parts| {
+                    same(
+                        parts
+                            .iter()
+                            .fold(folder.join("models"), |at, part| at.join(part)),
+                        file.bytes,
+                    )
+                })
             })
-        }),
+        }
         _ => false,
     })
 }
@@ -479,7 +494,8 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
                 .files
                 .iter()
                 .filter(|file| match item {
-                    Item::NoiseModel => file.kind == "noise_model",
+                    // A server lists a model's files under the item's key.
+                    Item::NoiseModel | Item::SharpenModel => file.kind == item.key(),
                     // ONNX Runtime is built for one kind of computer, so a
                     // server's copy is not offered.
                     Item::OnnxRuntime => false,
@@ -513,8 +529,9 @@ pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec
             "ONNX Runtime {} for this computer, from its release, checked against its SHA-256",
             model::install::ONNXRUNTIME_VERSION
         )),
-        Item::NoiseModel => Some(format!(
-            "The latest noise model Seiza publishes, about {}, checked against Seiza's manifest",
+        Item::NoiseModel | Item::SharpenModel => Some(format!(
+            "The latest {} Seiza publishes, about {}, checked against Seiza's manifest",
+            item.model().map_or("model", model::Model::noun),
             item.public_size()
         )),
         _ => Some(format!(
@@ -666,16 +683,19 @@ fn catalog_from_server(
     )))
 }
 
-/// Downloads a server's noise model into `models`, Studio's own models
+/// Downloads a server's copy of a model into `models`, Studio's own models
 /// folder. The files are gathered in a folder beside the models and moved
 /// into place once every one is whole, so a model is never half there.
+/// `noun` is the model in the progress line: "noise model". Each model
+/// gathers in a folder of its own, so the two can download at once.
 fn model_from_server(
     client: &Client,
     files: &[ServedFile],
     models: &Path,
+    noun: &str,
     shared: &Shared,
 ) -> Result<End, String> {
-    let staging = models.join(".incoming");
+    let staging = models.join(format!(".incoming-{}", noun.replace(' ', "-")));
     let total: u64 = files.iter().map(|file| file.bytes).sum();
     let mut before = 0;
     let mut names: Vec<String> = Vec::new();
@@ -707,7 +727,7 @@ fn model_from_server(
         }
         before += file.bytes;
     }
-    report(shared, "Installing the noise model…", None);
+    report(shared, &format!("Installing the {noun}…"), None);
     for name in &names {
         let (from, to) = (staging.join(name), models.join(name));
         if to.exists() {
@@ -751,8 +771,12 @@ fn public_install(item: Item, shared: &Shared) -> Result<End, String> {
                 installed.library.display()
             )))
         }
-        Item::NoiseModel => {
-            let done = until_stopped(model::install::download_model(&config, &step), stopped)?;
+        Item::NoiseModel | Item::SharpenModel => {
+            let wanted = item.model().expect("the item is a model");
+            let done = until_stopped(
+                model::install::download_model(&config, wanted, &step),
+                stopped,
+            )?;
             let Some(done) = done else {
                 return Ok(End::Stopped);
             };
@@ -1019,7 +1043,7 @@ impl Studio {
             match &end {
                 End::Done(_) => {
                     self.say(&format!("{} is installed.", item.name()));
-                    if matches!(item, Item::NoiseModel | Item::OnnxRuntime) {
+                    if item.model().is_some() || item == Item::OnnxRuntime {
                         self.read_tools_again();
                     }
                 }
@@ -1075,8 +1099,9 @@ impl Studio {
         });
         std::thread::spawn(move || {
             let job = || match (&source, &client) {
-                (Source::Server { files, .. }, Some(client)) if item == Item::NoiseModel => {
-                    model_from_server(client, files, &own_noise_config().models(), &shared)
+                (Source::Server { files, .. }, Some(client)) if item.model().is_some() => {
+                    let noun = item.model().map_or("model", model::Model::noun);
+                    model_from_server(client, files, &own_noise_config().models(), noun, &shared)
                 }
                 (Source::Server { files, .. }, Some(client)) => match files.first() {
                     Some(file) => {
@@ -1374,7 +1399,7 @@ impl Studio {
                                     .child("Catalogs and models"),
                             )
                             .child(Self::note(
-                                "Color calibration, plate solving and the Seiza noise model read these files on this computer. Studio downloads nothing until you click Install or Download.",
+                                "Color calibration, plate solving, the Seiza noise model and the Seiza sharpen model read these files on this computer. Studio downloads nothing until you click Install or Download.",
                             ))
                             .children(rows),
                     )
@@ -1388,7 +1413,7 @@ impl Studio {
                         block()
                             .child(Self::heading("Where Studio installs"))
                             .child(Self::note(format!(
-                                "Catalogs: {}. The noise model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
+                                "Catalogs: {}. The noise model, the sharpen model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
                                 standard_catalog_folder().display(),
                                 own_noise_config().folder.display()
                             )))
@@ -1575,11 +1600,10 @@ impl Studio {
 
 /// Whether a reason Studio shows is about a catalog or a model that
 /// Settings installs: the Gaia photometry, the star catalog, or the noise
-/// model and ONNX Runtime.
+/// model, the sharpen model and ONNX Runtime.
 pub fn settings_installs(reason: &str) -> bool {
     reason.contains("is not installed")
-        || (reason.contains("noise model cannot run here")
-            && reason.contains("not on this computer"))
+        || (reason.contains("model cannot run here") && reason.contains("not on this computer"))
 }
 
 #[cfg(test)]
@@ -1763,6 +1787,31 @@ mod tests {
         // The model is every one of its files.
         let noise = offers(Item::NoiseModel, all, true);
         assert_eq!(noise[0].bytes, Some(5_000_995));
+        // The server has no sharpen model, so the noise model's files are
+        // not offered for it: Seiza's download alone.
+        let sharpen = offers(Item::SharpenModel, all, true);
+        assert_eq!(sharpen.len(), 1);
+        assert_eq!(sharpen[0].source, Source::Public);
+        assert_eq!(
+            sharpen[0].note,
+            "The latest sharpen model Seiza publishes, about 1 GB, checked against Seiza's manifest"
+        );
+        // A server that has one offers its files, and those alone.
+        let mut with_sharpen = remote.clone();
+        with_sharpen.files.files.push(served(
+            "sharpen_model/s1/body-f32.onnx",
+            "sharpen_model",
+            "s1/body-f32.onnx",
+            7_000_000,
+        ));
+        let both = std::slice::from_ref(&with_sharpen);
+        let sharpen = offers(Item::SharpenModel, both, true);
+        assert_eq!(sharpen.len(), 2);
+        assert_eq!(sharpen[0].bytes, Some(7_000_000));
+        assert_eq!(
+            offers(Item::NoiseModel, both, true)[0].bytes,
+            Some(5_000_995)
+        );
         // The star catalog's name was refused, and the blind index is not
         // on the server: Seiza's download alone.
         assert_eq!(offers(Item::StarCatalog, all, true).len(), 1);
@@ -1792,12 +1841,91 @@ mod tests {
         }
     }
 
+    /// Writes the card of a model named `name` under `folder`'s models:
+    /// what Settings finds a model by.
+    fn write_model(folder: &Path, name: &str, sharpen: bool) {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/psf-studio-core/tests/fixtures/models");
+        let card = std::fs::read_to_string(fixtures.join(if sharpen {
+            "sharpen-card.json"
+        } else {
+            "noise-card.json"
+        }))
+        .unwrap();
+        let model = folder.join("models").join(name);
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(model.join("card.json"), card.replace("NAME", name)).unwrap();
+    }
+
+    #[test]
+    fn each_model_is_found_in_studio_s_folder_or_the_server_s() {
+        let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let standard = GaiaSource::At(own.path().to_path_buf());
+        let config = own_at(own.path());
+        let kept = Kept {
+            noise_model_folder: Some(server.path().to_path_buf()),
+            ..Kept::default()
+        };
+        let found = |item: Item| found_in(item, &standard, &config, &kept);
+        assert_eq!(found(Item::NoiseModel), None);
+        assert_eq!(found(Item::SharpenModel), None);
+        // Studio has the noise model and the server the sharpen model:
+        // each row shows its own, and the server's is read in place.
+        write_model(own.path(), "noise-here", false);
+        write_model(server.path(), "sharpen-there", true);
+        let noise = found(Item::NoiseModel).unwrap();
+        assert_eq!(noise.detail.as_deref(), Some("noise-here"));
+        assert!(!noise.from_server);
+        let sharpen = found(Item::SharpenModel).unwrap();
+        assert_eq!(sharpen.detail.as_deref(), Some("sharpen-there"));
+        assert!(sharpen.from_server);
+        assert_eq!(
+            sharpen.path,
+            server.path().join("models").join("sharpen-there")
+        );
+        // With no folder remembered, the server's model is not read.
+        assert_eq!(
+            found_in(Item::SharpenModel, &standard, &config, &Kept::default()),
+            None
+        );
+        // Studio's own copy comes first.
+        write_model(own.path(), "sharpen-here", true);
+        let sharpen = found(Item::SharpenModel).unwrap();
+        assert_eq!(sharpen.detail.as_deref(), Some("sharpen-here"));
+        assert!(!sharpen.from_server);
+    }
+
+    #[test]
+    fn every_row_has_a_key_the_control_socket_finds_it_by() {
+        for item in Item::ALL {
+            assert_eq!(Item::from_key(item.key()), Some(item));
+        }
+        assert_eq!(Item::SharpenModel.key(), "sharpen_model");
+        assert_eq!(Item::SharpenModel.name(), "Seiza sharpen model");
+        assert_eq!(Item::SharpenModel.model(), Some(model::Model::Sharpen));
+        assert_eq!(Item::OnnxRuntime.model(), None);
+        // A reason that leads to Settings, for either model.
+        for name in ["noise", "sharpen"] {
+            assert!(settings_installs(&format!(
+                "The Seiza {name} model cannot run here: the model's files are not on this computer. Install it in PSF Studio's Settings, under Catalogs and models"
+            )));
+        }
+        assert!(!settings_installs(
+            "The Seiza sharpen model cannot run here: the library is damaged"
+        ));
+    }
+
     #[test]
     fn the_noise_model_is_read_from_a_server_s_folder_where_studio_has_none() {
         let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        // With neither a model nor a runtime anywhere, Studio's folder.
+        // With neither a model nor a runtime anywhere, Studio's folder,
+        // with the server's models read where Studio has none.
         let config = noise_config_from(own_at(own.path()), Some(server.path()));
         assert_eq!(config.folder, own.path());
+        assert_eq!(
+            config.more_models.as_deref(),
+            Some(server.path().join("models").as_path())
+        );
         assert_eq!(config.onnxruntime, None);
         // The server's ONNX Runtime is used where Studio has none.
         let runtime = server.path().join("onnxruntime-1.31.1-test");
@@ -1811,14 +1939,11 @@ mod tests {
         assert_eq!(config.folder, own.path());
         assert_eq!(config.onnxruntime.as_deref(), Some(runtime.as_path()));
         // No folder remembered, or the same folder: Studio's own.
-        assert_eq!(
-            noise_config_from(own_at(own.path()), None).onnxruntime,
-            None
-        );
-        assert_eq!(
-            noise_config_from(own_at(own.path()), Some(own.path())).onnxruntime,
-            None
-        );
+        for server in [None, Some(own.path())] {
+            let config = noise_config_from(own_at(own.path()), server);
+            assert_eq!(config.onnxruntime, None);
+            assert_eq!(config.more_models, None);
+        }
     }
 
     /// A server that serves each of `files` by its key, as PSF Guard's
@@ -1952,7 +2077,7 @@ mod tests {
         let stopped = shared();
         stopped.lock().unwrap().stopped = true;
         assert_eq!(
-            model_from_server(&client, &files, &models, &stopped),
+            model_from_server(&client, &files, &models, "noise model", &stopped),
             Ok(End::Stopped)
         );
         assert_eq!(names_in(&models), Vec::<String>::new());
@@ -1960,7 +2085,7 @@ mod tests {
         // An older copy of the model is replaced whole.
         std::fs::create_dir_all(models.join("v1")).unwrap();
         std::fs::write(models.join("v1").join("old.onnx"), b"old").unwrap();
-        let end = model_from_server(&client, &files, &models, &shared()).unwrap();
+        let end = model_from_server(&client, &files, &models, "noise model", &shared()).unwrap();
         assert!(
             matches!(&end, End::Done(said) if said.contains("v1")),
             "{end:?}"
@@ -1986,8 +2111,46 @@ mod tests {
             &file_server(vec![("noise_model/v2/card.json", b"{}")]),
             None,
         );
-        assert!(model_from_server(&client, &more, &models, &shared()).is_err());
+        assert!(model_from_server(&client, &more, &models, "noise model", &shared()).is_err());
         assert!(!models.join("v2").exists());
+
+        // A sharpen model gathers in a folder of its own beside the noise
+        // model's, and is moved into place the same way.
+        let client = Client::new(
+            &file_server(vec![
+                ("sharpen_model/s1/card.json", b"{}"),
+                ("sharpen_model/s1/body-f32.onnx", b"body"),
+            ]),
+            None,
+        );
+        let sharpen = [
+            served(
+                "sharpen_model/s1/card.json",
+                "sharpen_model",
+                "s1/card.json",
+                2,
+            ),
+            served(
+                "sharpen_model/s1/body-f32.onnx",
+                "sharpen_model",
+                "s1/body-f32.onnx",
+                4,
+            ),
+        ];
+        let progress = shared();
+        let end = model_from_server(&client, &sharpen, &models, "sharpen model", &progress);
+        assert!(
+            matches!(&end, Ok(End::Done(said)) if said.contains("s1")),
+            "{end:?}"
+        );
+        assert_eq!(
+            progress.lock().unwrap().line,
+            "Installing the sharpen model…"
+        );
+        // The noise model stays, and what the failed install gathered is
+        // kept for its next try.
+        assert_eq!(names_in(&models), [".incoming-noise-model", "s1", "v1"]);
+        assert_eq!(names_in(&models.join("s1")), ["body-f32.onnx", "card.json"]);
     }
 
     #[test]

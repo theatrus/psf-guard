@@ -17,14 +17,15 @@
 //! - [`image_steps`]: the contract of a step on an image: shapes, regions
 //!   and sample domains.
 //! - [`image_io`]: reading a FITS or XISF frame, on one physical scale.
-//! - `noise_model` (with the `noise-model` feature): Seiza's learned noise
-//!   model as a processing tool, through ONNX Runtime.
+//! - `noise_model` (with the `noise-model` feature): Seiza's learned
+//!   models, the noise model and the sharpen model, as processing tools,
+//!   through ONNX Runtime.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
 //! - [`tools`]: the processing tools on linear images, the cache of their
 //!   results, and what runs them.
 //! - `catalog_install`, `noise_model::install`, `verified_download` and
 //!   `run_download` (with the `downloads` feature): installing Seiza's
-//!   catalogs, the noise model and ONNX Runtime, which PSF Guard's
+//!   catalogs, Seiza's models and ONNX Runtime, which PSF Guard's
 //!   Settings and PSF Studio's Settings both do with this code.
 
 #[cfg(feature = "calibration")]

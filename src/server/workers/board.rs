@@ -485,6 +485,9 @@ pub struct SessionSummary {
     /// The noise model it runs, as "noise-v1-d33 cpu f32, …".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub noise_model: Option<String>,
+    /// The sharpen model it runs, as "sharpen-v1-s102 cpu f32, …".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sharpen_model: Option<String>,
     pub file_mode: FileMode,
     /// Whether task files reach it by path.
     pub exchange_shared: bool,
@@ -1521,13 +1524,11 @@ impl Board {
                     })
                     .collect(),
                 license_check: found.offers.license_check && found.online(now),
-                noise_model: steps
-                    .iter()
-                    .find(|offer| !is_rc_astro(&offer.provider))
-                    .map(|offer| {
-                        crate::remote_work::noise_model::display_version(&offer.schema.cli_version)
-                            .to_string()
-                    }),
+                noise_model: offered_model(&steps, crate::remote_work::noise_model::Model::Noise),
+                sharpen_model: offered_model(
+                    &steps,
+                    crate::remote_work::noise_model::Model::Sharpen,
+                ),
                 file_mode: found.files.mode,
                 exchange_shared: found.exchange_shared,
                 exchange_problem: found.exchange_problem.clone(),
@@ -1599,6 +1600,19 @@ fn expire(inner: &mut Inner, now: Instant) -> bool {
 }
 
 /// Remove sessions not heard from for an hour, other than this server's.
+/// The `model` a worker's offers give, without its card's hash.
+fn offered_model(
+    steps: &[crate::remote_work::steps::StepOffer],
+    model: crate::remote_work::noise_model::Model,
+) -> Option<String> {
+    steps
+        .iter()
+        .find(|offer| offer.provider == model.tool())
+        .map(|offer| {
+            crate::remote_work::noise_model::display_version(&offer.schema.cli_version).to_string()
+        })
+}
+
 fn forget_quiet_sessions(inner: &mut Inner, now: Instant) {
     let quiet = inner
         .sessions

@@ -281,7 +281,7 @@ function ProviderNote({ provider, named = false }: { provider: ProcessingProvide
   return (
     <p className="stack-rc-astro-note">
       {named && `${toolName(provider.name)}: `}{reason}{' '}
-      {provider.remedy === 'download_noise_model' && (
+      {(provider.remedy === 'download_noise_model' || provider.remedy === 'download_sharpen_model') && (
         <button type="button" onClick={() => openSettings('processing-tools')}>
           Download in Settings
         </button>

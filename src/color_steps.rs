@@ -36,7 +36,7 @@ pub use psf_studio_core::tools::host::ToolChain;
 /// Runs a chain of processing tools on one linear image: sharpening, noise
 /// reduction and star removal, each by the provider the chain names
 /// (RC-Astro's BlurXTerminator, NoiseXTerminator and StarXTerminator, or
-/// Seiza's noise model).
+/// Seiza's noise model or sharpen model).
 ///
 /// Each step's result is kept under `cache`, so a chain that ran before
 /// returns at once, and a chain that grew by one tool runs only that tool.

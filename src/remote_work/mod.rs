@@ -21,11 +21,11 @@ use protocol::TaskKind;
 #[derive(Clone, Default)]
 pub struct LocalTools {
     pub rc_astro: Option<seiza_stacking::RcAstroCli>,
-    /// What runs the noise model here. `None` on a worker that leaves it
-    /// out.
-    pub noise_model: Option<Arc<dyn noise_model::Engine>>,
-    /// The threads a noise model run may use, given whether a person waits
-    /// for it. This server leases them from its shared budget; `None` uses
+    /// What runs Seiza's models here: the noise model and the sharpen
+    /// model. `None` on a worker that leaves them out.
+    pub seiza_models: Option<Arc<dyn noise_model::Engine>>,
+    /// The threads a model run may use, given whether a person waits for
+    /// it. This server leases them from its shared budget; `None` uses
     /// this machine's share of its cores.
     pub compute: Option<ComputeSource>,
     /// Blocks while a person's work runs on this machine, or until the
@@ -64,7 +64,11 @@ impl LocalTools {
         // Every engine reports the providers it can run here.
         let mut steps = Vec::new();
         let mut problem = None;
-        for engine in [steps::Engine::RcAstro, steps::Engine::SeizaNoiseModel] {
+        for engine in [
+            steps::Engine::RcAstro,
+            steps::Engine::SeizaSharpenModel,
+            steps::Engine::SeizaNoiseModel,
+        ] {
             let (schemas, engine_problem) = steps::runner(engine).offers(self);
             problem = problem.or(engine_problem);
             steps.extend(
@@ -131,8 +135,8 @@ pub struct WorkChoice {
     rc_astro_tools: Option<Vec<String>>,
     /// Whether it takes stack builds.
     stack: bool,
-    /// Whether it runs the noise model.
-    noise_model: bool,
+    /// Which of Seiza's models it runs.
+    models: Vec<noise_model::Model>,
 }
 
 impl Default for WorkChoice {
@@ -140,59 +144,61 @@ impl Default for WorkChoice {
         Self {
             rc_astro_tools: None,
             stack: true,
-            noise_model: true,
+            models: noise_model::Model::ALL.to_vec(),
         }
     }
 }
 
 /// The `--work` choices, for the command's help and its errors.
-pub const WORK_CHOICES: &str =
-    "stack, processing or rc-astro (every processing step), noise-model, bxt, nxt or sxt";
+pub const WORK_CHOICES: &str = "stack, processing or rc-astro (every processing step), \
+     noise-model, sharpen-model, bxt, nxt or sxt";
 
 impl WorkChoice {
     /// Read `--work` values: `processing`, or `rc-astro` as it was called
     /// when RC-Astro's tools were the only providers, takes every
-    /// processing step; a provider's key, such as `bxt` or `noise-model`,
-    /// takes that provider.
+    /// processing step; a provider's key, such as `bxt`, `noise-model` or
+    /// `sharpen-model`, takes that provider.
     pub fn parse(values: &[String]) -> Result<Self, String> {
         if values.is_empty() {
             return Ok(Self::default());
         }
         let mut tools = Vec::new();
         let mut stack = false;
-        let mut noise_model = false;
+        let mut models = Vec::new();
         for value in values {
             let value = value.trim().to_ascii_lowercase();
             match value.as_str() {
                 "stack" => stack = true,
-                noise_model::TOOL => noise_model = true,
                 // The choice that was RC-Astro's alone covers every provider
                 // of a processing step, as the server's placement does.
                 "rc-astro" | "processing" => {
                     tools.extend(rc_astro::TOOLS.iter().map(|tool| tool.to_string()));
-                    noise_model = true;
+                    models.extend(noise_model::Model::ALL);
                 }
                 tool if rc_astro::TOOLS.contains(&tool) => tools.push(tool.to_string()),
-                _ => return Err(format!("--work must be {WORK_CHOICES}, not '{value}'")),
+                key => match noise_model::Model::from_tool(key) {
+                    Some(model) => models.push(model),
+                    None => return Err(format!("--work must be {WORK_CHOICES}, not '{value}'")),
+                },
             }
         }
         tools.sort();
         tools.dedup();
+        models.dedup();
         Ok(Self {
             rc_astro_tools: Some(tools),
             stack,
-            noise_model,
+            models,
         })
     }
 
     /// The processing steps only, as this server's own worker takes: the
-    /// RC-Astro tools and the noise model. This server stacks its builds
+    /// RC-Astro tools and Seiza's models. This server stacks its builds
     /// in process.
     pub fn processing_only() -> Self {
         Self {
-            rc_astro_tools: None,
             stack: false,
-            noise_model: true,
+            ..Self::default()
         }
     }
 
@@ -200,15 +206,17 @@ impl WorkChoice {
         self.stack
     }
 
-    pub fn takes_noise_model(&self) -> bool {
-        self.noise_model
+    /// Whether it runs one of Seiza's models.
+    pub fn takes_model(&self, model: noise_model::Model) -> bool {
+        self.models.contains(&model)
     }
 
     /// Whether it takes a provider's steps, by the provider's key.
     pub fn takes_provider(&self, provider: &str) -> bool {
         match steps::provider(provider).map(|found| found.engine) {
             Some(steps::Engine::RcAstro) => self.takes_rc_astro_tool(provider),
-            Some(steps::Engine::SeizaNoiseModel) => self.takes_noise_model(),
+            Some(steps::Engine::SeizaNoiseModel) => self.takes_model(noise_model::Model::Noise),
+            Some(steps::Engine::SeizaSharpenModel) => self.takes_model(noise_model::Model::Sharpen),
             None => false,
         }
     }
@@ -370,9 +378,11 @@ mod tests {
         assert_eq!(all, WorkChoice::parse(&["processing".into()]).unwrap());
         assert!(rc_astro::TOOLS.iter().all(|tool| all.takes_provider(tool)));
         assert!(all.takes_provider(noise_model::TOOL));
+        assert!(all.takes_provider(noise_model::SHARPEN_TOOL));
         assert!(!all.takes_stack());
-        // The three tools by key leave the model out.
-        assert!(!everything_listed().takes_noise_model());
+        // The three tools by key leave the models out.
+        assert!(!everything_listed().takes_model(noise_model::Model::Noise));
+        assert!(!everything_listed().takes_model(noise_model::Model::Sharpen));
         let some = WorkChoice::parse(&["bxt".into(), "sxt".into(), "bxt".into()]).unwrap();
         assert!(some.takes_rc_astro_tool("bxt"));
         assert!(some.takes_rc_astro_tool("sxt"));
@@ -385,21 +395,30 @@ mod tests {
         let stack = WorkChoice::parse(&["stack".into()]).unwrap();
         assert!(stack.takes_stack());
         assert!(!stack.takes_rc_astro_tool("bxt"));
-        // The noise model is a choice of its own, beside the RC-Astro tools.
-        assert!(everything.takes_noise_model());
-        assert!(all.takes_noise_model());
-        assert!(!stack.takes_noise_model());
+        // Each model is a choice of its own, beside the RC-Astro tools.
+        use noise_model::Model;
+        for model in Model::ALL {
+            assert!(everything.takes_model(model));
+            assert!(all.takes_model(model));
+            assert!(!stack.takes_model(model));
+            assert!(WorkChoice::processing_only().takes_model(model));
+        }
         let model = WorkChoice::parse(&["noise-model".into(), "nxt".into()]).unwrap();
-        assert!(model.takes_noise_model());
+        assert!(model.takes_model(Model::Noise));
+        assert!(!model.takes_model(Model::Sharpen));
         assert!(model.takes_rc_astro_tool("nxt"));
         assert!(!model.takes_stack());
+        let sharpen = WorkChoice::parse(&["Sharpen-Model".into()]).unwrap();
+        assert!(sharpen.takes_provider(noise_model::SHARPEN_TOOL));
+        assert!(!sharpen.takes_provider(noise_model::TOOL));
+        assert!(!sharpen.takes_rc_astro_tool("bxt"));
     }
 
     #[test]
     fn a_worker_offers_the_noise_model_only_when_it_can_run_it() {
         let offers = |engine: Arc<dyn noise_model::Engine>, work: &[String]| {
             LocalTools {
-                noise_model: Some(engine),
+                seiza_models: Some(engine),
                 slots: 1,
                 ..Default::default()
             }
@@ -433,6 +452,65 @@ mod tests {
         assert!(model(&offers(installed, &["bxt".into()])).is_none());
         let missing = noise_model::testing::FixedEngine::missing("ONNX Runtime is not installed");
         assert_eq!(model(&offers(missing, &[])), None);
+    }
+
+    #[test]
+    fn a_worker_offers_the_sharpen_model_as_a_sharpening_step_when_it_has_it() {
+        let offers = |engine: Arc<dyn noise_model::Engine>, work: &[&str]| {
+            let work: Vec<String> = work.iter().map(|choice| choice.to_string()).collect();
+            LocalTools {
+                seiza_models: Some(engine),
+                slots: 1,
+                ..Default::default()
+            }
+            .offers(4, &WorkChoice::parse(&work).unwrap())
+            .0
+        };
+        let providers = |offers: &protocol::Offers| -> Vec<(steps::Category, String)> {
+            offers
+                .steps
+                .iter()
+                .map(|offer| (offer.category, offer.provider.clone()))
+                .collect()
+        };
+        // A worker with the noise model alone offers no sharpening step.
+        let noise_only = noise_model::testing::FixedEngine::new("noise-v1");
+        assert_eq!(
+            providers(&offers(noise_only, &[])),
+            [(steps::Category::Denoise, noise_model::TOOL.to_string())]
+        );
+        let both = noise_model::testing::FixedEngine::with(&["noise-v1", "sharpen-v1"]);
+        let offered = offers(both.clone(), &[]);
+        assert_eq!(
+            providers(&offered),
+            [
+                (
+                    steps::Category::Sharpen,
+                    noise_model::SHARPEN_TOOL.to_string()
+                ),
+                (steps::Category::Denoise, noise_model::TOOL.to_string()),
+            ]
+        );
+        // The offer's version is the model's identity, which a task
+        // demands and a result's cache identity includes.
+        assert_eq!(
+            offered.steps[0].schema.cli_version,
+            noise_model::testing::identity("sharpen-v1").version()
+        );
+        assert_ne!(
+            offered.steps[0].schema.cli_version,
+            offered.steps[1].schema.cli_version
+        );
+        // `--work` narrows to one model, and `processing` takes both.
+        assert_eq!(
+            providers(&offers(both.clone(), &["sharpen-model"])),
+            [(
+                steps::Category::Sharpen,
+                noise_model::SHARPEN_TOOL.to_string()
+            )]
+        );
+        assert_eq!(providers(&offers(both.clone(), &["processing"])).len(), 2);
+        assert!(providers(&offers(both, &["stack"])).is_empty());
     }
 
     #[test]

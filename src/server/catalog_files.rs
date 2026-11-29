@@ -2,7 +2,8 @@
 //! linked to it: a list of them, and each one as a download.
 //!
 //! PSF Studio calibrates colors, plate solves and runs Seiza's noise model
-//! on its own computer, from the same files this server reads. A Studio on
+//! and sharpen model on its own computer, from the same files this server
+//! reads. A Studio on
 //! this computer reads them where they are, from the folders the list
 //! gives. A Studio on another computer downloads them, a file at a time,
 //! and may ask for a range to go on with a download that broke off.
@@ -28,10 +29,12 @@ use crate::server::state::AppState;
 /// The keys of the three catalogs, in the order
 /// [`psf_studio_core::calibration::catalog_files`] lists them.
 const CATALOG_KEYS: [&str; 3] = ["gaia_photometry", "star_catalog", "blind_index"];
-/// The start of a noise model file's key; its path under the models folder
-/// follows.
-const MODEL_PREFIX: &str = "noise_model/";
-/// The most model files listed: a models folder holds one model's few
+/// The kind of a noise model's file, and the start of its key; the file's
+/// path under the models folder follows the key's `/`.
+const NOISE_MODEL_KIND: &str = "noise_model";
+/// The kind of a sharpen model's file, and the start of its key.
+const SHARPEN_MODEL_KIND: &str = "sharpen_model";
+/// The most model files listed: a models folder holds two models' few
 /// files.
 const MOST_MODEL_FILES: usize = 64;
 
@@ -40,10 +43,10 @@ const MOST_MODEL_FILES: usize = 64;
 pub struct ServedFile {
     /// What the file is asked for by.
     pub key: String,
-    /// `catalog` or `noise_model`.
+    /// `catalog`, `noise_model` or `sharpen_model`.
     pub kind: &'static str,
-    /// The file's name on disk. A noise model's file keeps its path under
-    /// the models folder, with `/` between its parts.
+    /// The file's name on disk. A model's file keeps its path under the
+    /// models folder, with `/` between its parts.
     pub name: String,
     /// What the file is, for a person: "Gaia photometry".
     pub label: String,
@@ -61,8 +64,8 @@ pub struct ServedFiles {
     /// which reads them there. `None` when the catalogs are not in one
     /// folder, or none is installed.
     pub catalog_folder: Option<String>,
-    /// The folder of the noise model and ONNX Runtime, for a PSF Studio on
-    /// this computer.
+    /// The folder of the noise model, the sharpen model and ONNX Runtime,
+    /// for a PSF Studio on this computer.
     pub noise_model_folder: Option<String>,
     pub files: Vec<ServedFile>,
 }
@@ -107,10 +110,25 @@ fn listed_catalogs(source: &GaiaSource) -> Vec<Listed> {
         .collect()
 }
 
-/// The files of the noise model under `models`, the folder Seiza's model
-/// store keeps: every regular file beneath it, by its path from it.
+/// What the model in `folder` is, by its card: a sharpen model's files are
+/// listed as such, and any other folder's as the noise model's, as every
+/// file here was before the sharpen model.
+fn model_kind(folder: &std::path::Path) -> (&'static str, &'static str, &'static str) {
+    let sharpens = seiza_model::ModelBundle::open(folder)
+        .is_ok_and(|bundle| bundle.card().task == seiza_model::Task::Sharpen);
+    if sharpens {
+        (SHARPEN_MODEL_KIND, "Seiza sharpen model", "sharpening")
+    } else {
+        (NOISE_MODEL_KIND, "Seiza noise model", "noise reduction")
+    }
+}
+
+/// The files of the models under `models`, the folder Seiza's model store
+/// keeps: every regular file beneath it, by its path from it.
 fn listed_models(models: &std::path::Path) -> Vec<Listed> {
     let mut found = Vec::new();
+    // Each model is one folder; its card is read once.
+    let mut kinds = std::collections::HashMap::new();
     let mut folders = vec![models.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -138,14 +156,17 @@ fn listed_models(models: &std::path::Path) -> Vec<Listed> {
             if !metadata.is_file() || name.iter().any(|part| part.starts_with('.')) {
                 continue;
             }
+            let (kind, label, used_for) = *kinds
+                .entry(name[0].clone())
+                .or_insert_with(|| model_kind(&models.join(&name[0])));
             let name = name.join("/");
             found.push(Listed {
                 file: ServedFile {
-                    key: format!("{MODEL_PREFIX}{name}"),
-                    kind: "noise_model",
+                    key: format!("{kind}/{name}"),
+                    kind,
                     name,
-                    label: "Seiza noise model".to_string(),
-                    used_for: "noise reduction".to_string(),
+                    label: label.to_string(),
+                    used_for: used_for.to_string(),
                     bytes: metadata.len(),
                     modified: modified_seconds(&metadata),
                 },
@@ -428,6 +449,65 @@ mod tests {
             .iter()
             .any(|listed| listed.file.key == asked));
         assert!(listed_models(&folder.path().join("absent")).is_empty());
+    }
+
+    #[test]
+    fn a_sharpen_model_s_files_are_listed_as_its_own_kind() {
+        let folder = tempfile::tempdir().unwrap();
+        let models = folder.path().join("models");
+        let card = |file: &str| {
+            let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("crates/psf-studio-core/tests/fixtures/models");
+            std::fs::read_to_string(fixtures.join(file)).unwrap()
+        };
+        for (name, file, graph) in [
+            ("noise-v1", "noise-card.json", "model-f32.onnx"),
+            ("sharpen-v1", "sharpen-card.json", "body-f32.onnx"),
+        ] {
+            std::fs::create_dir_all(models.join(name)).unwrap();
+            std::fs::write(
+                models.join(name).join("card.json"),
+                card(file).replace("NAME", name),
+            )
+            .unwrap();
+            std::fs::write(models.join(name).join(graph), b"weights").unwrap();
+        }
+        let listed: Vec<(String, &str, String)> = listed_models(&models)
+            .into_iter()
+            .map(|listed| (listed.file.key, listed.file.kind, listed.file.label))
+            .collect();
+        let row =
+            |key: &str, kind: &'static str, label: &str| (key.to_string(), kind, label.to_string());
+        assert_eq!(
+            listed,
+            [
+                row(
+                    "noise_model/noise-v1/card.json",
+                    "noise_model",
+                    "Seiza noise model"
+                ),
+                row(
+                    "noise_model/noise-v1/model-f32.onnx",
+                    "noise_model",
+                    "Seiza noise model"
+                ),
+                row(
+                    "sharpen_model/sharpen-v1/body-f32.onnx",
+                    "sharpen_model",
+                    "Seiza sharpen model"
+                ),
+                row(
+                    "sharpen_model/sharpen-v1/card.json",
+                    "sharpen_model",
+                    "Seiza sharpen model"
+                ),
+            ]
+        );
+        // The name is the file's place under the models folder, whatever
+        // its kind, so a Studio on this computer finds it there.
+        assert!(listed_models(&models)
+            .iter()
+            .all(|listed| models.join(&listed.file.name) == listed.path));
     }
 
     #[test]

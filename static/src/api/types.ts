@@ -1381,7 +1381,7 @@ export type ProcessingCategory = 'sharpen' | 'denoise' | 'star_removal';
 /** One tool that can fill a category, and whether it can run. */
 export interface ProcessingProvider {
   category: ProcessingCategory;
-  /** The step's key: `bxt`, `nxt`, `noise-model`, `sxt`. */
+  /** The step's key: `bxt`, `sharpen-model`, `nxt`, `noise-model`, `sxt`. */
   provider: string;
   name: string;
   /** `excluded`: only machines that Settings › Workers keeps processing
@@ -1389,7 +1389,8 @@ export interface ProcessingProvider {
   state: 'ready' | 'not_licensed' | 'not_installed' | 'excluded';
   /** Why it cannot run, with what to do about it. */
   reason?: string;
-  remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'change_placement';
+  remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'download_sharpen_model'
+    | 'change_placement';
   /** The version the next run uses, for display. */
   version?: string;
   /** Present when some machine has the provider. */
@@ -1399,15 +1400,19 @@ export interface ProcessingProvider {
   workers: string[];
 }
 
-/** What this server has installed for Seiza's noise model. */
+/** What this server has installed for Seiza's models: the noise model, in
+ *  `model` and `model_problem`, the sharpen model and ONNX Runtime. */
 export interface NoiseModelInstalled {
   /** ONNX Runtime's library; sent to people who manage the server. */
   runtime_path?: string;
   runtime_version?: string;
   runtime_problem?: string;
-  /** The installed model's name, such as `noise-v1-d33`. */
+  /** The installed noise model's name, such as `noise-v1-d33`. */
   model?: string;
   model_problem?: string;
+  /** The sharpen model: its name, such as `sharpen-v1-s102`, or why there
+   *  is none. Absent from a server older than the sharpen model. */
+  sharpen?: { model?: string; problem?: string };
   backends?: Array<{ backend: string; unavailable?: string; automatic: boolean }>;
   /** The folder the downloads go to; empty for a viewer. */
   folder: string;
@@ -1470,7 +1475,9 @@ export interface SkyMapsView {
   install: SkyMapInstallProgress;
 }
 
-export type NoiseModelDownloadPart = 'runtime' | 'model';
+/** What a download fetches: ONNX Runtime, the noise model (`model`) or the
+ *  sharpen model. */
+export type NoiseModelDownloadPart = 'runtime' | 'model' | 'sharpen_model';
 
 export interface NoiseModelDownloadProgress {
   running: boolean;
@@ -1483,7 +1490,8 @@ export interface NoiseModelDownloadProgress {
   finished_at?: number;
 }
 
-/** Seiza's noise model on this server: what is installed and its download. */
+/** Seiza's models on this server: what is installed and the download under
+ *  way. */
 export interface SeizaNoiseModel {
   installed: NoiseModelInstalled;
   /** The ONNX Runtime path a person set. */
@@ -5714,6 +5722,8 @@ export interface WorkerSessionSummary {
   stacking_version?: string;
   /** The noise model it runs, as "noise-v1-d33 cpu f32, …". */
   noise_model?: string;
+  /** The sharpen model it runs, as "sharpen-v1-s102 cpu f32, …". */
+  sharpen_model?: string;
   /** The rc-astro it found. */
   rc_astro_path?: string;
   /** Each RC-Astro tool it has, with the license state the tool reports

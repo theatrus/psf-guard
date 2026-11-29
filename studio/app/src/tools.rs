@@ -2,12 +2,12 @@
 //! them for an input, their settings, and running them.
 //!
 //! The tools are the ones PSF Guard has: sharpening, noise reduction and
-//! star removal, each by a provider, such as an RC-Astro tool or Seiza's
-//! noise model. The app runs them itself, through `psf_studio_core::tools`:
-//! it reads which tools this computer has, keeps a person's choice in the
-//! document as PSF Guard's own settings, and prepares the store again on a
-//! thread of its own when a person runs them. The canvas then draws the new
-//! store.
+//! star removal, each by a provider, such as an RC-Astro tool, Seiza's
+//! noise model or Seiza's sharpen model. The app runs them itself, through
+//! `psf_studio_core::tools`: it reads which tools this computer has, keeps
+//! a person's choice in the document as PSF Guard's own settings, and
+//! prepares the store again on a thread of its own when a person runs them.
+//! The canvas then draws the new store.
 
 use super::panes::operation;
 use super::{Options, SliderId, Studio};
@@ -983,8 +983,9 @@ impl Studio {
     }
 
     /// Reads this computer's tools again, after Settings installed the
-    /// noise model or ONNX Runtime, or began to read them in another
-    /// folder. A run under way keeps the tools it started with.
+    /// noise model, the sharpen model or ONNX Runtime, or began to read
+    /// them in another folder. A run under way keeps the tools it started
+    /// with.
     pub(super) fn read_tools_again(&mut self) {
         self.tools.host = super::local_tools::host();
         start_listing(self.tools.host.clone(), self.tools.listing.clone());
@@ -1842,11 +1843,14 @@ impl Studio {
                     .is_none_or(|(before, ..)| *before != provider);
             if first {
                 block = block.child(Self::heading(tool));
-                // Sharpening can run twice, the second time on the input
-                // shifted by half a tile, against BlurXTerminator's seams.
+                // BlurXTerminator can run twice, the second time on the
+                // input shifted by half a tile, against the seams between
+                // its tiles. Seiza's sharpen model blends its own tiles.
                 let own = self.chain(channel);
                 let step = own.iter().find(|step| Self::provider_of(step) == provider);
-                if let Some(step) = step.filter(|_| self.is_of(&provider, "sharpen")) {
+                let seams = self.is_of(&provider, "sharpen")
+                    && psf_studio_core::tools::steps::is_rc_astro(&provider);
+                if let Some(step) = step.filter(|_| seams) {
                     let on = step[crate::studio_model::SHIFTED_PASS_KEY]
                         .as_bool()
                         .unwrap_or(false);
@@ -2093,6 +2097,13 @@ impl Studio {
                         if tool["provider"] != key.as_str() {
                             tool["provider"] = key.clone().into();
                             tool["parameters"] = serde_json::json!({});
+                            // The second, shifted pass is BlurXTerminator's:
+                            // another tool has no control to turn it off.
+                            if !psf_studio_core::tools::steps::is_rc_astro(&key)
+                                && let Some(settings) = tool.as_object_mut()
+                            {
+                                settings.remove(crate::studio_model::SHIFTED_PASS_KEY);
+                            }
                             this.document.set_step_settings(id, tool);
                         }
                     },
@@ -2183,7 +2194,8 @@ impl Studio {
                 this.document.set_step_settings(id, tool);
             }
         };
-        if category == "sharpen" {
+        // BlurXTerminator's seams: Seiza's sharpen model has none.
+        if category == "sharpen" && psf_studio_core::tools::steps::is_rc_astro(&provider) {
             let on = tool[crate::studio_model::SHIFTED_PASS_KEY]
                 .as_bool()
                 .unwrap_or(false);

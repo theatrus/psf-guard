@@ -27,7 +27,7 @@ pub mod flow_operations {
     /// Deconvolution of one input channel.
     pub const DECONVOLUTION: &str = "Deconvolution";
     /// One processing tool that sharpens, by a provider such as RC-Astro's
-    /// BlurXTerminator. Its settings are one step of PSF Guard's tool
+    /// BlurXTerminator or Seiza's sharpen model. Its settings are one step of PSF Guard's tool
     /// chains: `{"provider": "bxt", "parameters": {...}}`. A tool step's
     /// band is an input, or a color group ([`super::COLOR_GROUPS`]), whose
     /// registered inputs it runs on combined into one color image.
@@ -86,8 +86,9 @@ pub fn step_channel(channel: &str, step: uuid::Uuid) -> String {
 /// key. PSF Guard's providers (`remote_work::steps::PROVIDERS`) list the
 /// same, and a test there holds the two together. The order is the order
 /// one chain runs its tools in.
-pub const TOOL_PROVIDERS: [(&str, &str); 4] = [
+pub const TOOL_PROVIDERS: [(&str, &str); 5] = [
     ("bxt", op::SHARPENING),
+    ("sharpen-model", op::SHARPENING),
     ("nxt", op::NOISE_REDUCTION),
     ("noise-model", op::NOISE_REDUCTION),
     ("sxt", op::STAR_REMOVAL),

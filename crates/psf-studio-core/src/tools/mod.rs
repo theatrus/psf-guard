@@ -1,6 +1,6 @@
 //! Processing tools on linear images: RC-Astro's BlurXTerminator,
-//! NoiseXTerminator and StarXTerminator, Seiza's noise model, and Seiza's
-//! deconvolution.
+//! NoiseXTerminator and StarXTerminator, Seiza's noise model and sharpen
+//! model, and Seiza's deconvolution.
 //!
 //! - [`steps`]: the categories of step and the providers of each.
 //! - [`chain`]: a chain of tools over one image, with the cache that keeps

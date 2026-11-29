@@ -554,7 +554,7 @@ impl Studio {
                                 ),
                             )
                             .child(Self::note(
-                                "Color calibration reads Gaia's photometry, a picture made from stack files is plate solved with the star catalog, and the Seiza noise model needs its model and ONNX Runtime. Settings shows which are on this computer and installs the ones that are missing. The Settings button in the top bar opens the same page.",
+                                "Color calibration reads Gaia's photometry, a picture made from stack files is plate solved with the star catalog, and the Seiza noise model and the Seiza sharpen model each need their model and ONNX Runtime. Settings shows which are on this computer and installs the ones that are missing. The Settings button in the top bar opens the same page.",
                             )),
                     ),
             )

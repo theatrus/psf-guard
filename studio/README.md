@@ -86,16 +86,17 @@ The Tools controls say why a tool cannot run, such as a missing license.
 ## Install catalogs and models
 
 PSF Studio calibrates colors against Gaia, plate solves a picture made
-from stack files, and runs the Seiza noise model. Each needs files on your
-computer:
+from stack files, and runs the Seiza noise model and the Seiza sharpen
+model. Each needs files on your computer:
 
 | Item | Needed for |
 |---|---|
 | Gaia photometry | Color calibration |
 | Star catalog | Plate solving a picture made from stack files |
 | Blind index | Plate solving a stack file whose header does not record where it points |
-| Seiza noise model | The Seiza noise model tool |
-| ONNX Runtime | Running the Seiza noise model |
+| Seiza noise model | The Seiza noise model tool, which reduces noise |
+| Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
+| ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
 
 Click the **Settings** button at the right of the top bar, or
 **Settings…** on the start page. **Catalogs and models** shows each item,
@@ -117,8 +118,8 @@ continues from the bytes it already has.
 
 Studio installs catalogs in Seiza's catalog folder
 (`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on macOS, or
-`SEIZA_CATALOG_DIR`) and the noise model and ONNX Runtime in PSF Guard's
-noise model folder (`~/Library/Application Support/psf-guard/noise-model`
+`SEIZA_CATALOG_DIR`) and the noise model, the sharpen model and ONNX
+Runtime in PSF Guard's noise model folder (`~/Library/Application Support/psf-guard/noise-model`
 on macOS, or `PSF_GUARD_NOISE_MODEL_DIR`). PSF Guard on the same computer
 reads both folders.
 
@@ -127,9 +128,12 @@ you install a catalog, select an input and click **Run tools** to
 calibrate the open picture. When a picture was not calibrated because a
 catalog is missing, the Color calibration step shows an **Open Settings**
 button.
-After you install the noise model or ONNX Runtime, the Tools controls list
-the Seiza noise model. If Studio had already opened another copy of ONNX
-Runtime, restart Studio to use the new one.
+After you install a model and ONNX Runtime, the Tools controls list the
+model's tool: **Seiza noise model** under Denoise, and **Seiza sharpen
+model** under Sharpen, beside BlurXTerminator. The sharpen model measures
+the stars of the image it sharpens, so it cannot run on an image with too
+few stars, such as one whose stars were removed. If Studio had already
+opened another copy of ONNX Runtime, restart Studio to use the new one.
 
 Studio saves your edits automatically. Open the same target or files again
 to resume editing. Studio stores pictures under

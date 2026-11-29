@@ -1,6 +1,7 @@
 //! Post-processing on stacked linear FITS: RC-Astro's BlurXTerminator,
 //! NoiseXTerminator, and StarXTerminator through their standalone CLI, and
-//! Seiza's noise model, a step of its own that needs no RC-Astro license.
+//! Seiza's noise model and sharpen model, steps of their own that need no
+//! RC-Astro license.
 //!
 //! This is a reversible view-processing tier like deconvolution: the
 //! integration artifact is never touched, results cache under their own
@@ -632,14 +633,14 @@ mod tests {
         assert!(keep_linear_stars(&mut step("sxt"), &schema("sxt", "2.6.6", 11)).is_err());
     }
 
-    /// Workers whose own worker runs a stand-in noise model.
+    /// Workers whose own worker runs stand-ins for Seiza's models.
     fn workers_with_noise_model(
         engine: std::sync::Arc<crate::remote_work::noise_model::testing::FixedEngine>,
     ) -> crate::server::workers::Workers {
         let workers = crate::server::workers::Workers::default();
         workers.set_tool_source(std::sync::Arc::new(move || {
             crate::remote_work::LocalTools {
-                noise_model: Some(engine.clone()),
+                seiza_models: Some(engine.clone()),
                 this_server: true,
                 slots: 1,
                 ..Default::default()
@@ -656,6 +657,191 @@ mod tests {
                 ExternalParameterValue::Float(grain),
             )]),
         }
+    }
+
+    fn sharpen_step(stars: Option<f64>) -> RcAstroStep {
+        RcAstroStep {
+            provider: crate::remote_work::noise_model::SHARPEN_TOOL.into(),
+            parameters: stars
+                .map(|stars| ("stars".to_string(), ExternalParameterValue::Float(stars)))
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn the_sharpen_model_runs_as_the_sharpening_step_and_caches_by_model_and_settings() {
+        use crate::remote_work::noise_model::testing::{identity, FixedEngine};
+        use std::sync::atomic::Ordering;
+
+        let cache = tempfile::tempdir().unwrap();
+        let engine = FixedEngine::with(&["noise-v1", "sharpen-v1"]);
+        let workers = workers_with_noise_model(engine.clone());
+        let runner = crate::server::workers::rc_astro::RcAstroRunner {
+            workers: &workers,
+            person: true,
+        };
+        // Both models are providers, each in its own category.
+        let listed: Vec<(steps::Category, String)> = workers
+            .providers()
+            .into_iter()
+            .filter(|provider| provider.schema.is_some())
+            .map(|provider| (provider.category, provider.provider))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (steps::Category::Sharpen, "sharpen-model".to_string()),
+                (steps::Category::Denoise, "noise-model".to_string()),
+            ]
+        );
+        // Stored in any order, the chain sharpens first and then reduces
+        // noise.
+        let config = RcAstroProcessing {
+            steps: vec![noise_step(0.5), sharpen_step(None)],
+        };
+        config.validate().unwrap();
+        let schemas = schemas_for(&workers, &config).unwrap();
+        let config = normalize_against_schemas(&config, &schemas).unwrap();
+        let ordered: Vec<&str> = config
+            .ordered()
+            .iter()
+            .map(|step| step.provider.as_str())
+            .collect();
+        assert_eq!(ordered, ["sharpen-model", "noise-model"]);
+        // A step that leaves its settings out stores none: the run takes
+        // the card's, and the card's hash is in every id.
+        assert!(config.ordered()[0].parameters.is_empty());
+        let ids = rc_astro_chain_ids("db", "mono:1", "revision", &config, &schemas, None).unwrap();
+        let image = LinearImage::new(2, 2, 1, vec![8.0, f32::NAN, 2.0, 4.0]).unwrap();
+        let apply = |config: &RcAstroProcessing, ids: &[String]| {
+            apply_rc_astro(
+                runner,
+                cache.path(),
+                ids,
+                config,
+                &schemas,
+                &image,
+                &[],
+                &mut |_, _| {},
+                None,
+                &mut || Ok(()),
+            )
+            .unwrap()
+        };
+        // The stand-ins: the sharpen model multiplies by the stars' share,
+        // 0.5, and the noise model by one less the grain, 0.5.
+        let first = apply(&config, &ids);
+        assert_eq!(first.image.data[0], 2.0);
+        assert!(first.image.data[1].is_nan());
+        assert_eq!(engine.runs.load(Ordering::SeqCst), 2);
+        let names: Vec<&str> = first
+            .result
+            .steps
+            .iter()
+            .map(|step| step.name.as_str())
+            .collect();
+        assert_eq!(names, ["Seiza sharpen model", "Seiza noise model"]);
+        assert_eq!(
+            first.result.steps[0].version.as_deref(),
+            Some("sharpen-v1 cpu f32, seiza-model 0.1.0, ONNX Runtime 1.31.1")
+        );
+        // The same request reads the cache, and the file says which
+        // models made it.
+        apply(&config, &ids);
+        assert_eq!(engine.runs.load(Ordering::SeqCst), 2);
+        let header = seiza_image_io::read_header(&rc_astro_fits_path(cache.path(), &ids[1]))
+            .unwrap()
+            .cards;
+        let card = |key: &str| {
+            header.iter().find_map(|(found, value)| match value {
+                seiza_fits::HeaderValue::String(text) if found == key => {
+                    Some(text.trim().to_string())
+                }
+                _ => None,
+            })
+        };
+        assert_eq!(card("SEIZAMDL").as_deref(), Some("sharpen-v1"));
+        assert_eq!(card("SEIZAMD2").as_deref(), Some("noise-v1"));
+
+        // Another share is another result, and only the steps from the
+        // sharpening on run again.
+        let sharper = normalize_against_schemas(
+            &RcAstroProcessing {
+                steps: vec![sharpen_step(Some(0.25)), noise_step(0.5)],
+            },
+            &schemas,
+        )
+        .unwrap();
+        let sharper_ids =
+            rc_astro_chain_ids("db", "mono:1", "revision", &sharper, &schemas, None).unwrap();
+        assert_ne!(sharper_ids[0], ids[0]);
+        assert_eq!(apply(&sharper, &sharper_ids).image.data[0], 1.0);
+        assert_eq!(engine.runs.load(Ordering::SeqCst), 4);
+
+        // Another sharpen model is another result: the model's identity
+        // is the schema's version, which every id is made from.
+        let other = vec![
+            (
+                "sharpen-model".to_string(),
+                crate::remote_work::noise_model::Identity {
+                    card_sha256: "d".repeat(64),
+                    ..identity("sharpen-v1")
+                }
+                .schema(),
+            ),
+            schemas[1].clone(),
+        ];
+        let other_ids =
+            rc_astro_chain_ids("db", "mono:1", "revision", &config, &other, None).unwrap();
+        assert_ne!(other_ids[0], ids[0]);
+        assert_ne!(other_ids[1], ids[1]);
+
+        // Sharpening runs BlurXTerminator or the sharpen model, never
+        // both, and a share sharper than the model was trained for is
+        // refused before anything runs.
+        let both = RcAstroProcessing {
+            steps: vec![step("bxt"), sharpen_step(None)],
+        }
+        .validate()
+        .unwrap_err();
+        assert!(both.contains("Sharpening runs one provider"), "{both}");
+        let refused = normalize_against_schemas(
+            &RcAstroProcessing {
+                steps: vec![sharpen_step(Some(0.1))],
+            },
+            &schemas,
+        )
+        .unwrap_err();
+        assert!(refused.contains("stars"), "{refused}");
+    }
+
+    #[test]
+    fn a_missing_sharpen_model_fails_with_what_to_click() {
+        use crate::remote_work::noise_model::testing::FixedEngine;
+
+        // The noise model alone is installed.
+        let workers = workers_with_noise_model(FixedEngine::new("noise-v1"));
+        let config = RcAstroProcessing {
+            steps: vec![sharpen_step(None)],
+        };
+        let refused = schemas_for(&workers, &config).unwrap_err();
+        assert!(
+            refused.contains("The sharpen model is not installed"),
+            "{refused}"
+        );
+        assert!(refused.contains("Processing tools"), "{refused}");
+        let sharpen = workers
+            .providers()
+            .into_iter()
+            .find(|provider| provider.provider == "sharpen-model")
+            .unwrap();
+        assert_eq!(sharpen.name, "Seiza sharpen model");
+        assert_eq!(sharpen.remedy, Some(steps::Remedy::DownloadSharpenModel));
+        assert_eq!(
+            serde_json::to_value(sharpen.remedy).unwrap(),
+            serde_json::json!("download_sharpen_model")
+        );
     }
 
     #[test]

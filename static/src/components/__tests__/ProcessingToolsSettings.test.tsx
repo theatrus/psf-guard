@@ -115,7 +115,7 @@ describe('ProcessingToolsSettings', () => {
     );
     render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
 
-    const both = await screen.findByRole('button', { name: 'Download both' });
+    const both = await screen.findByRole('button', { name: 'Download ONNX Runtime and the noise model' });
     expect(row('noise-model').getByText('The Seiza noise model is not downloaded.')).toBeInTheDocument();
     expect(requested).toEqual([]);
 
@@ -172,7 +172,7 @@ describe('ProcessingToolsSettings', () => {
 
     const update = await screen.findByRole('button', { name: 'Update the noise model' });
     expect(update).toHaveTextContent('Update');
-    expect(screen.queryByRole('button', { name: 'Download both' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download ONNX Runtime and the noise model' })).toBeNull();
     await userEvent.click(update);
     expect(requested).toEqual([{ parts: ['model'] }]);
   });
@@ -259,9 +259,82 @@ describe('ProcessingToolsSettings', () => {
     )).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Download ONNX Runtime' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'ONNX Runtime path' })).toBeNull();
-    // The model alone has a download, so there is no "both".
-    expect(screen.queryByRole('button', { name: 'Download both' })).toBeNull();
+    // The model alone has a download, so no button downloads both.
+    expect(screen.queryByRole('button', { name: 'Download ONNX Runtime and the noise model' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Download the noise model' })).toBeEnabled();
+  });
+
+  it('lists the Seiza sharpen model beside BlurXTerminator and downloads it on its own', async () => {
+    const sharpenMissing = {
+      category: 'sharpen' as const, provider: 'sharpen-model', name: 'Seiza sharpen model',
+      state: 'not_installed' as const,
+      reason: 'The sharpen model is not installed on this server or on a connected worker. '
+        + 'Open Settings › Processing › Processing tools and click Download',
+      remedy: 'download_sharpen_model' as const, this_server: false, workers: [],
+    };
+    const sharpenReady = {
+      category: 'sharpen' as const, provider: 'sharpen-model', name: 'Seiza sharpen model',
+      state: 'ready' as const, version: 'sharpen-v1-s102 cpu f32, seiza-model 0.1.0',
+      this_server: true, workers: [],
+    };
+    const withSharpen = (
+      provider: typeof sharpenMissing | typeof sharpenReady,
+      sharpen: { model?: string; problem?: string },
+      download = seizaReady.download,
+    ): RcAstroCapabilities => {
+      const base = answer({
+        ...seizaReady,
+        installed: { ...seizaReady.installed, sharpen },
+        download,
+      }, true);
+      return { ...base, providers: [...base.providers!, provider] };
+    };
+    let state = withSharpen(sharpenMissing, { problem: 'The sharpen model is not installed' });
+    const requested: unknown[] = [];
+    server.use(
+      http.get('/api/tools/rc-astro', () => ok(state)),
+      http.post('/api/tools/noise-model/download', async ({ request }) => {
+        requested.push(await request.json());
+        const download = {
+          running: true, part: 'sharpen_model' as const, message: 'Downloading body-f32.onnx…',
+        };
+        state = withSharpen(sharpenMissing, { problem: 'The sharpen model is not installed' }, download);
+        return ok(download);
+      }),
+    );
+    render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+
+    await screen.findByText('Seiza sharpen model');
+    // Both sharpening providers are listed, BlurXTerminator first.
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-provider]')]
+      .map((element) => element.dataset.provider);
+    expect(rows.slice(0, 2)).toEqual(['bxt', 'sharpen-model']);
+    expect(row('sharpen-model').getByText('Sharpening')).toBeInTheDocument();
+    expect(row('sharpen-model').getByText('Not installed')).toBeInTheDocument();
+    expect(row('sharpen-model').getByText(/The sharpen model is not installed on this server/))
+      .toBeInTheDocument();
+    // "Not installed" is the row's state, not a problem to repeat.
+    expect(row('sharpen-model').queryByText('The sharpen model is not installed')).toBeNull();
+    // ONNX Runtime and the noise model are installed, so nothing else is offered.
+    expect(screen.queryByRole('button', { name: 'Download ONNX Runtime and the noise model' })).toBeNull();
+    expect(requested).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Download the sharpen model' }));
+    expect(requested).toEqual([{ parts: ['sharpen_model'] }]);
+    const progress = await screen.findByRole('status');
+    expect(progress).toHaveTextContent('Downloading body-f32.onnx…');
+    expect(row('sharpen-model').getByRole('button')).toHaveTextContent('Downloading…');
+    // One download at a time.
+    expect(screen.getByRole('button', { name: 'Update the noise model' })).toBeDisabled();
+
+    // Once it is installed, the row offers an update and shows a problem
+    // the server reports with the model.
+    state = withSharpen(sharpenReady, { model: 'sharpen-v1-s102', problem: 'no backend here is on its card' });
+    await waitFor(() => expect(
+      screen.getByRole('button', { name: 'Update the sharpen model' })
+    ).toBeEnabled(), { timeout: 4000 });
+    expect(row('sharpen-model').getByText('Ready')).toBeInTheDocument();
+    expect(row('sharpen-model').getByText('no backend here is on its card')).toBeInTheDocument();
   });
 
   it('lists the RC-Astro tools of a server that sends no provider list', async () => {

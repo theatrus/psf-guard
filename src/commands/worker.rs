@@ -202,9 +202,9 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-worker")),
         tools: LocalTools {
             rc_astro,
-            // A worker runs the model on the backend Seiza picks for this
+            // A worker runs a model on the backend Seiza picks for this
             // machine; the server's GPU switch is for the server's own runs.
-            noise_model: Some(crate::remote_work::noise_model::SeizaEngine::new(
+            seiza_models: Some(crate::remote_work::noise_model::SeizaEngine::new(
                 crate::remote_work::noise_model::Config::new(
                     args.onnxruntime.map(PathBuf::from),
                     true,
@@ -656,16 +656,17 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
     .await?;
     offers.slots = options.slots;
     if offers.rc_astro.is_empty() {
-        // Without RC-Astro tools, a worker may still take stack builds.
-        let model = offers
+        // Without RC-Astro tools, a worker may still take stack builds and
+        // run Seiza's models.
+        let models = offers
             .steps
             .iter()
-            .any(|offer| offer.provider == crate::remote_work::noise_model::TOOL);
-        let then = match (offers.work.is_empty(), model) {
+            .any(|offer| !crate::remote_work::steps::is_rc_astro(&offer.provider));
+        let then = match (offers.work.is_empty(), models) {
             (true, false) => "this worker has no work to accept yet",
-            (true, true) => "this worker accepts the noise model only",
+            (true, true) => "this worker accepts Seiza's models only",
             (false, false) => "this worker accepts stack builds only",
-            (false, true) => "this worker accepts stack builds and the noise model",
+            (false, true) => "this worker accepts stack builds and Seiza's models",
         };
         match (&options.tools.rc_astro, problem) {
             (None, _) if !options.work.takes_rc_astro() => {
@@ -699,25 +700,37 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
             );
         }
     }
-    let model = offers
-        .steps
-        .iter()
-        .find(|offer| offer.provider == crate::remote_work::noise_model::TOOL);
-    match (model, &options.tools.noise_model) {
-        (Some(offer), _) => tracing::info!(
-            "Accepts the noise model {}",
-            crate::remote_work::noise_model::display_version(&offer.schema.cli_version)
-        ),
-        (None, Some(engine)) if options.work.takes_noise_model() => {
-            let engine = Arc::clone(engine);
-            let missing = tokio::task::spawn_blocking(move || engine.identity().err()).await?;
-            tracing::info!(
-                "This worker does not run the noise model: {}. Run `psf-guard noise-model \
-                 download` on this computer, then restart the worker",
-                missing.unwrap_or_else(|| "it is not installed".into())
-            );
+    for model in crate::remote_work::noise_model::Model::ALL {
+        let noun = model.noun();
+        let offer = offers
+            .steps
+            .iter()
+            .find(|offer| offer.provider == model.tool());
+        match (offer, &options.tools.seiza_models) {
+            (Some(offer), _) => tracing::info!(
+                "Accepts the {noun} {}",
+                crate::remote_work::noise_model::display_version(&offer.schema.cli_version)
+            ),
+            (None, Some(engine)) if options.work.takes_model(model) => {
+                let engine = Arc::clone(engine);
+                let missing =
+                    tokio::task::spawn_blocking(move || engine.identity(model).err()).await?;
+                let download = match model {
+                    crate::remote_work::noise_model::Model::Noise => {
+                        "psf-guard noise-model download"
+                    }
+                    crate::remote_work::noise_model::Model::Sharpen => {
+                        "psf-guard noise-model download --sharpen-model"
+                    }
+                };
+                tracing::info!(
+                    "This worker does not run the {noun}: {}. Run `{download}` on this \
+                     computer, then restart the worker",
+                    missing.unwrap_or_else(|| "it is not installed".into())
+                );
+            }
+            (None, _) => {}
         }
-        (None, _) => {}
     }
     let registration = Registration {
         protocol: PROTOCOL_VERSION,

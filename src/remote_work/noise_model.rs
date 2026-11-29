@@ -1,20 +1,24 @@
-//! Seiza's learned noise model over one image, as a worker task.
+//! One of Seiza's learned models over one image, as a worker task: the
+//! noise model or the sharpen model.
 //!
-//! The model is a step of the processing chain beside the RC-Astro tools:
-//! it runs after sharpening and before star removal, and needs no RC-Astro
-//! license. The server writes the image to `input.fits` and sends which
-//! model the step runs and how much of the noise to remove. The worker runs
-//! the model and writes `processed.fits`.
+//! A model is a step of the processing chain beside the RC-Astro tools, and
+//! needs no RC-Astro license: the sharpen model is a sharpening step, which
+//! runs first, and the noise model a noise reduction step, which runs after
+//! sharpening and before star removal. The server writes the image to
+//! `input.fits` and sends which model the step runs and the step's
+//! settings. The worker runs the model and writes `processed.fits`.
 //!
-//! `seiza-model` links nothing native. It runs the model through ONNX
+//! `seiza-model` links nothing native. It runs a model through ONNX
 //! Runtime, which is opened at run time from a library on disk. PSF Guard
-//! never fetches the library or the model by itself: a person downloads them
+//! never fetches the library or a model by itself: a person downloads them
 //! (see [`install`]), or gives the path of an ONNX Runtime they installed.
-//! Until both are present the step is not offered.
+//! A model's step is not offered until its files and ONNX Runtime are both
+//! present.
 //!
-//! The model itself, where its downloads are found and what identifies a
-//! run are in `psf_studio_core::noise_model`, which PSF Studio runs too;
-//! this module re-exports them at the paths PSF Guard has always used.
+//! The models themselves, where their downloads are found and what
+//! identifies a run are in `psf_studio_core::noise_model`, which PSF Studio
+//! runs too; this module re-exports them at the paths PSF Guard has always
+//! used.
 
 pub use psf_studio_core::noise_model::install;
 
@@ -22,8 +26,9 @@ use std::path::Path;
 
 pub use psf_studio_core::noise_model::{
     default_folder, display_version, Amounts, BackendLine, Config, Engine, Identity, Installed,
-    SeizaEngine, FOLDER_VARIABLE, GRAIN, LIBRARY_FILE, MODEL_MISSING, MOTTLE, NAME,
-    RUNTIME_MISSING, TOOL,
+    Model, ModelState, SeizaEngine, Settings, Sharpening, FOLDER_VARIABLE, GRAIN, LIBRARY_FILE,
+    MODEL_MISSING, MOTTLE, NAME, RUNTIME_MISSING, SHARPEN_MODEL_MISSING, SHARPEN_NAME,
+    SHARPEN_TOOL, TOOL,
 };
 use seiza_stacking::{ExternalToolRequest, ExternalToolSchema};
 use serde::{Deserialize, Serialize};
@@ -40,7 +45,10 @@ pub struct StepSpec {
     /// it. A worker whose own differs fails the task instead of writing
     /// other pixels under this identity.
     pub version: String,
-    pub amounts: Amounts,
+    /// What the step asks of its model: `amounts` for the noise model, as
+    /// its task has always had, or `sharpen` for the sharpen model.
+    #[serde(flatten)]
+    pub settings: Settings,
     /// A person waits for the result.
     #[serde(default)]
     pub person: bool,
@@ -54,18 +62,22 @@ pub struct StepSpec {
 pub const NOT_INSTALLED: &str =
     "The noise model is not installed on this server or on a connected worker. \
      Open Settings › Processing › Processing tools and click Download";
+/// The message when no machine has the sharpen model, with what to do.
+pub const SHARPEN_NOT_INSTALLED: &str =
+    "The sharpen model is not installed on this server or on a connected worker. \
+     Open Settings › Processing › Processing tools and click Download";
 
-/// Seiza's noise model as a provider of processing steps.
-pub struct SeizaNoiseEngine;
+/// One of Seiza's models as a provider of processing steps.
+pub struct SeizaModelEngine(pub Model);
 
-impl super::steps::StepRunner for SeizaNoiseEngine {
+impl super::steps::StepRunner for SeizaModelEngine {
     fn offers(&self, tools: &super::LocalTools) -> (Vec<ExternalToolSchema>, Option<String>) {
         // What is missing is not a problem to report: the model is an
         // optional download.
         let schema = tools
-            .noise_model
+            .seiza_models
             .as_ref()
-            .and_then(|engine| engine.identity().ok())
+            .and_then(|engine| engine.identity(self.0).ok())
             .map(|identity| identity.schema());
         (schema.into_iter().collect(), None)
     }
@@ -80,7 +92,7 @@ impl super::steps::StepRunner for SeizaNoiseEngine {
     ) -> Result<serde_json::Value, String> {
         serde_json::to_value(StepSpec {
             version: schema.cli_version.clone(),
-            amounts: Amounts::from_request(request)?,
+            settings: Settings::from_schema(schema, request)?,
             person,
             threads,
         })
@@ -91,10 +103,11 @@ impl super::steps::StepRunner for SeizaNoiseEngine {
         vec![(PROCESSED.into(), true)]
     }
 
-    /// Seiza's model keeps the image's holes from the network itself, as
-    /// the model's card asks.
+    /// The noise model keeps the image's holes from the network itself, as
+    /// its card asks. The sharpen model's card has no such guard, so the
+    /// chain fills the holes before it runs.
     fn reads_holes(&self) -> bool {
-        true
+        self.0 == Model::Noise
     }
 
     fn run(
@@ -102,17 +115,24 @@ impl super::steps::StepRunner for SeizaNoiseEngine {
         payload: serde_json::Value,
         context: super::steps::RunContext<'_>,
     ) -> Result<serde_json::Value, String> {
+        let noun = self.0.noun();
         let spec: StepSpec = serde_json::from_value(payload)
-            .map_err(|error| format!("The noise model task could not be read: {error}"))?;
+            .map_err(|error| format!("The {noun} task could not be read: {error}"))?;
+        if spec.settings.kind() != self.0 {
+            return Err(format!(
+                "The {noun} task carries the settings of the {}",
+                spec.settings.kind().noun()
+            ));
+        }
         let tools = context.tools;
         let engine = tools
-            .noise_model
+            .seiza_models
             .as_ref()
-            .ok_or_else(|| "The noise model is not installed on this worker".to_string())?;
+            .ok_or_else(|| format!("The {noun} is not installed on this worker"))?;
         let input = context
             .inputs
             .get(INPUT)
-            .ok_or_else(|| "The noise model task has no input image".to_string())?;
+            .ok_or_else(|| format!("The {noun} task has no input image"))?;
         // On this server the job that waits for the step already leased its
         // workers, and the step runs on those. Leasing again would be left
         // one thread, since the job holds the budget.
@@ -161,7 +181,13 @@ impl super::steps::StepRunner for SeizaNoiseEngine {
     }
 
     fn missing(&self) -> (&'static str, super::steps::Remedy) {
-        (NOT_INSTALLED, super::steps::Remedy::DownloadNoiseModel)
+        match self.0 {
+            Model::Noise => (NOT_INSTALLED, super::steps::Remedy::DownloadNoiseModel),
+            Model::Sharpen => (
+                SHARPEN_NOT_INSTALLED,
+                super::steps::Remedy::DownloadSharpenModel,
+            ),
+        }
     }
 }
 
@@ -176,7 +202,8 @@ pub fn run(
     stop: &(dyn Fn() -> bool + Sync),
     progress: &(dyn Fn(f32) + Sync),
 ) -> Result<StepResult, String> {
-    let here = engine.identity()?;
+    let model = spec.settings.kind();
+    let here = engine.identity(model)?;
     if here.version() != spec.version {
         return Err(format!(
             "This machine runs {}, not the {} the step was planned with. Apply the processing again",
@@ -186,9 +213,9 @@ pub fn run(
     }
     let image = super::rc_astro::read_image(input)?;
     // Seiza does its own parallel work in the calling thread's pool.
-    let pool = crate::concurrency::ComputePool::take("noise-model", threads)
-        .map_err(|error| format!("The noise model could not start its threads: {error}"))?;
-    let processed = pool.install(|| engine.denoise(&here, &image, spec.amounts, stop, progress))?;
+    let pool = crate::concurrency::ComputePool::take(model.tool(), threads)
+        .map_err(|error| format!("The {} could not start its threads: {error}", model.noun()))?;
+    let processed = pool.install(|| engine.run(&here, &image, spec.settings, stop, progress))?;
     super::rc_astro::write_image(&output_dir.join(PROCESSED), &processed)?;
     Ok(StepResult {
         device: Some(here.backend),
@@ -196,8 +223,9 @@ pub fn run(
     })
 }
 
-/// A stand-in for tests, which have no ONNX Runtime: it "removes noise" by
-/// moving each pixel toward zero by the grain amount.
+/// A stand-in for tests, which have no ONNX Runtime: the noise model
+/// "removes noise" by moving each pixel toward zero by the grain amount,
+/// and the sharpen model multiplies each pixel by the stars' share.
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
@@ -206,16 +234,24 @@ pub(crate) mod testing {
     use std::sync::Arc;
 
     pub(crate) struct FixedEngine {
-        pub identity: Result<Identity, String>,
+        /// The models this machine has, or why it runs none.
+        pub models: Result<Vec<Identity>, String>,
         pub runs: AtomicUsize,
         /// The size of the pool the last run was given.
         pub threads: AtomicUsize,
     }
 
     impl FixedEngine {
+        /// A machine with one model. A name that starts with `sharpen` is
+        /// a sharpen model's.
         pub(crate) fn new(model: &str) -> Arc<Self> {
+            Self::with(&[model])
+        }
+
+        /// A machine with each of `models`.
+        pub(crate) fn with(models: &[&str]) -> Arc<Self> {
             Arc::new(Self {
-                identity: Ok(identity(model)),
+                models: Ok(models.iter().map(|model| identity(model)).collect()),
                 runs: AtomicUsize::new(0),
                 threads: AtomicUsize::new(0),
             })
@@ -223,7 +259,7 @@ pub(crate) mod testing {
 
         pub(crate) fn missing(problem: &str) -> Arc<Self> {
             Arc::new(Self {
-                identity: Err(problem.into()),
+                models: Err(problem.into()),
                 runs: AtomicUsize::new(0),
                 threads: AtomicUsize::new(0),
             })
@@ -238,35 +274,50 @@ pub(crate) mod testing {
             backend: "cpu".into(),
             precision: "f32".into(),
             runtime: "1.31.1".into(),
+            sharpen: model.starts_with("sharpen").then_some(
+                psf_studio_core::noise_model::SharpenCard {
+                    stars: 0.5,
+                    rest: 0.75,
+                    sharpest: 0.25,
+                },
+            ),
         }
     }
 
     impl Engine for FixedEngine {
-        fn identity(&self) -> Result<Identity, String> {
-            self.identity.clone()
+        fn identity(&self, model: Model) -> Result<Identity, String> {
+            self.models
+                .clone()?
+                .into_iter()
+                .find(|identity| identity.kind() == model)
+                .ok_or_else(|| model.missing().to_string())
         }
 
-        fn denoise(
+        fn run(
             &self,
             wanted: &Identity,
             image: &LinearImage,
-            amounts: Amounts,
+            settings: Settings,
             stop: &(dyn Fn() -> bool + Sync),
             progress: &(dyn Fn(f32) + Sync),
         ) -> Result<LinearImage, String> {
-            if self.identity.as_ref() != Ok(wanted) {
+            if self.identity(settings.kind()).as_ref() != Ok(wanted) {
                 return Err("This machine runs another model".into());
             }
             if stop() {
-                return Err("The noise model was stopped".into());
+                return Err(format!("The {} was stopped", settings.kind().noun()));
             }
             self.runs.fetch_add(1, Ordering::SeqCst);
             self.threads
                 .store(rayon::current_num_threads(), Ordering::SeqCst);
             progress(1.0);
+            let factor = match settings {
+                Settings::Noise(amounts) => 1.0 - amounts.grain,
+                Settings::Sharpen(asked) => asked.stars,
+            };
             let mut output = image.clone();
             for sample in &mut output.data {
-                *sample *= 1.0 - amounts.grain;
+                *sample *= factor;
             }
             Ok(output)
         }
@@ -288,10 +339,10 @@ mod tests {
         let engine = testing::FixedEngine::new("noise-v1");
         let spec = StepSpec {
             version: testing::identity("noise-v1").version(),
-            amounts: Amounts {
+            settings: Settings::Noise(Amounts {
                 grain: 0.5,
                 mottle: 0.5,
-            },
+            }),
             person: true,
             threads: 0,
         };
@@ -329,68 +380,121 @@ mod tests {
         .is_err());
     }
 
-    /// A real run through the worker task, for a computer that has the
-    /// downloads: set `PSF_GUARD_NOISE_MODEL_DIR` to their folder and
-    /// `PSF_GUARD_NOISE_MODEL_REAL_INPUT` to a linear stack, then run
-    /// `cargo test the_real_model -- --ignored --nocapture`.
     #[test]
-    #[ignore = "needs ONNX Runtime, the model and a real stack"]
-    fn the_real_model_denoises_a_real_stack() {
+    fn the_sharpen_model_s_task_carries_its_settings_and_runs_its_model() {
+        use crate::remote_work::steps::StepRunner;
+        let folder = tempfile::tempdir().unwrap();
+        let input = folder.path().join(INPUT);
+        let image = LinearImage::new(2, 1, 1, vec![1.0, 4.0]).unwrap();
+        crate::remote_work::rc_astro::write_image(&input, &image).unwrap();
+        let engine = testing::FixedEngine::with(&["noise-v1", "sharpen-v1"]);
+        let schema = testing::identity("sharpen-v1").schema();
+        // The server plans the step with the schema: a setting the step
+        // leaves out is the model's card's.
+        let request = ExternalToolRequest {
+            tool: SHARPEN_TOOL.into(),
+            parameters: vec![(
+                "hold_noise".into(),
+                seiza_stacking::ExternalParameterValue::Float(1.0),
+            )],
+            device: None,
+        };
+        let payload = SeizaModelEngine(Model::Sharpen)
+            .payload(&schema, &request, &[], true, 3)
+            .unwrap();
+        assert_eq!(payload["version"], schema.cli_version);
+        assert_eq!(payload["sharpen"]["stars"], 0.5);
+        assert_eq!(payload["sharpen"]["hold_noise"], 1.0);
+        assert!(payload.get("amounts").is_none(), "{payload}");
+        let spec: StepSpec = serde_json::from_value(payload).unwrap();
+        assert_eq!(spec.settings.kind(), Model::Sharpen);
+        let result = run(
+            engine.as_ref(),
+            &spec,
+            &input,
+            folder.path(),
+            2,
+            &|| false,
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(result.device.as_deref(), Some("cpu"));
+        let written =
+            crate::remote_work::rc_astro::read_image(&folder.path().join(PROCESSED)).unwrap();
+        // The stand-in multiplies by the stars' share.
+        assert_eq!(written.data, [0.5, 2.0]);
+        // A machine without the sharpen model fails the task.
+        let noise_only = testing::FixedEngine::new("noise-v1");
+        let refused = run(
+            noise_only.as_ref(),
+            &spec,
+            &input,
+            folder.path(),
+            1,
+            &|| false,
+            &|_| {},
+        )
+        .unwrap_err();
+        assert_eq!(refused, SHARPEN_MODEL_MISSING);
+        // The chain fills an image's holes for the sharpen model, and
+        // leaves them to the noise model.
+        assert!(!SeizaModelEngine(Model::Sharpen).reads_holes());
+        assert!(SeizaModelEngine(Model::Noise).reads_holes());
+    }
+
+    #[test]
+    fn a_noise_model_task_is_written_as_it_was_before_the_sharpen_model() {
+        use crate::remote_work::steps::StepRunner;
+        let schema = testing::identity("noise-v1").schema();
+        let request = ExternalToolRequest {
+            tool: TOOL.into(),
+            parameters: Vec::new(),
+            device: None,
+        };
+        let payload = SeizaModelEngine(Model::Noise)
+            .payload(&schema, &request, &[], false, 0)
+            .unwrap();
+        let mut fields: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort();
+        assert_eq!(fields, ["amounts", "person", "threads", "version"]);
+        // A task from a server older than the sharpen model reads as a
+        // noise model task.
+        let old = serde_json::json!({
+            "version": "v",
+            "amounts": { "grain": 0.25, "mottle": 0.5 },
+        });
+        let spec: StepSpec = serde_json::from_value(old).unwrap();
+        assert_eq!(
+            spec.settings,
+            Settings::Noise(Amounts {
+                grain: 0.25,
+                mottle: 0.5
+            })
+        );
+    }
+
+    /// A real run of each installed model through the worker task, for a
+    /// computer that has the downloads: set `PSF_GUARD_NOISE_MODEL_DIR` to
+    /// their folder and `PSF_GUARD_NOISE_MODEL_REAL_INPUT` to a linear
+    /// stack, then run
+    /// `cargo test the_real_models -- --ignored --nocapture`.
+    /// `PSF_GUARD_NOISE_MODEL_REAL_OUTPUT` names a folder to keep each
+    /// model's result in.
+    #[test]
+    #[ignore = "needs ONNX Runtime, a model and a real stack"]
+    fn the_real_models_process_a_real_stack() {
+        use crate::remote_work::steps::StepRunner;
         let input = PathBuf::from(
             std::env::var_os("PSF_GUARD_NOISE_MODEL_REAL_INPUT")
                 .expect("set PSF_GUARD_NOISE_MODEL_REAL_INPUT to a linear stack"),
         );
         let engine = SeizaEngine::new(Config::new(None, true));
-        let identity = engine.identity().unwrap();
-        println!("runs {}", display_version(&identity.version()));
-        let folder = tempfile::tempdir().unwrap();
         let before = crate::remote_work::rc_astro::read_image(&input).unwrap();
-        let task_input = folder.path().join(INPUT);
-        crate::remote_work::rc_astro::write_image(&task_input, &before).unwrap();
-        let spec = StepSpec {
-            version: identity.version(),
-            amounts: Amounts {
-                grain: 0.7,
-                mottle: 0.9,
-            },
-            person: true,
-            threads: 0,
-        };
-        struct Quiet;
-        impl crate::remote_work::TaskReport for Quiet {
-            fn fraction(&mut self, _: f32) {}
-            fn event(&mut self, _: serde_json::Value) {}
-        }
-        let started = std::time::Instant::now();
-        crate::remote_work::execute(
-            crate::remote_work::protocol::TaskKind::ProcessingStep,
-            serde_json::to_value(crate::remote_work::steps::StepSpec {
-                category: crate::remote_work::steps::Category::Denoise,
-                provider: TOOL.into(),
-                payload: serde_json::to_value(&spec).unwrap(),
-            })
-            .unwrap(),
-            &std::collections::BTreeMap::from([(INPUT.to_string(), task_input)]),
-            folder.path(),
-            folder.path(),
-            &crate::remote_work::LocalTools {
-                noise_model: Some(engine),
-                slots: 1,
-                ..Default::default()
-            },
-            &crate::concurrency::Stop::new(),
-            &mut Quiet,
-        )
-        .unwrap();
-        println!(
-            "{}×{}×{} in {:.1} s",
-            before.width,
-            before.height,
-            before.channels,
-            started.elapsed().as_secs_f64()
-        );
-        let after =
-            crate::remote_work::rc_astro::read_image(&folder.path().join(PROCESSED)).unwrap();
         // The noise as the spread of each pixel's difference from its
         // right-hand neighbour.
         let spread = |image: &LinearImage| {
@@ -405,15 +509,92 @@ mod tests {
             differences.sort_by(f32::total_cmp);
             differences[differences.len() / 2]
         };
-        let (noise_before, noise_after) = (spread(&before), spread(&after));
-        println!("median neighbour difference {noise_before} before, {noise_after} after");
-        assert_eq!(
-            (after.width, after.height, after.channels),
-            (before.width, before.height, before.channels)
-        );
-        assert!(noise_after < noise_before);
-        if let Some(keep) = std::env::var_os("PSF_GUARD_NOISE_MODEL_REAL_OUTPUT") {
-            std::fs::copy(folder.path().join(PROCESSED), keep).unwrap();
+        let brightest = |image: &LinearImage| {
+            image
+                .data
+                .iter()
+                .copied()
+                .filter(|sample| sample.is_finite())
+                .fold(f32::MIN, f32::max)
+        };
+        struct Quiet;
+        impl crate::remote_work::TaskReport for Quiet {
+            fn fraction(&mut self, _: f32) {}
+            fn event(&mut self, _: serde_json::Value) {}
         }
+        let mut ran = 0;
+        for model in Model::ALL {
+            let identity = match engine.identity(model) {
+                Ok(identity) => identity,
+                Err(why) => {
+                    println!("{}: not run ({why})", model.name());
+                    continue;
+                }
+            };
+            println!("runs {}", display_version(&identity.version()));
+            let folder = tempfile::tempdir().unwrap();
+            let task_input = folder.path().join(INPUT);
+            crate::remote_work::rc_astro::write_image(&task_input, &before).unwrap();
+            // The task as the server makes it, with the schema's defaults.
+            let request = ExternalToolRequest {
+                tool: model.tool().into(),
+                parameters: Vec::new(),
+                device: None,
+            };
+            let payload = SeizaModelEngine(model)
+                .payload(&identity.schema(), &request, &[], true, 0)
+                .unwrap();
+            let started = std::time::Instant::now();
+            crate::remote_work::execute(
+                crate::remote_work::protocol::TaskKind::ProcessingStep,
+                serde_json::to_value(crate::remote_work::steps::StepSpec {
+                    category: crate::remote_work::steps::category_of(model.tool()).unwrap(),
+                    provider: model.tool().into(),
+                    payload,
+                })
+                .unwrap(),
+                &std::collections::BTreeMap::from([(INPUT.to_string(), task_input)]),
+                folder.path(),
+                folder.path(),
+                &crate::remote_work::LocalTools {
+                    seiza_models: Some(engine.clone()),
+                    slots: 1,
+                    ..Default::default()
+                },
+                &crate::concurrency::Stop::new(),
+                &mut Quiet,
+            )
+            .unwrap();
+            let after =
+                crate::remote_work::rc_astro::read_image(&folder.path().join(PROCESSED)).unwrap();
+            println!(
+                "{}: {}×{}×{} in {:.1} s; median neighbour difference {} before, {} after; \
+                 brightest sample {} before, {} after",
+                model.name(),
+                before.width,
+                before.height,
+                before.channels,
+                started.elapsed().as_secs_f64(),
+                spread(&before),
+                spread(&after),
+                brightest(&before),
+                brightest(&after)
+            );
+            assert_eq!(
+                (after.width, after.height, after.channels),
+                (before.width, before.height, before.channels)
+            );
+            match model {
+                Model::Noise => assert!(spread(&after) < spread(&before)),
+                // A star made narrower is brighter at its middle.
+                Model::Sharpen => assert!(brightest(&after) > brightest(&before)),
+            }
+            if let Some(keep) = std::env::var_os("PSF_GUARD_NOISE_MODEL_REAL_OUTPUT") {
+                let kept = PathBuf::from(keep).join(format!("{}.fits", model.tool()));
+                std::fs::copy(folder.path().join(PROCESSED), kept).unwrap();
+            }
+            ran += 1;
+        }
+        assert!(ran > 0, "neither model is installed");
     }
 }

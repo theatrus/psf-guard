@@ -416,7 +416,7 @@ pub fn run_tool<H: ToolHost + ?Sized>(
 }
 
 /// What runs the steps of providers that are not RC-Astro's tools on this
-/// computer, such as Seiza's noise model. A [`LocalHost`] asks the engine
+/// computer, such as one of Seiza's models. A [`LocalHost`] asks the engine
 /// registered for a provider in place of rc-astro.
 pub trait ToolEngine: Send + Sync {
     /// The keys of the providers this engine runs, as
@@ -452,21 +452,23 @@ pub trait ToolEngine: Send + Sync {
     ) -> Result<ProcessedStackImage, String>;
 }
 
-/// Seiza's noise model as an engine a [`LocalHost`] runs: its one tool,
+/// One of Seiza's models as an engine a [`LocalHost`] runs: its one tool,
 /// with the schema and the reasons the model gives.
 #[cfg(feature = "noise-model")]
-impl ToolEngine for crate::noise_model::NoiseModel {
+impl ToolEngine for crate::noise_model::ModelTool {
     fn providers(&self) -> Vec<&'static str> {
-        Self::tools().iter().map(|tool| tool.key).collect()
+        vec![self.tool().key]
     }
 
     fn schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
         self.tool_schema(provider)
     }
 
-    /// The model keeps the image's holes from the network itself.
+    /// The noise model keeps the image's holes from the network itself.
+    /// The sharpen model's card has no such guard, so the chain fills the
+    /// holes before it runs.
     fn reads_holes(&self) -> bool {
-        true
+        self.model() == crate::noise_model::Model::Noise
     }
 
     fn run(
@@ -600,7 +602,7 @@ impl ToolHost for LocalHost {
                     ))
                 }
             }
-            Engine::SeizaNoiseModel => {
+            Engine::SeizaNoiseModel | Engine::SeizaSharpenModel => {
                 Err(format!("{} does not run in this program yet", known.name))
             }
         }
@@ -701,6 +703,14 @@ mod tests {
         // starts a chain of its own.
         assert!(grow(&[tool("nxt")], "bxt").is_none());
         assert!(grow(&[tool("nxt")], "noise-model").is_none());
+        // The sharpen model is a sharpening tool: it goes before noise
+        // reduction, and never after BlurXTerminator in one chain.
+        assert_eq!(
+            grow(&[tool("sharpen-model")], "noise-model").unwrap(),
+            ["sharpen-model", "noise-model"]
+        );
+        assert!(grow(&[tool("bxt")], "sharpen-model").is_none());
+        assert!(grow(&[tool("noise-model")], "sharpen-model").is_none());
         assert!(grow(&[tool("unknown")], "sxt").is_none());
     }
 
@@ -835,6 +845,119 @@ mod tests {
         let stopped = CancelSignal::new(|| true);
         assert!(run_tool(&host, &run, &|_, _| {}, Some(&stopped)).is_err());
         assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    /// A stand-in for Seiza's models: it gives the identity it was made
+    /// with, or the problem, and doubles every sample.
+    #[cfg(feature = "noise-model")]
+    struct Doubling(Result<crate::noise_model::Identity, String>);
+
+    #[cfg(feature = "noise-model")]
+    impl crate::noise_model::Engine for Doubling {
+        fn identity(
+            &self,
+            _model: crate::noise_model::Model,
+        ) -> Result<crate::noise_model::Identity, String> {
+            self.0.clone()
+        }
+
+        fn run(
+            &self,
+            _wanted: &crate::noise_model::Identity,
+            image: &LinearImage,
+            _settings: crate::noise_model::Settings,
+            _stop: &(dyn Fn() -> bool + Sync),
+            _progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<LinearImage, String> {
+            // The chain filled the holes: the sharpen model's card has no
+            // guard for them.
+            assert!(image.data.iter().all(|sample| sample.is_finite()));
+            let mut image = image.clone();
+            image.data.iter_mut().for_each(|sample| *sample *= 2.0);
+            Ok(image)
+        }
+    }
+
+    #[cfg(feature = "noise-model")]
+    #[test]
+    fn the_sharpen_model_is_listed_beside_blurxterminator_and_says_why_it_cannot_run() {
+        use crate::noise_model::{testing::identity, Model, ModelTool, RUNTIME_MISSING};
+        let host_with = |engine: Doubling| {
+            LocalHost::with_rc_astro(None).with_engine(Box::new(ModelTool::with_engine(
+                Arc::new(engine),
+                Model::Sharpen,
+                1,
+            )))
+        };
+        let missing = host_with(Doubling(Err(RUNTIME_MISSING.into())));
+        let listed = list_tools(&missing);
+        let sharpeners: Vec<&serde_json::Value> = listed
+            .iter()
+            .filter(|tool| tool["category"] == "sharpen")
+            .collect();
+        assert_eq!(sharpeners.len(), 2);
+        assert_eq!(sharpeners[0]["key"], "bxt");
+        assert_eq!(sharpeners[1]["key"], steps::SHARPEN_MODEL);
+        assert_eq!(sharpeners[1]["name"], steps::SHARPEN_MODEL_NAME);
+        assert!(sharpeners[1]["schema"].is_null());
+        let why = sharpeners[1]["unavailable"].as_str().unwrap();
+        assert!(
+            why.starts_with("The Seiza sharpen model cannot run here: ONNX Runtime"),
+            "{why}"
+        );
+        // The noise model has no engine on this host, so it says so itself.
+        assert!(missing.schema(steps::NOISE_MODEL).is_err());
+
+        let host = host_with(Doubling(Ok(identity("sharpen-v1"))));
+        let schema = host.schema(steps::SHARPEN_MODEL).unwrap();
+        assert_eq!(schema.parameters[0].name, "stars");
+        assert!(!host.reads_holes(steps::SHARPEN_MODEL));
+        // A run: the hole stays a hole, and the result is kept by the
+        // model's identity and the step's settings.
+        let folder = tempfile::tempdir().unwrap();
+        let image = LinearImage::new(2, 2, 1, vec![0.25, f32::NAN, 0.25, 0.25]).unwrap();
+        let run = |host: &LocalHost, settings: &[(&str, f64)]| {
+            let step = ProcessingStep {
+                provider: steps::SHARPEN_MODEL.to_string(),
+                parameters: settings
+                    .iter()
+                    .map(|(name, value)| {
+                        (
+                            name.to_string(),
+                            seiza_stacking::ExternalParameterValue::Float(*value),
+                        )
+                    })
+                    .collect(),
+            };
+            let chain = ToolChain::resolve(
+                host,
+                &ProcessingChain { steps: vec![step] },
+                "studio",
+                "mono:job:0",
+                "r1",
+                None,
+            )
+            .unwrap();
+            let outcome = run_tool_chain(
+                host,
+                folder.path(),
+                &chain,
+                &image,
+                &[],
+                None,
+                &mut |_, _| {},
+            )
+            .unwrap();
+            (chain.ids, outcome.image)
+        };
+        let (ids, sharpened) = run(&host, &[]);
+        assert_eq!(sharpened.data[0], 0.5);
+        assert!(sharpened.data[1].is_nan());
+        // Another setting, or another model, is another result.
+        assert_ne!(run(&host, &[("stars", 0.3)]).0, ids);
+        let other = host_with(Doubling(Ok(identity("sharpen-v2"))));
+        assert_ne!(run(&other, &[]).0, ids);
+        assert_eq!(run(&host, &[]).0, ids);
     }
 
     #[test]

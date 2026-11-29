@@ -3590,7 +3590,8 @@ button.
 
 **Catalogs and models (Settings).** Studio's **Settings** page, opened
 from the top bar or the start page, lists Gaia photometry, the star
-catalog, the blind index, the Seiza noise model and ONNX Runtime. Each
+catalog, the blind index, the Seiza noise model, the Seiza sharpen model
+and ONNX Runtime. Each
 row shows what Studio uses the item for, whether it is on this computer,
 its path and its size. A missing item has one button per source, with the
 source Studio prefers first:
@@ -3605,13 +3606,14 @@ source Studio prefers first:
    so the files are found while the server is not running. `calibrate.rs`
    and the plate solve read a catalog from Seiza's standard places when it
    is there and from the remembered folder otherwise
-   (`settings::catalog_source`, `calibration::GaiaSource::At`); the noise
-   model's folders are resolved the same way
-   (`settings::noise_config_from`).
+   (`settings::catalog_source`, `calibration::GaiaSource::At`); the
+   models' folders are resolved the same way
+   (`settings::noise_config_from`), each model on its own: Studio's own
+   models folder first, then the server's (`Config::more_models`).
 2. *A connected PSF Guard server on another computer.* **Download from
    *server*** downloads the server's copy
    (`GET /api/astrometry/catalogs/files/{key}`) into Seiza's standard
-   catalog folder, or for the noise model into the noise model folder,
+   catalog folder, or for a Seiza model into the noise model folder,
    through a partial file that is renamed once it is whole. A download
    whose connection broke off asks for the rest with a `Range` header, up
    to four times, and a later install goes on from the partial file. The
@@ -3622,7 +3624,7 @@ source Studio prefers first:
 3. *Seiza's public downloads.* **Install** runs the code PSF Guard's own
    installer runs, from `psf-studio-core`'s `downloads` feature:
    `catalog_install::install` for a catalog (verified against Seiza's
-   manifest), `noise_model::install::download_model` for the model, and
+   manifest), `noise_model::install::download_model` for a model, and
    `noise_model::install::download_runtime` for ONNX Runtime (verified
    against its SHA-256). Studio has no async runtime, so
    `run_download::until_stopped` starts one for the download and drops the
@@ -3630,14 +3632,15 @@ source Studio prefers first:
 
 ONNX Runtime is built for one kind of computer, so Studio never downloads
 a server's copy: it reads the copy of a server on this computer, or
-installs the public release. After the model or ONNX Runtime is installed,
+installs the public release. After a model or ONNX Runtime is installed,
 Studio reads its list of tools again. A process opens ONNX Runtime once;
 when Studio already opened another copy, the Tools controls explain that
 Studio must be restarted to use the new one.
 
 The server lists and sends only the files in its fixed list: the three
-catalogs it resolves, and the regular files under its noise model's
-`models` folder. A request names a key from the list, never a path. Both
+catalogs it resolves, and the regular files under its noise model
+folder's `models` folder, each model's under its own kind (`noise_model`
+or `sharpen_model`, by the task its card gives). A request names a key from the list, never a path. Both
 routes sit behind the API's sign-in; a Studio token may read them, as it
 may read any other `GET`.
 

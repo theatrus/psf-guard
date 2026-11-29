@@ -713,8 +713,8 @@ pub struct DbRegistry {
         skip_serializing_if = "Option::is_none"
     )]
     pub remote_workers: Option<RemoteWorkerSettings>,
-    /// The path of an ONNX Runtime a person installed for the noise model,
-    /// edited in Settings › Stacking. Additive within registry
+    /// The path of an ONNX Runtime a person installed for the noise model
+    /// and the sharpen model, edited in Settings › Stacking. Additive within registry
     /// v2; absent uses the ONNX Runtime PSF Guard downloaded. A block this
     /// version cannot read reads as absent.
     #[serde(

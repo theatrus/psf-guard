@@ -6,14 +6,34 @@ import { useRcAstroCapabilities } from './rcAstroSchema';
 import {
   NOISE_MODEL_PROVIDER,
   PROCESSING_CATEGORIES,
+  SHARPEN_MODEL_PROVIDER,
   processingCapabilitiesKey,
 } from './processingTools';
 import { openSettings } from '../utils/settingsIntent';
 import type {
   NoiseModelDownloadPart,
+  NoiseModelInstalled,
   ProcessingCapabilities,
   ProcessingProvider,
 } from '../api/types';
+
+/** Seiza's models among the providers: the part of a download that fetches
+ *  each, and what the server reports when it has none. */
+const SEIZA_MODELS = [
+  { provider: NOISE_MODEL_PROVIDER, part: 'model', noun: 'noise model',
+    missing: 'The noise model is not installed' },
+  { provider: SHARPEN_MODEL_PROVIDER, part: 'sharpen_model', noun: 'sharpen model',
+    missing: 'The sharpen model is not installed' },
+] as const;
+
+/** One model on the server: its name when it is installed, or why not. */
+function modelOnServer(
+  installed: NoiseModelInstalled | undefined,
+  part: (typeof SEIZA_MODELS)[number]['part'],
+): { model?: string; problem?: string } {
+  if (part === 'sharpen_model') return installed?.sharpen ?? {};
+  return { model: installed?.model, problem: installed?.model_problem };
+}
 
 function megabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -34,9 +54,9 @@ function machines(provider: ProcessingProvider): string {
 /**
  * Settings › Processing › Processing tools: every provider of a processing
  * step with its state, and what a person can do about it. The RC-Astro tools
- * show their license state and version. Seiza's noise model and the ONNX
- * Runtime it needs have downloads, which start only on a click, and a path
- * for an ONNX Runtime the person installed.
+ * show their license state and version. Seiza's noise model, its sharpen
+ * model and the ONNX Runtime they need have downloads, which start only on
+ * a click, and a path for an ONNX Runtime the person installed.
  */
 export default function ProcessingToolsSettings({
   canManage,
@@ -73,7 +93,7 @@ export default function ProcessingToolsSettings({
       queryClient.setQueryData<ProcessingCapabilities>(processingCapabilitiesKey, (current) =>
         current ? { ...current, seiza: saved } : current);
       setPath(null);
-      // A new path can change whether the noise model is ready.
+      // A new path can change whether Seiza's models are ready.
       return refresh();
     },
   });
@@ -109,7 +129,7 @@ export default function ProcessingToolsSettings({
           <h3 id="processing-tools-title">Processing tools</h3>
           <p>
             The tools that sharpen a stack, reduce its noise and remove its stars.
-            {seiza && ' PSF Guard downloads ONNX Runtime and the noise model only when you click Download.'}
+            {seiza && ' PSF Guard downloads ONNX Runtime and Seiza’s models only when you click Download.'}
           </p>
         </div>
       </div>
@@ -123,7 +143,10 @@ export default function ProcessingToolsSettings({
       )}
 
       {providers.map(({ provider, label }) => {
-        const isNoiseModel = !!seiza && provider.provider === NOISE_MODEL_PROVIDER;
+        const seizaModel = seiza
+          ? SEIZA_MODELS.find((model) => model.provider === provider.provider)
+          : undefined;
+        const onServer = seizaModel ? modelOnServer(installed, seizaModel.part) : {};
         const where = machines(provider);
         return (
           <div className="catalog-optional" data-provider={provider.provider} key={provider.provider}>
@@ -144,16 +167,17 @@ export default function ProcessingToolsSettings({
             <span className="catalog-optional-state" data-installed={provider.state === 'ready' ? 'true' : 'false'}>
               {stateLabel[provider.state]}
             </span>
-            {isNoiseModel ? (
+            {seizaModel ? (
               <button type="button" className="browse-button" disabled={busy}
-                aria-label={installed?.model ? 'Update the noise model' : 'Download the noise model'}
-                onClick={() => download.mutate(['model'])}>
-                {running && progress?.part === 'model' ? 'Downloading…' : installed?.model ? 'Update' : 'Download'}
+                aria-label={`${onServer.model ? 'Update' : 'Download'} the ${seizaModel.noun}`}
+                onClick={() => download.mutate([seizaModel.part])}>
+                {running && progress?.part === seizaModel.part
+                  ? 'Downloading…'
+                  : onServer.model ? 'Update' : 'Download'}
               </button>
             ) : <span />}
-            {isNoiseModel && installed?.model_problem
-              && installed.model_problem !== 'The noise model is not installed' && (
-              <small className="catalog-optional-error">{installed.model_problem}</small>
+            {seizaModel && onServer.problem && onServer.problem !== seizaModel.missing && (
+              <small className="catalog-optional-error">{onServer.problem}</small>
             )}
           </div>
         );
@@ -177,7 +201,7 @@ export default function ProcessingToolsSettings({
             <small>
               {installed.runtime_path
                 ?? (seiza.runtime_download
-                  ? `For the Seiza noise model · Microsoft’s ONNX Runtime ${seiza.runtime_download}, checked against its SHA-256`
+                  ? `For the Seiza noise model and the Seiza sharpen model · Microsoft’s ONNX Runtime ${seiza.runtime_download}, checked against its SHA-256`
                   : 'PSF Guard has no download for this computer. Install ONNX Runtime 1.17 or later and set its path.')}
             </small>
           </div>
@@ -201,7 +225,7 @@ export default function ProcessingToolsSettings({
         <div className="catalog-actions">
           <button type="button" className="save-button" disabled={busy}
             onClick={() => download.mutate(missing)}>
-            {busy ? 'Downloading…' : 'Download both'}
+            {busy ? 'Downloading…' : 'Download ONNX Runtime and the noise model'}
           </button>
         </div>
       )}

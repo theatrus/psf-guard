@@ -132,7 +132,8 @@ pub struct AppState {
     /// Process-global, single-flight Seiza catalog installation with progress
     /// that survives closing and reopening the Settings page.
     pub catalog_install: crate::server::catalog_install::CatalogInstallManager,
-    /// The download of ONNX Runtime and the noise model a person started.
+    /// The download of ONNX Runtime, the noise model or the sharpen model a
+    /// person started.
     pub noise_model_downloads: crate::server::noise_model::NoiseModelDownloads,
     /// The offline sky map install a person started in Settings.
     pub sky_map_installs: crate::server::sky_map_admin::SkyMapInstalls,

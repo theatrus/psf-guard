@@ -28,6 +28,33 @@
   highlights begin. Both keep each pixel's brightness when they change its
   color, keep an HDR picture's highlights, and take a mask and an opacity
   like any adjustment layer.
+- **Seiza sharpen model** is a new **Sharpening** tool beside
+  BlurXTerminator, in PSF Guard and in PSF Studio. It needs no RC-Astro
+  license: it runs Seiza's learned sharpen model through ONNX Runtime, as
+  the Seiza noise model does. Neither program downloads the model, about
+  1 GB, until you ask for it.
+  - In PSF Guard, click **Download** beside **Seiza sharpen model** in
+    **Settings › Processing › Processing tools**, then choose it under
+    **Sharpening** in a stack's **View processing**, a channel card or a
+    color build. On a worker, run `psf-guard-cli noise-model download
+    --sharpen-model`, or click **Download sharpen model** under **Seiza
+    models** in the desktop app's **Worker on this computer**, then restart
+    the worker. `--work sharpen-model` limits a worker to it.
+  - In PSF Studio, **Settings › Catalogs and models** has a **Seiza
+    sharpen model** row. Studio reads the model of a PSF Guard server on
+    the same computer where it is, downloads another server's copy, or
+    installs it from Seiza. The Sharpen menu of an input then lists
+    **Seiza sharpen model**.
+  - **Stars** and **Detail** set how far stars and everything else are
+    sharpened, and **Hold back fine noise** and **Hold back broad noise**
+    keep the model from sharpening noise. The model measures the image's
+    stars, so it cannot run on an image with too few of them. See [Seiza's
+    sharpen model](../STACKING_PREVIEWS.md#seizas-sharpen-model).
+- In **Settings › Processing › Processing tools**, the button that
+  downloads ONNX Runtime and the noise model together now reads
+  **Download ONNX Runtime and the noise model**; it read **Download
+  both**. In the desktop app's **Worker on this computer**, the **Noise
+  model** group is now **Seiza models**.
 - PSF Studio has a **Settings** page, opened from the top bar or the start
   page. **Catalogs and models** shows whether Gaia photometry, the star
   catalog, the blind index, the Seiza noise model and ONNX Runtime are on

@@ -1388,11 +1388,12 @@ async fn restore_processing(
     )
     .await
     .map_err(|error| match &error {
-        // A server with no rc-astro or noise model of its own waits for its
+        // A server with no rc-astro or Seiza model of its own waits for its
         // workers, which join again some time after a restart.
         AppError::BadRequest(message)
             if message.contains(crate::server::workers::rc_astro::NOT_INSTALLED)
-                || message.contains(crate::remote_work::noise_model::NOT_INSTALLED) =>
+                || message.contains(crate::remote_work::noise_model::NOT_INSTALLED)
+                || message.contains(crate::remote_work::noise_model::SHARPEN_NOT_INSTALLED) =>
         {
             NotRestored::Retry(message.clone())
         }

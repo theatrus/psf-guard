@@ -1642,16 +1642,17 @@ stack already uses also counts, so you can always turn a saved step off.
 
 | Category | Providers |
 |---|---|
-| **Sharpening** | BlurXTerminator |
+| **Sharpening** | BlurXTerminator, or Seiza sharpen model |
 | **Noise reduction** | NoiseXTerminator, or Seiza noise model |
 | **Star removal** | StarXTerminator |
 
-A stack uses one provider in each category, so noise reduction runs
-NoiseXTerminator or Seiza's model, never both. **Noise reduction** shows a
-picker when both are available, and a checkbox for the available provider
-otherwise. A provider that is not installed is listed under the checkbox or
-in the picker with the reason, and the Seiza noise model has a
-**Download in Settings** button. An RC-Astro tool that is not licensed and
+A stack uses one provider in each category, so sharpening runs
+BlurXTerminator or Seiza's sharpen model, never both, and noise reduction
+runs NoiseXTerminator or Seiza's noise model, never both. A category shows
+a picker when both of its providers are available, and a checkbox for the
+available provider otherwise. A provider that is not installed is listed
+under the checkbox or in the picker with the reason, and each Seiza model
+has a **Download in Settings** button. An RC-Astro tool that is not licensed and
 is the only provider in its category shows a disabled checkbox with the
 reason.
 
@@ -1671,8 +1672,9 @@ and never downloads them by itself. To install them on the server:
 
 1. Open **Settings › Processing › Processing tools**. **Settings › Storage &
    backups › Reference catalogs** links there too.
-2. Click **Download both**. PSF Guard downloads Microsoft's ONNX Runtime
-   archive and checks it against a SHA-256 pinned in PSF Guard, then
+2. Click **Download ONNX Runtime and the noise model**. PSF Guard
+   downloads Microsoft's ONNX Runtime archive and checks it against a
+   SHA-256 pinned in PSF Guard, then
    downloads Seiza's latest published noise model, which Seiza verifies.
    The archive comes from PSF Guard's copy of Microsoft's release,
    [onnxruntime-1.31.1](https://github.com/theatrus/psf-guard/releases/tag/onnxruntime-1.31.1),
@@ -1731,6 +1733,74 @@ a run you start uses the processor share of the job that waits for it. An
 automatic run, such as a re-apply after a rebuild, pauses between tiles
 while your own work runs, and gives up this server's worker when you apply
 a step that needs it; it then starts again from the beginning.
+
+### Seiza's sharpen model
+
+**Seiza sharpen model** is a **Sharpening** provider that needs no RC-Astro
+license. It runs Seiza's learned sharpen model on the linear stack: the
+model measures the stack's stars, makes each star narrower, and sharpens
+the detail between the stars.
+
+The sharpen model runs through the same ONNX Runtime as the noise model.
+PSF Guard does not ship it and never downloads it by itself. To install it
+on the server:
+
+1. Open **Settings › Processing › Processing tools**.
+2. If **ONNX Runtime** shows **Not installed**, click **Download** beside
+   it, or set **ONNX Runtime path**, as for
+   [Seiza's noise model](#seizas-noise-model).
+3. Click **Download** beside **Seiza sharpen model**. PSF Guard downloads
+   Seiza's latest published sharpen model, about 1 GB, which Seiza
+   verifies. The job line shows the download, and **Stop download** ends
+   it. **Update** fetches the latest model again.
+4. Open a stack's **View processing** and choose **Seiza sharpen model**
+   under **Sharpening**: a checkbox when it is the only provider there, a
+   choice in the picker when BlurXTerminator is ready too.
+
+You can also run `psf-guard-cli noise-model download --sharpen-model` on
+the server computer, as the account the server runs as. The sharpen model
+goes to the same `noise-model` folder as the noise model.
+
+The step has four settings:
+
+- **Stars** is the share of its width each star is brought to. 1 leaves
+  the stars as they are, and a smaller share makes them narrower. The
+  default is the model's own, 0.46 for the first published model.
+- **Detail** is the same share for everything that is not a star. The
+  default is the model's own, 0.35 for the first published model.
+- **Hold back fine noise** holds back the finest changes, under 2 pixels,
+  where they are below the stack's noise. 0, the default, keeps every
+  change; a larger value holds back more.
+- **Hold back broad noise** does the same for changes between 4 and 16
+  pixels.
+
+**Stars** and **Detail** go no lower than the sharpest share the model was
+trained for, 0.25 for the first published model.
+
+The sharpen model needs stars to measure. On a stack with too few stars,
+such as one whose stars were removed, the step fails with a message that
+it could not measure the stars. Sharpening runs before star removal in a
+chain, so a chain with both sharpens first.
+
+The step's cache identity includes the four settings, the model (by the
+hash of its card), Seiza's model output version, the backend, the precision
+and the ONNX Runtime version. A new model, backend or ONNX Runtime runs
+the step again, and so does a change to a setting. The processed FITS
+carries the model's name in a `SEIZAMDL` card, and a chain that also ran
+the noise model carries that model's name in `SEIZAMD2`.
+
+The sharpen model runs where the noise model runs: on the CPU on Linux and
+Windows, on the GPU through Core ML on a Mac with Apple silicon unless
+**Use the GPU** is off, and on this server or a connected
+[worker](REMOTE_WORKERS.md) that has the same sharpen model. On a Mac with
+Apple silicon, a 26-megapixel stack takes about two minutes. The step
+shows 0% for about the first minute of that, while the model measures the
+stack's stars before it sharpens the first tile. **Workers only**, a
+missing model, and a saved setup that uses the model behave as they do for
+the noise model.
+
+A sharpened star is narrower and brighter at its middle, so the middle of
+a bright star can rise above the brightest value the stack had before.
 
 **Processing tools** also has **Check license** for this server's
 rc-astro. It asks RC-Astro, online, for the account this computer is

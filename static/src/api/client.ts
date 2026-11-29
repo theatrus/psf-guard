@@ -1887,7 +1887,8 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Download ONNX Runtime, the noise model, or both to the server. */
+  /** Download ONNX Runtime, the noise model, the sharpen model, or several
+   *  of them to the server. */
   downloadNoiseModel: async (
     parts: NoiseModelDownloadPart[],
     /** Download ONNX Runtime again when this release is installed. */
@@ -1955,7 +1956,7 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Stop the noise model download under way. */
+  /** Stop the download of ONNX Runtime or a Seiza model under way. */
   stopNoiseModelDownload: async (): Promise<void> => {
     const apiInstance = await getApi();
     await apiInstance.post('/tools/noise-model/download/stop');

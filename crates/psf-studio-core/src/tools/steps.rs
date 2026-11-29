@@ -40,6 +40,8 @@ pub enum Engine {
     RcAstro,
     /// Seiza's noise model, through ONNX Runtime.
     SeizaNoiseModel,
+    /// Seiza's sharpen model, through ONNX Runtime.
+    SeizaSharpenModel,
 }
 
 /// One provider of one category.
@@ -59,15 +61,25 @@ pub struct Provider {
 pub const NOISE_MODEL: &str = "noise-model";
 /// The noise model's name, as the processing controls show it.
 pub const NOISE_MODEL_NAME: &str = "Seiza noise model";
+/// The key of Seiza's sharpen model as a provider.
+pub const SHARPEN_MODEL: &str = "sharpen-model";
+/// The sharpen model's name, as the processing controls show it.
+pub const SHARPEN_MODEL_NAME: &str = "Seiza sharpen model";
 
 /// Every provider, in the order a chain runs their categories and a picker
 /// lists them.
-pub const PROVIDERS: [Provider; 4] = [
+pub const PROVIDERS: [Provider; 5] = [
     Provider {
         key: "bxt",
         category: Category::Sharpen,
         name: "RC-Astro BlurXTerminator",
         engine: Engine::RcAstro,
+    },
+    Provider {
+        key: SHARPEN_MODEL,
+        category: Category::Sharpen,
+        name: SHARPEN_MODEL_NAME,
+        engine: Engine::SeizaSharpenModel,
     },
     Provider {
         key: "nxt",
@@ -141,6 +153,15 @@ mod tests {
         assert_eq!(categories, sorted);
         assert_eq!(category_of("nxt"), Some(Category::Denoise));
         assert_eq!(category_of("noise-model"), Some(Category::Denoise));
+        // The sharpen model is listed beside BlurXTerminator.
+        assert_eq!(category_of("sharpen-model"), Some(Category::Sharpen));
+        let sharpeners: Vec<&str> = PROVIDERS
+            .iter()
+            .filter(|found| found.category == Category::Sharpen)
+            .map(|found| found.key)
+            .collect();
+        assert_eq!(sharpeners, ["bxt", "sharpen-model"]);
+        assert!(!is_rc_astro("sharpen-model"));
         assert_eq!(category_of("gxt"), None);
         // The stored spelling of a category.
         assert_eq!(

@@ -47,10 +47,11 @@ also offers its own worker controls under **Workers**.
   See [Offline sky maps](DIRECTOR.md#offline-sky-maps).
 - **Processing tools** is on **Processing → Stacking**. It lists every
   provider of a processing step with its state: the RC-Astro tools, Seiza's
-  noise model and ONNX Runtime. It downloads ONNX Runtime and the noise
-  model when you click **Download**, and stores the path of an ONNX Runtime
-  you installed. See [Seiza's noise
-  model](STACKING_PREVIEWS.md#seizas-noise-model). **Check license** asks
+  noise model, Seiza's sharpen model and ONNX Runtime. It downloads ONNX
+  Runtime and each Seiza model when you click **Download**, and stores the
+  path of an ONNX Runtime you installed. See [Seiza's noise
+  model](STACKING_PREVIEWS.md#seizas-noise-model) and [Seiza's sharpen
+  model](STACKING_PREVIEWS.md#seizas-sharpen-model). **Check license** asks
   RC-Astro for this server's account and license state; see [Check a
   worker's RC-Astro license](REMOTE_WORKERS.md#check-a-workers-rc-astro-license).
 - **Where work runs** under **Performance → Workers** now reads

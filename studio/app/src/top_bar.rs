@@ -364,7 +364,7 @@ impl Studio {
             icons::SETTINGS,
             Look::Toggle(shown),
             "Settings",
-            "Shows the catalogs and models Studio reads for color calibration, plate solving and the Seiza noise model: where each is, and how to install one that is missing. A second click shows the picture again.",
+            "Shows the catalogs and models Studio reads for color calibration, plate solving, the Seiza noise model and the Seiza sharpen model: where each is, and how to install one that is missing. A second click shows the picture again.",
             cx,
             move |this| this.show_settings(!shown),
         )

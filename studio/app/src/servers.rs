@@ -1041,13 +1041,13 @@ impl Client {
 /// `/api/astrometry/catalogs/files` lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct ServedFile {
-    /// What the file is asked for by: `gaia_photometry`, or
-    /// `noise_model/` and the file's path under the server's models folder.
+    /// What the file is asked for by: `gaia_photometry`, or a model's
+    /// kind, `/` and the file's path under the server's models folder.
     pub key: String,
-    /// `catalog` or `noise_model`.
+    /// `catalog`, `noise_model` or `sharpen_model`.
     pub kind: String,
-    /// The file's name on the server's disk. A noise model's file keeps
-    /// its path under the models folder, with `/` between its parts.
+    /// The file's name on the server's disk. A model's file keeps its path
+    /// under the models folder, with `/` between its parts.
     pub name: String,
     pub bytes: u64,
     /// When the file last changed, in Unix seconds.
@@ -1062,7 +1062,7 @@ pub struct ServedFiles {
     /// The folder the catalogs are in, when one folder holds them all.
     #[serde(default)]
     pub catalog_folder: Option<PathBuf>,
-    /// The folder of the noise model and ONNX Runtime.
+    /// The folder of the noise model, the sharpen model and ONNX Runtime.
     #[serde(default)]
     pub noise_model_folder: Option<PathBuf>,
     #[serde(default)]

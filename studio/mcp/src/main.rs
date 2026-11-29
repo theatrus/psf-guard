@@ -141,7 +141,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_add_tool",
-            "description": "Adds a processing tool as a step of its own: `band` is an input, such as \"luminance\", or a color group, \"rgb\" or \"lines\"; `provider` is a tool key from studio-tools, such as \"bxt\", \"nxt\", \"noise-model\" or \"sxt\"; `parameters` its settings. It goes after the band's tools of an earlier kind, else before Background extraction. Returns the step's id. It takes effect when the tools run again (studio_run_tools).",
+            "description": "Adds a processing tool as a step of its own: `band` is an input, such as \"luminance\", or a color group, \"rgb\" or \"lines\"; `provider` is a tool key from studio-tools, such as \"bxt\", \"sharpen-model\", \"nxt\", \"noise-model\" or \"sxt\"; `parameters` its settings. It goes after the band's tools of an earlier kind, else before Background extraction. Returns the step's id. It takes effect when the tools run again (studio_run_tools).",
             "inputSchema": object(json!({
                 "instance": instance,
                 "band": { "type": "string" },
@@ -319,7 +319,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_tool",
-            "description": "Chooses an input's processing tool of one kind: `category` sharpen, denoise or star_removal, `provider` such as bxt, nxt, noise-model or sxt (leave out for none). Run the tools to apply it.",
+            "description": "Chooses an input's processing tool of one kind: `category` sharpen, denoise or star_removal, `provider` such as bxt, sharpen-model, nxt, noise-model or sxt (leave out for none). Run the tools to apply it.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "input": { "type": "string" },
@@ -329,15 +329,15 @@ fn tools() -> Value {
         },
         {
             "name": "studio_settings",
-            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
+            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
             "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" } }), &[]),
         },
         {
             "name": "studio_install",
-            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, star_catalog, blind_index, noise_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
             "inputSchema": object(json!({
                 "instance": instance,
-                "key": { "type": "string", "enum": ["gaia_photometry", "star_catalog", "blind_index", "noise_model", "onnx_runtime"] },
+                "key": { "type": "string", "enum": ["gaia_photometry", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
                 "source": { "type": "string", "enum": ["server", "public"] },
                 "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
             }), &["key"]),

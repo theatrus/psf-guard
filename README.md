@@ -763,8 +763,8 @@ curl -X POST http://localhost:3000/api/astrometry/catalogs/validate
 For a server with accounts, include an API token as described under
 [REST API](#rest-api). Validation reads each catalog file and can take time.
 
-PSF Studio reads the same catalogs and the Seiza noise model on its own
-computer. A connected PSF Studio asks the server which of these files it
+PSF Studio reads the same catalogs, the Seiza noise model and the Seiza
+sharpen model on its own computer. A connected PSF Studio asks the server which of these files it
 has, and downloads them when it runs on another computer:
 
 ```bash

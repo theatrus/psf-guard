@@ -88,6 +88,9 @@ function WorkerRow({ worker }: { worker: WorkerSessionSummary }) {
               {tool.name.replace(/^RC-Astro /, '')} {tool.version}: {tool.licensed ? 'licensed' : 'not licensed'}
             </span>
           ))}
+          {worker.sharpen_model && (
+            <span className="muted">Sharpen model ({worker.sharpen_model})</span>
+          )}
           {worker.noise_model && (
             <span className="muted">Noise model ({worker.noise_model})</span>
           )}
