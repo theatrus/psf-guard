@@ -290,6 +290,8 @@ pub(super) fn drop_project_indices(stack_root: &Path, project_id: i32) -> usize 
     [
         (stacks(stack_root), "latest-project-"),
         (stacks(stack_root), "wbpp-project-"),
+        (stacks(stack_root), "osc-project-"),
+        (stacks(stack_root), "osc-modes-project-"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -317,6 +319,8 @@ fn drop_orphaned_indices_locked(stack_root: &Path, live: &HashSet<i32>) -> usize
     for (folder, prefix) in [
         (stacks(stack_root), "latest-project-"),
         (stacks(stack_root), "wbpp-project-"),
+        (stacks(stack_root), "osc-project-"),
+        (stacks(stack_root), "osc-modes-project-"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -365,6 +369,7 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
     for (folder, prefix, list) in [
         (stacks(stack_root), "latest-project-", "groups"),
         (stacks(stack_root), "wbpp-project-", "groups"),
+        (stacks(stack_root), "osc-project-", "groups"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -433,11 +438,11 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
     }
 }
 
-/// The three kinds of stack index: folder, file prefix, entry list, and how
+/// The four kinds of stack index: folder, file prefix, entry list, and how
 /// an entry identifies its target.
 fn index_kinds(
     stack_root: &Path,
-) -> [(std::path::PathBuf, &'static str, &'static str, TargetOf); 3] {
+) -> [(std::path::PathBuf, &'static str, &'static str, TargetOf); 4] {
     use crate::server::storage::{stack_folder, stack_kind, stacks};
     [
         (
@@ -447,6 +452,7 @@ fn index_kinds(
             group_target,
         ),
         (stacks(stack_root), "wbpp-project-", "groups", group_target),
+        (stacks(stack_root), "osc-project-", "groups", group_target),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -458,7 +464,7 @@ fn index_kinds(
 
 type TargetOf = fn(&serde_json::Value) -> Option<i64>;
 
-/// A mono or WBPP entry's target.
+/// A mono, WBPP or split-channel entry's target.
 fn group_target(entry: &serde_json::Value) -> Option<i64> {
     entry["group"]["target_id"].as_i64()
 }
@@ -482,8 +488,9 @@ fn same_target_name(left: &str, right: &str) -> bool {
 }
 
 /// The identity the index writers replace an entry by: for a mono or WBPP
-/// stack its target, filter, exposure group and WBPP exposure; for a color
-/// preview its target, kind, palette and source family.
+/// stack its target, filter, exposure group and WBPP exposure, and for a
+/// channel split from a one-shot-color stack the filter of that stack too;
+/// for a color preview its target, kind, palette and source family.
 fn entry_identity(entry: &serde_json::Value) -> String {
     if entry.get("group").is_some() {
         serde_json::json!([
@@ -491,6 +498,7 @@ fn entry_identity(entry: &serde_json::Value) -> String {
             entry["group"]["filter_name"],
             entry["group"]["exposure_group"]["key"],
             entry["wbpp"]["exposure_seconds"],
+            entry["osc"]["parent_filter_name"],
         ])
         .to_string()
     } else {
@@ -967,6 +975,10 @@ mod tests {
             "latest-project-1.json",
             "latest-project-2.json",
             "wbpp-project-2.json",
+            "osc-project-1.json",
+            "osc-project-2.json",
+            "osc-modes-project-1.json",
+            "osc-modes-project-2.json",
             "color/latest-project-2.json",
         ] {
             fs::write(stacks.join(name), "{}").unwrap();
@@ -974,10 +986,16 @@ mod tests {
 
         let removed = drop_orphaned_indices(cache.path(), &[1].into_iter().collect());
 
-        assert_eq!(removed, 3);
+        assert_eq!(removed, 5);
         assert!(stacks.join("latest-project-1.json").exists());
         assert!(!stacks.join("wbpp-project-2.json").exists());
         assert!(!stacks.join("color/latest-project-2.json").exists());
+        // A project's split channels and its choice of modes go with it,
+        // and a kept project's stay.
+        assert!(!stacks.join("osc-project-2.json").exists());
+        assert!(!stacks.join("osc-modes-project-2.json").exists());
+        assert!(stacks.join("osc-project-1.json").exists());
+        assert!(stacks.join("osc-modes-project-1.json").exists());
     }
 
     #[test]

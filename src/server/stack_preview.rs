@@ -26,6 +26,7 @@ pub(crate) mod canvas_astrometry;
 pub mod method;
 mod mono_build;
 mod mosaic;
+pub mod osc_bands;
 mod processing_queue;
 pub mod rc_astro;
 pub(crate) mod reapply;
@@ -688,6 +689,10 @@ pub struct LatestStackPreviewGroup {
     /// Set when WBPP made this stack and PSF Guard only took it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wbpp: Option<wbpp_stacks::WbppStackSource>,
+    /// Set when this stack is one channel split from a one-shot-color
+    /// stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osc: Option<osc_bands::OscBandSource>,
     pub group: StackGroupStatus,
 }
 
@@ -1504,6 +1509,12 @@ impl StackPreviewManager {
                 &stacks,
                 "wbpp-project-",
             )?)
+            // The channels split from one-shot-color stacks are stacks in
+            // the same store.
+            .chain(try_read_indices::<LatestStackPreviews>(
+                &stacks,
+                "osc-project-",
+            )?)
         {
             for group in latest.groups {
                 mono_job_ids.insert(group.job_id);
@@ -2114,6 +2125,16 @@ pub(super) fn persist_latest_and_reapply(
     personal: bool,
 ) -> Result<(), String> {
     let moved = state.stack_previews.persist_latest(ctx, job)?;
+    // A one-shot-color stack's channels follow its cards: this splits a
+    // stack the build just made, as the build's last step, and does nothing
+    // for a project with no such stack.
+    let published = osc_bands::publish(ctx, job.project_id);
+    for failure in &published.failed {
+        tracing::warn!(
+            project_id = job.project_id,
+            "Could not split a one-shot-color stack into channels: {failure}"
+        );
+    }
     if !moved.is_empty() {
         reapply::after_build(state, ctx, job.project_id, moved, personal);
     }
@@ -2223,6 +2244,88 @@ pub async fn import_wbpp_stacks(
     .map_err(|error| AppError::InternalError(error.to_string()))?
     .map_err(AppError::BadRequest)
     .map(|outcome| Json(ApiResponse::success(outcome)))
+}
+
+/// `GET /api/db/{db}/projects/{project}/stack-previews/osc` — the project's
+/// one-shot-color filters, what each one's stacks are split into, and the
+/// channel stacks that are channel sources now.
+pub async fn get_osc_channels(
+    ctx: DbContext,
+    Path((_db_id, project_id)): Path<(String, i32)>,
+) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
+    let stacks = project_cards(&ctx, project_id)?;
+    Ok(Json(ApiResponse::success(osc_bands::view(
+        &ctx, project_id, &stacks,
+    ))))
+}
+
+/// The project's cards that are current, or none when it has no index.
+fn project_cards(
+    ctx: &DatabaseContext,
+    project_id: i32,
+) -> Result<Vec<LatestStackPreviewGroup>, AppError> {
+    let Ok(bytes) = std::fs::read(latest_path(&ctx.stack_root, project_id)) else {
+        return Ok(Vec::new());
+    };
+    let latest = serde_json::from_slice::<LatestStackPreviews>(&bytes).map_err(|error| {
+        AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
+    })?;
+    if latest.database_id != ctx.id || latest.project_id != project_id {
+        return Ok(Vec::new());
+    }
+    Ok(current_project_latest_stacks(ctx, project_id, latest)?.groups)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetOscModeRequest {
+    /// The filter, as the frames' FILTER header spells it.
+    pub filter_name: String,
+    pub mode: psf_studio_core::osc::OscMode,
+    /// The camera's red, green and blue response to each of the mode's
+    /// lines, for a sensor other than an IMX571. Omitted uses the built-in
+    /// responses.
+    #[serde(default)]
+    pub responses: Option<Vec<seiza_compose::LineResponse>>,
+}
+
+/// `PUT /api/db/{db}/projects/{project}/stack-previews/osc/modes` — choose
+/// what one filter's one-shot-color stacks are split into, and split them.
+///
+/// The split is bounded work, answered in place as Sky in view is: each
+/// stack of the filter is read once, a fixed weighted sum of its planes is
+/// taken, and two or three channel stacks are written. It is a person's
+/// work, so it holds the interactive guard while it runs.
+pub async fn set_osc_mode(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db_id, project_id)): Path<(String, i32)>,
+    Json(request): Json<SetOscModeRequest>,
+) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
+    let filter_name = request.filter_name.trim().to_string();
+    if filter_name.is_empty() {
+        return Err(AppError::BadRequest("Give the filter's name".into()));
+    }
+    let split = psf_studio_core::osc::OscSplit {
+        mode: request.mode,
+        responses: request.responses,
+    };
+    let ctx = Arc::clone(&ctx.0);
+    tokio::task::spawn_blocking(move || {
+        let _work = state.begin_named_interactive_job("a one-shot-color channel split");
+        osc_bands::save_mode(&ctx, project_id, &filter_name, split)
+            .map_err(AppError::BadRequest)?;
+        let published = osc_bands::publish(&ctx, project_id);
+        if let Some(failure) = published.failed.first() {
+            return Err(AppError::InternalError(format!(
+                "The mode is saved, and a stack could not be split: {failure}"
+            )));
+        }
+        let stacks = project_cards(&ctx, project_id)?;
+        Ok(osc_bands::view(&ctx, project_id, &stacks))
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))?
+    .map(|view| Json(ApiResponse::success(view)))
 }
 
 pub async fn get_latest_stack_previews(
@@ -2938,6 +3041,7 @@ fn persist_latest_groups_locked(
             scoring: job.scoring,
             method: job.method,
             wbpp: None,
+            osc: None,
             group,
         };
         if let Some(existing) = latest.groups.iter_mut().find(|existing| {

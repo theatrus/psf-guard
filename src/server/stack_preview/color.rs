@@ -5434,6 +5434,10 @@ fn load_latest_stacks(
                 return Err(AppError::NotFound);
             }
             let mut latest = super::current_project_latest_stacks(ctx, project_id, latest)?;
+            // The channels split from the project's one-shot-color stacks
+            // are channel sources, as a mono filter's stack is.
+            let split = super::osc_bands::current_groups(ctx, project_id, &latest.groups);
+            latest.groups.extend(split);
             // WBPP's stacks are channel sources too.
             latest
                 .groups
@@ -5843,6 +5847,21 @@ fn collect_sources(
                 role,
                 filter_name: entry.group.filter_name.clone(),
                 label: match (&entry.wbpp, &entry.group.exposure_group) {
+                    // A channel split from a one-shot-color stack says
+                    // which filter's stack it came from.
+                    _ if entry.osc.is_some() => {
+                        let from = entry
+                            .osc
+                            .as_ref()
+                            .map_or("", |source| source.parent_filter_name.as_str());
+                        match &entry.group.exposure_group {
+                            Some(group) => format!(
+                                "{} (from {from}, {})",
+                                entry.group.filter_name, group.label
+                            ),
+                            None => format!("{} (from {from})", entry.group.filter_name),
+                        }
+                    }
                     // Two masters of one filter differ only in sub-exposure,
                     // so the label carries it where WBPP's file name did.
                     (Some(wbpp), _) => match wbpp.exposure_seconds {
@@ -6454,6 +6473,7 @@ mod tests {
             scoring: crate::server::stack_preview::StackScoringSettings::default(),
             method: Default::default(),
             wbpp: None,
+            osc: None,
             created_unix_seconds: 10,
             cache_version: super::super::STACK_PREVIEW_CACHE_VERSION,
             group: StackGroupStatus {
@@ -6501,6 +6521,222 @@ mod tests {
                 frames: Vec::new(),
             },
         }
+    }
+
+    /// A database with one project and target 7, and the project's cards:
+    /// `groups` written as its latest index.
+    fn project_with_cards(
+        temp: &FsPath,
+        groups: Vec<LatestStackPreviewGroup>,
+    ) -> crate::server::database_context::DatabaseContext {
+        let database_path = temp.join("scheduler.sqlite");
+        if !database_path.exists() {
+            let connection = crate::ts_schema::create_fresh_db(&database_path).unwrap();
+            connection
+                .execute_batch(
+                    "INSERT INTO project (Id, profileId, name) VALUES (1, 'default', 'Project');
+                     INSERT INTO target (Id, name, active, epochcode, projectId)
+                        VALUES (7, 'Color target', 1, 0, 1);",
+                )
+                .unwrap();
+        }
+        let ctx = crate::server::database_context::DatabaseContext::new(
+            "test".into(),
+            "Test".into(),
+            database_path.to_string_lossy().into_owned(),
+            vec![temp.to_string_lossy().into_owned()],
+            None,
+            None,
+            None,
+            temp.join("cache").to_string_lossy().into_owned(),
+        )
+        .unwrap();
+        let latest = LatestStackPreviews {
+            schema_version: 2,
+            database_id: "test".into(),
+            project_id: 1,
+            updated_unix_seconds: 1,
+            groups,
+        };
+        super::super::stretch::write_json_atomic(
+            &super::super::latest_path(&ctx.stack_root, 1),
+            &latest,
+        )
+        .unwrap();
+        ctx
+    }
+
+    /// A card for a one-shot-color stack through `filter_name`, with a
+    /// three-plane FITS in the store: a slope of H-alpha across it and of
+    /// OIII down it, as an IMX571 records them, with noise.
+    fn color_stack_card(
+        stack_root: &FsPath,
+        filter_name: &str,
+        index: usize,
+    ) -> LatestStackPreviewGroup {
+        use seiza_compose::LineResponse;
+        let mut card = source_group(filter_name, index);
+        card.group.output_channels = 3;
+        card.group.sky_orientation = Some(stack_orientation(
+            64,
+            48,
+            seiza_stacking::AffineTransform::IDENTITY,
+        ));
+        let (ha, oiii) = (LineResponse::IMX571_HA, LineResponse::IMX571_OIII);
+        let mut state = 0x2545_f491_u32 + index as u32;
+        let mut noise = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            f64::from(state % 1000) / 100.0
+        };
+        let mut data = Vec::new();
+        for at in 0..64 * 48 {
+            let (h, o) = (30.0 * (at % 64) as f64, 20.0 * (at / 64) as f64);
+            data.push((500.0 + h * ha.red + o * oiii.red + noise()) as f32);
+            data.push((700.0 + h * ha.green + o * oiii.green + noise()) as f32);
+            data.push((400.0 + h * ha.blue + o * oiii.blue + noise()) as f32);
+        }
+        let image = seiza_stacking::LinearImage::new(64, 48, 3, data).unwrap();
+        let path = super::super::fits_path(stack_root, &card.job_id, card.group.index);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        seiza_stacking::write_linear_image_fits_f32(&path, &image, &[], &[]).unwrap();
+        card
+    }
+
+    /// A one-shot-color stack's channels are channel sources: a dual-band
+    /// filter's stack gives H-alpha and OIII, so the target can build a
+    /// two-band palette; another mode, or a rebuilt stack, replaces them.
+    #[test]
+    fn a_one_shot_color_stack_is_split_into_channel_sources_of_its_mode() {
+        use super::super::osc_bands;
+        use psf_studio_core::osc::{OscMode, OscSplit};
+        let temp = tempfile::tempdir().unwrap();
+        // The cards are written twice: the store's folder comes from the
+        // context, and the stack's file goes in the store.
+        let ctx = project_with_cards(temp.path(), Vec::new());
+        let stack = color_stack_card(&ctx.stack_root, "L-eXtreme", 3);
+        // A mono channel of the same target, beside it.
+        let mono = source_group("SII", 4);
+        let mono_path = super::super::fits_path(&ctx.stack_root, &mono.job_id, mono.group.index);
+        std::fs::create_dir_all(mono_path.parent().unwrap()).unwrap();
+        std::fs::write(mono_path, b"fixture").unwrap();
+        let cards = vec![stack.clone(), mono];
+        let ctx = project_with_cards(temp.path(), cards.clone());
+        // The project's cards with the channels split from them, as the
+        // color catalog reads them.
+        let catalog = |ctx: &crate::server::database_context::DatabaseContext,
+                       cards: &[LatestStackPreviewGroup]| {
+            let mut groups = cards.to_vec();
+            groups.extend(osc_bands::current_groups(ctx, 1, cards));
+            LatestStackPreviews {
+                schema_version: 2,
+                database_id: "test".into(),
+                project_id: 1,
+                updated_unix_seconds: 1,
+                groups,
+            }
+        };
+
+        // Before the split, the color stack offers nothing to color.
+        let before = availability(&collect_sources(&ctx.stack_root, &catalog(&ctx, &cards)));
+        assert!(before[0].narrowband_palettes.is_empty());
+
+        let published = osc_bands::publish(&ctx, 1);
+        assert_eq!(
+            (
+                published.written,
+                published.channels,
+                published.failed.len()
+            ),
+            (2, 2, 0),
+            "{published:?}"
+        );
+        let latest = catalog(&ctx, &cards);
+        let sources = collect_sources(&ctx.stack_root, &latest);
+        let target = &sources[&7];
+        let label = |role| target.by_role[&role][0].label.clone();
+        assert_eq!(label(StackColorRole::Ha), "Ha (from L-eXtreme)");
+        assert_eq!(label(StackColorRole::Oiii), "OIII (from L-eXtreme)");
+        let ha = &target.by_role[&StackColorRole::Ha][0];
+        // A channel is a stack of its own, on its parent's grid and frame.
+        assert_ne!(ha.job_id, stack.job_id);
+        assert_eq!(ha.group_index, 0);
+        assert_eq!(ha.reference_image_id, stack.group.reference_image_id);
+        assert_eq!(ha.sky_orientation, stack.group.sky_orientation);
+        let frame = crate::image_io::open_linear_frame(super::super::fits_path(
+            &ctx.stack_root,
+            &ha.job_id,
+            0,
+        ))
+        .unwrap();
+        assert_eq!(
+            (frame.image.width, frame.image.height, frame.image.channels),
+            (64, 48, 1)
+        );
+        // H-alpha rises across the stack by its slope, 30 a pixel.
+        let across = f64::from(frame.image.data[10 * 64 + 60] - frame.image.data[10 * 64 + 4]);
+        assert!((across - 30.0 * 56.0).abs() < 30.0, "{across}");
+        assert!(super::super::preview_path(&ctx.stack_root, &ha.job_id, 0).is_file());
+        assert!(super::super::manifest_path(&ctx.stack_root, &ha.job_id).is_file());
+        let offered = availability(&sources);
+        assert!(offered[0]
+            .narrowband_palettes
+            .contains(&StackNarrowbandPalette::Hoo));
+        // With the mono SII stack, the three-filter palettes too.
+        assert!(offered[0]
+            .narrowband_palettes
+            .contains(&StackNarrowbandPalette::Sho));
+        assert!(!offered[0].rgb_available);
+        let view = osc_bands::view(&ctx, 1, &cards);
+        assert_eq!(view.filters.len(), 1);
+        assert_eq!(
+            (view.filters[0].mode, view.filters[0].suggested_mode),
+            (OscMode::HaOiii, OscMode::HaOiii)
+        );
+        assert_eq!(view.channels.len(), 2);
+
+        // Nothing changed: nothing is written again.
+        let again = osc_bands::publish(&ctx, 1);
+        assert_eq!((again.written, again.channels), (0, 2));
+
+        // Another mode: the old channels stop being sources at once, and
+        // the split replaces them.
+        osc_bands::save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::Rgb)).unwrap();
+        assert!(osc_bands::current_groups(&ctx, 1, &cards).is_empty());
+        let rgb = osc_bands::publish(&ctx, 1);
+        assert_eq!((rgb.written, rgb.channels), (3, 3), "{rgb:?}");
+        let sources = collect_sources(&ctx.stack_root, &catalog(&ctx, &cards));
+        let offered = availability(&sources);
+        assert!(offered[0].rgb_available);
+        assert!(offered[0].narrowband_palettes.is_empty());
+        assert_eq!(
+            sources[&7].by_role[&StackColorRole::Green][0].label,
+            "G (from L-eXtreme)"
+        );
+        // The mode its name suggests is stored as no choice.
+        osc_bands::save_mode(&ctx, 1, "L-eXtreme", OscSplit::of(OscMode::HaOiii)).unwrap();
+        assert!(osc_bands::load_modes(&ctx, 1).filters.is_empty());
+        let back = osc_bands::publish(&ctx, 1);
+        // The H-alpha and OIII files are in the store from before.
+        assert_eq!((back.written, back.channels), (0, 2), "{back:?}");
+
+        // A rebuilt stack: its channels are of the old build until split.
+        let mut rebuilt = stack.clone();
+        rebuilt.artifact_revision = "rev-rebuilt".into();
+        let ctx = project_with_cards(temp.path(), vec![rebuilt.clone()]);
+        assert!(osc_bands::current_groups(&ctx, 1, std::slice::from_ref(&rebuilt)).is_empty());
+        let after = osc_bands::publish(&ctx, 1);
+        assert_eq!((after.written, after.channels), (2, 2), "{after:?}");
+        let current = osc_bands::current_groups(&ctx, 1, std::slice::from_ref(&rebuilt));
+        assert_eq!(current.len(), 2);
+        assert_ne!(current[0].job_id, ha.job_id);
+        // Bad responses are refused before anything is stored.
+        let short = OscSplit {
+            mode: OscMode::HaOiii,
+            responses: Some(vec![seiza_compose::LineResponse::IMX571_HA]),
+        };
+        assert!(osc_bands::save_mode(&ctx, 1, "L-eXtreme", short).is_err());
     }
 
     fn background_solution(

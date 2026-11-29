@@ -726,6 +726,50 @@ On a server with sign-in, set `PSF_GUARD_TOKEN` to an API token from
 PSF_GUARD_TOKEN=psfg_… psf-guard studio --server https://guard.example --db DATABASE --project PROJECT --target TARGET --folder ~/Pictures/studio
 ```
 
+## Channels from a color camera's stack
+
+A one-shot-color camera's channel builds one stack with three planes. Its
+card shows the calibrated color preview. PSF Guard also splits the stack
+into channel stacks, so color builds and PSF Studio can use them as they use
+a mono filter's stacks.
+
+Choose what the stack is split into with **Split into** on its card:
+
+- **RGB**: red, green and blue channel stacks. Use it with no filter or a
+  broadband filter. **Combine channel stacks** then offers RGB for the
+  target.
+- **Dual narrowband (H-alpha and OIII)**: H-alpha and OIII channel stacks,
+  for a dual-band filter such as the L-eXtreme. **Combine channel stacks**
+  then offers the HOO and Foraxx-HOO palettes.
+- **Dual narrowband (SII and OIII)**: SII and OIII channel stacks, for a
+  dual-band filter that passes no H-alpha.
+
+PSF Guard suggests a mode from the filter's name and marks it in the list:
+dual narrowband for names such as `L-eXtreme`, `L-eNhance`, `L-Ultimate`,
+`ALP-T`, `NBZ`, `Dual` or `Duo`, and RGB for any other name. The mode
+applies to every stack of that filter in the project. Changing it needs an
+editor. PSF Guard splits the stacks at once and lists the channel stacks
+under the control.
+
+A target with a broadband set and a dual-band set has red, green, blue,
+H-alpha and OIII channel stacks. Color builds treat them as a mono setup's:
+narrowband with RGB stars, and continuum subtraction, become available.
+Each channel is labelled with the filter it came from, such as
+`Ha (from L-eXtreme)`.
+
+The split runs after each build of the stack, and when you choose a mode.
+It reads the stack's FITS as integrated, before color calibration. The
+channel stacks are derived files: PSF Guard makes them again from the
+stack when the stack is rebuilt, the mode changes, or Seiza's split
+changes.
+
+The dual narrowband modes separate the two lines by how a Sony IMX571
+color sensor (ASI2600MC, QHY268C) records each: H-alpha mostly in red,
+OIII in green and blue. For another sensor, send its responses to the
+`osc/modes` route; see
+[one-shot-color processing](design/osc-processing.md#changing-the-responses),
+which also gives what was measured.
+
 ## Stacks made by WBPP
 
 **Stack in WBPP**, beside **Build stacks**, runs PixInsight's WBPP on the
@@ -2917,6 +2961,8 @@ GET  /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 DELETE /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 GET  /api/db/{db}/stack-previews/{job}/{group}/fits
 GET  /api/db/{db}/stack-previews/{job}/{group}/snr
+GET  /api/db/{db}/projects/{project}/stack-previews/osc
+PUT  /api/db/{db}/projects/{project}/stack-previews/osc/modes
 GET  /api/db/{db}/projects/{project}/stack-previews/color
 POST /api/db/{db}/projects/{project}/stack-previews/color
 GET  /api/db/{db}/projects/{project}/stack-previews/color/{job}

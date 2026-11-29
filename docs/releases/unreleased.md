@@ -6,6 +6,20 @@
 
 ## Changes
 
+- One-shot-color cameras now take the same path as mono setups. PSF Guard
+  splits a color camera's stack into channel stacks after it is built:
+  red, green and blue, or the H-alpha and OIII a dual-band filter passes.
+  Choose the mode with **Split into** on the stack's card; PSF Guard
+  suggests one from the filter's name, such as dual narrowband for
+  `L-eXtreme`. **Combine channel stacks** then offers RGB, or the HOO and
+  Foraxx-HOO palettes, and narrowband with RGB stars for a target with a
+  broadband set and a dual-band set. **Open in PSF Studio** opens the
+  channel stacks. PSF Studio also opens a three-plane stack file directly:
+  click **Open**, choose the file, and change its mode under **Setup ›
+  One-shot-color stacks**. The dual narrowband modes assume a Sony IMX571
+  color sensor (ASI2600MC, QHY268C); see
+  [one-shot-color processing](../design/osc-processing.md).
+
 - Background extraction has a second method, **Multiscale**, for a
   gradient that a plane or a gentle curve cannot follow, such as a glow
   from one corner of the frame. It models the background from the whole

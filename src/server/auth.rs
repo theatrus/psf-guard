@@ -1527,6 +1527,18 @@ mod tests {
             "/db/test/projects/2/stack-previews/wbpp/import",
             true,
         ));
+        // Choosing what a one-shot-color stack is split into writes channel
+        // stacks; reading the choice does not.
+        assert!(requires_write(
+            &Method::PUT,
+            "/db/test/projects/2/stack-previews/osc/modes",
+            true,
+        ));
+        assert!(!requires_write(
+            &Method::GET,
+            "/db/test/projects/2/stack-previews/osc",
+            true,
+        ));
         // A WBPP run's files come from the operator's run folder.
         assert!(requires_write(
             &Method::GET,

@@ -1381,6 +1381,7 @@ fn latest_index_hides_artifacts_from_older_cache_versions() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut legacy = current.clone();
@@ -1411,6 +1412,7 @@ fn an_old_latest_entry_defaults_to_capture_order_and_calibrated_scoring() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut serialized = serde_json::to_value(current).unwrap();
@@ -1544,6 +1546,7 @@ fn latest_index_keeps_both_orientation_conventions() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut north_up = source_frame.clone();

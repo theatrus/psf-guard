@@ -549,6 +549,14 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             get(stack_preview::get_wbpp_stacks),
         )
         .route(
+            "/projects/{project_id}/stack-previews/osc",
+            get(stack_preview::get_osc_channels),
+        )
+        .route(
+            "/projects/{project_id}/stack-previews/osc/modes",
+            put(stack_preview::set_osc_mode),
+        )
+        .route(
             "/projects/{project_id}/stack-previews/wbpp/import",
             post(stack_preview::import_wbpp_stacks),
         )

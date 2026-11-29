@@ -140,6 +140,8 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   WbppActivity,
   JobsResponse,
   WbppStackImport,
+  OscChannels,
+  OscMode,
   StackMethodSettings,
   ScoringDefaultsSettings,
   RigStarDetection,
@@ -3362,6 +3364,31 @@ export const apiClient = {
       dbPath(dbId, `/projects/${projectId}/stack-previews/wbpp`)
     );
     if (!data.data) throw new Error(data.error || 'Failed to load WBPP stacks');
+    return data.data;
+  },
+
+  /** A project's one-shot-color filters, their modes, and the channel stacks split from their stacks. */
+  getOscChannels: async (dbId: string, projectId: number): Promise<OscChannels> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<OscChannels>>(
+      dbPath(dbId, `/projects/${projectId}/stack-previews/osc`)
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the one-shot-color channels');
+    return data.data;
+  },
+
+  /** Choose what one filter's one-shot-color stacks are split into, and split them. */
+  setOscMode: async (
+    dbId: string,
+    projectId: number,
+    request: { filter_name: string; mode: OscMode }
+  ): Promise<OscChannels> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<OscChannels>>(
+      dbPath(dbId, `/projects/${projectId}/stack-previews/osc/modes`),
+      request
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to split the stack');
     return data.data;
   },
 

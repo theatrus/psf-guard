@@ -36,6 +36,7 @@ import { colorSourceKey } from './stackColorSources';
 import { fetchColorDefaults, processingSetupsQuery } from './defaultColorSetup';
 import StackStretchControls from './StackStretchControls';
 import StackColorCalibrationLine from './StackColorCalibrationLine';
+import StackOscChannels from './StackOscChannels';
 import { calibrationOutdated } from './stackCalibrationStale';
 import { isSkyOriented } from './stackOrientation';
 import { carriedLabel, processingRunFor, runProgress } from './stackProcessingLabel';
@@ -1398,6 +1399,15 @@ export default function StackPreviewPanel({
                         ? <StackColorCalibrationLine outcome={outcome} canInstall={canCompute} />
                         : null;
                     })()}
+                    {artifact && artifact.group.output_channels === 3 && (
+                      <StackOscChannels
+                        dbId={dbId}
+                        projectId={projectId}
+                        targetId={artifact.group.target_id}
+                        filterName={artifact.group.filter_name}
+                        canChange={canWrite}
+                      />
+                    )}
                     {artifact && appliedStretch?.reprocessing && (
                       <p
                         className="stack-preview-carried"

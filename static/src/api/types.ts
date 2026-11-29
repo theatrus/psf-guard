@@ -1174,9 +1174,41 @@ export interface WbppStackImport {
   skipped: string[];
 }
 
+/** What a one-shot-color stack is split into. */
+export type OscMode = 'rgb' | 'ha_oiii' | 'sii_oiii';
+
+/** The one-shot-color stack a channel stack was split from. */
+export interface OscBandSource {
+  parent_job_id: string;
+  parent_group_index: number;
+  parent_artifact_revision: string;
+  /** The filter of that stack's frames, such as L-eXtreme. */
+  parent_filter_name: string;
+  role: string;
+  mode: OscMode;
+  split_key: string;
+}
+
+/** One filter of a project's one-shot-color stacks, and what its stacks are split into. */
+export interface OscFilterMode {
+  filter_name: string;
+  mode: OscMode;
+  /** The mode the filter's name suggests. */
+  suggested_mode: OscMode;
+  own_responses: boolean;
+}
+
+/** A project's one-shot-color filters and the channel stacks split from their stacks. */
+export interface OscChannels {
+  filters: OscFilterMode[];
+  channels: LatestStackPreviewGroup[];
+}
+
 export interface LatestStackPreviewGroup {
   /** Set when WBPP made this stack and PSF Guard only took it in. */
   wbpp?: WbppStackSource | null;
+  /** Set when this stack is one channel split from a one-shot-color stack. */
+  osc?: OscBandSource | null;
   job_id: string;
   artifact_revision: string;
   accepted_only: boolean;
