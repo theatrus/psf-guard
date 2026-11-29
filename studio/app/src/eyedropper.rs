@@ -3,7 +3,8 @@
 //!
 //! A setting with an eyedropper button is measured in the brightness its
 //! step receives: a generalized hyperbolic stretch's symmetry point and the
-//! two brightnesses it protects, and the ends of a mask by brightness. The
+//! two brightnesses it protects, the ends of a mask by brightness, and a
+//! new point of a Tone curve, which a pick adds at that brightness. The
 //! button arms the pick; the next click on the canvas reads the picture
 //! there and sets the setting, and Escape gives the pick up. While a pick
 //! is armed the pointer over the canvas is a crosshair and the loupe is
@@ -83,6 +84,10 @@ impl Studio {
                 let (key, label, _, _) = stretch_settings(kind).get(index)?;
                 (kind == "ghs" && GHS_BRIGHTNESSES.contains(key)).then_some(*label)
             }
+            SliderId::CurvePoint => {
+                let (_, step) = self.document.step(self.selected_step()?)?;
+                (step.kind.name() == crate::tone_curve_step::OPERATION).then_some("A curve point")
+            }
             SliderId::RangeLow => Some("From"),
             SliderId::RangeHigh => Some("To"),
             _ => None,
@@ -93,8 +98,8 @@ impl Studio {
     /// no view stretch: what the selected step receives.
     fn picked_place(&self, slider: SliderId) -> Option<Place> {
         match slider {
-            // A stretch receives the row before it.
-            SliderId::StretchParam(_) => {
+            // A stretch or a tone curve receives the row before it.
+            SliderId::StretchParam(_) | SliderId::CurvePoint => {
                 let place = self.selected.place(false);
                 let before = place.before(&self.document);
                 // A place with nothing before it is the stretch's own.
@@ -164,9 +169,13 @@ impl Studio {
                 .child(icon(icons::EYEDROPPER, if armed { TEXT } else { QUIET }).size(px(14.0)))
                 .tooltip(tip(
                     "Pick from the picture",
-                    format!(
-                        "Click this, then a point of the picture: {label} takes the brightness there, as this step receives it. Escape gives the pick up."
-                    ),
+                    if slider == SliderId::CurvePoint {
+                        "Click this, then a point of the picture: the curve gets a point at the brightness there, as this step receives it. Escape gives the pick up.".to_string()
+                    } else {
+                        format!(
+                            "Click this, then a point of the picture: {label} takes the brightness there, as this step receives it. Escape gives the pick up."
+                        )
+                    },
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.arm_pick((!armed).then_some(slider));
@@ -179,9 +188,13 @@ impl Studio {
     /// What the line above the canvas says while a pick is armed.
     pub(super) fn picking_words(&self) -> Option<String> {
         let label = self.pickable(self.picking?)?;
-        Some(format!(
-            "Click the picture to set {label} from the brightness there. Escape gives the pick up."
-        ))
+        Some(if self.picking == Some(SliderId::CurvePoint) {
+            "Click the picture to add a curve point at the brightness there. Escape gives the pick up.".to_string()
+        } else {
+            format!(
+                "Click the picture to set {label} from the brightness there. Escape gives the pick up."
+            )
+        })
     }
 
     /// Sets the armed setting from the picture at the document pixel `at`,
@@ -201,6 +214,23 @@ impl Studio {
             .rendered_place(&place, region, &[])
             .ok_or("the picture could not be read there")?;
         let value = brightness(&samples, channels).ok_or("the picture has no value there")?;
+        // A curve point is added at the brightness, not set on a slider.
+        if slider == SliderId::CurvePoint {
+            let step = self.selected_step().ok_or("no step is selected")?;
+            if !self.add_curve_point_at_brightness(step, value.clamp(0.0, 1.0)) {
+                return Err(
+                    "the curve is full, or has a point at that brightness already".to_string(),
+                );
+            }
+            self.refresh_canvas();
+            self.say(&format!(
+                "Added a curve point at {:.3}, the brightness at {:.0}, {:.0}.",
+                value.clamp(0.0, 1.0),
+                at[0],
+                at[1]
+            ));
+            return Ok(value);
+        }
         let position = match slider {
             SliderId::StretchParam(index) => {
                 let ranges = self

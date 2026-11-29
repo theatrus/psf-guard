@@ -3752,6 +3752,8 @@ impl Studio {
                 };
                 self.document.set_step_settings(id, settings);
             }
+            // Only the eyedropper sets a curve point; it has no slider.
+            SliderId::CurvePoint => {}
             SliderId::ViewStretchParam(index) => {
                 let kind = self.view_stretch["type"].as_str().unwrap_or_default();
                 let Some((key, _, low, high)) = stretch_settings(kind).get(index) else {

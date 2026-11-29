@@ -152,18 +152,12 @@ impl Studio {
         Ok(serde_json::json!({ "points": points }))
     }
 
-    /// EYEDROPPER HOOK. Adds a control point to Tone curve step `step` at
-    /// `brightness`, the brightness the step receives at a picked pixel,
-    /// on the curve as it is. Returns whether a point was added: not when
-    /// the curve is full or has a point there already.
-    ///
-    /// `eyedropper.rs` (commit 2b950d4f, after this branch's base) arms a
-    /// pick for a `SliderId` and reads the brightness the selected step
-    /// receives. To wire it: add a `SliderId` for this pick, return its
-    /// label from `Studio::pickable`, give it the step's place before it in
-    /// `picked_place`, call this where a pick sets a slider, and put
-    /// `pick_button` beside the editor in [`Self::curve_controls`].
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Adds a control point to Tone curve step `step` at `brightness`, the
+    /// brightness the step receives at a picked pixel, on the curve as it
+    /// is. Returns whether a point was added: not when the curve is full
+    /// or has a point there already. The eyedropper beside the editor
+    /// (`eyedropper.rs`, `SliderId::CurvePoint`) and the control socket's
+    /// `curve_pick` call it.
     pub(super) fn add_curve_point_at_brightness(&mut self, step: Uuid, brightness: f32) -> bool {
         let Some((_, record)) = self.document.step(step) else {
             return false;
@@ -349,6 +343,9 @@ impl Studio {
                                 count => format!("{count} points"),
                             }),
                     )
+                    // A click on the picture adds a point at its
+                    // brightness.
+                    .children(self.pick_button(SliderId::CurvePoint, 200, cx))
                     .when(count > 0, |row| {
                         let cleared = ToneCurve {
                             points: Vec::new(),

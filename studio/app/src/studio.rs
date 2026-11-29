@@ -145,6 +145,9 @@ enum SliderId {
     /// One setting of the view stretch, by its place in the list of that
     /// stretch's settings.
     ViewStretchParam(usize),
+    /// A new point of the selected Tone curve. It has no slider: only the
+    /// eyedropper sets it, at the brightness of a pixel.
+    CurvePoint,
     /// The lowest brightness the selected layer's or step's range mask
     /// selects in full.
     RangeLow,
