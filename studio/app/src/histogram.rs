@@ -1,8 +1,11 @@
 //! The histogram of the finished picture, as Camera Raw shows one: red,
 //! green, blue and luminance, and how much of the picture is clipped.
 
-/// The bins of each channel, across 0 to 1.
+/// The bins of each channel, across 0 to 1, as the inspector's small chart
+/// draws them.
 pub const BINS: usize = 128;
+/// The bins of the larger chart: four to each of the small chart's.
+pub const FINE_BINS: usize = BINS * 4;
 
 /// A value at or past this is clipped to white; at or below its distance
 /// from 0, to black.
@@ -36,6 +39,10 @@ pub fn clipping(pixel: [f32; 3], peak: f32) -> Option<Clipping> {
 pub struct Histogram {
     /// Per bin: the pixels in red, green, blue and luminance.
     pub bins: [[u32; BINS]; 4],
+    /// The same counts in four times as many bins, for the larger chart.
+    pub fine: Box<[[u32; FINE_BINS]; 4]>,
+    /// The mean luminance of the pixels counted, held within 0 to 1.
+    pub mean: f32,
     pub pixels: u32,
     /// The share of pixels with a channel at white.
     pub white: f32,
@@ -55,21 +62,24 @@ impl Histogram {
     /// above SDR white and below the peak is counted apart.
     pub fn of(rgb: &[f32], every: usize, peak: f32) -> Self {
         let peak = peak.max(1.0);
-        let mut bins = [[0_u32; BINS]; 4];
+        let mut fine = Box::new([[0_u32; FINE_BINS]; 4]);
         let (mut pixels, mut white, mut black, mut above) = (0_u32, 0_u32, 0_u32, 0_u32);
-        let bin = |value: f32| ((value.clamp(0.0, 1.0) * BINS as f32) as usize).min(BINS - 1);
+        let mut sum = 0.0_f64;
+        let bin =
+            |value: f32| ((value.clamp(0.0, 1.0) * FINE_BINS as f32) as usize).min(FINE_BINS - 1);
         for pixel in rgb.as_chunks::<3>().0.iter().step_by(every.max(1)) {
             if pixel.iter().any(|value| !value.is_finite()) {
                 continue;
             }
             pixels += 1;
             for (channel, value) in pixel.iter().enumerate() {
-                bins[channel][bin(*value)] += 1;
+                fine[channel][bin(*value)] += 1;
             }
             // The samples are in the canvas's working space, so luminance
             // is weighed as Seiza weighs it there.
             let luminance = crate::canvas::WORKING_SPACE.luma(*pixel);
-            bins[3][bin(luminance)] += 1;
+            fine[3][bin(luminance)] += 1;
+            sum += f64::from(luminance.clamp(0.0, 1.0));
             match clipping(*pixel, peak) {
                 Some(Clipping::White) => white += 1,
                 Some(Clipping::Black) => black += 1,
@@ -78,14 +88,46 @@ impl Histogram {
             }
         }
         let share = |count: u32| count as f32 / pixels.max(1) as f32;
+        // The small chart's bins are the fine ones, four at a time.
+        let mut bins = [[0_u32; BINS]; 4];
+        for (coarse, fine) in bins.iter_mut().zip(fine.iter()) {
+            for (bin, group) in coarse.iter_mut().zip(fine.as_chunks::<4>().0) {
+                *bin = group.iter().sum();
+            }
+        }
         Self {
             bins,
+            fine,
+            mean: (sum / f64::from(pixels.max(1))) as f32,
             pixels,
             white: share(white),
             black: share(black),
             masked: false,
             above: share(above),
         }
+    }
+
+    /// The largest fine bin of any channel, leaving out the two end bins.
+    pub fn fine_peak(&self) -> u32 {
+        self.fine
+            .iter()
+            .flat_map(|channel| channel[1..FINE_BINS - 1].iter().copied())
+            .max()
+            .unwrap_or(0)
+            .max(1)
+    }
+
+    /// The luminance half the pixels counted are at or below, from 0 to 1.
+    pub fn median(&self) -> f32 {
+        let half = u64::from(self.pixels).div_ceil(2);
+        let mut seen = 0_u64;
+        for (index, count) in self.fine[3].iter().enumerate() {
+            seen += u64::from(*count);
+            if seen >= half && seen > 0 {
+                return (index as f32 + 0.5) / FINE_BINS as f32;
+            }
+        }
+        0.0
     }
 
     /// The largest bin of any channel, leaving out the two end bins, so a
@@ -135,6 +177,34 @@ mod tests {
         assert_eq!(histogram.bins[1][BINS / 4], 2);
         assert_eq!(histogram.bins[1][BINS / 2], 1);
         assert_eq!(histogram.peak(), 2);
+    }
+
+    #[test]
+    fn the_fine_bins_sum_to_the_small_chart_s_and_give_the_median() {
+        // A gray ramp of 1,000 pixels from 0 to just under 1.
+        let rgb: Vec<f32> = (0..1000).flat_map(|at| [at as f32 / 1000.0; 3]).collect();
+        let histogram = Histogram::of(&rgb, 1, 1.0);
+        for channel in 0..4 {
+            let fine: u32 = histogram.fine[channel].iter().sum();
+            let coarse: u32 = histogram.bins[channel].iter().sum();
+            assert_eq!((fine, coarse), (1000, 1000));
+            assert_eq!(
+                histogram.bins[channel][5],
+                histogram.fine[channel][20..24].iter().sum::<u32>()
+            );
+        }
+        assert!(
+            (histogram.median() - 0.5).abs() < 0.01,
+            "{}",
+            histogram.median()
+        );
+        assert!(
+            (histogram.mean - 0.4995).abs() < 0.005,
+            "{}",
+            histogram.mean
+        );
+        // No pixels: a median of 0, not a division by nothing.
+        assert_eq!(Histogram::of(&[], 1, 1.0).median(), 0.0);
     }
 
     #[test]

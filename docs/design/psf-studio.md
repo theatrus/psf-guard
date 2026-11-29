@@ -2405,6 +2405,23 @@ longer replaces the selected row's controls in the inspector. The panel
 says it is not saved or exported, and closes with its button, its close
 button or Escape.
 
+#### The eyedropper
+
+A setting that is a brightness of the picture has an eyedropper button at
+the end of its row (`eyedropper.rs`): a generalized hyperbolic stretch's
+Symmetry point, Protect shadows below and Protect highlights above, and
+the From and To of a mask by brightness. The button arms the pick, the
+line above the canvas says so, the next click on the picture sets the
+setting, and Escape gives the pick up.
+
+The click reads the picture the step works on, not what a pane shows: the
+row before a Stretch step with no view stretch, so an input's first
+stretch gets its samples as they are; the picture beneath an adjustment or
+a step; or a layer on its own for the layer's own mask by brightness. A
+square of five pixels about the click is rendered on the CPU as an export
+renders it, and the setting takes the mean brightness. The control socket
+has `pick` for the same.
+
 #### Which stretch draws a pane
 
 Each pane's label has a marker of the stretch the pane is drawn with
@@ -2677,9 +2694,14 @@ the selected row's pane shows (`Studio::histogram_place`), named in its
 title: an input as stacked or after a step, the layers up to a layer, the
 combined picture, the picture after a step, or the final picture. A mask
 has none. It is red, green, blue and luminance, with the share of pixels
-clipped to black and to white. **Scale** chooses Linear or Log; Log draws
-each bar by the logarithm of its count (`histogram::bar_height`), so the
-few bright pixels of a mostly dark picture show beside the sky. Until
+clipped to black and to white. A click on the chart changes its scale
+between linear and logarithmic; a logarithmic scale draws each bar by the
+logarithm of its count (`histogram::bar_height`), so the few bright pixels
+of a mostly dark picture show beside the sky. While the pointer is over
+the chart a larger one floats over the canvas beside the inspector
+(`histogram_popover`): the same counts in four times as many bins, with a
+scale along the bottom, the median and mean luminance, the clipped shares
+and how many pixels were counted. Until
 2026-11-28 the histogram was of the final picture only, and shown only
 for the Final picture, a Tone step and an output stretch.
 The render thread samples that place on the GPU, every step

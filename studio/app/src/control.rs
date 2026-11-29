@@ -281,12 +281,50 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
-            // The histogram's scale: `log` for a logarithmic one.
+            // Sets a setting of the selected step from the picture at the
+            // document pixel `x`, `y`, as its eyedropper and a click do:
+            // `setting` is a stretch setting's key, such as
+            // `symmetry_point`, or `range_low` or `range_high`.
+            "pick" => {
+                let slider = match params["setting"].as_str() {
+                    Some("range_low") => Some(super::SliderId::RangeLow),
+                    Some("range_high") => Some(super::SliderId::RangeHigh),
+                    Some(key) => self
+                        .selected_step()
+                        .and_then(|step| self.document.step(step))
+                        .and_then(|(_, step)| {
+                            let kind = settings_of(step)["model"]["type"].as_str()?.to_string();
+                            super::panes::stretch_settings(&kind)
+                                .iter()
+                                .position(|(name, _, _, _)| *name == key)
+                        })
+                        .map(super::SliderId::StretchParam),
+                    None => None,
+                };
+                match (slider, params["x"].as_f64(), params["y"].as_f64()) {
+                    (Some(slider), Some(x), Some(y)) if self.pickable(slider).is_some() => {
+                        self.picking = Some(slider);
+                        self.pick_at([x, y])
+                            .map(|brightness| json!({ "brightness": brightness }))
+                    }
+                    (Some(_), Some(_), Some(_)) | (None, _, _) => {
+                        Err("the selected step has no such setting to pick".to_string())
+                    }
+                    _ => Err("`x` and `y` are needed".to_string()),
+                }
+            }
+            // The histogram's scale: `log` for a logarithmic one. Its
+            // counts are in `state`, with the median and mean luminance.
             "histogram" => {
                 if let Some(log) = params["log"].as_bool() {
                     self.histogram_log = log;
                 }
-                Ok(json!({ "log": self.histogram_log }))
+                // `large` shows or hides the larger chart, as the pointer
+                // over the inspector's chart does.
+                if let Some(large) = params["large"].as_bool() {
+                    self.histogram_hovered = large;
+                }
+                Ok(json!({ "log": self.histogram_log, "large": self.histogram_hovered }))
             }
             // Opens or closes the View stretch panel: `open`.
             "view_stretch" => {
@@ -976,6 +1014,9 @@ impl Studio {
                 "clipped_black": histogram.black,
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
+                "median": histogram.median(),
+                "mean": histogram.mean,
+                "pixels": histogram.pixels,
                 "masked": histogram.masked,
             })
         });

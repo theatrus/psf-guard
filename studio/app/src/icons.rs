@@ -85,6 +85,11 @@ pub(super) const TOOL_PROTECT: &str = icon!(
     r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
 );
 
+/// An eyedropper: a setting takes its value from the picture.
+pub(super) const EYEDROPPER: &str = icon!(
+    r#"<path d="M11 6.5 4.5 13 3.5 16.5l3.5-1L13.5 9"/><path d="M10 5.5l4.5 4.5"/><path d="M12.5 5 14.6 2.9a1.8 1.8 0 0 1 2.5 2.5L15 7.5"/>"#
+);
+
 /// A tone curve over its axes: the stretch a pane is drawn with.
 pub(super) const STRETCH: &str =
     icon!(r#"<path d="M3.5 3v13.5H17"/><path d="M3.5 16.5c6.5 0 5-11.5 13-12.5"/>"#);
@@ -110,6 +115,7 @@ mod tests {
             super::TOOL_CROP,
             super::TOOL_PROTECT,
             super::STRETCH,
+            super::EYEDROPPER,
         ] {
             assert!(
                 icon.starts_with("<svg ") && icon.ends_with("</svg>"),

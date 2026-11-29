@@ -4254,6 +4254,10 @@ impl Studio {
             }))
             .children(tool.map(|tool| div().text_xs().child(tool)))
             .children(
+                self.picking_words()
+                    .map(|words| div().text_xs().child(words)),
+            )
+            .children(
                 self.stroke_refused
                     .clone()
                     .filter(|_| self.tool == Tool::Brush)
@@ -4614,6 +4618,7 @@ impl Render for Studio {
         let bitmap = self.windows_canvas(window);
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
+        let large_histogram = self.histogram_popover();
         div()
             .size_full()
             .relative()
@@ -4636,9 +4641,11 @@ impl Render for Studio {
             // The bracket keys size and feather the brush in hand. A text
             // field takes its keys first and stops them there.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                // Escape closes the View stretch panel.
-                let closes = this.view_stretch_open && event.keystroke.key == "escape";
-                if closes {
+                // Escape gives up an armed eyedropper, or else closes the
+                // View stretch panel.
+                let escape = event.keystroke.key == "escape";
+                let closes = escape && (this.picking.is_some() || this.view_stretch_open);
+                if escape && this.picking.take().is_none() {
                     this.view_stretch_open = false;
                 }
                 if closes || this.press_brush_key(&event.keystroke) {
@@ -4756,6 +4763,7 @@ impl Render for Studio {
                         area.child(self.settings_page(cx))
                     }),
             )
+            .children(large_histogram)
             .children(view_stretch)
             .children(server_panel)
     }

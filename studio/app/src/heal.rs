@@ -144,8 +144,20 @@ impl Studio {
         place: &Place,
         region: ReferenceRegion,
     ) -> Option<(Vec<f32>, usize)> {
-        let store = self.store_path()?.to_path_buf();
         let view_stretch = self.view_stretch_stages();
+        self.rendered_place(place, region, &view_stretch)
+    }
+
+    /// `region` of the picture at `place`, rendered on the CPU as an export
+    /// renders it, with `view_stretch` drawing what the document does not
+    /// stretch there: none leaves it as its samples are.
+    pub(super) fn rendered_place(
+        &mut self,
+        place: &Place,
+        region: ReferenceRegion,
+        view_stretch: &[seiza_stretch::StretchModel],
+    ) -> Option<(Vec<f32>, usize)> {
+        let store = self.store_path()?.to_path_buf();
         let (mut drawn, states) = scene(
             &self.document,
             &self.band_info,
@@ -155,7 +167,7 @@ impl Studio {
                 .as_ref()
                 .map(|(id, samples)| (*id, samples.as_slice())),
             &mut self.resolved_chains,
-            &view_stretch,
+            view_stretch,
         );
         drawn.stretches = self.analysis(&states);
         let picture = drawn.picture(&[]);

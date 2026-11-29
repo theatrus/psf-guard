@@ -459,12 +459,19 @@ impl Studio {
         }
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
             let value = settings["model"][*key].as_f64().unwrap_or(*low);
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:.2}"),
-                SliderId::StretchParam(index),
-                ((value - low) / (high - low)) as f32,
-                cx,
-            ));
+            block = block.child(
+                self.labelled_slider(
+                    format!("{label} {value:.2}"),
+                    SliderId::StretchParam(index),
+                    ((value - low) / (high - low)) as f32,
+                    cx,
+                )
+                .children(self.pick_button(
+                    SliderId::StretchParam(index),
+                    index,
+                    cx,
+                )),
+            );
         }
         // A stretch with no sky floor of its own takes one after it.
         if !output && !kind.starts_with("layered") {
@@ -1788,13 +1795,14 @@ impl Studio {
                     format!("To {high:.2}")
                 };
                 column()
-                    .child(self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx))
-                    .child(self.labelled_slider(
-                        to,
-                        SliderId::RangeHigh,
-                        high.min(1.0),
-                        cx,
-                    ))
+                    .child(
+                        self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx)
+                            .children(self.pick_button(SliderId::RangeLow, 100, cx)),
+                    )
+                    .child(
+                        self.labelled_slider(to, SliderId::RangeHigh, high.min(1.0), cx)
+                            .children(self.pick_button(SliderId::RangeHigh, 101, cx)),
+                    )
                     .child(self.labelled_slider(
                         format!("Softness {feather:.2}"),
                         SliderId::RangeFeather,
@@ -2149,27 +2157,17 @@ impl Studio {
             if masked { " · masked area" } else { "" }
         );
         Some(self.section("histogram", title, true, cx, |this, cx| {
-            let log = this.histogram_log;
-            this.histogram_block()
-                .child(Self::field(
-                    "Scale",
-                    Self::segmented()
-                        .child(Self::act("Linear", "histogram-linear", !log, cx, |this| {
-                            this.histogram_log = false
-                        }))
-                        .child(Self::act("Log", "histogram-log", log, cx, |this| {
-                            this.histogram_log = true
-                        })),
-                ))
-                .children(Self::help(
-                    "Log draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky.",
-                ))
+            this.histogram_block(cx)
         }))
     }
 
     /// The histogram's chart and counts: red, green and blue over the
     /// luminance, with the share of pixels clipped to black and to white.
-    fn histogram_block(&self) -> gpui::Div {
+    ///
+    /// A click on the chart changes its scale between linear and
+    /// logarithmic, and the pointer over it shows the larger chart beside
+    /// the inspector.
+    fn histogram_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let Some(histogram) = self.histogram.clone() else {
             return column().child(Self::note("Reading the picture…"));
         };
@@ -2212,7 +2210,32 @@ impl Studio {
                     "The mask covers none of the sampled picture. Paint it larger, or move it, to see its area here.",
                 ))
             })
-            .child(div().bg(gpui::rgb(0x111316)).child(chart))
+            .child(
+                div()
+                    .id("histogram-chart")
+                    .bg(gpui::rgb(0x111316))
+                    .cursor_pointer()
+                    .role(gpui::Role::Button)
+                    .aria_label(if log {
+                        "Histogram, logarithmic scale. Click for linear."
+                    } else {
+                        "Histogram, linear scale. Click for logarithmic."
+                    })
+                    .child(chart)
+                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                        this.histogram_hovered = *over;
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.histogram_log = !this.histogram_log;
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            )
+            .child(Self::note(format!(
+                "{} scale · click the chart to change",
+                if log { "Log" } else { "Linear" }
+            )))
             .child(Self::note(if above > 0.0 {
                 format!(
                     "Clipped: {black:.2}% to black, {white:.2}% to white. Above SDR white: {above:.2}%"
@@ -2220,6 +2243,9 @@ impl Studio {
             } else {
                 format!("Clipped: {black:.2}% to black, {white:.2}% to white")
             }))
+            .children(Self::help(
+                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one.",
+            ))
     }
 
     /// HDR: whether the whole picture may be brighter than SDR white, and how

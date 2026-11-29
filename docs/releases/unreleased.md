@@ -112,9 +112,17 @@
   were menus in the right pane named "Add above" and "Add on top".
 - PSF Studio's histogram is always at the top of the right pane and shows
   what the selected row's pane shows: an input, the layers up to a layer,
-  the combined picture or the final picture. **Scale** switches it to
-  **Log**, which shows the few bright pixels of a mostly dark picture.
+  the combined picture or the final picture. Click the chart to switch
+  between a linear and a logarithmic scale; the logarithmic one shows the
+  few bright pixels of a mostly dark picture. Hold the pointer over the
+  chart for a larger, finer one with the median and mean brightness.
   Before, only the Final picture and a few steps had a histogram.
+- PSF Studio has an eyedropper on settings that are a brightness of the
+  picture: a generalized hyperbolic stretch's **Symmetry point**,
+  **Protect shadows below** and **Protect highlights above**, and the
+  **From** and **To** of a mask by brightness. Click the eyedropper at the
+  end of the setting's row, then a point of the picture. The setting takes
+  the brightness there, as the step receives it.
 - Curves in PSF Studio keeps an HDR picture's highlights. Before, a
   Curves step or adjustment flattened everything brighter than white to
   white.

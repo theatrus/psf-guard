@@ -1385,6 +1385,12 @@ pub struct Studio {
     /// Whether the histogram's bars are on a logarithmic scale, which
     /// shows the few bright pixels of a mostly dark picture.
     histogram_log: bool,
+    /// Whether the pointer is over the inspector's histogram: the larger
+    /// chart shows while it is.
+    histogram_hovered: bool,
+    /// The setting the next click on the picture sets, while its
+    /// eyedropper is armed.
+    picking: Option<SliderId>,
     /// Where the View stretch button is in the window, so its panel opens
     /// under it.
     view_stretch_button: Rc<Cell<Bounds<Pixels>>>,
@@ -1779,6 +1785,8 @@ impl Studio {
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
             histogram_log: false,
+            histogram_hovered: false,
+            picking: None,
             view_stretch_button: Rc::default(),
             parity_report,
             levels,
@@ -1903,6 +1911,17 @@ impl Studio {
         };
         if on_divider {
             self.drag = Some(Drag::Divider);
+            return;
+        }
+        // A click with an eyedropper armed sets its setting from the
+        // picture there.
+        if self.picking.is_some() {
+            let at = self.to_document(event.position);
+            if let Err(why) = self.pick_at(at) {
+                self.say(&format!("Nothing was picked: {why}."));
+            }
+            self.drag = None;
+            cx.notify();
             return;
         }
         // A click after Pick a point on a selected heal: that heal's source,
@@ -2568,6 +2587,8 @@ mod control;
 mod editor;
 #[path = "export.rs"]
 mod export;
+#[path = "eyedropper.rs"]
+mod eyedropper;
 #[path = "heal.rs"]
 mod heal;
 #[path = "history.rs"]

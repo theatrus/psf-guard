@@ -32,6 +32,8 @@ use gpui::{canvas, div, prelude::*, px, rgb, AnyElement, Context, SharedString, 
 const BAR_SLIDER: f32 = 96.0;
 /// The width of the View stretch panel.
 const PANEL: f32 = 300.0;
+/// The width and height of the larger histogram's chart.
+const LARGE_HISTOGRAM: (f32, f32) = (640.0, 260.0);
 /// The gap between the View stretch button and its panel, and between the
 /// panel and the window's edge.
 const GAP: f32 = 6.0;
@@ -408,6 +410,127 @@ impl Studio {
         } else {
             marker.into_any_element()
         })
+    }
+
+    /// The larger histogram, floating over the canvas beside the
+    /// inspector while the pointer is over the inspector's chart: the same
+    /// counts in four times as many bins, with a scale along the bottom,
+    /// the median and mean luminance and the clipped shares. `None` while
+    /// the pointer is elsewhere or there is no histogram.
+    pub(super) fn histogram_popover(&self) -> Option<AnyElement> {
+        if !self.histogram_hovered || self.start_shown() || self.settings_shown() {
+            return None;
+        }
+        let place = self.histogram_place()?;
+        let histogram = self.histogram.clone()?;
+        let log = self.histogram_log;
+        let canvas_bounds = self.canvas_bounds.get();
+        let left = f32::from(canvas_bounds.origin.x + canvas_bounds.size.width)
+            - LARGE_HISTOGRAM.0
+            - GAP
+            - 24.0;
+        let top = f32::from(canvas_bounds.origin.y) + GAP;
+        let counts = histogram.clone();
+        let chart = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let peak = counts.fine_peak() as f32;
+                let width = f32::from(bounds.size.width);
+                let height = f32::from(bounds.size.height);
+                // Quarter lines behind the bars.
+                for quarter in 1..4 {
+                    let x = bounds.origin.x + px(width * quarter as f32 / 4.0);
+                    window.paint_quad(gpui::fill(
+                        gpui::Bounds::new(
+                            gpui::point(x, bounds.origin.y),
+                            gpui::size(px(1.0), px(height)),
+                        ),
+                        rgb(CONTROL),
+                    ));
+                }
+                let step = width / crate::histogram::FINE_BINS as f32;
+                // Luminance first, in gray, then each channel over it.
+                let colors = [0x9a9a9aff, 0xe0505080, 0x50d05080, 0x5080f080];
+                for (channel, color) in [3, 0, 1, 2].into_iter().zip(colors) {
+                    for (index, count) in counts.fine[channel].iter().enumerate() {
+                        let tall = crate::histogram::bar_height(*count as f32, peak, log) * height;
+                        if tall <= 0.0 {
+                            continue;
+                        }
+                        window.paint_quad(gpui::fill(
+                            gpui::Bounds::new(
+                                gpui::point(
+                                    bounds.origin.x + px(index as f32 * step),
+                                    bounds.origin.y + px(height - tall),
+                                ),
+                                // A hair wider than its share, so no
+                                // seam shows between two bars.
+                                gpui::size(px(step + 0.5), px(tall)),
+                            ),
+                            gpui::rgba(color),
+                        ));
+                    }
+                }
+            },
+        )
+        .w_full()
+        .h(px(LARGE_HISTOGRAM.1));
+        let percent = |share: f32| format!("{:.2}%", share * 100.0);
+        let mut counted = vec![
+            format!("Median {:.3}", histogram.median()),
+            format!("Mean {:.3}", histogram.mean),
+            format!("To black {}", percent(histogram.black)),
+            format!("To white {}", percent(histogram.white)),
+        ];
+        if histogram.above > 0.0 {
+            counted.push(format!("Above SDR white {}", percent(histogram.above)));
+        }
+        Some(
+            div()
+                .absolute()
+                .left(px(left.max(GAP)))
+                .top(px(top))
+                .w(px(LARGE_HISTOGRAM.0 + 24.0))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .rounded_md()
+                .bg(rgb(PANE))
+                .border_1()
+                .border_color(rgb(CONTROL))
+                .shadow_lg()
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(format!("Histogram · {}", place.name(&self.document))),
+                        )
+                        .child(Self::note(if log { "Log scale" } else { "Linear scale" })),
+                )
+                .child(div().bg(rgb(0x111316)).child(chart))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .children(["0", "0.25", "0.5", "0.75", "1"].map(Self::note)),
+                )
+                .child(Self::note(counted.join(" · ")))
+                .child(Self::note(format!(
+                    "{} pixels counted, from patches across the picture at full resolution{}.",
+                    histogram.pixels,
+                    if histogram.masked {
+                        ", inside the mask"
+                    } else {
+                        ""
+                    }
+                )))
+                .into_any_element(),
+        )
     }
 
     /// An element that records where the View stretch button is, so its
