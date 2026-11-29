@@ -322,6 +322,21 @@ fn prepare_files(
     let picture = picture_document(&title, &roles, saved)?;
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
     let folder = psf_studio_core::tools::host::sources_folder(store);
+    // The list of the files goes in first: color calibration reads the
+    // first stack from it, and its plate solve is kept beside it.
+    let size = {
+        let frame = psf_studio_core::image_io::open_linear_frame(&first.path)?;
+        (frame.image.width, frame.image.height)
+    };
+    write_file_sources(&folder, &stacks, size)?;
+    super::tools::set_line(run, "Plate solving the first stack");
+    // A file that cannot be solved, or a computer without the star
+    // catalog, leaves the colors as stacked; the picture still opens.
+    match super::calibrate::solve_first_file(&picture, &first.path, &folder) {
+        Ok(Some(said)) => super::tools::set_line(run, &said),
+        Ok(None) => {}
+        Err(why) => super::tools::set_line(run, &format!("Not plate solved: {why}")),
+    }
     let shape = super::local_tools::prepare(
         host,
         &prepare_stacks,
@@ -331,7 +346,7 @@ fn prepare_files(
         super::local_tools::MissingTool::LeavesTools,
         run,
     )?;
-    write_file_sources(&folder, &stacks, (shape.width, shape.height))?;
+    debug_assert_eq!(size, (shape.width, shape.height));
     if saved.is_none() {
         write_atomically(document, picture.to_json())?;
     }

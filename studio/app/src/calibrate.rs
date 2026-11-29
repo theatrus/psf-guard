@@ -12,19 +12,53 @@ use std::path::Path;
 /// Calibrates the registered red, green and blue of `picture`, whose
 /// sources folder is `folder`, and says what was done.
 ///
-/// A document that does not ask for calibration gets none. Calibration
-/// against Gaia is not built into PSF Studio yet, so a document that asks
-/// for it is prepared with its colors as stacked, and the record beside
-/// the store says why.
+/// A document that does not ask for calibration gets none. One that does
+/// is calibrated against Gaia's photometry from the plate solve the
+/// sources folder keeps for the first stack: the server's solve of its
+/// reference frame, or Studio's own solve of a stack file. The catalog is
+/// read from Seiza's standard places, where PSF Guard installs it. A
+/// picture that cannot be calibrated keeps its colors as stacked, and the
+/// record beside the store says why.
 pub(super) fn calibrate(
     picture: &Document,
-    _channels: &mut RegisteredChannels,
-    _folder: &Path,
+    channels: &mut RegisteredChannels,
+    folder: &Path,
 ) -> Calibration {
+    use psf_studio_core::calibration::{calibrate_colors, FirstStack, GaiaSource};
     if !super::open::wants_calibration(picture) {
         return Calibration::NotAsked;
     }
-    Calibration::Skipped {
-        why: "PSF Studio does not calibrate colors against Gaia yet".into(),
+    match FirstStack::read(folder) {
+        Ok(first) => calibrate_colors(channels, &first, folder, picture, &GaiaSource::Standard),
+        Err(why) => Calibration::Skipped { why },
     }
+}
+
+/// Plate solves the first stack file of a picture made from files, when
+/// its document asks for color calibration and the sources folder keeps
+/// no solve of this build of the file. The solve is kept in the folder
+/// for [`calibrate`]. A file that cannot be solved leaves the colors
+/// uncalibrated; the reason is returned for the run's line.
+pub(super) fn solve_first_file(
+    picture: &Document,
+    file: &Path,
+    folder: &Path,
+) -> Result<Option<String>, String> {
+    use psf_studio_core::calibration::{
+        read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
+    };
+    if !super::open::wants_calibration(picture) {
+        return Ok(None);
+    }
+    let first = FirstStack::read(folder)?;
+    if read_solve::<KeptSolve>(folder, &first.identity).is_some() {
+        return Ok(None);
+    }
+    let solved = solve_stack_file(file, PointingHint::default(), None)?;
+    let said = format!(
+        "Plate solved the first stack: {} stars, {:.2} arcsec RMS",
+        solved.matched_stars, solved.rms_arcsec
+    );
+    write_solve(folder, &first.identity, &solved).map_err(|error| format!("{error:#}"))?;
+    Ok(Some(said))
 }

@@ -20,10 +20,15 @@ use std::sync::{Arc, Mutex};
 /// The tools on this computer. rc-astro is looked for once, when Studio
 /// starts.
 pub(super) fn host() -> Arc<LocalHost> {
-    Arc::new(LocalHost::new(&format!(
-        "psf-studio-{}",
-        env!("CARGO_PKG_VERSION")
-    )))
+    // Seiza's noise model runs in this program, from the model and the
+    // ONNX Runtime library PSF Guard downloads into the folder both read.
+    let mut model = psf_studio_core::noise_model::Config::new(None, true);
+    model.program = "PSF Studio".to_string();
+    Arc::new(
+        LocalHost::new(&format!("psf-studio-{}", env!("CARGO_PKG_VERSION"))).with_engine(Box::new(
+            psf_studio_core::noise_model::NoiseModel::new(model, 0),
+        )),
+    )
 }
 
 /// A signal that stops a tool once a person stops `run`.

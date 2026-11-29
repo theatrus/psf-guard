@@ -452,6 +452,45 @@ pub trait ToolEngine: Send + Sync {
     ) -> Result<ProcessedStackImage, String>;
 }
 
+/// Seiza's noise model as an engine a [`LocalHost`] runs: its one tool,
+/// with the schema and the reasons the model gives.
+#[cfg(feature = "noise-model")]
+impl ToolEngine for crate::noise_model::NoiseModel {
+    fn providers(&self) -> Vec<&'static str> {
+        Self::tools().iter().map(|tool| tool.key).collect()
+    }
+
+    fn schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
+        self.tool_schema(provider)
+    }
+
+    /// The model keeps the image's holes from the network itself.
+    fn reads_holes(&self) -> bool {
+        true
+    }
+
+    fn run(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        _headers: &[(String, seiza_fits::HeaderValue)],
+        stopped: &(dyn Fn() -> bool + Sync),
+        progress: &(dyn Fn(f32) + Sync),
+    ) -> Result<ProcessedStackImage, String> {
+        // The schema's version is the model the step was planned with: a
+        // result is kept under it, so another model must not write it.
+        let image =
+            self.run_request(request, Some(&schema.cli_version), image, progress, stopped)?;
+        Ok(ProcessedStackImage {
+            image,
+            stars: None,
+            device: None,
+            warnings: Vec::new(),
+        })
+    }
+}
+
 /// What rc-astro on this computer offers: each tool's schema, and the last
 /// problem reading one.
 type Probed = (Vec<ExternalToolSchema>, Option<String>);
