@@ -1393,6 +1393,9 @@ pub struct Studio {
     /// The setting the next click on the picture sets, while its
     /// eyedropper is armed.
     picking: Option<SliderId>,
+    /// Whether the loupe was on before the eyedropper was armed, to put it
+    /// back when the pick ends.
+    loupe_before_pick: Option<bool>,
     /// Where the View stretch button is in the window, so its panel opens
     /// under it.
     view_stretch_button: Rc<Cell<Bounds<Pixels>>>,
@@ -1789,6 +1792,7 @@ impl Studio {
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
+            loupe_before_pick: None,
             view_stretch_button: Rc::default(),
             parity_report,
             levels,

@@ -3342,6 +3342,11 @@ impl Studio {
         };
         let mut histogram = crate::histogram::Histogram::of(&chosen, 1, self.final_peak);
         histogram.masked = covers.is_some();
+        // One input, or one input's layer on its own, is a gray picture.
+        histogram.gray = self.histogram_place().is_some_and(|place| {
+            matches!(place, Place::Input { .. })
+                || crate::studio_model::plan(&self.document, &place.view()).gray
+        });
         self.histogram = Some(Arc::new(histogram));
     }
 
@@ -4645,7 +4650,9 @@ impl Render for Studio {
                 // View stretch panel.
                 let escape = event.keystroke.key == "escape";
                 let closes = escape && (this.picking.is_some() || this.view_stretch_open);
-                if escape && this.picking.take().is_none() {
+                if escape && this.picking.is_some() {
+                    this.arm_pick(None);
+                } else if escape {
                     this.view_stretch_open = false;
                 }
                 if closes || this.press_brush_key(&event.keystroke) {
@@ -4713,6 +4720,12 @@ impl Render for Studio {
                                                         )
                                                         .on_scroll(cx.listener(Self::scroll))
                                                         .capture_pinch(cx.listener(Self::pinch))
+                                                        // An armed eyedropper shows in the pointer.
+                                                        .when(self.picking.is_some(), |area| {
+                                                            area.cursor(
+                                                                gpui::CursorStyle::Crosshair,
+                                                            )
+                                                        })
                                                         .child(
                                                             canvas(
                                                                 move |bounds, _, _| {

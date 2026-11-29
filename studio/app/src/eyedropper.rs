@@ -5,7 +5,9 @@
 //! step receives: a generalized hyperbolic stretch's symmetry point and the
 //! two brightnesses it protects, and the ends of a mask by brightness. The
 //! button arms the pick; the next click on the canvas reads the picture
-//! there and sets the setting, and Escape gives the pick up.
+//! there and sets the setting, and Escape gives the pick up. While a pick
+//! is armed the pointer over the canvas is a crosshair and the loupe is
+//! on.
 //!
 //! What is read is the picture the step works on, not what a pane shows:
 //! the input before its Stretch step with no view stretch, the layers
@@ -115,6 +117,26 @@ impl Studio {
         }
     }
 
+    /// Arms the eyedropper of `slider`, or with `None` ends the pick. While
+    /// a pick is armed the loupe is on, so the pointer over the picture
+    /// shows the pixels about to be read and a person sees the eyedropper
+    /// is in hand; ending the pick puts the loupe back as it was.
+    pub(super) fn arm_pick(&mut self, slider: Option<SliderId>) {
+        match (self.picking.is_some(), slider.is_some()) {
+            (false, true) => {
+                self.loupe_before_pick = Some(self.loupe_on);
+                self.set_loupe(true);
+            }
+            (true, false) => {
+                if let Some(before) = self.loupe_before_pick.take() {
+                    self.set_loupe(before);
+                }
+            }
+            _ => {}
+        }
+        self.picking = slider;
+    }
+
     /// The eyedropper button of `slider`, for the end of its row: lit while
     /// its pick is armed. `None` for a setting a click cannot set.
     pub(super) fn pick_button(
@@ -147,7 +169,7 @@ impl Studio {
                     ),
                 ))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.picking = (!armed).then_some(slider);
+                    this.arm_pick((!armed).then_some(slider));
                     cx.stop_propagation();
                     cx.notify();
                 })),
@@ -165,7 +187,8 @@ impl Studio {
     /// Sets the armed setting from the picture at the document pixel `at`,
     /// and ends the pick. Returns the brightness read, or why none was.
     pub(super) fn pick_at(&mut self, at: [f64; 2]) -> Result<f32, String> {
-        let slider = self.picking.take().ok_or("no pick is armed")?;
+        let slider = self.picking.ok_or("no pick is armed")?;
+        self.arm_pick(None);
         let label = self.pickable(slider).ok_or("the setting is gone")?;
         let place = self
             .picked_place(slider)

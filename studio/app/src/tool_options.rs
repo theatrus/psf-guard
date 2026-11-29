@@ -449,9 +449,9 @@ impl Studio {
                     ));
                 }
                 let step = width / crate::histogram::FINE_BINS as f32;
-                // Luminance first, in gray, then each channel over it.
-                let colors = [0x9a9a9aff, 0xe0505080, 0x50d05080, 0x5080f080];
-                for (channel, color) in [3, 0, 1, 2].into_iter().zip(colors) {
+                // Luminance first, in gray, then each channel over it; a
+                // gray picture has the luminance alone.
+                for (channel, color) in counts.drawn().iter().copied() {
                     for (index, count) in counts.fine[channel].iter().enumerate() {
                         let tall = crate::histogram::bar_height(*count as f32, peak, log) * height;
                         if tall <= 0.0 {

@@ -303,7 +303,7 @@ impl Studio {
                 };
                 match (slider, params["x"].as_f64(), params["y"].as_f64()) {
                     (Some(slider), Some(x), Some(y)) if self.pickable(slider).is_some() => {
-                        self.picking = Some(slider);
+                        self.arm_pick(Some(slider));
                         self.pick_at([x, y])
                             .map(|brightness| json!({ "brightness": brightness }))
                     }
@@ -1014,6 +1014,7 @@ impl Studio {
                 "clipped_black": histogram.black,
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
+                "gray": histogram.gray,
                 "median": histogram.median(),
                 "mean": histogram.mean,
                 "pixels": histogram.pixels,

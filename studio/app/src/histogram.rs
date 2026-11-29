@@ -50,6 +50,11 @@ pub struct Histogram {
     pub black: f32,
     /// Whether the histogram is of a masked step's area alone.
     pub masked: bool,
+    /// Whether the picture counted is gray: one input, or one input's
+    /// layer on its own. Its chart draws the luminance alone, with no
+    /// colors: such a picture goes through three channels whose values
+    /// differ in the last bit, so their bars would not coincide.
+    pub gray: bool,
     /// The share of pixels with a channel above SDR white: an HDR
     /// picture's highlights, below its peak.
     pub above: f32,
@@ -103,7 +108,24 @@ impl Histogram {
             white: share(white),
             black: share(black),
             masked: false,
+            gray: false,
             above: share(above),
+        }
+    }
+
+    /// The channels a chart draws, in order, each with its color: the
+    /// luminance in gray and red, green and blue over it, or the luminance
+    /// alone for a gray picture.
+    pub fn drawn(&self) -> &'static [(usize, u32)] {
+        if self.gray {
+            &[(3, 0xb4b8beff)]
+        } else {
+            &[
+                (3, 0x9a9a9aff),
+                (0, 0xe0505080),
+                (1, 0x50d05080),
+                (2, 0x5080f080),
+            ]
         }
     }
 
@@ -205,6 +227,23 @@ mod tests {
         );
         // No pixels: a median of 0, not a division by nothing.
         assert_eq!(Histogram::of(&[], 1, 1.0).median(), 0.0);
+    }
+
+    #[test]
+    fn a_gray_picture_s_chart_has_no_colors() {
+        let ramp: Vec<f32> = (0..300).flat_map(|at| [at as f32 / 300.0; 3]).collect();
+        let mut histogram = Histogram::of(&ramp, 1, 1.0);
+        // A picture with color draws the luminance and the three channels.
+        let channels: Vec<usize> = histogram
+            .drawn()
+            .iter()
+            .map(|(channel, _)| *channel)
+            .collect();
+        assert_eq!(channels, [3, 0, 1, 2]);
+        // One marked as gray draws the luminance alone.
+        histogram.gray = true;
+        assert_eq!(histogram.drawn().len(), 1);
+        assert_eq!(histogram.drawn()[0].0, 3);
     }
 
     #[test]

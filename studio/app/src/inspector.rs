@@ -2182,9 +2182,9 @@ impl Studio {
                 let bar = |count: f32| crate::histogram::bar_height(count, peak, log);
                 let width = f32::from(bounds.size.width) / crate::histogram::BINS as f32;
                 let height = f32::from(bounds.size.height);
-                // Luminance first, in gray, then each channel over it.
-                let colors = [0x9a9a9aff, 0xe0505080, 0x50d05080, 0x5080f080];
-                for (channel, color) in [3, 0, 1, 2].into_iter().zip(colors) {
+                // Luminance first, in gray, then each channel over it; a
+                // gray picture has the luminance alone.
+                for (channel, color) in histogram.drawn().iter().copied() {
                     for (index, count) in histogram.bins[channel].iter().enumerate() {
                         let tall = bar(*count as f32) * height;
                         if tall <= 0.0 {
