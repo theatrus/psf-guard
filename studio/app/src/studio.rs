@@ -678,7 +678,9 @@ struct Readout {
     error: Option<String>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
-    /// Whether that layer takes values brighter than SDR white.
+    /// Whether that layer takes values brighter than SDR white. Read on
+    /// macOS, where the canvas may be HDR.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     layer_extended: bool,
 }
 

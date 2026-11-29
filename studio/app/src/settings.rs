@@ -81,6 +81,9 @@ impl Item {
         }
     }
 
+    /// The row with this key. The control socket, which is on macOS only,
+    /// asks for rows by key.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|item| item.key() == key)
     }
@@ -1139,6 +1142,7 @@ impl Studio {
     /// The page, for the control socket: each row with where it is, the
     /// install under way, how the last one ended, and the ways to install
     /// it.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_settings(&mut self) -> Value {
         self.read_settings();
         let rows: Vec<Value> = self
@@ -1222,6 +1226,7 @@ impl Studio {
     /// Starts an install for the control socket: of the row `key`, from
     /// the preferred source, or from `source` (`server` or `public`) and a
     /// server's `address` when they are given.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_install(&mut self, params: &Value) -> Result<Value, String> {
         let key = params["key"].as_str().ok_or("install needs a key")?;
         let item = Item::from_key(key).ok_or_else(|| format!("{key} is not a row of Settings"))?;
