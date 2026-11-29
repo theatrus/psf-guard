@@ -21,6 +21,8 @@
 //!   models, the noise model and the sharpen model, as processing tools,
 //!   through ONNX Runtime.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
+//! - `workspace` (with the `workspace` feature): a picture as one file,
+//!   to open on another computer with no server.
 //! - [`tools`]: the processing tools on linear images, the cache of their
 //!   results, and what runs them.
 //! - `catalog_install`, `noise_model::install`, `verified_download` and
@@ -46,6 +48,8 @@ pub mod studio_frames;
 pub mod tools;
 #[cfg(feature = "downloads")]
 pub mod verified_download;
+#[cfg(feature = "workspace")]
+pub mod workspace;
 
 /// The built-in color pipeline, which PSF Guard's seeded "Default" setup
 /// starts with and a new Studio picture starts from: background extraction,

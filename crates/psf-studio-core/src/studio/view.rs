@@ -450,7 +450,8 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             }
             // A layer of what a step made, such as the stars a star
             // removal took out.
-            LayerSource::Step { .. } => stack.push(StackEntry::Made {
+            // And a layer that shows a file.
+            LayerSource::Step { .. } | LayerSource::File { .. } => stack.push(StackEntry::Made {
                 layer: layer.id,
                 clip,
             }),

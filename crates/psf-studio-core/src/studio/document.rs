@@ -1,12 +1,19 @@
-use super::{HealSurface, Junction, PaintedMask, Stroke, StrokeMode, StudioError};
+use super::{
+    FileStamp, HealSurface, Junction, JunctionState, PaintedMask, Stroke, StrokeMode, StudioError,
+};
 use crate::image_steps::{Accepts, Domain};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::Uuid;
 
 /// The version of the document format this build writes.
 pub const DOCUMENT_VERSION: u32 = 1;
+
+/// The name of the layer a picture edited in another app becomes when a
+/// document written before file layers is opened.
+pub const EDITED_LAYER_NAME: &str = "Edited in another app";
 
 /// One stage of the workflow. A document has each stage once, in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -429,13 +436,86 @@ pub enum LayerSource {
     /// blend, mask and own steps then apply to that result as they would to
     /// one layer.
     Group,
+    /// An image file: a picture retouched in another editor, or any TIFF,
+    /// PNG, FITS or XISF file of the picture's size. The file's samples
+    /// are read as display values in the working space.
+    File {
+        /// The file the layer shows.
+        file: LayerFile,
+    },
+}
+
+/// The file a file layer shows.
+///
+/// The picture keeps its own copy of the file, named by the SHA-256 of its
+/// content, in the folder beside the document (`Iris.json` has
+/// `Iris.files`), so the picture does not depend on where the file was.
+/// While the file the copy was made from is still there, the layer follows
+/// it: when that file changes, Studio copies it again and the layer shows
+/// the new content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerFile {
+    /// The file's name with its extension, as a person reads it. The
+    /// extension says how the file is read.
+    pub name: String,
+    /// The content the layer shows: its size and SHA-256, and the
+    /// modification time of the followed file when it was copied.
+    pub stamp: FileStamp,
+    /// The file the layer follows: where it was added from, or where
+    /// Studio wrote it for an editor. `None` when the picture has only its
+    /// own copy, as on another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<PathBuf>,
+}
+
+impl LayerFile {
+    /// The name of the picture's own copy in its files folder: the
+    /// content's SHA-256 with the file's extension in lowercase.
+    pub fn stored_name(&self) -> String {
+        stored_file_name(&self.stamp.sha256, &self.name)
+    }
+}
+
+/// The name a file with the content hash `sha256` is kept under in a
+/// picture's files folder, with the extension of `name` in lowercase.
+pub fn stored_file_name(sha256: &str, name: &str) -> String {
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| {
+            !extension.is_empty()
+                && extension
+                    .chars()
+                    .all(|letter| letter.is_ascii_alphanumeric())
+        });
+    match extension {
+        Some(extension) => format!("{sha256}.{}", extension.to_ascii_lowercase()),
+        None => sha256.to_string(),
+    }
+}
+
+/// The folder beside a document that holds the files its file layers
+/// show: `Iris.json` has `Iris.files`.
+pub fn layer_files_folder(document: &Path) -> PathBuf {
+    document.with_extension("files")
 }
 
 impl LayerSource {
-    /// Whether a layer with this source shows pixels of its own: a band or
-    /// a step's result, and not an adjustment or a group.
+    /// Whether a layer with this source shows pixels of its own: a band,
+    /// a step's result or a file, and not an adjustment or a group.
     pub fn shows_pixels(&self) -> bool {
-        matches!(self, LayerSource::Band { .. } | LayerSource::Step { .. })
+        matches!(
+            self,
+            LayerSource::Band { .. } | LayerSource::Step { .. } | LayerSource::File { .. }
+        )
+    }
+
+    /// The file a file layer shows.
+    pub fn file(&self) -> Option<&LayerFile> {
+        match self {
+            LayerSource::File { file } => Some(file),
+            _ => None,
+        }
     }
 
     /// Whether the layer adjusts what is beneath it.
@@ -1853,6 +1933,88 @@ impl Document {
         }
     }
 
+    /// Adds a layer that shows `file` on top of every layer, and returns
+    /// its id.
+    pub fn add_file_layer(&mut self, name: &str, file: LayerFile) -> Uuid {
+        let layer = LayerRecord::new(name, LayerSource::File { file });
+        let id = layer.id;
+        self.stages[StageKind::Combine as usize].layers.push(layer);
+        id
+    }
+
+    /// The file layers, bottom first, each with its file.
+    pub fn file_layers(&self) -> impl Iterator<Item = (&LayerRecord, &LayerFile)> {
+        self.layers()
+            .iter()
+            .filter_map(|layer| Some((layer, layer.source.file()?)))
+    }
+
+    /// Records the content a file layer shows now, as its followed file
+    /// was copied again. Returns whether the layer is a file layer whose
+    /// content changed.
+    pub fn set_layer_file_stamp(&mut self, id: Uuid, stamp: FileStamp) -> bool {
+        match self.layer_mut(id).map(|layer| &mut layer.source) {
+            Some(LayerSource::File { file }) if file.stamp != stamp => {
+                file.stamp = stamp;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Makes every file layer show only the picture's own copy of its
+    /// file: for a picture brought to another computer, where the files
+    /// the layers followed are not.
+    pub fn stop_following_files(&mut self) {
+        for layer in &mut self.stages[StageKind::Combine as usize].layers {
+            if let LayerSource::File { file } = &mut layer.source {
+                file.follows = None;
+            }
+        }
+    }
+
+    /// Brings a document written before file layers up to date. Such a
+    /// document kept a picture edited in another app at the Finish stage's
+    /// junction, where the edited file stood for the whole picture. The
+    /// edit becomes a file layer on top of every layer, which draws the
+    /// same picture, and the junction reads Studio's own result again. A
+    /// file that was written for an editor and never saved there held
+    /// Studio's own picture, so it leaves no layer.
+    ///
+    /// The layer's id is made from the file's hash, so opening the same
+    /// document twice makes the same layer.
+    pub fn adopt_edited_file(&mut self) {
+        let junction = &mut self.stages[StageKind::Finish as usize].junction;
+        let state = std::mem::take(&mut junction.state);
+        let JunctionState::Edited { path, edited, .. } = state else {
+            return;
+        };
+        let mut id = [0_u8; 16];
+        for (at, byte) in id.iter_mut().enumerate() {
+            *byte = edited
+                .sha256
+                .get(at * 2..at * 2 + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .unwrap_or(at as u8);
+        }
+        let name = path.file_name().map_or_else(
+            || "edited.tif".to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut layer = LayerRecord::new(
+            EDITED_LAYER_NAME,
+            LayerSource::File {
+                file: LayerFile {
+                    name,
+                    stamp: edited,
+                    follows: Some(path),
+                },
+            },
+        );
+        layer.id = Uuid::from_bytes(id);
+        self.stages[StageKind::Combine as usize].layers.push(layer);
+    }
+
     /// The document as JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a document is always valid JSON")
@@ -1879,6 +2041,8 @@ impl Document {
         super::flow::split_tool_chains(&mut document);
         // And from before the Finish stage was adjustment layers.
         document.adopt_adjustment_layers();
+        // And from before a picture edited in another app was a file layer.
+        document.adopt_edited_file();
         Ok(document)
     }
 }

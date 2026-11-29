@@ -38,6 +38,10 @@ downloads = [
     "dep:tracing",
 ]
 
+# A picture as one stand-alone file (`workspace`): a tar archive of its
+# document, history, layer files and stacks.
+workspace = ["dep:tar"]
+
 [dependencies]
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }

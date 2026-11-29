@@ -53,9 +53,10 @@ mod view_tests;
 pub use budget::{read_within, MemoryBudget};
 pub use describe::describe_edit;
 pub use document::{
-    is_generated_name, shown_name, BlendMode, CropRecord, Document, LayerRecord, LayerSource,
-    MaskRecord, MaskShape, PaletteUse, SharedMask, Stage, StageKind, StepKind, StepRecord,
-    DOCUMENT_VERSION, MAX_GROUP_DEPTH, UNTITLED_PICTURE,
+    is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode, CropRecord,
+    Document, LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, SharedMask,
+    Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH,
+    UNTITLED_PICTURE,
 };
 pub use error::StudioError;
 pub use flow::{
@@ -65,7 +66,7 @@ pub use flow::{
     step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
     SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
-pub use junction::{open_in_editor_command, FileStamp, Junction, JunctionState, JunctionStatus};
+pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
