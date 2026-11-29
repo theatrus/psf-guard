@@ -132,7 +132,8 @@ pub struct AppState {
     /// Process-global, single-flight Seiza catalog installation with progress
     /// that survives closing and reopening the Settings page.
     pub catalog_install: crate::server::catalog_install::CatalogInstallManager,
-    /// The download of ONNX Runtime and the noise model a person started.
+    /// The download of ONNX Runtime, the noise model or the sharpen model a
+    /// person started.
     pub noise_model_downloads: crate::server::noise_model::NoiseModelDownloads,
     /// The offline sky map install a person started in Settings.
     pub sky_map_installs: crate::server::sky_map_admin::SkyMapInstalls,
@@ -160,6 +161,9 @@ pub struct AppState {
     /// Saves of Studio documents, one at a time (see
     /// `server::studio_documents`).
     pub studio_documents_write: std::sync::Mutex<()>,
+    /// Moves of a database's Studio files to another folder, while they
+    /// run (see `server::studio_home`).
+    pub studio_home_moves: crate::server::studio_home::StudioHomeMoves,
     /// Serializes registry load-modify-save cycles. Every writer must hold
     /// it: the management CRUD routes and the pairing/revoke exchange all
     /// read the file, mutate, and save — two interleaved writers silently
@@ -608,6 +612,7 @@ impl AppState {
             pairing: crate::server::pairing::PairingStore::new(),
             studio_connects: crate::server::studio_connect::StudioConnects::new(),
             studio_documents_write: std::sync::Mutex::new(()),
+            studio_home_moves: Default::default(),
             registry_write: tokio::sync::Mutex::new(()),
             astrometry: Arc::new(crate::astrometry::AstrometryContext::new(astrometry_config)),
             satellites: Arc::new(satellites),
@@ -860,6 +865,7 @@ impl AppState {
                 remote_image_upload: None,
                 export_dir: None,
                 process_dir: None,
+                studio_dir: None,
                 autoimport: None,
                 scan_rules: None,
                 analyze_new_frames: false,
@@ -963,6 +969,7 @@ impl AppState {
             pairing: crate::server::pairing::PairingStore::new(),
             studio_connects: crate::server::studio_connect::StudioConnects::new(),
             studio_documents_write: std::sync::Mutex::new(()),
+            studio_home_moves: Default::default(),
             registry_write: tokio::sync::Mutex::new(()),
             astrometry: Arc::new(crate::astrometry::AstrometryContext::default()),
             satellites: Arc::new(

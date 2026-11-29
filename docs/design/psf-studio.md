@@ -196,6 +196,24 @@ a person, or an MCP client.
 Stepping back is immediate while the cached files exist, and costs a
 recomputation after the janitor has removed them.
 
+**As built (2026-11-28).** The history is the document's text before each
+edit, up to 200 edits, with each edit in a few words (`studio/app/src/
+history.rs`). Until 2026-11-28 it lived only in memory, so a picture
+opened again had nothing to undo. It is now kept in a file beside the
+document, `NAME.history.gz`: the edits to undo, the edits to redo and the
+document they lead to, compressed (a dozen edits of a 12 kB document are
+about 2.5 kB). Studio writes it a second after the last edit and as it
+quits, and reads it when the picture opens. When the document has changed
+where no history was kept, such as on another computer, the document the
+history led to becomes one more edit to undo, "Changed outside this
+history", and nothing is left to redo.
+
+A save to a server sends the history file with the revision, as a file
+with the role `history`; opening a revision that has one puts it beside
+the document before the picture opens, in place of this computer's. A
+history that cannot be sent or fetched does not hold up the save or the
+open. Named snapshots and who made each edit are not built.
+
 ### Painted masks and manual tweaks
 
 - A stroke is stored as a vector: points, radius, hardness, and whether it
@@ -318,7 +336,9 @@ that person's role.
 ##### What PSF Guard adds
 
 - `POST /api/auth/studio/connect`, open without sign-in and rate-limited
-  like `/api/auth/login`. Studio sends its computer name. The server returns
+  apart from `/api/auth/login`, so starting connects never blocks a person
+  from signing in. A pending connect is kept for at least three minutes
+  however many others start. Studio sends its computer name. The server returns
   a secret connect id, a short user code, the approval page's address, an
   expiry ten minutes away and a polling interval. The server keeps pending
   connects in memory, as it keeps pairing codes.
@@ -360,9 +380,27 @@ that person's role.
   `GET /api/db/{db}/projects`, `GET /api/db/{db}/projects/{id}/targets`,
   and the color stack list that `psf-guard studio` already reads. A target
   without built stacks explains that and opens its stack page in PSF Guard.
-- **Opening** runs `psf-guard studio --server --db --project --target
-  --folder --name --no-open` as **Open in PSF-Studio** does now, with the
-  token in `PSF_GUARD_TOKEN` rather than on the command line.
+- **Opening** ran `psf-guard studio --server --db --project --target
+  --folder --name --no-open` until 2026-11-28, with the token in
+  `PSF_GUARD_TOKEN`. That downloaded every channel stack, about 200 MB a
+  channel with its clipping map, on every open. Studio now fetches the
+  stacks itself (`studio/app/src/target_open.rs`):
+  - It asks the server for the target's current stacks and compares each
+    one's job, group and revision with the picture's `sources.json`.
+  - When none changed and the store, its record and the document are
+    there, the picture opens as it is: no download and no preparation.
+  - A stack another picture on this computer holds at the same revision,
+    such as another document of the same target, is linked from that
+    picture's sources folder and not downloaded.
+  - Only the remaining stacks are downloaded, with progress, then the
+    reference frame's plate solve unless the folder has this revision's.
+  - The store is then prepared in Studio (`local_tools::prepare`), with
+    the document's tools run on this computer. A new picture's document
+    is named after the target.
+
+  Timed against a stand-in server with M 27's six 104 MB stacks: a
+  reopen after one stack was rebuilt downloaded that one stack, and a new
+  document of the same target downloaded none.
 - **Recent targets** from servers on the start page.
 
 ##### The link on servers with sign-in
@@ -373,10 +411,18 @@ that person's role.
   when the person clicks the button: one use, about a minute. Studio trades
   the ticket at `/api/auth/studio/token` for a token, as if the person had
   approved a code.
-- Before Studio stores a token from a link, it asks “Connect to <server> as
-  <username>?”. A link can come from anywhere, and a ticket from someone
-  else's server would otherwise connect Studio to that server without the
-  person choosing it.
+- Before Studio contacts a server that is not in its list to connect, it
+  asks “Add <server> to PSF Studio?” and goes on only on **Add and open**.
+  A link can come from anywhere, and a link to someone else's server would
+  otherwise connect Studio to that server without the person choosing it.
+  Only after **Add and open** does Studio trade the link's ticket or start
+  a code connect.
+- A link with no ticket to a server Studio is not connected to, such as one
+  opened with a middle click, is checked first, so the question can say
+  whether the server has sign-in. On a server with sign-in, **Add and
+  open** starts the code connect, and Studio opens the target once the
+  person allows the code. On a server without sign-in, **Add and open**
+  adds the server and opens the target.
 
 ##### When something goes wrong
 
@@ -455,13 +501,13 @@ output. It does not keep what Studio can compute again.
 |---|---|
 | The document: stages, steps and settings, layers, groups, palettes, crop, headroom and recipe | The tile store (`.pgtiles`) and its pyramid |
 | Painted masks, heals and shared masks, which the document already holds as strokes | Downloaded channel stacks and clipped maps |
-| The file an external editor saved at the Finish junction (`.edit.tif`) | Tool results: star removal, Seiza models, deconvolution |
+| The files the picture's file layers show, such as one an external editor saved | Tool results: star removal, Seiza models, deconvolution |
 | Exports a person saves to the project, each with the document revision it came from | Derived planes, stretched stars and the GPU's textures |
 | A preview image for lists | Prepared-store records and partial files |
 | What the document was made from: the target, its channel stacks and their source fingerprints | Analysis and histogram samples |
 
-The external editor's file is kept because nothing else holds that work:
-Studio cannot make it again. Tool results are not kept even though some take
+A file layer's file is kept because nothing else holds that work: Studio
+cannot make it again. Tool results are not kept even though some take
 minutes, because the document holds every setting they need. Another
 computer runs them again when it opens the document, as Studio does now when
 it opens a document beside a new store.
@@ -494,10 +540,22 @@ back as one.
 
 ##### How the server stores a document
 
-- **Where.** A folder per document below the database slug:
-  `studio/<db slug>/<document id>/`. The folder sits next to PSF Guard's
-  other owned data, not in a cache directory, so cache cleanup never removes
-  it. Nothing is written to the Target Scheduler database.
+- **Where.** Each database has one Studio folder, with a folder per
+  document in it: `<Studio folder>/<document id>/`, and the files in
+  `<Studio folder>/files/`. The default Studio folder is
+  `studio-documents/<db slug>/` beside the database registry. Settings can
+  choose another folder per database (`studio_dir` on the registry entry);
+  see “The Studio folder and moving it”. The folder is not a cache
+  directory, so cache cleanup never removes it. Nothing is written to the
+  Target Scheduler database. When a database's slug changes, its default
+  folder is renamed with it, after the registry was saved with the new
+  slug: a save that fails leaves the folder under the old slug. If the
+  rename fails, the registry keeps the old folder as the chosen one.
+- **A chosen folder that is missing** is not created. While a folder a
+  person chose is not there, as when its drive is not connected, every
+  route below `/studio-documents` answers 503 with a message that shows the
+  folder, and `GET /studio-home` returns the same message as
+  `folder_error`. Only the default folder is created when it is missing.
 - **The record**: the document id, its name, the project and target, the
   channel stacks it was made from with their source fingerprints, the
   current revision, who saved each revision and when, and the color card it
@@ -508,10 +566,88 @@ back as one.
   edited file refers to. A person can open an earlier revision from the
   document list.
 - **Files** are stored once by content hash (SHA-256): the edited file,
-  exports and previews. A revision names the files it uses. Uploading a file
-  the server already has costs one request.
+  the image files a picture's layers show, exports and previews. A revision
+  lists each file it uses as `{ role, sha256, name }`, so Studio fetches a
+  file by its hash and reads what it is for from the record. The server
+  keeps no list of roles: Studio chooses them, and a role is any line of
+  text up to 64 characters. A file may be up to 8 GB. Uploading a file the
+  server already has costs one request.
+- **How long a file is kept.** A file stays while a kept revision, a
+  revision's preview or an export uses it. Dropping a revision beyond the
+  last 50 removes a file only when no kept revision of any document and no
+  export uses it. A file no revision uses yet is kept for an hour, the time
+  between an upload and the save that uses it.
 - **Writes** go to a temporary file and are renamed into place, as other
   generated files are.
+
+##### The Studio folder and moving it
+
+`GET /api/db/{db}/studio-home` returns the folder in use, the default
+folder, how many pictures, exports and bytes the folder holds, and a move
+that is running or stopped. Settings shows it under **Database & files ›
+Edit database › PSF Studio files**. The routes that change the folder need
+`--allow-database-management`; a Studio token cannot call them.
+
+Choosing another folder moves the files. PSF Guard moves them and does not
+read two folders, so a database's pictures are always in one place.
+
+A move covers only the store's own layout: each folder that has a document
+id as its name, with its contents, and each file in `files/` that has a
+SHA-256 as its name. The preview's counts, the copy, and the removal from
+the old folder all read that layout and nothing else, so any other file or
+folder in a Studio folder stays where it is. The steps:
+
+1. `POST /studio-home/preview { folder }` counts the files and bytes the
+   move would copy, the files the new folder already holds with the same
+   contents, and the files it holds with other contents (conflicts). It
+   writes nothing. A folder that cannot be used is refused with a message
+   that shows the folder and the reason: a relative path, a folder the
+   server cannot create or write to, a folder inside the folder in use or
+   around it, another database's Studio folder, a folder that overlaps an
+   image folder of any database, or one that overlaps the server's cache,
+   stack or calibration folder. The message shows the folder it overlaps.
+   A blank folder means the default one, which is not checked against image
+   and storage folders. A move does not start while the folder in use is a
+   chosen one that is missing.
+2. `POST /studio-home/move { folder }` starts a job, with a row in the job
+   line. The move does not start while there is a conflict or too little
+   free space.
+3. The job copies every file to the new folder through a temporary file
+   that is renamed into place. The old folder is only read, stays whole and
+   stays in use: Studio opens pictures from it. A save, an upload, a rename
+   or a delete is answered 503 until the move ends, so no file is written
+   to the old folder after the copy passed it.
+4. When every file is copied, the job writes the new folder to the
+   registry and switches the running server to it while it holds the lock
+   every Studio document request takes. A request reads one whole folder or
+   the other.
+5. The job removes from the old folder each of the store's files that the
+   new folder holds with the same contents, then the store's temporary
+   files (`files/.incoming-<32 hex>` and `.<name>.<32 hex>.saving` in a
+   document's folder), then the store's folders left empty, then the old
+   folder itself if nothing is left in it.
+
+A file already in the new folder is never overwritten. A file under
+`files/` with the same name and size is the same file, because its name is
+its hash; a record or a revision is compared byte by byte.
+
+The job keeps a journal at `studio-documents/<db slug>.move.jsonl` beside
+the registry: the old and new folders, then one line for each file before
+the job writes it. `POST /studio-home/move/stop` ends the job after the
+file it is copying. After a stop, a failure or a server restart, Settings
+offers two actions:
+
+- **Finish move** (`POST /studio-home/move` with the same folder) copies
+  what is missing, and copies again a record that a save changed since.
+- **Undo move** (`POST /studio-home/move/undo`) removes from the new folder
+  the files the journal lists, and the store's folders the move wrote in
+  that this leaves empty. A file that was there before the move is not in
+  the journal and stays. An undo and a move of one database do not run at
+  the same time.
+
+If the server stops after the switch, the journal's new folder is the
+folder in use, and **Remove old copies** finishes step 5. A database's slug
+cannot change while a journal exists.
 
 ##### Endpoints
 
@@ -519,11 +655,18 @@ All below `/api/db/{db}/studio-documents`, which the Studio token scope
 allows:
 
 - `GET ?project=&target=`: the documents of a project or target.
-- `POST`: a new document, with its first revision.
+- `POST`: a new document, with its first revision. Studio chooses the
+  document's `id` and keeps it in the picture's link before it sends the
+  create. A create sent again with that id, after its reply was lost,
+  answers the document the first one made; it answers 409 when another
+  save came after it.
 - `GET /{id}` and `GET /{id}/revisions/{revision}`: the record and a
   revision's JSON.
 - `PUT /{id}` with the revision the save started from. When another save
-  arrived first, the server answers 409 with the newer revision.
+  arrived first, the server answers 409 with the newer revision. Each
+  revision records the SHA-256 of its text: a save sent again after a lost
+  reply, whose text is the current revision's and whose base is the one
+  before it, is answered as saved.
 - `HEAD` and `PUT /files/{sha256}`: check for a file, and upload it. The
   server checks the hash and limits the size.
 - `GET /files/{sha256}`: download a file.
@@ -1244,7 +1387,9 @@ investigation 9.
 
 The owner's direction: build the editor's core from primitives in Seiza
 first. A mono chain and a one-shot-color (OSC) chain each run as steps, then
-go through masked editing and layer recombination. This section lists what
+go through masked editing and layer recombination. The OSC chain is now
+built as a split of the color stack into channel stacks before the
+document; see [one-shot-color processing](osc-processing.md). This section lists what
 is missing and the order to build it. It was written after reading Seiza at
 release 0.56.0.
 
@@ -1272,7 +1417,9 @@ release 0.56.0.
    keys all depend on this.
 2. **More than one or three channels.** Seiza's steps take a mono image or
    interleaved RGB. Mono work needs any number of named bands. OSC needs RGB
-   that can later split into bands.
+   that can later split into bands. The split is built:
+   `seiza_compose::split_rgb` and `unmix_lines`, as
+   [one-shot-color processing](osc-processing.md) describes.
 3. **A tag for linear or display-referred samples** on every image a step
    takes, and a refusal when a step is given the wrong one.
 4. **Masks:** one shared type, its sources (a luminance range, a star layer,
@@ -1376,8 +1523,14 @@ of steps and ends at a junction.
 | Export | display | color space, standard and HDR renditions, file format | rendition previews side by side; file settings |
 
 A mono document has one chain per band through Sources, Linear and Stretch,
-and the bands meet in Combine. An OSC document has one RGB chain through
-those stages and may split into bands by dual-band extraction in Linear.
+and the bands meet in Combine. An OSC document was planned with one RGB
+chain through those stages, which may split into bands by dual-band
+extraction in Linear. It is built otherwise: a color stack is split into
+channel stacks before the document is made, as red, green and blue or as
+the lines of a dual-band filter, so an OSC document has one chain per
+channel like a mono one.
+[One-shot-color processing](osc-processing.md) gives the reasons and the
+modes.
 
 Combine and Finish divide the work after stretching:
 
@@ -1401,38 +1554,170 @@ coordinates, never as pixels, so the edit is small, can be undone, and is
 drawn again at any zoom.
 
 - **A painted mask** limits the step it is attached to. Strokes add to it or
-  subtract from it, in order.
+  subtract from it, in order. Since 2026-11-28 a stroke has an opacity
+  (the mask brush's **Opacity**): an adding stroke raises the mask to that
+  level and lowers it nowhere, and a subtracting stroke lowers it to 1
+  less that level, each once along the stroke's whole length (Seiza's
+  `SegmentBlend::Raise` and `Lower`). A stroke saved before, and a heal's
+  stroke, has none and is drawn as it always was.
 - **The heal brush** copies from a nearby source area into the stroke and
   matches the brightness around the two areas, so the patch does not show as
-  a step in the background. The brightness difference is measured once, when
-  the stroke is made, and stored with the stroke. A crop and the whole image
-  then heal alike.
+  a step in the background. The difference is measured once, when the
+  stroke is made, and stored with the stroke: since 2026-11-28 as a surface
+  along the stroke (see "Healing blemishes"), before that as one brightness.
+  A crop and the whole image then heal alike.
 
-### Junctions and external editors
+### File layers and external editors (2026-11-29)
 
-The junction at the end of a stage is where its result may be replaced.
+A picture edited in another app is a layer that shows an image file
+(`LayerSource::File`). This replaces the junction, where an edited file
+stood for the whole picture at the end of the Finish stage. As a layer the
+edit can be hidden, masked, blended, adjusted and removed like any other,
+and the layers beneath it stay as they are.
 
-1. **Export.** Studio writes the stage's result to a file in the document's
-   folder and records the file's size, modification time and SHA-256 hash,
-   and a key for everything upstream of the junction.
-2. **Edit.** Studio opens the file in the editor the person chose. Studio
-   does not wait on the editor's process.
-3. **Return.** When the file's size or time changes, Studio hashes it. A
-   different hash means the person saved an edit, and later stages read
-   from the edited file. A file that was rewritten with the same content is
-   not an edit.
-4. **Upstream changes.** If a step before the junction changes afterwards,
-   the upstream key no longer matches. Studio keeps the edited file and
-   reports that it was made from an older result. The person chooses: keep
-   it, or export again and redo the edit.
+#### What a file layer is
 
-An external edit replaces pixels, so it is the one kind of edit that cannot
-follow an upstream change. That is why it lives at a junction and is shown
-as stale, and is not hidden inside a chain.
+- **Add › Layer › From a file…** adds a layer on top of every layer that
+  shows a TIFF (8-bit, 16-bit or 32-bit float), PNG, FITS or XISF file.
+  Studio reads the file with the readers it reads stacks and exports with
+  (`seiza_image_io::open`); it has no decoder of its own.
+- The file must be the size of the picture's whole frame, or of its crop.
+  A file of the crop's size, as an export is, is placed at the crop's
+  corner; the layer records that place (`origin`), so a crop changed later
+  does not move it, and the rest of the frame is black in that layer. A
+  file of any other size is refused with a message that gives the file's
+  size, the picture's and the crop's.
+- The picture keeps its own copy of the file in the folder beside its
+  document (`Iris.json` has `Iris.files`), named by the SHA-256 of its
+  content with the file's extension. The picture does not depend on where
+  the file was.
+- The layer follows its file. While the file the copy was made from is
+  still there (`follows`), Studio reads that file's size and time about
+  once a second. When they change, Studio copies the file again, hashes
+  the copy, and records the new content in the layer; the copy of the
+  content before is removed once no layer shows it. Recording a new save
+  is Studio's change, not an edit for Undo to take back.
+- **What the file's values mean.** They are read as display values in the
+  working space, Rec. 2020 on the sRGB curve: 0 is black and 1 is SDR
+  white. A 32-bit float file's values above 1 are brighter than white, for
+  an HDR picture. An ICC profile in the file is not read, so a file in
+  another space is drawn with the wrong colors. A TIFF Studio exported is
+  in the working space and comes back exactly; a PNG Studio exported is in
+  Display P3 and does not. One channel is drawn as gray.
 
-Still to settle: the file format for the round trip. Photoshop needs a
-16-bit or 32-bit TIFF or PSB with an embedded profile; a linear stage needs
-32-bit float to survive it.
+#### How its pixels are drawn
+
+The canvas and the CPU renderer draw a file layer as they draw what a
+processing tool made. Studio reads the picture's copy on a thread of its
+own into one plane per channel, each the size of the frame with its pyramid
+of means (`DerivedKind::File { layer, channel }`). The canvas draws from a
+tile source of the store's channels and those planes
+(`DerivedSource`), and an export or a sample renders with the same planes
+(`StoreSource::with_planes`). In the scene the layer is a group: its
+channels over black in their primaries, then the group's end with the
+layer's opacity, blend and masks, followed by the layer's own adjustments.
+Until the file is read, the pane's label lists the layer as not drawn.
+
+#### The round trip to an editor
+
+**Open in external editor**, under Final picture and in each row's Export
+section, does three things:
+
+1. It exports the row's picture as a 16-bit TIFF beside the document, as
+   `Iris.edit.tif`. The file is the whole frame, without the crop. A file
+   that is there is never written over: the next export is
+   `Iris.edit-2.tif`.
+2. It adds a file layer on top of every layer that shows the file.
+3. It opens the file in its default app. Studio does not wait on the app.
+
+When the app saves the file, the layer shows the edit. Hiding or removing
+the layer goes back to Studio's picture. **Open in external editor** on the
+file layer opens its file again; when that file is gone, as on another
+computer, Studio first writes the picture's copy beside the document and
+the layer follows the new file.
+
+The layers beneath a file layer can still change. The file does not follow
+them: it holds the picture as it was exported. Export again to edit the
+current picture.
+
+#### Documents from before file layers
+
+A document written before 2026-11-29 may hold an edited file at the Finish
+stage's junction. `Document::from_json` makes it a file layer named
+"Edited in another app" on top of every layer, with an id made from the
+file's hash so the same document always gives the same layer, and sets the
+junction back. A junction whose file was exported and never edited leaves
+no layer: that file held Studio's own picture. The junction's record stays
+in the document format so those documents load; nothing writes it any more.
+
+Two faults of the junction flow go with it. The edited file was the crop,
+and it was drawn from the frame's corner, so a cropped picture's edit came
+back shifted by the crop's offset; the migrated layer is placed at the
+crop's corner. And every pane drew the edited file, an input's pane
+included; a file layer is drawn only where the layers are.
+
+#### On a PSF Guard server
+
+Each file a file layer shows is uploaded with the revision that uses it,
+from the picture's own copy, as a revision file with the role `layer-file`,
+its SHA-256 and its name. A file is stored once however many layers and
+revisions use it, and a file exported for an editor is that same file.
+Opening a revision on another computer downloads each file the picture's
+folder lacks. A revision from before file layers names its file with the
+role `edited`; it is fetched the same way.
+
+### The workspace file (2026-11-29)
+
+**Export workspace…**, under Final picture, writes a picture as one file
+that opens on another computer with no server. **Import workspace…**, there
+and on the start page, opens one as a new picture. The format is
+`psf_studio_core::workspace`.
+
+A workspace file has the extension `.psfstudio`. It is an uncompressed tar
+archive: the large entries are FITS stacks and TIFFs that compress little,
+and a tar is written and read in one pass with no entry held in memory.
+
+| Entry | Kind in the manifest | What it is |
+|---|---|---|
+| `document.json` | `document` | The document. |
+| `history.gz` | `history` | The document's history, when there is one. |
+| `server.json` | `server-link` | The picture's link to its document on a server, when it has one. |
+| `files/<sha256>.<ext>` | `layer-file` | A file a file layer shows, once per content. |
+| `sources/sources.json` | `sources-list` | The list of the picture's stacks. |
+| `sources/<job>-<group>.fits` | `stack` | One channel stack. |
+| `sources/<job>-<group>-clipped.fits` | `clipping-map` | A stack's clipping map, when there is one. |
+| `sources/<name>.json` | `source-record` | Another record of the sources folder, such as the first stack's plate solve. |
+| `manifest.json` | | The manifest, as the last entry. |
+
+The manifest gives the format's name (`psf-studio-workspace`), its version
+(1), the picture's name, and each entry's path, kind, size in bytes and
+SHA-256. It is last so each file is hashed as it is copied in.
+
+A workspace does not hold what Studio computes: the tile store, the tools'
+results and the list of where the stacks were on the exporting computer.
+Stacks read in place there are copied into the workspace under the name a
+sources folder gives a stack it holds itself.
+
+An export writes to a temporary name beside the file and renames it into
+place, so a stopped or failed export leaves no file. An import:
+
+1. copies every entry to a temporary folder in the pictures folder,
+   hashing each as it is written;
+2. refuses the workspace, and removes the temporary folder, when an
+   entry's path would leave the folder (an absolute path, `..`, a
+   backslash or a drive), an entry is not a plain file, an entry's size or
+   hash differs from the manifest, the manifest lists an entry that is
+   missing, the workspace holds an entry the manifest does not list, or the
+   format version is newer than this build reads;
+3. moves the files into place under a name no picture has, the document
+   last, and notes in the sources folder that the picture came from a
+   workspace;
+4. prepares the store from the stacks, as opening stack files does. A tool
+   this computer lacks is left to run later, and the picture still opens.
+
+The imported picture's file layers follow no file: each shows the copy the
+workspace brought. A picture linked to a server keeps its link, so it can
+be saved back to that server later, and opens without the server.
 
 ### Memory and very large images
 
@@ -1478,7 +1763,9 @@ In `crates/psf-studio-core/src/studio/`, with tests:
 - chains for a pyramid level, with the list of steps a reduced view left
   out;
 - strokes, painted masks and the heal brush;
-- the junction's record and its states.
+- file layers, and the junction's record that documents from before them
+  still load;
+- the workspace file (`psf_studio_core::workspace`);
 - the tile store, written from any region reader within the memory budget.
 
 The document records layers, with their blend mode, opacity, color, mask and
@@ -1780,9 +2067,9 @@ Not done in the view:
 - **A step's result in the middle of a channel's chain** is shown only for
   the steps the canvas can apply: the background strength, the stretch
   and the Finish steps. Other steps are recorded and not drawn.
-- **The view stretch** is set with **View stretch** in the View toolbar:
-  any of Seiza's stretches but the layered ones, Automatic midtones to
-  start. Studio keeps it while it runs; the document does not, and an
+- **The view stretch** is set with **View stretch** in the top bar, which
+  opens a panel under the button: any of Seiza's stretches but the layered
+  ones, Automatic midtones to start. Studio keeps it while it runs; the document does not, and an
   export leaves a channel nothing stretches linear. It is used only where
   nothing stretches a channel, never in place of a document's stretch. It
   cannot be linked across channels.
@@ -1818,8 +2105,190 @@ Not done:
   grid: the reference channel, a one-shot color image, a mosaic.
 - **Memory for a mosaic.** Every stack is held while the channels are
   prepared. Seiza registers and resamples whole images.
+
+#### Background methods: gradient correction
+
+Gradient correction is the Background extraction step, not a step beside
+it. Both model the sky's background and subtract it while keeping its
+level, and a second step would leave two that do one thing under two
+names, each with its own protected regions, strength and place in the
+order. The step has a **Method** instead:
+
+- **Surface** is the fit PSF Guard has always made: a plane or a gentle
+  curve through sample windows, chosen by held-out error.
+- **Multiscale** is Seiza's `ModelConfig::Multiscale`: the background from
+  the whole frame down to a scale, with stars and objects smaller than the
+  scale left out. It follows a glow from one corner, which no low
+  polynomial does. With a **reference image**, the model is of what the
+  input has and the reference has not: see
+  [A reference image](#a-reference-image).
+- **GraXpert** is GraXpert's AI background model, run by GraXpert's own
+  program: see [GraXpert as a method](#graxpert-as-a-method).
+
+Surface and Multiscale are which model the step's `config.model` holds, so
+nothing else about the step changes with either:
+
+- The settings are PSF Guard's `StackBackgroundExtraction`, and
+  `background_method` in the shared crate reads and writes them for
+  Studio's controls. PSF Guard's color processing offers the same model
+  under **Surface model**.
+- The regions drawn with Protect are kept out of the cells the multiscale
+  model measures, as they are kept out of the surface's samples.
+- The fit is a `BackgroundFit` like any other: `backgrounds.json` records
+  it, the store keeps the input before and after it, the canvas applies
+  the strength, and an export renders the same planes.
+- The step is part of an input's program (`changes_input`), and the
+  program lists its settings, so the store's key changes with the method
+  and with each of its settings. The model is in `seiza-background`, whose
+  version the pinned Seiza gives.
+- Changing the method or a setting is an edit of the step's settings: it
+  is undone and saved like any other, and runs when the tools run.
+
+The inspector shows three sliders for Multiscale, with Seiza's ranges:
+Scale (1/64 to 1/2 of the frame's longer side, 1/8 to start), Smoothness (0
+to 1, 0.5) and Object protection (0 to 1, 1).
+
+GraXpert and a reference image are two keys beside PSF Guard's settings in
+the step, `tool` and `reference` (`background_method::TOOL_KEY` and
+`REFERENCE_KEY`). PSF Guard's `StackBackgroundExtraction` reads past both,
+so its type, its validation and the identity of every color preview are as
+they were. The step's program lists the whole settings, so the store's key
+changes with either.
+
+Not done:
+
 - **The stretch on the canvas** is still the spike's Auto-MTF at its own
   target, not the stretch in the document's steps.
+
+#### GraXpert as a method
+
+GraXpert (2026-11-29) is both a method of the Background extraction step
+and a provider of the processing tools. The two are one thing seen from
+two sides:
+
+- **A provider**, because GraXpert is an external program, like RC-Astro's
+  tools. `tools::steps` has a fourth category, **Background extraction**,
+  which a chain runs first, with one provider, `graxpert`
+  (`Engine::GraXpert`). Everything the tools already do then applies with
+  no second mechanism: `LocalHost` and PSF Guard's workers find it, list
+  it and say why it cannot run; a result is kept under
+  `stack-previews/rc-astro/<id>`, by the image, GraXpert's version, its
+  background model's version and the step's settings; a worker task
+  carries it (`remote_work::graxpert`); and **Settings › Processing ›
+  Processing tools** lists it.
+- **A method**, because in a document the Background extraction step
+  already has a strength, protected regions, a place in the order, and the
+  input before and after it in the store. A separate tool step would be a
+  second step that does the same thing under another name. So the step's
+  method names the provider: its settings hold `tool: {"provider":
+  "graxpert", "parameters": {...}}`, which is one step of a tool chain.
+  When the store is prepared, each input the step is for runs through
+  that one-step chain, in its own frame, and the result is the input
+  corrected in full. The canvas blends it by the step's strength as it
+  does a fit.
+
+What follows from that:
+
+- **Settings.** **Smoothing** (0 to 1, GraXpert's default 0) and
+  **Correction** (Subtraction, or Division), which the schema lists as the
+  parameters `smoothing` and `division`. PSF Guard's chain controls draw
+  them from the schema: a number field and the checkbox **Correct by
+  division**.
+- **The exchange.** GraXpert rescales whatever it reads so its lowest
+  sample is 0 and its highest 1, and clips its corrected image to that
+  range. `tools::graxpert` therefore sends the input on that scale
+  already, as a 32-bit FITS file, asks for the background model (`-bg`),
+  and reads only the model back. It carries the model to the input's own
+  scale and applies GraXpert's own rule there: subtract the model and add
+  its mean, or multiply by the mean over the model. No sample of the input
+  is clipped or rounded on the way. The run is `GraXpert -cli -cmd
+  background-extraction <file> -output <name> -correction Subtraction
+  -smoothing <0 to 1> -ai_version <version> -bg`; `-gpu` is left to
+  GraXpert's own preference.
+- **No download.** GraXpert downloads its background model from its own
+  server the first time it needs one. PSF Guard and PSF Studio never start
+  that: the provider is offered only when a model is in GraXpert's data
+  folder (`bge-ai-models/<version>/model.onnx`), and a run asks for that
+  version with `-ai_version`. Without one, the provider's reason says to
+  run a background extraction in GraXpert once.
+- **Finding it.** `PSF_GUARD_GRAXPERT` (a path, or `off`), then `PATH`,
+  then the installers' own folders (`tools::graxpert::standard_installs`).
+  A CLI worker also takes `--graxpert` and the `graxpert` key of its
+  settings file.
+- **Without tools.** A preparation with no tools leaves the step out, as
+  it does a tool step, and the record beside the store does not list it,
+  so Studio shows it as still to run. A picture whose GraXpert step this
+  computer cannot run still opens.
+- **Protected regions** do not apply: GraXpert's model takes no mask. The
+  fit is not recorded in `backgrounds.json`; the step's two planes are.
+- **In PSF Guard**, GraXpert is the **Background extraction** choice in a
+  stack's processing tools and in each color input's. It is not offered
+  for the color channels together. A document's GraXpert step converts to
+  that chain step and back (`studio::tool_step`,
+  `color_setup_from_document`).
+
+Not built: a field for GraXpert's path in either program's Settings (the
+environment variable and the worker's option are the way, as for
+rc-astro), a button that has GraXpert download its model, GraXpert's
+denoising and deconvolution, and its RBF, spline and kriging methods,
+which need sample points.
+
+#### A reference image
+
+A Background extraction step with the Multiscale method can take a
+reference image (2026-11-29): another picture of the same sky that does
+not have the picture's gradient, such as a wider field or a survey image.
+Seiza's `fit_background_against_reference` then models what the input has
+and the reference has not, so an object of any size stays, and the scale
+can be much smaller.
+
+- **The file.** A person chooses a FITS, XISF or TIFF file. Studio copies
+  it into the picture's files folder under the name its content gives it,
+  as a file layer's file is kept, and the step's settings record it as a
+  `LayerFile` under `reference`. `Document::kept_files` lists it with the
+  layers' files, so a workspace file and a picture saved to a server
+  carry it.
+- **Its plate solution** is the one in the file's header, when it has
+  one. Otherwise Studio plate solves the copy from its stars when the file
+  is chosen (`background_reference::solve`) and keeps the solve in the
+  step's settings, under `reference.solution`, as a kept solve. The
+  solution is then part of the document: undo, a workspace file and a
+  server carry it with the file, and running the tools solves nothing. A
+  file that has no solution and cannot be solved is refused when it is
+  chosen, with the solver's reason, and leaves no copy.
+- **The picture's plate solution** is the kept solve of its first stack,
+  carried through the stack's layout, as color calibration reads it.
+  Studio now also makes that solve when a step has a reference, where
+  before it made it only for color calibration.
+- **Placing.** `background_reference::place` resamples the reference onto
+  the picture's grid with `seiza_stacking::reproject`, antialiased, with
+  the pixels the reference does not cover left empty.
+- **Fitting.** The fit is on the picture's grid, so an input still in its
+  own frame is registered onto the grid first and stays there for the
+  steps that follow. Both images are measured only on the pixels both
+  have. The correction and its record are a `BackgroundFit` like any
+  other, with the factor between the two brightness scales in
+  `diagnostics.reference_scale`.
+- **Which channel.** A mono reference is used for every input. Of a color
+  reference, red, green and blue are each fitted against the channel of
+  the same name, and every other input (luminance or a narrowband line)
+  against the mean of the three (`ReferenceOnGrid::plane`). The fit finds
+  the brightness factor itself, so the reference need not be taken
+  through the input's filter.
+- **Where the reference does not cover the picture**, Seiza leaves those
+  cells out and continues the model from the nearest cells it measured,
+  so a gradient there is corrected less well. A reference that covers
+  none of the picture is refused.
+- **What the reference must be**: the same sky, linear, and without a
+  gradient of its own, because a gradient in the reference is added to
+  the picture. Studio cannot check the last two, and the help text says
+  so.
+
+Not built: fetching a survey image, which waits on a decision about the
+survey; a reference in PSF Guard's color previews, which have no way to
+give the server a file; a reference for a mosaic, whose canvas has no
+solve yet; and following the chosen file when it changes, as a file layer
+does.
 
 ### Seiza changes this work has found so far
 
@@ -1886,6 +2355,108 @@ operation, its settings, a mask, an opacity and a blend. The view model
 gains a subject for one layer and for the stack up to a layer, beside one
 channel and Combined. Finish steps become adjustment layers at the top of
 the stack, so there is one way to adjust and not two.
+
+**Tone curve** (2026-11-29) is an adjustment layer of this kind, modeled
+on Lightroom's Tone Curve. Seiza's `seiza_compose::curve::ToneCurve` draws
+it; the step's settings are the curve as Seiza serializes it (`shadows`,
+`darks`, `lights`, `highlights`, `splits`, `points`, `channels`), read and
+written by `studio/app/src/tone_curve_step.rs`.
+
+- **Regions:** Shadows, Darks, Lights and Highlights, each from -1 to 1,
+  bend the curve within one part of the range, and three splits set where
+  the parts meet (0.25, 0.5 and 0.75 at first). The curve meets the
+  diagonal at each split, so a region changes nothing outside its part.
+- **Point curve:** up to 16 points joined by a monotone curve, with no
+  overshoot between points.
+- **Order:** the regions apply first and the point curve to their result,
+  on the canvas and in exports. The splits are then brightnesses the layer
+  receives, where the editor's histogram shows them.
+- **Applies to:** the luminance, with each pixel's color kept, or red,
+  green and blue alike.
+- **Above SDR white** the curve continues along its slope at white, at
+  least 1, so an HDR picture's highlights keep their order.
+
+The editor (`studio/app/src/curve_editor.rs`) is a 256-pixel square: the
+curve over a faint histogram, a vertical line at each split, and the
+control points. A press takes the point under it or adds one on the curve
+at that brightness; a drag moves it between the points beside it; a drag
+well out of the square removes it. A press and its drag are one edit to
+undo. A point is kept as the regions' value at its brightness and the
+value it becomes, so the editor draws it where the regions give that
+value (`ToneCurve::place_of`).
+
+The histogram behind the curve is of the brightness the layer receives.
+Studio samples the layer's result, not what it receives, so the editor
+takes each bin of the result's histogram back through the curve at the
+layer's opacity (`tone_curve_step::received_histogram`). That is exact for
+the channel the curve maps while no mask limits the layer, and close
+otherwise. Sampling the picture beneath the layer would replace it.
+
+`Studio::add_curve_point_at_brightness` adds a point at a brightness the
+layer receives, for the eyedropper; the control socket's `curve_pick`
+calls it. The eyedropper's button is not wired to it yet.
+
+**Color mixer** and **Color grading** (2026-11-28) are adjustment layers
+of this kind, modeled on Lightroom's color panels. Seiza's
+`seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
+each control as one number in the step's settings, keyed by group and
+name (`green_hue`, `shadows_saturation`, `blending`), in
+`studio/app/src/color_steps.rs`.
+
+- **Color mixer:** Hue, Saturation and Luminance, each from -1 to 1, for
+  red, orange, yellow, green, aqua, blue, purple and magenta. A color
+  between two of them takes a smooth mix of both, so a gradient shows no
+  edge. Hue at 1 turns a color to the next one in the list and at -1 to
+  the one before; Luminance changes the light by up to one stop and leaves
+  grays as they are.
+- **Color grading:** Hue (0 to 360 on the color wheel), Saturation (0 to
+  1, the tint's strength) and Luminance (-1 to 1, up to half a stop) for
+  Shadows, Midtones, Highlights and Whole picture; **Blending** (0 to 1,
+  how far the three tonal ranges overlap) and **Balance** (-1 to 1, where
+  the shadows end and the highlights begin).
+
+Both work in OKLCh, so a change of hue or saturation keeps a pixel's
+brightness, which HSV does not. Above SDR white no control clips: a
+change of color keeps a pixel's lightness, and a luminance change
+multiplies its light. Each maps a pixel alone, so the canvas draws it in
+the layer pass like Curves, and an export renders the same step on the
+CPU.
+
+**Multiscale HDR** and **HDR to SDR** (2026-11-29) are adjustment layers
+that change the large-scale brightness of the picture and keep its fine
+detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
+the GPU as one operator with two modes; Studio keeps each control as one
+number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
+`into_headroom`), in `studio/app/src/multiscale_step.rs`.
+
+- **Multiscale HDR:** where the large-scale brightness is above **Starts
+  at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
+  0.5). **Into headroom** (0 to 1, default 0.5) chooses where the change
+  goes: at 0 the bright areas are compressed beneath white, as PixInsight's
+  HDRMultiscaleTransform compresses a core; at 1 they rise above white
+  toward the picture's peak. A picture that is not HDR has no headroom, so
+  the step compresses whatever Into headroom is, and the inspector shows a
+  note that explains this.
+- **HDR to SDR:** the large-scale brightness between **Starts at** (the
+  knee, default 0.8) and the picture's peak is brought onto the range from
+  the knee to white. Nothing beneath the layer is brighter than white
+  after it, so it also brings back under white what Multiscale HDR or an
+  HDR stretch lifted.
+- **Scale** (4 to 256 picture pixels, default 64) is the size above which
+  structure counts as large-scale. **Detail** (0 to 1; default 0.5 for
+  Multiscale HDR and 0 for HDR to SDR) strengthens the detail where the
+  brightness moved; at 0 the detail keeps the contrast it had.
+
+**Starts at** is a brightness of the picture the layer receives, so it has
+an eyedropper, and the control socket's `pick` takes `starts_at`. The
+large-scale brightness is an edge-aware mean over two window sizes, so a
+star's surroundings are not lifted into a halo. The windows are in picture
+pixels: the canvas scales them by the zoom, so a view at any zoom and an
+export show the same step. Zoomed in past the point where a window is
+wider than 256 drawn pixels either side, the canvas draws the window at
+256. Each such layer reads neighboring pixels, as a Tone and color layer
+with local controls does: the canvas draws the layers beneath it first,
+and one draw holds four such layers before the canvas draws in batches.
 
 On the canvas the layer pass becomes a loop over pixel layers and
 adjustment layers in order, each adjustment reading the image so far and
@@ -2180,6 +2751,52 @@ that is not itself clipped and is not an adjustment; for a layer above a
 group, that is the group. Every layer here covers the whole frame, so
 clipping to a layer with no mask changes nothing.
 
+**Every mask has a row.** The tree's **Masks** section lists the shared
+masks first, then one row for each layer or group that a mask limits, top
+of the stack first (`layer_masks`, `Row::LayerMask`):
+
+- a layer with a mask of its own: "Ha's mask";
+- a layer clipped to another: "Stars, clipped to Ha", or "Stars's mask,
+  clipped to Ha" when the clipped layer has a mask too. The row's second
+  line lists what the mask is made of. When the layer beneath has no mask,
+  that line explains that the clip lets the layer apply everywhere, or,
+  for a layer with a mask of its own, that the clip limits it no further.
+
+A layer that nothing limits has no row. Selecting a row shows the mask in
+gray, white where the layer applies, as the compositor applies it: the
+layer's own painted strokes with their blur, times its shared mask, times
+the painted and shared masks of the layer it is clipped to. The pane draws
+it with the compositor itself, as one white layer over black with the same
+mask entries the layer has (`Subject::LayerMask`, in `panes.rs`), so the
+canvas and the engine agree and a clip is drawn as the product it is. A
+brightness range follows the picture beneath the layer and is not drawn in
+this view; the pane's "Not drawn" note lists it. **Picture** in the row's
+controls shows the final picture instead, and **Mask** goes back.
+
+With the row selected, the mask brush paints the layer's own mask, as it
+does with the layer selected. For a clipped layer that means the clipped
+layer's mask, never the mask of the layer beneath: the row's controls have
+a button that selects that layer. The row's controls also show whose mask
+it is, list its parts, and offer **Stop clipping**.
+
+A mask row is a row like any other (`Row::LayerMask`, `Place::LayerMask`),
+not a view setting: a pane can be pinned to it, the pane's label shows
+whose mask it is and what white stands for, Studio reopens a document on
+it, and History returns to it. The row is gone once nothing limits the
+layer. **Undo stroke** on a mask's only stroke leaves the pane on the layer,
+white everywhere, so the next stroke starts a new mask; **Stop clipping**
+on a layer with no mask of its own, and an undo in History that removes
+the mask, select the layer.
+
+The control socket's `paint` command (`studio_paint` in the MCP server)
+paints one stroke of the mask brush on the selected row, and `sample` with
+`pane` renders what a pane shows on the CPU, so a mask row's values can be
+read from the engine and compared with the canvas's loupe. On the M 27
+stacks on 2026-11-28 both gave 0.4 along a 40% stroke of two segments and
+where a second 40% stroke crossed it, 0.5 where a 50% erase crossed a 100%
+stroke, and, for a layer clipped to another, 0.8 and 0.4 where its own
+mask of 1.0 and 0.5 met the other layer's 0.8.
+
 ### A pane shows a place
 
 A canvas pane shows a `Place`: the result up to and including a row. A
@@ -2199,8 +2816,8 @@ to make, not one for what to edit and another for what to look at.
   it is the same layer without the edit, so a before and after of one edit
   compares like with like.
 - A place before an input's stretch is drawn with the view stretch, and
-  the pane's label says so: “Ha · as stacked · view stretch, not saved.”
-  There is no separate stretch choice.
+  the pane's label has a marker that says so (`Place::stretch_shown`): see
+  "Which stretch draws a pane". There is no separate stretch choice.
 
 `Place::view` gives the `View` that `plan` already turned into what a
 canvas draws, so the earlier
@@ -2215,23 +2832,194 @@ selection:
 
 | Split | Panes |
 |---|---|
-| With final (the default) | The selected row, and the final picture. |
-| Before, after, final | The row before the selected one, the selected row, and the final picture. |
-| Wipe | Before and after in one pane, with a divider a person drags: before on its left, after on its right. |
-| Single | The selected row. |
+| Selected row and final picture (the default) | The picture as the selected row leaves it, and the final picture. |
+| Before, selected row and final picture | The picture one row before the selected row, the picture as the selected row leaves it, and the final picture. |
+| Wipe between before and selected row | Both in one pane, with a divider a person drags: one row before the selected row on its left, the selected row on its right. |
+| Selected row only | The picture as the selected row leaves it. |
 
-Every split but Single ends with the final picture, so an edit's effect on
-the result is always in view; the panes before it follow the click. A pane
-is not repeated: with the final picture selected, With final is one pane.
-Pinning a pane keeps it on a place of the person's choice, such as a stage
-to compare against. “Input and picture” and “All inputs” are gone: the
-first is With final with an input selected, and the second showed panes
-that did not follow the selection.
+Until 2026-11-28 the four were named With final, Before, after, final,
+Wipe and Single, which did not say what "before" and "after" were
+relative to. The stored values and the control socket's names (`one`,
+`with_picture`, `before_and_after`, `wipe`) are unchanged.
+
+Every split but Selected row only ends with the final picture, so an
+edit's effect on the result is always in view; the panes before it follow
+the click. A pane is not repeated: with the final picture selected,
+Selected row and final picture is one pane. Pinning a pane keeps it on a
+place of the person's choice, such as a stage to compare against. “Input
+and picture” and “All inputs” are gone: the first is Selected row and
+final picture with an input selected, and the second showed panes that
+did not follow the selection.
+
+### The top bar and the tool strip (2026-11-28)
+
+The top bar had grown into a row of words with no sign of which were
+modes, which were switches and which did something once. It is now in
+groups, left to right, with a line between them
+(`studio/app/src/top_bar.rs`):
+
+| Group | Controls |
+|---|---|
+| Picture | The picture's name, **Open** (the start page) and **PSF Guard** (the servers panel) |
+| History | Undo and Redo |
+| View | The four pane layouts, and **View stretch** |
+| HDR | The HDR switch, and the stops of headroom while it is on |
+| Inspection | Clipping and the Loupe |
+| Run, at the right end | The run's progress, **Stop**, the tools to run with **Run tools**, and Help |
+
+A control's look says what kind it is:
+
+- **A mode** is one of a joined set on a dark ground, of which exactly one
+  is lit: the pane layouts, and the tools.
+- **A toggle** is a button of its own, lit while it is on: Open, PSF
+  Guard, View stretch, HDR, Clipping, the Loupe and Help.
+- **An action** has no ground until the pointer is over it: Undo, Redo,
+  and the plus and minus of the headroom. One that cannot be used now is
+  dimmed.
+
+Controls a person learns once are icons: Undo, Redo, the pane layouts,
+HDR, Clipping, the Loupe, Help and the tools. Each has a tooltip with its
+name and what it does; a pane layout's says what each pane shows. Words
+stay where an icon would not be understood: the picture's name, Open, PSF
+Guard, View stretch, Stop and Run tools. The icons are line drawings made
+for Studio on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
+program and drawn by GPUI's `svg()` from their text, so the application
+needs no asset files. Each icon button has an accessible name and the
+button role. In a window narrower than 1300 points the bar leaves out the
+words "PSF Studio" beside the mark, so the run's progress keeps its room.
+
+**The tools are a strip down the canvas's left edge**, as layer editors
+have them: Pan, Mask brush, Heal, Crop and Protect, one in hand at a time.
+A tool acts on the canvas, so it is chosen beside it, and the bar is short
+of room. Before, the tools were a row of words in the inspector's Tools
+section, below the selected row's controls, and Brush and Protect were
+missing unless the selection allowed them. Now a tool that cannot be used
+is dimmed, and its tooltip says why: the Mask brush needs a row with a
+mask to paint, and Protect a selected Background extraction step.
+**The settings of the tool in hand are in a bar above the canvas**, from
+the tool strip's edge (`tool_options.rs`): the tool's icon and name, then
+Size and Feather for both brushes, Paint or Erase and Opacity for the mask
+brush, Source and Copy for the heal brush, and Ratio, Guides, Angle,
+Commit crop and Cancel crop for the Crop tool. A tool with no settings
+shows what it does. Each setting's tooltip explains it. The bar is always
+there, so the canvas keeps its size when the tool changes. Before, these
+settings were in the inspector under **Tool in hand**, among the selected
+row's controls, and a person could not tell which belonged to the tool.
+
+**The inspector shows the selected row and nothing else.** What belongs to
+the row's painted mask is part of the document, so it stays there under
+**Painted mask**: Blur, the mask overlay and Undo stroke. With the mask
+brush in hand that block is the inspector's first, above the row's other
+controls.
+
+**View stretch is a panel that floats under its button**, over the canvas.
+The view stretch is a way of looking and no part of the document, so it no
+longer replaces the selected row's controls in the inspector. The panel
+says it is not saved or exported, and closes with its button, its close
+button or Escape.
+
+#### The save mark, the activity mark and the opening note
+
+Two marks follow the picture's name in the top bar, each in a place of its
+own so nothing after them moves (`activity.rs`). The save mark is the
+server copy's state as an icon, saved, saving or not saved, with the
+sentence in its tooltip; a picture on no server has none. The activity
+mark is lit while anything is under way (`Studio::busy`: scenes being
+built, tiles loading, planes worked out, the picture sampled, a run of the
+tools), and its tooltip lists what. While a picture that has just opened
+is still being built, a line at the foot of the canvas says so, until
+Studio is first idle.
+
+#### Sliders
+
+A slider's row has three columns that line up from row to row
+(`slider_row`): its name, the slider, and its value at the right, with
+room kept at the end of every row for an eyedropper. A name too long for
+its column is cut short, so names are a few words. The edge between each
+side pane and the canvas drags to set that pane's width, between 280
+points and half the window; both widths are kept in `canvas.json`.
+
+A drag moves a slider with the pointer; with Shift held it moves a tenth
+as far and carries on from where the slider is (`sliders.rs`). A slider of
+a number over a straight scale (`value_slider`: stretch settings, Tone and
+color, the narrowband balance, an adjustment's amount, the HDR knee, the
+view stretch) lands on two decimals in a plain drag and on any value in a
+fine one, shows a value's decimals beyond two up to four, and turns its
+number into a field on a click, where a typed value is placed as typed.
+The other sliders (percentages, sizes in pixels, logarithmic scales) have
+the fine drag, and their number can be clicked and typed over as well.
+Such a slider has no range of its own to place a typed number in, so
+Studio finds the position at which the slider's label shows the number
+(`sliders::Search`): each end first, to learn which way the number runs,
+then halving between them, one position for each drawing of the window.
+The value is set to the digits the label shows.
+
+#### The eyedropper
+
+A setting that is a brightness of the picture has an eyedropper button at
+the end of its row (`eyedropper.rs`): a generalized hyperbolic stretch's
+Symmetry point, Protect below and Protect above, and
+the From and To of a mask by brightness. The button arms the pick, the
+line above the canvas says so, the next click on the picture sets the
+setting, and Escape cancels the pick.
+
+The click reads the picture the step works on, not what a pane shows: the
+row before a Stretch step with no view stretch, so an input's first
+stretch gets its samples as they are; the picture beneath an adjustment or
+a step; or a layer on its own for the layer's own mask by brightness. A
+square of five pixels about the click is rendered on the CPU as an export
+renders it, and the setting takes the mean brightness. The control socket
+has `pick` for the same. While a pick is armed the pointer over the canvas
+is a crosshair and the loupe is on, and goes back as it was afterwards. A
+Tone curve's eyedropper adds a control point at the brightness clicked.
+
+The canvas holds its tiles as half floats (`R16Float`), about three
+significant digits. A steep stretch of faint sky spreads those levels
+apart, and a histogram bin that catches one level more than its neighbors
+stands up as a spike in a regular pattern, so on such a canvas the counts
+are smoothed along the scale (`Histogram::smooth`). **Settings › Canvas ›
+Samples** keeps a choice of 32-bit samples in `canvas.json`
+(`canvas_settings.rs`) and applies it at once (`Renderer::set_float_tiles`
+makes the tiles again): the tiles are then
+`R32Float` where the GPU filters that format (`Output::float_tiles`,
+`TileSource::tile_float`), at twice the memory, and the histogram is drawn
+as counted. On M 27 at one pixel the canvas then read 0.5493, 0.6655,
+0.4875 against the CPU renderer's 0.5494, 0.6658, 0.4877. Exports read the
+store, which is 32-bit either way.
+
+The histogram of one input, or of one input's layer on its own, draws the
+luminance alone (`Histogram::gray`): such a picture goes through three
+channels whose values differ in the last bit, so their bars do not
+coincide.
+
+#### Which stretch draws a pane
+
+Each pane's label has a marker of the stretch the pane is drawn with
+(`StretchShown`):
+
+| Marker | When | Look |
+|---|---|---|
+| **Document stretch** | Every input the pane draws has a Stretch step at that place | Quiet |
+| **View stretch** | No input the pane draws is stretched there, so each is drawn with the view stretch | Lit; click to open the View stretch panel |
+| **Document + view stretch** | Some inputs are stretched there and some are not | Lit; click to open the View stretch panel |
+
+A pane that draws no input, such as a mask, has no marker. The marker's
+tooltip says how many inputs the view stretch draws and that the view
+stretch is not saved or exported.
+
+The control socket has `hover` (the pointer moves to a window point with
+no button held, so the control there shows its tooltip) and `resize` (the
+window's content takes a size), and the MCP server `studio_hover` and
+`studio_resize`, to check tooltips and narrow layouts without a person at
+the pointer.
 
 The panes are one size and share one pan and zoom: up to three in a row,
 more in two rows. Each pane has a label in its corner and a Pin button that
 keeps its place while the selection moves. The label also lists what the
-pane leaves out when one frame has no room for more.
+pane leaves out, in a few words: the tools that have not run for the
+current edits as “To run: …”, what else the pane does not draw as “Not
+drawn: …” with the reason in brackets, and how many parts only an export
+draws.
 
 On the canvas, the panes share the uniform buffer, the stretch table and
 the mask textures, so the renderer writes and submits each pane in turn
@@ -2244,7 +3032,7 @@ stretch different samples.
 ### The mask overlay
 
 The selected row's mask, or a heal's stroke, can be drawn over the image
-in red. **Mask overlay** in the Tools block switches it on and off;
+in red. **Overlay** under **Painted mask** in the inspector switches it on and off;
 picking the mask brush switches it on. Hiding the overlay does not change
 the mask. A stroke shows while it is being drawn either way.
 
@@ -2310,11 +3098,92 @@ Not built: the layered stretch, which needs the image and not samples of
 it, so only the engine can draw it; a row says so. A GHS slider covers
 stretch factors up to 10, where Seiza allows 20.
 
+### One source of starting values for every step (2026-11-29)
+
+Every step takes its starting values from one module of the core crate,
+`crates/psf-studio-core/src/studio/step_defaults.rs`. The module answers
+three questions for each operation:
+
+- `starting_settings(operation)`: the settings a new step is written
+  with, every setting written out.
+- `filled_settings(operation, settings)`: a stored step's settings, with
+  each setting the step leaves out given the value the step runs with.
+- `step_setting(operation, settings, path)`: the value a step runs with
+  for one setting. A slider shows this value.
+
+Where Seiza defines a default, the module reads it from Seiza: it builds
+Seiza's type, or reads the settings as Seiza's type, and writes the type
+back as JSON. The module holds a table only for a value Seiza has no
+default for, such as the amount of a Star stretch, and each table says why
+it exists. Stretch models keep their own module, `stretch_defaults.rs`,
+which the step module calls.
+
+`STEP_OPERATIONS` lists every operation with where its values come from.
+A test in the core crate and a test in PSF Studio fail when an operation
+PSF Studio adds is not listed.
+
+To add an operation, add it to `STEP_OPERATIONS` and to `fill_for`, and
+make new steps with `starting_settings`. Do not write a default in an
+inspector, in the canvas or in the code that runs the step.
+
+The module also has the kind a new stretch starts as, which Seiza has no
+default for:
+
+- **An input's first Stretch step** starts as Layered, HDR
+  (`STARTING_STRETCH_KIND`, `layered-hdr`) with Seiza's values. A new
+  document's stretches are changed to it by
+  `Document::use_starting_stretch`. In a picture with HDR off the stretch
+  reaches no headroom: the canvas runs it with a headroom of 0, so the
+  curve rolls off to SDR white, and clamps the result at white.
+- **A Stretch step added after another stretch of the same input, and an
+  Output stretch,** start as Generalized hyperbolic
+  (`STARTING_LATER_STRETCH_KIND`, `ghs`). A layered stretch reads maps of
+  the input as stacked, so the canvas draws it only as an input's first
+  stretch and never as a stretch of the combined picture.
+  `Document::new_stretch_settings(band)` chooses between the two, for the
+  inspector's **Add stretch** and the control socket's `add_step`.
+
+The view stretch is not a step and stays Automatic midtones.
+
+Filling never rewrites a stored document. A store's record of the steps
+it was prepared with is made from the settings as stored, so a document
+saved with settings left out keeps its records.
+
+PSF Guard's web UI reads the same values. It draws a control before it
+can ask the server, so it reads them from a file in the frontend,
+`static/src/generated/stepDefaults.json`, which `src/web_step_defaults.rs`
+writes from the core: the kind a new stretch starts as
+(`stretch.starting_kind`), each stretch kind's starting model, deconvolution,
+the Star stretch amount, continuum subtraction, background extraction and
+each background model, color calibration and the narrowband balance. The
+file holds no value of its own. The test
+`the_committed_step_defaults_match_the_core` fails when the committed file
+differs from the core, and its message gives the command that rewrites the
+file:
+
+```bash
+PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults
+```
+
+The frontend reads the file only through `static/src/api/stepDefaults.ts`.
+Its test fails when the web UI offers a stretch kind or a background model
+that the file lacks. To give the web UI a new step, add the step's
+starting settings to `web_step_defaults()`, rewrite the file, and read the
+value through that module. Do not write a starting value in a component.
+The server's stretch for a stack with none stored,
+`default_linear_config()`, also reads the core's Auto MTF model. That
+stretch and the stored default Color setup stay Auto MTF, so pictures that
+already exist do not change; only a stretch a person adds starts as
+Layered, HDR. PSF Guard's previews and color builds are SDR, so
+`StackStretchRequest::config()` runs a Layered, HDR model with a headroom
+of 0, as the canvas does with HDR off.
+
 ### Output stretches (2026-11-26)
 
 PSF Guard's output stretches stretch the combined picture, after the
 layers are blended. Studio draws them as Finish steps, in their place among
-the other Finish steps. **Add step › Output stretch** adds one, a
+the other Finish steps. **Add adjustment › Output stretch**, in the
+layers list, adds one, a
 generalized hyperbolic stretch to start with, and its controls are those of
 an input's Stretch step with one more choice, **Channels**:
 
@@ -2393,7 +3262,7 @@ Seiza's compositor design record. On the canvas the windows are measured in
 screen pixels, so zoomed out they cover the same part of the picture at the
 canvas's resolution.
 
-**HDR.** HDR belongs to the whole picture: the View toolbar and the Final
+**HDR.** HDR belongs to the whole picture: the top bar and the Final
 picture's inspector have an HDR switch and a Headroom, 0 to 4 stops (2 to
 start), and the inspector a Knee, which the document keeps. With HDR on, every stage may be brighter than
 SDR white up to the headroom: the stretches, the combined picture and every
@@ -2415,10 +3284,39 @@ gave a quarter to two fifths: that run's switch to automatic midtones had
 not taken, and the canvas drew the inputs unstretched.) A lower knee gives the core
 more of the headroom: from a knee of 0.75 to 0.35, the core's spread from
 its median to its 99th percentile grew from 0.57 to 0.66. While HDR is on,
-each Stretch step but Layered, HDR shows the Knee too. A stretch after an HDR one shapes the range up to white and
+each Stretch step but Layered, HDR and an input's first GHS step shows the Knee too.
+
+A generalized hyperbolic stretch has HDR settings of its own (Seiza's
+`GhsParams::headroom_start` and `headroom_strength`, read by
+`HdrTail::resolve`). On an input's first Stretch step, while HDR is on, a
+GHS stretch shows them under **HDR** in place of the Knee:
+
+- **Headroom from**, 0 to 1, is a brightness the stretch receives,
+  between its Black point (0) and its White point (1), like the Symmetry
+  point, so its eyedropper sets it from the picture. Up to that brightness
+  the curve is the GHS curve. Above it the curve continues into the headroom
+  with the same value and slope, up to the input's brightest sample. Until
+  it is set, the stretch leaves at the picture's Knee, and the slider shows
+  the brightness where the curve reaches that Knee. Once set, it takes the
+  Knee's place for this stretch: the two never both apply. **Use the
+  picture's Knee** removes it.
+- **Headroom amount**, 0 to 1 (1 to start), is the share of the picture's
+  headroom, in stops, that the input's brightest sample reaches: 1 reaches
+  the top, 0.5 half of the stops, and at 0 the sample ends at white and
+  nothing in the input is brighter than white.
+
+Neither is written until it is set, so a document from before them draws as
+it did. They do not apply to a later Stretch step of the input, which
+shapes the range up to white, or to a GHS output stretch, which stretches a
+picture whose inputs are already in the headroom; those show no sliders for
+them. The view stretch has none either. While HDR is off the step shows a
+line that the two settings need an HDR picture.
+
+A stretch after an HDR one shapes the range up to white and
 keeps what is above it (`TransferStage::BelowWhite`). Tone and color keeps
 the headroom, and Exposure and Whites put more there; the **Clipping**
-toggle in the View toolbar marks what reaches the peak. A document from when HDR was a switch of the Tone and color step
+toggle in the top bar marks what reaches the peak (see
+[Finding clipped pixels](#finding-clipped-pixels)). A document from when HDR was a switch of the Tone and color step
 opens with that step's headroom as the picture's.
 
 Above SDR white a value continues on the extended sRGB curve that macOS's
@@ -2426,9 +3324,15 @@ extended color spaces use, so two stops of headroom peaks at the value
 whose light is four times SDR white's, about 1.82. Seiza's `Picture::peak`
 gives the picture's peak. The canvas, the histogram and every export clip
 values at the peak, so an SDR picture never shows above white, whatever
-its blends or Saturation give. On an EDR
-surface (`--output p3-extended`, as on a Pro Display XDR) the canvas shows
-values above 1 brighter than white.
+its blends or Saturation give. Curves shapes the values up to SDR white
+and keeps what is above it (Seiza's `contrast_curve`); until 2026-11-28
+it clamped at white and flattened an HDR picture's highlights. On an EDR
+surface (`p3-extended`, as on a Pro Display XDR or a MacBook Pro's built-in
+display) the canvas shows values above 1 brighter than white. Where the
+canvas cannot, because its surface is SDR or the window's display does not
+show HDR, an HDR picture has **Shown in SDR** beside the **HDR** button and
+a note under the HDR controls (`Studio::hdr_warning`): the highlights are
+clipped at white on screen and kept in the picture.
 Export to a name ending `.avif` writes an HDR AVIF: the picture in linear
 Rec. 2020 through the working space's ICC profile, PQ, 10 bits, with its
 content light levels. A 32-bit float TIFF keeps the values above 1 as
@@ -2446,8 +3350,12 @@ in Display P3, the gamut of the displays Studio is used on, and converted
 into the working space by the matrix alone: a layer's color multiplies its
 band's stretched values and the layers add, so layers whose colors add up
 to white still do, and a calibrated picture keeps its balance. The canvas maps the picture into the surface's
-primaries with Seiza's `DISPLAY_SHADER`: sRGB for `--output srgb8`, Display
-P3 for the others. A color the display cannot show is desaturated toward
+primaries with Seiza's `DISPLAY_SHADER`: sRGB for the `srgb8` surface,
+Display P3 for the others. On macOS the attached displays decide the
+surface (`output_for` in `studio.rs`): `p3-extended` when one of them
+shows HDR, `p3-8` when one shows Display P3, and `srgb8` otherwise;
+`--output` chooses it instead. macOS converts the surface's colors for
+the display the window is on. The Windows canvas is sRGB. A color the display cannot show is desaturated toward
 the gray of its own luminance until it fits, so it keeps its luminance and
 hue. A TIFF keeps the working space and embeds its ICC profile, which
 Studio makes with Little CMS; a PNG is mapped to Display P3 the same way
@@ -2459,10 +3367,22 @@ so Texture leaves noise alone and raises detail above it. On the Sh2-157
 stack, Texture +0.4 raises the sky's noise by 7%. A Finish step with a
 mask shows the histogram of its area.
 
-**Histogram.** The inspector of the Final picture, of a Tone step and of an
-output stretch shows the histogram of the final picture: red, green, blue
-and luminance, with the share of pixels clipped to black and to white.
-The render thread samples the final picture on the GPU, every Finish step
+**Histogram.** The top of the inspector always shows a histogram of what
+the selected row's pane shows (`Studio::histogram_place`), named in its
+title: an input as stacked or after a step, the layers up to a layer, the
+combined picture, the picture after a step, or the final picture. A mask
+has none. It is red, green, blue and luminance, with the share of pixels
+clipped to black and to white. A click on the chart changes its scale
+between linear and logarithmic; a logarithmic scale draws each bar by the
+logarithm of its count (`histogram::bar_height`), so the few bright pixels
+of a mostly dark picture show beside the sky. While the pointer is over
+the chart a larger one floats over the canvas beside the inspector
+(`histogram_popover`): the same counts in four times as many bins, with a
+scale along the bottom, the median and mean luminance, the clipped shares
+and how many pixels were counted. Until
+2026-11-28 the histogram was of the final picture only, and shown only
+for the Final picture, a Tone step and an output stretch.
+The render thread samples that place on the GPU, every step
 drawn as the canvas draws it, at the same full-resolution patches the
 combined picture is sampled at, and Studio only counts the samples. It
 used to work the Finish steps out again on the CPU, which took about a
@@ -2567,10 +3487,10 @@ A tool takes seconds to minutes on a whole stack, so it is not live.
 Studio runs the tools when a document's store is prepared, and keeps each
 result.
 
-- **Shared step.** `color_steps::run_tool_chain` runs one chain on one
-  linear image, and `color_steps::ToolChain::resolve` fills in a chain's
-  settings and cache ids. PSF Guard's color previews call the same
-  function; their behavior is unchanged. A provider is chosen by its key,
+- **Shared step.** `psf_studio_core::tools::chain::apply_chain` runs one
+  chain on one linear image, and `tools::host::ToolChain::resolve` fills
+  in a chain's settings and cache ids. PSF Guard's color previews call
+  the same functions through `color_steps`; their behavior is unchanged. A provider is chosen by its key,
   so a Seiza model and an RC-Astro tool go the same way.
 - **Preparing a store.** `psf-guard studio-sources --apply <document>`
   runs the Linear steps that change the inputs in the document's order.
@@ -2598,19 +3518,44 @@ so Before and after and Wipe compare the input before and after it.
 
 ### Choosing and running tools from Studio
 
-The app does not run a tool itself, and does not link PSF Guard's server
-code. It works through two commands of the `psf-guard` program, so a web
-canvas could do the same through the server:
+Until 2026-11-28 the app ran no tool itself: it started the `psf-guard`
+program for the list of tools (`studio-tools`), for preparing a store
+(`studio-prepare`) and for one tool on a layer or the picture
+(`studio-tool`). It now does each in its own process, and needs no
+`psf-guard` program:
 
-- `psf-guard studio-tools` prints the tools this computer can run, as
-  JSON: each provider with what it does, and its settings with their
-  kinds, defaults and ranges, as the tool itself reports them.
-- `psf-guard studio-prepare --sources <folder> --apply <document>
-  --output <store>` prepares the store again from the channel stacks
-  `studio-sources` downloaded, with no server. `studio-sources` now writes
-  a `sources.json` beside the stacks for this.
+- `crates/psf-studio-core/src/tools` holds what both programs run: the
+  categories and providers (`steps`), a chain of tools over one image with
+  the cache of each step's result (`chain`), deconvolution with its cache
+  (`deconvolution`), finding the `rc-astro` program (`rc_astro_program`),
+  and what offers and runs the tools (`host`).
+- A `ToolHost` gives a provider's schema, or why it cannot run, and runs
+  one step. PSF Guard's workers are one host. `LocalHost` is the tools on
+  this computer: RC-Astro's through Seiza's `RcAstroCli`, found in
+  `PSF_GUARD_RC_ASTRO`, on the `PATH` or in the installers' own folders,
+  and any other provider through a `ToolEngine` registered with it. Seiza's
+  noise model is listed as not running in Studio until its engine is
+  registered.
+- On a host, `list_tools` gives the list a person chooses from,
+  `HostTools` runs a document's tools while a store is prepared, and
+  `run_tool` runs one tool on one image. The `psf-guard` commands of the
+  same names print and run the same things on PSF Guard's workers.
+- Results are kept where they were, under the picture's sources folder
+  (`stack-previews/rc-astro` and `stack-previews/deconvolution`) and under
+  the same identities, so a tool that ran through `psf-guard` before is
+  not run again.
 
-In the app, started with `--psf-guard <path>`:
+Studio reads the tool list on a thread when it starts. **Run tools**
+saves the document and prepares the store again on a thread of Studio's
+(`local_tools::prepare_again`): the stacks the sources folder lists
+(`prepare::stacks_of_sources`), the document's tools and deconvolutions
+on this computer, then the backgrounds and stretches. **Stop** ends the
+tool in hand through the run's cancel signal. A picture opened from files
+or a server whose tools this computer cannot run opens with those tools
+still to run. Color calibration goes through `studio/app/src/calibrate.rs`
+and does not calibrate yet.
+
+In the app:
 
 - An input's controls list one choice per kind of tool: Sharpening, Noise
   reduction and Star removal, each **None** or one of the providers the
@@ -2619,8 +3564,8 @@ In the app, started with `--psf-guard <path>`:
   tool's own list.
 - Each choice is a tool step of the input, which PSF Guard's settings
   read back as the input's chain (`input_rc_astro`).
-- **Run the tools** saves the document, runs `studio-prepare`, shows the
-  tool and its progress as it goes, and has the canvas draw the new store
+- **Run the tools** saves the document, prepares the store again, shows
+  the tool and its progress as it goes, and has the canvas draw the new store
   when it ends, without a restart. A note says when the tools have changed
   since the store was prepared.
 
@@ -2691,8 +3636,8 @@ Such a step runs on what Studio draws there:
 - **Running.** **Run tools** prepares the store first when an input's steps
   changed, then runs these steps in order, each layer's first, then the
   Finish steps: it renders the step's image at full resolution with
-  Seiza's CPU render, as an export does, and has `psf-guard studio-tool`
-  run the tool on it (with the shifted second pass when asked). The
+  Seiza's CPU render, as an export does, and runs the tool on it on this
+  computer (with the shifted second pass when asked). The
   results are kept in `<store>.late/`, named by a digest of the store's
   version, the document up to the step and the tool, so an edit after the
   step keeps the result and an edit before it asks for a new one. A
@@ -2704,6 +3649,23 @@ Such a step runs on what Studio draws there:
   working space, and the Finish steps after it. A step that has not run
   for the document as it is, is left out and listed in the pane, and the
   toolbar lists it under “Tools to run”.
+- **Opacity and masks.** A layer's own tool with an Opacity below 100%, a
+  painted mask or a **Mask by brightness** is mixed with the layer as it
+  was before the tool. The scene draws the two as a group in the layer's
+  place: the layer before the tool with its earlier own steps, then the
+  tool's result over it with a normal blend at the step's opacity and
+  behind the step's mask, and the group ends with the layer's opacity,
+  blend and masks. Moving the opacity or painting the mask needs no new
+  run, since the result's name does not include them. Seiza's groups nest
+  five deep and a document's four, so the group fits around any layer. A
+  group is not healed, so a heal of the layer after the tool heals both
+  members, which are then mixed as before. A document written before
+  tools were layers has its Finish steps turned into layers as it opens
+  (`adopt_adjustment_layers`), so a tool on the picture always has a
+  layer's opacity and mask.
+- **A heal's opacity.** A heal of one layer or of an input copies as much
+  as its stroke's mask covers, so its Opacity is the strength its stroke
+  is painted at: half heals by half.
 - **New images.** A star removal's stars are a new image. In the Linear
   stage they become an input, “Ha stars”, with a layer of their own. On a
   layer or the picture they are kept beside the result and screened back
@@ -2762,16 +3724,50 @@ beneath it and can be dragged anywhere in the stack:
   and the layers above start from what the step made. Inside a group the
   step works on the group's members alone. A heal with a mask of its layer
   is listed as not drawn.
-- **Healing blemishes.** With the Heal tool, Option-click sets where the
-  next stroke copies from; later strokes keep that distance until the next
-  Option-click, and a heal's inspector says how far it copies from. A heal
-  goes where the selection is: on an input, on a layer alone (a stars
+- **Healing blemishes.** The Heal tool has two choices beside the brush's
+  Size and Feather.
+  - **Source** is where a stroke copies from. With **Automatic**, Seiza's
+    `heal::find_source` chooses for each stroke: among places near the
+    stroke and clear of it, the one whose surroundings are most like the
+    stroke's and whose own area holds nothing that stands out, such as a
+    star. **Pick a point**, or an Option-click, sets the source on the
+    picture; later strokes copy from the same distance and direction, and
+    a second outline at the pointer shows where.
+  - **Copy** is **Matched** or **Exact**. Matched adds what Seiza's
+    `heal::fit_match` measures between the ring around the stroke and the
+    ring around its source: a surface along the stroke, so the copy keeps
+    the source's grain and takes the brightness and color of the place it
+    heals all along it. Pixels far from the fit, such as a star in either
+    ring, are left out of it. Exact copies the source as it is, as a clone
+    brush does.
+
+  The source and the match are found on the picture the heal reads,
+  rendered on the CPU around the stroke when the stroke is made, and are
+  stored with the step (`offset` and `matched`). The search renders at
+  most 1.2 million pixels, so a wide brush is searched nearer the stroke,
+  and a brush too wide for that copies from three radii to the side. A selected heal's
+  inspector has the same choices: **Choose again** has Seiza choose its
+  source, **Pick a point** sets it by a click on the picture (the place
+  the start of the stroke copies from), and **Matched** or **Exact**
+  changes its copy; each measures the match again on the picture beneath
+  that heal. A heal saved before this has one brightness for its whole
+  stroke and is drawn as before. A heal of an input copies the stacked
+  samples, which Studio does not measure: its source is three radii to
+  the side unless one is picked, and its copy is exact.
+
+  A heal goes where the selection is: on an input, on a layer alone (a stars
   layer's heals fix its stars inside its group, before they are screened
   over the picture), right above a selected adjustment layer as a Heal
   layer on the picture as that layer leaves it (above Star removal, it
   heals the starless picture beneath the stars), or on top of the picture.
   The control server's `heal` method and `studio_heal` paint the same
-  stroke. Tried on the Iris copy: a heal on the stars layer took a star
+  stroke, and `set_heal` and `studio_set_heal` change a heal's source and
+  copy. Tried on the Iris copy, a stroke 800 pixels long across the
+  nebula: copied exactly from 90 pixels down it showed as a dark band;
+  matched, the band's brightness followed the picture along the stroke;
+  with the automatic source (50 pixels down) the stroke was hard to find.
+  At eight pixels on matched heals the canvas and Seiza's CPU render
+  agreed within 0.0015. Also tried on the Iris copy: a heal on the stars layer took a star
   out (the square's brightest red from 0.91 to the next star's 0.86), and
   a heal above Star removal changed the starless picture only; the parity
   check gave the same figures with both heals as with none.
@@ -2792,9 +3788,22 @@ beneath it and can be dragged anywhere in the stack:
   beneath; otherwise it is blended over them as a group with the layer's
   opacity and mask. A tool in a group is listed as not drawn.
 - **Editing.** Selecting such a layer shows the step's controls, the
-  histogram of the final picture (of the masked area when the layer has a
-  painted mask), the layer's mask, and **Add step** and **Add tool**,
-  which add another layer on top. Dragging Exposure, Curves, Saturation
+  histogram of the picture as the layer leaves it (of the masked area when
+  the layer has a painted mask) and the layer's mask. The layers list has
+  one row of menus after **Add**: **Part**, **Layer**, **Adjustment** and
+  **Tool**, with **Recipe** at the end of the heading over them; the open
+  menu's choices are listed under the row. **Adjustment** and **Tool** add
+  another such layer right above the selected layer, or on top of every
+  layer when no layer is selected; **Layer** puts a layer that shows an
+  input into the selected part. Each layer's row ends in an eye that shows
+  or hides it. A right click on a layer's row opens a menu at the pointer
+  (`layer_menu_popup`): Hide or Show, Move up, Move down, and Remove, or
+  for a group Ungroup and Delete group and its layers. While a layer is
+  dragged over another layer's row, a line marks the gap above or below
+  that row where it would go (`drop_place`); the row itself lights only
+  when the drop goes into it, as a group's member or a layer's own
+  adjustment. The picture's own rows, Combined and Final
+  picture, follow the masks under a rule and the heading **Picture**. Dragging Exposure, Curves, Saturation
   or a tool onto a layer makes it that layer's own; any other step layer
   moves like a layer.
 
@@ -2820,25 +3829,27 @@ inspector, **Stretch on their own** copies its input's Stretch step for
 `<input>@stars`, and **Follow the input's stretch** removes it again.
 
 **Star reduction** on a stars layer, or on a group of stars layers such as
-RGB stars, makes the stars smaller. Each star is blended toward a one-pixel
-cross erosion of itself, Seiza's `cross_erosion`, which its RGB star
-reduction also uses. A group's stars are reduced together: the erosion is
-measured on the brightest of its stars inputs at each pixel, and every
-input is scaled by the same amount, so the stars keep their colors. A
-layer's own amount, above 0%, is used in place of its group's.
+RGB stars, makes the stars smaller with Seiza's star reduction, as PSF
+Guard's RGB star reduction does: `StarPatches` finds each star on the
+brightest of the group's stars inputs, and each star is drawn again
+smaller about its center, up to half its size at 100%, from its own
+samples. Every input uses the same stars, so they keep their colors.
+Bright cores are dimmed more than faint stars, and the faintest stars fade
+out. A layer's own amount, above 0%, is used in place of its group's.
 
-The reduced stars are planes worked out from the whole image, as the
-luminance of a layered stretch is: the first change works them out, one
-plane per stars input, and the canvas draws the stars as they are until
-then. The amount only blends between the two, so moving the slider draws
-at once. The planes are made before the stretch; for stars the store
-keeps stretched for display, that matches Seiza's reduction, and for
-linear stars it matches it at 0% and 100%. A stars layer whose background
+The reduced stars are planes worked out from the whole image at the
+amount set, as the luminance of a layered stretch is. While the plane for
+a new amount is worked out, the canvas draws the plane of the nearest
+amount it has, or the stars unreduced if it has none. Stars under the
+star stretch are reduced after it. Linear stars are found on their
+brightest input stretched as Seiza's star stretch does by default, so the
+star floor is set where stars show. A stars layer whose background
 correction is blended in cannot be reduced too, and its pane says so.
 
-On the Cat's Eye, full reduction left 85 of 148 star pixels above a
-display value of 96 in a 400-pixel square of sky, and took a quarter of
-the square's star light.
+An earlier version blended each star toward a one-pixel cross erosion.
+On the Iris at a star stretch of 8, that dimmed small stars without making
+the bright ones smaller, and turned stars grey: the colour of a strongly
+stretched star is in its glow, and its core is white.
 
 #### Star removal on a color group (2026-11-25)
 
@@ -3121,9 +4132,14 @@ channels the store did not have. A document whose stars layers show no
 stars says so under the Recipe menu. Without a star removal tool the
 status line says what is missing.
 
-**Gaia calibration of R, G and B** runs in the store preparation
-(`calibrate_colors` in `src/commands/studio_sources.rs`, on the shared step
-`color_steps::measure_color_gains`):
+**Gaia calibration of R, G and B** runs in the store preparation. Since
+2026-11-28 the code is in the crate both programs build,
+`psf_studio_core::calibration` (behind the crate's `calibration` feature,
+which adds the `seiza` crate that seiza-compose already builds), so PSF
+Studio can calibrate without the `psf-guard` program:
+`calibration::calibrate_colors` is the hook `prepare_store` takes, on the
+shared step `calibration::measure_color_gains`, and
+`calibrate_colors` in `src/commands/studio_sources.rs` calls it.
 
 - `studio-sources` fetches the plate solve of the first stack's reference
   frame, asking the server to solve it when it has none, and keeps it in
@@ -3143,6 +4159,92 @@ status line says what is missing.
 On the Sh2-157 stacks: the reference frame solved with 278 stars at
 0.31 arcsec RMS, and 523 Gaia stars gave red x1.027 and blue x1.303.
 
+A picture from stack files has no server to solve its first stack, so
+`calibration::solve_stack_file` solves the file with Seiza
+(`seiza::image_solve::solve_image`): around a pointing a person gives,
+else with what the file's header says, else blind. On M 27's red stack it
+found 492 stars at 0.57 arcsec RMS in under a second, and the preparation
+then calibrated red, green and blue from 44 Gaia stars (red x1.628, blue
+x0.927).
+
+The catalogs are files on this computer, found in Seiza's standard places
+(`seiza::data_paths`): the catalog's environment variable, beside the
+program, then the folder `seiza setup` and PSF Guard's Settings install
+into (`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on a Mac,
+or `SEIZA_CATALOG_DIR`). Calibration reads `stars-gaia-photometry.bin`;
+solving a stack file reads a star catalog such as
+`stars-deep-gaia17.bin`, and `blind-gaia16.idx` when the file records no
+pointing. A PSF Guard that installed its catalogs with default settings on
+the same computer is therefore found with nothing to set up. When a
+catalog is missing, the reason names the file and the folders that were
+searched, and the note that shows the reason has an **Open Settings**
+button.
+
+**Catalogs and models (Settings).** Studio's **Settings** page, opened
+from the top bar or the start page, lists Gaia photometry, the star
+catalog, the blind index, the Seiza noise model, the Seiza sharpen model
+and ONNX Runtime. Each
+row shows what Studio uses the item for, whether it is on this computer,
+its path and its size. A missing item has one button per source, with the
+source Studio prefers first:
+
+1. *A connected PSF Guard server on this computer* (`localhost`,
+   `127.0.0.1` or `::1`). Studio asks the server which folders it reads
+   (`GET /api/astrometry/catalogs/files`) and reads the files there. No
+   file is copied, and there is no button to click. Studio checks that a
+   listed file is on this disk at the listed size, so an address of this
+   computer that forwards to another one is treated as a remote server.
+   Studio keeps the two folders in `catalogs.json` in its settings folder,
+   so the files are found while the server is not running. `calibrate.rs`
+   and the plate solve read a catalog from Seiza's standard places when it
+   is there and from the remembered folder otherwise
+   (`settings::catalog_source`, `calibration::GaiaSource::At`); the
+   models' folders are resolved the same way
+   (`settings::noise_config_from`), each model on its own: Studio's own
+   models folder first, then the server's (`Config::more_models`).
+2. *A connected PSF Guard server on another computer.* **Download from
+   *server*** downloads the server's copy
+   (`GET /api/astrometry/catalogs/files/{key}`) into Seiza's standard
+   catalog folder, or for a Seiza model into the noise model folder,
+   through a partial file that is renamed once it is whole. A download
+   whose connection broke off asks for the rest with a `Range` header, up
+   to four times, and a later install goes on from the partial file. The
+   partial file's name includes the size and the time the server listed,
+   so a partial file of an older copy is never continued. **Stop** removes
+   the partial file. The download is checked against the listed size; the
+   server sends no hash.
+3. *Seiza's public downloads.* **Install** runs the code PSF Guard's own
+   installer runs, from `psf-studio-core`'s `downloads` feature:
+   `catalog_install::install` for a catalog (verified against Seiza's
+   manifest), `noise_model::install::download_model` for a model, and
+   `noise_model::install::download_runtime` for ONNX Runtime (verified
+   against its SHA-256). Studio has no async runtime, so
+   `run_download::until_stopped` starts one for the download and drops the
+   download when a person clicks **Stop**.
+
+ONNX Runtime is built for one kind of computer, so Studio never downloads
+a server's copy: it reads the copy of a server on this computer, or
+installs the public release. After a model or ONNX Runtime is installed,
+Studio reads its list of tools again. A process opens ONNX Runtime once;
+when Studio already opened another copy, the Tools controls explain that
+Studio must be restarted to use the new one.
+
+The server lists and sends only the files in its fixed list: the three
+catalogs it resolves, and the regular files under its noise model
+folder's `models` folder, each model's under its own kind (`noise_model`
+or `sharpen_model`, by the task its card gives). A request names a key from the list, never a path. Both
+routes sit behind the API's sign-in; a Studio token may read them, as it
+may read any other `GET`.
+
+`PSF_STUDIO_SERVERS_ARE_REMOTE=1` makes Studio treat every server as a
+remote one and read no server's folder in place, to test a download from
+a server on this computer.
+
+The control socket has `settings` (the rows and their states), `install`
+(one row by key, with an optional source) and `stop_install`, and
+`psf-studio-mcp` has the same three as `studio_settings`, `studio_install`
+and `studio_stop_install`.
+
 **The star stretch** is the step “Star stretch” in the Stretch stage, with
 an amount from 0 to 8. The RGB stars part adds it. The preparation runs
 Seiza's `stretch_rgb_stars`, the call PSF Guard's RGB stars use, on the
@@ -3150,7 +4252,33 @@ calibrated channels with and without their stars, and writes the result
 as the three stars planes: one linked display layer. The record lists
 those planes as stretched for display, and the spike draws them as they
 are. A change of the amount is applied by preparing the store again
-(“Run tools”). PSF Guard's star reduction and its saving of the amount in
+(“Run tools”). Since 2026-11-28 the choice is made where the stars are: a
+stars input's **Stretch** is **Star stretch** (with its Amount), **As the
+input** or **Own Stretch step**, a Stretch step of those stars, and the RGB stars
+group's is **Star stretch** or **Each input's**. Before, the stars' inputs
+only said "By the Star stretch step", and giving the stars another stretch
+meant finding that step under Stars and lines and turning it off. The
+store keeps the stars one way for the Star stretch and another without it,
+so a change to or from it needs the tools to run.
+
+**The tools run on their own** (`studio/app/src/auto_run.rs`, 2026-11-28).
+When the inputs to prepare, their tools or the tool steps on layers differ
+from what the store holds, Studio starts the run 1.2 s after the last
+change, and not while a slider is held, a run is under way or a store is
+opening. A run is started once for the same tools: one a person stopped,
+or one that failed, waits for **Run tools** or the next change. **Runs:
+Automatically / When I click**, under an input's tools, turns this off.
+
+**Star reduction without the Star stretch** read the reduced stars over
+the wrong scale on the canvas until 2026-11-28. The canvas blends the
+plane of reduced stars into its band before the band's stretch, reading
+both over the band's scale; the plane was kept over its own largest
+sample, so it read brighter than the stars it replaced, and stars grew as
+the slider rose while exports shrank them. The plane is now kept over the
+band's scale. Stars the store holds stretched for display are found as
+they are; stars kept as stacked are found on the band stretched as
+Seiza's star stretch does by default. On M 27 at one star, 0%, 50% and
+100% read 1.000, 0.872 and 0.744 on the canvas and in the CPU render. PSF Guard's star reduction and its saving of the amount in
 the `narrowband` settings are not carried over yet.
 
 **Tools not run yet.** Studio compares each input's tools, deconvolution,
@@ -3170,9 +4298,10 @@ Unscreen Stars off: `psf-guard` sets those settings itself
 new stars become inputs; they get a layer of their own only when the
 picture has no stars layer yet, so the stars are not added twice.
 
-**The layered stretch** is Studio's default in place of the automatic
-midtones stretch: a new document's stretches are changed by
-`Document::use_layered_stretch`, and PSF Guard's own default setup is not.
+**The Layered, HDR stretch** is Studio's default in place of the automatic
+midtones stretch (plain Layered until 2026-11-29): a new document's
+stretches are changed by `Document::use_starting_stretch`, and PSF Guard's
+own default setup is not.
 The layered stretch blurs the image, so it cannot be a table resolved from
 samples. The preparation runs each such channel's whole stretch chain with
 Seiza's stretch stack (`color_steps::stretch_for_display`) on the
@@ -3229,32 +4358,55 @@ opening.
 **Opening from inside Studio and from PSF Guard.** Studio lives in
 `studio/`, a workspace of its own, and its program is `psf-studio`.
 
-- **Open** in Studio's top bar asks for stack files and opens them. Each
-  file's channel comes from its `FILTER` header with PSF Guard's filter
-  classifier, or from the file's name. When the `psf-guard` program is on
-  the computer, Studio passes the files to `psf-guard studio --file …`,
-  which also runs the processing tools and calibrates colors against Gaia.
-  Without it (built 2026-11-27), Studio prepares the files itself with
-  `psf_studio_core::prepare`, the code `psf-guard` runs: registration,
-  background extraction, continuum subtraction and the layered stretches.
-  The tool and deconvolution steps are left out of the picture's record,
-  so Studio lists them as still to run, and the colors stay uncalibrated,
-  with a note that says why.
+- **What Studio opens when it starts** (built 2026-11-28,
+  `studio/app/src/start.rs`). A store given with `--open` comes first.
+  Otherwise Studio opens the picture it had open when it last ran, with
+  the row that was selected: it keeps that picture's store and document
+  paths in `last-picture.json` in its settings folder, written whenever
+  the open picture or the selected row changes. When that picture's store
+  or document is gone, or there never was one, Studio shows its start
+  page. A `psf-studio://` link that starts Studio opens its own target in
+  place of the last picture. The generated example is drawn only with
+  `--example` and by the benchmark.
+- **The start page** shows in place of the tree, the canvas and the
+  inspector while no picture is open, and over the picture when a person
+  clicks **Open** in the top bar; **Back to the picture**, or a second
+  click on **Open**, shows the picture again. It has three blocks:
+  - **Recent pictures**: the pictures in Studio's pictures folder that
+    have both a store and a document, newest first by when the document
+    was last written, twelve at the most. Each row has the picture's name,
+    when it was last changed, and whether its inputs came from stack files
+    or from a PSF Guard server. A click opens the picture.
+  - **New picture from stack files**: **Choose stack files…** asks for the
+    files, one stacked FITS or XISF file per filter.
+  - **Open from a PSF Guard server**: **Choose a server and target…**
+    opens the server panel, as the **PSF Guard** button does.
+
+  The control server's `start` method and `studio_start` read the page,
+  show or hide it, and open a listed picture; `state` has `start_shown`.
+- **Choose stack files…** on the start page asks for stack files and opens
+  them. Each file's channel comes from its `FILTER` header with PSF
+  Guard's filter classifier, or from the file's name. Studio prepares
+  the files itself with `psf_studio_core::prepare`, the code `psf-guard`
+  runs: registration, the document's tools and deconvolutions on this
+  computer, background extraction, continuum subtraction and the layered
+  stretches. The colors stay uncalibrated, with a note that says why.
 - **Shared code.** `crates/psf-studio-core` holds what both programs run:
   the document model and tile store, image steps, frame reading
   (`image_io`), the color steps (registration, background extraction,
   display stretches, continuum fits, the filter classifier), registered
-  channels with their Linear steps, and preparing a store. Processing
-  tools run behind the `LinearTools` trait; PSF Guard implements it on its
-  workers. PSF Guard keeps downloading from a server, plate solving and
-  Gaia color calibration, which it passes to `prepare_store` as a hook.
-  Next: open a server's target without `psf-guard`, then run the tools
-  through Seiza's own runners (`seiza_stacking::external`).
+  channels with their Linear steps, preparing a store, and the
+  processing tools (`tools`). Processing tools run behind the
+  `LinearTools` trait, which `tools::host::HostTools` implements on PSF
+  Guard's workers and on this computer's tools. PSF Guard keeps plate
+  solving and Gaia color calibration, which it passes to `prepare_store`
+  as a hook; Studio's hook is `calibrate.rs`.
 - PSF Guard's color stacks show **Open *target* in PSF Studio**, a link of
   the form `psf-studio://open?server=…&db=…&project=…&target=…`. The
   application registers that scheme (`studio/bundle-macos.sh` writes the
   `Info.plist`). Studio takes only links whose server is HTTP or HTTPS,
-  and runs `psf-guard studio --server …` for the target.
+  and opens the target itself (see "Connecting Studio to a PSF Guard
+  server").
 - Both show the run's last line in the top bar while it prepares, then
   the picture. Pictures are kept in Studio's own folder, by target or by
   the set of files, so opening one again keeps its document.
@@ -3267,17 +4419,164 @@ button: the page only makes the link.
 (`Document.crop`): **Auto**, the largest rectangle every input covers,
 which the preparation measures with Seiza's `crop_report` (the crop PSF
 Guard's previews call "Inscribed") and records in `<store>.prepared.json`;
-**Whole**, the full grid with the empty edges registration leaves; or a
-rectangle drawn with the **Crop** tool, which stays inside the automatic
-one. The canvas draws only inside the crop (`Frame::crop`), and a fit fits
-the crop. Set it on the Final picture.
+**Whole**, the full grid with the empty edges registration leaves; or the
+frame committed with the **Crop** tool, which stays inside the automatic
+one. Set it on the Final picture, or with the tool.
 
-**Mask editing.** The brush has a size, and paints or erases on any mask:
-a layer's, a step's, or a shared mask's touch-ups. **Undo stroke** removes
-a mask's newest stroke (`Document::remove_last_stroke`). A painted mask has
-a **Blur**, in document pixels, that softens the edge of every stroke
+A committed frame is `CropRecord::Region`: `x`, `y`, `width`, `height`
+and an `angle` in degrees. The picture is turned clockwise by the angle
+under the frame, about the frame's centre, so the cropped picture is
+`width` by `height` at any angle and the part of the document it shows is
+the rectangle turned the other way. `x` and `y` are the rectangle's corner
+before the turn and can be negative: a tall picture turned a quarter turn
+has a wide frame whose corner before the turn is left of the document.
+An angle of 0 is not written, so a document saved before the crop could be
+rotated reads as it did and is written back unchanged, and no cache key
+changes for an upright crop.
+
+**The Crop tool** follows Photoshop and Affinity Photo. `crop_tool.rs`
+holds the tool's state and its settings in the tool options bar;
+`crates/psf-studio-core/src/studio/crop.rs` holds the frame's geometry
+(`CropFrame`), which has no window in it and is tested on its own.
+
+- **The crop is written on commit.** While the tool is in hand a
+  `CropSession` holds the frame and the crop the document had. The canvas
+  shows the whole picture, dimmed outside the frame, and a fit fits the
+  whole picture. **Commit crop** or Return writes the frame to the
+  document, as one edit; **Cancel crop** or Escape leaves the document as
+  it was. Both put the tool down, so the canvas shows the cropped picture.
+- **Taking another tool in hand commits.** Photoshop asks; Affinity Photo
+  commits. Studio commits, and the status line says the crop was committed
+  because another tool was taken in hand and that Undo restores the crop
+  the picture had. A change is then neither lost nor applied without a
+  trace, and no dialog interrupts the change of tool.
+- **A session follows the document.** `follow_crop_tool` runs before the
+  canvas is drawn again. It starts a session when the tool is taken in
+  hand, commits it when the tool is put down, and starts it again from the
+  document when Undo, Redo or the Final picture's Auto or Whole changed the
+  crop underneath.
+- **Ratio.** Free, Original (the shape of the part every input covers),
+  nine listed ratios and a custom one. A corner follows the pointer along
+  whichever of width and height it pulls further; a side resizes the frame
+  about the middle of the opposite side. Choosing a ratio keeps the frame's
+  area where the picture has room, so Swap and Swap again give the frame
+  back.
+- **The frame stays inside the picture.** The limit is the automatic crop,
+  or the whole document when the store has not measured it. A frame is
+  inside when its four corners are, as the document has them. A drag is
+  worked out as a straight path from the frame closed onto the side that
+  stays to the frame the pointer asks for; each side of the limit bounds
+  how far along that path the frame may go, so a turned frame stops
+  exactly where a corner reaches the picture's edge. An upright frame of
+  any shape follows the pointer along each axis on its own.
+- **Angle.** A drag outside the frame turns the picture by the angle the
+  pointer goes round the frame's centre. The Angle setting shows the part
+  of the angle within 45° of a quarter turn; 90° left and 90° right add
+  quarter turns. A turn keeps the frame's centre and shape and makes it
+  smaller where the turned picture has no room, worked out from the frame
+  as it was before the turn so that it grows back.
+- **Guides** are settings of the tool, not of the document: none, thirds,
+  a grid, diagonals, the golden ratio, a golden spiral in eight
+  orientations, or a centre cross. `guide_lines` gives them as line
+  segments in shares of the frame's width and height.
+
+**How a rotated crop is drawn.** Seiza's compositor draws a picture
+upright: `GpuView` has a centre and a zoom and no angle. Studio does not
+change that. The rotation is a view transform in Studio's own present
+pass, and one resampling by Seiza for an export:
+
+- **The canvas.** `Frame::turn` is the angle. For a turned picture the
+  renderer has the compositor draw each pane upright into a square cell as
+  wide as the pane's diagonal, which holds the pane at any angle
+  (`studio/render/src/turn.rs`). The present pass reads each surface pixel
+  from its pane's cell through the turn, with the GPU's bilinear filter,
+  and draws nothing outside the frame, which is upright on the surface. An
+  upright picture is drawn as before, pixel for pixel, with the compositor
+  cutting it off at the crop. The cells take about twice the memory of the
+  upright targets and exist only while a turned picture is shown. The
+  view's centre stays the document point at the middle of a pane, so
+  panning, zooming and every pointer position go through one function,
+  `CanvasState::document_at`.
+- **The crop frame, its handles and its guides** are drawn by the present
+  pass too (`Frame::marks`), from the frame's rectangle on the surface and
+  up to 64 line segments. They are on the surface only: a sampling of the
+  picture, a preview and an export do not have them. The control socket's
+  capture is of the surface, so it shows them.
+- **An export.** The picture is rendered by Seiza on the CPU, upright,
+  over the frame's bounds in the document plus three pixels
+  (`CropFrame::rendered_region`, `TURN_MARGIN`). `CropFrame::turned_out`
+  then turns the frame out of it with Seiza's
+  `seiza_stacking::resample_affine`, with Lanczos-3 and on the CPU. The
+  three pixels are what the kernel reads on each side of a sample; where
+  the frame's edge is the document's, Seiza reads the edge's pixels again.
+  - **The export is sharper than the canvas.** The canvas is a preview: its
+    bilinear filter averages the four nearest pixels, and Lanczos-3 reads
+    the 6 × 6 nearest. Through one turn of 7.5°, stripes one pixel wide
+    keep 71% of their contrast in an export and 57% read bilinearly, and a
+    one-pixel star keeps 87% of its height above the sky against 65%
+    (`a_turned_export_is_sharper_than_bilinear_and_does_not_ring_beside_a_star`).
+  - **It does not ring.** Seiza limits each sample to the lowest and the
+    highest of the 36 pixels it was interpolated from, so a bright star
+    gets no dark ring and no sample is outside the range of the picture
+    around it. This limit takes no noise estimate and compares nothing
+    with zero, which is why it suits a stretched picture where
+    registration's Lanczos-3 clamp, built for a calibrated frame, does not.
+  - **Quarter turns are exact.** A frame turned by quarter turns reads
+    every sample from one pixel, which Seiza copies: the record keeps its
+    width and height both even or both odd so that the turned rectangle
+    starts on a whole pixel. An upright crop is not resampled at all.
+- **What is stored in document pixels stays there.** Painted masks,
+  heals, protected regions and file layers are in the uncropped, upright
+  picture's pixels. They are composited upright with the picture and
+  turned with it at the end, so none of them moves. A stroke painted on a
+  turned canvas is placed through `document_at`. A file layer is the one
+  case that cannot follow: a file of the rotated crop's size, as an export
+  is, has no corner in the upright frame to be placed at, so Studio refuses
+  it and says that only a file of the picture's whole size lines up. **Open
+  in external editor** writes the whole frame upright, as before.
+- **What is measured from the picture.** The stretches Seiza resolves from
+  the picture, the histogram, the parity report and the server preview are
+  measured over an upright rectangle of the document
+  (`Studio::crop_rect`). For a rotated crop that is the largest upright
+  rectangle inside the turned frame, about the same centre, which holds
+  only pixels the picture keeps. The server preview of a rotated crop is
+  therefore that part, not rotated.
+
+Seiza needs no change for this. A rotation in the compositor itself
+(`GpuView` with an angle, and a CPU `render` of a turned region) would let
+the canvas draw a turned picture without the cells and let an export
+choose its interpolation, such as Lanczos; that is a choice for Seiza's
+owner, not a need.
+
+**Mask editing.** The brush paints or erases on any mask: a layer's, a
+step's, or a shared mask's touch-ups. A layer's mask can be painted with
+the layer selected or with its row under Masks selected, where the canvas
+shows the mask itself. **Undo stroke** removes a mask's
+newest stroke (`Document::remove_last_stroke`). A painted mask has a
+**Blur**, in document pixels, that softens the edge of every stroke
 without changing them (`PaintedMask::blur`, drawn by `Stroke::blurred` on
-the canvas and in the engine alike).
+the canvas and in the engine alike). The Blur slider is there as soon as
+the mask brush is selected: on a row with no painted mask yet, Studio keeps
+the value and the row's first stroke makes the mask with it.
+
+**Brush size and feather.** The mask brush and the Heal tool share one
+brush (`studio/app/src/brush.rs`). **Size** is its radius in points on
+screen, from 2 to 200, so the same brush covers more of the picture when
+the view is zoomed out; a stroke stores the radius in document pixels at
+the zoom it was drawn at. **Feather** is the share of the radius over
+which a stroke's edge fades, from 0% (a hard edge) to 100%; a stroke
+stores it as its hardness, 1 less the feather. `[` and `]` make the brush
+smaller and larger, and Shift with `[` or `]` raises and lowers the
+feather by 10 points. While either tool is selected, the canvas draws the
+brush at the pointer: a circle at its radius and, with a feather, a
+fainter circle where the fade starts. With the Heal tool and a source
+set, the same circle is drawn where the next stroke will copy from, with
+a cross at its centre. The circles are part of the stroke overlay:
+`refresh_canvas` keeps the overlay without them, and a pointer move
+replaces the canvas's strokes with that overlay and the circles, without
+building a scene. The control server's `brush` method and `studio_brush`
+set the tool, the size, the feather and the pointer's place, and `heal`
+and `studio_heal` take a `hardness`.
 
 **Continuum subtraction** runs when a store is prepared, when the document
 has the step "Subtract continuum" (Continuum › Subtract on an Ha, OIII or
@@ -3363,6 +4662,37 @@ are when Studio opens the store.
 
 ## Driving Studio from an assistant (2026-11-26)
 
+### Finding clipped pixels
+
+Two toggles in the toolbar show where the picture is clipped. Both count a
+pixel as the histogram does: clipped to white when one of its channels is
+within 1/1024 of the pane's peak, and clipped to black when every channel
+is within 1/1024 of 0.
+
+- **Clipping** draws each pane's picture gray and dim, with pixels clipped
+  to white in red and pixels clipped to black in blue, so the two colors
+  are the only ones on the canvas. A red mark is one screen pixel wider
+  than what is clipped, so a single clipped pixel shows as three by three.
+  The area around the picture is not marked. The marks are of the screen's
+  pixels: zoomed out, several of the picture's pixels share one, and a
+  small clipped core can average below the peak. Zoom in, or use the
+  loupe, to check one.
+- **Loupe** follows the pointer over a pane with a panel of the picture's
+  own pixels: an 11 by 11 square around the pixel under the pointer, each
+  drawn 12 points wide in its color, with a red edge when it is clipped to
+  white and a blue edge when it is clipped to black. Beside it are the
+  pixel's place in the document, its red, green and blue in the working
+  space (a clipped channel in red or blue), whether it is clipped, and how
+  many pixels of the square are. A click places the loupe as well. The
+  render thread reads the square from the scene of the pane the pointer is
+  over, at full resolution (`Renderer::sample_picture`, as the histogram's
+  samples are read), so the values are the picture's at any zoom and
+  follow a slider as it moves. It draws 257 pixels across and keeps the
+  middle 11, so a step that reads other pixels, such as a heal or
+  Clarity, has 128 pixels around the loupe to read; a heal that copies
+  from further away reads as not healed. They are what the canvas draws; an export
+  draws on the CPU and can differ from the GPU in the third decimal place.
+
 An assistant working on Studio needs to see what Studio shows, not what a
 screenshot of a covered window or an SDR capture leaves of it. Each window
 listens on a control socket, `$TMPDIR/psf-studio/<pid>.sock`, made by
@@ -3376,7 +4706,11 @@ standard input and output that forwards its tools to these sockets.
   the selection; each pane's label, the place wanted, the place drawn and
   what the pane leaves out;
   the status line; the inputs whose tools changed since the store was
-  prepared; the histogram's clipping; and what Studio is still busy with.
+  prepared; the histogram's clipping; the loupe's last reading; and what
+  Studio is still busy with.
+- **View.** Move the view to a document pixel and a zoom, turn the
+  Clipping view on or off, and read the pixels around a document pixel
+  with the loupe.
 - **Edits.** Select a row, divide the canvas, merge settings into a step
   or a layer, run the tools. In a merge a `null` removes its key, and a
   stretch switched to another kind starts from that kind's settings. Edits go through the document as a person's
@@ -3392,7 +4726,10 @@ standard input and output that forwards its tools to these sockets.
   capture is then drawn into one of the surface's size. A sample renders
   a region of the final picture on the CPU at full resolution, as an
   export does, and returns each channel's values with the shares above
-  SDR white and at the peak, and an image of the region.
+  SDR white and at the peak, and an image of the region. It renders the
+  region with 256 pixels of the picture around it: Seiza's render takes
+  the area it is given as the whole picture, so a heal copying from
+  outside a small region would otherwise copy the region mirrored.
 
 The server opens a window on a copy of a document unless asked not to,
 and closes only windows it opened: a window a person works in is theirs.
@@ -3456,10 +4793,16 @@ Gaps to fix, roughly in the order they got in the way:
   Stretch step that is not layered has **Core compression** (Amount,
   Threshold in sigmas, Size in pixels), kept beside its model as
   `core_compression`; with HDR the tail reaches the peak at the brightest
-  value after the compression. Found on the way: Seiza's GPU stretch-row
+  value after the compression. The compression reads the input as stacked,
+  so only an input's first Stretch step has it and applies it; the layered
+  stretches, which read maps of the input too, are offered only there as
+  well. Found on the way: Seiza's GPU stretch-row
   cache returned a key's place in its list as the row, which went wrong
   once a layered stretch had a row after itself; each key keeps its row
-  now. The knee is the picture's, not each stretch's.
+  now. The knee is the picture's, not each stretch's, except that a GHS
+  stretch has a **Headroom from** and a **Headroom amount** of its
+  own since 2026-11-29 (see the HDR paragraph of
+  [Output stretches](#output-stretches-2026-11-26)).
 - [x] **Stars' own stretch and star reduction.** A stars input can take a
   stretch of its own, and a stars layer or group a Star reduction (see
   “A stretch of their own, and star reduction”). Since 2026-11-27 the star

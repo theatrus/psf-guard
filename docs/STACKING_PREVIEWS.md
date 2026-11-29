@@ -603,8 +603,8 @@ The server keeps:
 
 - every revision of the document, the last 50 and any revision an export
   came from;
-- the file an external editor saved at the Finish step, since PSF Studio
-  cannot make it again;
+- the files the picture's file layers show, such as one an external editor
+  saved, since PSF Studio cannot make them again;
 - exports. **Also save to the project** in PSF Studio's Export section is on
   for a picture from a server;
 - a small preview image for lists. PSF Studio sends one with a save at most
@@ -660,6 +660,81 @@ An editor also has:
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.
 
+### Where the server keeps PSF Studio files
+
+Each database has one folder on the server for the files PSF Studio saves
+to it. The folder holds what PSF Studio cannot make again:
+
+- each picture and its history (the last 50 revisions, and every revision
+  an export was made from);
+- files saved from an external editor;
+- image files that a picture's layers show;
+- exports, and the small preview of each picture.
+
+Tile stores and tool results are not kept there. PSF Studio makes them
+again when it opens a picture.
+
+To see the folder, open **Settings**, choose the database, open **Database
+& files** and click **Edit database**. **PSF Studio files** shows the
+folder in use, and how many pictures and exports it holds and their size.
+The default folder is `studio-documents/<database>/` beside PSF Guard's
+settings file. An existing setup keeps using it; you do not need to do
+anything.
+
+To move the files to another folder, on a server that allows database
+management:
+
+1. Enter the new folder in **Move PSF Studio files to** and click **Preview
+   move**. The preview shows how many files and how much data the move would
+   copy. Nothing is moved yet.
+2. Click **Move files**. The header's job list shows the move's progress.
+3. Wait for the move to finish. The database then uses the new folder, and
+   PSF Guard removes the files from the old one.
+
+While the files move, PSF Studio can open this database's pictures but
+cannot save to it: the server refuses the save and explains why. Save again
+when the move finishes.
+
+A move carries only PSF Studio's files: each picture's folder, and the
+files PSF Studio stored in the `files` folder. Any other file or folder in
+the old folder stays there, untouched, and the old folder itself is removed
+only when nothing is left in it. The preview counts only the files that
+would move.
+
+PSF Guard refuses a new folder that is inside the folder in use or holds
+it, that another database uses for its PSF Studio files, that is an image
+folder of any database or is inside one or holds one, or that is one of the
+server's cache, stack or calibration folders. The message shows which
+folder overlaps. Choose a folder of its own for the PSF Studio files.
+
+PSF Guard copies each file to the new folder before it removes the file
+from the old one, and never overwrites a file that is already in the new
+folder. When the new folder holds a file of the same name with different
+contents, the preview shows which file, and the move does not start. Choose
+an empty folder.
+
+If a move stops part way, because you clicked **Stop move** or the server
+stopped, the files are still in the old folder and the database still uses
+them. **PSF Studio files** then offers **Finish move**, which copies the
+rest, and **Undo move**, which removes the copied files from the new
+folder.
+
+To go back to the default folder, leave the field blank, then preview and
+move as before.
+
+If the folder you chose is on an external or network drive and the drive is
+not connected, PSF Guard does not create the folder again or show the
+database as empty. **PSF Studio files** shows that the folder was not
+found, the project page cannot list the pictures, and PSF Studio cannot
+open or save them: the server answers each request with the folder's path.
+Connect the drive and try again. PSF Guard creates only the default folder
+when it is missing.
+
+A full backup holds each picture, its revisions and its history, and leaves
+out the image files: exports, previews, files saved from an editor and
+files that layers show. Copy the folder's `files` folder to keep those. See
+[PSF Studio pictures](BACKUPS.md#psf-studio-pictures).
+
 ### From the command line
 
 `psf-guard studio` prepares a target's picture without PSF Studio's panel.
@@ -670,6 +745,67 @@ On a server with sign-in, set `PSF_GUARD_TOKEN` to an API token from
 ```bash
 PSF_GUARD_TOKEN=psfg_… psf-guard studio --server https://guard.example --db DATABASE --project PROJECT --target TARGET --folder ~/Pictures/studio
 ```
+
+## Channels from a color camera's stack
+
+A one-shot-color camera's channel builds one stack with three planes. Its
+card shows the calibrated color preview. PSF Guard also splits the stack
+into channel stacks, so color builds and PSF Studio can use them as they use
+a mono filter's stacks.
+
+Choose what the stack is split into with **Split into** on its card:
+
+- **RGB**: red, green and blue channel stacks. Use it with no filter or a
+  broadband filter. **Combine channel stacks** then offers RGB for the
+  target.
+- **Dual narrowband (H-alpha and OIII)**: H-alpha and OIII channel stacks,
+  for a dual-band filter such as the L-eXtreme. **Combine channel stacks**
+  then offers the HOO and Foraxx-HOO palettes.
+- **Dual narrowband (SII and OIII)**: SII and OIII channel stacks, for a
+  dual-band filter that passes no H-alpha.
+
+PSF Guard suggests a mode from the filter's name and marks it in the list:
+dual narrowband for names such as `L-eXtreme`, `L-eNhance`, `L-Ultimate`,
+`ALP-T`, `NBZ`, `Dual` or `Duo`, and RGB for any other name. The mode
+applies to every stack of that filter in the project. Changing it needs an
+editor.
+
+When you choose a mode, PSF Guard saves it and starts a job that splits the
+project's stacks of that filter. The card shows the saved mode and
+**Splitting the stack…** while the job runs, then lists the channel stacks.
+The job has a row in the header's job list, **Splitting color stacks into
+channels**, with Stop. A stopped split keeps the saved mode and the channel
+stacks already written.
+
+If a split fails, the card keeps the saved mode and shows the reason. Fix
+the cause, such as a stack file on a volume that is away, then click
+**Split the stack** on the card. The button is shown whenever the stack has
+no channel stacks and no split is waiting or running.
+
+PSF Guard refuses a mode for a filter the project has no color stack for.
+When two projects are merged, the modes chosen for the merged project's
+filters move with its stacks; a filter both projects chose a mode for keeps
+the mode of the project that remains.
+
+A target with a broadband set and a dual-band set has red, green, blue,
+H-alpha and OIII channel stacks. Color builds treat them as a mono setup's:
+narrowband with RGB stars, and continuum subtraction, become available.
+Each channel is labelled with the filter it came from, such as
+`Ha (from L-eXtreme)`.
+
+The split runs as the last step of each build of the stack, and as a job
+when you choose a mode. It reads the stack's FITS as integrated, before
+color calibration. The
+channel stacks are derived files: PSF Guard makes them again from the
+stack when the stack is rebuilt, the mode changes, or Seiza's split
+changes.
+
+The dual narrowband modes separate the two lines by how a Sony IMX571
+color sensor (ASI2600MC, QHY268C) records each: H-alpha mostly in red,
+OIII in green and blue. For another sensor, send its responses to the
+`osc/modes` route; see
+[one-shot-color processing](design/osc-processing.md#changing-the-responses),
+which also gives what was measured.
 
 ## Stacks made by WBPP
 
@@ -1629,7 +1765,8 @@ run.
 ### Processing steps by category
 
 The steps that run on the linear stack are grouped by what they do, and run
-in this order: **Sharpening**, **Noise reduction**, **Star removal**.
+in this order: **Background extraction**, **Sharpening**, **Noise
+reduction**, **Star removal**.
 
 - A category with one available provider shows a checkbox with the
   provider's name, such as **RC-Astro BlurXTerminator**. Check it to run
@@ -1642,16 +1779,18 @@ stack already uses also counts, so you can always turn a saved step off.
 
 | Category | Providers |
 |---|---|
-| **Sharpening** | BlurXTerminator |
+| **Background extraction** | GraXpert |
+| **Sharpening** | BlurXTerminator, or Seiza sharpen model |
 | **Noise reduction** | NoiseXTerminator, or Seiza noise model |
 | **Star removal** | StarXTerminator |
 
-A stack uses one provider in each category, so noise reduction runs
-NoiseXTerminator or Seiza's model, never both. **Noise reduction** shows a
-picker when both are available, and a checkbox for the available provider
-otherwise. A provider that is not installed is listed under the checkbox or
-in the picker with the reason, and the Seiza noise model has a
-**Download in Settings** button. An RC-Astro tool that is not licensed and
+A stack uses one provider in each category, so sharpening runs
+BlurXTerminator or Seiza's sharpen model, never both, and noise reduction
+runs NoiseXTerminator or Seiza's noise model, never both. A category shows
+a picker when both of its providers are available, and a checkbox for the
+available provider otherwise. A provider that is not installed is listed
+under the checkbox or in the picker with the reason, and each Seiza model
+has a **Download in Settings** button. An RC-Astro tool that is not licensed and
 is the only provider in its category shows a disabled checkbox with the
 reason.
 
@@ -1660,6 +1799,76 @@ later change reuses the steps before it, and processing setups store the
 chain. Setups, views and cached results saved before the categories keep
 working and mean the same: a saved NoiseXTerminator step is the
 **Noise reduction** choice NoiseXTerminator.
+
+### GraXpert
+
+**GraXpert** is the **Background extraction** provider. GraXpert's AI model
+finds the stack's background, and PSF Guard takes the background out before
+any other processing step runs. GraXpert is a separate program and needs no
+license.
+
+To set it up on the server, or on a [worker](REMOTE_WORKERS.md):
+
+1. Install [GraXpert](https://www.graxpert.com/) on that computer.
+2. Open GraXpert, load an image, choose **AI** as the interpolation method
+   and run a background extraction once. GraXpert then downloads its
+   background model. PSF Guard never downloads the model, and does not
+   offer GraXpert until the model is on that computer, for the account PSF
+   Guard runs as.
+3. Open **Settings › Processing › Processing tools**. **GraXpert** shows
+   **Ready**, with GraXpert's version, its model's version and the
+   computers that have it. Otherwise it shows **Not installed** and what
+   is missing.
+4. Open a stack's **View processing** and check **GraXpert** under
+   **Background extraction**. In a color preview, each input's processing
+   tools offer it too.
+
+| Setting | Range | Default | What it changes |
+|---|---|---|---|
+| Smoothing | 0 to 1 | 0 | How smooth the background model is. 0 follows the sky most closely. |
+| Correct by division | on or off | off | Divides the stack by the model. When it is off, the model is subtracted. Division suits a gradient that scales with the signal, such as vignetting. |
+
+PSF Guard looks for GraXpert in the `PSF_GUARD_GRAXPERT` environment
+variable, then on `PATH`, then in the folders below. For an install
+elsewhere, set `PSF_GUARD_GRAXPERT`, a CLI worker's `--graxpert`, or the
+`graxpert` key of a worker's settings file. `PSF_GUARD_GRAXPERT=off` hides
+this server's GraXpert.
+
+| System | Program | GraXpert's models |
+|---|---|---|
+| macOS | `/Applications/GraXpert.app`, `~/Applications/GraXpert.app` | `~/Library/Application Support/GraXpert/bge-ai-models` |
+| Windows | `%ProgramFiles%\GraXpert\GraXpert.exe`, `%LOCALAPPDATA%\Programs\GraXpert\GraXpert.exe` | `%LOCALAPPDATA%\GraXpert\GraXpert\bge-ai-models` |
+| Linux | `~/.local/bin/graxpert`, `/usr/local/bin/graxpert`, `/opt/GraXpert/GraXpert` | `~/.local/share/GraXpert/bge-ai-models` |
+
+GraXpert rescales any image it reads so the lowest sample is 0 and the
+highest is 1, and clips its own result to that range. PSF Guard therefore
+sends the stack on that scale as a 32-bit FITS file, reads back only the
+background model, and takes the model out on the stack's own scale:
+subtracted with its mean added back, or divided out with its mean
+multiplied back, as GraXpert itself does. No sample of the stack is
+clipped. A result is cached by the stack, GraXpert's version, its model's
+version and the settings, so a change to a later step does not run
+GraXpert again.
+
+On three 6248 by 4176 stacks of M 27 (red, green, blue), the medians of 64
+patches of sky around the nebula spread over 5.7, 7.8 and 11.8 ADU before
+correction. They spread over 2.2, 2.9 and 4.7 ADU after GraXpert 3.1.0rc2
+with its background model 1.0.1 at Smoothing 0, and Smoothing 0.5 changed
+that by under 0.1 ADU. On the same patches the automatic surface left 1.9,
+4.4 and 4.8 ADU and Multiscale at its defaults 1.8, 1.9 and 3.1 ADU. The
+patches are the two outer rings of a ten by ten grid, each 261 pixels wide,
+which leaves out the 36 patches in the middle, where the nebula is; the
+figures under **Surface model** come from another choice of patches.
+GraXpert took about nine seconds for each stack on an Apple M-series
+computer.
+
+In a color preview, use GraXpert on the inputs or the preview's own
+**Background extraction** (see [Color previews from channel
+stacks](#color-previews-from-channel-stacks)), not both: the second finds
+little left to remove and can still shift each channel's sky level.
+GraXpert is not offered under **Processing on the color channels
+together**. Running GraXpert writes GraXpert's own `preferences.json`, as
+any run of its command line does.
 
 ### Seiza's noise model
 
@@ -1671,8 +1880,9 @@ and never downloads them by itself. To install them on the server:
 
 1. Open **Settings › Processing › Processing tools**. **Settings › Storage &
    backups › Reference catalogs** links there too.
-2. Click **Download both**. PSF Guard downloads Microsoft's ONNX Runtime
-   archive and checks it against a SHA-256 pinned in PSF Guard, then
+2. Click **Download ONNX Runtime and the noise model**. PSF Guard
+   downloads Microsoft's ONNX Runtime archive and checks it against a
+   SHA-256 pinned in PSF Guard, then
    downloads Seiza's latest published noise model, which Seiza verifies.
    The archive comes from PSF Guard's copy of Microsoft's release,
    [onnxruntime-1.31.1](https://github.com/theatrus/psf-guard/releases/tag/onnxruntime-1.31.1),
@@ -1732,6 +1942,74 @@ automatic run, such as a re-apply after a rebuild, pauses between tiles
 while your own work runs, and gives up this server's worker when you apply
 a step that needs it; it then starts again from the beginning.
 
+### Seiza's sharpen model
+
+**Seiza sharpen model** is a **Sharpening** provider that needs no RC-Astro
+license. It runs Seiza's learned sharpen model on the linear stack: the
+model measures the stack's stars, makes each star narrower, and sharpens
+the detail between the stars.
+
+The sharpen model runs through the same ONNX Runtime as the noise model.
+PSF Guard does not ship it and never downloads it by itself. To install it
+on the server:
+
+1. Open **Settings › Processing › Processing tools**.
+2. If **ONNX Runtime** shows **Not installed**, click **Download** beside
+   it, or set **ONNX Runtime path**, as for
+   [Seiza's noise model](#seizas-noise-model).
+3. Click **Download** beside **Seiza sharpen model**. PSF Guard downloads
+   Seiza's latest published sharpen model, about 1 GB, which Seiza
+   verifies. The job line shows the download, and **Stop download** ends
+   it. **Update** fetches the latest model again.
+4. Open a stack's **View processing** and choose **Seiza sharpen model**
+   under **Sharpening**: a checkbox when it is the only provider there, a
+   choice in the picker when BlurXTerminator is ready too.
+
+You can also run `psf-guard-cli noise-model download --sharpen-model` on
+the server computer, as the account the server runs as. The sharpen model
+goes to the same `noise-model` folder as the noise model.
+
+The step has four settings:
+
+- **Stars** is the share of its width each star is brought to. 1 leaves
+  the stars as they are, and a smaller share makes them narrower. The
+  default is the model's own, 0.46 for the first published model.
+- **Detail** is the same share for everything that is not a star. The
+  default is the model's own, 0.35 for the first published model.
+- **Hold back fine noise** holds back the finest changes, under 2 pixels,
+  where they are below the stack's noise. 0, the default, keeps every
+  change; a larger value holds back more.
+- **Hold back broad noise** does the same for changes between 4 and 16
+  pixels.
+
+**Stars** and **Detail** go no lower than the sharpest share the model was
+trained for, 0.25 for the first published model.
+
+The sharpen model needs stars to measure. On a stack with too few stars,
+such as one whose stars were removed, the step fails with a message that
+it could not measure the stars. Sharpening runs before star removal in a
+chain, so a chain with both sharpens first.
+
+The step's cache identity includes the four settings, the model (by the
+hash of its card), Seiza's model output version, the backend, the precision
+and the ONNX Runtime version. A new model, backend or ONNX Runtime runs
+the step again, and so does a change to a setting. The processed FITS
+carries the model's name in a `SEIZAMDL` card, and a chain that also ran
+the noise model carries that model's name in `SEIZAMD2`.
+
+The sharpen model runs where the noise model runs: on the CPU on Linux and
+Windows, on the GPU through Core ML on a Mac with Apple silicon unless
+**Use the GPU** is off, and on this server or a connected
+[worker](REMOTE_WORKERS.md) that has the same sharpen model. On a Mac with
+Apple silicon, a 26-megapixel stack takes about two minutes. The step
+shows 0% for about the first minute of that, while the model measures the
+stack's stars before it sharpens the first tile. **Workers only**, a
+missing model, and a saved setup that uses the model behave as they do for
+the noise model.
+
+A sharpened star is narrower and brighter at its middle, so the middle of
+a bright star can rise above the brightest value the stack had before.
+
 **Processing tools** also has **Check license** for this server's
 rc-astro. It asks RC-Astro, online, for the account this computer is
 registered to and each product's state, and shows RC-Astro's own messages.
@@ -1760,8 +2038,25 @@ RC-Astro artifacts it still needs.
 
 The controls expose Seiza's identity, explicit linear, asinh,
 percentile-asinh, MTF, Generalized Hyperbolic Stretch (GHS), Auto-MTF, median
-anchor, and layered models. Auto-MTF with PSF Guard's established target median and
-shadow clipping is the default for linear mono-stack artifacts.
+anchor, layered, and layered HDR models. Auto-MTF with PSF Guard's established target median and
+shadow clipping is the default for linear mono-stack artifacts: a stack with
+no processing applied is drawn with it.
+
+A stretch you add starts as **Layered, HDR**, as in PSF Studio. **View
+processing** on a stack with no processing applied opens with Layered, HDR
+selected; the stack changes when you click **Apply processing**. In a color
+build's processing stack, **Add stage** on an input with no stretch stage
+adds a Layered, HDR stage. **Add stage** after another stage, and on **RGB
+output**, adds an Auto MTF stage, because a layered stretch is made for a
+linear stack. Stretches and setups you have saved are not changed, and the
+built-in **Default** Color setup keeps one Auto MTF stage per input.
+
+When you choose a model, its settings start at the same values as a new
+stretch of that kind in PSF Studio: **Asinh** and **Percentile asinh** at a
+strength of 50, with the percentiles at 0.001 and 0.999; **MTF** at a
+midtone of 0.25; and **Generalized hyperbolic** at a local intensity of 4
+and a symmetry point of 0.2. A stretch you have already saved keeps its
+values.
 
 **Median anchor** places the background median exactly on **Target median**
 (0.25 by default) with one closed-form curve. Its black point sits
@@ -1785,6 +2080,33 @@ balance: calibrate colour first, or a cast stays in the result. On colour
 stages, **Saturation** lifts colour without changing hue or brightness;
 **Saturation boost** favours weakly coloured pixels, and **Lightness mask**
 keeps dark background noise from gaining colour.
+
+**Layered, HDR** is the layered stretch with a compression of bright cores
+in place of **Dynamic range compression**. **Background** (0.15 to start)
+is the brightness the sky's median is stretched to. **Black point** (0–1)
+sets how close to the sky the black point is: 6 robust sigmas below the
+sky's median at 0, and 1.5 at 1. **Contrast** (0–1) keeps more local
+contrast on bright structure. **Knee** (0.75 to start) is the brightness
+above which the curve rolls off toward white. **Core compression** (0–1,
+0.7 to start) lowers the broad brightness of a bright core, such as a
+galaxy's center, and keeps the detail in it; 0 compresses nothing. **Core
+from, σ** (100 to start) is how far above the sky the compression starts,
+in robust sigmas of the sky's noise. **Core size, px** (12 to start) is the
+size of the structure that is compressed: about a third of the bright
+object's radius. **Sky floor** (0–0.5) is the stretched level drawn as
+black; 0 keeps every level. Colour follows luminance, as for Layered, so
+the stage shows no **Color** choice.
+
+PSF Guard's previews and color builds are SDR pictures. PSF Studio draws
+Layered, HDR above SDR white when a picture's HDR is on; PSF Guard runs the
+same model with no headroom, so the brightest structure rolls off to white.
+The model keeps the headroom it was saved with, for PSF Studio.
+
+When red, green and blue share one layered or Layered, HDR stage, PSF Guard
+stretches them together after color calibration. If that calibration cannot
+run, the build fails with Seiza's message that a layered stretch needs
+linked channels; give the channels another stretch or fix the calibration.
+
 Explicit black, white, shadow, and highlight points use normalized zero–one
 display units. PSF Guard maps a robust 0.1%–99.9% range from linear FITS into
 that domain before invoking Seiza. After an application, the card shows the raw
@@ -2340,6 +2662,29 @@ can follow smaller-scale variation, but costs more to apply and can mistake
 real extended emission for sky. Enable it only as an advanced option, or select
 a fixed polynomial or radial-basis model for manual control.
 
+For a gradient that a plane or a gentle curve cannot follow, such as a glow
+from one corner of the frame, choose **Multiscale** under **Surface model**.
+It models the background from the whole frame down to **Scale**, and leaves
+stars and objects smaller than about half of **Scale** out of the model.
+
+| Setting | Range | Default | What it changes |
+|---|---|---|---|
+| Scale (fraction of frame) | 0.0157 to 0.5 (1/64 to 1/2 of the stack's longer side) | 0.125 | The smallest structure the model follows. A smaller value follows more local gradients and removes more of an extended object. |
+| Smoothness | 0 to 1 | 0.5 | How much each scale is evened across its neighbours. |
+| Object protection | 0 to 1 | 1 | How far a region the size of Scale is held to its surroundings, so the model passes under an object that size. Lower it if a real gradient that size is left in. |
+
+The sample settings (Samples per axis, Sample radius, Search steps, Noise
+sigma, Fit sigma and Rejection passes) do not apply to Multiscale, and the
+controls hide them. Border fraction, the correction mode, the strength and
+catalog protection apply as they do to the other models. If the target is
+larger than about half of Scale, raise Scale: the model cannot tell a large
+faint object from a gradient of the same size. On three 6248 by 4176 stacks
+of M 27 (red, green, blue) the medians of sky patches across the frame
+spread over 5.3, 8.4 and 11.0 ADU before correction, 1.8, 4.4 and 5.0 ADU
+with the automatic surface, and 1.1, 1.7 and 1.8 ADU with Multiscale at its
+defaults; the nebula's flux, measured in an aperture against a ring around
+it, changed by under 2 % with either.
+
 Automatic selection scores every channel, but all channels of one color
 preview get the same surface. PSF Guard averages each candidate's held-out
 error across the channels, picks one model by the same rule, and refits any
@@ -2372,7 +2717,7 @@ composition. Which deconvolution and RC-Astro steps each input runs is set
 under **Deconvolution and RC-Astro**, described below. Expand those input lanes
 or RGB output to add, edit, remove, and reorder Seiza
 identity, linear, asinh, percentile-asinh, MTF, GHS, Auto-MTF, median anchor,
-and layered stages.
+layered and Layered, HDR stages.
 **Apply processing stack** starts a new cached color job; **Revert edits**
 returns to the last rendered pipeline and **Reset defaults** restores additive
 background extraction, deconvolution and RC-Astro steps from each channel card,
@@ -2769,6 +3114,8 @@ GET  /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 DELETE /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 GET  /api/db/{db}/stack-previews/{job}/{group}/fits
 GET  /api/db/{db}/stack-previews/{job}/{group}/snr
+GET  /api/db/{db}/projects/{project}/stack-previews/osc
+PUT  /api/db/{db}/projects/{project}/stack-previews/osc/modes   (202; the split runs as a job)
 GET  /api/db/{db}/projects/{project}/stack-previews/color
 POST /api/db/{db}/projects/{project}/stack-previews/color
 GET  /api/db/{db}/projects/{project}/stack-previews/color/{job}
@@ -2939,9 +3286,10 @@ Open a narrowband card's **Processing stack → Combine and restore stars** and
 adjust **RGB star reduction**.
 It applies when **Stars** resolves to RGB, after BXT/NXT, Gaia calibration and
 SXT extraction. Keep 0 for the original extracted stars; start around 0.3–0.4
-for a gentler star field. Higher amounts make stars smaller and fainter and
-can remove faint stars. One linked RGB adjustment preserves the star layer's
-color ratios. The starless nebula and linear downloads are unchanged.
+for a gentler star field. Higher amounts draw each star smaller about its
+center, up to half its size at 1, dim bright cores more than faint stars, and
+fade out the faintest stars. Each star keeps its profile and the star layer's
+colors. The starless nebula and linear downloads are unchanged.
 
 BXT's **Sharpen Stars** and **Adjust Star Halos** remain independently
 configurable under **RGB star processing** (or **RGB branch processing** on a

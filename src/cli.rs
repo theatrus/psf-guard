@@ -17,21 +17,25 @@ pub struct Cli {
 /// What `psf-guard noise-model` does.
 #[derive(Subcommand, Debug)]
 pub enum NoiseModelAction {
-    /// Download ONNX Runtime and the latest noise model to this computer.
+    /// Download ONNX Runtime and the latest noise model to this computer,
+    /// and with `--sharpen-model` the latest sharpen model.
     Download {
         /// Leave out ONNX Runtime, such as when you installed one yourself
         /// and gave the worker its path.
         #[arg(long)]
         skip_runtime: bool,
-        /// Leave out the model.
+        /// Leave out the noise model.
         #[arg(long)]
         skip_model: bool,
+        /// Download the latest sharpen model too: about 1 GB.
+        #[arg(long)]
+        sharpen_model: bool,
         /// Download ONNX Runtime again when this release is installed
         /// already.
         #[arg(long)]
         force: bool,
     },
-    /// Show what is installed on this computer and which model it runs.
+    /// Show what is installed on this computer and which models it runs.
     Status {
         /// The library of an ONNX Runtime you installed, or the folder
         /// that contains it, in place of the downloaded one.
@@ -1179,9 +1183,10 @@ pub enum Commands {
         #[arg(long)]
         db: String,
 
-        /// An API token, when the server asks for one. Prefer
-        /// PSF_GUARD_TOKEN, which PSF Studio sets: an argument is visible to
-        /// every process on the machine.
+        /// An API token, when the server requires one. Without it,
+        /// PSF_GUARD_TOKEN is used, which PSF Studio sets. Prefer the
+        /// variable: an argument is visible to every process on the
+        /// machine.
         #[arg(long)]
         token: Option<String>,
 
@@ -1282,7 +1287,8 @@ pub enum Commands {
         #[arg(long)]
         db: Option<String>,
 
-        /// An API token, when the server asks for one
+        /// An API token, when the server requires one. Without it,
+        /// PSF_GUARD_TOKEN is used, which PSF Studio sets.
         #[arg(long)]
         token: Option<String>,
 
@@ -1695,7 +1701,7 @@ pub enum Commands {
     /// Create a token in the server's Settings › Workers, then run
     /// `psf-guard worker --server http://host:3000`, with the token in
     /// PSF_GUARD_WORKER_TOKEN or `--token`. The worker offers the RC-Astro
-    /// tools and the noise model installed here, runs the tasks the server
+    /// tools and the Seiza models installed here, runs the tasks the server
     /// sends it, and keeps running until you stop it with Ctrl-C.
     ///
     /// With `--config`, the worker reads its settings from a file instead,
@@ -1712,7 +1718,7 @@ pub enum Commands {
         #[arg(
             long,
             value_name = "FILE",
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
         )]
         config: Option<String>,
 
@@ -1721,7 +1727,7 @@ pub enum Commands {
         /// Desktop app builds only.
         #[arg(
             long,
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
         )]
         tray: bool,
 
@@ -1759,15 +1765,22 @@ pub enum Commands {
         #[arg(long)]
         rc_astro: Option<String>,
 
+        /// The GraXpert program, for background extraction (defaults to
+        /// PSF_GUARD_GRAXPERT, then GraXpert on PATH, then the folder
+        /// GraXpert's installer uses). GraXpert must have downloaded its
+        /// background model: the worker never downloads it.
+        #[arg(long, value_name = "PATH")]
+        graxpert: Option<String>,
+
         /// The library of an ONNX Runtime you installed for the noise
-        /// model, or the folder that contains it (defaults to the one
-        /// `psf-guard noise-model download` fetched).
+        /// model and the sharpen model, or the folder that contains it
+        /// (defaults to the one `psf-guard noise-model download` fetched).
         #[arg(long, value_name = "PATH")]
         onnxruntime: Option<String>,
 
         /// Work this worker accepts: `stack` for stack builds, `processing`
         /// (or `rc-astro`) for every processing step, or `noise-model`,
-        /// `bxt`, `nxt` or `sxt` for one provider. Repeat
+        /// `sharpen-model`, `bxt`, `nxt` or `sxt` for one provider. Repeat
         /// for more. Without this option, the worker accepts every task type
         /// it can run. Choose where tasks run in Settings › Workers.
         /// Restart the worker after licensing or upgrading rc-astro.
@@ -1780,14 +1793,16 @@ pub enum Commands {
         slots: usize,
     },
 
-    /// Download Seiza's noise model and ONNX Runtime to this computer, or
-    /// show what is installed.
+    /// Download Seiza's noise model, its sharpen model and ONNX Runtime to
+    /// this computer, or show what is installed.
     ///
-    /// The noise model is a noise reduction provider for stack processing
-    /// that needs no RC-Astro license. PSF Guard never downloads it by itself: run `psf-guard
-    /// noise-model download` on a worker computer, then restart the
-    /// worker. A server downloads its own from Settings › Stacking, or
-    /// with this command on the server computer.
+    /// The noise model is a noise reduction provider for stack processing,
+    /// and the sharpen model a sharpening provider. Neither needs an
+    /// RC-Astro license. PSF Guard never downloads them by itself: run
+    /// `psf-guard noise-model download` on a worker computer, with
+    /// `--sharpen-model` for the sharpen model, then restart the worker. A
+    /// server downloads its own from Settings › Processing › Processing
+    /// tools, or with this command on the server computer.
     NoiseModel {
         #[command(subcommand)]
         action: NoiseModelAction,

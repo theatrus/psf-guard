@@ -92,6 +92,7 @@ fn another_palette_keeps_a_layers_mask_and_the_layers_above() {
                 radius: 4.0,
                 hardness: 0.5,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
         )
         .unwrap();
@@ -230,6 +231,42 @@ fn a_place_before_the_stretch_is_labelled_as_a_preview() {
         PlannedStretch::Document(vec![last, second_id])
     );
     assert!(before.label(&document).ends_with("view stretch, not saved"));
+
+    // The pane's marker says which stretch draws it, and the name leaves
+    // the stretch out.
+    assert_eq!(before.stretch_shown(&document), Some(StretchShown::View));
+    assert!(!before.name(&document).contains("view stretch"));
+    assert_eq!(
+        stretched.stretch_shown(&document),
+        Some(StretchShown::Document)
+    );
+    assert_eq!(stretched.name(&document), stretched.label(&document));
+    // With one of the three inputs not stretched, the final picture is
+    // drawn with both.
+    let mut partly = document.clone();
+    let stretches: Vec<Uuid> = input_steps(&partly, "oiii")
+        .into_iter()
+        .filter(|row| {
+            partly
+                .step(row.id)
+                .is_some_and(|(stage, _)| stage == StageKind::Stretch)
+        })
+        .map(|row| row.id)
+        .collect();
+    assert!(!stretches.is_empty());
+    for id in stretches {
+        partly.remove_step(id);
+    }
+    assert_eq!(
+        Place::Final.stretch_shown(&partly),
+        Some(StretchShown::Both { view: 1, of: 3 })
+    );
+    assert_eq!(
+        Place::Final.stretch_shown(&document),
+        Some(StretchShown::Document)
+    );
+    // A mask draws no input.
+    assert_eq!(Place::Mask(Uuid::new_v4()).stretch_shown(&document), None);
 }
 
 #[test]
@@ -617,6 +654,7 @@ fn another_input_for_a_slot_remakes_the_layers_and_masks_and_keeps_the_tweaks() 
             radius: 5.0,
             hardness: 0.5,
             mode: StrokeMode::Subtract,
+            opacity: None,
         }
     ));
     let sii_layer = document.layers()[4].id;
@@ -891,4 +929,394 @@ fn groups_nest_as_deep_as_seiza_draws_them() {
     // A group cannot go inside itself: it stays where groups allow.
     document.place_layer(outermost, 1, groups.last().copied());
     assert!(document.ancestors(outermost).is_empty());
+}
+
+/// The stack a view draws, as words: each layer's name, and "begin" and
+/// "end" with a group's name.
+fn drawn(document: &Document, view: &View) -> Vec<String> {
+    let name = |id: &Uuid| {
+        document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == *id)
+            .map_or("gone".to_string(), |layer| layer.name.clone())
+    };
+    plan(document, view)
+        .stack
+        .iter()
+        .map(|entry| match entry {
+            StackEntry::Band { layer, .. }
+            | StackEntry::Adjustment { layer }
+            | StackEntry::Made { layer, .. } => name(layer),
+            StackEntry::GroupBegin { group } => format!("begin {}", name(group)),
+            StackEntry::GroupEnd { group } => format!("end {}", name(group)),
+        })
+        .collect()
+}
+
+/// Red, green and blue, with blue in a group S, and S and green in a group
+/// G: G = [S = [blue], green], then red on top. Returns the document, the
+/// band layers' ids as first stored (blue, green, red), S and G.
+fn nested_groups() -> (Document, [Uuid; 3], Uuid, Uuid) {
+    let mut document = document(&["red", "green", "blue"]);
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let (blue, green, red) = (ids[0], ids[1], ids[2]);
+    let inner = document.group_layer(blue).unwrap();
+    let outer = document.group_layer(inner).unwrap();
+    document.layer_mut(inner).unwrap().name = "S".into();
+    document.layer_mut(outer).unwrap().name = "G".into();
+    let at = document.block_of(outer).map(|block| *block.end()).unwrap();
+    assert!(document.place_layer(green, at, Some(outer)));
+    assert_eq!(
+        stack_of(&document),
+        [
+            "B as blue in group",
+            "S in group",
+            "G as green in group",
+            "G",
+            "R as red"
+        ]
+    );
+    (document, [blue, green, red], inner, outer)
+}
+
+fn members_up_to(id: Uuid) -> View {
+    View {
+        subject: Subject::MembersUpTo(id),
+        up_to: UpTo::EndOf(StageKind::Combine),
+        stretch: DisplayStretch::Document,
+        own_until: None,
+    }
+}
+
+#[test]
+fn members_up_to_a_group_draw_the_groups_among_them() {
+    let (document, [_, green, _], inner, _) = nested_groups();
+    // What is beneath a layer above S in G: S blends its member on its own.
+    // G, which they are all inside, is left out.
+    assert_eq!(
+        drawn(&document, &members_up_to(inner)),
+        ["begin S", "B as blue", "end S"]
+    );
+    assert_eq!(
+        drawn(&document, &members_up_to(green)),
+        ["begin S", "B as blue", "end S", "G as green"]
+    );
+}
+
+#[test]
+fn a_group_with_nothing_that_shows_pixels_is_not_drawn() {
+    let mut document = document(&["red", "green", "blue"]);
+    // An empty group on top, and a group holding only an adjustment.
+    let empty = LayerRecord::new("Empty", LayerSource::Group);
+    document.insert_layer(usize::MAX, empty).unwrap();
+    // A layer clipped to the empty group shows nothing, as one clipped to
+    // an empty layer does.
+    let mut clipped =
+        LayerRecord::new("Red over nothing", LayerSource::Band { band: "red".into() });
+    clipped.clipped = true;
+    document.insert_layer(usize::MAX, clipped).unwrap();
+    let exposure = adjustment("Exposure");
+    let exposure_id = exposure.id;
+    document.insert_layer(usize::MAX, exposure).unwrap();
+    let holder = document.group_layer(exposure_id).unwrap();
+    assert_eq!(
+        drawn(&document, &Place::Combined.view()),
+        ["B as blue", "G as green", "R as red"]
+    );
+    // A group whose layers pass through is drawn as its layers: the
+    // adjustment changes the layers beneath it.
+    document.layer_mut(holder).unwrap().pass_through = true;
+    assert_eq!(
+        drawn(&document, &Place::Combined.view()),
+        ["B as blue", "G as green", "R as red", "Exposure"]
+    );
+}
+
+#[test]
+fn an_adjustment_added_above_a_member_stays_in_its_group() {
+    let (mut document, [blue, _, _], inner, outer) = nested_groups();
+    let above_member = adjustment("Curves");
+    let curves = above_member.id;
+    document
+        .insert_layer_above(Some(blue), above_member)
+        .unwrap();
+    // Above a group: in the group around it.
+    let above_group = adjustment("Exposure");
+    let exposure = above_group.id;
+    document
+        .insert_layer_above(Some(inner), above_group)
+        .unwrap();
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let at = |id: Uuid| ids.iter().position(|other| *other == id).unwrap();
+    assert_eq!(at(curves), at(blue) + 1);
+    assert_eq!(document.ancestors(curves), [outer, inner]);
+    assert_eq!(at(exposure), at(inner) + 1);
+    assert_eq!(document.ancestors(exposure), [outer]);
+    // With no layer, on top of the stack.
+    let top = adjustment("Saturation");
+    let saturation = top.id;
+    document.insert_layer_above(None, top).unwrap();
+    assert_eq!(document.layers().last().unwrap().id, saturation);
+    assert!(document.ancestors(saturation).is_empty());
+}
+
+#[test]
+fn a_nested_groups_own_adjustment_becomes_a_layer_in_the_group_around_it() {
+    let (mut document, _, inner, outer) = nested_groups();
+    let step = StepRecord::new(StepKind::Operation {
+        operation: "Exposure".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({ "amount": 0.7 }),
+    });
+    let id = step.id;
+    document.insert_layer_step(inner, step).unwrap();
+    let layer = document.detach_adjustment(id).unwrap();
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let at = |id: Uuid| ids.iter().position(|other| *other == id).unwrap();
+    // Right above S, still in G: the layers above S moved up by one.
+    assert_eq!(at(layer), at(inner) + 1);
+    assert_eq!(document.ancestors(layer), [outer]);
+}
+
+#[test]
+fn a_layer_leaving_a_removed_shared_mask_keeps_the_mask_painted_on_it() {
+    let mut document = document(&["red", "green", "blue"]);
+    let red = document.layers()[2].id;
+    let stroke = Stroke {
+        points: vec![[5.0, 5.0]],
+        radius: 3.0,
+        hardness: 0.5,
+        mode: StrokeMode::Add,
+        opacity: None,
+    };
+    document.paint_layer_mask(red, stroke).unwrap();
+    let mask = document.add_mask(SharedMask::new(names(&["red"])));
+    assert!(document.set_layer_shared_mask(red, Some((mask, false))));
+    assert!(document.layers()[2].painted_too.is_some());
+    assert!(document.remove_mask(mask).is_some());
+    let layer = &document.layers()[2];
+    assert!(matches!(layer.mask, Some(MaskRecord::Painted(_))));
+    assert!(layer.painted_too.is_none());
+}
+
+#[test]
+fn before_a_group_is_the_stack_beneath_its_deepest_members() {
+    let (document, _, _, outer) = nested_groups();
+    let whole = Place::Layer {
+        layer: outer,
+        alone: false,
+    };
+    // Nothing is beneath G's members, however deep.
+    assert_eq!(whole.before(&document), whole);
+    // Before red, above G, is G.
+    let red = document.layers().last().unwrap().id;
+    let top = Place::Layer {
+        layer: red,
+        alone: false,
+    };
+    assert_eq!(top.before(&document), whole);
+    // With red beneath G, before G is red.
+    let mut lower = document.clone();
+    assert!(lower.place_layer(red, 0, None));
+    assert_eq!(
+        whole.before(&lower),
+        Place::Layer {
+            layer: red,
+            alone: false
+        }
+    );
+}
+
+#[test]
+fn a_group_dropped_among_its_own_members_stays_where_it_is() {
+    let (mut document, [blue, _, _], inner, outer) = nested_groups();
+    let before = document.clone();
+    // S placed into itself, or G among S's members, is refused.
+    assert!(!document.place_layer(inner, 0, Some(inner)));
+    let at = document
+        .layers()
+        .iter()
+        .position(|layer| layer.id == blue)
+        .unwrap();
+    assert!(!document.place_layer(outer, at + 1, Some(inner)));
+    assert_eq!(document, before);
+    assert_eq!(document.ancestors(inner), [outer]);
+}
+
+fn dab_at(x: f32, mode: StrokeMode, opacity: Option<f32>) -> Stroke {
+    Stroke {
+        points: vec![[x, 10.0], [x + 20.0, 10.0]],
+        radius: 4.0,
+        hardness: 0.5,
+        mode,
+        opacity,
+    }
+}
+
+#[test]
+fn every_layer_a_mask_limits_has_a_row_named_for_what_limits_it() {
+    let mut document = document(&["red", "green", "blue"]);
+    // Bottom first.
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let name = |document: &Document, id: Uuid| {
+        document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .unwrap()
+            .name
+            .clone()
+    };
+    let (bottom, middle, top) = (
+        name(&document, ids[0]),
+        name(&document, ids[1]),
+        name(&document, ids[2]),
+    );
+    // No masks, nothing clipped: nothing to list.
+    assert!(layer_masks(&document).is_empty());
+    assert_eq!(LayerMask::of(&document, ids[0]), None);
+
+    // A painted mask on the bottom layer.
+    document
+        .paint_layer_mask(ids[0], dab_at(10.0, StrokeMode::Add, Some(0.4)))
+        .unwrap();
+    document
+        .paint_layer_mask(ids[0], dab_at(40.0, StrokeMode::Add, None))
+        .unwrap();
+    document.set_mask_blur(ids[0], 4.0);
+    let listed = layer_masks(&document);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].layer, ids[0]);
+    assert_eq!(listed[0].title(), format!("{bottom}'s mask"));
+    assert_eq!(listed[0].made_of(), ["2 strokes painted, blur 4 px"]);
+
+    // The layer above clipped to it: its row says whose mask clips it.
+    document.layer_mut(ids[1]).unwrap().clipped = true;
+    let listed = layer_masks(&document);
+    // Top of the stack first.
+    assert_eq!(
+        listed.iter().map(|mask| mask.layer).collect::<Vec<_>>(),
+        [ids[1], ids[0]]
+    );
+    assert_eq!(listed[0].title(), format!("{middle}, clipped to {bottom}"));
+    assert_eq!(
+        listed[0].made_of(),
+        [format!(
+            "inside {bottom}'s mask (2 strokes painted, blur 4 px)"
+        )]
+    );
+    // With a mask of its own as well, both are named.
+    document
+        .paint_layer_mask(ids[1], dab_at(10.0, StrokeMode::Add, None))
+        .unwrap();
+    let own = LayerMask::of(&document, ids[1]).unwrap();
+    assert_eq!(own.title(), format!("{middle}'s mask, clipped to {bottom}"));
+    assert_eq!(own.made_of().len(), 2);
+    assert_eq!(own.made_of()[0], "1 stroke painted");
+
+    // Clipped to a layer with no mask, it applies everywhere, and the row
+    // says so. The top layer is clipped to the bottom one too: the nearest
+    // layer beneath it that is not clipped.
+    document.layer_mut(ids[0]).unwrap().mask = None;
+    document.layer_mut(ids[2]).unwrap().clipped = true;
+    let clipped = LayerMask::of(&document, ids[2]).unwrap();
+    assert_eq!(clipped.clip.as_ref().unwrap().base, ids[0]);
+    assert_eq!(
+        clipped.made_of(),
+        [format!(
+            "{bottom} has no mask, so the clip lets {top} apply everywhere"
+        )]
+    );
+    assert_eq!(
+        clipped.legend(),
+        format!("{bottom} has no mask, so {top} applies everywhere")
+    );
+    // The middle layer is clipped to it as well, and its own mask still
+    // limits it: its row does not say it applies everywhere.
+    let own = LayerMask::of(&document, ids[1]).unwrap();
+    assert_eq!(
+        own.made_of()[1],
+        format!("{bottom} has no mask, so the clip limits {middle} no further")
+    );
+    assert_eq!(own.legend(), "white is where it applies");
+    // Clipped to a hidden layer, it does not show at all.
+    document.layer_mut(ids[0]).unwrap().visible = false;
+    assert_eq!(
+        LayerMask::of(&document, ids[2]).unwrap().legend(),
+        format!("{bottom} is hidden, so {top} does not show")
+    );
+    assert_eq!(
+        LayerMask::of(&document, ids[2]).unwrap().made_of(),
+        [format!("{bottom} is hidden, so {top} does not show")]
+    );
+    document.layer_mut(ids[0]).unwrap().visible = true;
+
+    // A range of brightness is a mask of the layer's own, and is not what
+    // a layer clipped to it takes.
+    document.layer_mut(ids[0]).unwrap().mask = Some(MaskRecord::Range {
+        low: 0.2,
+        high: 0.8,
+        feather: 0.1,
+    });
+    assert_eq!(
+        LayerMask::of(&document, ids[0]).unwrap().made_of(),
+        ["a range of brightness"]
+    );
+    assert!(LayerMask::of(&document, ids[2])
+        .unwrap()
+        .clip
+        .unwrap()
+        .parts
+        .is_empty());
+    // An adjustment has no pixels to clip.
+    let mut exposure = adjustment("Exposure");
+    exposure.clipped = true;
+    let id = exposure.id;
+    document.insert_layer(usize::MAX, exposure).unwrap();
+    assert_eq!(LayerMask::of(&document, id), None);
+}
+
+#[test]
+fn a_layers_mask_is_a_row_with_a_place_of_its_own() {
+    let mut document = document(&["red", "green", "blue"]);
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    document
+        .paint_layer_mask(ids[0], dab_at(10.0, StrokeMode::Add, None))
+        .unwrap();
+    document.layer_mut(ids[1]).unwrap().clipped = true;
+    let row = Row::LayerMask(ids[1]);
+    let place = row.place(false);
+    assert_eq!(place, Place::LayerMask(ids[1]));
+    // The names a saved pin and the control socket use.
+    assert_eq!(
+        serde_json::to_value(&row).unwrap(),
+        serde_json::json!({ "layer_mask": ids[1] })
+    );
+    assert_eq!(
+        serde_json::to_value(&place).unwrap(),
+        serde_json::json!({ "layer_mask": ids[1] })
+    );
+    assert_eq!(
+        serde_json::to_value(Row::Mask(ids[1])).unwrap(),
+        serde_json::json!({ "mask": ids[1] })
+    );
+    // The view draws no layer of the stack: the canvas draws white behind
+    // the mask.
+    let view = place.view();
+    assert_eq!(view.subject, Subject::LayerMask(ids[1]));
+    let planned = plan(&document, &view);
+    assert!(planned.stack.is_empty() && planned.channels.is_empty());
+    // Every input is listed, for a shared mask behind the layer.
+    assert_eq!(planned.inputs.len(), 3);
+    // A mask has nothing before it to compare with.
+    assert_eq!(place.before(&document), place);
+    let label = place.label(&document);
+    assert!(label.starts_with("Mask: "), "{label}");
+    assert!(label.contains("clipped to"), "{label}");
+    assert!(label.ends_with("white is where it applies"), "{label}");
+    // A layer that nothing limits says so.
+    assert!(Place::LayerMask(ids[2])
+        .label(&document)
+        .contains("it applies everywhere"));
 }

@@ -1,11 +1,11 @@
 use crate::bench::Bench;
 use crate::canvas::{ComputedMask, Layer, SceneParts};
 use crate::store_tiles::{BandState, BandStretch, Bands};
-use crate::studio_model::{CropRecord, Document, Place, Row, Split, Stroke, StrokeMode};
+use crate::studio_model::{turned, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
 use gpui::{
     actions, prelude::*, px, size, App, Bounds, Context, KeyBinding, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window, WindowBounds,
-    WindowOptions,
+    MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window,
+    WindowBounds, WindowOptions,
 };
 
 actions!(studio, [Undo, Redo, Quit]);
@@ -18,7 +18,7 @@ use objc2::{
     runtime::AnyObject,
 };
 use psf_studio_render::{
-    pane_rect, Frame, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
+    pane_rect, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
 };
 #[cfg(target_os = "macos")]
 use raw_window_handle::{
@@ -42,14 +42,15 @@ pub struct Options {
     /// The surface to present to: `srgb8` (the default), `p3-8`, `p3-float`
     /// or `p3-extended`.
     pub output: String,
-    /// A tile store to open in place of the synthetic document.
+    /// A tile store to open.
     pub open: Option<PathBuf>,
+    /// Whether to draw the generated example in place of a picture. The
+    /// benchmark draws it too. Without it, and with no store to open,
+    /// Studio opens the picture it had open last, or its start page.
+    pub example: bool,
     /// A PSF-Studio document to open with the store, in place of PSF
     /// Guard's default flow over the store's inputs.
     pub document: Option<PathBuf>,
-    /// The `psf-guard` program, which lists the processing tools and
-    /// prepares a store again when a person runs them.
-    pub psf_guard: Option<PathBuf>,
     /// Where the benchmark writes PNG captures of selected frames.
     pub capture_prefix: Option<PathBuf>,
     /// Where to write how far the CPU render of the picture's sampled
@@ -70,8 +71,8 @@ impl Default for Options {
             vsync: true,
             capture_prefix: None,
             open: None,
+            example: false,
             document: None,
-            psf_guard: None,
             output: String::new(),
             parity_report: None,
         }
@@ -93,7 +94,7 @@ enum Tool {
 }
 
 /// A slider in a pane.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SliderId {
     /// One setting of the selected stretch step, by its place in the list
     /// of that stretch's settings.
@@ -110,11 +111,25 @@ enum SliderId {
     LayerAmount,
     /// How much the selected layer's or group's stars are reduced.
     StarReduction,
+    /// The Star stretch's amount, set from the stars it stretches.
+    StarStretch,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),
+    /// One setting of the selected Deconvolution step, by its place in the
+    /// list of its settings.
+    DeconvolutionParam(usize),
+    /// One setting of the selected Background extraction step's multiscale
+    /// model, by its place in
+    /// [`psf_studio_core::background_method::SETTINGS`].
+    BackgroundParam(usize),
     /// One control of the selected Tone and color step, by its place in
-    /// [`seiza_compose::tone::CONTROLS`].
+    /// [`seiza_compose::tone::CONTROLS`]; of the selected Color mixer or
+    /// Color grading step, by its place in
+    /// [`crate::color_steps::controls`]; of the selected Multiscale HDR or
+    /// HDR to SDR step, by its place in
+    /// [`crate::multiscale_step::controls`]; or of the selected Tone curve
+    /// step, as [`crate::tone_curve_step::slider`] counts them.
     FinishParam(usize),
     /// One setting of the narrowband balance, by its place in
     /// [`panes::BALANCE_CONTROLS`].
@@ -136,6 +151,9 @@ enum SliderId {
     /// One setting of the view stretch, by its place in the list of that
     /// stretch's settings.
     ViewStretchParam(usize),
+    /// A new point of the selected Tone curve. It has no slider: only the
+    /// eyedropper sets it, at the brightness of a pixel.
+    CurvePoint,
     /// The lowest brightness the selected layer's or step's range mask
     /// selects in full.
     RangeLow,
@@ -149,6 +167,17 @@ enum SliderId {
     Smoothing,
     /// The brush's size on screen.
     BrushSize,
+    /// The share of the brush's radius over which its edge fades.
+    BrushFeather,
+    /// How strongly the mask brush paints.
+    BrushOpacity,
+    /// How far the picture is turned under the crop frame, apart from
+    /// quarter turns.
+    CropAngle,
+    /// The width of the Crop tool's custom ratio.
+    CropRatioWidth,
+    /// The height of the Crop tool's custom ratio.
+    CropRatioHeight,
     /// How far the selected painted mask's strokes are softened.
     MaskBlur,
     /// The hue of one layer, by its place in the stack, in the palette's
@@ -162,9 +191,16 @@ enum SliderId {
 #[derive(Clone, Copy)]
 enum Drag {
     Slider(SliderId),
+    /// A control point of the selected Tone curve step, by its place in
+    /// the curve's points.
+    CurvePoint(usize),
     Canvas(Point<Pixels>),
     /// The divider of a wipe.
     Divider,
+    /// The left edge of the right pane, which sets its width.
+    Panel,
+    /// The right edge of the left pane, which sets its width.
+    Tree,
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -197,16 +233,29 @@ pub struct CanvasState {
     pub strokes_replaced: u64,
     pub surface_size: (u32, u32),
     /// The part of the document the picture keeps, as left, top, right and
-    /// bottom in document pixels, or `None` for all of it.
+    /// bottom in document pixels, or `None` for all of it. With a turn, it
+    /// is the crop's frame before the picture is turned.
     pub crop: Option<[f32; 4]>,
+    /// How far the picture is turned on the canvas, in degrees clockwise:
+    /// the angle of a rotated crop. The view's center is the document
+    /// point at the middle of a pane at any angle.
+    pub turn: f64,
+    /// While a crop is being set: the guide lines drawn inside the frame,
+    /// each as shares of its width and height, and how wide a line is
+    /// drawn in surface pixels. The canvas then draws the whole picture,
+    /// dimmed outside `crop`.
+    pub crop_marks: Option<(Arc<Vec<[f32; 4]>>, f32)>,
     fitted: bool,
     /// The name of a capture to take on the next frame.
     pub capture: Option<String>,
     #[cfg(target_os = "macos")]
     /// A capture the control socket asked for, by its number.
     pub control_capture: Option<u64>,
-    /// Whether pixels at the peak are marked with stripes.
+    /// Whether clipped pixels are marked: red at the peak, blue at black,
+    /// over the picture in gray.
     pub show_clipping: bool,
+    /// The pixels the loupe wants read, while it follows the pointer.
+    pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
     pub measure_gpu: bool,
     pub gpu_frame_ms: Option<f32>,
@@ -257,6 +306,9 @@ struct PictureSamples {
     values: Arc<Vec<f32>>,
 }
 
+/// How much of a pane the whole picture takes while a crop is being set.
+const CROPPING_FIT: f64 = 0.9;
+
 /// How many patches a sampling of the picture reads: an eight by eight grid.
 pub(super) const PICTURE_PATCHES: usize = 64;
 
@@ -278,6 +330,28 @@ pub(super) fn picture_patches(rect: [f32; 4]) -> (Vec<[u32; 2]>, u32) {
     (patches, size)
 }
 
+/// The most a picture is magnified: 800%.
+const MOST_ZOOM: f64 = 8.0;
+
+/// `zoom` kept between half of `fit`, the zoom at which the picture fits
+/// its pane, and 800%. A picture so small that it fits above 800%, such as
+/// the blank picture shown before one opens or a small crop, is allowed up
+/// to its fit, so the bounds stay in order. A zoom that is not a number
+/// becomes the fit.
+pub(crate) fn zoom_within(zoom: f64, fit: f64) -> f64 {
+    let fit = if fit.is_finite() && fit > 0.0 {
+        fit
+    } else {
+        1.0
+    };
+    if !zoom.is_finite() {
+        return fit;
+    }
+    let most = MOST_ZOOM.max(fit);
+    let least = (fit * 0.5).min(most);
+    zoom.max(least).min(most)
+}
+
 impl CanvasState {
     fn new() -> Self {
         Self {
@@ -296,11 +370,14 @@ impl CanvasState {
             strokes_replaced: 0,
             surface_size: (1, 1),
             crop: None,
+            turn: 0.0,
+            crop_marks: None,
             fitted: false,
             capture: None,
             #[cfg(target_os = "macos")]
             control_capture: None,
             show_clipping: false,
+            loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
             probe: None,
@@ -342,31 +419,125 @@ impl CanvasState {
         self.pane_rects(index).0
     }
 
-    /// What a fit shows: the crop, or the whole document.
-    fn fitted_rect(&self) -> [f64; 4] {
+    /// What a fit shows: its centre in the document, and its width and
+    /// height as the canvas shows it. It is the crop, or the whole document
+    /// when there is none. While a crop is being set it is the whole
+    /// document as the turn shows it, so every part of the picture the
+    /// frame could take is in view.
+    fn fitted(&self) -> ([f64; 2], [f64; 2]) {
+        let (width, height) = (self.document_size.0 as f64, self.document_size.1 as f64);
+        if self.crop_marks.is_some() {
+            let across = turned([width, 0.0], self.turn);
+            let down = turned([0.0, height], self.turn);
+            return (
+                [width / 2.0, height / 2.0],
+                [
+                    across[0].abs() + down[0].abs(),
+                    across[1].abs() + down[1].abs(),
+                ],
+            );
+        }
         match self.crop {
-            Some(crop) => crop.map(f64::from),
-            None => [
-                0.0,
-                0.0,
-                self.document_size.0 as f64,
-                self.document_size.1 as f64,
-            ],
+            Some(crop) => {
+                let [left, top, right, bottom] = crop.map(f64::from);
+                (
+                    [(left + right) / 2.0, (top + bottom) / 2.0],
+                    [right - left, bottom - top],
+                )
+            }
+            None => ([width / 2.0, height / 2.0], [width, height]),
         }
     }
 
     pub fn fit_zoom(&self) -> f64 {
         let [_, _, width, height] = self.pane(0);
-        let [left, top, right, bottom] = self.fitted_rect();
-        (width as f64 / (right - left).max(1.0)).min(height as f64 / (bottom - top).max(1.0))
+        let (_, size) = self.fitted();
+        let zoom = (width as f64 / size[0].max(1.0)).min(height as f64 / size[1].max(1.0));
+        // A crop being set leaves room around the picture for the handles
+        // at its edge and for a drag outside it, which turns the picture.
+        if self.crop_marks.is_some() {
+            zoom * CROPPING_FIT
+        } else {
+            zoom
+        }
     }
 
     pub fn fit(&mut self) {
-        let [left, top, right, bottom] = self.fitted_rect();
+        let (center, _) = self.fitted();
         self.view = View {
-            center: [(left + right) / 2.0, (top + bottom) / 2.0],
+            center,
             zoom: self.fit_zoom(),
         };
+    }
+
+    /// Draws the crop as given: `crop`, the frame before the picture is
+    /// turned, the picture turned by `turn` degrees, and with `marks` the
+    /// frame being set (see [`Self::crop_marks`]). When the turn changes,
+    /// the frame's centre stays where it is on the canvas and the picture
+    /// turns about it.
+    pub fn show_crop(
+        &mut self,
+        crop: Option<[f32; 4]>,
+        turn: f64,
+        marks: Option<(Arc<Vec<[f32; 4]>>, f32)>,
+    ) {
+        if turn != self.turn {
+            let about = crop.map_or(self.view.center, |crop| {
+                [
+                    f64::from(crop[0] + crop[2]) / 2.0,
+                    f64::from(crop[1] + crop[3]) / 2.0,
+                ]
+            });
+            let shown = turned(
+                [
+                    about[0] - self.view.center[0],
+                    about[1] - self.view.center[1],
+                ],
+                self.turn,
+            );
+            let back = turned(shown, -turn);
+            self.view.center = [about[0] - back[0], about[1] - back[1]];
+            self.turn = turn;
+        }
+        self.crop = crop;
+        self.crop_marks = marks;
+    }
+
+    /// The document point a pane shows `offset` surface pixels across and
+    /// down from its middle.
+    pub fn document_at(&self, offset: [f64; 2]) -> [f64; 2] {
+        let across = turned(
+            [offset[0] / self.view.zoom, offset[1] / self.view.zoom],
+            -self.turn,
+        );
+        [
+            self.view.center[0] + across[0],
+            self.view.center[1] + across[1],
+        ]
+    }
+
+    /// Moves the view so the picture goes `by` surface pixels across and
+    /// down on the canvas.
+    pub fn pan_by(&mut self, by: [f64; 2]) {
+        let moved = turned([by[0] / self.view.zoom, by[1] / self.view.zoom], -self.turn);
+        self.view.center[0] -= moved[0];
+        self.view.center[1] -= moved[1];
+    }
+
+    /// `zoom` kept within the zooms this canvas allows: see
+    /// [`zoom_within`].
+    pub fn allowed_zoom(&self, zoom: f64) -> f64 {
+        zoom_within(zoom, self.fit_zoom())
+    }
+
+    /// Multiplies the zoom by `factor`, between half the fit and 800%,
+    /// keeping the document point `anchor` under the pointer.
+    pub fn zoom_about(&mut self, anchor: [f64; 2], factor: f64) {
+        let zoom = self.allowed_zoom(self.view.zoom * factor);
+        let ratio = self.view.zoom / zoom;
+        self.view.center[0] = anchor[0] + (self.view.center[0] - anchor[0]) * ratio;
+        self.view.center[1] = anchor[1] + (self.view.center[1] - anchor[1]) * ratio;
+        self.view.zoom = zoom;
     }
 
     /// Each pane's scene packed for the GPU, with its stretches: Seiza's
@@ -434,6 +605,10 @@ pub struct Scene {
     /// reduced stars, that are not done yet. The layers draw without them
     /// until they are.
     wanted_planes: Vec<crate::derived::DerivedKey>,
+    /// Planes worked out from the whole image that the layers looked for
+    /// and the canvas has, whether or not the picture draws them: a tool's
+    /// result may have taken the place of the layers that read them.
+    found_planes: Vec<crate::derived::DerivedKey>,
     /// The pane's place the scene was built for, so its label says what
     /// the pane draws while a newer scene is built.
     place: Option<crate::studio_model::Place>,
@@ -453,6 +628,60 @@ impl Scene {
         let mut missing = self.wanted_planes.clone();
         self.transfers_missing(&[], &mut missing);
         missing
+    }
+
+    /// The planes worked out from the whole image that the scene keeps:
+    /// those its picture reads, those its layers looked for and found, and
+    /// those it waits for. A plane the layers found stays while a tool's
+    /// result is drawn in their place, because the scene would ask for the
+    /// plane again if it were dropped, and the tool's next run renders its
+    /// image from it.
+    pub(super) fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
+        let inputs = self.picture(&[]).inputs();
+        let mut read: Vec<_> = self
+            .planes
+            .iter()
+            .filter(|(_, channel)| inputs.contains(channel))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &self.found_planes {
+            if !read.contains(key) {
+                read.push(key.clone());
+            }
+        }
+        read.extend(self.missing_planes());
+        read
+    }
+
+    /// Adds to what the scene leaves out each stretch Seiza refuses with
+    /// the scene's analysis, such as one whose settings contradict each
+    /// other: the band is drawn without that stretch, and the pane's label
+    /// says so. `names` is each band's channel.
+    pub(super) fn note_refused_stretches(&mut self, names: &[String]) {
+        let hdr = (f64::from(self.headroom), f64::from(self.knee));
+        let mut notes: Vec<String> = Vec::new();
+        for (row, stages) in self.layer_bands.iter().zip(&self.layer_stretches) {
+            let Some(stretch) = self
+                .stretches
+                .get(*row)
+                .filter(|_| *row < panes::DISPLAY_FLOOR)
+            else {
+                continue;
+            };
+            let mut refused = Vec::new();
+            stretch.transfer_noting(stages, 0.0, hdr, &|_| None, &mut Vec::new(), &mut refused);
+            let label = names.get(*row).map_or_else(
+                || "a band".to_string(),
+                |name| crate::studio_model::channel_label(name),
+            );
+            for reason in refused {
+                let note = format!("stretch of {label} ({reason})");
+                if !notes.contains(&note) && !self.omitted.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        }
+        self.omitted.extend(notes);
     }
 
     fn transfers_missing(
@@ -609,6 +838,12 @@ struct Readout {
     error: Option<String>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
+    /// Whether the canvas holds its tiles as 32-bit floats.
+    float_tiles: bool,
+    /// Whether that layer takes values brighter than SDR white. Read on
+    /// macOS, where the canvas may be HDR.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    layer_extended: bool,
 }
 
 struct Shared {
@@ -616,6 +851,15 @@ struct Shared {
     /// A document for the canvas to draw from now on, in place of the one
     /// it has: set by the UI, taken by the render thread.
     new_source: Option<Arc<dyn psf_studio_render::TileSource>>,
+    /// The sample precision to hold tiles at from now on, set by the UI
+    /// and taken by the render thread.
+    float_tiles_wanted: Option<bool>,
+    /// Sources with planes worked out from the store, each with the first
+    /// scene version built for its channel numbering, oldest first. A
+    /// source becomes `new_source` when the scene worker writes scenes of
+    /// that version or later: removing a plane renumbers the planes after
+    /// it, and the scenes drawn until then read the old numbers.
+    held_sources: Vec<(u64, HeldSource)>,
     /// Set by the UI when the canvas changed; cleared by the render thread.
     dirty: bool,
     /// When the oldest input not yet drawn arrived.
@@ -626,6 +870,11 @@ struct Shared {
     picture: Option<Arc<PictureSamples>>,
     /// The samples of the final picture last read, likewise.
     final_picture: Option<(u64, Arc<Vec<f32>>)>,
+    /// The pixels last read for the loupe: set by the render thread, read
+    /// by the UI.
+    loupe: Option<Arc<loupe::LoupePixels>>,
+    /// Counts the loupe's readings, so the UI draws again after each.
+    loupe_readings: u64,
     /// The preview last drawn, with the id of the request it answers.
     preview_image: Option<(u64, PreviewImage)>,
     #[cfg(target_os = "macos")]
@@ -650,6 +899,21 @@ impl Shared {
     }
 }
 
+/// A source for the canvas, and where each of its tile channels is on the
+/// GPU.
+struct HeldSource {
+    source: Arc<dyn psf_studio_render::TileSource>,
+    inputs: Arc<Vec<GpuInput>>,
+}
+
+/// Takes the newest of `held` whose first version is `version` or earlier,
+/// and drops the older ones, which newer scenes have replaced. `held` is
+/// oldest first.
+fn take_held<T>(held: &mut Vec<(u64, T)>, version: u64) -> Option<T> {
+    let at = held.iter().rposition(|(from, _)| *from <= version)?;
+    held.drain(..=at).last().map(|(_, value)| value)
+}
+
 /// The UI thread's side of the canvas.
 #[derive(Clone)]
 struct CanvasHandle(Arc<(Mutex<Shared>, Condvar)>);
@@ -658,6 +922,23 @@ impl CanvasHandle {
     /// Changes the canvas and wakes the render thread.
     fn edit<R>(&self, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
         let mut shared = self.0 .0.lock().expect("canvas state");
+        let result = edit(&mut shared.canvas);
+        shared.dirty = true;
+        shared.input_at.get_or_insert_with(Instant::now);
+        self.0 .1.notify_one();
+        result
+    }
+
+    /// Changes the canvas as [`Self::edit`] does, with scenes of
+    /// `version`: a source held for scenes of that version or earlier is
+    /// drawn from with them, so the scenes and the source number the tile
+    /// channels alike.
+    fn edit_scenes<R>(&self, version: u64, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
+        let mut shared = self.0 .0.lock().expect("canvas state");
+        if let Some(held) = take_held(&mut shared.held_sources, version) {
+            shared.canvas.inputs = held.inputs;
+            shared.new_source = Some(held.source);
+        }
         let result = edit(&mut shared.canvas);
         shared.dirty = true;
         shared.input_at.get_or_insert_with(Instant::now);
@@ -702,6 +983,8 @@ fn render_thread(
     let mut final_sampled: Option<u64> = None;
     let mut preview_scene: Option<(u64, GpuScene)> = None;
     let mut previewed: Option<u64> = None;
+    // The loupe's reading last delivered, by its sampling's id.
+    let mut loupe_read: Option<u64> = None;
     loop {
         let input_at = {
             let mut shared = lock.lock().expect("canvas state");
@@ -713,6 +996,10 @@ fn render_thread(
             if let Some(source) = shared.new_source.take() {
                 renderer.replace_source(source);
             }
+            // The precision a person chose in Settings, applied at once.
+            if let Some(float_tiles) = shared.float_tiles_wanted.take() {
+                renderer.set_float_tiles(float_tiles);
+            }
             canvas.surface_size = shared.canvas.surface_size;
             canvas.document_size = shared.canvas.document_size;
             canvas.band_count = shared.canvas.band_count;
@@ -723,7 +1010,10 @@ fn render_thread(
             canvas.preview = shared.canvas.preview.clone();
             canvas.wipe = shared.canvas.wipe;
             canvas.crop = shared.canvas.crop;
+            canvas.turn = shared.canvas.turn;
+            canvas.crop_marks = shared.canvas.crop_marks.clone();
             canvas.show_clipping = shared.canvas.show_clipping;
+            canvas.loupe = shared.canvas.loupe;
             #[cfg(target_os = "macos")]
             {
                 canvas.control_capture = shared.canvas.control_capture.take();
@@ -808,6 +1098,11 @@ fn render_thread(
             overlay_strength: 1.0,
             crop: canvas.crop,
             show_clipping: canvas.show_clipping,
+            turn: canvas.turn as f32,
+            marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
+                guides: guides.as_slice(),
+                line: *line,
+            }),
         };
         let capture = canvas.capture.take();
         renderer.capture_next = capture.is_some() && options.capture_prefix.is_some();
@@ -928,11 +1223,14 @@ fn render_thread(
             }
             let scene = &final_scene.as_ref().expect("the request's scene").1;
             let sampling = Instant::now();
+            // The patches are inside the request's own crop. The canvas's
+            // may be a turned frame or one being set, which is not a
+            // rectangle of the document to cut the patches off at.
             let result = renderer.sample_picture(
                 ProbeSlot::Second,
                 request.id,
                 scene,
-                canvas.crop,
+                request.crop,
                 &request.patches,
                 request.size,
             );
@@ -949,6 +1247,76 @@ fn render_thread(
                         Some((request.id, Arc::new(samples)));
                 }
                 Sampled::Pending { .. } => animate = true,
+            }
+        }
+        // The pixels under the pointer, for the loupe: a square of the
+        // pane's own scene at full resolution, read again when the pointer,
+        // the scene or a slider moves.
+        match canvas
+            .loupe
+            .and_then(|request| Some((request, gpu_scenes.get(request.pane)?)))
+        {
+            None => {
+                if loupe_read.take().is_some() {
+                    renderer.stop_sampling(ProbeSlot::Third);
+                }
+                let mut shared = lock.lock().expect("canvas state");
+                if shared.loupe.take().is_some() {
+                    shared.loupe_readings += 1;
+                }
+            }
+            Some((request, (scene, peak))) => {
+                // A wider square is drawn than the loupe shows, so a step
+                // that reads other pixels has them to read.
+                let (origin, size) = loupe::square(request.pixel, canvas.document_size);
+                let (drawn_origin, drawn_size) =
+                    loupe::drawn_square(request.pixel, canvas.document_size);
+                let id = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (request, stretches_version).hash(&mut hasher);
+                    canvas
+                        .crop
+                        .map(|crop| crop.map(f32::to_bits))
+                        .hash(&mut hasher);
+                    hasher.finish()
+                };
+                // An upright crop cuts the square read off at its edge. A
+                // turned frame, or one being set, is not a rectangle of
+                // the document: the whole square is read, and the loupe
+                // leaves out the pixels the frame does not hold.
+                let cut_off = canvas
+                    .crop
+                    .filter(|_| canvas.turn == 0.0 && canvas.crop_marks.is_none());
+                if loupe_read != Some(id) {
+                    match renderer.sample_picture(
+                        ProbeSlot::Third,
+                        id,
+                        scene,
+                        cut_off,
+                        &[drawn_origin],
+                        drawn_size,
+                    ) {
+                        Sampled::Ready(drawn) => {
+                            loupe_read = Some(id);
+                            let rgb = loupe::cut(&drawn, drawn_origin, drawn_size, origin, size);
+                            let mut shared = lock.lock().expect("canvas state");
+                            shared.loupe = rgb.map(|rgb| {
+                                Arc::new(loupe::LoupePixels {
+                                    request,
+                                    origin,
+                                    size,
+                                    rgb,
+                                    peak: *peak,
+                                    crop: canvas.crop,
+                                    turn: canvas.turn,
+                                })
+                            });
+                            shared.loupe_readings += 1;
+                        }
+                        Sampled::Pending { .. } => animate = true,
+                    }
+                }
             }
         }
         // The combined picture is sampled between frames, a few patches at
@@ -1013,6 +1381,7 @@ fn render_thread(
         let readout = &mut shared.readout;
         readout.error = None;
         readout.stats = stats;
+        readout.float_tiles = renderer.float_tiles();
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {
             push(&mut readout.intervals, interval);
@@ -1038,7 +1407,17 @@ pub struct Studio {
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Where each slider was last drawn, made as a slider is first drawn.
     slider_bounds: RefCell<HashMap<SliderId, Rc<Cell<Bounds<Pixels>>>>>,
+    /// Where the Tone curve step's editor was last drawn.
+    curve_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// How many presses the curve editor has taken: a press and its drag
+    /// are one edit to undo.
+    curve_press: u64,
     tool: Tool,
+    /// Whether the loupe follows the pointer over the canvas.
+    loupe_on: bool,
+    /// Where the pointer is while it is over a pane's picture and the
+    /// loupe is on.
+    loupe_at: Option<Point<Pixels>>,
     drag: Option<Drag>,
     scale_factor: f32,
     /// The document the panes show and edit.
@@ -1052,6 +1431,12 @@ pub struct Studio {
     mask_shown: bool,
     /// Whether the brush takes away from a mask, in place of adding to it.
     brush_removes: bool,
+    /// Why the last stroke of the mask brush was not kept, when it was not.
+    stroke_refused: Option<String>,
+    /// The hue last set on a layer whose color is gray. A gray has no hue
+    /// of its own, so the Hue slider keeps its place here until Saturation
+    /// is raised.
+    gray_hues: HashMap<uuid::Uuid, f32>,
     /// Where the next heal stroke copies from, in document pixels: set by
     /// an Option-click with the Heal tool.
     heal_source: Option<[f64; 2]>,
@@ -1059,10 +1444,48 @@ pub struct Studio {
     /// less the first stroke's start, kept for later strokes as a clone
     /// brush keeps it.
     heal_offset: Option<[i64; 2]>,
+    /// Whether a heal's copy is matched to the place healed, in place of
+    /// copying the source as it is.
+    heal_matches: bool,
+    /// When the tools run on their own after a change that needs them.
+    auto_run: auto_run::AutoRun,
+    /// The heal whose source the next click on the picture sets, when a
+    /// person asked to pick one.
+    heal_pick: Option<heal::HealPick>,
     /// The brush's radius on screen, in points.
     brush_size: f32,
-    /// Where a crop being drawn started, in document pixels.
-    crop_from: Option<[f64; 2]>,
+    /// The share of the brush's radius over which a stroke's edge fades,
+    /// from 0 (a hard edge) to 1.
+    brush_feather: f32,
+    /// How strongly the mask brush paints, from 0 to 1: a stroke raises
+    /// the mask to this level, or with Erase lowers it by this much.
+    brush_opacity: f32,
+    /// Where the pointer is over the canvas with a brush in hand, in
+    /// document pixels: where the canvas draws the brush's outline.
+    brush_at: Option<[f64; 2]>,
+    /// The stroke overlay as `refresh_canvas` last built it, without the
+    /// brush's outline.
+    overlay_base: Vec<Segment>,
+    /// The Blur chosen for a row that has no painted mask yet. The row's
+    /// first stroke makes the mask with it.
+    pending_mask_blur: f32,
+    /// The crop being set, while the Crop tool is in hand.
+    crop_session: Option<crop_tool::CropSession>,
+    /// The ratio the Crop tool keeps the frame to.
+    crop_ratio: crop_tool::Ratio,
+    /// The width and height of the Crop tool's custom ratio.
+    crop_custom: [f64; 2],
+    /// The guides the Crop tool draws inside the frame.
+    crop_overlay: crop_tool::Overlay,
+    /// The golden spiral's orientation, from 0 to 7.
+    crop_spiral: u8,
+    /// Set when a crop starts or ends, so the next drawing of the canvas
+    /// fits the view: to the whole picture when one starts, to the crop
+    /// when it ends.
+    crop_fit_wanted: bool,
+    /// The document's crop when the canvas was last drawn, to fit the view
+    /// again when Undo or another picture changes it.
+    crop_seen: Option<crate::studio_model::CropRecord>,
     /// Where a protected region being drawn is centred.
     protect_from: Option<[f64; 2]>,
     /// Whether the canvas shows the final picture while a mask is selected,
@@ -1132,10 +1555,15 @@ pub struct Studio {
     final_peak: f32,
     /// The export of the final picture under way, if any.
     export: Option<Arc<export::ExportRun>>,
-    /// The file an editor saved, while it is read.
-    editor_reading: Option<editor::EditorReading>,
-    /// When the file out with an editor was last looked at.
-    editor_looked: Option<Instant>,
+    /// The file layers' planes the canvas has, and the files being added,
+    /// copied and read for them.
+    file_layers: file_layers::FileLayers,
+    /// The heals whose match is being measured.
+    heal_matching: Vec<heal::Matching>,
+    /// The workspace being written or read, if any.
+    workspace_task: Option<workspace::WorkspaceTask>,
+    /// Imported pictures that are prepared when the run under way ends.
+    imported_waiting: workspace::ImportedWaiting,
     /// The PSF Guard panel: servers Studio is connected to, and browsing
     /// them.
     servers: server_panel::ServerPanel,
@@ -1148,6 +1576,12 @@ pub struct Studio {
     renaming: Option<String>,
     /// Whether Setup covers the canvas.
     setup_open: bool,
+    /// The one-shot-color stack files the open picture was split from, as
+    /// read when Setup was last shown.
+    osc_sources: Vec<psf_studio_core::prepare::OscOrigin>,
+    /// The Settings page: the catalogs and models Studio reads, and the
+    /// installs under way.
+    settings: settings::Settings,
     rename_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
@@ -1162,6 +1596,51 @@ pub struct Studio {
     view_stretch: serde_json::Value,
     /// Whether the inspector shows the view stretch's settings.
     view_stretch_open: bool,
+    /// Whether the histogram's bars are on a logarithmic scale, which
+    /// shows the few bright pixels of a mostly dark picture.
+    histogram_log: bool,
+    /// Whether the pointer is over the inspector's histogram: the larger
+    /// chart shows while it is.
+    histogram_hovered: bool,
+    /// The setting the next click on the picture sets, while its
+    /// eyedropper is armed.
+    picking: Option<SliderId>,
+    /// The right pane's width, which a drag of its left edge sets.
+    panel_width: f32,
+    /// The left pane's width, which a drag of its right edge sets.
+    tree_width: f32,
+    /// Where each slider is, as last drawn or set: a fine drag moves from
+    /// there.
+    slider_positions: RefCell<HashMap<SliderId, f32>>,
+    /// The range of each slider whose value is a number over a straight
+    /// scale, as last drawn: a drag lands on its two decimals, and a typed
+    /// value is placed in it.
+    slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
+    /// Where the drag of a slider under way was last anchored.
+    slider_grab: Option<sliders::Grab>,
+    /// The slider whose value is being typed, with the text so far.
+    slider_entry: Option<(SliderId, String)>,
+    /// Each slider's label as last drawn, for a slider with no value
+    /// range of its own: a typed value is placed where the label shows it.
+    slider_labels: RefCell<HashMap<SliderId, String>>,
+    /// The search under way for where a slider shows a typed value.
+    slider_search: Option<sliders::Search>,
+    /// The row and picture the value being typed, and the search, are for.
+    slider_owner: Option<sliders::SliderOwner>,
+    /// Where the searched slider was before its search started.
+    slider_search_from: Option<f32>,
+    entry_focus: Option<gpui::FocusHandle>,
+    /// Whether a picture has just opened and the canvas has not yet shown
+    /// it as the document has it.
+    opening: bool,
+    /// The canvas's settings, as chosen: they apply from the next start.
+    canvas_settings: canvas_settings::CanvasSettings,
+    /// Whether the loupe was on before the eyedropper was armed, to put it
+    /// back when the pick ends.
+    loupe_before_pick: Option<bool>,
+    /// Where the View stretch button is in the window, so its panel opens
+    /// under it.
+    view_stretch_button: Rc<Cell<Bounds<Pixels>>>,
     /// Where to write the parity report, until it is written.
     parity_report: Option<PathBuf>,
     /// The levels in the document's pyramid.
@@ -1170,19 +1649,31 @@ pub struct Studio {
     tools: tools::Tools,
     /// The document before each edit, for Undo and Redo.
     history: history::History,
+    /// The history's changes the file beside the document holds.
+    history_kept: u64,
     /// While a layer is dragged: the layer row under the pointer, and
     /// whether the pointer is over its lower half, where a drop places the
     /// dragged layer below it.
     drop_lower: Option<(uuid::Uuid, bool)>,
+    /// The layer being dragged while the pointer is over a layer's row,
+    /// for the mark of where it would go.
+    drop_dragged: Option<uuid::Uuid>,
+    /// The layer whose menu a right click opened, and where.
+    layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,
     /// The window's own focus, so Undo, Redo and other keys reach it when
     /// no control has the keyboard.
     focus: gpui::FocusHandle,
     /// The results of tool steps on layers and the picture the canvas has.
     late: late_tools::Late,
+    /// The start page, and the picture remembered for the next launch.
+    start: start::Start,
 }
 
 impl Studio {
-    fn new(options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(mut options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // What this launch opens: the store given, the example, or the
+        // picture open when Studio last ran; with none, the start page.
+        let (remembered_row, example) = start::prepare_launch(&mut options);
         // Closing the window quits, once the document is saved here and on
         // its server.
         window.on_window_should_close(cx, |_, cx| {
@@ -1209,11 +1700,15 @@ impl Studio {
             Mutex::new(Shared {
                 canvas: CanvasState::new(),
                 new_source: None,
+                float_tiles_wanted: None,
+                held_sources: Vec::new(),
                 dirty: true,
                 input_at: None,
                 readout: Readout::default(),
                 picture: None,
                 final_picture: None,
+                loupe: None,
+                loupe_readings: 0,
                 preview_image: None,
                 #[cfg(target_os = "macos")]
                 control_captured: None,
@@ -1279,6 +1774,11 @@ impl Studio {
         let opening = Instant::now();
         let source = match &deferred {
             Some(_) => Ok((
+                Arc::new(crate::store_tiles::Blank) as Arc<dyn psf_studio_render::TileSource>,
+                Bands::default(),
+            )),
+            // No picture: the canvas is blank under the start page.
+            None if options.open.is_none() && !example => Ok((
                 Arc::new(crate::store_tiles::Blank) as Arc<dyn psf_studio_render::TileSource>,
                 Bands::default(),
             )),
@@ -1348,18 +1848,64 @@ impl Studio {
         // Requests from the control socket are answered within a few
         // frames, as a person's clicks are.
         #[cfg(target_os = "macos")]
-        cx.spawn(async move |this, cx| loop {
+        cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_millis(25))
                 .await;
             let updated = this.update(cx, |this, cx| {
-                if this.control.is_some() {
-                    this.follow_control();
-                    cx.notify();
-                }
+                this.control.as_ref()?;
+                this.follow_control();
+                cx.notify();
+                this.control
+                    .as_mut()
+                    .map(|control| (std::mem::take(&mut control.inputs), control.resize.take()))
             });
-            if updated.is_err() {
+            let Ok(asked) = updated else {
                 break;
+            };
+            let (inputs, resize) = asked.unwrap_or_default();
+            if let Some([width, height]) = resize {
+                let resized = cx.update(|window, _| {
+                    window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+                });
+                if resized.is_err() {
+                    break;
+                }
+            }
+            // Sent once Studio is no longer being updated, since the
+            // window hands each one to Studio's own listener.
+            for input in inputs {
+                let sent = cx.update(|window, cx| {
+                    window.dispatch_event(input, cx);
+                });
+                if sent.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        // The loupe is drawn again as soon as the render thread has read
+        // its pixels, not at the panel's pace.
+        cx.spawn(async move |this, cx| {
+            let mut drawn = 0;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+                let updated = this.update(cx, |this, cx| {
+                    if !this.loupe_on {
+                        return;
+                    }
+                    let readings = this.canvas.read(|shared| shared.loupe_readings);
+                    if readings != drawn {
+                        drawn = readings;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
             }
         })
         .detach();
@@ -1375,21 +1921,30 @@ impl Studio {
                 this.follow_picture();
                 this.follow_scenes();
                 this.follow_export();
-                this.follow_editor();
+                this.follow_file_layers();
+                this.follow_heal_matches();
+                this.follow_workspace();
                 this.follow_servers();
                 this.follow_server_save();
                 this.follow_quit(cx);
                 this.follow_derived();
                 this.follow_store_opening();
+                this.follow_start();
+                this.follow_settings();
                 this.follow_late();
+                this.follow_auto_run();
                 // Every change is kept: the document is saved as soon as it
                 // differs from the file.
                 this.save_document();
+                this.keep_history();
                 #[cfg(target_os = "macos")]
                 {
                     // SAFETY: the view is alive and this runs on the main thread.
                     let layer = unsafe { layer_description(&this._ns_view) };
-                    this.canvas.0 .0.lock().expect("canvas state").readout.layer = layer;
+                    let mut shared = this.canvas.0 .0.lock().expect("canvas state");
+                    shared.readout.layer_extended =
+                        layer.as_ref().is_some_and(|(_, extended)| *extended);
+                    shared.readout.layer = layer.map(|(described, _)| described);
                 }
                 cx.notify();
             });
@@ -1413,7 +1968,11 @@ impl Studio {
             canvas,
             canvas_bounds: Rc::default(),
             slider_bounds: RefCell::default(),
+            curve_bounds: Rc::default(),
+            curve_press: 0,
             tool: Tool::Pan,
+            loupe_on: false,
+            loupe_at: None,
             drag: None,
             scale_factor: window.scale_factor(),
             document,
@@ -1421,10 +1980,26 @@ impl Studio {
             alone: false,
             mask_shown: false,
             brush_removes: false,
+            stroke_refused: None,
+            gray_hues: HashMap::new(),
             heal_source: None,
             heal_offset: None,
-            brush_size: 24.0,
-            crop_from: None,
+            heal_matches: true,
+            auto_run: auto_run::AutoRun::default(),
+            heal_pick: None,
+            brush_size: brush::DEFAULT_SIZE,
+            brush_feather: brush::DEFAULT_FEATHER,
+            brush_opacity: 1.0,
+            brush_at: None,
+            overlay_base: Vec::new(),
+            pending_mask_blur: 0.0,
+            crop_session: None,
+            crop_ratio: crop_tool::Ratio::Free,
+            crop_custom: [1.0, 1.0],
+            crop_overlay: crop_tool::Overlay::Thirds,
+            crop_spiral: 0,
+            crop_fit_wanted: false,
+            crop_seen: None,
             protect_from: None,
             mask_shows_picture: false,
             wipe: 0.5,
@@ -1457,27 +2032,61 @@ impl Studio {
             final_wanted: None,
             final_peak: 1.0,
             export: None,
-            editor_reading: None,
-            editor_looked: None,
+            file_layers: Default::default(),
+            heal_matching: Vec::new(),
+            workspace_task: None,
+            imported_waiting: Default::default(),
             servers: Default::default(),
             server_save: server_documents::ServerSave::new(),
             export_line: String::new(),
             renaming: None,
             setup_open: false,
+            osc_sources: Vec::new(),
+            settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
             export_format: None,
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
+            histogram_log: false,
+            histogram_hovered: false,
+            picking: None,
+            panel_width: canvas_settings::CanvasSettings::load()
+                .panel_width
+                .unwrap_or(PANEL_WIDTH),
+            tree_width: canvas_settings::CanvasSettings::load()
+                .tree_width
+                .unwrap_or(STEPS_WIDTH),
+            slider_positions: RefCell::default(),
+            slider_ranges: RefCell::default(),
+            slider_grab: None,
+            slider_entry: None,
+            slider_labels: RefCell::default(),
+            slider_search: None,
+            slider_owner: None,
+            slider_search_from: None,
+            entry_focus: None,
+            opening: false,
+            canvas_settings: canvas_settings::CanvasSettings::load(),
+            loupe_before_pick: None,
+            view_stretch_button: Rc::default(),
             parity_report,
             levels,
             tools,
             history: history::History::default(),
+            history_kept: 0,
             drop_lower: None,
+            drop_dragged: None,
+            layer_menu: None,
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
+            start: start::Start::new(example),
         };
+        // The row selected when Studio last ran, while the document has it.
+        if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
+            studio.selected = row;
+        }
         // The patches read as the store opened stand in until every band
         // is sampled over the whole image.
         studio.start_whole_samples();
@@ -1495,6 +2104,7 @@ impl Studio {
         studio.tools_are_prepared(None);
         // Undo goes back no further than the document as it opened.
         studio.history.reset(studio.document.to_json());
+        studio.restore_history();
         window.focus(&studio.focus, cx);
         studio.refresh_canvas();
         if let Some((store, document_path)) = deferred {
@@ -1507,6 +2117,12 @@ impl Studio {
     /// Converts a window position to document pixels, in the pane the
     /// position is over.
     fn to_document(&self, position: Point<Pixels>) -> [f64; 2] {
+        self.pane_and_document(position).1
+    }
+
+    /// The pane a window position is over, and the document point there. A
+    /// wipe's two scenes share a pane, each on its own side of the divider.
+    fn pane_and_document(&self, position: Point<Pixels>) -> (usize, [f64; 2]) {
         let bounds = self.canvas_bounds.get();
         let scale = self.scale_factor as f64;
         let x = f64::from(position.x - bounds.origin.x) * scale;
@@ -1519,28 +2135,23 @@ impl Studio {
                 .map(|index| canvas.pane(index))
                 .find(|pane| x >= pane[0] as f64 && y >= pane[1] as f64)
                 .unwrap_or_else(|| canvas.pane(0));
-            [
-                canvas.view.center[0]
-                    + (x - pane[0] as f64 - pane[2] as f64 / 2.0) / canvas.view.zoom,
-                canvas.view.center[1]
-                    + (y - pane[1] as f64 - pane[3] as f64 / 2.0) / canvas.view.zoom,
-            ]
+            let over = (0..count)
+                .find(|index| {
+                    let part = canvas.pane_rects(*index).1;
+                    x >= part[0] as f64
+                        && x < (part[0] + part[2]) as f64
+                        && y >= part[1] as f64
+                        && y < (part[1] + part[3]) as f64
+                })
+                .unwrap_or(0);
+            (
+                over,
+                canvas.document_at([
+                    x - pane[0] as f64 - pane[2] as f64 / 2.0,
+                    y - pane[1] as f64 - pane[3] as f64 / 2.0,
+                ]),
+            )
         })
-    }
-
-    fn set_slider(&mut self, id: SliderId, x: Pixels) {
-        let Some(bounds) = self
-            .slider_bounds
-            .borrow()
-            .get(&id)
-            .map(|bounds| bounds.get())
-        else {
-            return;
-        };
-        let value = (f32::from(x - bounds.origin.x) / f32::from(bounds.size.width).max(1.0))
-            .clamp(0.0, 1.0);
-        self.slider_moved(id, value);
-        self.refresh_canvas();
     }
 
     /// The brush's radius in document pixels at the current zoom.
@@ -1556,6 +2167,9 @@ impl Studio {
     }
 
     fn canvas_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.loupe_on {
+            self.point_loupe(event.position);
+        }
         // A press on a wipe's divider moves the divider.
         let on_divider = self.split == Split::Wipe && {
             let reach = 8.0 / f32::from(self.canvas_bounds.get().size.width).max(1.0);
@@ -1565,9 +2179,43 @@ impl Studio {
             self.drag = Some(Drag::Divider);
             return;
         }
+        // A click with an eyedropper armed sets its setting from the
+        // picture there.
+        if self.picking.is_some() {
+            let at = self.to_document(event.position);
+            if let Err(why) = self.pick_at(at) {
+                self.say(&format!("Nothing was picked: {why}."));
+            }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
+        // A click after Pick a point on a selected heal: that heal's source,
+        // as the place the start of its stroke copies from.
+        if let Some(heal::HealPick::Step(step)) = self.heal_pick {
+            self.heal_pick = None;
+            let at = self.to_document(event.position);
+            let start = self
+                .document
+                .step(step)
+                .and_then(|(_, step)| match &step.kind {
+                    StepKind::Heal { stroke, .. } => stroke.points.first().copied(),
+                    StepKind::Operation { .. } => None,
+                });
+            if let Some(start) = start {
+                let offset = [
+                    (at[0] - f64::from(start[0])).round() as i64,
+                    (at[1] - f64::from(start[1])).round() as i64,
+                ];
+                self.change_heal(step, Some(Some(offset)), None);
+            }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
         self.drag = Some(Drag::Canvas(event.position));
         if self.tool == Tool::Crop {
-            self.crop_from = Some(self.to_document(event.position));
+            self.crop_press(self.to_document(event.position));
             return;
         }
         if self.tool == Tool::Protect {
@@ -1576,8 +2224,10 @@ impl Studio {
             }
             return;
         }
-        if self.tool == Tool::Heal && event.modifiers.alt {
-            // Option-click: where the next heal copies from.
+        let picks = self.tool == Tool::Heal && self.heal_pick.take().is_some();
+        if self.tool == Tool::Heal && (event.modifiers.alt || picks) {
+            // Option-click, or a click after Pick a point: where the next
+            // heal copies from.
             self.heal_source = Some(self.to_document(event.position));
             self.heal_offset = None;
             self.drag = None;
@@ -1596,23 +2246,54 @@ impl Studio {
                     (source[1] - at[1]).round() as i64,
                 ]);
             }
+            // The stroke's own segments join the overlay from here; the
+            // brush's outline comes back when the stroke ends.
+            self.hide_brush_outline();
             self.stroke = Some(Stroke {
                 points: vec![[at[0] as f32, at[1] as f32]],
                 radius: self.brush_radius(),
-                hardness: 0.6,
+                hardness: self.brush_hardness(),
                 mode: StrokeMode::Add,
+                // The mask brush paints at its Opacity. A heal's stroke
+                // has none: the heal step has an opacity of its own.
+                opacity: (self.tool == Tool::Brush).then_some(self.brush_opacity),
             });
         }
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.loupe_on {
+            self.point_loupe(event.position);
+            cx.notify();
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            // The brush's outline follows the pointer over the canvas.
+            self.point_brush(event.position);
             return;
         }
+        self.point_brush(event.position);
         match self.drag {
             Some(Drag::Slider(id)) => {
-                self.set_slider(id, event.position.x);
+                self.drag_slider(id, event.position.x, event.modifiers.shift);
+                cx.notify();
+            }
+            Some(Drag::CurvePoint(index)) => {
+                self.curve_dragged(index, event.position);
+                cx.notify();
+            }
+            Some(Drag::Panel) => {
+                let window_width = f32::from(window.viewport_size().width);
+                self.panel_width = canvas_settings::panel_width_for(
+                    window_width - f32::from(event.position.x),
+                    window_width,
+                );
+                cx.notify();
+            }
+            Some(Drag::Tree) => {
+                let window_width = f32::from(window.viewport_size().width);
+                self.tree_width =
+                    canvas_settings::panel_width_for(f32::from(event.position.x), window_width);
                 cx.notify();
             }
             Some(Drag::Divider) => {
@@ -1625,6 +2306,13 @@ impl Studio {
                 let from = self.to_document(last);
                 let to = self.to_document(event.position);
                 let (tool, radius) = (self.tool, self.brush_radius());
+                let hardness = self.brush_hardness();
+                // A heal's stroke shows in full.
+                let brush_opacity = if tool == Tool::Brush {
+                    self.brush_opacity
+                } else {
+                    1.0
+                };
                 // The region being drawn shows as its outline, with the
                 // step's others.
                 if let (Tool::Protect, Some(center)) = (tool, self.protect_from) {
@@ -1647,24 +2335,9 @@ impl Studio {
                     cx.notify();
                     return;
                 }
-                // The crop being drawn shows as its outline.
-                if let (Tool::Crop, Some(start)) = (tool, self.crop_from) {
-                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
-                    let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
-                    let (a, b) = (start.map(|v| v as f32), to.map(|v| v as f32));
-                    let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
-                    self.canvas.edit(|canvas| {
-                        canvas.strokes_replaced += 1;
-                        canvas.strokes = (0..4)
-                            .map(|side| Segment {
-                                from: corners[side],
-                                to: corners[(side + 1) % 4],
-                                radius: line,
-                                hardness: 1.0,
-                                value: 1.0,
-                            })
-                            .collect();
-                    });
+                // The crop frame is resized, moved or turned.
+                if tool == Tool::Crop {
+                    self.crop_drag(to);
                     self.drag = Some(Drag::Canvas(event.position));
                     cx.notify();
                     return;
@@ -1681,8 +2354,11 @@ impl Studio {
                         from: [from[0] as f32, from[1] as f32],
                         to: [to[0] as f32, to[1] as f32],
                         radius,
-                        hardness: 0.6,
-                        value: 1.0,
+                        hardness,
+                        // As the stroke will be kept: at the brush's
+                        // Opacity, once along its length.
+                        value: brush_opacity,
+                        blend: seiza_compose::picture::SegmentBlend::Raise,
                     }),
                 });
                 if let Some(stroke) = &mut self.stroke {
@@ -1695,7 +2371,12 @@ impl Studio {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // A new width of the right pane is kept for the next start.
+        if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
+            self.keep_panel_width();
+        }
         self.drag = None;
+        self.slider_grab = None;
         if let Some(center) = self.protect_from.take() {
             let edge = self.to_document(event.position);
             self.add_protected_ellipse(center, edge);
@@ -1703,25 +2384,8 @@ impl Studio {
             cx.notify();
             return;
         }
-        if let Some(start) = self.crop_from.take() {
-            let end = self.to_document(event.position);
-            let size = self.canvas.read(|shared| shared.canvas.document_size);
-            // A drawn crop stays inside what every input covers, so it never
-            // brings back the empty edges registration leaves.
-            let (mut start, mut end) = (start, end);
-            if let Some([x, y, width, height]) = self.band_info.automatic_crop {
-                let (left, top) = (f64::from(x), f64::from(y));
-                let (right, bottom) = (left + f64::from(width), top + f64::from(height));
-                for corner in [&mut start, &mut end] {
-                    corner[0] = corner[0].clamp(left, right);
-                    corner[1] = corner[1].clamp(top, bottom);
-                }
-            }
-            if let Some(crop) = CropRecord::from_corners(start, end, size) {
-                self.document.crop = crop;
-            }
-            self.refresh_canvas();
-            self.canvas.edit(|canvas| canvas.fit());
+        if self.tool == Tool::Crop {
+            self.crop_release();
             cx.notify();
             return;
         }
@@ -1732,28 +2396,91 @@ impl Studio {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // With the start page showing, or no picture open, there is
+        // nothing to pan or zoom.
+        if self.start_shown() {
+            return;
+        }
         let anchor = self.to_document(event.position);
         let scale_factor = self.scale_factor as f64;
         let (delta, zooms) = (event.delta, event.modifiers.secondary(cx));
         self.canvas.edit(|canvas| match delta {
             // A trackpad scroll pans; with a modifier, or from a wheel, it zooms.
             ScrollDelta::Pixels(delta) if !zooms => {
-                let scale = scale_factor / canvas.view.zoom;
-                canvas.view.center[0] -= f64::from(delta.x) * scale;
-                canvas.view.center[1] -= f64::from(delta.y) * scale;
+                canvas.pan_by([
+                    f64::from(delta.x) * scale_factor,
+                    f64::from(delta.y) * scale_factor,
+                ]);
             }
             delta => {
                 let steps = match delta {
                     ScrollDelta::Pixels(delta) => f64::from(delta.y) * 0.01,
                     ScrollDelta::Lines(delta) => delta.y as f64 * 0.25,
                 };
-                let zoom = (canvas.view.zoom * steps.exp()).clamp(canvas.fit_zoom() * 0.5, 8.0);
-                let ratio = canvas.view.zoom / zoom;
-                canvas.view.center[0] = anchor[0] + (canvas.view.center[0] - anchor[0]) * ratio;
-                canvas.view.center[1] = anchor[1] + (canvas.view.center[1] - anchor[1]) * ratio;
-                canvas.view.zoom = zoom;
+                canvas.zoom_about(anchor, steps.exp());
             }
         });
+        // The picture moved under the pointer.
+        if self.loupe_on {
+            self.point_loupe(event.position);
+        }
+        // A zoom changes how much of the picture the brush covers.
+        self.brush_view_changed(event.position);
+    }
+
+    /// A trackpad pinch zooms about the point between the fingers.
+    ///
+    /// The listener takes every pinch in the window as it arrives and
+    /// keeps those over the canvas. A listener on the canvas alone hears
+    /// nothing after a key press until the pointer moves, since a pinch
+    /// does not move it.
+    fn pinch(&mut self, event: &PinchEvent, _: &mut Window, _: &mut Context<Self>) {
+        if self.setup_open
+            || self.settings_shown()
+            || self.start_shown()
+            || !self.canvas_bounds.get().contains(&event.position)
+        {
+            return;
+        }
+        let anchor = self.to_document(event.position);
+        // macOS reports each step of a pinch as the change in scale it adds.
+        let factor = (1.0 + f64::from(event.delta)).max(0.01);
+        self.canvas.edit(|canvas| canvas.zoom_about(anchor, factor));
+        // The brush's outline keeps its size on screen as the view zooms.
+        self.brush_view_changed(event.position);
+    }
+
+    /// Why the canvas cannot show an HDR picture's highlights brighter than
+    /// white, when it cannot: it then draws them clipped at white. `None`
+    /// when the canvas shows them.
+    pub(super) fn hdr_not_shown(&self) -> Option<&'static str> {
+        #[cfg(target_os = "macos")]
+        {
+            if !self.canvas.read(|shared| shared.readout.layer_extended) {
+                return Some("The canvas is drawing in SDR.");
+            }
+            // SAFETY: the view is alive, and the panes are drawn on the
+            // main thread.
+            if !unsafe { screen_shows_hdr(&self._ns_view) } {
+                return Some("This display does not show HDR.");
+            }
+            None
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Some("The Windows canvas draws in SDR.")
+        }
+    }
+
+    /// The warning for an HDR picture on a canvas that cannot show it
+    /// brighter than white: why, what the canvas does, and that the picture
+    /// keeps its highlights.
+    pub(super) fn hdr_warning(&self) -> Option<String> {
+        self.document.headroom?;
+        let why = self.hdr_not_shown()?;
+        Some(format!(
+            "{why} On screen, this picture's highlights are clipped at white. The picture keeps them: export it as AVIF, a 32-bit float TIFF, FITS or XISF."
+        ))
     }
 
     fn readout(&self) -> Vec<String> {
@@ -1810,6 +2537,14 @@ impl Studio {
             if let Some(layer) = &readout.layer {
                 lines.push(format!("Layer: {layer}"));
             }
+            lines.push(format!(
+                "Samples: {}",
+                if readout.float_tiles {
+                    "32-bit floats"
+                } else {
+                    "16-bit floats"
+                }
+            ));
             if let Some(bench) = &readout.bench {
                 lines.push(format!("Bench: {bench}"));
             }
@@ -1818,20 +2553,63 @@ impl Studio {
     }
 }
 
+/// Core Graphics' color space, which Studio only passes along by pointer.
+/// Its encoding is the one `CAMetalLayer.colorspace` declares, so the
+/// return-type check of a debug build accepts the message.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct CGColorSpace {
+    _opaque: [u8; 0],
+}
+
+// SAFETY: a `CGColorSpaceRef` is a pointer to this opaque struct, encoded
+// as `^{CGColorSpace=}`.
+#[cfg(target_os = "macos")]
+unsafe impl objc2::encode::RefEncode for CGColorSpace {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGColorSpace", &[]));
+}
+
 #[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGColorSpaceCopyName(space: *const std::ffi::c_void) -> *mut AnyObject;
+    fn CGColorSpaceCopyName(space: *const CGColorSpace) -> *mut AnyObject;
 }
 
-/// Describes the Metal layer wgpu draws the canvas into: its pixel format,
-/// its color space, and whether it asks for extended range.
+/// Whether the display the view's window is on can show brighter than SDR
+/// white.
 ///
 /// # Safety
 ///
 /// `view` must be a live `NSView`, and the call must be on the main thread.
 #[cfg(target_os = "macos")]
-unsafe fn layer_description(view: &AnyObject) -> Option<String> {
+unsafe fn screen_shows_hdr(view: &AnyObject) -> bool {
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        if window.is_null() {
+            return false;
+        }
+        let screen: *mut AnyObject = msg_send![window, screen];
+        if screen.is_null() {
+            return false;
+        }
+        let peak: f64 = msg_send![
+            screen,
+            maximumPotentialExtendedDynamicRangeColorComponentValue
+        ];
+        peak > 1.0
+    }
+}
+
+/// Describes the Metal layer wgpu draws the canvas into: its pixel format,
+/// its color space, and whether it asks for extended range. The flag is
+/// that last answer.
+///
+/// # Safety
+///
+/// `view` must be a live `NSView`, and the call must be on the main thread.
+#[cfg(target_os = "macos")]
+unsafe fn layer_description(view: &AnyObject) -> Option<(String, bool)> {
     unsafe {
         let root: *mut AnyObject = msg_send![view, layer];
         let mut layers = vec![root];
@@ -1854,7 +2632,7 @@ unsafe fn layer_description(view: &AnyObject) -> Option<String> {
             }
             let pixel_format: usize = msg_send![layer, pixelFormat];
             let extended: bool = msg_send![layer, wantsExtendedDynamicRangeContent];
-            let space: *const std::ffi::c_void = msg_send![layer, colorspace];
+            let space: *const CGColorSpace = msg_send![layer, colorspace];
             let name = if space.is_null() {
                 "none set".to_string()
             } else {
@@ -1870,15 +2648,73 @@ unsafe fn layer_description(view: &AnyObject) -> Option<String> {
                     text
                 }
             };
-            return Some(format!(
-                "MTLPixelFormat {pixel_format}, color space {name}, extended range {extended}"
+            return Some((
+                format!(
+                    "MTLPixelFormat {pixel_format}, color space {name}, extended range {extended}"
+                ),
+                extended,
             ));
         }
         None
     }
 }
 
-/// The surface and display transform the options ask for.
+/// What one attached display can show.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DisplayRange {
+    /// The brightest value the display can show, where 1 is SDR white:
+    /// above 1 for a display that shows HDR.
+    peak: f64,
+    /// Whether the display shows Display P3's colors.
+    wide: bool,
+}
+
+/// The canvas surface for the attached displays: Display P3 with extended
+/// range when one of them shows HDR, Display P3 when one shows wide gamut,
+/// and sRGB otherwise. macOS converts the surface's colors for the display
+/// the window is on, so a window moved to a lesser display is still right.
+#[cfg(target_os = "macos")]
+fn output_for(displays: &[DisplayRange]) -> &'static str {
+    if displays.iter().any(|display| display.peak > 1.0) {
+        "p3-extended"
+    } else if displays.iter().any(|display| display.wide) {
+        "p3-8"
+    } else {
+        "srgb8"
+    }
+}
+
+/// What each attached display can show. Call it on the main thread.
+#[cfg(target_os = "macos")]
+fn attached_displays() -> Vec<DisplayRange> {
+    /// `NSDisplayGamutP3`.
+    const P3: isize = 2;
+    // SAFETY: `NSScreen.screens` is an array of live screens, and the two
+    // messages are properties every screen answers. The canvas's surface is
+    // chosen while the window is built, on the main thread.
+    unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        if screens.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![screens, count];
+        (0..count)
+            .map(|index| {
+                let screen: *mut AnyObject = msg_send![screens, objectAtIndex: index];
+                let peak: f64 = msg_send![
+                    screen,
+                    maximumPotentialExtendedDynamicRangeColorComponentValue
+                ];
+                let wide: bool = msg_send![screen, canRepresentDisplayGamut: P3];
+                DisplayRange { peak, wide }
+            })
+            .collect()
+    }
+}
+
+/// The surface and display transform the options ask for. With none asked
+/// for, the attached displays decide ([`output_for`]).
 fn output(options: &Options) -> Result<Output, String> {
     use psf_studio_render::WorkingSpace;
     use wgpu::{SurfaceColorSpace, TextureFormat};
@@ -1886,7 +2722,15 @@ fn output(options: &Options) -> Result<Output, String> {
     if !matches!(options.output.as_str(), "" | "srgb8") {
         return Err("The Windows canvas uses sRGB. Use --output srgb8.".into());
     }
-    let (format, color_space, display) = match options.output.as_str() {
+    // With no surface asked for, the displays decide.
+    #[cfg(target_os = "macos")]
+    let asked = match options.output.as_str() {
+        "" => output_for(&attached_displays()),
+        asked => asked,
+    };
+    #[cfg(not(target_os = "macos"))]
+    let asked = options.output.as_str();
+    let (format, color_space, display) = match asked {
         "" | "srgb8" => (None, SurfaceColorSpace::Auto, WorkingSpace::Srgb),
         "p3-8" => (None, SurfaceColorSpace::DisplayP3, WorkingSpace::DisplayP3),
         "p3-float" => (
@@ -1907,6 +2751,7 @@ fn output(options: &Options) -> Result<Output, String> {
         working: crate::canvas::WORKING_SPACE,
         display,
         vsync: options.vsync,
+        float_tiles: canvas_settings::CanvasSettings::load().float_tiles,
     })
 }
 
@@ -2001,21 +2846,49 @@ fn adopt(document: &mut Document) {
     document.list_palette_layers_top_down();
 }
 
+#[path = "activity.rs"]
+mod activity;
+#[path = "auto_run.rs"]
+mod auto_run;
+#[path = "background.rs"]
+mod background;
+#[path = "brush.rs"]
+mod brush;
+#[path = "calibrate.rs"]
+mod calibrate;
+#[path = "canvas_settings.rs"]
+mod canvas_settings;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;
+#[path = "crop_tool.rs"]
+mod crop_tool;
+#[path = "curve_editor.rs"]
+mod curve_editor;
 #[path = "editor.rs"]
 mod editor;
 #[path = "export.rs"]
 mod export;
+#[path = "eyedropper.rs"]
+mod eyedropper;
+#[path = "file_layers.rs"]
+mod file_layers;
 #[path = "heal.rs"]
 mod heal;
 #[path = "history.rs"]
 mod history;
+#[path = "icons.rs"]
+mod icons;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "late_tools.rs"]
 mod late_tools;
+#[path = "local_tools.rs"]
+mod local_tools;
+#[path = "loupe.rs"]
+mod loupe;
+#[path = "mask_view.rs"]
+mod mask_view;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]
@@ -2032,10 +2905,22 @@ mod server_documents;
 mod server_panel;
 #[path = "servers.rs"]
 pub(crate) mod servers;
+#[path = "settings.rs"]
+mod settings;
 #[path = "setup.rs"]
 mod setup;
+#[path = "sliders.rs"]
+mod sliders;
+#[path = "start.rs"]
+mod start;
+#[path = "target_open.rs"]
+mod target_open;
+#[path = "tool_options.rs"]
+mod tool_options;
 #[path = "tools.rs"]
 mod tools;
+#[path = "top_bar.rs"]
+mod top_bar;
 #[path = "tree.rs"]
 mod tree;
 #[path = "widgets.rs"]
@@ -2043,3 +2928,101 @@ mod widgets;
 #[cfg(windows)]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
+#[path = "workspace.rs"]
+mod workspace;
+
+#[cfg(all(test, target_os = "macos"))]
+mod output_tests {
+    use super::{output_for, DisplayRange};
+
+    #[test]
+    fn the_displays_decide_the_canvas_surface() {
+        let sdr = DisplayRange {
+            peak: 1.0,
+            wide: false,
+        };
+        let wide = DisplayRange {
+            peak: 1.0,
+            wide: true,
+        };
+        let hdr = DisplayRange {
+            peak: 16.0,
+            wide: true,
+        };
+        assert_eq!(output_for(&[sdr]), "srgb8");
+        assert_eq!(output_for(&[]), "srgb8");
+        assert_eq!(output_for(&[wide]), "p3-8");
+        assert_eq!(output_for(&[hdr]), "p3-extended");
+        // One display that shows more is enough: the window may be moved
+        // to it.
+        assert_eq!(output_for(&[sdr, wide]), "p3-8");
+        assert_eq!(output_for(&[sdr, hdr]), "p3-extended");
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::{zoom_within, CanvasState};
+
+    /// Where the document point `at` is drawn, relative to the pane's centre.
+    fn on_screen(canvas: &CanvasState, at: [f64; 2]) -> [f64; 2] {
+        [
+            (at[0] - canvas.view.center[0]) * canvas.view.zoom,
+            (at[1] - canvas.view.center[1]) * canvas.view.zoom,
+        ]
+    }
+
+    #[test]
+    fn a_pinch_zooms_about_the_point_between_the_fingers() {
+        let mut canvas = CanvasState::new();
+        canvas.document_size = (4000, 3000);
+        canvas.surface_size = (1000, 750);
+        canvas.fit();
+        let fit = canvas.view.zoom;
+        let anchor = [1000.0, 500.0];
+        let before = on_screen(&canvas, anchor);
+
+        canvas.zoom_about(anchor, 1.5);
+        assert!((canvas.view.zoom - fit * 1.5).abs() < 1e-12);
+        let after = on_screen(&canvas, anchor);
+        assert!((after[0] - before[0]).abs() < 1e-9 && (after[1] - before[1]).abs() < 1e-9);
+
+        canvas.zoom_about(anchor, 1e6);
+        assert_eq!(canvas.view.zoom, 8.0);
+        canvas.zoom_about(anchor, 1e-6);
+        assert!((canvas.view.zoom - fit * 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_picture_that_fits_above_800_percent_still_zooms() {
+        // Half the fit to 800% for a picture larger than its pane.
+        assert_eq!(zoom_within(100.0, 0.25), 8.0);
+        assert_eq!(zoom_within(0.01, 0.25), 0.125);
+        assert_eq!(zoom_within(2.0, 0.25), 2.0);
+        // The blank picture shown before one opens is one pixel, so it
+        // fits at the pane's height: the bounds stay in order, and the
+        // most is the fit.
+        assert_eq!(zoom_within(1e6, 1400.0), 1400.0);
+        assert_eq!(zoom_within(1.0, 1400.0), 700.0);
+        // A fit between 800% and 1600%: half the fit is under 800%.
+        assert_eq!(zoom_within(1.0, 12.0), 6.0);
+        assert_eq!(zoom_within(100.0, 12.0), 12.0);
+        // A zoom or a fit that is not a number leaves a usable zoom.
+        assert_eq!(zoom_within(f64::NAN, 2.0), 2.0);
+        assert_eq!(zoom_within(3.0, f64::NAN), 3.0);
+        assert_eq!(zoom_within(3.0, 0.0), 3.0);
+
+        // A pinch over a crop much smaller than its pane does not panic.
+        let mut canvas = CanvasState::new();
+        canvas.document_size = (4000, 3000);
+        canvas.surface_size = (1000, 750);
+        canvas.crop = Some([0.0, 0.0, 4.0, 4.0]);
+        let fit = canvas.fit_zoom();
+        assert!(fit > 16.0, "{fit}");
+        canvas.fit();
+        canvas.zoom_about([2.0, 2.0], 1.5);
+        assert_eq!(canvas.view.zoom, fit);
+        canvas.zoom_about([2.0, 2.0], 1e-6);
+        assert!((canvas.view.zoom - fit * 0.5).abs() < 1e-9);
+    }
+}

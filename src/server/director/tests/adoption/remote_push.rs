@@ -27,6 +27,7 @@ async fn peer_server(dir: &std::path::Path) -> (String, Connection) {
         remote_image_upload: Some(access),
         export_dir: None,
         process_dir: None,
+        studio_dir: None,
         autoimport: None,
         scan_rules: None,
         analyze_new_frames: false,

@@ -7,6 +7,15 @@ import type {
   StackColorProcessing,
   StackColorRole,
 } from '../api/types';
+import {
+  startingBackgroundExtraction,
+  startingBackgroundModel,
+  startingColorCalibration,
+  startingEmission,
+  startingEmissionLine,
+  startingNarrowbandBalance,
+  startingStarStretchAmount,
+} from '../api/stepDefaults';
 import { defaultStretchRequest } from './stackStretchModels';
 
 export const BACKGROUND_COLOR_CACHE_VERSION = 4;
@@ -16,42 +25,21 @@ export const ALL_COLOR_ROLES: StackColorRole[] = [
   'luminance', 'red', 'green', 'blue', 'ha', 'oiii', 'sii',
 ];
 
+// Each default below is the value PSF Studio starts the step with. They are
+// read from `../api/stepDefaults`; do not write a starting value here.
+
 export function defaultBackgroundModel(
   kind: StackBackgroundConfig['model']['kind'] = 'automatic'
 ): StackBackgroundConfig['model'] {
-  if (kind === 'polynomial') return { kind, degree: 2, ridge: 1e-8 };
-  if (kind === 'radial_basis') return { kind, smoothing: 0.01, max_control_points: 192 };
-  return {
-    kind,
-    max_degree: 2,
-    ridge: 1e-8,
-    rbf_smoothing: 0.01,
-    max_control_points: 192,
-    allow_radial_basis: false,
-    minimum_improvement: 0.08,
-  };
+  return startingBackgroundModel(kind);
 }
 
 export function defaultBackgroundExtraction(): StackBackgroundExtraction {
-  return {
-    config: {
-      model: defaultBackgroundModel(),
-      samples_per_axis: 12,
-      sample_radius: null,
-      search_steps: 4,
-      sample_rejection_sigma: 3.5,
-      fit_rejection_sigma: 3,
-      fit_rejection_iterations: 3,
-      border_fraction: 0.03,
-    },
-    correction_mode: 'subtract',
-    strength: 1,
-    protect_catalog_emission: true,
-  };
+  return startingBackgroundExtraction();
 }
 
 export function defaultColorCalibration(): StackColorCalibration {
-  return { enabled: true, neutralize_background: true, white_reference: 'solar' };
+  return startingColorCalibration();
 }
 
 /** Whether a composition of these channels can be color calibrated: RGB and
@@ -80,6 +68,11 @@ export function defaultColorProcessing(roles: StackColorRole[]): StackColorProce
   };
 }
 
+/** The amount an RGB Star stretch starts with when a person chooses it. */
+export function defaultStarStretchAmount(): number {
+  return startingStarStretchAmount();
+}
+
 /** Explicit starting recipe for a new automatic narrowband card. Existing
  *  artifacts keep their saved pipeline. Preserve custom per-filter stretches. */
 export function automaticNarrowbandProcessing(processing: StackColorProcessing): StackColorProcessing {
@@ -91,9 +84,9 @@ export function automaticNarrowbandProcessing(processing: StackColorProcessing):
   return {
     ...processing,
     narrowband: {
-      rgb_star_stretch: 5,
+      rgb_star_stretch: defaultStarStretchAmount(),
       shared_stretch: stages.every((value) => value === stages[0]),
-      balance: { has_sii: true, shadow_protection: 1, oiii_boost: 1, sii_boost: 1, max_samples: 1_000_000 },
+      balance: startingNarrowbandBalance(),
     },
   };
 }
@@ -143,7 +136,6 @@ export function combinedColorProcessing(processing: StackColorProcessing, combin
     const next = { ...processing }; delete next.emission; return next;
   }
   const lines = Object.fromEntries(roles.filter((r) => ['ha', 'oiii', 'sii'].includes(r)).map((role) => [role,
-    processing.emission?.lines[role] ?? { amount: 0.25, coefficients: [], reference_flux_ratios: [] }]));
-  return { ...processing, emission: { mode: 'automatic', positive_contribution: true, broadband_amount: 0,
-    ...processing.emission, lines } };
+    processing.emission?.lines[role] ?? startingEmissionLine(role)]));
+  return { ...processing, emission: { ...startingEmission(), ...processing.emission, lines } };
 }

@@ -45,6 +45,7 @@ pub mod star_contours;
 pub mod star_detection;
 pub mod studio_documents;
 pub mod studio_flow;
+pub mod studio_home;
 pub mod studio_sources;
 pub mod sync_client;
 pub mod template_repeats;
@@ -53,7 +54,8 @@ pub mod ts_schema;
 pub mod ts_sync;
 pub mod user_preferences;
 pub mod utils;
-pub mod verified_download;
+pub mod web_step_defaults;
+pub use psf_studio_core::verified_download;
 pub mod zero_point;
 
 // Main entry points

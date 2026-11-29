@@ -30,11 +30,12 @@ import {
 } from './rcAstroSchema';
 import { validateDeconvolution } from './stackDeconvolution';
 import StackStretchStageEditor from './StackStretchStageEditor';
-import { defaultStretchRequest, stretchModelLabels } from './stackStretchModels';
+import { defaultStretchRequest, newStretchRequest, stretchModelLabels } from './stackStretchModels';
 import {
   colorCalibrationApplies,
   defaultBackgroundModel,
   defaultBackgroundExtraction,
+  defaultStarStretchAmount,
   automaticNarrowbandProcessing,
   combinedColorProcessing,
 } from './stackColorProcessing';
@@ -63,6 +64,9 @@ type PolynomialBackgroundModel = Extract<
 type RadialBasisBackgroundModel = Extract<
   StackBackgroundConfig['model'], { kind: 'radial_basis' }
 >;
+type MultiscaleBackgroundModel = Extract<
+  StackBackgroundConfig['model'], { kind: 'multiscale' }
+>;
 
 function cloneProcessing(processing: StackColorProcessing): StackColorProcessing {
   return JSON.parse(JSON.stringify(processing)) as StackColorProcessing;
@@ -88,8 +92,8 @@ function hasInvalidNumbers(processing: StackColorProcessing): boolean {
 }
 
 /** The categories that run on the color channels together: any provider
- *  that sharpens or reduces noise. Star removal runs on the channel stacks
- *  only. */
+ *  that sharpens or reduces noise. Background extraction and star removal
+ *  run on the channel stacks only. */
 const colorChannelCategories = ['sharpen', 'denoise'] as const;
 
 /** On the color channels, BlurXTerminator starts in Correct only mode when
@@ -129,6 +133,15 @@ function validateBackground(extraction: StackBackgroundExtraction | null): strin
         !Number.isInteger(config.model.max_control_points) ||
         config.model.max_control_points < 16 || config.model.max_control_points > 512) {
       return 'Radial-basis smoothing must be non-negative and control points must be 16 to 512';
+    }
+  } else if (config.model.kind === 'multiscale') {
+    const { scale, smoothness, protection } = config.model;
+    if (!Number.isFinite(scale) || scale < 1 / 64 || scale > 0.5) {
+      return 'Multiscale scale must be between 1/64 (0.0156) and 1/2 of the frame';
+    }
+    if (!Number.isFinite(smoothness) || smoothness < 0 || smoothness > 1 ||
+        !Number.isFinite(protection) || protection < 0 || protection > 1) {
+      return 'Multiscale smoothness and object protection must be between 0 and 1';
     }
   } else {
     if (!Number.isInteger(config.model.max_degree) ||
@@ -253,6 +266,11 @@ function BackgroundControls({
     const model = extraction?.config.model;
     if (model?.kind === 'radial_basis') updateModel({ ...model, ...change });
   };
+  const updateMultiscaleModel = (change: Partial<MultiscaleBackgroundModel>) => {
+    const model = extraction?.config.model;
+    if (model?.kind === 'multiscale') updateModel({ ...model, ...change });
+  };
+  const sampled = extraction?.config.model.kind !== 'multiscale';
   const fits = Object.entries(backgrounds) as Array<[StackColorRole, StackBackgroundFit]>;
 
   return (
@@ -317,8 +335,25 @@ function BackgroundControls({
               <option value="automatic">Automatic</option>
               <option value="polynomial">Polynomial</option>
               <option value="radial_basis">Radial basis (advanced)</option>
+              <option value="multiscale">Multiscale</option>
             </select>
           </label>
+          {extraction.config.model.kind === 'multiscale' && (
+            <>
+              <BackgroundNumberField label="Scale (fraction of frame)"
+                value={extraction.config.model.scale}
+                min={1 / 64} max={0.5} step="any" disabled={disabled}
+                onChange={(scale) => updateMultiscaleModel({ scale: scale ?? 0.125 })} />
+              <BackgroundNumberField label="Smoothness"
+                value={extraction.config.model.smoothness}
+                min={0} max={1} step={0.05} disabled={disabled}
+                onChange={(smoothness) => updateMultiscaleModel({ smoothness: smoothness ?? 0 })} />
+              <BackgroundNumberField label="Object protection"
+                value={extraction.config.model.protection}
+                min={0} max={1} step={0.05} disabled={disabled}
+                onChange={(protection) => updateMultiscaleModel({ protection: protection ?? 0 })} />
+            </>
+          )}
           {extraction.config.model.kind === 'automatic' && (
             <>
               <BackgroundNumberField label="Maximum degree"
@@ -377,35 +412,44 @@ function BackgroundControls({
                 })} />
             </>
           )}
-          <BackgroundNumberField label="Samples per axis" value={extraction.config.samples_per_axis}
-            min={3} max={512} step={1} disabled={disabled}
-            onChange={(samples_per_axis) => updateConfig({ samples_per_axis: samples_per_axis ?? 3 })} />
-          <BackgroundNumberField label="Sample radius" value={extraction.config.sample_radius}
-            min={1} step={1} disabled={disabled}
-            onChange={(sample_radius) => updateConfig({ sample_radius })} />
-          <BackgroundNumberField label="Search steps" value={extraction.config.search_steps}
-            min={0} max={64} step={1} disabled={disabled}
-            onChange={(search_steps) => updateConfig({ search_steps: search_steps ?? 0 })} />
-          <BackgroundNumberField label="Noise sigma" value={extraction.config.sample_rejection_sigma}
-            min={0.1} step={0.1} disabled={disabled}
-            onChange={(sample_rejection_sigma) => updateConfig({
-              sample_rejection_sigma: sample_rejection_sigma ?? 0,
-            })} />
-          <BackgroundNumberField label="Fit sigma" value={extraction.config.fit_rejection_sigma}
-            min={0.1} step={0.1} disabled={disabled}
-            onChange={(fit_rejection_sigma) => updateConfig({
-              fit_rejection_sigma: fit_rejection_sigma ?? 0,
-            })} />
-          <BackgroundNumberField label="Rejection passes"
-            value={extraction.config.fit_rejection_iterations}
-            min={0} max={16} step={1} disabled={disabled}
-            onChange={(fit_rejection_iterations) => updateConfig({
-              fit_rejection_iterations: fit_rejection_iterations ?? 0,
-            })} />
+          {sampled && (
+            <>
+              <BackgroundNumberField label="Samples per axis"
+                value={extraction.config.samples_per_axis}
+                min={3} max={512} step={1} disabled={disabled}
+                onChange={(samples_per_axis) => updateConfig({
+                  samples_per_axis: samples_per_axis ?? 3,
+                })} />
+              <BackgroundNumberField label="Sample radius" value={extraction.config.sample_radius}
+                min={1} step={1} disabled={disabled}
+                onChange={(sample_radius) => updateConfig({ sample_radius })} />
+              <BackgroundNumberField label="Search steps" value={extraction.config.search_steps}
+                min={0} max={64} step={1} disabled={disabled}
+                onChange={(search_steps) => updateConfig({ search_steps: search_steps ?? 0 })} />
+              <BackgroundNumberField label="Noise sigma"
+                value={extraction.config.sample_rejection_sigma}
+                min={0.1} step={0.1} disabled={disabled}
+                onChange={(sample_rejection_sigma) => updateConfig({
+                  sample_rejection_sigma: sample_rejection_sigma ?? 0,
+                })} />
+              <BackgroundNumberField label="Fit sigma" value={extraction.config.fit_rejection_sigma}
+                min={0.1} step={0.1} disabled={disabled}
+                onChange={(fit_rejection_sigma) => updateConfig({
+                  fit_rejection_sigma: fit_rejection_sigma ?? 0,
+                })} />
+              <BackgroundNumberField label="Rejection passes"
+                value={extraction.config.fit_rejection_iterations}
+                min={0} max={16} step={1} disabled={disabled}
+                onChange={(fit_rejection_iterations) => updateConfig({
+                  fit_rejection_iterations: fit_rejection_iterations ?? 0,
+                })} />
+            </>
+          )}
           <BackgroundNumberField label="Border fraction" value={extraction.config.border_fraction}
             min={0} max={0.449} step={0.01} disabled={disabled}
             onChange={(border_fraction) => updateConfig({ border_fraction: border_fraction ?? 0 })} />
-          {extraction.config.model.kind !== 'radial_basis' && (
+          {(extraction.config.model.kind === 'automatic' ||
+            extraction.config.model.kind === 'polynomial') && (
             <BackgroundNumberField label="Ridge" value={extraction.config.model.ridge}
               min={0} step="any" disabled={disabled}
               onChange={(ridge) => extraction.config.model.kind === 'automatic'
@@ -420,6 +464,13 @@ function BackgroundControls({
         <p>
           Radial-basis fitting is slower and can follow real nebulosity. Check the result against
           the original stack.
+        </p>
+      )}
+      {extraction?.config.model.kind === 'multiscale' && (
+        <p>
+          Multiscale models the background from the whole frame down to Scale, so it follows a
+          glow from one corner. Stars, and objects smaller than about half of Scale, stay out of
+          the model. Raise Scale if a larger object dims.
         </p>
       )}
       {fits.length > 0 && (
@@ -453,8 +504,11 @@ function BackgroundControls({
 function StageLane({
   label, stages, channels, deconvolution, deconvolutionResult, rcAstro, rcAstroResult, inherited,
   disabled, onChange, onDeconvolutionChange, onRcAstroChange, phase = 'stretch', sharedReference,
+  output = false,
 }: {
   phase?: 'linear' | 'stretch';
+  /** The stretches of the composed picture, not of one input. */
+  output?: boolean;
   label: string;
   stages: StackStretchRequest[];
   channels: 1 | 3;
@@ -489,6 +543,13 @@ function StageLane({
     [next[index], next[destination]] = [next[destination], next[index]];
     onChange(next);
   };
+  // The first stretch of an input starts as the kind a new stretch starts
+  // as: Layered, HDR. A layered stretch is made for a linear stack, so a
+  // stage added after another stretch, and a stretch of the composed
+  // picture, start as Auto MTF.
+  const addedStage = () => stages.length === 0 && !output
+    ? newStretchRequest()
+    : defaultStretchRequest('auto-mtf');
 
   return (
     <section className="stack-color-stage-lane" aria-label={`${label} ${phase === 'linear' ? 'linear processing' : 'stretch stack'}`}>
@@ -542,7 +603,7 @@ function StageLane({
       {phase === 'stretch' && <>
       {sharedReference ? <p>Uses the stretch resolved from {sharedReference}.</p> : <>
       {stages.length === 0 && (
-        <p>{label === 'RGB output' ? 'No additional output stretch.' : 'Normalized only — no stretch stages.'}</p>
+        <p>{output ? 'No additional output stretch.' : 'Normalized only — no stretch stages.'}</p>
       )}
       {stages.map((stage, index) => (
         <div className="stack-color-stage" key={`${index}:${stage.model.type}`}>
@@ -572,7 +633,7 @@ function StageLane({
         </div>
       ))}
       <button className="stack-color-add-stage" type="button" disabled={disabled}
-        onClick={() => onChange([...stages, defaultStretchRequest('auto-mtf')])}>
+        onClick={() => onChange([...stages, addedStage()])}>
         Add stage
       </button>
       </>}
@@ -1394,7 +1455,7 @@ export default function StackColorProcessingControls({
                     disabled={disabled || stars === 'none' || stars === 'narrowband'}
                     onChange={(event) => changeNarrowband({ ...draft.narrowband,
                       shared_stretch: draft.narrowband?.shared_stretch ?? false,
-                      rgb_star_stretch: event.target.value === 'star' ? 5 : null,
+                      rgb_star_stretch: event.target.value === 'star' ? defaultStarStretchAmount() : null,
                     })}>
                     <option value="star">Star Stretch</option><option value="legacy">Auto MTF (legacy)</option>
                   </select>
@@ -1460,6 +1521,7 @@ export default function StackColorProcessingControls({
           >
             <StageLane
               label="RGB output"
+              output
               stages={draft.output_stretches}
               channels={3}
               disabled={disabled}

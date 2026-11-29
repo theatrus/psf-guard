@@ -27,7 +27,7 @@ pub mod flow_operations {
     /// Deconvolution of one input channel.
     pub const DECONVOLUTION: &str = "Deconvolution";
     /// One processing tool that sharpens, by a provider such as RC-Astro's
-    /// BlurXTerminator. Its settings are one step of PSF Guard's tool
+    /// BlurXTerminator or Seiza's sharpen model. Its settings are one step of PSF Guard's tool
     /// chains: `{"provider": "bxt", "parameters": {...}}`. A tool step's
     /// band is an input, or a color group ([`super::COLOR_GROUPS`]), whose
     /// registered inputs it runs on combined into one color image.
@@ -86,8 +86,10 @@ pub fn step_channel(channel: &str, step: uuid::Uuid) -> String {
 /// key. PSF Guard's providers (`remote_work::steps::PROVIDERS`) list the
 /// same, and a test there holds the two together. The order is the order
 /// one chain runs its tools in.
-pub const TOOL_PROVIDERS: [(&str, &str); 4] = [
+pub const TOOL_PROVIDERS: [(&str, &str); 6] = [
+    ("graxpert", op::BACKGROUND),
     ("bxt", op::SHARPENING),
+    ("sharpen-model", op::SHARPENING),
     ("nxt", op::NOISE_REDUCTION),
     ("noise-model", op::NOISE_REDUCTION),
     ("sxt", op::STAR_REMOVAL),
@@ -155,6 +157,11 @@ pub fn tool_of(step: &StepRecord) -> Option<&Value> {
 /// input when the store is prepared; as a layer's own step or a Finish
 /// step it runs on that layer, or on the picture up to it, as Studio
 /// renders them.
+///
+/// A tool that extracts the background, such as GraXpert, makes a
+/// Background extraction step with the tool as its method
+/// ([`crate::background_method`]), so the step has a strength and its
+/// place in the order as any background extraction has.
 pub fn tool_step(mut tool: Value) -> StepRecord {
     // Chains written by older builds name the provider `tool`.
     if tool.get("provider").is_none()
@@ -168,6 +175,11 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
             .or_insert_with(|| Value::Object(Map::new()));
     }
     let provider = tool["provider"].as_str().unwrap_or_default().to_string();
+    if tool_operation(&provider) == op::BACKGROUND {
+        let mut settings = serde_json::json!({ "config": {} });
+        settings[crate::background_method::TOOL_KEY] = tool;
+        return operation(op::BACKGROUND, Accepts::Linear, &settings);
+    }
     operation(tool_operation(&provider), Accepts::Either, &tool)
 }
 
@@ -182,7 +194,9 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     }
     let band = step.band.as_deref();
     if step.kind.name() == op::BACKGROUND {
-        return band.is_none_or(|band| band == channel);
+        return band.is_none_or(|band| {
+            band == channel || color_group_of(channel).is_some_and(|(group, _)| group == band)
+        });
     }
     if !is_tool_step(step) && step.kind.name() != op::DECONVOLUTION {
         return false;
@@ -191,12 +205,33 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
         || band.is_some_and(|band| color_group_of(channel).is_some_and(|(group, _)| group == band))
 }
 
+/// Whether the stars a star removal takes out of `channel` are kept linear
+/// in the store, for PSF Studio to stretch with the document's Star stretch
+/// as it draws: `channel` is red, green or blue, an enabled Star stretch is
+/// in the document, and an enabled star removal changes the channel.
+/// Otherwise a channel stretched by the layered stretch has its stars
+/// stretched with it when the store is prepared.
+pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
+    ["red", "green", "blue"].contains(&channel)
+        && document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .any(|step| step.enabled && step.kind.name() == op::STAR_STRETCH)
+        && document.stage(StageKind::Linear).steps.iter().any(|step| {
+            step.enabled && step.kind.name() == op::STAR_REMOVAL && changes_input(step, channel)
+        })
+}
+
 /// The Linear steps that preparing a store runs for `channel`, in order:
 /// each that is on and [`changes_input`]. Each is listed with its id,
 /// name, band and settings, so a store's record of them tells whether the
 /// document has moved on since. The strength of a Background extraction
-/// step is left out when no step after it changes the input: the canvas
-/// applies that strength itself.
+/// step is left out when no step after it changes the input and the store
+/// bakes nothing from the input's last state: the canvas then applies that
+/// strength itself. A layered stretch or continuum subtraction is made from
+/// the last state when the store is prepared ([`bakes_last_state`]), so a
+/// change of strength needs the store prepared again.
 pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
     let steps: Vec<&StepRecord> = document
         .stage(StageKind::Linear)
@@ -204,6 +239,7 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
         .iter()
         .filter(|step| step.enabled && changes_input(step, channel))
         .collect();
+    let baked = bakes_last_state(document, channel);
     steps
         .iter()
         .enumerate()
@@ -212,8 +248,15 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
                 StepKind::Operation { settings, .. } => settings.clone(),
                 StepKind::Heal { .. } => Value::Null,
             };
+            // A strength in full is left out too: stores prepared before
+            // the strength was recorded made their planes at it, so they
+            // are not asked to run again for it.
             if step.kind.name() == op::BACKGROUND
                 && at + 1 == steps.len()
+                && (!baked
+                    || settings["strength"]
+                        .as_f64()
+                        .is_none_or(|strength| strength >= 1.0))
                 && let Some(settings) = settings.as_object_mut()
             {
                 settings.remove("strength");
@@ -225,7 +268,81 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
                 "settings": settings,
             })
         })
+        // Whether the stars are kept linear for the Star stretch decides
+        // how the store holds them, so turning the Star stretch on or off
+        // asks for the store to be prepared again. Its amount is drawn
+        // live, so it is left out.
+        .chain(stars_follow_star_stretch(document, channel).then(|| {
+            serde_json::json!({
+                "operation": op::STAR_STRETCH,
+                "settings": "stars kept linear",
+            })
+        }))
         .collect()
+}
+
+/// Whether preparing a store makes a plane from `channel` in its last
+/// linear state, with a last background correction at its strength:
+///
+/// - when one of the channel's stretches is a layered stretch, which is
+///   resolved over the whole image and stored stretched;
+/// - when continuum subtraction is on and the channel is a line it
+///   subtracts, or the broadband under such a line: red under H-alpha and
+///   SII, green and blue under OIII.
+pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
+    use crate::color::{role_name, ContinuumMode, EmissionProcessing, StackStretchRequest};
+    let settings_of = |step: &StepRecord| match &step.kind {
+        StepKind::Operation { settings, .. } if step.enabled => Some(settings.clone()),
+        _ => None,
+    };
+    let layered = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == op::STRETCH && step.band.as_deref() == Some(channel))
+        .filter_map(settings_of)
+        .filter_map(|settings| serde_json::from_value::<StackStretchRequest>(settings).ok())
+        .any(|stretch| {
+            matches!(
+                stretch.model,
+                seiza_stretch::StretchModel::Layered(_)
+                    | seiza_stretch::StretchModel::LayeredHdr(_)
+            )
+        });
+    if layered {
+        return true;
+    }
+    // The last continuum subtraction that is on, as the store's settings
+    // take it.
+    let Some(emission) = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .rev()
+        .filter(|step| step.kind.name() == op::EMISSION)
+        .filter_map(settings_of)
+        .find_map(|settings| serde_json::from_value::<EmissionProcessing>(settings).ok())
+    else {
+        return false;
+    };
+    if emission.mode == ContinuumMode::Off {
+        return false;
+    }
+    let channels = document.channels();
+    emission.lines.keys().any(|line| {
+        let Ok(name) = role_name(*line) else {
+            return false;
+        };
+        if !channels.contains(&name) {
+            return false;
+        }
+        let under: &[&str] = if name == "oiii" {
+            &["green", "blue"]
+        } else {
+            &["red"]
+        };
+        name == channel || under.contains(&channel)
+    })
 }
 
 /// The color group PSF Guard's color tools run on in a document with
@@ -728,10 +845,56 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
             Ok(())
         };
         match operation.as_str() {
+            // A background a tool extracts is the first step of each
+            // channel's chain in PSF Guard, where the tool is a provider
+            // like any other.
+            op::BACKGROUND if crate::background_method::tool(value).is_some() => {
+                let tool = &value[crate::background_method::TOOL_KEY];
+                // Every input, one input, or each input of a color group.
+                let inputs = document.channels();
+                let group = step.band.as_deref().and_then(|band| {
+                    COLOR_GROUPS
+                        .iter()
+                        .find(|(group, _)| *group == band)
+                        .map(|(_, members)| *members)
+                });
+                let bands: Vec<String> = match (&step.band, group) {
+                    (None, _) => inputs,
+                    (Some(_), Some(members)) => inputs
+                        .into_iter()
+                        .filter(|input| members.contains(&input.as_str()))
+                        .collect(),
+                    (Some(band), None) => vec![band.clone()],
+                };
+                let map = per_channel
+                    .entry("input_rc_astro".to_string())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                for band in bands.into_iter().filter(|band| !band.contains('@')) {
+                    let Value::Object(map) = &mut *map else {
+                        break;
+                    };
+                    let chain = map
+                        .entry(band)
+                        .or_insert_with(|| serde_json::json!({ "steps": [] }));
+                    if let Some(tools) = chain["steps"].as_array_mut()
+                        && !tools.iter().any(|other| {
+                            tool_operation(other["provider"].as_str().unwrap_or(""))
+                                == op::BACKGROUND
+                        })
+                    {
+                        tools.insert(0, tool.clone());
+                    }
+                }
+            }
             // PSF Guard's settings hold one background for every channel. A
-            // channel's own background step is Studio's.
+            // channel's own background step is Studio's, and so is a
+            // reference image.
             op::BACKGROUND if step.band.is_none() => {
-                settings.insert("background_extraction".to_string(), value.clone());
+                let mut value = value.clone();
+                if let Some(map) = value.as_object_mut() {
+                    map.remove(crate::background_method::REFERENCE_KEY);
+                }
+                settings.insert("background_extraction".to_string(), value);
             }
             op::BACKGROUND => {}
             op::FOLLOW_CHANNELS => {
@@ -840,10 +1003,11 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
 }
 
 impl Document {
-    /// Gives every input the layered stretch in place of the automatic
-    /// midtones stretch: Studio's default. A stretch a person chose, of any
-    /// other kind, is left as it is.
-    pub fn use_layered_stretch(&mut self) {
+    /// Gives every input the stretch a new Stretch step starts as, Layered,
+    /// HDR, in place of the automatic midtones stretch of PSF Guard's
+    /// default setup. A stretch a person chose, of any other kind, is left
+    /// as it is.
+    pub fn use_starting_stretch(&mut self) {
         let automatic: Vec<(uuid::Uuid, Value)> = self
             .stage(StageKind::Stretch)
             .steps
@@ -857,8 +1021,26 @@ impl Document {
             })
             .collect();
         for (id, mut settings) in automatic {
-            settings["model"] = serde_json::json!({ "type": "layered" });
+            // Every setting written out, so the step holds what it runs
+            // with.
+            settings["model"] = super::starting_stretch(super::starting_stretch_kind());
             self.set_step_settings(id, settings);
+        }
+    }
+
+    /// The settings a new Stretch step of `band` starts with. The first
+    /// stretch of an input starts as Layered, HDR. A layered stretch reads
+    /// maps of the input as stacked, so a stretch added to an input that
+    /// already has one starts as a kind that is drawn from samples of what
+    /// the stretch before it left.
+    pub fn new_stretch_settings(&self, band: Option<&str>) -> Value {
+        let has_stretch = self.stage(StageKind::Stretch).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::STRETCH && step.band.as_deref() == band
+        });
+        if has_stretch {
+            super::starting_later_stretch_settings()
+        } else {
+            super::starting_settings(flow_operations::STRETCH)
         }
     }
 }

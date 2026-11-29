@@ -1,13 +1,10 @@
+import { startingDeconvolution } from '../api/stepDefaults';
 import type { StackDeconvolutionConfig } from '../api/types';
 
+/** The settings deconvolution starts with when a person turns it on: the
+ *  same values PSF Studio starts it with. */
 export function defaultDeconvolutionConfig(): StackDeconvolutionConfig {
-  return {
-    psf_fwhm_pixels: 3.1,
-    iterations: 4,
-    amount: 0.35,
-    noise_fraction: 0.001,
-    max_correction: 2,
-  };
+  return startingDeconvolution();
 }
 
 export function validateDeconvolution(

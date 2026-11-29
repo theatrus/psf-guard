@@ -1,7 +1,7 @@
-//! Downloads of ONNX Runtime and the noise model. Both start only when a
+//! Downloads of ONNX Runtime and Seiza's models. Each starts only when a
 //! person asks: a button in Settings on the server, a command on a worker.
 //!
-//! The model comes through Seiza, which verifies each file against its
+//! A model comes through Seiza, which verifies each file against its
 //! manifest. Seiza does not fetch ONNX Runtime, so PSF Guard downloads
 //! Microsoft's release archive for this platform, checks it against the
 //! SHA-256 below, and unpacks the libraries into its own folder. The
@@ -10,7 +10,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use super::{Config, LIBRARY_FILE};
+use super::{Config, Model, LIBRARY_FILE};
 
 /// The release's version as a literal, so [`SOURCES`] can be built from it.
 macro_rules! onnxruntime_version {
@@ -114,36 +114,15 @@ pub struct RuntimeInstall {
     pub already_installed: bool,
 }
 
-/// The file that says which folder holds the ONNX Runtime in use. A new
-/// download goes to a folder of its own and this file is switched to it, so
-/// a library a process has open is never deleted from under it.
-pub(super) const CURRENT: &str = "onnxruntime.current";
-/// Starts the name of each folder a download unpacks into.
-const INSTALL_PREFIX: &str = "onnxruntime-";
+/// The file that says which folder holds the ONNX Runtime in use, the
+/// start of each install folder's name, and the readers of both: shared
+/// with PSF Studio, which finds the same download.
+pub use super::installed_version;
+pub(crate) use super::{current_folder, CURRENT, INSTALL_PREFIX};
 /// Starts the name of a folder a download is unpacking into.
 const STAGING_PREFIX: &str = ".unpack-";
 /// Ends the name of an archive being downloaded.
 const PART_SUFFIX: &str = ".part";
-
-/// The folder of the ONNX Runtime in use, when a download installed one.
-pub(super) fn current_folder(folder: &Path) -> Option<PathBuf> {
-    let name = std::fs::read_to_string(folder.join(CURRENT)).ok()?;
-    let name = name.trim();
-    // The file gives a folder beside it, never a path.
-    (name.starts_with(INSTALL_PREFIX) && !name.contains(['/', '\\'])).then(|| folder.join(name))
-}
-
-/// The release a download installed in `folder`, when its library is there.
-pub fn installed_version(folder: &Path) -> Option<String> {
-    let current = current_folder(folder)?;
-    current.join(LIBRARY_FILE).is_file().then_some(())?;
-    Some(
-        std::fs::read_to_string(current.join("VERSION"))
-            .ok()?
-            .trim()
-            .to_string(),
-    )
-}
 
 /// Remove what earlier downloads left: archives and unpack folders of a
 /// download that was stopped or crashed, and installs no longer in use. A
@@ -536,14 +515,18 @@ fn write_entry(entry: &mut dyn Read, to: &Path, executable: bool) -> Result<(), 
     Ok(())
 }
 
-/// Download the latest noise model Seiza publishes into `config`'s folder
-/// and return its name. Seiza verifies every file. A model PSF Guard
-/// downloaded before is removed, so one model is installed at a time.
+/// Download the latest `model` Seiza publishes into `config`'s folder and
+/// return its name. Seiza verifies every file. An older model of the same
+/// kind that was downloaded before is removed, so one noise model and one
+/// sharpen model are installed at a time.
 pub async fn download_model(
     config: &Config,
+    model: Model,
     report: &(dyn Fn(Step) + Send + Sync),
 ) -> Result<String, String> {
     use seiza_download::DownloadEvent;
+
+    let noun = model.noun();
 
     // The manifest is read fresh, so "latest" means latest.
     let manager = seiza_download::ModelManager::builder()
@@ -554,10 +537,10 @@ pub async fn download_model(
     let bundle = store
         .download(
             &manager,
-            seiza_model::Published::Latest(seiza_model::Task::Denoise),
+            seiza_model::Published::Latest(model.task()),
             |event| match event {
                 DownloadEvent::FetchingManifest { .. } => {
-                    report(Step::say("Checking which noise model is the latest…"))
+                    report(Step::say(format!("Checking which {noun} is the latest…")))
                 }
                 DownloadEvent::DownloadStarted { name, bytes } => report(Step {
                     message: format!("Downloading {name}…"),
@@ -584,10 +567,10 @@ pub async fn download_model(
             },
         )
         .await
-        .map_err(|error| format!("The noise model could not be downloaded: {error}"))?;
+        .map_err(|error| format!("The {noun} could not be downloaded: {error}"))?;
     let name = bundle.card().name.clone();
     for other in store.list().map_err(|error| error.to_string())? {
-        if other.card().task == seiza_model::Task::Denoise && other.card().name != name {
+        if other.card().task == model.task() && other.card().name != name {
             let _ = store.remove(&other.card().name);
         }
     }
@@ -917,7 +900,9 @@ mod tests {
         let config = Config {
             onnxruntime: None,
             folder: folder.path().to_path_buf(),
+            more_models: None,
             use_gpu: true,
+            program: "PSF Guard".into(),
         };
         let library = install(folder.path(), "a", b"first").unwrap();
         let release = Release {
@@ -981,7 +966,7 @@ mod tests {
     async fn the_archive_comes_from_the_first_source_that_serves_the_file_on_record() {
         use sha2::Digest;
         let body = b"the archive".to_vec();
-        let hash = crate::remote_work::hex(&sha2::Sha256::digest(&body));
+        let hash = crate::verified_download::hex(&sha2::Sha256::digest(&body));
         let release = Release {
             asset: "ort.tgz",
             sha256: Box::leak(hash.into_boxed_str()),

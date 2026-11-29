@@ -46,8 +46,10 @@ function draftOf(worker: DesktopWorker): Draft {
 }
 
 /** The `--work` choices for the two boxes: none when both are selected.
- *  The second box covers every processing step (the RC-Astro tools and the
- *  noise model), as the server's choice of where they run does. */
+ *  The second box covers every processing step (the RC-Astro tools, the
+ *  noise model and the sharpen model), as the server's choice of where
+ *  they run does. `rc-astro` takes them all; `noise-model` stays for a
+ *  worker from before `rc-astro` did. */
 function workOf(draft: Draft): string[] {
   if (draft.stack && draft.rcAstro) return [];
   return [...(draft.stack ? ['stack'] : []), ...(draft.rcAstro ? ['rc-astro', 'noise-model'] : [])];
@@ -450,9 +452,10 @@ export default function DesktopWorkerSettings() {
 }
 
 /**
- * The noise model on this computer: what is installed, the download a
- * person starts, and the path of an ONNX Runtime they installed. Nothing
- * is downloaded until Download is clicked.
+ * Seiza's models on this computer, the noise model and the sharpen model:
+ * what is installed, the downloads a person starts, and the path of an
+ * ONNX Runtime they installed. Nothing is downloaded until a Download
+ * button is clicked.
  */
 function NoiseModelOnThisComputer({
   path,
@@ -467,7 +470,8 @@ function NoiseModelOnThisComputer({
   const key = ['desktopWorker', 'noiseModel'] as const;
   const state = useQuery({ queryKey: key, queryFn: desktopWorker.noiseModel });
   const download = useMutation({
-    mutationFn: (parts: { runtime: boolean; model: boolean }) => desktopWorker.downloadNoiseModel(parts),
+    mutationFn: (parts: { runtime: boolean; model: boolean; sharpen?: boolean }) =>
+      desktopWorker.downloadNoiseModel(parts),
     onSuccess: (next) => client.setQueryData(key, next),
   });
   const data = state.data;
@@ -477,33 +481,51 @@ function NoiseModelOnThisComputer({
   // The app reads what is on disk and does not open the library, so a
   // library the person installed has a path and no version here.
   const needsRuntime = !installed.runtime_path && !path.trim() && !!data.runtime_download;
-  const ready = !!installed.runtime_path && !!installed.model;
+  // An app older than the sharpen model reports nothing about it and
+  // cannot download it.
+  const sharpen = installed.sharpen;
   const runtime = installed.runtime_version
     ? `ONNX Runtime ${installed.runtime_version}`
     : 'ONNX Runtime at the path below';
+  const onThisComputer = [
+    installed.runtime_path ? runtime : 'ONNX Runtime is not installed',
+    installed.model ? `noise model ${installed.model}` : 'the noise model is not installed',
+    ...(sharpen
+      ? [sharpen.model ? `sharpen model ${sharpen.model}` : 'the sharpen model is not installed']
+      : []),
+  ].join('; ');
+  const anyModel = !!installed.model || !!sharpen?.model;
   return (
     <fieldset className="desktop-worker-work" aria-describedby="desktop-worker-noise-model-state">
-      <legend>Noise model</legend>
+      <legend>Seiza models</legend>
       <p className="muted" id="desktop-worker-noise-model-state" role="status">
         {download.isPending
           ? 'Downloading…'
-          : ready
-            ? `Installed: ${installed.model}, ${runtime}. Restart the worker after a download.`
-            : [
-              installed.runtime_path ? runtime : 'ONNX Runtime is not installed',
-              installed.model ? installed.model : 'the model is not installed',
-            ].join('; ') + '.'}
+          : `On this computer: ${onThisComputer}.${anyModel ? ' Restart the worker after a download.' : ''}`}
       </p>
-      {!ready && !data.runtime_download && !installed.runtime_path && (
+      {!data.runtime_download && !installed.runtime_path && (
         <p className="muted">
           PSF Guard has no ONNX Runtime download for this computer. Install ONNX Runtime 1.17 or
           later and enter its path.
         </p>
       )}
-      <button type="button" className="browse-button" disabled={disabled || download.isPending}
-        onClick={() => download.mutate({ runtime: needsRuntime, model: true })}>
-        {ready ? 'Update noise model' : 'Download noise model'}
-      </button>
+      <div className="catalog-actions">
+        <button type="button" className="browse-button" disabled={disabled || download.isPending}
+          onClick={() => download.mutate({ runtime: needsRuntime, model: true })}>
+          {installed.model ? 'Update noise model' : 'Download noise model'}
+        </button>
+        {sharpen && (
+          <button type="button" className="browse-button" disabled={disabled || download.isPending}
+            onClick={() => download.mutate({ runtime: needsRuntime, model: false, sharpen: true })}>
+            {sharpen.model ? 'Update sharpen model' : 'Download sharpen model'}
+          </button>
+        )}
+      </div>
+      <p className="muted">
+        The noise model reduces noise and the sharpen model sharpens stars and detail. A
+        download also fetches ONNX Runtime when this computer has none and no path is entered
+        below.
+      </p>
       <div className="database-config">
         <label htmlFor="desktop-worker-onnxruntime">ONNX Runtime path</label>
         <input

@@ -12,9 +12,15 @@ export const processingCapabilitiesKey = ['rc-astro-capabilities'] as const;
 
 /** Seiza's noise model among the providers. */
 export const NOISE_MODEL_PROVIDER = 'noise-model';
+/** Seiza's sharpen model among the providers. */
+export const SHARPEN_MODEL_PROVIDER = 'sharpen-model';
+
+/** GraXpert among the providers. */
+export const GRAXPERT_PROVIDER = 'graxpert';
 
 /** The categories in the order a chain runs them. */
 export const PROCESSING_CATEGORIES: ReadonlyArray<{ category: ProcessingCategory; label: string }> = [
+  { category: 'background', label: 'Background extraction' },
   { category: 'sharpen', label: 'Sharpening' },
   { category: 'denoise', label: 'Noise reduction' },
   { category: 'star_removal', label: 'Star removal' },
@@ -23,7 +29,9 @@ export const PROCESSING_CATEGORIES: ReadonlyArray<{ category: ProcessingCategory
 /** The category of each provider PSF Guard knows, for a server that sends no
  *  provider list and for a saved step the server no longer lists. */
 const knownCategories: Record<string, ProcessingCategory> = {
+  [GRAXPERT_PROVIDER]: 'background',
   bxt: 'sharpen',
+  [SHARPEN_MODEL_PROVIDER]: 'sharpen',
   nxt: 'denoise',
   [NOISE_MODEL_PROVIDER]: 'denoise',
   sxt: 'star_removal',
@@ -42,7 +50,8 @@ function categoryRank(category: ProcessingCategory | undefined): number {
   return rank < 0 ? PROCESSING_CATEGORIES.length : rank;
 }
 
-/** A chain's steps in run order: sharpen, denoise, then remove stars. */
+/** A chain's steps in run order: extract the background, sharpen, denoise,
+ *  then remove stars. */
 export function orderedSteps(
   steps: RcAstroProcessing['steps'],
   providers: readonly ProcessingProvider[] = [],

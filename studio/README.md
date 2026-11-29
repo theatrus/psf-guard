@@ -19,10 +19,10 @@ cargo build --release -p psf-studio
 
 ### macOS
 
-On macOS, build the application, with `psf-guard` inside it:
+On macOS, build the application:
 
 ```bash
-./bundle-macos.sh ../target/release/psf-guard
+./bundle-macos.sh
 ```
 
 The script prints where it wrote `PSF Studio.app`. The application answers
@@ -54,8 +54,6 @@ cargo build --locked --release -p psf-studio
 .\target\release\psf-studio.exe
 ```
 
-To open stacks from PSF Guard and use its processing tools, put
-`psf-guard-cli.exe` beside Studio or add the CLI's folder to your PATH.
 To open Studio from PSF Guard's `psf-studio://` links, register the executable
 for your Windows account. Run the script again if you move the executable.
 
@@ -69,21 +67,345 @@ the image in SDR sRGB. HDR export is available.
 
 ## Open a picture
 
-Open a picture in any of three ways:
+Open a picture in any of four ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
   Studio** over the color stacks.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
-  its name.
+  its name. A color camera's stack is one file with three planes; see
+  [Open a color camera's stack](#open-a-color-cameras-stack).
+- In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
+  workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
 
-PSF Studio can prepare local FITS and XISF stacks on its own. Opening a
-target from a PSF Guard server, running processing tools, and calibrating
-color require the PSF Guard CLI. Studio looks for the CLI in
-`--psf-guard`, the `PSF_GUARD` environment variable, beside Studio, and
-on your PATH. If you use the macOS copy bundled with PSF Guard, Studio
-also looks inside the app bundle.
+PSF Studio prepares pictures and runs the processing tools itself; it
+needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
+NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
+command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
+environment variable, on your PATH and in RC-Astro's own install folders.
+The Tools controls say why a tool cannot run, such as a missing license.
+
+## Open a color camera's stack
+
+Click **Open** and choose the stack file of a one-shot-color camera: a FITS
+or XISF file with three planes. PSF Studio splits it into channel stacks
+and opens them as the picture's inputs:
+
+- **Red, green and blue**, when the stack's `FILTER` header is a broadband
+  filter's or it has none. The recipes are **RGB** and **RGB with RGB
+  stars**. Colors are calibrated against Gaia when the star catalog is
+  installed and the stack can be plate solved.
+- **H-alpha and OIII**, when the `FILTER` header is a dual-band filter's,
+  such as `L-eXtreme`, `L-eNhance`, `L-Ultimate`, `ALP-T` or `NBZ`. A file
+  with no `FILTER` header is judged by its name. The recipe is
+  **Narrowband**, with the HOO and Foraxx-HOO palettes. PSF Studio
+  separates the two lines by how a Sony IMX571 color sensor records each.
+- **SII and OIII**, when the name is a filter's that passes those two
+  lines, such as `C2` or `SII-OIII`.
+
+To choose another mode, open **Setup**. **One-shot-color stacks** lists the
+stack with its filter and three modes. Click a mode. PSF Studio opens the
+same files as another picture with that mode's inputs, and keeps the
+picture you were in as it was.
+
+Open a broadband stack and a dual-band stack of one target together to get
+red, green, blue, H-alpha and OIII in one picture, for **Narrowband with
+RGB stars**. The stacks are registered to the first file.
+
+A picture opened from a PSF Guard server has no mode control in Setup: the
+server splits the stack. Choose the mode with **Split into** on the stack's
+card in PSF Guard.
+[One-shot-color processing](../docs/design/osc-processing.md) explains the
+split and what its defaults assume.
+
+## Extract the background
+
+Select a **Background extraction** step under an input to choose how Studio
+finds the sky's background. A change of **Method** or of its settings takes
+effect when the tools run. **Amount** sets how much of the correction is
+applied, and needs no run.
+
+| Method | What it does | Use it for |
+|---|---|---|
+| **Surface** | Fits a plane or a gentle curve through quiet patches of sky. | An even gradient across the frame. |
+| **Multiscale** | Models the background from the whole frame down to **Scale**, and leaves stars and objects smaller than about half of **Scale** out. | A glow from one corner, or a gradient a curve cannot follow. |
+| **GraXpert** | Runs GraXpert's AI background model on each input. | A complex gradient, when you have GraXpert installed. |
+
+Regions you draw with **Draw a region** are kept out of the Surface and
+Multiscale fits. They do not apply to GraXpert.
+
+### Use a reference image
+
+With **Multiscale**, you can give Studio a reference image: another picture
+of the same sky that does not have this picture's gradient, such as a wider
+field or a survey image. Studio then models what this picture has and the
+reference has not. An object of any size stays in the picture, and you can
+set **Scale** much smaller.
+
+The reference must:
+
+- show the same sky as the picture, or part of it;
+- be linear: as stacked, not stretched;
+- have no gradient of its own. A gradient in the reference is added to
+  your picture, and Studio cannot check for one.
+
+To use one:
+
+1. Select the **Background extraction** step and choose **Multiscale**.
+2. Beside **Reference image**, click **Choose…** and choose a FITS, XISF or
+   TIFF file. Studio copies the file into the picture's folder, so the
+   picture keeps working when the original moves, and a workspace file
+   carries it.
+3. Run the tools.
+
+Studio places the reference on the picture by the two images' plate
+solutions:
+
+- **The reference's** is the one in its header. When the header has none,
+  Studio plate solves the file from its stars as soon as you choose it,
+  which can take a minute and needs the star catalog and the blind index
+  from **Settings**. Studio keeps that solution with the picture. A file
+  that has no plate solution and cannot be solved is not taken as the
+  reference, and the status line shows why.
+- **The picture's** is the plate solve of its first stack, which Studio
+  makes when the tools run if the picture has none yet.
+
+- Red, green and blue are each fitted against the same channel of a color
+  reference. Every other input, such as luminance or H-alpha, is fitted
+  against the mean of the reference's three channels. A mono reference is
+  used for every input.
+- The reference's brightness scale and pedestal need not match the
+  picture's: Studio finds the factor between them from the stars and
+  objects both show.
+- Where the reference does not cover the picture, the model continues from
+  the sky the reference does cover, so a gradient there is corrected less
+  well.
+
+Click **Change…** to choose another file, or **Remove** to fit the picture
+alone again. Studio does not fetch survey images: download one yourself and
+choose the file.
+
+### Use GraXpert
+
+GraXpert is a separate program. Install [GraXpert](https://www.graxpert.com/),
+open it, choose **AI** as the interpolation method and run a background
+extraction once, so GraXpert downloads its background model. Studio never
+downloads the model, and shows why GraXpert cannot run until the model is
+on this computer.
+
+Studio looks for GraXpert in the `PSF_GUARD_GRAXPERT` environment variable,
+on your PATH and in GraXpert's own install folder
+(`/Applications/GraXpert.app` on macOS, `%ProgramFiles%\GraXpert` on
+Windows). Set `PSF_GUARD_GRAXPERT=off` to leave it out.
+
+- **Smoothing** sets how smooth the background model is, from 0, which
+  follows the sky most closely, to 1.
+- **Correction** subtracts the model from the input, or divides the input
+  by it. Division suits a gradient that scales with the signal, such as
+  vignetting.
+
+GraXpert runs once for each input, which takes about ten seconds for a
+26-megapixel stack. Studio keeps each result by the input, GraXpert's
+version, its model's version and these settings, so running the tools
+again with the same settings does not start GraXpert.
+
+## Crop and rotate a picture
+
+The Crop tool shows the whole picture with a frame over it. The picture is
+cropped only when you commit the frame.
+
+1. Click **Crop** in the tool strip at the canvas's left edge. The canvas
+   shows the whole picture, dimmed outside the frame. The frame starts as
+   the picture's current crop, so you can also widen a crop you set before.
+2. Set the frame:
+   - Drag a corner or a side to resize it.
+   - Drag inside it to move it.
+   - Drag outside it to rotate the picture under it.
+3. Press Return or click **Commit crop**. Studio crops the picture, as one
+   edit that Undo takes back, and puts the tool down so the canvas shows the
+   cropped picture. Press Escape or click **Cancel crop** to leave the
+   picture's crop as it was.
+
+If you take another tool in hand before you commit, Studio commits the
+frame and the status line says so. Undo restores the crop the picture had.
+
+The bar above the canvas has the tool's settings:
+
+- **Ratio** keeps the frame to a shape while you resize it: **Free**,
+  **Original** (the picture's own shape), **1:1**, **4:5**, **5:4**,
+  **3:2**, **2:3**, **4:3**, **3:4**, **16:9**, **9:16** or **Custom**.
+  Choosing a ratio fits the frame to it about its centre. With **Custom**,
+  click either number beside the menu, type a value and press Return.
+- **Swap** changes the ratio's width and height, so 3:2 becomes 2:3. With
+  **Free**, the frame's own width and height change.
+- **Guides** draws lines inside the frame to compose the picture by:
+  **None**, **Rule of thirds**, **Grid**, **Diagonals**, **Golden ratio**,
+  **Golden spiral** or **Centre cross**. With **Golden spiral**, click
+  **Flip spiral** to turn the spiral to the next of its eight orientations.
+  Guides follow the frame. They are not part of the picture, and no export
+  has them.
+- **Angle** turns the picture under the frame, from -45° to 45° clockwise.
+  Drag the slider, or click the number, type an angle and press Return.
+  **90° left** and **90° right** turn the picture a quarter turn. **Reset
+  angle** straightens the picture and undoes any quarter turns.
+
+The frame always stays inside the part of the picture every input covers.
+When you rotate the picture, Studio makes the frame smaller where the
+turned picture would not fill it, and gives the size back when you rotate
+the other way.
+
+The canvas and an export show the rotated crop. A picture rotated by
+quarter turns keeps its pixels as they are. At any other angle, each pixel
+is interpolated from the pixels around it:
+
+- **An export** is resampled with Lanczos-3, which keeps fine detail and
+  small stars close to how they were before the rotation. Studio limits
+  each pixel to the range of the pixels it was interpolated from, so a
+  bright star gets no dark ring.
+- **The canvas** is a preview. It interpolates each pixel from the four
+  around it, which is faster and slightly softer than the export. To judge
+  sharpness, look at an exported file.
+
+What a rotated crop does not change:
+
+- Masks, heals and protected regions stay on the sky they were painted on.
+  Studio keeps them in the uncropped picture's pixels and rotates them with
+  it. You can paint and heal on a rotated picture.
+- **Open in external editor** still writes the whole frame, upright and
+  without the crop, so the layer it adds lines up with the picture.
+
+What a rotated crop limits:
+
+- **Add › Layer › From a file…** takes only a file of the picture's whole
+  size while the crop is rotated. Studio refuses a file of the rotated
+  crop's size, such as an export of the picture, because it cannot place a
+  rotated file. The message shows the sizes.
+- The picture's preview on a PSF Guard server shows the largest upright
+  part of the rotated crop, not rotated. The histogram and the stretches
+  that Seiza resolves from the picture are measured from that same part.
+
+## Add a layer from an image file
+
+A layer can show an image file: a picture you retouched in another app, or
+any TIFF, PNG, FITS or XISF file.
+
+1. In the layers list, click **Layer** in the **Add** row, then **From a
+   file…**.
+2. Choose the file. It must be the size of the picture's whole frame, or of
+   its crop, as an export is. Studio refuses any other size and shows the
+   file's size and the picture's.
+
+Studio adds the layer on top of every layer. Set its opacity and blend,
+mask it, add adjustments to it, hide it or remove it like any layer.
+
+The picture keeps its own copy of the file, so you can move or delete the
+file you chose. While that file is still there, the layer follows it: save
+the file again in another app and the layer shows the new content within a
+few seconds.
+
+Studio reads the file's values as display values in the picture's working
+space, Rec. 2020 on the sRGB curve. A 32-bit float file may hold values
+above 1 for an HDR picture. Studio does not read a color profile from the
+file, so a file in another color space shows the wrong colors. A TIFF
+exported from Studio is in the working space.
+
+## Edit a picture in another app
+
+1. Select **Final picture**, or any row, and click **Open in external
+   editor**. For a row other than Final picture, the button is in the row's
+   **Export** section.
+2. Studio writes the picture as a 16-bit TIFF beside its document, adds a
+   layer on top of every layer that shows the file, and opens the file in
+   its default app, such as Photoshop. The file is the whole frame, without
+   the crop.
+3. Edit the file in that app and save it. The layer shows the edit.
+
+To go back to Studio's picture, hide or remove the layer. To edit the file
+again, select the layer and click **Open in external editor**. The file
+does not follow later changes to the layers beneath it: click **Open in
+external editor** on Final picture again to edit the current picture, which
+adds another file and another layer.
+
+For a picture on a PSF Guard server, Studio saves each layer's file to the
+project with the picture, and another computer downloads it when it opens
+the picture.
+
+## Move a picture to another computer
+
+A workspace file contains a whole picture: its document, its history, the
+files its file layers show and the channel stacks it was made from. It
+needs no PSF Guard server.
+
+- To write one, select **Final picture** and click **Export workspace…**.
+  Studio writes one `.psfstudio` file. The stacks are copied into it, so
+  the file is about as large as the stacks and the layers' files together.
+- To open one, click **Open**, then **Import workspace…**, or click
+  **Import workspace…** under **Final picture**. Studio checks every file
+  in the workspace against its list, opens it as a new picture in its
+  pictures folder, and prepares the picture from the stacks. Preparing runs
+  the picture's tools again; a tool this computer does not have is left to
+  run later.
+
+Studio refuses a workspace file that was changed or damaged and imports
+nothing from it. An imported picture's file layers show the copies the
+workspace brought and follow no file. A picture that was linked to a PSF
+Guard server keeps its link and can be saved back to that server.
+
+The format is described in
+[The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
+
+## Install catalogs and models
+
+PSF Studio calibrates colors against Gaia, plate solves a picture made
+from stack files, and runs the Seiza noise model and the Seiza sharpen
+model. Each needs files on your computer:
+
+| Item | Needed for |
+|---|---|
+| Gaia photometry | Color calibration |
+| Star catalog | Plate solving a picture made from stack files |
+| Blind index | Plate solving a stack file whose header does not record where it points |
+| Seiza noise model | The Seiza noise model tool, which reduces noise |
+| Seiza sharpen model | The Seiza sharpen model tool, which sharpens stars and detail |
+| ONNX Runtime | Running the Seiza noise model and the Seiza sharpen model |
+
+Click the **Settings** button at the right of the top bar, or
+**Settings…** on the start page. **Catalogs and models** shows each item,
+whether it is installed, its path and its size.
+
+- If PSF Studio is connected to a PSF Guard server on the same computer
+  and the server has an item, Studio reads the server's file where it is.
+  The row shows **Read from the PSF Guard server on this computer**. Studio
+  keeps no copy, and you do not need to click anything.
+- If a connected server on another computer has the item, click
+  **Download from *server***. The row shows the size of the download.
+- Otherwise click **Install**. Studio downloads the item from Seiza's
+  public downloads, or for ONNX Runtime from its release, and verifies it.
+
+A row shows the download's progress and a **Stop** button. Stop removes
+the partial download. If an install fails, the row shows the reason and
+the buttons again. A download from a server that lost its connection
+continues from the bytes it already has.
+
+Studio installs catalogs in Seiza's catalog folder
+(`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on macOS, or
+`SEIZA_CATALOG_DIR`) and the noise model, the sharpen model and ONNX
+Runtime in PSF Guard's noise model folder (`~/Library/Application Support/psf-guard/noise-model`
+on macOS, or `PSF_GUARD_NOISE_MODEL_DIR`). PSF Guard on the same computer
+reads both folders.
+
+Studio calibrates a picture when it prepares the picture's store. After
+you install a catalog, select an input and click **Run tools** to
+calibrate the open picture. When a picture was not calibrated because a
+catalog is missing, the Color calibration step shows an **Open Settings**
+button.
+After you install a model and ONNX Runtime, the Tools controls list the
+model's tool: **Seiza noise model** under Denoise, and **Seiza sharpen
+model** under Sharpen, beside BlurXTerminator. The sharpen model measures
+the stars of the image it sharpens, so it cannot run on an image with too
+few stars, such as one whose stars were removed. If Studio had already
+opened another copy of ONNX Runtime, restart Studio to use the new one.
 
 Studio saves your edits automatically. Open the same target or files again
 to resume editing. Studio stores pictures under
@@ -122,10 +444,18 @@ The canvas draws from the document:
   own painted mask.
 
 Each step's line says whether it is drawn or only recorded. Linear-stage
-steps are recorded only: they are heavy steps for the tile path. A heal
-copies from three brush radii to the right and does not yet match the
-brightness of its surroundings, because the canvas cannot read the image to
-measure it. The external editor button is disabled.
+steps are recorded only: they are heavy steps for the tile path.
+
+A heal copies from a source that Seiza chooses near the stroke, or from the
+point you pick with **Pick a point**. With **Copy** set to **Matched**,
+Studio measures what the copy needs so that it meets the brightness and
+color around the stroke. Studio measures the match in the background, so a
+long stroke does not stop the window: the heal copies its source as it is
+until the match is measured. A heal of an input copies its source as it is.
+
+**Open in external editor** exports the picture as a 16-bit TIFF, adds a
+layer that shows the file, and opens the file in its default app; see
+[Edit a picture in another app](#edit-a-picture-in-another-app).
 
 ## Run the native canvas
 
@@ -133,15 +463,24 @@ measure it. The external editor button is disabled.
 cargo run --release -p psf-studio
 ```
 
-Drag to pan. Scroll with Command held to zoom. Choose **Brush** and drag to
-paint a mask. Drag a band's slider to change its midtone; click a band's name
+Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
+tools are icons at the canvas's left edge: choose the Mask brush there and
+drag to paint the selected row's mask, or choose Crop to
+[crop and rotate the picture](#crop-and-rotate-a-picture). The bar above the canvas shows the
+settings of the tool in hand, such as the brush's Size, Feather and
+Opacity. Hold the pointer over an icon in the
+tool strip or the top bar to read its name and what it does; the top bar's
+groups and the three kinds of control are described under "The top bar and
+the tool strip" in the design record. Drag a band's slider to change its midtone; click a band's name
 to turn the band off.
 
 ## Open a tile store
 
-The canvas draws the synthetic document unless it is given a tile store, the
-file format of `crates/psf-studio-core/src/studio/store.rs`. Write part of the
-synthetic document to a store, then open it. The default is 12,000 by 8,000
+Started with no arguments, Studio opens the picture it had open last, or
+its start page when there is none. `--example` draws the synthetic document
+in place of a picture, and the benchmark draws it too. `--open` opens a tile
+store, the file format of `crates/psf-studio-core/src/studio/store.rs`. Write
+part of the synthetic document to a store, then open it. The default is 12,000 by 8,000
 pixels in eight bands, which takes 4.1 GB.
 
 ```bash
@@ -161,9 +500,11 @@ cargo run -- studio-store /path/to/master.fits --output /tmp/master.pgtiles
 
 The canvas takes the document's size, pyramid levels and bands from the
 store. One band is shown as a gray layer, three as red, green and blue, and
-any other count as that many layers, up to eight. Each band's stretch is
-Seiza's automatic midtones stretch, resolved from patches of the image at
-full resolution; the band's slider sets where the background lands.
+any other count as that many layers, up to eight. Each band starts with
+Seiza's **Layered, HDR** stretch at Seiza's values; **Background** sets
+where the sky lands. With the picture's HDR off, the stretch rolls off to
+SDR white. A stretch you add after a band's first one, and a new Output
+stretch, start as **Generalized hyperbolic**.
 
 ## Drive Studio from an assistant on macOS
 
@@ -183,14 +524,28 @@ Then register the server with Claude Code, from this directory:
 claude mcp add psf-studio -- "$PWD/target/release/psf-studio-mcp"
 ```
 
+`studio_crop` drives the Crop tool: it takes the tool in hand, sets the
+ratio, the guides, the angle and the frame, drags a handle, commits or
+cancels, and can send a drag of the pointer or a press of Return or Escape
+to the window.
+
 The server's tools open a window on a copy of a document (`studio_open`),
 read what it shows (`studio_state`), select rows and change settings
-(`studio_select`, `studio_set_step`, `studio_set_layer`), wait until the
-canvas has caught up (`studio_wait_idle`), and return the canvas or a region
+(`studio_select`, `studio_set_step`, `studio_set_layer`), paint a stroke
+of the mask brush or the Heal tool (`studio_paint`, `studio_heal`), wait until the
+canvas has caught up (`studio_wait_idle`, which also waits for a heal's match
+to be measured), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
-(`studio_capture`, `studio_sample`). A window it opens runs `psf-studio`
-from beside the server, or `PSF_STUDIO_BIN`, with `psf-guard` from this
-repository's release build, or `PSF_GUARD`. It closes only windows it
+(`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
+what a canvas pane shows, such as a mask in gray). `studio_settings`
+returns the rows of Settings, `studio_install` installs one row, and
+`studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
+that shows an image file. `studio_set_background_reference` gives a
+Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
+external editor and adds its layer; it opens no app unless `launch` is
+true, so a test can write the file itself. `studio_export_workspace` and
+`studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
+from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 
 ## Run the measurements
@@ -251,8 +606,10 @@ Compare the shader's display transform with Little CMS and ColorSync:
 cargo run --release -p psf-studio-color -- results/color.json display-0.icc
 ```
 
-Run the canvas on a wide-gamut surface. `--output` is `srgb8`, `p3-8`,
-`p3-float` or `p3-extended`. Studio composes in Rec. 2020 on the sRGB
+On macOS the canvas's surface follows the attached displays: Display P3
+with extended range when one of them shows HDR, Display P3 when one shows
+wide gamut, and sRGB otherwise. `--output` chooses it instead: `srgb8`,
+`p3-8`, `p3-float` or `p3-extended`. Studio composes in Rec. 2020 on the sRGB
 curve, and the canvas maps the picture into the surface's primaries: sRGB
 for `srgb8`, Display P3 for the others. `p3-extended` also shows an HDR
 picture's highlights brighter than white.

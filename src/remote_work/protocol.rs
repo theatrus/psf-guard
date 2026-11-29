@@ -67,8 +67,8 @@ pub struct Offers {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stacking_release: Option<String>,
     /// Every provider of a processing step the worker runs, by category:
-    /// the RC-Astro tools again, and Seiza's noise model when ONNX Runtime
-    /// and a model are installed. A server sends a step only to a worker
+    /// the RC-Astro tools again, and each of Seiza's models, the noise
+    /// model and the sharpen model, when it and ONNX Runtime are installed. A server sends a step only to a worker
     /// that offers its provider at the version the step was planned with.
     /// A worker older than providers sends none; the server then reads its
     /// `rc_astro` tools as offers. `work` does not list

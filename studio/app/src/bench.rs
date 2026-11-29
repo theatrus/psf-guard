@@ -125,6 +125,7 @@ impl Bench {
                             radius: 14.0,
                             hardness: 0.5,
                             value: 1.0,
+                            blend: Default::default(),
                         });
                     }
                 }
@@ -140,6 +141,7 @@ impl Bench {
                     radius: 24.0,
                     hardness: 0.6,
                     value: 1.0,
+                    blend: Default::default(),
                 });
             }
             Phase::Pan(speed) => {

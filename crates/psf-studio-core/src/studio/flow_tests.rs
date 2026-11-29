@@ -272,7 +272,7 @@ fn settings_of_the_wrong_shape_are_refused() {
 }
 
 #[test]
-fn studio_starts_from_the_layered_stretch_and_keeps_a_chosen_one() {
+fn studio_starts_from_the_layered_hdr_stretch_and_keeps_a_chosen_one() {
     let settings: Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS).unwrap();
     let mut document = document_from_color_setup("Default", &settings, &["ha", "oiii"]).unwrap();
     let kinds = |document: &Document| -> Vec<String> {
@@ -296,13 +296,24 @@ fn studio_starts_from_the_layered_stretch_and_keeps_a_chosen_one() {
         first,
         serde_json::json!({ "model": { "type": "asinh", "black": 0.0, "white": 1.0, "strength": 50.0 } }),
     );
-    document.use_layered_stretch();
+    document.use_starting_stretch();
     let after = kinds(&document);
     assert_eq!(after[0], "asinh");
-    assert!(after[1..].iter().all(|kind| kind == "layered"));
+    assert!(after[1..].iter().all(|kind| kind == "layered-hdr"));
     assert_eq!(stretched_channel("ha"), "ha@stretched");
     // PSF Guard's settings take the layered stretch as any other.
     assert!(color_setup_from_document(&document).is_ok());
+    // An input with a stretch gets a later one of a kind drawn from
+    // samples; an input with none starts as Layered, HDR, with every
+    // setting written out.
+    let later = document.new_stretch_settings(Some("oiii"));
+    assert_eq!(later, super::starting_later_stretch_settings());
+    assert_eq!(later["model"]["type"], "ghs");
+    let first = document.new_stretch_settings(Some("file"));
+    assert_eq!(first, super::starting_settings(op::STRETCH));
+    assert_eq!(first["model"], super::starting_stretch("layered-hdr"));
+    assert_eq!(first["model"]["core_compression"], 0.7);
+    assert_eq!(first["model"]["knee"], 0.75);
 }
 
 fn plain_step(name: &str, band: Option<&str>, settings: Value) -> StepRecord {
@@ -494,4 +505,43 @@ fn an_inputs_program_lists_what_changes_it_in_order() {
     assert!(input_program(&document, "luminance")[0]["settings"]
         .get("strength")
         .is_none());
+}
+
+#[test]
+fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
+    let mut document = Document::new("Stars");
+    let stars = tool_step(json!({ "provider": "sxt" })).for_band("rgb");
+    document
+        .insert_step(StageKind::Linear, usize::MAX, stars)
+        .unwrap();
+    // Without a Star stretch the stars follow their channel's stretch.
+    assert!(!stars_follow_star_stretch(&document, "red"));
+    let before = input_program(&document, "red");
+
+    document.add_star_stretch();
+    for channel in ["red", "green", "blue"] {
+        assert!(stars_follow_star_stretch(&document, channel));
+    }
+    assert!(!stars_follow_star_stretch(&document, "ha"));
+    assert!(!stars_follow_star_stretch(&document, "red@stars"));
+    // Adding the Star stretch changes the program, so the store is
+    // prepared again with the stars linear.
+    let with = input_program(&document, "red");
+    assert_ne!(with, before);
+    assert_eq!(with.last().unwrap()["operation"], op::STAR_STRETCH);
+
+    // Its amount is drawn live, so it leaves the program as it was.
+    let id = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::STAR_STRETCH)
+        .unwrap()
+        .id;
+    assert!(document.set_step_settings(id, json!({ "amount": 1.0 })));
+    assert_eq!(input_program(&document, "red"), with);
+
+    // Turned off, the stars follow their channel's stretch again.
+    document.set_step_enabled(id, false);
+    assert_eq!(input_program(&document, "red"), before);
 }

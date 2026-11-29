@@ -1,9 +1,10 @@
 //! The window's panes.
 //!
-//! - **Left: one tree** of the whole document (`tree.rs`), top to bottom in
-//!   the order the picture is made: each input with its steps, the layers of
-//!   the Combine stage, then the Finish steps. An edit that belongs to one
-//!   input or one layer is indented under it.
+//! - **Left: one tree** of the whole document (`tree.rs`): each input with
+//!   its steps, the layers of the Combine stage, then the Finish steps. An
+//!   edit that belongs to one input or one layer is indented under it.
+//!   Within an input and within the layers the order is a layer panel's:
+//!   the first to run or to be drawn is at the bottom.
 //! - **Middle: the canvas**, split into one or more panes. A pane shows the
 //!   result up to the selected row, unless it is pinned.
 //! - **Right: the selected row's controls** (`inspector.rs`).
@@ -22,14 +23,14 @@ use crate::studio_model::{
     band_layer, channel_label, color_from_hue, document_from_color_setup, flow_operations, hue_of,
     layer_name, panes, plan, BlendMode, ChannelPlan, CropRecord, Document, LayerRecord,
     LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, Row, SharedMask, Split, StackEntry,
-    StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, View,
+    StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{output_stretch, tone_step};
+use crate::{color_steps, multiscale_step, output_stretch, tone_curve_step, tone_step};
 use gpui::{
-    canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
-    MouseDownEvent, Rgba, SharedString, Window,
+    canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
+    Rgba, SharedString, Window,
 };
-use seiza_compose::picture::{Blend, FinishKind, FinishStep, LayerHeal, Segment};
+use seiza_compose::picture::{Blend, FinishKind, FinishStep, LayerHeal, Segment, SegmentBlend};
 use seiza_stretch::StretchModel;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -43,6 +44,11 @@ pub(super) const TEXT: u32 = 0xd8dee6;
 pub(super) const QUIET: u32 = 0x8a93a0;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
+/// The ground of a warning: something is not shown as the document has it.
+pub(super) const WARNING: u32 = 0x7a4a12;
+/// The ground of a pane's marker while the view stretch draws the pane:
+/// what is shown is not what the document keeps.
+pub(super) const VIEW_ONLY: u32 = 0x5b4b8a;
 
 /// The adjustments offered in the Combine stage, for one layer or for the
 /// layers beneath: the name and what the canvas does.
@@ -65,11 +71,13 @@ pub(super) const BALANCE_CONTROLS: [(&str, &str, f64, f64); 3] = [
 /// blue, as a narrowband palette's green excess is taken out.
 pub(super) const GREEN_REDUCTION: &str = flow_operations::GREEN_REDUCTION;
 
+/// A new step of `name`, with the settings a step of that name starts
+/// with: the core crate's, the one place that has them.
 pub(super) fn operation(name: &str, accepts: Accepts) -> StepRecord {
     StepRecord::new(StepKind::Operation {
         operation: name.to_string(),
         accepts,
-        settings: serde_json::Value::Null,
+        settings: crate::studio_model::starting_settings(name),
     })
 }
 
@@ -77,14 +85,20 @@ pub(super) fn operation(name: &str, accepts: Accepts) -> StepRecord {
 /// combined picture, linked across the channels. It needs no samples of the
 /// picture, so the canvas draws it at once.
 pub(super) fn output_stretch_step() -> StepRecord {
-    StepRecord::new(StepKind::Operation {
-        operation: flow_operations::OUTPUT_STRETCH.to_string(),
-        accepts: Accepts::Display,
-        settings: serde_json::json!({
-            "model": new_stretch("ghs"),
-            "color_strategy": "linked",
-        }),
-    })
+    operation(flow_operations::OUTPUT_STRETCH, Accepts::Display)
+}
+
+/// A new Stretch step for the input `band` of `document`: Layered, HDR for
+/// the input's first stretch, and a generalized hyperbolic stretch after
+/// another stretch. The core crate chooses.
+pub(super) fn stretch_step(document: &Document, band: Option<&str>) -> StepRecord {
+    let mut step = StepRecord::new(StepKind::Operation {
+        operation: flow_operations::STRETCH.to_string(),
+        accepts: Accepts::Linear,
+        settings: document.new_stretch_settings(band),
+    });
+    step.band = band.map(str::to_string);
+    step
 }
 
 /// PSF Guard's built-in default color setup.
@@ -98,8 +112,8 @@ pub(super) fn flow_document(inputs: &[String]) -> Document {
     let settings = serde_json::from_str(DEFAULT_COLOR_SETUP).expect("the default setup is JSON");
     let mut document = document_from_color_setup("Untitled", &settings, &channels)
         .expect("the default setup makes a document");
-    // Studio starts from the layered stretch.
-    document.use_layered_stretch();
+    // Studio starts from the Layered, HDR stretch.
+    document.use_starting_stretch();
     // When no palette fits the inputs, each still gets a layer in a color
     // of its own, so nothing a store holds is left out of the first picture.
     let plain: Vec<Uuid> = document
@@ -143,7 +157,7 @@ pub(super) fn brand_mark() -> Arc<gpui::Image> {
 const MAX_PICTURE_NAME: usize = 120;
 
 /// The names documents had before they were named after their picture.
-const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
+pub(super) const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
 
 impl Studio {
     /// The picture's name: the document's, or for a document named after
@@ -183,6 +197,31 @@ pub(super) fn swatch(color: [f32; 3], alpha: f32) -> Rgba {
     }
 }
 
+/// The settings of a Deconvolution step, as Seiza reads them: the setting,
+/// its label, and the ends of its slider. Seiza takes wider values than
+/// the sliders reach; these are the ones worth trying.
+pub(super) const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
+    ("psf_fwhm_pixels", "Star width", 0.5, 12.0),
+    ("iterations", "Passes", 1.0, 30.0),
+    ("amount", "Amount", 0.0, 1.0),
+    ("noise_fraction", "Noise floor", 0.0, 0.02),
+    ("max_correction", "Max change", 1.0, 5.0),
+];
+
+/// A new Deconvolution step's settings: Seiza's conservative settings at
+/// the star width PSF Guard starts a stack's deconvolution with.
+pub(super) fn new_deconvolution() -> serde_json::Value {
+    crate::studio_model::starting_settings(flow_operations::DECONVOLUTION)
+}
+
+/// The value a Deconvolution step has for `key`: the one it stores, or the
+/// one a new step starts with. Seiza refuses a step that leaves a setting
+/// out, so a slider that shows this value writes a whole step when it
+/// moves. `low` is for a setting with no number.
+pub(super) fn deconvolution_value(settings: &serde_json::Value, key: &str, low: f64) -> f64 {
+    crate::studio_model::step_setting(flow_operations::DECONVOLUTION, settings, key).unwrap_or(low)
+}
+
 /// The range of an operation's amount, for the operations the canvas draws.
 pub(super) fn amount_range(operation: &str) -> Option<(f32, f32)> {
     match operation {
@@ -206,19 +245,12 @@ fn amount_key(operation: &str) -> &'static str {
     }
 }
 
-/// An operation's amount from its settings, or the amount a new one starts
-/// with.
+/// An operation's amount from its settings, or the amount a step of the
+/// operation runs with when it stores none: the core crate's value. 0 for
+/// an operation with no amount.
 pub(super) fn amount_in(operation: &str, settings: &serde_json::Value) -> f32 {
-    let start = match operation {
-        "Saturation" => 1.4,
-        flow_operations::BACKGROUND => 1.0,
-        flow_operations::STAR_STRETCH => 5.0,
-        _ => 0.5,
-    };
-    settings
-        .get(amount_key(operation))
-        .and_then(serde_json::Value::as_f64)
-        .map_or(start, |amount| amount as f32)
+    crate::studio_model::step_setting(operation, settings, amount_key(operation))
+        .map_or(0.0, |amount| amount as f32)
 }
 
 pub(super) fn amount(step: &StepRecord) -> f32 {
@@ -242,9 +274,10 @@ fn with_amount(operation: &str, settings: &serde_json::Value, amount: f32) -> se
     serde_json::Value::Object(settings)
 }
 
-/// The stretches Seiza has that work on samples alone, as a person
-/// chooses between them: Seiza's name for the stretch, and a label. The
-/// layered stretch is not here: it needs the image, so the engine draws it.
+/// Seiza's stretches, as a person chooses between them: Seiza's name for
+/// the stretch, and a label. The two layered stretches need the whole
+/// image, so they are offered for an input, which PSF Guard stretches when
+/// it prepares the store, and not for an output stretch.
 pub(super) const STRETCHES: [(&str, &str); 11] = [
     ("auto-mtf", "Automatic midtones"),
     ("median-anchor", "Median anchor"),
@@ -262,21 +295,25 @@ pub(super) const STRETCHES: [(&str, &str); 11] = [
 /// The step setting that holds the sky floor of a stretch with none of its
 /// own: beside the stretch's model, which Seiza reads, and which PSF Guard's
 /// settings leave out.
-pub(super) const SKY_FLOOR: &str = "sky_floor";
+pub(super) const SKY_FLOOR: &str = crate::studio_model::SKY_FLOOR;
+
+/// The sky floor a Stretch step runs with: its own, or none.
+pub(super) fn sky_floor(settings: &serde_json::Value) -> f64 {
+    crate::studio_model::sky_floor(settings)
+}
 
 /// The core compression's threshold, from and to, in noise sigmas.
 pub(super) const CORE_THRESHOLD: (f64, f64) = (5.0, 1000.0);
 
 /// The key of a stretch step's core compression, kept beside its model.
-pub(super) const CORE_COMPRESSION: &str = "core_compression";
+pub(super) const CORE_COMPRESSION: &str = crate::studio_model::CORE_COMPRESSION;
 
 /// A stretch step's core compression, when it takes out any of the core's
 /// range.
 pub(super) fn core_compression(
     settings: &serde_json::Value,
 ) -> Option<seiza_stretch::CoreCompression> {
-    let core: seiza_stretch::CoreCompression =
-        serde_json::from_value(settings.get(CORE_COMPRESSION)?.clone()).ok()?;
+    let core = crate::studio_model::core_compression(settings);
     (core.amount > 0.0).then_some(core)
 }
 
@@ -300,6 +337,53 @@ pub(super) fn sky_floor_stage(floor: f64) -> Option<StretchModel> {
     })?
 }
 
+/// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
+/// picture's headroom, as Seiza names the setting: a brightness the stretch
+/// receives, between its black point (0) and its white point (1).
+pub(super) const GHS_HEADROOM_START: &str = "headroom_start";
+
+/// The share of the picture's headroom, in stops, that the brightest sample
+/// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
+pub(super) const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
+
+/// Whether `key` is one of a stretch's HDR settings, which have sliders
+/// only on an input's first Stretch step and only while the picture is HDR.
+pub(super) fn is_hdr_setting(key: &str) -> bool {
+    key == GHS_HEADROOM_START || key == GHS_HEADROOM_STRENGTH
+}
+
+/// The value the slider of a generalized hyperbolic stretch's HDR setting
+/// `key` shows. A stretch with no **Headroom from** of its own leaves
+/// its SDR shape at the picture's `knee`, so the slider shows the
+/// brightness where the stretch's curve reaches that knee. **Headroom
+/// strength** is 1 until it is set.
+pub(super) fn ghs_hdr_value(model: &serde_json::Value, key: &str, knee: f64) -> f64 {
+    if let Some(value) = model[key].as_f64() {
+        return value;
+    }
+    if key == GHS_HEADROOM_STRENGTH {
+        return 1.0;
+    }
+    let curve = serde_json::from_value::<StretchModel>(model.clone())
+        .ok()
+        .and_then(|model| {
+            seiza_stretch::StretchConfig {
+                model,
+                color_strategy: Default::default(),
+                max_analysis_samples: 1,
+            }
+            .resolve_explicit(1)
+            .ok()
+        })
+        .map(|plan| plan.curves()[0]);
+    match curve {
+        Some(seiza_stretch::ResolvedCurve::Ghs(ghs)) => ghs.input_at(knee),
+        // With no stretch factor the curve is linear between the black and
+        // white points, and reaches the knee at the knee.
+        _ => knee,
+    }
+}
+
 /// The settings of one of Seiza's stretches that a slider sets: Seiza's
 /// name for the setting, a label, and the range the slider covers.
 pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f64, f64)] {
@@ -315,15 +399,10 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
-            ("knee", "Lift above white starts at", 0.5, 0.95),
+            ("knee", "Knee", 0.5, 0.95),
             ("core_compression", "Core compression", 0.0, 1.0),
-            (
-                "core_threshold",
-                "Compression starts at, sigmas",
-                10.0,
-                500.0,
-            ),
-            ("core_scale", "Compressed structure, pixels", 2.0, 64.0),
+            ("core_threshold", "Core from, σ", 10.0, 500.0),
+            ("core_scale", "Core size, px", 2.0, 64.0),
             ("sky_floor", "Sky floor", 0.0, 0.5),
         ],
         "auto-mtf" => &[
@@ -332,19 +411,22 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
         ],
         "median-anchor" => &[
             ("target_median", "Background", 0.05, 0.5),
-            ("black_point_sigma", "Black point, sigmas", 0.5, 6.0),
+            ("black_point_sigma", "Black point, σ", 0.5, 6.0),
             ("curves_boost", "Curves boost", 0.0, 0.9),
             ("hdr_amount", "Highlight compression", 0.0, 1.0),
-            ("hdr_knee", "Compression starts at", 0.3, 0.95),
+            ("hdr_knee", "Compress from", 0.3, 0.95),
         ],
         "ghs" => &[
             ("stretch_factor", "Stretch factor", 0.0, 10.0),
             ("local_intensity", "Local intensity", -5.0, 15.0),
             ("symmetry_point", "Symmetry point", 0.0, 1.0),
-            ("protect_shadows", "Protect shadows below", 0.0, 1.0),
-            ("protect_highlights", "Protect highlights above", 0.0, 1.0),
+            ("protect_shadows", "Protect below", 0.0, 1.0),
+            ("protect_highlights", "Protect above", 0.0, 1.0),
             ("black", "Black point", 0.0, 0.5),
             ("white", "White point", 0.5, 1.0),
+            // The HDR settings: see `is_hdr_setting`.
+            (GHS_HEADROOM_START, "Headroom from", 0.0, 1.0),
+            (GHS_HEADROOM_STRENGTH, "Headroom amount", 0.0, 1.0),
         ],
         "linear" => &[
             ("black", "Black point", 0.0, 0.5),
@@ -374,37 +456,17 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
     }
 }
 
-/// One of Seiza's stretches with the settings a new one starts with.
+/// One of Seiza's stretches with the settings a new one starts with. The
+/// values are the core crate's, the one place that has them.
 pub(super) fn new_stretch(kind: &str) -> serde_json::Value {
-    use serde_json::json;
-    match kind {
-        "auto-mtf" => json!({ "type": kind, "target_median": 0.2, "shadows_clip": -2.8 }),
-        "median-anchor" => json!({
-            "type": kind, "target_median": 0.25, "black_point_sigma": 2.7,
-            "curves_boost": 0.0, "hdr_amount": 0.0, "hdr_knee": 0.75, "normalize": false,
-        }),
-        "ghs" => json!({
-            "type": kind, "stretch_factor": 1.0, "local_intensity": 4.0, "symmetry_point": 0.2,
-            "protect_shadows": 0.0, "protect_highlights": 1.0, "black": 0.0, "white": 1.0,
-        }),
-        "linear" => json!({ "type": kind, "black": 0.0, "white": 1.0 }),
-        "asinh" => json!({ "type": kind, "black": 0.0, "white": 1.0, "strength": 50.0 }),
-        "percentile-asinh" => json!({
-            "type": kind, "black_percentile": 0.001, "white_percentile": 0.999, "strength": 50.0,
-        }),
-        "mtf" => json!({ "type": kind, "shadows": 0.0, "midtone": 0.25, "highlights": 1.0 }),
-        "ht" => json!({ "type": kind, "shadows": 0.0, "midtone": 0.5, "highlights": 1.0 }),
-        "layered" => json!({
-            "type": kind, "target_background": 0.15, "aggressiveness": 0.5,
-            "dynamic_range_compression": 0.0, "contrast_recovery": 0.0,
-        }),
-        "layered-hdr" => json!({
-            "type": kind, "target_background": 0.15, "aggressiveness": 0.5,
-            "contrast_recovery": 0.0, "knee": 0.75,
-            "core_compression": 0.7, "core_threshold": 100.0, "core_scale": 12.0,
-        }),
-        _ => json!({ "type": "identity" }),
-    }
+    crate::studio_model::starting_stretch(kind)
+}
+
+/// The value a stretch has for `key`: the one its model stores, or the one
+/// a stretch of its kind starts with, when a step from an older setup
+/// stores its kind alone. `low` is for a setting with no number.
+pub(super) fn stretch_value(model: &serde_json::Value, key: &str, low: f64) -> f64 {
+    crate::studio_model::stretch_setting(model, key).unwrap_or(low)
 }
 
 /// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
@@ -414,7 +476,7 @@ fn keep_stretch_valid(model: &mut serde_json::Value, changed: &str) {
     if model["type"] != "ghs" {
         return;
     }
-    let value = |model: &serde_json::Value, key: &str| model[key].as_f64().unwrap_or(0.0);
+    let value = |model: &serde_json::Value, key: &str| stretch_value(model, key, 0.0);
     let symmetry = value(model, "symmetry_point");
     match changed {
         "protect_shadows" => model["protect_shadows"] = value(model, changed).min(symmetry).into(),
@@ -476,7 +538,7 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
         ) if operation == flow_operations::NARROWBAND => settings["balance"].is_object(),
         (StepKind::Operation { operation, .. }, StageKind::Stretch) => {
             operation == flow_operations::STRETCH
-                || (operation == flow_operations::STAR_STRETCH && bands.has_star_layer())
+                || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
         }
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
             adjustment_kind(operation).is_some()
@@ -495,6 +557,9 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
             operation == "Curves"
                 || operation == "Saturation"
                 || operation == tone_step::OPERATION
+                || color_steps::is_color_step(operation)
+                || multiscale_step::is_multiscale(operation)
+                || operation == tone_curve_step::OPERATION
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
                     && output_stretch::config_of(settings)
@@ -529,16 +594,25 @@ pub(super) fn band_of_row(row: usize) -> Option<usize> {
 
 /// A stroke's path as the segments the canvas draws.
 fn segments(stroke: &Stroke) -> Vec<Segment> {
+    // A stroke with a strength raises the mask to it, or lowers the mask
+    // by it, once along its whole length. One without moves the mask all
+    // the way, its soft edge adding to what is beneath, as strokes made
+    // before strokes had a strength always did.
+    let (value, blend) = match (stroke.mode, stroke.opacity) {
+        (StrokeMode::Add, None) => (1.0, SegmentBlend::Toward),
+        (StrokeMode::Subtract, None) => (0.0, SegmentBlend::Toward),
+        (StrokeMode::Add, Some(opacity)) => (opacity.clamp(0.0, 1.0), SegmentBlend::Raise),
+        (StrokeMode::Subtract, Some(opacity)) => {
+            (1.0 - opacity.clamp(0.0, 1.0), SegmentBlend::Lower)
+        }
+    };
     let segment = |from: [f32; 2], to: [f32; 2]| Segment {
         from,
         to,
         radius: stroke.radius,
         hardness: stroke.hardness,
-        value: if stroke.mode == StrokeMode::Add {
-            1.0
-        } else {
-            0.0
-        },
+        value,
+        blend,
     };
     match stroke.points.as_slice() {
         [] => Vec::new(),
@@ -567,12 +641,49 @@ fn tool_plane(bands: &Bands, step: Uuid, channel: u8, stars: bool) -> Option<usi
         .map(|(_, plane)| plane)
 }
 
-/// The words for a tool step whose result the canvas does not have.
-fn not_run(step: &StepRecord, on: &str) -> String {
-    format!(
-        "{} on {on}, which has not run for these edits",
-        step.kind.name()
-    )
+/// How an entry of a scene's left-out list ends when it is a tool step
+/// whose result the canvas does not have. A pane's label lists those apart,
+/// as tools to run.
+pub(super) const NOT_RUN: &str = " (not run)";
+
+/// How the left-out entry of an output stretch ends while it waits for the
+/// layers beneath it to be sampled.
+pub(super) const SAMPLING_BENEATH: &str = "(sampling the layers beneath)";
+
+/// The words for a tool step whose result the canvas does not have: the
+/// tool, and the layer it runs on when it is one layer's own step.
+fn not_run(step: &StepRecord, on: Option<&str>) -> String {
+    match on {
+        Some(on) => format!("{} on {on}{NOT_RUN}", step.kind.name()),
+        None => format!("{}{NOT_RUN}", step.kind.name()),
+    }
+}
+
+/// A pane label's lines for what its scene leaves out: the tools to run,
+/// what else is not drawn, and what only an export draws. `omitted` is the
+/// scene's list, and `gpu_left_out` how many parts the GPU could not draw.
+fn left_out_lines(omitted: &[String], gpu_left_out: usize) -> Vec<String> {
+    let (to_run, not_drawn): (Vec<&str>, Vec<&str>) = omitted
+        .iter()
+        .map(String::as_str)
+        .partition(|words| words.ends_with(NOT_RUN));
+    let to_run: Vec<&str> = to_run
+        .into_iter()
+        .map(|words| words.trim_end_matches(NOT_RUN))
+        .collect();
+    let mut lines = Vec::new();
+    if !to_run.is_empty() {
+        lines.push(format!("To run: {}", to_run.join(", ")));
+    }
+    if !not_drawn.is_empty() {
+        lines.push(format!("Not drawn: {}", not_drawn.join(", ")));
+    }
+    match gpu_left_out {
+        0 => {}
+        1 => lines.push("1 part only in exports".to_string()),
+        parts => lines.push(format!("{parts} parts only in exports")),
+    }
+    lines
 }
 
 /// What a scene's narrowband balance is resolved from: the balance's
@@ -671,6 +782,31 @@ pub(super) fn beneath_other_layers(document: &Document) -> std::collections::Has
     found
 }
 
+/// The steps of the adjustment layers on top of the stack, by their ids: the
+/// shown layers outside any group, above which only such layers lie, that
+/// change the picture as a Finish step does.
+fn steps_on_top(document: &Document) -> std::collections::HashSet<Uuid> {
+    document
+        .layers()
+        .iter()
+        .rev()
+        .filter(|layer| layer.visible)
+        .map_while(|layer| {
+            layer
+                .source
+                .adjustment_step()
+                .filter(|step| layer.group.is_none() && is_step_layer(step))
+        })
+        .map(|step| step.id)
+        .collect()
+}
+
+/// Whether a step is Tone with Texture, which measures the picture's noise.
+fn has_texture(step: &StepRecord) -> bool {
+    matches!(&step.kind, StepKind::Operation { operation, settings, .. }
+        if operation == tone_step::OPERATION && tone_step::from_settings(settings).texture != 0.0)
+}
+
 /// An output stretch step's settings, when it is one.
 fn output_stretch_config(step: &StepRecord) -> Option<seiza_stretch::StretchConfig> {
     match &step.kind {
@@ -707,17 +843,16 @@ fn finish_kind(
             Err(why) => {
                 omitted.push(match why {
                     output_stretch::NotDrawn::NeedsSamples => {
-                        "an output stretch, until the picture has been sampled".to_string()
+                        "output stretch (sampling the picture)".to_string()
                     }
                     output_stretch::NotDrawn::NeedsSamplesBeneath => {
-                        "an output stretch, until the layers beneath it have been sampled"
-                            .to_string()
+                        format!("output stretch {SAMPLING_BENEATH}")
                     }
                     output_stretch::NotDrawn::Refused(reason) => {
-                        format!("an output stretch Seiza could not resolve: {reason}")
+                        format!("output stretch ({reason})")
                     }
                     output_stretch::NotDrawn::NeedsImage => {
-                        "an output stretch that needs the engine".to_string()
+                        "output stretch (exports only)".to_string()
                     }
                 });
                 None
@@ -742,14 +877,33 @@ fn finish_kind(
             }
             FinishKind::Tone(tone)
         }
-        StepKind::Heal { offset, shift, .. } => FinishKind::Heal {
+        StepKind::Heal {
+            offset,
+            shift,
+            matched,
+            ..
+        } => FinishKind::Heal {
             offset: *offset,
             shift: std::array::from_fn(|channel| shift.get(channel).copied().unwrap_or(0.0)),
+            matched: heal_match(matched),
         },
         StepKind::Operation { operation, .. } if operation == "Saturation" => {
             FinishKind::Saturation(amount(step))
         }
-        StepKind::Operation { .. } => FinishKind::Curves(amount(step).clamp(-1.0, 1.0)),
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } if operation == tone_curve_step::OPERATION => {
+            FinishKind::ToneCurve(tone_curve_step::from_settings(settings))
+        }
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } => color_steps::finish_kind(operation, settings)
+            .or_else(|| multiscale_step::finish_kind(operation, settings))
+            .unwrap_or_else(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0))),
     })
 }
 
@@ -790,7 +944,7 @@ fn push_step_layer(
     let bands = context.bands;
     if crate::studio_model::is_tool_step(step) {
         if tool_plane(bands, step.id, 0, false).is_none() {
-            omitted.push(not_run(step, "the layers beneath it"));
+            omitted.push(not_run(step, None));
             return Pushed::Nothing;
         }
         let mask = mask_for(layer_strokes(layer));
@@ -884,10 +1038,43 @@ fn push_tool_image(
     step: Uuid,
     stars: bool,
 ) {
-    let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let channels: Vec<usize> = (0..3)
+    let channels = tool_planes(bands, step, stars);
+    push_channels(layers, layer_bands, layer_stretches, &channels, stars);
+}
+
+/// The tile channels of what a late tool step made, when the canvas has
+/// them: its result, or the stars it took out.
+fn tool_planes(bands: &Bands, step: Uuid, stars: bool) -> Vec<usize> {
+    (0..3)
         .map_while(|channel| tool_plane(bands, step, channel, stars))
-        .collect();
+        .collect()
+}
+
+/// The tile channels of the file a file layer shows, when the canvas has
+/// them: red, green and blue, or one gray channel.
+fn file_planes(bands: &Bands, layer: Uuid) -> Vec<usize> {
+    let planes = bands.derived_planes();
+    (0..3)
+        .map_while(|channel| {
+            planes
+                .iter()
+                .find(|(key, _)| key.kind == DerivedKind::File { layer, channel })
+                .map(|(_, plane)| *plane)
+        })
+        .collect()
+}
+
+/// Adds an image held as tile channels, channel by channel over black in
+/// the working space: three channels in their primaries, or one in white.
+/// With `stars`, each is screened over what is beneath it.
+fn push_channels(
+    layers: &mut Vec<Layer>,
+    layer_bands: &mut Vec<usize>,
+    layer_stretches: &mut Vec<Vec<Stretch>>,
+    channels: &[usize],
+    stars: bool,
+) {
+    let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for (index, channel) in channels.iter().enumerate() {
         let color = if channels.len() == 3 {
             primaries[index]
@@ -941,9 +1128,9 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
 }
 
 /// The planes of the stars of red, green or blue stretched by the document's
-/// star stretch, and of them reduced in full with `reduction`, when the
+/// star stretch, and of them reduced by `reduction`, when the
 /// stars layer `channel` shows has them: worked out from the whole image,
-/// so a plane not done yet is asked for in `wanted` and the stars are drawn
+/// so a plane not done yet is asked for in `asked` and the stars are drawn
 /// as their input is stretched until then. `None` for any other channel,
 /// with the star stretch off, or for a store that stretched its stars.
 fn stretched_stars_planes(
@@ -951,7 +1138,7 @@ fn stretched_stars_planes(
     bands: &Bands,
     channel: &str,
     reduction: Option<f32>,
-    wanted: &mut Vec<DerivedKey>,
+    asked: &mut LayerPlanes,
 ) -> Option<(usize, Option<(usize, f32)>)> {
     let colors = ["red", "green", "blue"];
     let pick = colors
@@ -998,11 +1185,11 @@ fn stretched_stars_planes(
         })
         .chain(stars.iter().map(|_| BandState::default()))
         .collect();
-    let key = |reduced: bool| DerivedKey {
+    let key = |reduced_milli: u32| DerivedKey {
         kind: DerivedKind::StretchedStars {
             pick,
             amount_milli: (strength * 1000.0).round() as u32,
-            reduced,
+            reduced_milli,
         },
         bands: starless.iter().chain(&stars).copied().collect(),
         states: states.clone(),
@@ -1014,16 +1201,84 @@ fn stretched_stars_planes(
             .into_iter()
             .find(|(known, _)| *known == key)
             .map(|(_, plane)| plane);
-        if found.is_none() {
-            wanted.push(key);
-        }
+        asked.note(key, found.is_some());
         found
     };
-    let plane = find(key(false))?;
+    let plane = find(key(0))?;
     let reduced = reduction
-        .filter(|amount| *amount > 0.0)
-        .and_then(|amount| Some((find(key(true))?, amount)));
+        .map(reduction_milli)
+        .filter(|milli| *milli > 0)
+        .and_then(|milli| {
+            reduced_plane(bands, key(milli), asked, |known| match known.kind {
+                DerivedKind::StretchedStars { reduced_milli, .. } if reduced_milli > 0 => {
+                    let mut same = known.clone();
+                    same.kind = key(milli).kind;
+                    (same == key(milli)).then_some(reduced_milli)
+                }
+                _ => None,
+            })
+        });
     Some((plane, reduced))
+}
+
+/// A star reduction in thousandths.
+fn reduction_milli(amount: f32) -> u32 {
+    (amount.clamp(0.0, 1.0) * 1000.0).round() as u32
+}
+
+/// The planes worked out from the whole image that a scene's layers look
+/// for as the scene is built: the stars of a layer stretched or reduced.
+///
+/// A plane a layer looks for is listed here whether or not the finished
+/// scene draws that layer. A tool's result can take the place of the layer,
+/// or of the whole stack, after the layer has looked for its planes. If
+/// such a plane were asked for while it is missing and dropped as unread
+/// once it is done, Studio would work it out again without end.
+#[derive(Default)]
+struct LayerPlanes {
+    /// The planes the canvas has.
+    found: Vec<DerivedKey>,
+    /// The planes not done yet.
+    wanted: Vec<DerivedKey>,
+}
+
+impl LayerPlanes {
+    /// Lists the plane `key` a layer looked for, as found or as wanted.
+    fn note(&mut self, key: DerivedKey, found: bool) {
+        let list = if found {
+            &mut self.found
+        } else {
+            &mut self.wanted
+        };
+        if !list.contains(&key) {
+            list.push(key);
+        }
+    }
+}
+
+/// The plane of stars reduced as `key` asks, drawn in full; until it is
+/// done, it is asked for in `asked` and the plane of the same stars at the
+/// nearest other reduction stands in, so moving the slider does not show
+/// the stars unreduced. `amount_of` gives the reduction of a known plane
+/// of the same stars, or `None` for any other plane.
+fn reduced_plane(
+    bands: &Bands,
+    key: DerivedKey,
+    asked: &mut LayerPlanes,
+    amount_of: impl Fn(&DerivedKey) -> Option<u32>,
+) -> Option<(usize, f32)> {
+    let known = bands.derived_planes();
+    if let Some((_, plane)) = known.iter().find(|(known, _)| *known == key) {
+        asked.note(key, true);
+        return Some((*plane, 1.0));
+    }
+    let target = amount_of(&key).unwrap_or(0);
+    asked.note(key, false);
+    known
+        .iter()
+        .filter_map(|(known, plane)| Some((amount_of(known)?, *plane)))
+        .min_by_key(|(milli, _)| milli.abs_diff(target))
+        .map(|(_, plane)| (plane, 1.0))
 }
 
 /// The layer a clipped layer or group is clipped to: the nearest layer
@@ -1067,6 +1322,17 @@ fn step_strokes(step: &StepRecord) -> Vec<Segment> {
         StepKind::Heal { stroke, .. } => segments(stroke),
         StepKind::Operation { .. } => mask_strokes(&step.mask),
     }
+}
+
+/// The strokes of a heal of one layer or of an input, each as strong as the
+/// step's opacity. Such a heal copies as much as its mask covers, so a
+/// stroke at half strength heals by half.
+fn heal_strokes(step: &StepRecord) -> Vec<Segment> {
+    let mut strokes = step_strokes(step);
+    for stroke in &mut strokes {
+        stroke.value *= step.opacity.clamp(0.0, 1.0);
+    }
+    strokes
 }
 
 /// What kind of mask a step has, in a word or two.
@@ -1161,7 +1427,7 @@ fn push_own_adjustments(
         };
         if !draws_step_mask(&step.mask) && behind.is_none() {
             omitted.push(format!(
-                "{operation} of {}, whose {} the canvas does not draw",
+                "{operation} of {} ({})",
                 owner.name,
                 mask_kind(&step.mask)
             ));
@@ -1225,10 +1491,9 @@ fn band_source(
     let (mut state, missing) = bands.state_after(band, &reached);
     for id in missing {
         if let Some((_, step)) = document.step(id) {
-            omitted.push(format!(
-                "the {} of {label}, which the store was not prepared with in this order",
-                step.kind.name().to_lowercase()
-            ));
+            // The store does not hold the input after this step: the step
+            // is new, or was moved, since the tools ran.
+            omitted.push(format!("{} of {label}{NOT_RUN}", step.kind.name()));
         }
     }
     let (plane, corrected) = bands.planes(band, state);
@@ -1252,13 +1517,16 @@ fn band_source(
         PlannedStretch::Document(steps) => steps
             .iter()
             .filter_map(|id| document.step(*id))
-            .flat_map(|(_, step)| match stretch_model(step) {
+            .enumerate()
+            .flat_map(|(at, (_, step))| match stretch_model(step) {
                 None => {
-                    omitted.push(format!("a stretch of {label} the canvas does not know"));
+                    omitted.push(format!("stretch of {label} (unknown kind)"));
                     Vec::new()
                 }
-                // A stretch with no sky floor of its own takes one after it,
-                // and core compression before it.
+                // A stretch with no sky floor of its own takes one after it.
+                // The first takes core compression before it: the
+                // compression reads maps of the input as stacked, so it
+                // has no place after a stretch.
                 Some(model) => {
                     let layered = matches!(
                         model,
@@ -1268,10 +1536,8 @@ fn band_source(
                         StepKind::Operation { settings, .. } if !layered => Some(settings),
                         _ => None,
                     };
-                    let floor = settings
-                        .and_then(|settings| settings[SKY_FLOOR].as_f64())
-                        .and_then(sky_floor_stage);
-                    let core = settings.and_then(core_compression);
+                    let floor = settings.map(sky_floor).and_then(sky_floor_stage);
+                    let core = settings.filter(|_| at == 0).and_then(core_compression);
                     core.map(Stretch::Core)
                         .into_iter()
                         .chain(std::iter::once(Stretch::Model(model)))
@@ -1319,14 +1585,57 @@ fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<
     Some((group.star_reduction.min(1.0), inputs))
 }
 
-/// The input whose stretch a band is drawn with: its own, or, for the
-/// stars a tool took out of an input, that input's.
-fn stretch_source<'a>(
+/// Whether a layer's own tool can be mixed with the layer before it: the
+/// two are drawn as a group, so the layer must not be as deep in groups as
+/// Seiza's groups go. Seiza nests one group deeper than a document does,
+/// so this holds for every layer of a document. `layers` is the scene up
+/// to the layer.
+fn can_mix_tool(layers: &[Layer]) -> bool {
+    let open = layers.iter().fold(0_usize, |open, entry| match entry.mark {
+        Mark::GroupBegin => open + 1,
+        Mark::GroupEnd => open.saturating_sub(1),
+        _ => open,
+    });
+    open < seiza_compose::picture::MAX_GROUP_DEPTH
+}
+
+/// Whether a view of `channel` alone, up to `up_to`, applies the document's
+/// Star stretch step: the step is among the channel's steps, at or before
+/// the last one the view applies.
+fn reaches_star_stretch(document: &Document, up_to: UpTo, channel: &str) -> bool {
+    let after = |stage: StageKind, reached: StageKind| {
+        let at = |kind| StageKind::ALL.iter().position(|other| *other == kind);
+        at(reached) > at(stage)
+    };
+    match up_to {
+        UpTo::Final => true,
+        UpTo::EndOf(stage) => stage == StageKind::Stretch || after(StageKind::Stretch, stage),
+        UpTo::StartOf(stage) => after(StageKind::Stretch, stage),
+        UpTo::Step(last) => {
+            let steps = crate::studio_model::input_steps(document, channel);
+            let star_stretch = steps.iter().position(|listed| {
+                document
+                    .step(listed.id)
+                    .is_some_and(|(_, step)| step.kind.name() == flow_operations::STAR_STRETCH)
+            });
+            let last = steps.iter().position(|listed| listed.id == last);
+            matches!((star_stretch, last), (Some(star_stretch), Some(last)) if star_stretch <= last)
+        }
+    }
+}
+
+/// The band a band's stretch is resolved from, and the plan it is drawn
+/// with: its own, or, for the stars a tool took out of an input, that
+/// input's band and steps. The stretch stays the band's own plan's, which
+/// is the input's unless the stars have a Stretch step of their own, so
+/// that step is drawn, resolved from the input as the copy it started as
+/// was.
+fn stretch_source(
     bands: &Bands,
-    inputs: &'a [ChannelPlan],
+    inputs: &[ChannelPlan],
     band: usize,
-    plan: &'a ChannelPlan,
-) -> (usize, &'a ChannelPlan) {
+    plan: &ChannelPlan,
+) -> (usize, ChannelPlan) {
     plan.channel
         .strip_suffix("@stars")
         .or_else(|| plan.channel.strip_suffix("@line"))
@@ -1334,12 +1643,16 @@ fn stretch_source<'a>(
         // are, not through their input's stretch.
         .filter(|_| !bands.is_display(band))
         .and_then(|input| {
+            let like = inputs.iter().find(|other| other.channel == input)?;
             Some((
                 bands.band_of(input)?,
-                inputs.iter().find(|other| other.channel == input)?,
+                ChannelPlan {
+                    stretch: plan.stretch.clone(),
+                    ..like.clone()
+                },
             ))
         })
-        .unwrap_or((band, plan))
+        .unwrap_or_else(|| (band, plan.clone()))
 }
 
 /// Adds a heal of one layer to a scene.
@@ -1350,7 +1663,13 @@ fn push_heal(
     step: &StepRecord,
     mask: Option<usize>,
 ) {
-    let StepKind::Heal { offset, shift, .. } = &step.kind else {
+    let StepKind::Heal {
+        offset,
+        shift,
+        matched,
+        ..
+    } = &step.kind
+    else {
         return;
     };
     // A heal with no stroke heals nothing.
@@ -1360,8 +1679,75 @@ fn push_heal(
             before_transfer: before_stretch,
             offset: *offset,
             shift: shift.first().copied().unwrap_or(0.0),
+            matched: heal_match(matched),
             mask,
         });
+    }
+}
+
+/// What a heal adds along its stroke, as the compositor reads it.
+fn heal_match(
+    matched: &Option<crate::studio_model::HealSurface>,
+) -> Option<std::sync::Arc<seiza_compose::heal::HealMatch>> {
+    matched
+        .as_ref()
+        .map(|surface| std::sync::Arc::new(surface.to_match()))
+}
+
+/// The offset a heal of `stroke` copies from, with its whole source inside
+/// an image of `size`. A source outside the image has nothing to copy: the
+/// canvas would copy what is around the image, and an export would leave
+/// the pixels as they are.
+///
+/// `wanted` is the offset an Option-click set, moved inside the image when
+/// its source is not. Without one, the source is three radii away: to the
+/// right, or the first of left, below and above that fits.
+pub(super) fn heal_offset_inside(
+    stroke: &Stroke,
+    wanted: Option<[i64; 2]>,
+    size: (u32, u32),
+) -> [i64; 2] {
+    let reach = stroke.radius.max(0.0);
+    // For each axis, the offsets whose source stays inside the image.
+    let range = |axis: usize, limit: u32| -> Option<(i64, i64)> {
+        let (low, high) = stroke
+            .points
+            .iter()
+            .map(|point| point[axis])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), value| {
+                (low.min(value), high.max(value))
+            });
+        if limit == 0 || !low.is_finite() || !high.is_finite() {
+            return None;
+        }
+        let least = (reach - low).ceil() as i64;
+        let most = (limit as f32 - reach - high).floor() as i64;
+        (least <= most).then_some((least, most))
+    };
+    let ranges = [range(0, size.0), range(1, size.1)];
+    let fits = |offset: [i64; 2]| {
+        ranges
+            .iter()
+            .zip(offset)
+            .all(|(range, value)| range.is_none_or(|(least, most)| (least..=most).contains(&value)))
+    };
+    let inside = |offset: [i64; 2]| -> [i64; 2] {
+        std::array::from_fn(|axis| match ranges[axis] {
+            Some((least, most)) => offset[axis].clamp(least, most),
+            // A stroke as wide as the image: the source is left as set.
+            None => offset[axis],
+        })
+    };
+    match wanted {
+        Some(offset) => inside(offset),
+        None => {
+            let away = (stroke.radius * 3.0) as i64;
+            let tries = [[away, 0], [-away, 0], [0, away], [0, -away]];
+            tries
+                .into_iter()
+                .find(|offset| fits(*offset))
+                .unwrap_or_else(|| inside(tries[0]))
+        }
     }
 }
 
@@ -1413,19 +1799,22 @@ pub(super) fn needs_picture(document: &Document) -> bool {
 
 impl Scene {
     /// What the combined picture is made of, as a number that changes when
-    /// it does: the store's tiles, the layers with their stretches, masks
-    /// and heals, the inputs' states and the crop.
+    /// it does: the store's tiles, the samples of the bands that their
+    /// stretches are analysed from (`bands_generation`), the layers with
+    /// their stretches, masks and heals, the narrowband balance, the planes
+    /// worked out from the whole image, the inputs' states and the crop.
     pub(super) fn picture_id(
         &self,
         source_generation: u64,
+        bands_generation: u64,
         states: &[BandState],
         crop: Option<[f32; 4]>,
     ) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&source_generation, &mut hasher);
+        std::hash::Hash::hash(&(source_generation, bands_generation), &mut hasher);
         std::hash::Hash::hash(
             &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
                 self.headroom,
                 self.knee,
                 self.layers,
@@ -1434,6 +1823,8 @@ impl Scene {
                 self.layer_stretches,
                 self.computed,
                 self.heals,
+                self.balance,
+                self.planes,
                 states,
                 crop,
             ),
@@ -1448,10 +1839,12 @@ impl Scene {
                 radius,
                 hardness,
                 value,
+                blend,
             } = segment;
             for number in [from[0], from[1], to[0], to[1], *radius, *hardness, *value] {
                 std::hash::Hash::hash(&number.to_bits(), &mut hasher);
             }
+            std::hash::Hash::hash(&(*blend as u8), &mut hasher);
         }
         std::hash::Hasher::finish(&hasher)
     }
@@ -1476,6 +1869,63 @@ pub(super) fn scene(
     chains: &mut output_stretch::ResolvedChains,
     view_stretch: &[StretchModel],
 ) -> (Scene, Vec<BandState>) {
+    let (scene, states, _) = scene_sampled_at(
+        document,
+        bands,
+        view,
+        version,
+        picture_samples,
+        chains,
+        view_stretch,
+    );
+    (scene, states)
+}
+
+/// The scene of the final picture that the canvas samples for the steps on
+/// top that read samples of the picture: the output stretches resolved from
+/// it and Texture. The scene ends beneath the first of them, so a stretch is
+/// not resolved from samples it is already in, nor from the steps above it.
+pub(super) fn sampled_scene(
+    document: &Document,
+    bands: &Bands,
+    version: u64,
+    chains: &mut output_stretch::ResolvedChains,
+    view_stretch: &[StretchModel],
+) -> (Scene, Vec<BandState>) {
+    let (mut scene, states, sampled_at) = scene_sampled_at(
+        document,
+        bands,
+        &Place::Final.view(),
+        version,
+        None,
+        chains,
+        view_stretch,
+    );
+    // A step from there up that is drawn in the stack, such as one behind a
+    // shared mask, ends the sampled scene. Only steps on top lie above it.
+    if let Some(at) = sampled_at
+        && let Some(cut) = scene
+            .layers
+            .iter()
+            .position(|layer| matches!(layer.mark, Mark::Step(index) if index >= at))
+    {
+        scene.layers.truncate(cut);
+        scene.heals.retain(|heal| heal.layer < cut);
+    }
+    (scene, states)
+}
+
+/// [`scene`], and the place in the scene's steps from which the picture's
+/// samples leave the steps out.
+fn scene_sampled_at(
+    document: &Document,
+    bands: &Bands,
+    view: &View,
+    version: u64,
+    picture_samples: Option<(u64, &[f32])>,
+    chains: &mut output_stretch::ResolvedChains,
+    view_stretch: &[StretchModel],
+) -> (Scene, Vec<BandState>, Option<usize>) {
     let planned = plan(document, view);
     let mut states = vec![BandState::default(); bands.len()];
     let mut layers: Vec<Layer> = Vec::new();
@@ -1484,9 +1934,9 @@ pub(super) fn scene(
     let mut masks: Vec<Vec<Segment>> = Vec::new();
     let mut heals: Vec<LayerHeal> = Vec::new();
     let mut omitted: Vec<String> = Vec::new();
-    // Planes worked out from the whole image that layers read and that are
-    // not done yet.
-    let mut wanted_planes: Vec<DerivedKey> = Vec::new();
+    // Planes worked out from the whole image that the layers look for,
+    // done or not.
+    let mut layer_planes = LayerPlanes::default();
     // Strokes as a place in `masks`; `None` when there are none. Seiza
     // draws a picture with more masks than one GPU draw holds in batches.
     let mut mask_for = |strokes: Vec<Segment>| -> Option<usize> {
@@ -1530,7 +1980,7 @@ pub(super) fn scene(
         if tool_plane(bands, step.id, 0, false).is_some() {
             baked_finish = Some(at);
         } else {
-            omitted.push(not_run(step, "the picture"));
+            omitted.push(not_run(step, None));
         }
     }
     let drawn_finish: Vec<&StepRecord> = finish_steps
@@ -1567,6 +2017,21 @@ pub(super) fn scene(
     let (alone, chained): (Vec<&StepRecord>, Vec<&StepRecord>) = stretch_steps
         .into_iter()
         .partition(|step| beneath_others.contains(&step.id));
+    // The picture is sampled beneath the first step on top of the stack
+    // that reads the samples: the first stretch of the chain, which is
+    // resolved from them. With no chain, beneath the first Tone step whose
+    // Texture measures them. Each stretch of a chain is resolved from the
+    // samples with only the stretches before it applied, so a chain decides
+    // the place.
+    let on_top_steps = steps_on_top(document);
+    let reads_samples = |step: &StepRecord| {
+        on_top_steps.contains(&step.id)
+            && if chained.is_empty() {
+                has_texture(step)
+            } else {
+                chained.iter().any(|chained| chained.id == step.id)
+            }
+    };
     let configs: Vec<_> = chained
         .iter()
         .filter_map(|step| output_stretch_config(step))
@@ -1603,9 +2068,14 @@ pub(super) fn scene(
     }
     // What each layer marked as a step does.
     let mut steps: Vec<FinishKind> = Vec::new();
-    // The steps in the stack so far, for Texture, which measures the
-    // picture's noise as the steps before it leave it.
+    // The steps in the stack since the place the picture is sampled, for
+    // Texture, which measures the picture's noise as the steps before it
+    // leave it.
     let mut stacked: Vec<FinishStep> = Vec::new();
+    // Where the picture is sampled, as the place in `steps` of the first
+    // step on top that reads the samples: the steps from there up are left
+    // out of the samples.
+    let mut sampled_at: Option<usize> = None;
     for entry in entries {
         let name = |layer: Option<&LayerRecord>| {
             layer.map_or("a layer".to_string(), |layer| layer.name.clone())
@@ -1669,12 +2139,21 @@ pub(super) fn scene(
                 continue;
             }
             StackEntry::Made { layer, .. } => {
-                // The stars a star removal took out, screened back.
                 let Some(made) = find(&layer) else { continue };
-                let LayerSource::Step { step, .. } = &made.source else {
-                    continue;
+                // The channels the layer shows: the stars a star removal
+                // took out, screened back, or the channels of a file.
+                let (channels, stars) = match &made.source {
+                    LayerSource::Step { step, .. } => (tool_planes(bands, *step, true), true),
+                    LayerSource::File { file } => {
+                        let channels = file_planes(bands, made.id);
+                        if made.visible && channels.is_empty() {
+                            omitted.push(format!("{} ({})", made.name, file.name));
+                        }
+                        (channels, false)
+                    }
+                    _ => continue,
                 };
-                if !made.visible || tool_plane(bands, *step, 0, true).is_none() {
+                if !made.visible || channels.is_empty() {
                     continue;
                 }
                 let mask = mask_for(layer_strokes(made));
@@ -1689,16 +2168,21 @@ pub(super) fn scene(
                     mark: Mark::GroupBegin,
                     ..plain_layer()
                 });
-                push_tool_image(
+                push_channels(
                     &mut layers,
                     &mut layer_bands,
                     &mut layer_stretches,
-                    bands,
-                    *step,
-                    true,
+                    &channels,
+                    stars,
                 );
                 for own in own_heals {
-                    let StepKind::Heal { offset, shift, .. } = &own.kind else {
+                    let StepKind::Heal {
+                        offset,
+                        shift,
+                        matched,
+                        ..
+                    } = &own.kind
+                    else {
                         continue;
                     };
                     // A heal with no stroke heals nothing.
@@ -1713,6 +2197,7 @@ pub(super) fn scene(
                             shift: std::array::from_fn(|channel| {
                                 shift.get(channel).copied().unwrap_or(0.0)
                             }),
+                            matched: heal_match(matched),
                         });
                     }
                 }
@@ -1724,6 +2209,18 @@ pub(super) fn scene(
                     ..plain_layer()
                 });
                 masked.push((layers.len() - 1, made));
+                // A file layer's own adjustments change the file's picture
+                // alone, as a group's change the group.
+                if !stars {
+                    push_own_adjustments(
+                        &mut layers,
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut shared_wanted,
+                        made,
+                        &planned.own_steps,
+                    );
+                }
                 continue;
             }
             StackEntry::Adjustment { layer } => (None, find(&layer), None),
@@ -1755,6 +2252,10 @@ pub(super) fn scene(
                 } if adjustment_kind(operation).is_some() => (operation, settings),
                 LayerSource::Adjust { step } => {
                     if layer.visible {
+                        if sampled_at.is_none() && reads_samples(step) {
+                            sampled_at = Some(steps.len());
+                            stacked.clear();
+                        }
                         let mut parts = StackParts {
                             layers: &mut layers,
                             layer_bands: &mut layer_bands,
@@ -1780,10 +2281,13 @@ pub(super) fn scene(
                             Pushed::Layer => masked.push((layers.len() - 1, layer)),
                             Pushed::Channels(count) => masked
                                 .extend((layers.len() - count..layers.len()).map(|at| (at, layer))),
-                            // Every index into the old layers goes with them.
+                            // Every index into the old layers goes with them,
+                            // and the picture starts again from the tool's
+                            // image.
                             Pushed::Replaced => {
                                 masked.clear();
                                 shared_wanted.clear();
+                                sampled_at = None;
                             }
                             Pushed::Nothing => {}
                         }
@@ -1813,18 +2317,27 @@ pub(super) fn scene(
         states[band] = state;
         // The stars of red, green and blue under the star stretch are drawn
         // from the planes of them stretched, worked out from the whole
-        // image at the amount set, and blended toward them reduced.
-        let stretched = layer.filter(|_| !display).and_then(|layer| {
-            stretched_stars_planes(
-                document,
-                bands,
-                &channel.channel,
-                star_reduction(document, layer).map(|(amount, _)| amount),
-                &mut wanted_planes,
-            )
-        });
-        // Stars a layer reduces are read blended toward the plane of them
-        // reduced, which is worked out from the whole image.
+        // image at the amount set, or from them reduced.
+        // A pane of the stars alone draws them so too, once the view has
+        // reached the Star stretch step, so the step shows in its own pane.
+        let alone_after_star_stretch = layer.is_none()
+            && matches!(view.subject, Subject::Channel(_))
+            && reaches_star_stretch(document, view.up_to, &channel.channel);
+        let stretched = (!display && (layer.is_some() || alone_after_star_stretch))
+            .then(|| {
+                stretched_stars_planes(
+                    document,
+                    bands,
+                    &channel.channel,
+                    layer
+                        .and_then(|layer| star_reduction(document, layer))
+                        .map(|(amount, _)| amount),
+                    &mut layer_planes,
+                )
+            })
+            .flatten();
+        // Stars a layer reduces are read from the plane of them reduced,
+        // which is worked out from the whole image.
         // A background correction blended in by nothing leaves the slot free.
         let blended = blended.filter(|(_, amount)| *amount > 0.0);
         let blended = match (
@@ -1834,14 +2347,11 @@ pub(super) fn scene(
                 .and_then(|layer| star_reduction(document, layer)),
         ) {
             (blended, None) => blended,
-            (Some(blended), Some(_)) => {
-                omitted.push(format!(
-                    "the star reduction of {} with its background corrected",
-                    channel_label(&channel.channel)
-                ));
-                Some(blended)
-            }
-            (None, Some((amount, inputs))) => {
+            // The plane of the stars reduced is worked out from the band at
+            // its state, background correction and all, so it stands in
+            // for the band whole. Until one is known, the band is drawn
+            // with its correction and no reduction.
+            (corrected, Some((amount, inputs))) => {
                 let linked: Vec<(usize, BandState)> = inputs
                     .iter()
                     .filter_map(|input| {
@@ -1872,22 +2382,23 @@ pub(super) fn scene(
                     .iter()
                     .position(|(other, _)| *other == band)
                     .and_then(|pick| {
-                        let key = DerivedKey {
-                            kind: DerivedKind::ReducedStars(pick),
+                        let key = |amount_milli: u32| DerivedKey {
+                            kind: DerivedKind::ReducedStars { pick, amount_milli },
                             bands: linked.iter().map(|(band, _)| *band).collect(),
                             states: linked.iter().map(|(_, state)| *state).collect(),
                             range: (0.0, 1.0),
                         };
-                        let found = bands
-                            .derived_planes()
-                            .into_iter()
-                            .find(|(known, _)| *known == key)
-                            .map(|(_, plane)| (plane, amount));
-                        if found.is_none() {
-                            wanted_planes.push(key);
-                        }
-                        found
+                        let milli = reduction_milli(amount);
+                        reduced_plane(bands, key(milli), &mut layer_planes, |known| {
+                            match known.kind {
+                                DerivedKind::ReducedStars { amount_milli, .. } => {
+                                    (*known == key(amount_milli)).then_some(amount_milli)
+                                }
+                                _ => None,
+                            }
+                        })
                     })
+                    .or(corrected)
             }
         };
         // The stars a tool took out of an input are stretched as that
@@ -1900,7 +2411,7 @@ pub(super) fn scene(
                 document,
                 bands,
                 stretched_as,
-                like,
+                &like,
                 view_stretch,
                 &mut omitted,
             );
@@ -1932,10 +2443,20 @@ pub(super) fn scene(
                 if tool_plane(bands, step.id, 0, false).is_some() {
                     baked = Some((at, step.id));
                 } else {
-                    omitted.push(not_run(step, &owner.name));
+                    omitted.push(not_run(step, Some(&owner.name)));
                 }
             }
         }
+        // The layer as it is before a tool of its own.
+        let before_tool = (
+            Layer {
+                band: plane,
+                blended,
+                ..plain_layer()
+            },
+            stretched_as,
+            stages,
+        );
         let (shown, stretched_as, stages) = match baked {
             Some((_, step)) => (
                 Layer {
@@ -1945,15 +2466,7 @@ pub(super) fn scene(
                 DISPLAY_ROW,
                 Vec::new(),
             ),
-            None => (
-                Layer {
-                    band: plane,
-                    blended,
-                    ..plain_layer()
-                },
-                stretched_as,
-                stages,
-            ),
+            None => before_tool.clone(),
         };
         // The own steps after the tool's: those before it are in its result.
         let after_baked: Vec<Uuid> = match (baked, layer) {
@@ -1966,20 +2479,25 @@ pub(super) fn scene(
         };
         // The heals of the input alone change its samples before the
         // stretch, wherever the input is shown.
-        let input_heals: Vec<&StepRecord> = channel
+        let every_input_heal: Vec<&StepRecord> = channel
             .heals
             .iter()
-            .filter(|_| baked.is_none())
             .filter_map(|id| document.step(*id))
             .map(|(_, step)| step)
             .collect();
+        // A tool's result holds them already.
+        let input_heals: Vec<&StepRecord> = if baked.is_none() {
+            every_input_heal.clone()
+        } else {
+            Vec::new()
+        };
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
             layers.push(shown);
             layer_bands.push(stretched_as);
             layer_stretches.push(stages.clone());
             for step in input_heals {
-                let mask = mask_for(step_strokes(step));
+                let mask = mask_for(heal_strokes(step));
                 push_heal(&mut heals, layers.len() - 1, true, step, mask);
             }
             continue;
@@ -2004,28 +2522,125 @@ pub(super) fn scene(
         let hidden = !layer.visible || base.is_some_and(|base| !base.visible);
         // One input's layer on its own is drawn in gray at full strength.
         let gray = planned.gray;
-        layers.push(Layer {
-            color: if gray {
-                [1.0; 3]
-            } else {
-                layer.color.unwrap_or([1.0; 3])
-            },
-            opacity: match (gray, hidden) {
-                (true, _) => 1.0,
-                (false, true) => 0.0,
-                (false, false) => layer.opacity,
-            },
-            blend: if gray {
-                Blend::Normal
-            } else {
-                blend_of(layer.blend)
-            },
-            mask,
-            clip: clip_mask,
-            ..shown
-        });
-        layer_bands.push(stretched_as);
-        layer_stretches.push(stages.clone());
+        let color = if gray {
+            [1.0; 3]
+        } else {
+            layer.color.unwrap_or([1.0; 3])
+        };
+        let opacity = match (gray, hidden) {
+            (true, _) => 1.0,
+            (false, true) => 0.0,
+            (false, false) => layer.opacity,
+        };
+        let blend = if gray {
+            Blend::Normal
+        } else {
+            blend_of(layer.blend)
+        };
+        // A tool of the layer's own with an opacity below 1 or a mask is
+        // mixed with the layer as it was before the tool: the two are a
+        // group, the tool's result over the layer, and the group takes the
+        // layer's place in the stack.
+        let mixed = baked
+            .map(|(at, _)| (at, &layer.steps[at]))
+            .filter(|(_, tool)| tool.opacity < 1.0 || tool.mask.is_some());
+        let mixed = match mixed {
+            None => None,
+            Some((_, tool)) if !can_mix_tool(&layers) => {
+                omitted.push(format!(
+                    "opacity and mask of {} on {}",
+                    tool.kind.name(),
+                    layer.name
+                ));
+                None
+            }
+            mixed => mixed,
+        };
+        // The layer before the tool and the tool's result, when mixed.
+        let mut mixed_at: Option<[usize; 2]> = None;
+        match mixed {
+            None => {
+                layers.push(Layer {
+                    color,
+                    opacity,
+                    blend,
+                    mask,
+                    clip: clip_mask,
+                    ..shown
+                });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+            }
+            Some((at, tool)) => {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+                // The layer before the tool, with its heals and its own
+                // steps up to the tool.
+                layers.push(Layer {
+                    color,
+                    ..before_tool.0
+                });
+                layer_bands.push(before_tool.1);
+                layer_stretches.push(before_tool.2.clone());
+                let before_at = layers.len() - 1;
+                mixed_at = Some([before_at, before_at]);
+                for step in &every_input_heal {
+                    let mask = mask_for(heal_strokes(step));
+                    push_heal(&mut heals, before_at, true, step, mask);
+                }
+                let earlier: Vec<Uuid> = layer.steps[..at]
+                    .iter()
+                    .map(|step| step.id)
+                    .filter(|id| planned.own_steps.contains(id))
+                    .collect();
+                for step in layer.steps[..at].iter().filter(|step| {
+                    earlier.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. })
+                }) {
+                    let mask = mask_for(heal_strokes(step));
+                    push_heal(&mut heals, before_at, false, step, mask);
+                }
+                push_own_adjustments(
+                    &mut layers,
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut shared_wanted,
+                    layer,
+                    &earlier,
+                );
+                // The tool's result over it, as much as the step's opacity
+                // and mask let through.
+                layers.push(Layer {
+                    color,
+                    opacity: tool.opacity,
+                    mask: mask_for(mask_strokes(&tool.mask)),
+                    range: range_of(&tool.mask),
+                    ..shown
+                });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+                if let Some(members) = &mut mixed_at {
+                    members[1] = layers.len() - 1;
+                }
+                if let Some(MaskRecord::Shared { mask, inverted }) = &tool.mask {
+                    shared_wanted.push((
+                        layers.len() - 1,
+                        *mask,
+                        *inverted,
+                        format!("{} of {}", tool.kind.name(), layer.name),
+                    ));
+                }
+                layers.push(Layer {
+                    mark: Mark::GroupEnd,
+                    opacity,
+                    blend,
+                    mask,
+                    clip: clip_mask,
+                    ..plain_layer()
+                });
+            }
+        }
         let shown_at = layers.len() - 1;
         masked.push((shown_at, layer));
         // Clipped to a layer behind a shared mask, it is behind that mask
@@ -2037,7 +2652,7 @@ pub(super) fn scene(
             shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
         }
         for step in input_heals {
-            let mask = mask_for(step_strokes(step));
+            let mask = mask_for(heal_strokes(step));
             push_heal(&mut heals, shown_at, true, step, mask);
         }
         // The layer's own edits change it before it is blended. Its heals
@@ -2046,8 +2661,18 @@ pub(super) fn scene(
             after_baked.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. })
         });
         for step in own_heals {
-            let mask = mask_for(step_strokes(step));
-            push_heal(&mut heals, shown_at, false, step, mask);
+            let mask = mask_for(heal_strokes(step));
+            match mixed_at {
+                // A group is not healed, so a heal after a mixed tool heals
+                // the layer before the tool and the tool's result alike,
+                // which are then mixed as they were.
+                Some(members) => {
+                    for member in members {
+                        push_heal(&mut heals, member, false, step, mask);
+                    }
+                }
+                None => push_heal(&mut heals, shown_at, false, step, mask),
+            }
         }
         push_own_adjustments(
             &mut layers,
@@ -2070,8 +2695,10 @@ pub(super) fn scene(
             layers.push(Layer {
                 band: stars,
                 blend: Blend::Screen,
-                color: shown.color,
-                opacity: shown.opacity,
+                color,
+                // Stars a mixed star removal took out go back as far as the
+                // removal shows.
+                opacity: shown.opacity * mixed.map_or(1.0, |(_, tool)| tool.opacity),
                 mask: shown.mask,
                 clip: shown.clip,
                 ..plain_layer()
@@ -2093,6 +2720,7 @@ pub(super) fn scene(
         masked.clear();
         shared_wanted.clear();
         steps.clear();
+        sampled_at = None;
         push_tool_image(
             &mut layers,
             &mut layer_bands,
@@ -2128,11 +2756,7 @@ pub(super) fn scene(
             continue;
         };
         if !draws_step_mask(&step.mask) {
-            omitted.push(format!(
-                "{}, whose {} the canvas does not draw",
-                step.kind.name(),
-                mask_kind(&step.mask)
-            ));
+            omitted.push(format!("{} ({})", step.kind.name(), mask_kind(&step.mask)));
             continue;
         }
         let mask = mask_for(step_strokes(step));
@@ -2149,55 +2773,6 @@ pub(super) fn scene(
     }
     // The shared masks the entries are behind: the entry's place in
     // `layers`, the mask, whether it is inverted, and a name to report.
-    // The picture an external editor saved, once it is read: it stands for
-    // every layer and step Studio drew, as the editor saw them.
-    if document
-        .stage(StageKind::Finish)
-        .junction
-        .edited_file()
-        .is_some()
-    {
-        let channels: Vec<usize> = (0..3)
-            .map_while(|channel| {
-                bands
-                    .derived_planes()
-                    .into_iter()
-                    .find(|(key, _)| key.kind == DerivedKind::Edited { channel })
-                    .map(|(_, plane)| plane)
-            })
-            .collect();
-        if channels.is_empty() {
-            omitted.push("the edited file, until it is read".to_string());
-        } else {
-            layers.clear();
-            layer_bands.clear();
-            layer_stretches.clear();
-            heals.clear();
-            masked.clear();
-            shared_wanted.clear();
-            finish.clear();
-            let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-            for (index, plane) in channels.iter().enumerate() {
-                layers.push(Layer {
-                    band: *plane,
-                    color: if channels.len() == 3 {
-                        primaries[index]
-                    } else {
-                        [1.0; 3]
-                    },
-                    working: true,
-                    blend: if index == 0 {
-                        Blend::Normal
-                    } else {
-                        Blend::Add
-                    },
-                    ..plain_layer()
-                });
-                layer_bands.push(DISPLAY_ROW);
-                layer_stretches.push(Vec::new());
-            }
-        }
-    }
     // The layers of a group whose layers pass through blend straight onto
     // what is beneath them, each limited by the group's opacity and masks.
     for (at, layer) in masked.clone() {
@@ -2214,7 +2789,7 @@ pub(super) fn scene(
                 } else {
                     entry.opacity = 0.0;
                     omitted.push(format!(
-                        "{}, clipped and in {}, whose layers pass through with a mask",
+                        "{} (clipped, in masked pass-through {})",
                         layer.name, group.name
                     ));
                 }
@@ -2228,10 +2803,7 @@ pub(super) fn scene(
                     .iter()
                     .any(|words| words.starts_with(&format!("the adjustments of {}", group.name)))
             {
-                omitted.push(format!(
-                    "the adjustments of {}, whose layers pass through",
-                    group.name
-                ));
+                omitted.push(format!("adjustments of {} (pass-through)", group.name));
             }
         }
     }
@@ -2259,6 +2831,43 @@ pub(super) fn scene(
             ..plain_layer()
         });
         wanted.push((layers.len() - 1, *id, false, "the mask".to_string()));
+    }
+    // A view of one layer's mask draws white behind everything that limits
+    // the layer, as the compositor applies it to the layer: its painted
+    // strokes, the shared mask behind it, and for a clipped layer the mask
+    // of the layer it is clipped to.
+    if let Subject::LayerMask(id) = &view.subject
+        && let Some(owner) = find(id)
+    {
+        let base = (owner.clipped && !owner.source.is_adjustment())
+            .then(|| clip_base(document, owner.id))
+            .flatten();
+        let hidden_base = base.is_some_and(|base| !base.visible);
+        layers.push(Layer {
+            mark: Mark::Solid,
+            mask: mask_for(layer_strokes(owner)),
+            clip: base.and_then(|base| mask_for(layer_strokes(base))),
+            // Clipped to a hidden layer, the layer does not show at all.
+            opacity: if hidden_base { 0.0 } else { 1.0 },
+            ..plain_layer()
+        });
+        let at = layers.len() - 1;
+        if let Some(MaskRecord::Shared { mask, inverted }) = &owner.mask {
+            wanted.push((at, *mask, *inverted, format!("the mask of {}", owner.name)));
+        }
+        if let Some(base) = base
+            && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+        {
+            wanted.push((at, *mask, *inverted, format!("the mask of {}", owner.name)));
+        }
+        // A range of brightness follows the picture beneath the layer,
+        // which this view does not draw.
+        if range_of(&owner.mask).is_some() {
+            omitted.push(format!(
+                "the brightness range of {} (it follows the picture beneath)",
+                owner.name
+            ));
+        }
     }
     // Each input of a mask is read with the stretch the view gives it,
     // from a row of the stretch tables: a layer's row when a layer shows
@@ -2291,7 +2900,7 @@ pub(super) fn scene(
                     document,
                     bands,
                     stretched_as,
-                    like,
+                    &like,
                     view_stretch,
                     &mut omitted,
                 );
@@ -2341,25 +2950,27 @@ pub(super) fn scene(
                 })
                 .collect()
         };
-        let added = mask_for(strokes(StrokeMode::Add));
-        let removed = mask_for(strokes(StrokeMode::Subtract));
         let Some(shared) = shared else {
             // A layer is never drawn without its mask.
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, for its mask"));
+            omitted.push(format!("{name} (its mask)"));
             continue;
         };
         if found != inputs.len() || inputs.is_empty() || inputs.len() > 2 {
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, for its mask"));
+            omitted.push(format!("{name} (its mask)"));
             continue;
         }
         // An entry has one computed mask; one behind two is not drawn.
         if layers[at].computed.is_some() {
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, behind two shared masks"));
+            omitted.push(format!("{name} (two shared masks)"));
             continue;
         }
+        // Made only for a mask that is drawn, so an entry left out uploads
+        // no strokes.
+        let added = mask_for(strokes(StrokeMode::Add));
+        let removed = mask_for(strokes(StrokeMode::Subtract));
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
@@ -2375,6 +2986,9 @@ pub(super) fn scene(
     // GPU draws with the pixels around each one: a heal, or Tone's local
     // contrast.
     let mut on_top = Vec::new();
+    // Of the steps drawn as Finish steps, how many lie beneath the place
+    // the picture is sampled.
+    let mut sampled_finish = 0;
     while let Some(last) = layers.last()
         && let Mark::Step(index) = last.mark
         && last.computed.is_none()
@@ -2386,12 +3000,16 @@ pub(super) fn scene(
             mask: last.mask,
             range: last.range,
         });
+        if sampled_at.is_none_or(|at| index < at) {
+            sampled_finish += 1;
+        }
         layers.pop();
     }
     on_top.reverse();
     // Steps of the stack drawn as Finish steps are part of the combined
-    // picture; the Finish stage's own come after them.
-    let stacked_finish = on_top.len();
+    // picture; the Finish stage's own come after them. The samples of the
+    // combined picture leave out those from where it is sampled up.
+    let stacked_finish = sampled_finish;
     on_top.append(&mut finish);
     let finish = on_top;
     // The narrowband balance, once resolved for these stretches.
@@ -2404,6 +3022,10 @@ pub(super) fn scene(
                 .map(|(_, list)| list.clone())
         })
         .unwrap_or_default();
+    // A step two rows read, such as an input's and its stars', is listed
+    // once.
+    let mut listed = std::collections::HashSet::new();
+    omitted.retain(|words| listed.insert(words.clone()));
     let scene = Scene {
         computed,
         layers,
@@ -2421,10 +3043,11 @@ pub(super) fn scene(
         headroom: document.headroom.unwrap_or(0.0),
         knee: document.hdr_knee.unwrap_or(tone_step::DEFAULT_HDR_KNEE),
         planes: Arc::new(bands.derived_planes()),
-        wanted_planes,
+        wanted_planes: layer_planes.wanted,
+        found_planes: layer_planes.found,
         place: None,
     };
-    (scene, states)
+    (scene, states, sampled_at)
 }
 
 impl Studio {
@@ -2458,6 +3081,55 @@ impl Studio {
         }
     }
 
+    /// The document's Star stretch step: its id, whether it is on, and its
+    /// amount. `None` when the document has none.
+    pub(super) fn star_stretch(&self) -> Option<(Uuid, bool, f32)> {
+        self.document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+            .map(|step| (step.id, step.enabled, amount(step).clamp(0.0, 8.0)))
+    }
+
+    /// Sets the Star stretch step's amount, from 0 to 8.
+    fn set_star_stretch_amount(&mut self, step: Uuid, amount: f32) {
+        let settings = self
+            .document
+            .step(step)
+            .and_then(|(_, step)| match &step.kind {
+                StepKind::Operation { settings, .. } => Some(with_amount(
+                    flow_operations::STAR_STRETCH,
+                    settings,
+                    amount.clamp(0.0, 8.0),
+                )),
+                StepKind::Heal { .. } => None,
+            });
+        if let Some(settings) = settings {
+            self.document.set_step_settings(step, settings);
+        }
+    }
+
+    /// Chooses how the stars of red, green and blue are stretched: by the
+    /// Star stretch, which the document gets when it has none, or without
+    /// it, each input's stars as their input or with a stretch of their
+    /// own. The store keeps the stars differently for the two, so the
+    /// tools need to run again after a change.
+    pub(super) fn use_star_stretch(&mut self, on: bool) {
+        match (self.star_stretch(), on) {
+            (Some((id, enabled, _)), _) if enabled != on => {
+                self.document.set_step_enabled(id, on);
+            }
+            (None, true) => self.document.add_star_stretch(),
+            _ => return,
+        }
+        // The store keeps the stars as stacked for the Star stretch and
+        // stretched without it, so the picture follows the choice once
+        // the store is prepared again: the tools run on their own a
+        // moment later, unless automatic runs are off.
+        self.refresh_canvas();
+    }
+
     /// The selected adjustment layer that changes the picture as a Finish
     /// step does, with its step.
     pub(super) fn selected_step_layer(&self) -> Option<(&LayerRecord, &StepRecord)> {
@@ -2473,9 +3145,11 @@ impl Studio {
         self.document.layers().iter().find(|layer| layer.id == id)
     }
 
+    /// The selected layer, or the layer whose mask is selected: edits made
+    /// with a layer's mask selected are edits of the layer.
     fn selected_layer(&self) -> Option<&LayerRecord> {
         match &self.selected {
-            Row::Layer(id) => self.layer(*id),
+            Row::Layer(id) | Row::LayerMask(id) => self.layer(*id),
             _ => None,
         }
     }
@@ -2495,7 +3169,7 @@ impl Studio {
         match &self.selected {
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
-            Row::Layer(id) => self.layer(*id).is_some(),
+            Row::Layer(id) | Row::LayerMask(id) => self.layer(*id).is_some(),
             Row::Finish(_) | Row::Mask(_) => true,
             Row::LayerStep { step, .. } => self
                 .document
@@ -2509,25 +3183,46 @@ impl Studio {
     /// selected row is.
     pub(super) fn mask_target(&self) -> Option<Uuid> {
         match &self.selected {
-            Row::Layer(id) | Row::Mask(id) => Some(*id),
+            Row::Layer(id) | Row::Mask(id) | Row::LayerMask(id) => Some(*id),
             Row::LayerStep { step, .. } | Row::Finish(step) => Some(*step),
             _ => None,
         }
     }
 
-    /// The blur of the selected row's painted mask, when it has one.
+    /// The blur of the selected row's painted mask, when it has one. A
+    /// layer behind a shared mask has the blur of the strokes painted on
+    /// the layer as well.
     pub(super) fn mask_blur(&self) -> Option<f32> {
         let painted = |record: &Option<MaskRecord>| match record {
             Some(MaskRecord::Painted(mask)) => Some(mask.blur),
             _ => None,
         };
         match &self.selected {
-            Row::Layer(id) => painted(&self.layer(*id)?.mask),
+            Row::Layer(id) | Row::LayerMask(id) => {
+                let layer = self.layer(*id)?;
+                layer
+                    .painted_too
+                    .as_ref()
+                    .map(|mask| mask.blur)
+                    .or_else(|| painted(&layer.mask))
+            }
             Row::LayerStep { step, .. } | Row::Finish(step) => {
                 painted(&self.document.step(*step)?.1.mask)
             }
             _ => None,
         }
+    }
+
+    /// The blur the Blur slider shows: of the selected row's painted mask,
+    /// or, with the mask brush in hand on a row that has none yet, the
+    /// blur its first stroke will make the mask with. `None` where the
+    /// brush paints no mask of the row's own: a shared mask's touch-ups
+    /// are smoothed with the shared mask.
+    pub(super) fn brush_blur(&self) -> Option<f32> {
+        self.mask_blur().or_else(|| {
+            (self.tool == Tool::Brush && self.can_mask() && !matches!(self.selected, Row::Mask(_)))
+                .then_some(self.pending_mask_blur)
+        })
     }
 
     /// Whether the brush's mask has a stroke that Undo stroke can remove.
@@ -2538,7 +3233,19 @@ impl Studio {
 
     /// The part of the document the picture keeps, as left, top, right and
     /// bottom: the person's rectangle, the store's automatic crop, or all.
+    ///
+    /// For a rotated crop it is the largest upright rectangle of the
+    /// document inside the turned frame, about the same centre. The
+    /// picture's stretches, its histogram and its server preview are
+    /// worked out from this rectangle, which holds only pixels the
+    /// picture keeps. The canvas and an export use the turned frame
+    /// itself, from [`Self::turned_crop`].
     pub(super) fn crop_rect(&self) -> Option<[f32; 4]> {
+        if let Some(frame) = self.turned_crop() {
+            let within =
+                crate::studio_model::CropFrame::largest(frame.rect(), frame.angle, None).rect();
+            return Some(within.map(|value| value as f32));
+        }
         let rect = |x: u32, y: u32, width: u32, height: u32| {
             [
                 x as f32,
@@ -2561,8 +3268,9 @@ impl Studio {
                 y,
                 width,
                 height,
+                ..
             } => {
-                let drawn = rect(x, y, width, height);
+                let drawn = rect(x.max(0) as u32, y.max(0) as u32, width, height);
                 let inside = automatic.unwrap_or([0.0, 0.0, f32::MAX, f32::MAX]);
                 let kept = [
                     drawn[0].max(inside[0]),
@@ -2601,6 +3309,9 @@ impl Studio {
     /// Selects a row of the tree. A pane that is not pinned follows.
     pub(super) fn select(&mut self, row: Row) {
         self.selected = row;
+        // A slider value being typed for the row selected before is not
+        // applied to this one.
+        self.drop_stale_slider_input();
         // Any row of the tree shows the canvas again.
         self.setup_open = false;
         if self.tool == Tool::Brush && !self.can_mask() {
@@ -2628,20 +3339,27 @@ impl Studio {
             .unwrap_or(StretchModel::AutoMtf(Default::default()))]
     }
 
-    /// Makes the whole picture HDR, at the headroom it had or two stops, or
-    /// SDR.
-    /// Moves an HDR picture's headroom by `stops`, within 0.5 and 4.
+    /// Moves an HDR picture's headroom by `stops`, within the headroom's
+    /// range.
     pub(super) fn step_headroom(&mut self, stops: f32) {
         if let Some(headroom) = self.document.headroom {
-            let headroom = (headroom + stops).clamp(0.5, 4.0);
+            let (_, _, low, high) = tone_step::HEADROOM;
+            let headroom = (headroom + stops).clamp(low, high);
             self.document.headroom = Some(headroom);
             self.last_headroom = headroom;
         }
     }
 
+    /// Makes the whole picture HDR, at the headroom it had or two stops, or
+    /// SDR.
     pub(super) fn set_hdr(&mut self, on: bool) {
         self.last_headroom = self.document.headroom.unwrap_or(self.last_headroom);
         self.document.headroom = on.then_some(self.last_headroom);
+        // A canvas that cannot show brighter than white would show no
+        // change, so say why.
+        if let Some(warning) = self.hdr_warning() {
+            self.say(&format!("HDR is on. {warning}"));
+        }
     }
 
     /// How much the selected Finish step's mask covers each of the
@@ -2688,15 +3406,17 @@ impl Studio {
         (covers.len() == samples).then_some(covers)
     }
 
-    /// Whether the inspector shows the histogram of the final picture: for
-    /// the Final picture, a Finish step, and an adjustment layer that
-    /// changes the picture as a Finish step does.
-    pub(super) fn histogram_wanted(&self) -> bool {
-        matches!(self.selected, Row::Final | Row::Finish(_)) || self.selected_step_layer().is_some()
+    /// The place the histogram counts: what the selected row's pane shows,
+    /// whatever the panes are pinned to. `None` for a mask, which has no
+    /// picture to count.
+    pub(super) fn histogram_place(&self) -> Option<Place> {
+        let place = self.selected_place();
+        (!matches!(place, Place::Mask(_) | Place::LayerMask(_))).then_some(place)
     }
 
-    /// The histogram of the final picture's samples, once the GPU has read
-    /// the ones the picture now asks for. Until then the last one stays.
+    /// The histogram of the samples of the selected row's place, once the
+    /// GPU has read the ones the picture now asks for. Until then the last
+    /// one stays.
     pub(super) fn update_histogram(&mut self) {
         let Some((id, samples)) = self.final_samples.clone() else {
             return;
@@ -2719,6 +3439,16 @@ impl Studio {
         };
         let mut histogram = crate::histogram::Histogram::of(&chosen, 1, self.final_peak);
         histogram.masked = covers.is_some();
+        // A canvas of 16-bit samples leaves a comb in the counts, which
+        // is smoothed away; 32-bit samples are counted as they are.
+        if !self.canvas_is_float() {
+            histogram.smooth();
+        }
+        // One input, or one input's layer on its own, is a gray picture.
+        histogram.gray = self.histogram_place().is_some_and(|place| {
+            matches!(place, Place::Input { .. })
+                || crate::studio_model::plan(&self.document, &place.view()).gray
+        });
         self.histogram = Some(Arc::new(histogram));
     }
 
@@ -2772,19 +3502,92 @@ impl Studio {
         stretches
     }
 
+    /// Gives the input `channel` a Deconvolution step, before its tools and
+    /// the background extraction, so it runs on the stack as it came, and
+    /// selects it.
+    pub(super) fn add_deconvolution(&mut self, channel: &str) {
+        let steps = &self.document.stage(StageKind::Linear).steps;
+        let at = steps
+            .iter()
+            .position(|step| {
+                crate::studio_model::is_tool_step(step)
+                    || step.kind.name() == flow_operations::BACKGROUND
+            })
+            .unwrap_or(steps.len());
+        let step = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::DECONVOLUTION.to_string(),
+            accepts: Accepts::Linear,
+            settings: new_deconvolution(),
+        })
+        .for_band(channel);
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Linear, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// What a pane shows for the selected row: the row's own place, or,
+    /// for a step that changes nothing in a pane of its input alone, a
+    /// place where its change shows. The Star stretch step shows the stars
+    /// of its input alone, and the Narrowband step the combined picture,
+    /// where its balance is drawn.
+    pub(super) fn selected_place(&self) -> Place {
+        let place = self.selected.place(self.alone);
+        let Row::InputStep { channel, step } = &self.selected else {
+            return place;
+        };
+        let Some((_, record)) = self.document.step(*step) else {
+            return place;
+        };
+        let name = record.kind.name();
+        if name == flow_operations::NARROWBAND {
+            return Place::Combined;
+        }
+        if name != flow_operations::STAR_STRETCH {
+            return place;
+        }
+        // The stars of this input when they follow the Star stretch, and
+        // red's otherwise.
+        let input = channel.strip_suffix("@stars").unwrap_or(channel);
+        let stars = ["red", "green", "blue"]
+            .contains(&input)
+            .then_some(input)
+            .into_iter()
+            .chain(["red"])
+            .map(crate::studio_model::stars_channel)
+            .find(|stars| self.band_info.band_of(stars).is_some());
+        match stars {
+            Some(channel) => Place::Input {
+                channel,
+                after: Some(*step),
+            },
+            None => place,
+        }
+    }
+
     /// Sends the canvas what the document now asks it to draw: one scene
     /// per pane.
     pub(super) fn refresh_canvas(&mut self) {
         let started = std::time::Instant::now();
+        // A crop being set starts, or is committed, with the tool in hand,
+        // before the edit is recorded and the scenes are built.
+        self.follow_crop_tool();
         self.note_edit();
         self.scene_version += 1;
-        let selected = self.selected.place(self.alone);
+        let selected = self.selected_place();
         let mut places = panes(self.split, &selected, &self.document);
         // While a mask is edited a person may watch the final picture in
         // place of the mask, to judge a change by its result.
         if self.mask_shows_picture && self.split == Split::One {
             for place in &mut places {
-                if matches!(place, Place::Mask(_)) {
+                if matches!(place, Place::Mask(_) | Place::LayerMask(_)) {
                     *place = Place::Final;
                 }
             }
@@ -2807,7 +3610,7 @@ impl Studio {
             view_stretch: self.view_stretch_stages(),
             picture_samples: self.picture_samples.clone(),
             scene_version: self.scene_version,
-            histogram_wanted: self.histogram_wanted(),
+            histogram_place: self.histogram_place(),
             parity_wanted: self.parity_report.is_some() && self.band_info.store.is_some(),
             source_generation: self.source_generation,
             crop: self.crop_rect(),
@@ -2855,12 +3658,21 @@ impl Studio {
             }));
         }
         let wipe = (self.split == Split::Wipe).then_some(self.wipe);
-        let crop = self.crop_rect();
+        let (crop, turn, crop_marks) = self.crop_shown();
+        let fit = std::mem::take(&mut self.crop_fit_wanted);
+        // The brush's outline at the pointer is drawn over these; a pointer
+        // move draws it again without building the scenes.
+        self.overlay_base = overlay;
+        let overlay = self.overlay_with_brush();
         self.canvas.edit(|canvas| {
             canvas.strokes = overlay;
             canvas.strokes_replaced += 1;
             canvas.wipe = wipe;
-            canvas.crop = crop;
+            canvas.show_crop(crop, turn, crop_marks);
+            // A crop that starts or ends changes what a fit shows.
+            if fit {
+                canvas.fit();
+            }
         });
         if super::timing() {
             eprintln!(
@@ -2913,26 +3725,18 @@ impl Studio {
                     StrokeMode::Add
                 };
                 let stroke = Stroke { mode, ..stroke };
-                match &self.selected {
-                    Row::Layer(id) => {
-                        let _ = self.document.paint_layer_mask(*id, stroke);
-                    }
-                    Row::LayerStep { step, .. } | Row::Finish(step) => {
-                        let _ = self.document.paint_step_mask(*step, stroke);
-                    }
-                    Row::Mask(mask) => {
-                        self.document.touch_up_mask(*mask, stroke);
-                    }
-                    _ => {}
-                }
+                // A stroke the document refuses is explained beside the
+                // brush's own line, until the next stroke.
+                self.stroke_refused = self
+                    .paint_mask_stroke(stroke)
+                    .err()
+                    .map(|error| format!("Not painted: {error}."));
             }
             Tool::Heal => {
-                // Copy from where an Option-click set, or from three radii
-                // to the right.
-                let offset = self
-                    .heal_offset
-                    .unwrap_or([(stroke.radius * 3.0) as i64, 0]);
-                if let Some(row) = self.add_heal(stroke, offset) {
+                // Copy from where a person set, or from the source Seiza
+                // chooses for the stroke.
+                let (wanted, matched) = (self.heal_offset, self.heal_matches);
+                if let Some(row) = self.add_heal(stroke, wanted, matched) {
                     self.selected = row;
                 }
             }
@@ -2940,20 +3744,41 @@ impl Studio {
         self.refresh_canvas();
     }
 
-    /// Adds a heal of `stroke`, copying from `offset` away, where the
-    /// selection is: to the selected input, to the selected layer, above the
-    /// selected adjustment, or on top of the picture. Returns the row it
-    /// added, or `None` when the selection has nothing to heal.
-    pub(super) fn add_heal(&mut self, stroke: Stroke, offset: [i64; 2]) -> Option<Row> {
-        // Matched to its surroundings: the difference between the ring
-        // around the stroke and the ring around its source, measured on the
-        // picture the heal reads before it is added.
-        let shift = self.measure_heal_shift(&stroke, offset);
+    /// Adds a heal of `stroke` where the selection is: to the selected
+    /// input, to the selected layer, above the selected adjustment, or on
+    /// top of the picture. It copies from `wanted` away, kept inside the
+    /// picture, or from the source Seiza chooses for the stroke. With
+    /// `matched`, its copy is matched to the place healed along the stroke,
+    /// measured on the picture the heal reads before it is added: the heal
+    /// copies its source as it is until the match is measured. Returns
+    /// the row it added, or `None` when the selection has nothing to heal.
+    pub(super) fn add_heal(
+        &mut self,
+        stroke: Stroke,
+        wanted: Option<[i64; 2]>,
+        matched: bool,
+    ) -> Option<Row> {
+        let place = self.heal_reads();
+        let offset = self.heal_source_for(place.as_ref(), &stroke, wanted);
+        // The match is measured on a thread of its own, and the heal takes
+        // it when it is measured.
         let step = StepRecord::new(StepKind::Heal {
-            stroke,
+            stroke: stroke.clone(),
             offset,
-            shift,
+            shift: Vec::new(),
+            matched: None,
         });
+        let id = step.id;
+        let row = self.add_heal_step(step);
+        if matched && row.is_some() {
+            self.start_heal_match(place.as_ref(), id, &stroke, offset);
+        }
+        row
+    }
+
+    /// Puts the heal `step` where the selection is, and returns the row it
+    /// added, or `None` when the selection has nothing to heal.
+    fn add_heal_step(&mut self, step: StepRecord) -> Option<Row> {
         let id = step.id;
         match self.selected.clone() {
             Row::Input(channel) | Row::InputStep { channel, .. } => self
@@ -2961,7 +3786,7 @@ impl Studio {
                 .insert_step(StageKind::Linear, usize::MAX, step.for_band(&channel))
                 .ok()
                 .map(|()| Row::InputStep { channel, step: id }),
-            Row::Layer(layer) | Row::LayerStep { layer, .. } => {
+            Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
                 let shows_pixels = self
                     .layer(layer)
                     .is_some_and(|layer| layer.source.shows_pixels());
@@ -3007,12 +3832,42 @@ impl Studio {
     pub(super) fn slider_moved(&mut self, slider: SliderId, position: f32) {
         match slider {
             SliderId::ToolParam(index) => self.tool_slider_moved(index, position),
+            SliderId::DeconvolutionParam(index) => {
+                let Some(id) = self.selected_step() else {
+                    return;
+                };
+                let Some((_, step)) = self.document.step(id) else {
+                    return;
+                };
+                let StepKind::Operation { settings, .. } = &step.kind else {
+                    return;
+                };
+                let Some((key, _, low, high)) = DECONVOLUTION_SETTINGS.get(index) else {
+                    return;
+                };
+                // Every setting written out: Seiza refuses a step that
+                // leaves one out.
+                let mut settings =
+                    crate::studio_model::filled_settings(flow_operations::DECONVOLUTION, settings);
+                let value = low + (high - low) * f64::from(position);
+                // The number of passes is whole.
+                settings[*key] = if *key == "iterations" {
+                    (value.round() as u64).into()
+                } else {
+                    value.into()
+                };
+                self.document.set_step_settings(id, settings);
+            }
+            SliderId::BackgroundParam(index) => self.background_slider_moved(index, position),
+            // Only the eyedropper sets a curve point; it has no slider.
+            SliderId::CurvePoint => {}
             SliderId::ViewStretchParam(index) => {
                 let kind = self.view_stretch["type"].as_str().unwrap_or_default();
                 let Some((key, _, low, high)) = stretch_settings(kind).get(index) else {
                     return;
                 };
                 self.view_stretch[*key] = (low + (high - low) * f64::from(position)).into();
+                keep_stretch_valid(&mut self.view_stretch, key);
             }
             SliderId::Headroom => {
                 let (_, _, low, high) = tone_step::HEADROOM;
@@ -3037,10 +3892,9 @@ impl Studio {
                     return;
                 };
                 let mut settings = settings.clone();
-                let mut core: seiza_stretch::CoreCompression = settings
-                    .get(CORE_COMPRESSION)
-                    .and_then(|value| serde_json::from_value(value.clone()).ok())
-                    .unwrap_or_default();
+                // The compression the sliders show, so moving one leaves
+                // the others where they are.
+                let mut core = crate::studio_model::core_compression(&settings);
                 let position = f64::from(position);
                 match slider {
                     SliderId::CoreAmount => core.amount = (position * 100.0).round() / 100.0,
@@ -3083,17 +3937,47 @@ impl Studio {
                 let Some((_, step)) = self.document.step(id) else {
                     return;
                 };
-                let StepKind::Operation { settings, .. } = &step.kind else {
-                    return;
-                };
-                let Some((key, _, low, high)) = tone_step::control(index) else {
+                let StepKind::Operation {
+                    operation,
+                    settings,
+                    ..
+                } = &step.kind
+                else {
                     return;
                 };
                 let mut settings = settings.clone();
-                if !settings.is_object() {
-                    settings = tone_step::new_settings();
+                if operation == tone_curve_step::OPERATION {
+                    let curve = tone_curve_step::from_settings(&settings);
+                    settings = tone_curve_step::to_settings(&tone_curve_step::with_slider(
+                        &curve, index, position,
+                    ));
+                } else if color_steps::is_color_step(operation) {
+                    let Some(control) = color_steps::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = color_steps::new_settings(operation);
+                    }
+                    settings[control.key.as_str()] = control.at(position).into();
+                } else if multiscale_step::is_multiscale(operation) {
+                    let Some(control) = multiscale_step::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = multiscale_step::new_settings(operation);
+                    }
+                    settings[control.key] = control.at(position).into();
+                } else {
+                    let Some((key, _, low, high)) = tone_step::control(index) else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = tone_step::new_settings();
+                    }
+                    settings[key] = f64::from(low + (high - low) * position).into();
                 }
-                settings[key] = f64::from(low + (high - low) * position).into();
                 self.document.set_step_settings(id, settings);
             }
             SliderId::BalanceParam(index) => {
@@ -3113,6 +3997,9 @@ impl Studio {
                 if !settings["balance"].is_object() {
                     return;
                 }
+                // The step holds every balance setting once one is set.
+                settings =
+                    crate::studio_model::filled_settings(flow_operations::NARROWBAND, &settings);
                 let value = low + (high - low) * f64::from(position);
                 settings["balance"][*key] = ((value * 100.0).round() / 100.0).into();
                 self.document.set_step_settings(id, settings);
@@ -3211,12 +4098,34 @@ impl Studio {
             }
             SliderId::BrushSize => {
                 // From a fine brush to a broad one, in points on screen.
-                self.brush_size = 2.0 + position * position * 198.0;
+                self.brush_size = super::brush::size_at(position);
+            }
+            SliderId::BrushFeather => {
+                self.brush_feather = position.clamp(0.0, 1.0);
+            }
+            SliderId::BrushOpacity => {
+                // Down to 1%: at none, a stroke would paint nothing.
+                self.brush_opacity = position.clamp(0.01, 1.0);
+            }
+            SliderId::CropAngle => {
+                // From 45 degrees one way to 45 the other.
+                self.set_crop_fine_angle(f64::from(position) * 90.0 - 45.0);
+            }
+            SliderId::CropRatioWidth => {
+                self.set_crop_custom(0, Self::crop_custom_at(position));
+            }
+            SliderId::CropRatioHeight => {
+                self.set_crop_custom(1, Self::crop_custom_at(position));
             }
             SliderId::MaskBlur => {
-                // From none to 64 document pixels.
-                if let Some(id) = self.mask_target() {
-                    self.document.set_mask_blur(id, position * position * 64.0);
+                // From none to 64 document pixels. A row with no painted
+                // mask yet keeps the blur for its first stroke.
+                let blur = super::brush::blur_at(position);
+                let set = self
+                    .mask_target()
+                    .is_some_and(|id| self.document.set_mask_blur(id, blur));
+                if !set {
+                    self.pending_mask_blur = blur;
                 }
             }
             SliderId::Smoothing => {
@@ -3225,6 +4134,11 @@ impl Studio {
                     && let Some(mask) = self.document.mask_mut(*id)
                 {
                     mask.smoothing = position * 32.0;
+                }
+            }
+            SliderId::StarStretch => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    self.set_star_stretch_amount(id, position * 8.0);
                 }
             }
             SliderId::StarReduction => {
@@ -3268,11 +4182,22 @@ impl Studio {
             return;
         };
         let (hue, saturation, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        // A gray keeps the hue last set for it, which its color cannot.
+        let hue = if saturation > 0.0 {
+            hue
+        } else {
+            self.gray_hues.get(&id).copied().unwrap_or(hue)
+        };
         let (hue, saturation) = if hue_moved {
             (position * 359.9, saturation)
         } else {
             (hue, position)
         };
+        if saturation > 0.0 {
+            self.gray_hues.remove(&id);
+        } else {
+            self.gray_hues.insert(id, hue);
+        }
         let color = color_from_hue(hue, saturation, value);
         layer.color = Some(color);
         if let LayerSource::Band { band } = &layer.source {
@@ -3329,6 +4254,7 @@ impl Studio {
     }
 
     pub(super) fn slider(&self, id: SliderId, value: f32, cx: &mut Context<Self>) -> AnyElement {
+        self.slider_positions.borrow_mut().insert(id, value);
         let bounds = self
             .slider_bounds
             .borrow_mut()
@@ -3366,7 +4292,7 @@ impl Studio {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     this.drag = Some(Drag::Slider(id));
-                    this.set_slider(id, event.position.x);
+                    this.grab_slider(id, event.position.x, event.modifiers.shift);
                     cx.notify();
                 }),
             )
@@ -3381,83 +4307,90 @@ impl Studio {
         value: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().w(px(104.0)).text_xs().child(label))
-            .child(self.slider(id, value, cx))
+        let (name, shown) = self.typed_label(label, id, cx);
+        Self::slider_row(name.into(), self.slider(id, value, cx), shown)
     }
 
     /// One line that is always on screen: what is being edited, what it
     /// applies to, and what the tool in hand will change. Editing a mask is
     /// marked, because a stroke then changes where layers show and not the
     /// picture itself.
-    fn context_strip(&self) -> impl IntoElement {
-        let layer_words = |id: &Uuid| {
-            self.layer(*id)
-                .map_or("a layer that is gone".to_string(), |layer| {
-                    match &layer.source {
+    /// What is being edited, for the line above the canvas: its name, and
+    /// in a few words what it is and what it changes.
+    fn editing_words(&self) -> (String, String) {
+        let layer_words = |id: &Uuid| -> (String, String) {
+            match self.layer(*id) {
+                None => ("A layer that is gone".to_string(), String::new()),
+                Some(layer) => {
+                    let kind = match &layer.source {
                         LayerSource::Adjust { .. } | LayerSource::Adjustment { .. } => {
-                            format!("the adjustment {}, of every layer beneath it", layer.name)
+                            "adjustment of the layers beneath it"
                         }
-                        LayerSource::Group => format!("the group {}", layer.name),
-                        _ => format!("the layer {}", layer.name),
-                    }
-                })
+                        LayerSource::Group => "group",
+                        _ => "layer",
+                    };
+                    (layer.name.clone(), kind.to_string())
+                }
+            }
         };
         let step_name = |id: &Uuid| {
             self.document
                 .step(*id)
-                .map_or("a step that is gone", |(_, step)| step.kind.name())
+                .map_or("A step that is gone", |(_, step)| step.kind.name())
                 .to_string()
         };
-        let what = match &self.selected {
-            Row::Input(channel) => format!("the input {}", channel_label(channel)),
+        match &self.selected {
+            Row::Input(channel) => (channel_label(channel), "input".to_string()),
             Row::InputStep { channel, step } => {
                 let found = self.document.step(*step).map(|(_, step)| step);
                 let shared = found.is_some_and(|step| step.band.is_none());
-                if let Some(group) = found.and_then(|step| self.group_applies_to(step)) {
-                    format!("{}, of {group}", step_name(step))
+                let of = if let Some(group) = found.and_then(|step| self.group_applies_to(step)) {
+                    group
                 } else if shared {
-                    format!("{}, of every input", step_name(step))
+                    "every input".to_string()
                 } else {
-                    format!(
-                        "{}, of the input {} only",
-                        step_name(step),
-                        channel_label(channel)
-                    )
-                }
+                    format!("{} only", channel_label(channel))
+                };
+                (step_name(step), of)
             }
             Row::Layer(id) => layer_words(id),
             Row::LayerStep { layer, step } => {
-                format!("{}, of {} only", step_name(step), layer_words(layer))
+                (step_name(step), format!("{} only", layer_words(layer).0))
             }
-            Row::Mask(id) => format!(
-                "the mask {}, shared by {}",
+            Row::Mask(id) => (
                 self.document
                     .mask(*id)
-                    .map_or("that is gone", |mask| mask.name.as_str()),
-                counted(self.document.layers_using_mask(*id).count(), "layer")
+                    .map_or("A mask that is gone".to_string(), |mask| mask.name.clone()),
+                format!(
+                    "mask shared by {}",
+                    counted(self.document.layers_using_mask(*id).count(), "layer")
+                ),
             ),
-            Row::Combined => "the combined picture".to_string(),
-            Row::Finish(step) => format!("{}, of the whole picture", step_name(step)),
-            Row::Final => "the final picture".to_string(),
-        };
-        let on_a_mask = matches!(self.selected, Row::Mask(_));
+            Row::LayerMask(id) => super::mask_view::context_words(&self.document, *id),
+            Row::Combined => ("Combined picture".to_string(), "every layer".to_string()),
+            Row::Finish(step) => (step_name(step), "whole picture".to_string()),
+            Row::Final => (
+                "Final picture".to_string(),
+                "every layer and step".to_string(),
+            ),
+        }
+    }
+
+    fn context_strip(&self) -> impl IntoElement {
+        let (what, of) = self.editing_words();
+        let on_a_mask = matches!(self.selected, Row::Mask(_) | Row::LayerMask(_));
         let tool = match (self.tool, &self.selected) {
             (Tool::Pan, _) => None,
-            (Tool::Brush, _) if self.brush_removes => {
-                Some("The mask brush erases from this mask.".to_string())
-            }
-            (Tool::Brush, Row::Mask(_)) => Some("The mask brush adds to this mask.".to_string()),
-            (Tool::Brush, _) => Some("The mask brush paints where this applies.".to_string()),
-            (Tool::Heal, _) => Some("Heal adds a step here.".to_string()),
-            (Tool::Crop, _) => {
-                Some("Crop sets the rectangle the picture is cropped to.".to_string())
-            }
+            (Tool::Brush, _) if self.brush_removes => Some("Brush erases its mask".to_string()),
+            (Tool::Brush, Row::Mask(_)) => Some("Brush adds to this mask".to_string()),
+            (Tool::Brush, _) => Some("Brush paints where it applies".to_string()),
+            (Tool::Heal, _) => Some("Heal adds a step here".to_string()),
+            (Tool::Crop, _) => Some(
+                "Drag a handle to resize the frame, inside it to move it, outside it to rotate"
+                    .to_string(),
+            ),
             (Tool::Protect, _) => {
-                Some("Protect draws a region the background extraction keeps out.".to_string())
+                Some("Drag a region for the background fit to leave out".to_string())
             }
         };
         let marked = on_a_mask || self.tool == Tool::Brush;
@@ -3476,39 +4409,33 @@ impl Studio {
                     .text_color(rgb(if marked { TEXT } else { QUIET }))
                     .child(if marked { "Editing a mask" } else { "Editing" }),
             )
-            .child(what)
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .child(what),
+            )
+            .children((!of.is_empty()).then(|| {
+                div()
+                    .text_xs()
+                    .whitespace_nowrap()
+                    .text_color(rgb(QUIET))
+                    .child(of)
+            }))
             .children(tool.map(|tool| div().text_xs().child(tool)))
+            .children(
+                self.picking_words()
+                    .map(|words| div().text_xs().child(words)),
+            )
+            .children(
+                self.stroke_refused
+                    .clone()
+                    .filter(|_| self.tool == Tool::Brush)
+                    .map(|why| div().text_xs().child(why)),
+            )
     }
 
     // ---- the bar over the canvas ----------------------------------------
-
-    /// The document's name and how the canvas is divided.
-    /// Undo or Redo in the top bar, disabled while there is nothing to
-    /// undo or redo.
-    fn history_button(
-        label: &'static str,
-        id: &'static str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-        action: fn(&mut Self),
-    ) -> impl IntoElement {
-        div()
-            .id(id)
-            .px_2()
-            .py_1()
-            .rounded_sm()
-            .bg(rgb(CONTROL))
-            .child(label)
-            .when(!enabled, |button| button.text_color(rgb(QUIET)))
-            .when(enabled, |button| {
-                button
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        action(this);
-                        cx.notify();
-                    }))
-            })
-    }
 
     /// Starts renaming the picture: the name in the top bar becomes a field
     /// holding the current name.
@@ -3552,7 +4479,7 @@ impl Studio {
     }
 
     /// The picture's name, which a click turns into a field to rename it.
-    fn name_field(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn name_field(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(typed) = self.renaming.clone() else {
             return div()
                 .id("picture-name")
@@ -3634,19 +4561,6 @@ impl Studio {
     }
 
     fn top_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let splits = Split::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, split)| {
-                Self::act(
-                    split.name(),
-                    ("split", index),
-                    self.split == split,
-                    cx,
-                    move |this| this.set_split(split),
-                )
-            })
-            .collect::<Vec<_>>();
         div()
             .flex_none()
             .h(px(44.0))
@@ -3656,134 +4570,9 @@ impl Studio {
             .gap_2()
             .px_3()
             .bg(rgb(PANE))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pr_2()
-                    .child(img(brand_mark()).size(px(22.0)))
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("PSF Studio"),
-                    ),
-            )
-            .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(CONTROL)))
-            .child(self.name_field(window, cx))
-            .when_some(self.server_save_line(), |bar, line| {
-                bar.child(div().max_w(px(360.0)).child(Self::note(line)))
-            })
-            .when(self.server_save.conflict(), |bar| {
-                bar.child(Self::act(
-                    "Save as a copy",
-                    "server-copy",
-                    false,
-                    cx,
-                    |this| this.save_as_copy(),
-                ))
-                .child(Self::act(
-                    "Open the newer version",
-                    "server-newer",
-                    false,
-                    cx,
-                    |this| this.open_newer_version(),
-                ))
-            })
-            .child(
-                div()
-                    .id("open-files")
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(CONTROL))
-                    .child("Open")
-                    // Disabled while a picture is prepared or tools run.
-                    .when(self.is_running(), |open| open.text_color(rgb(QUIET)))
-                    .when(!self.is_running(), |open| {
-                        open.cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.pick_files(cx);
-                                cx.notify();
-                            }))
-                    }),
-            )
-            .child(
-                div()
-                    .id("open-server")
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(if self.servers.open { SELECTED } else { CONTROL }))
-                    .cursor_pointer()
-                    .child("PSF Guard")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_server_panel(window, cx);
-                        cx.notify();
-                    })),
-            )
-            .child(Self::history_button(
-                "Undo",
-                "undo",
-                self.history_can(false),
-                cx,
-                Self::undo,
-            ))
-            .child(Self::history_button(
-                "Redo",
-                "redo",
-                self.history_can(true),
-                cx,
-                Self::redo,
-            ))
-            .child(div().pl_3().child(Self::note("View")))
-            .child(Self::segmented().children(splits))
-            .child(div().pl_2().child(Self::act(
-                "View stretch",
-                "view-stretch",
-                self.view_stretch_open,
-                cx,
-                |this| this.view_stretch_open = !this.view_stretch_open,
-            )))
-            // HDR belongs to the whole picture, so its switch and headroom
-            // sit with the view, wherever the work is.
-            .child(div().pl_3().child(Self::note("Picture")))
-            .child(div().pl_2().child(Self::act(
-                "HDR",
-                "toolbar-hdr",
-                self.document.headroom.is_some(),
-                cx,
-                |this| {
-                    let on = this.document.headroom.is_none();
-                    this.set_hdr(on);
-                },
-            )))
-            .when_some(self.document.headroom, |bar, headroom| {
-                bar.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .pl_1()
-                        .child(Self::act("−", "headroom-less", false, cx, |this| {
-                            this.step_headroom(-0.5)
-                        }))
-                        .child(Self::note(format!("{headroom:.1} stops")))
-                        .child(Self::act("+", "headroom-more", false, cx, |this| {
-                            this.step_headroom(0.5)
-                        })),
-                )
-            })
-            .child(div().pl_2().child(Self::act(
-                "Clipping",
-                "show-clipping",
-                self.canvas.read(|shared| shared.canvas.show_clipping),
-                cx,
-                |this| {
-                    this.canvas
-                        .edit(|canvas| canvas.show_clipping = !canvas.show_clipping)
-                },
-            )))
+            // The picture, history, the view, HDR and inspection, in
+            // groups: see `top_bar.rs`.
+            .children(self.bar_controls(window, cx))
             .child(
                 div()
                     .flex_1()
@@ -3861,7 +4650,7 @@ impl Studio {
             // Tools changed since the store was prepared: the picture shows
             // the store's tools until they run.
             .when_some(
-                (!self.is_running() && self.cannot_run().is_none())
+                (!self.is_running() && self.store_opening.is_none() && self.cannot_run().is_none())
                     .then(|| {
                         let mut names: Vec<String> = self
                             .inputs_to_run()
@@ -3873,12 +4662,20 @@ impl Studio {
                     })
                     .filter(|names| !names.is_empty()),
                 |bar, names| {
+                    // The tools run on their own a moment after a change.
+                    // A run that was stopped or failed, or with automatic
+                    // runs off, waits for the button.
+                    let automatic = self.auto_run.on && !self.auto_run.gave_up(self.run_needed());
                     bar.child(
                         div()
                             .pr_2()
                             .text_xs()
                             .whitespace_nowrap()
-                            .child(format!("Tools to run: {}", names.join(", "))),
+                            .child(if automatic {
+                                format!("About to run: {}", names.join(", "))
+                            } else {
+                                format!("Tools to run: {}", names.join(", "))
+                            }),
                     )
                     .child(Self::act(
                         "Run tools",
@@ -3889,9 +4686,8 @@ impl Studio {
                     ))
                 },
             )
-            .child(Self::act("?", "help", Self::help_shown(), cx, |_| {
-                Self::toggle_help()
-            }))
+            .child(self.settings_button(cx))
+            .child(Self::help_button(cx))
     }
 
     /// One label per pane, drawn in the pane's top left corner: what the
@@ -3924,26 +4720,9 @@ impl Studio {
                 let (shown, coming) = pane_caption(wanted, drawn);
                 let coming = coming.map(|next| format!("Drawing {}…", next.label(&self.document)));
                 // Seiza names what the GPU leaves out by its own layer
-                // numbers, which a person does not see; the control socket
-                // lists them.
-                let gpu_note = match gpu_left_out {
-                    0 => None,
-                    1 => Some(
-                        "The canvas leaves out one part of the picture; an export draws it."
-                            .to_string(),
-                    ),
-                    parts => Some(format!(
-                        "The canvas leaves out {parts} parts of the picture; an export draws them."
-                    )),
-                };
-                let left_out = [
-                    (!omitted.is_empty())
-                        .then(|| format!("Not drawn here: {}.", omitted.join(", "))),
-                    gpu_note,
-                ]
-                .into_iter()
-                .flatten()
-                .reduce(|first, second| format!("{first} {second}"));
+                // numbers, which a person does not see, so the label counts
+                // them; the control socket lists them.
+                let left_out = left_out_lines(&omitted, gpu_left_out);
                 div()
                     .absolute()
                     .left(px(rect[0] as f32 / scale + 6.0))
@@ -3964,7 +4743,9 @@ impl Studio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(shown.label(&self.document))
+                            .flex_wrap()
+                            .child(shown.name(&self.document))
+                            .children(self.stretch_marker(index, &shown, cx))
                             .child(Self::act(
                                 if pinned { "Pinned" } else { "Pin" },
                                 ("pin", index),
@@ -3982,7 +4763,7 @@ impl Studio {
                             )),
                     )
                     .children(coming.map(Self::note))
-                    .children(left_out.map(Self::note))
+                    .children(left_out.into_iter().map(Self::note))
                     .into_any_element()
             })
             .collect()
@@ -4005,7 +4786,18 @@ impl Render for Studio {
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(windows)]
         let bitmap = self.windows_canvas(window);
+        // A typed value being placed takes one try for each drawing.
+        if self.follow_slider_search() {
+            cx.notify();
+        }
+        // The sliders drawn now record their labels and ranges again, so a
+        // slider that is no longer drawn has none.
+        self.slider_labels.borrow_mut().clear();
+        self.slider_ranges.borrow_mut().clear();
         let server_panel = self.server_panel(window, cx);
+        let view_stretch = self.view_stretch_panel(window, cx);
+        let large_histogram = self.histogram_popover();
+        let layer_menu = self.layer_menu_popup(cx);
         div()
             .size_full()
             .relative()
@@ -4025,77 +4817,194 @@ impl Render for Studio {
                 this.redo();
                 cx.notify();
             }))
+            // The bracket keys size and feather the brush in hand. A text
+            // field takes its keys first and stops them there.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                // With the Crop tool in hand, Return commits the crop and
+                // Escape cancels it.
+                if this.press_crop_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+                // Escape gives up an armed eyedropper, or else closes the
+                // View stretch panel.
+                let escape = event.keystroke.key == "escape";
+                let closes = escape
+                    && (this.layer_menu.is_some()
+                        || this.picking.is_some()
+                        || this.view_stretch_open);
+                if escape && this.layer_menu.take().is_some() {
+                    // The layer menu closes first.
+                } else if escape && this.picking.is_some() {
+                    this.arm_pick(None);
+                } else if escape {
+                    this.view_stretch_open = false;
+                }
+                if closes || this.press_brush_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(self.top_bar(window, cx))
-            .child(self.context_strip())
+            // The strip says which row is being edited; the start page
+            // covers the rows.
+            .when(!self.start_shown() && !self.settings_shown(), |page| {
+                page.child(self.context_strip())
+            })
             .child(
                 div()
                     .flex_1()
                     .w_full()
+                    .relative()
                     .flex()
                     .overflow_hidden()
                     .child(self.tree(cx))
+                    .child(self.tree_edge(cx))
                     .child(
-                        div().flex_1().h_full().flex().flex_col().child(
-                            div()
-                                .flex_1()
-                                .w_full()
-                                .relative()
-                                .children(bitmap)
-                                .child(
-                                    // In front of the picture, so
-                                    // GPUI receives the mouse there. It
-                                    // also reports the canvas's size.
-                                    div()
-                                        .absolute()
-                                        .size_full()
-                                        .top_0()
-                                        .left_0()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(Self::canvas_down),
-                                        )
-                                        .on_mouse_move(cx.listener(Self::mouse_move))
-                                        .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-                                        .on_scroll(cx.listener(Self::scroll))
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    canvas_bounds.set(bounds);
-                                                    let size = (
-                                                        (f32::from(bounds.size.width)
-                                                            * scale_factor)
-                                                            .round()
-                                                            as u32,
-                                                        (f32::from(bounds.size.height)
-                                                            * scale_factor)
-                                                            .round()
-                                                            as u32,
-                                                    );
-                                                    let known = handle
-                                                        .read(|shared| shared.canvas.surface_size);
-                                                    if known != size {
-                                                        handle.edit(|canvas| {
-                                                            canvas.surface_size = size
-                                                        });
-                                                    }
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .size_full(),
-                                        )
-                                        .children(self.pane_labels(cx)),
-                                )
-                                .when(self.setup_open, |area| area.child(self.setup_view(cx))),
-                        ),
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            // The settings of the tool in hand, above the
+                            // strip the tool is chosen from.
+                            .child(self.tool_options_bar(cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .w_full()
+                                    .flex()
+                                    .overflow_hidden()
+                                    // The tools, beside the canvas they act on.
+                                    .child(self.tool_strip(cx))
+                                    .child(
+                                        div().flex_1().h_full().flex().flex_col().child(
+                                            div()
+                                                .flex_1()
+                                                .w_full()
+                                                .relative()
+                                                .children(bitmap)
+                                                .child(
+                                                    // In front of the picture, so
+                                                    // GPUI receives the mouse there. It
+                                                    // also reports the canvas's size.
+                                                    div()
+                                                        .absolute()
+                                                        .size_full()
+                                                        .top_0()
+                                                        .left_0()
+                                                        .on_mouse_down(
+                                                            MouseButton::Left,
+                                                            cx.listener(Self::canvas_down),
+                                                        )
+                                                        .on_mouse_move(
+                                                            cx.listener(Self::mouse_move),
+                                                        )
+                                                        .on_mouse_up(
+                                                            MouseButton::Left,
+                                                            cx.listener(Self::mouse_up),
+                                                        )
+                                                        .on_scroll(cx.listener(Self::scroll))
+                                                        .capture_pinch(cx.listener(Self::pinch))
+                                                        // An armed eyedropper shows in the pointer.
+                                                        .when(self.picking.is_some(), |area| {
+                                                            area.cursor(
+                                                                gpui::CursorStyle::Crosshair,
+                                                            )
+                                                        })
+                                                        .child(
+                                                            canvas(
+                                                                move |bounds, _, _| {
+                                                                    canvas_bounds.set(bounds);
+                                                                    let size = (
+                                                                        (f32::from(
+                                                                            bounds.size.width,
+                                                                        ) * scale_factor)
+                                                                            .round()
+                                                                            as u32,
+                                                                        (f32::from(
+                                                                            bounds.size.height,
+                                                                        ) * scale_factor)
+                                                                            .round()
+                                                                            as u32,
+                                                                    );
+                                                                    let known =
+                                                                        handle.read(|shared| {
+                                                                            shared
+                                                                                .canvas
+                                                                                .surface_size
+                                                                        });
+                                                                    if known != size {
+                                                                        handle.edit(|canvas| {
+                                                                            canvas.surface_size =
+                                                                                size
+                                                                        });
+                                                                    }
+                                                                },
+                                                                |_, _, _, _| {},
+                                                            )
+                                                            .size_full(),
+                                                        )
+                                                        .children(self.pane_labels(cx))
+                                                        .children(self.loupe_panel())
+                                                        .children(self.opening_note()),
+                                                )
+                                                .when(self.setup_open, |area| {
+                                                    area.child(self.setup_view(cx))
+                                                }),
+                                        ),
+                                    ),
+                            ),
                     )
-                    .child(self.inspector(cx)),
+                    .child(self.panel_edge(cx))
+                    .child(self.inspector(cx))
+                    .when(self.start_shown(), |area| area.child(self.start_page(cx)))
+                    // Settings covers the start page too.
+                    .when(self.settings_shown(), |area| {
+                        area.child(self.settings_page(cx))
+                    }),
             )
+            .children(large_histogram)
+            .children(layer_menu)
+            .children(view_stretch)
             .children(server_panel)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ghs_stretch_s_hdr_sliders_show_what_is_drawn_before_they_are_set() {
+        use super::{ghs_hdr_value, new_stretch, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH};
+        let mut model = new_stretch("ghs");
+        // A new stretch has no HDR settings of its own, so a document from
+        // before they existed and a new one are drawn alike.
+        assert!(model.get(GHS_HEADROOM_START).is_none());
+        assert!(model.get(GHS_HEADROOM_STRENGTH).is_none());
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 1.0);
+        // The start shown is the brightness where the curve reaches the
+        // picture's knee.
+        let start = ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75);
+        let curve = seiza_stretch::StretchConfig {
+            model: serde_json::from_value(model.clone()).unwrap(),
+            color_strategy: Default::default(),
+            max_analysis_samples: 1,
+        }
+        .resolve_explicit(1)
+        .unwrap()
+        .curves()[0];
+        assert!((curve.map(start as f32) - 0.75).abs() < 1e-4, "{start}");
+        // With no stretch factor the curve is linear.
+        model["stretch_factor"] = 0.0.into();
+        assert!((ghs_hdr_value(&model, GHS_HEADROOM_START, 0.6) - 0.6).abs() < 1e-9);
+        // Once set, the sliders show the settings.
+        model[GHS_HEADROOM_START] = 0.4.into();
+        model[GHS_HEADROOM_STRENGTH] = 0.5.into();
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75), 0.4);
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 0.5);
+    }
+
     #[test]
     fn a_sky_floor_takes_the_sky_to_black_and_keeps_white() {
         use seiza_stretch::{StretchAnalysis, StretchConfig};
@@ -4260,6 +5169,7 @@ mod tests {
             radius: 4.0,
             hardness: 0.5,
             mode: StrokeMode::Add,
+            opacity: None,
         };
         // What the document's own steps leave out with these test bands.
         let before = draw(&document).omitted;
@@ -4280,6 +5190,7 @@ mod tests {
         }
         for at in 0..=MAX_HEALS {
             document.add_picture_step(StepRecord::new(StepKind::Heal {
+                matched: None,
                 stroke: stroke(at as f32 + 40.0),
                 offset: [8, 0],
                 shift: vec![0.0; 3],
@@ -4376,11 +5287,13 @@ mod tests {
         // A heal on top is a Finish step; beneath another layer it is a step
         // layer, which Seiza draws in stages.
         let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: Stroke {
                 points: vec![[10.0, 10.0]],
                 radius: 4.0,
                 hardness: 0.5,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             offset: [8, 0],
             shift: vec![0.0; 3],
@@ -4416,6 +5329,7 @@ mod tests {
                     radius: 6.0,
                     hardness: 0.5,
                     mode: StrokeMode::Add,
+                    opacity: None,
                 }],
                 ..Default::default()
             }),
@@ -4549,6 +5463,264 @@ mod tests {
         assert_eq!(drawn.combined(&[]).finish.len(), drawn.finish.len());
     }
 
+    /// A document of H-alpha and OIII with nothing on the picture, and its
+    /// bands.
+    fn bare_document() -> (crate::studio_model::Document, super::Bands) {
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = super::flow_document(&inputs);
+        let adjustments: Vec<_> = document
+            .layers()
+            .iter()
+            .filter(|layer| layer.source.is_adjustment())
+            .map(|layer| layer.id)
+            .collect();
+        for id in adjustments {
+            document.remove_layer(id);
+        }
+        let mut bands = super::Bands::default();
+        bands.names = inputs.to_vec();
+        bands.tile_band = vec![0, 1];
+        bands.steps = vec![Vec::new(), Vec::new()];
+        (document, bands)
+    }
+
+    fn picture_step(
+        operation: &str,
+        settings: serde_json::Value,
+    ) -> crate::studio_model::StepRecord {
+        crate::studio_model::StepRecord::new(crate::studio_model::StepKind::Operation {
+            operation: operation.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings,
+        })
+    }
+
+    /// The output stretches on top are resolved from samples of the picture
+    /// beneath the first of them, not from samples they are already in; a
+    /// Tone step above them is left out of the samples as well.
+    #[test]
+    fn the_picture_is_sampled_beneath_the_first_stretch_on_top() {
+        use super::{new_stretch, sampled_scene, scene};
+        use crate::canvas::Mark;
+        use crate::studio_model::{flow_operations, MaskRecord, Place, SharedMask};
+        use seiza_compose::picture::FinishKind;
+        let (mut document, bands) = bare_document();
+        let tone = || {
+            picture_step(
+                crate::tone_step::OPERATION,
+                crate::tone_step::new_settings(),
+            )
+        };
+        let stretch = |kind: &str| {
+            picture_step(
+                flow_operations::OUTPUT_STRETCH,
+                serde_json::json!({ "model": new_stretch(kind), "color_strategy": "linked" }),
+            )
+        };
+        // Tone, then GHS and an automatic stretch, then Tone again.
+        document.add_picture_step(tone());
+        document.add_picture_step(stretch("ghs"));
+        document.add_picture_step(stretch("auto-mtf"));
+        let top = document.add_picture_step(tone());
+        let draw = |document: &crate::studio_model::Document| {
+            scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut Default::default(),
+                &[],
+            )
+            .0
+        };
+        let sampled = |document: &crate::studio_model::Document| {
+            sampled_scene(document, &bands, 0, &mut Default::default(), &[]).0
+        };
+        let kinds = |steps: &[seiza_compose::picture::FinishStep]| -> Vec<&'static str> {
+            steps
+                .iter()
+                .map(|step| match step.kind {
+                    FinishKind::Tone(_) => "tone",
+                    FinishKind::Stretch(_) => "stretch",
+                    _ => "other",
+                })
+                .collect()
+        };
+        // The automatic stretch waits for samples; the rest are drawn.
+        let drawn = draw(&document);
+        assert_eq!(kinds(&drawn.finish), ["tone", "stretch", "tone"]);
+        // The samples hold the first Tone alone: the stretches and the Tone
+        // above them are left out.
+        assert_eq!(kinds(&drawn.combined(&[]).finish), ["tone"]);
+        assert_eq!(kinds(&sampled(&document).combined(&[]).finish), ["tone"]);
+
+        // Behind a shared mask, the top Tone is drawn in the stack, and so
+        // are the steps beneath it. The sampled scene ends at the first
+        // stretch.
+        let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+        document.layer_mut(top).unwrap().mask = Some(MaskRecord::Shared {
+            mask,
+            inverted: false,
+        });
+        let marked = |scene: &super::Scene| -> Vec<&'static str> {
+            scene
+                .layers
+                .iter()
+                .filter_map(|layer| match layer.mark {
+                    Mark::Step(index) => Some(match scene.steps[index] {
+                        FinishKind::Tone(_) => "tone",
+                        FinishKind::Stretch(_) => "stretch",
+                        _ => "other",
+                    }),
+                    _ => None,
+                })
+                .collect()
+        };
+        let drawn = draw(&document);
+        assert_eq!(marked(&drawn), ["tone", "stretch", "tone"]);
+        assert_eq!(marked(&sampled(&document)), ["tone"]);
+    }
+
+    /// The id of the sampled picture follows the bands' samples, the
+    /// narrowband balance and the planes worked out from the whole image.
+    #[test]
+    fn the_picture_id_follows_samples_balance_and_planes() {
+        let mut scene = super::Scene::default();
+        let id = |scene: &super::Scene, bands_generation: u64| {
+            scene.picture_id(1, bands_generation, &[], None)
+        };
+        let first = id(&scene, 0);
+        assert_ne!(first, id(&scene, 1));
+        scene.balance = vec![(1, 0.1, 0.25)];
+        let balanced = id(&scene, 0);
+        assert_ne!(first, balanced);
+        scene.planes = std::sync::Arc::new(vec![(
+            crate::derived::DerivedKey {
+                kind: crate::derived::DerivedKind::File {
+                    layer: uuid::Uuid::nil(),
+                    channel: 0,
+                },
+                bands: Vec::new(),
+                states: Vec::new(),
+                range: (0.0, 1.0),
+            },
+            4,
+        )]);
+        assert_ne!(balanced, id(&scene, 0));
+    }
+
+    /// A layer whose shared mask cannot be drawn is left out with its
+    /// mask's touch-ups: they are not uploaded.
+    #[test]
+    fn touch_ups_of_a_mask_left_out_are_not_uploaded() {
+        use super::scene;
+        use crate::studio_model::{MaskRecord, Place, SharedMask, Stroke, StrokeMode};
+        let (mut document, bands) = bare_document();
+        // A mask of an input the bands do not have.
+        let mut shared = SharedMask::new(vec!["sii".to_string()]);
+        shared.touch_ups = vec![
+            Stroke {
+                points: vec![[4.0, 4.0], [20.0, 9.0]],
+                radius: 3.0,
+                hardness: 0.5,
+                mode: StrokeMode::Add,
+                opacity: None,
+            },
+            Stroke {
+                points: vec![[8.0, 8.0]],
+                radius: 3.0,
+                hardness: 0.5,
+                mode: StrokeMode::Subtract,
+                opacity: None,
+            },
+        ];
+        let mask = document.add_mask(shared);
+        let layer = document.layers()[0].id;
+        document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+            mask,
+            inverted: false,
+        });
+        let (drawn, _) = scene(
+            &document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        assert!(drawn
+            .omitted
+            .iter()
+            .any(|words| words.ends_with("(its mask)")));
+        assert!(drawn.masks.is_empty(), "{} masks", drawn.masks.len());
+    }
+
+    /// With no stretch on top, Texture measures the picture beneath its
+    /// Tone step, which the samples leave out.
+    #[test]
+    fn texture_measures_the_picture_beneath_its_tone_step() {
+        use super::scene;
+        use crate::studio_model::Place;
+        let (mut document, bands) = bare_document();
+        document.add_picture_step(picture_step(
+            crate::tone_step::OPERATION,
+            crate::tone_step::new_settings(),
+        ));
+        let mut texture = crate::tone_step::new_settings();
+        texture["texture"] = serde_json::json!(0.5);
+        document.add_picture_step(picture_step(crate::tone_step::OPERATION, texture));
+        assert!(super::needs_picture(&document));
+        let (drawn, _) = scene(
+            &document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        assert_eq!(drawn.finish.len(), 2);
+        assert_eq!(drawn.combined(&[]).finish.len(), 1);
+    }
+
+    #[test]
+    fn a_heal_copies_from_inside_the_image() {
+        use super::heal_offset_inside;
+        use crate::studio_model::{Stroke, StrokeMode};
+        let stroke = |x: f32, y: f32| Stroke {
+            points: vec![[x, y]],
+            radius: 5.0,
+            hardness: 0.6,
+            mode: StrokeMode::Add,
+            opacity: None,
+        };
+        let size = (100, 60);
+        // Room to the right: three radii there.
+        assert_eq!(heal_offset_inside(&stroke(20.0, 30.0), None, size), [15, 0]);
+        // At the right edge, to the left.
+        assert_eq!(
+            heal_offset_inside(&stroke(90.0, 30.0), None, size),
+            [-15, 0]
+        );
+        // A source set outside the image is moved to its edge.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([80, -40]), size),
+            [45, -25]
+        );
+        // One inside is left as it is.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([-20, 10]), size),
+            [-20, 10]
+        );
+        // With no image yet, nothing is moved.
+        assert_eq!(
+            heal_offset_inside(&stroke(50.0, 30.0), Some([500, 0]), (0, 0)),
+            [500, 0]
+        );
+    }
+
     #[test]
     fn a_stars_layer_heals_its_stars_inside_its_group() {
         use super::{flow_document, scene, Bands};
@@ -4565,11 +5737,13 @@ mod tests {
         document.add_picture_step(removal);
         let stars = document.layers().last().unwrap().id;
         let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: Stroke {
                 points: vec![[10.0, 10.0]],
                 radius: 4.0,
                 hardness: 0.6,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             offset: [12, 0],
             shift: Vec::new(),
@@ -4690,7 +5864,7 @@ mod tests {
         assert!(waiting
             .omitted
             .iter()
-            .any(|words| words.contains("until the layers beneath it have been sampled")));
+            .any(|words| words.ends_with(super::SAMPLING_BENEATH)));
         let mut chains = crate::output_stretch::ResolvedChains::default();
         let samples: Vec<f32> = (0..3000).map(|at| (at % 97) as f32 / 400.0).collect();
         chains
@@ -4762,6 +5936,7 @@ mod tests {
             radius: 3.0,
             hardness: 0.5,
             mode: StrokeMode::Add,
+            opacity: None,
         };
         document.layer_mut(ids[0]).unwrap().mask = Some(MaskRecord::Painted(PaintedMask {
             strokes: vec![stroke.clone()],
@@ -4814,5 +5989,626 @@ mod tests {
             (tools.clone(), None)
         );
         assert_eq!(pane_caption(&tools, None), (tools, None));
+    }
+
+    #[test]
+    fn a_pane_label_lists_tools_to_run_apart_from_what_is_not_drawn() {
+        let omitted = vec![
+            format!("Noise reduction{}", super::NOT_RUN),
+            "edited file (reading)".to_string(),
+            format!("Sharpening on Ha{}", super::NOT_RUN),
+        ];
+        assert_eq!(
+            super::left_out_lines(&omitted, 2),
+            [
+                "To run: Noise reduction, Sharpening on Ha",
+                "Not drawn: edited file (reading)",
+                "2 parts only in exports",
+            ]
+        );
+        assert_eq!(super::left_out_lines(&[], 1), ["1 part only in exports"]);
+        assert!(super::left_out_lines(&[], 0).is_empty());
+    }
+
+    #[test]
+    fn stars_with_a_stretch_of_their_own_are_drawn_with_it() {
+        use super::{flow_document, new_stretch, scene, Bands};
+        use crate::studio_model::{LayerSource, Place, StageKind, StepRecord};
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = flow_document(&inputs);
+        // The stars a tool took out of Ha, on a layer of their own.
+        let mut stars = document
+            .layers()
+            .iter()
+            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
+            .cloned()
+            .expect("Ha's layer");
+        stars.id = uuid::Uuid::new_v4();
+        stars.name = "Ha stars".to_string();
+        stars.source = LayerSource::Band {
+            band: "ha@stars".to_string(),
+        };
+        document.insert_layer(0, stars).expect("a layer");
+        let mut bands = Bands::default();
+        bands.names = vec!["ha".to_string(), "oiii".to_string(), "ha@stars".to_string()];
+        bands.tile_band = vec![0, 1, 2];
+        bands.steps = vec![Vec::new(), Vec::new(), Vec::new()];
+        let stretches = |document: &crate::studio_model::Document| {
+            let (drawn, _) = scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut crate::output_stretch::ResolvedChains::default(),
+                &[],
+            );
+            format!("{:?}", drawn.layer_stretches)
+        };
+        let following = stretches(&document);
+        assert!(!following.contains("Asinh"), "{following}");
+        // A Stretch step of the stars alone, a copy of Ha's set to another
+        // kind, as "Stretch on their own" adds.
+        let at = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .rposition(|step| step.band.as_deref() == Some("ha"))
+            .expect("Ha's stretch");
+        let like = &document.stage(StageKind::Stretch).steps[at];
+        let mut settings = match &like.kind {
+            crate::studio_model::StepKind::Operation { settings, .. } => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        if !settings.is_object() {
+            settings = serde_json::json!({ "color_strategy": "linked" });
+        }
+        settings["model"] = new_stretch("asinh");
+        let mut own = StepRecord::new(like.kind.clone());
+        own.band = Some("ha@stars".to_string());
+        let id = own.id;
+        document
+            .insert_step(StageKind::Stretch, at + 1, own)
+            .expect("a step");
+        document.set_step_settings(id, settings);
+        let own = stretches(&document);
+        assert!(own.contains("Asinh"), "{own}");
+    }
+
+    #[test]
+    fn a_layers_own_tool_with_an_opacity_is_mixed_with_the_layer_before_it() {
+        use super::{flow_document, scene, Bands};
+        use crate::canvas::Mark;
+        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+        use crate::studio_model::{LayerSource, Place, StepKind, StepRecord};
+        use seiza_compose::picture::Blend;
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = flow_document(&inputs);
+        let layer = document
+            .layers()
+            .iter()
+            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
+            .map(|layer| layer.id)
+            .expect("Ha's layer");
+        let tool = StepRecord::new(StepKind::Operation {
+            operation: crate::studio_model::flow_operations::NOISE_REDUCTION.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: serde_json::json!({ "provider": "nxt", "parameters": {} }),
+        });
+        let tool_id = tool.id;
+        document.insert_layer_step(layer, tool).expect("a step");
+        let mut bands = Bands::default();
+        bands.names = inputs.to_vec();
+        bands.tile_band = vec![0, 1];
+        bands.steps = vec![Vec::new(), Vec::new()];
+        let result = std::sync::Arc::new(DerivedPlane::of_samples(
+            DerivedKey {
+                kind: DerivedKind::Tool {
+                    step: tool_id,
+                    channel: 0,
+                    stars: false,
+                },
+                bands: Vec::new(),
+                states: Vec::new(),
+                range: (0.0, 1.0),
+            },
+            16,
+            16,
+            vec![0.5; 256],
+            1,
+        ));
+        let bands = bands.with_derived(&[result]);
+        let draw = |document: &crate::studio_model::Document| {
+            scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut crate::output_stretch::ResolvedChains::default(),
+                &[],
+            )
+            .0
+        };
+        // In full, the tool's result is the layer.
+        let full = draw(&document);
+        let groups = |drawn: &super::Scene| {
+            drawn
+                .layers
+                .iter()
+                .filter(|layer| layer.mark == Mark::GroupBegin)
+                .count()
+        };
+        let before = groups(&full);
+        // At 40%, the result is over the layer as it was, in a group that
+        // has the layer's opacity and blend.
+        assert!(document.set_step_opacity(tool_id, 0.4));
+        let mixed = draw(&document);
+        assert_eq!(mixed.omitted, full.omitted);
+        assert_eq!(groups(&mixed), before + 1);
+        assert_eq!(mixed.layers.len(), full.layers.len() + 3);
+        let over = mixed
+            .layers
+            .iter()
+            .position(|layer| layer.mark == Mark::Layer && (layer.opacity - 0.4).abs() < 1e-6)
+            .expect("the tool's result at its opacity");
+        assert_eq!(mixed.layers[over].blend, Blend::Normal);
+        assert_eq!(mixed.layers[over + 1].mark, Mark::GroupEnd);
+        assert_eq!(mixed.layers[over - 1].mark, Mark::Layer);
+        assert_eq!(mixed.layers[over - 2].mark, Mark::GroupBegin);
+        // One stretch row more: the layer before the tool has its own.
+        assert_eq!(mixed.layer_bands.len(), full.layer_bands.len() + 1);
+        // A heal of the layer after the tool heals both members of the
+        // group, the layer before the tool and the tool's result.
+        let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
+            stroke: crate::studio_model::Stroke {
+                points: vec![[10.0, 10.0]],
+                radius: 4.0,
+                hardness: 0.6,
+                mode: crate::studio_model::StrokeMode::Add,
+                opacity: None,
+            },
+            offset: [12, 0],
+            shift: Vec::new(),
+        });
+        let heal_id = heal.id;
+        document.insert_layer_step(layer, heal).expect("a step");
+        let healed = draw(&document);
+        assert_eq!(healed.omitted, full.omitted);
+        let mut healed_layers: Vec<usize> = healed.heals.iter().map(|heal| heal.layer).collect();
+        healed_layers.sort_unstable();
+        assert_eq!(healed_layers, [over - 1, over]);
+        assert!(healed.heals.iter().all(|heal| heal.matched.is_none()));
+        // What the heal adds along its stroke reaches the compositor, with
+        // its new source.
+        let surface =
+            crate::studio_model::HealSurface::from(&seiza_compose::heal::HealMatch::level([
+                0.25, 0.0, 0.0,
+            ]));
+        assert!(document.set_heal(heal_id, [-9, 3], Some(surface)));
+        let matched = draw(&document);
+        assert_eq!(matched.heals.len(), 2);
+        for heal in &matched.heals {
+            assert_eq!(heal.offset, [-9, 3]);
+            assert!((heal.added(10, 10) - 0.25).abs() < 1e-6);
+        }
+        assert!(!document.set_heal(tool_id, [0, 0], None));
+    }
+
+    #[test]
+    fn a_stroke_s_strength_decides_how_its_segments_change_the_mask() {
+        use super::segments;
+        use crate::studio_model::{Stroke, StrokeMode};
+        use seiza_compose::picture::SegmentBlend;
+        let stroke = |mode, opacity| Stroke {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [50.0, 20.0]],
+            radius: 6.0,
+            hardness: 0.5,
+            mode,
+            opacity,
+        };
+        // A stroke made before strokes had a strength, and a heal's: all
+        // the way, its soft edge adding to what is beneath.
+        let old = segments(&stroke(StrokeMode::Add, None));
+        assert_eq!(old.len(), 2);
+        assert!(old
+            .iter()
+            .all(|s| s.value == 1.0 && s.blend == SegmentBlend::Toward));
+        let erased = segments(&stroke(StrokeMode::Subtract, None));
+        assert!(erased
+            .iter()
+            .all(|s| s.value == 0.0 && s.blend == SegmentBlend::Toward));
+        // Painted at 40%: raised to 0.4 once along the stroke.
+        let painted = segments(&stroke(StrokeMode::Add, Some(0.4)));
+        assert!(painted
+            .iter()
+            .all(|s| s.value == 0.4 && s.blend == SegmentBlend::Raise));
+        // Erased at 40%: lowered to 0.6 at most.
+        let lowered = segments(&stroke(StrokeMode::Subtract, Some(0.4)));
+        assert!(lowered
+            .iter()
+            .all(|s| (s.value - 0.6).abs() < 1e-6 && s.blend == SegmentBlend::Lower));
+    }
+
+    #[test]
+    fn a_view_of_the_stars_alone_applies_the_star_stretch_once_it_reaches_it() {
+        use super::{flow_document, reaches_star_stretch};
+        use crate::studio_model::{
+            flow_operations, input_steps, StageKind, StepKind, StepRecord, UpTo,
+        };
+        let mut document = flow_document(&["red".to_string(), "red@stars".to_string()]);
+        let star_stretch = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::STAR_STRETCH.to_string(),
+            accepts: crate::image_steps::Accepts::Either,
+            settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
+        });
+        let id = star_stretch.id;
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
+            .expect("a step");
+        let steps = input_steps(&document, "red@stars");
+        let at = steps.iter().position(|step| step.id == id).expect("listed");
+        assert!(at > 0, "a step before the star stretch");
+        // Up to the step before it, the stars keep their input's stretch.
+        assert!(!reaches_star_stretch(
+            &document,
+            UpTo::Step(steps[at - 1].id),
+            "red@stars"
+        ));
+        assert!(reaches_star_stretch(&document, UpTo::Step(id), "red@stars"));
+        assert!(reaches_star_stretch(&document, UpTo::Final, "red@stars"));
+        assert!(reaches_star_stretch(
+            &document,
+            UpTo::EndOf(StageKind::Stretch),
+            "red@stars"
+        ));
+        assert!(!reaches_star_stretch(
+            &document,
+            UpTo::StartOf(StageKind::Stretch),
+            "red@stars"
+        ));
+    }
+
+    #[test]
+    fn a_new_deconvolution_has_every_setting_within_its_slider() {
+        let settings = super::new_deconvolution();
+        for (key, _, low, high) in super::DECONVOLUTION_SETTINGS {
+            let value = settings[key].as_f64().expect(key);
+            assert!((low..=high).contains(&value), "{key} {value}");
+        }
+        assert!(settings["iterations"].is_u64());
+        // A step that leaves settings out shows the values a slider's
+        // first move writes, which are the ones the step then runs with.
+        let partial = serde_json::json!({ "amount": 0.6 });
+        let filled = crate::studio_model::filled_settings(
+            crate::studio_model::flow_operations::DECONVOLUTION,
+            &partial,
+        );
+        for (key, _, low, _) in super::DECONVOLUTION_SETTINGS {
+            assert_eq!(
+                Some(super::deconvolution_value(&partial, key, low)),
+                filled[key].as_f64(),
+                "{key}"
+            );
+        }
+        assert_eq!(super::deconvolution_value(&partial, "amount", 0.0), 0.6);
+    }
+
+    /// Every operation PSF Studio adds a step of is listed in the core
+    /// crate with where its starting values come from, and a new step is
+    /// written with those values.
+    #[test]
+    fn every_step_studio_adds_starts_with_the_core_crates_settings() {
+        use crate::studio_model::{
+            flow_operations, starting_settings, Source, StepKind, STEP_OPERATIONS,
+        };
+        let added = super::ADJUSTMENTS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(
+                super::super::inspector::FINISH_STEPS
+                    .iter()
+                    .map(|(name, _)| *name),
+            )
+            .chain([
+                flow_operations::STRETCH,
+                flow_operations::OUTPUT_STRETCH,
+                flow_operations::STAR_STRETCH,
+                flow_operations::DECONVOLUTION,
+                flow_operations::BACKGROUND,
+                flow_operations::EMISSION,
+                flow_operations::SHARPENING,
+                flow_operations::NOISE_REDUCTION,
+                flow_operations::STAR_REMOVAL,
+            ]);
+        for name in added {
+            let Some((_, source)) = STEP_OPERATIONS.iter().find(|(listed, _)| *listed == name)
+            else {
+                panic!("{name} has no starting settings in the core crate");
+            };
+            let step = super::operation(name, crate::image_steps::Accepts::Either);
+            let StepKind::Operation { settings, .. } = &step.kind else {
+                panic!("{name} is not an operation");
+            };
+            assert_eq!(settings, &starting_settings(name), "{name}");
+            // A tool's settings start from its provider's schema.
+            assert_eq!(
+                settings.is_object(),
+                *source != Source::ProviderSchema,
+                "{name}"
+            );
+        }
+    }
+
+    /// A new Stretch step is Layered, HDR, with a value written for every
+    /// setting its sliders show. A stretch added to an input that has one
+    /// is a generalized hyperbolic stretch, which the canvas draws from
+    /// what the first stretch left; so is a new Output stretch.
+    #[test]
+    fn a_new_stretch_step_is_layered_hdr_with_every_setting_written() {
+        use super::{flow_document, new_stretch};
+        use crate::studio_model::{flow_operations, StageKind, StepKind};
+        let settings_of = |step: &super::StepRecord| match &step.kind {
+            StepKind::Operation { settings, .. } => settings.clone(),
+            _ => panic!("a stretch is an operation"),
+        };
+        // A new picture's inputs each start with the stretch.
+        let mut document = flow_document(&["ha".to_string(), "oiii".to_string()]);
+        let stretches: Vec<_> = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| step.kind.name() == flow_operations::STRETCH)
+            .map(settings_of)
+            .collect();
+        assert!(stretches.len() >= 2, "{}", stretches.len());
+        for settings in &stretches {
+            assert_eq!(settings["model"], new_stretch("layered-hdr"));
+        }
+        // The first stretch of an input with none.
+        let first = settings_of(&super::stretch_step(&document, Some("file")));
+        let model = &first["model"];
+        assert_eq!(model["type"], "layered-hdr");
+        assert_eq!(first["color_strategy"], "linked");
+        let label = |kind: &str| {
+            super::STRETCHES
+                .iter()
+                .find(|(name, _)| *name == kind)
+                .map(|(_, label)| *label)
+        };
+        assert_eq!(label("layered-hdr"), Some("Layered, HDR"));
+        let sliders = super::stretch_settings("layered-hdr");
+        assert_eq!(sliders.len(), 8);
+        for (key, label, low, high) in sliders {
+            let value = model[*key].as_f64().unwrap_or(f64::NAN);
+            assert!((*low..=*high).contains(&value), "{label}: {value}");
+        }
+        assert_eq!(model["target_background"], 0.15);
+        assert_eq!(model["aggressiveness"], 0.5);
+        assert_eq!(model["knee"], 0.75);
+        assert_eq!(model["core_compression"], 0.7);
+        assert_eq!(model["core_threshold"], 100.0);
+        assert_eq!(model["core_scale"], 12.0);
+        // A stretch after another of the same input, and an output stretch.
+        let later = super::stretch_step(&document, Some("ha"));
+        assert_eq!(later.band.as_deref(), Some("ha"));
+        assert_eq!(settings_of(&later)["model"], new_stretch("ghs"));
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, later)
+            .expect("a step");
+        assert_eq!(
+            settings_of(&super::output_stretch_step())["model"],
+            new_stretch("ghs")
+        );
+    }
+
+    /// The amount a slider shows for a step that stores none is the amount
+    /// the canvas draws the step with, and a new step is written with it.
+    #[test]
+    fn a_slider_shows_the_amount_a_step_is_drawn_with() {
+        use crate::studio_model::{flow_operations, starting_settings, step_amount};
+        for name in [
+            "Exposure",
+            "Curves",
+            "Saturation",
+            super::GREEN_REDUCTION,
+            flow_operations::STAR_STRETCH,
+        ] {
+            let (low, high) = super::amount_range(name).expect(name);
+            for stored in [serde_json::Value::Null, serde_json::json!({})] {
+                let shown = super::amount_in(name, &stored);
+                assert_eq!(
+                    Some(shown),
+                    step_amount(name, &stored).map(|amount| amount as f32),
+                    "{name}"
+                );
+                assert_eq!(shown, super::amount_in(name, &starting_settings(name)));
+                assert!((low..=high).contains(&shown), "{name} {shown}");
+            }
+            let set = serde_json::json!({ "amount": 0.25 });
+            assert_eq!(super::amount_in(name, &set), 0.25);
+        }
+        // A Background extraction's amount is its strength, in full unless
+        // the step says otherwise.
+        let background = starting_settings(flow_operations::BACKGROUND);
+        assert_eq!(
+            super::amount_in(flow_operations::BACKGROUND, &background),
+            1.0
+        );
+        let mut bare = background.clone();
+        bare.as_object_mut().unwrap().remove("strength");
+        assert_eq!(super::amount_in(flow_operations::BACKGROUND, &bare), 1.0);
+        // A step with no amount has none to show.
+        assert_eq!(super::amount_in(crate::tone_step::OPERATION, &bare), 0.0);
+    }
+
+    #[test]
+    fn a_heal_of_a_layer_is_as_strong_as_its_opacity() {
+        use super::{heal_strokes, step_strokes};
+        use crate::studio_model::{StepKind, StepRecord, Stroke, StrokeMode};
+        let mut heal = StepRecord::new(StepKind::Heal {
+            matched: None,
+            stroke: Stroke {
+                points: vec![[10.0, 10.0], [20.0, 12.0]],
+                radius: 4.0,
+                hardness: 0.6,
+                mode: StrokeMode::Add,
+                opacity: None,
+            },
+            offset: [12, 0],
+            shift: Vec::new(),
+        });
+        // In full, the stroke covers as it is painted.
+        assert!(heal_strokes(&heal).iter().all(|stroke| stroke.value == 1.0));
+        heal.opacity = 0.25;
+        let strokes = heal_strokes(&heal);
+        assert_eq!(strokes.len(), step_strokes(&heal).len());
+        assert!(strokes.iter().all(|stroke| stroke.value == 0.25));
+    }
+
+    /// A document with one band layer and a file layer on top, the bands
+    /// with the file's three planes when `read`, and the file layer's id.
+    fn with_file_layer(read: bool) -> (crate::studio_model::Document, super::Bands, uuid::Uuid) {
+        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+        use crate::studio_model::{FileStamp, LayerFile};
+        let (mut document, bands) = bare_document();
+        let layer = document.add_file_layer(
+            "Retouched",
+            LayerFile {
+                name: "Iris.edit.tif".to_string(),
+                stamp: FileStamp {
+                    bytes: 1,
+                    modified_nanos: 1,
+                    sha256: "ab".repeat(32),
+                },
+                follows: None,
+                origin: None,
+            },
+        );
+        if !read {
+            return (document, bands, layer);
+        }
+        let planes: Vec<std::sync::Arc<DerivedPlane>> = (0..3)
+            .map(|channel| {
+                std::sync::Arc::new(DerivedPlane::of_samples(
+                    DerivedKey {
+                        kind: DerivedKind::File { layer, channel },
+                        bands: Vec::new(),
+                        states: Vec::new(),
+                        range: (0.0, 1.0),
+                    },
+                    16,
+                    16,
+                    vec![0.5; 256],
+                    1,
+                ))
+            })
+            .collect();
+        (document, bands.with_derived(&planes), layer)
+    }
+
+    fn final_scene(document: &crate::studio_model::Document, bands: &super::Bands) -> super::Scene {
+        super::scene(
+            document,
+            bands,
+            &crate::studio_model::Place::Final.view(),
+            0,
+            None,
+            &mut crate::output_stretch::ResolvedChains::default(),
+            &[],
+        )
+        .0
+    }
+
+    #[test]
+    fn a_file_layer_is_drawn_as_a_group_of_its_channels_over_the_layers_beneath() {
+        use crate::canvas::Mark;
+        use crate::studio_model::{BlendMode, Stroke, StrokeMode};
+        use seiza_compose::picture::Blend;
+        let (mut document, bands, layer) = with_file_layer(true);
+        let before = final_scene(&document, &bands).layers.len();
+        document.remove_layer(layer);
+        let beneath = final_scene(&document, &bands).layers.len();
+        // A group of red, green and blue, each in its primary, over what
+        // is beneath: begin, three channels, end.
+        assert_eq!(before, beneath + 5);
+        let (mut document, bands, layer) = with_file_layer(true);
+        let drawn = final_scene(&document, &bands);
+        let group = &drawn.layers[beneath..];
+        assert_eq!(group[0].mark, Mark::GroupBegin);
+        assert_eq!(group[4].mark, Mark::GroupEnd);
+        let colors: Vec<[f32; 3]> = group[1..4].iter().map(|channel| channel.color).collect();
+        assert_eq!(colors, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert!(group[1..4].iter().all(|channel| channel.working));
+        let blends: Vec<Blend> = group[1..4].iter().map(|channel| channel.blend).collect();
+        assert_eq!(blends, [Blend::Normal, Blend::Add, Blend::Add]);
+        assert_eq!((group[4].opacity, group[4].blend), (1.0, Blend::Normal));
+        assert_eq!(group[4].mask, None);
+        assert!(
+            drawn
+                .omitted
+                .iter()
+                .all(|left| !left.starts_with("Retouched")),
+            "{:?}",
+            drawn.omitted
+        );
+        // The layer's opacity, blend and painted mask are the group's.
+        {
+            let record = document.layer_mut(layer).unwrap();
+            record.opacity = 0.4;
+            record.blend = BlendMode::Screen;
+        }
+        document
+            .paint_layer_mask(
+                layer,
+                Stroke {
+                    points: vec![[4.0, 4.0], [9.0, 6.0]],
+                    radius: 3.0,
+                    hardness: 0.5,
+                    mode: StrokeMode::Add,
+                    opacity: None,
+                },
+            )
+            .unwrap();
+        let drawn = final_scene(&document, &bands);
+        let end = drawn.layers.last().unwrap();
+        assert_eq!((end.opacity, end.blend), (0.4, Blend::Screen));
+        assert!(end.mask.is_some());
+        // Hidden, it is not drawn at all.
+        document.layer_mut(layer).unwrap().visible = false;
+        assert_eq!(final_scene(&document, &bands).layers.len(), beneath);
+    }
+
+    #[test]
+    fn a_file_layer_whose_file_is_not_read_is_left_out_by_name() {
+        let (document, bands, layer) = with_file_layer(false);
+        let drawn = final_scene(&document, &bands);
+        let file = "Retouched (Iris.edit.tif)".to_string();
+        assert!(drawn.omitted.contains(&file), "{:?}", drawn.omitted);
+        // The layers beneath are drawn as they are without it.
+        let mut without = document.clone();
+        without.remove_layer(layer);
+        assert_eq!(
+            drawn.layers.len(),
+            final_scene(&without, &bands).layers.len()
+        );
+        // One input alone is its own picture: the file layer is not in it.
+        let channel = super::scene(
+            &document,
+            &bands,
+            &crate::studio_model::Place::Input {
+                channel: "ha".to_string(),
+                after: None,
+            }
+            .view(),
+            0,
+            None,
+            &mut crate::output_stretch::ResolvedChains::default(),
+            &[],
+        )
+        .0;
+        assert!(!channel.omitted.contains(&file), "{:?}", channel.omitted);
+        assert_eq!(channel.layers.len(), 1);
     }
 }

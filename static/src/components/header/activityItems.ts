@@ -16,7 +16,8 @@ export type ActivityControl =
   | { kind: 'catalog-install' }
   | { kind: 'noise-model-download' }
   | { kind: 'sky-map-install' }
-  | { kind: 'license-check'; key: string };
+  | { kind: 'license-check'; key: string }
+  | { kind: 'studio-home'; dbId: string };
 
 /** The job a row's Pause or Resume button calls. */
 export interface ActivityPause {

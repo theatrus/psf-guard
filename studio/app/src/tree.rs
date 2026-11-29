@@ -10,7 +10,7 @@
 use super::panes::{
     counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, STRETCHES, TEXT,
 };
-use super::{Studio, STEPS_WIDTH};
+use super::Studio;
 use crate::studio_model::{
     channel_label, input_steps, palettes_for, LayerRecord, LayerSource, Row, StageKind, StepKind,
     StepRecord,
@@ -38,6 +38,22 @@ impl Render for DragLabel {
             .child(self.0.clone())
     }
 }
+
+/// Where a dragged layer would go, relative to the row the pointer is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DropPlace {
+    /// Just above the row.
+    Above,
+    /// Just below it.
+    Below,
+    /// Into the row: a group's member, or a layer's own adjustment.
+    Into,
+}
+
+/// The color of the line that marks the gap a dragged layer would go to.
+const DROP_LINE: u32 = 0x7fb6ff;
+/// From a row's edge to the middle of the gap beside it.
+const GAP_TO_ROW: f32 = 8.0;
 
 /// How far a row that belongs to the row above it is indented.
 const CHILD_INDENT: f32 = 22.0;
@@ -99,6 +115,62 @@ impl Studio {
         Self::act(if on { words.0 } else { words.1 }, id, false, cx, flip)
             .text_xs()
             .text_color(rgb(if on { TEXT } else { QUIET }))
+    }
+
+    /// The eye at the end of a row that can be shown or hidden: open while
+    /// `shown`, with a line through it otherwise. `what` is the row's name
+    /// for its tooltip.
+    fn eye(
+        id: impl Into<gpui::ElementId>,
+        shown: bool,
+        what: &str,
+        cx: &mut Context<Self>,
+        flip: impl Fn(&mut Self) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        let name = if shown {
+            format!("Hide {what}")
+        } else {
+            format!("Show {what}")
+        };
+        div()
+            .id(id)
+            .flex_none()
+            .w(px(24.0))
+            .h(px(22.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_sm()
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(name.clone())
+            .hover(|button| button.bg(rgb(PANE)))
+            .child(
+                super::top_bar::icon(
+                    if shown {
+                        super::icons::EYE
+                    } else {
+                        super::icons::EYE_OFF
+                    },
+                    if shown { TEXT } else { QUIET },
+                )
+                .size(px(15.0)),
+            )
+            .tooltip(super::top_bar::tip(
+                name,
+                if shown {
+                    "Hides it. It stays in the document, and the picture is drawn without it."
+                } else {
+                    "Shows it again."
+                },
+            ))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_menu = None;
+                flip(this);
+                this.refresh_canvas();
+                cx.stop_propagation();
+                cx.notify();
+            }))
     }
 
     /// What a step's row says under its name.
@@ -164,7 +236,9 @@ impl Studio {
             if folded {
                 continue;
             }
-            for (at, listed) in steps.into_iter().enumerate() {
+            // The steps are listed as the layers are: the first to run at
+            // the bottom, each later step above the one it follows.
+            for (at, listed) in steps.into_iter().enumerate().rev() {
                 let Some((stage, step)) = self.document.step(listed.id) else {
                     continue;
                 };
@@ -313,6 +387,161 @@ impl Studio {
         self.selected = Row::Layer(layer);
     }
 
+    /// Where the layer being dragged would go if dropped on the row of
+    /// `target`, while the pointer is over that row: into it (an adjustment
+    /// becomes the layer's own, anything joins a group), or beside it,
+    /// above or below by the half of the row the pointer is over.
+    fn drop_place(&self, target: Uuid) -> Option<DropPlace> {
+        let (over, lower) = self.drop_lower?;
+        let dragged = self.drop_dragged?;
+        if over != target || dragged == target {
+            return None;
+        }
+        let source = |id: Uuid| self.layer(id).map(|layer| layer.source.clone());
+        let onto = source(target)?;
+        let adjustment = source(dragged).is_some_and(|source| source.is_adjustment());
+        Some(
+            if onto == LayerSource::Group || (adjustment && !onto.is_adjustment()) {
+                DropPlace::Into
+            } else if lower {
+                DropPlace::Below
+            } else {
+                DropPlace::Above
+            },
+        )
+    }
+
+    /// The menu a right click on a layer's row opens, at the pointer: what
+    /// can be done with that layer without finding it in the inspector. A
+    /// click anywhere else, or Escape, closes it.
+    pub(super) fn layer_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (id, at) = self.layer_menu?;
+        let layer = self.layer(id)?;
+        let is_group = layer.source == LayerSource::Group;
+        let visible = layer.visible;
+        let item = |label: &'static str,
+                    key: &'static str,
+                    cx: &mut Context<Self>,
+                    action: Box<dyn Fn(&mut Self)>| {
+            div()
+                .id(key)
+                .px_3()
+                .py_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .whitespace_nowrap()
+                .role(gpui::Role::MenuItem)
+                .hover(|item| item.bg(rgb(SELECTED)))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.layer_menu = None;
+                    action(this);
+                    this.refresh_canvas();
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        let mut menu = div()
+            .id("layer-menu")
+            .absolute()
+            .left(at.x)
+            .top(at.y)
+            .min_w(px(160.0))
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .border_1()
+            .border_color(rgb(CONTROL))
+            .shadow_lg()
+            .role(gpui::Role::Menu)
+            .aria_label(format!("{}: layer menu", layer.name))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(item(
+                if visible { "Hide" } else { "Show" },
+                "layer-menu-shown",
+                cx,
+                Box::new(move |this| {
+                    if let Some(layer) = this.document.layer_mut(id) {
+                        layer.visible = !layer.visible;
+                    }
+                }),
+            ))
+            .child(item(
+                "Move up",
+                "layer-menu-up",
+                cx,
+                Box::new(move |this| {
+                    this.document.step_layer(id, true);
+                }),
+            ))
+            .child(item(
+                "Move down",
+                "layer-menu-down",
+                cx,
+                Box::new(move |this| {
+                    this.document.step_layer(id, false);
+                }),
+            ))
+            .child(div().my_1().h(px(1.0)).bg(rgb(CONTROL)));
+        menu = if is_group {
+            menu.child(item(
+                "Ungroup",
+                "layer-menu-ungroup",
+                cx,
+                Box::new(move |this| {
+                    this.document.ungroup(id);
+                    this.selected = Row::Combined;
+                }),
+            ))
+            .child(item(
+                "Delete group and its layers",
+                "layer-menu-delete",
+                cx,
+                Box::new(move |this| this.remove_part(id)),
+            ))
+        } else {
+            menu.child(item(
+                "Remove",
+                "layer-menu-remove",
+                cx,
+                Box::new(move |this| {
+                    this.document.remove_layer(id);
+                    this.selected = Row::Combined;
+                }),
+            ))
+        };
+        Some(
+            // Over everything: a press anywhere but the menu closes it.
+            div()
+                .id("layer-menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.layer_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.layer_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
+    }
+
     /// The gap between two layers, where a dragged row can be dropped. A
     /// gap inside a group makes what is dropped a member of the group.
     fn drop_slot(
@@ -385,6 +614,7 @@ impl Studio {
         let label: SharedString = name.clone().into();
         // A member is indented once for each group it is in.
         let indent = self.document.ancestors(id).len() as f32 * CHILD_INDENT;
+        let drop = self.drop_place(id);
         self.tree_row(("layer", index), Row::Layer(id), indent, cx)
             .when(layer.source.shows_pixels(), |row| {
                 row.child(
@@ -406,10 +636,10 @@ impl Studio {
                 row.child(div().w(px(14.0)).text_color(rgb(QUIET)).child("▾"))
             })
             .child(Self::named(name, words.join(" · ")))
-            .child(Self::switch(
+            .child(Self::eye(
                 ("layer-shown", index),
                 visible,
-                ("shown", "hidden"),
+                &layer.name,
                 cx,
                 move |this| {
                     if let Some(layer) = this.document.layer_mut(id) {
@@ -420,15 +650,62 @@ impl Studio {
             .on_drag(DragLayer(id), move |_, _, _, cx| {
                 cx.new(|_| DragLabel(label.clone()))
             })
-            .drag_over::<DragLayer>(|style, _, _, _| style.bg(rgb(SELECTED)))
+            // A dragged layer that would go beside this one is marked by a
+            // line in the gap it would go to; one that would go into this
+            // row lights the row.
+            .relative()
+            .when(drop == Some(DropPlace::Into), |row| row.bg(rgb(SELECTED)))
+            .when_some(
+                drop.filter(|place| *place != DropPlace::Into),
+                |row, place| {
+                    let line = div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.0))
+                        .rounded_sm()
+                        .bg(rgb(DROP_LINE));
+                    // In the middle of the gap between two rows.
+                    row.child(if place == DropPlace::Above {
+                        line.top(px(-GAP_TO_ROW))
+                    } else {
+                        line.bottom(px(-GAP_TO_ROW))
+                    })
+                },
+            )
             .drag_over::<DragStep>(|style, _, _, _| style.bg(rgb(SELECTED)))
-            // Which half of the row the pointer is over, for the drop.
+            // Which half of the row the pointer is over, for the drop and
+            // for its mark.
             .on_drag_move(
-                cx.listener(move |this, event: &DragMoveEvent<DragLayer>, _, _| {
+                cx.listener(move |this, event: &DragMoveEvent<DragLayer>, _, cx| {
                     let position = event.event.position;
-                    if event.bounds.contains(&position) {
-                        this.drop_lower = Some((id, position.y > event.bounds.center().y));
+                    let over = event
+                        .bounds
+                        .contains(&position)
+                        .then(|| (id, position.y > event.bounds.center().y, event.drag(cx).0));
+                    let was = this.drop_lower.zip(this.drop_dragged);
+                    let now = match over {
+                        Some((id, lower, dragged)) => Some(((id, lower), dragged)),
+                        // The pointer left this row: its mark goes.
+                        None if this.drop_lower.is_some_and(|(row, _)| row == id) => None,
+                        None => was,
+                    };
+                    if now != was {
+                        this.drop_lower = now.map(|(row, _)| row);
+                        this.drop_dragged = now.map(|(_, dragged)| dragged);
+                        cx.notify();
                     }
+                }),
+            )
+            // A right click opens the row's menu.
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                    this.select(Row::Layer(id));
+                    this.layer_menu = Some((id, event.position));
+                    this.refresh_canvas();
+                    cx.stop_propagation();
+                    cx.notify();
                 }),
             )
             .on_drop(cx.listener(move |this, dragged: &DragLayer, _, cx| {
@@ -474,10 +751,10 @@ impl Studio {
                 .ml(px(indent))
                 .child(Self::child_mark())
                 .child(Self::named("Stars it took out", words))
-                .child(Self::switch(
+                .child(Self::eye(
                     ("stars-shown", index),
                     shown,
-                    ("shown", "hidden"),
+                    "the stars it took out",
                     cx,
                     move |this| {
                         let Some((_, step)) = this.document.step(id) else {
@@ -574,11 +851,15 @@ impl Studio {
         rows
     }
 
-    /// The masks layers share, each a row of its own: a mask is changed in
-    /// one place, for every layer behind it.
+    /// The document's masks, each a row of its own. First the masks layers
+    /// share: such a mask is changed in one place, for every layer behind
+    /// it. Then every layer or group a mask limits, by its own mask or by
+    /// the mask of the layer it is clipped to: selecting the row shows
+    /// that mask in gray.
     fn mask_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let masks = self.document.masks();
-        if masks.is_empty() {
+        let limited = crate::studio_model::layer_masks(&self.document);
+        if masks.is_empty() && limited.is_empty() {
             return Vec::new();
         }
         let mut rows = vec![Self::heading("Masks").into_any_element()];
@@ -594,6 +875,17 @@ impl Studio {
                 self.tree_row(("mask", index), Row::Mask(mask.id), 0.0, cx)
                     .child(div().w(px(14.0)).text_color(rgb(QUIET)).child("◑"))
                     .child(Self::named(mask.name.clone(), words.join(" · ")))
+                    .into_any_element(),
+            );
+        }
+        for (index, mask) in limited.iter().enumerate() {
+            // A clipped layer is marked as the stack marks a row that
+            // belongs to the row beneath it.
+            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
+            rows.push(
+                self.tree_row(("layer-mask", index), Row::LayerMask(mask.layer), 0.0, cx)
+                    .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
+                    .child(Self::named(mask.title(), mask.made_of().join(" · ")))
                     .into_any_element(),
             );
         }
@@ -640,7 +932,7 @@ impl Studio {
         div()
             .id("tree")
             .flex_none()
-            .w(px(STEPS_WIDTH))
+            .w(px(self.tree_width))
             .h_full()
             .overflow_y_scroll()
             .flex()
@@ -665,10 +957,14 @@ impl Studio {
                     )
                 },
             )
-            .child(Self::heading(format!("Combine · {palette}")))
-            .child(self.parts_bar(cx))
+            .child(self.parts_bar(format!("Combine · {palette}"), cx))
             .children(self.layer_rows(cx))
             .children(self.mask_rows(cx))
+            // The picture's own rows are set apart from the layers and the
+            // masks over them by a rule and a heading: a mask's row and
+            // these look alike otherwise.
+            .child(div().mt_2().h(px(1.0)).bg(rgb(CONTROL)))
+            .child(Self::heading("Picture"))
             .child(
                 self.tree_row("combined", Row::Combined, 0.0, cx)
                     .child(Self::named(

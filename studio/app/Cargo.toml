@@ -12,22 +12,27 @@ psf-studio-render = { path = "../render" }
 # an export.
 seiza-compose.workspace = true
 # An export is written by Seiza.
-seiza-fits = "0.9.0"
-seiza-image-io = { version = "0.14.0", features = ["avif"] }
+seiza-fits = "0.10.0"
+seiza-image-io = { version = "0.15.0", features = ["avif"] }
 psf-studio-color = { path = "../color" }
 wgpu.workspace = true
 gpui = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47", features = ["runtime_shaders", "font-kit"] }
 pollster = "0.4"
 # The stretch the canvas shows is resolved and evaluated by Seiza.
-seiza-stretch = "0.4.0"
+seiza-stretch = "0.5.0"
 serde_json = "1"
 png = "0.17"
 # The document model, image steps and frame reading, shared with PSF Guard.
-psf-studio-core = { path = "../../crates/psf-studio-core" }
+# `downloads` is what Settings installs catalogs and models with: the code
+# PSF Guard's own installer runs.
+psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "workspace"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"
+# The history file beside a document is the document many times over, which
+# compresses to a small part of its size.
+flate2 = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 anyhow = "1.0"

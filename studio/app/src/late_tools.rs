@@ -5,8 +5,8 @@
 //! prepared. One after it runs on what Studio draws there: the layer alone,
 //! after its stretch and its own steps before the tool, or the picture
 //! after the Finish steps before it. Run tools renders that image at full
-//! resolution with Seiza's CPU render, has `psf-guard studio-tool` run the
-//! tool on it, and keeps the result in a folder beside the store, named by
+//! resolution with Seiza's CPU render, runs the tool on it on this
+//! computer, and keeps the result in a folder beside the store, named by
 //! everything it depends on. The canvas then draws the result in place of
 //! what came before the step, and a step whose result is missing or out of
 //! date is listed as left out until the tools run again.
@@ -18,13 +18,11 @@
 use super::Studio;
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
 use crate::studio_model::{
-    flow_operations, is_tool_step, tool_of, Document, Place, StageKind, StepRecord,
-    SHIFTED_PASS_KEY, STARS_SHOWN_KEY,
+    flow_operations, is_tool_step, tool_of, Document, Place, StageKind, StepRecord, STARS_SHOWN_KEY,
 };
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -40,8 +38,9 @@ pub(super) struct LateStep {
     /// What the result depends on, as a name for its files: the store, the
     /// document up to the step, and the tool.
     pub identity: String,
-    /// The step in a few words, for messages: "Noise reduction on the
-    /// picture".
+    /// The step in a few words, for messages: the tool, with the layer or
+    /// the group it runs in when it is not the whole picture's, as in
+    /// "Noise reduction on Ha".
     pub words: String,
 }
 
@@ -63,7 +62,7 @@ impl LateStep {
     }
 
     fn shifted(&self) -> bool {
-        self.tool[SHIFTED_PASS_KEY].as_bool().unwrap_or(false)
+        crate::studio_model::shifted_pass(&self.tool)
     }
 }
 
@@ -223,10 +222,12 @@ pub(super) fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
         if let Some(step) = layer.source.adjustment_step()
             && is_tool_step(step)
         {
-            let words = if layer.group.is_some() {
-                format!("{} on the members beneath it", step.kind.name())
-            } else {
-                format!("{} on the layers beneath it", step.kind.name())
+            let group = layer
+                .group
+                .and_then(|group| document.layers().iter().find(|other| other.id == group));
+            let words = match group {
+                Some(group) => format!("{} in {}", step.kind.name(), group.name),
+                None => step.kind.name().to_string(),
             };
             let mut late = make(step, LateOn::Beneath(layer.id), words);
             if let Some(late) = &mut late {
@@ -237,8 +238,7 @@ pub(super) fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
     }
     for step in &document.stage(StageKind::Finish).steps {
         if is_tool_step(step) {
-            let words = format!("{} on the picture", step.kind.name());
-            steps.extend(make(step, LateOn::Picture, words));
+            steps.extend(make(step, LateOn::Picture, step.kind.name().to_string()));
         }
     }
     steps
@@ -312,7 +312,6 @@ impl Late {
 impl Studio {
     /// Whether a tool's result is being read, or one the document has is
     /// waiting to be.
-    #[cfg(target_os = "macos")]
     pub(super) fn late_reading(&self) -> bool {
         if self.late.reading.is_some() {
             return true;
@@ -423,11 +422,10 @@ impl Studio {
     /// Shares the progress bar and Stop of a run of the tools.
     pub(super) fn run_late_tools(&mut self) {
         let pending = self.late_to_run();
-        let (Some(binary), Some(store)) =
-            (self.psf_guard(), self.store_path().map(Path::to_path_buf))
-        else {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return;
         };
+        let host = self.tool_host();
         if pending.is_empty() || self.is_running() {
             return;
         }
@@ -441,7 +439,11 @@ impl Studio {
             let mut planes = planes;
             let folder = folder(&store);
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+            let stopped = || super::tools::is_stopped(run);
             for step in &pending {
+                if stopped() {
+                    return Err("stopped".to_string());
+                }
                 // The image the tool takes, as the steps before it leave it.
                 super::tools::set_line(run, &format!("{}: rendering its image", step.words));
                 let image = render_input(
@@ -452,29 +454,14 @@ impl Studio {
                     &resolved,
                     &store,
                     step,
+                    &stopped,
                 )?;
+                if stopped() {
+                    return Err("stopped".to_string());
+                }
                 let input = folder.join(format!("{}.input.fits", step.identity));
                 write_fits(&input, &image)?;
-                let mut command = Command::new(&binary);
-                command
-                    .arg("studio-tool")
-                    .arg("--input")
-                    .arg(&input)
-                    .arg("--tool")
-                    .arg(step.tool.to_string())
-                    .arg("--output")
-                    .arg(result_path(&store, &step.identity))
-                    .arg("--cache")
-                    .arg(folder.join("cache"));
-                if step.removes_stars() {
-                    command
-                        .arg("--stars")
-                        .arg(stars_path(&store, &step.identity));
-                }
-                if step.shifted() {
-                    command.arg("--shifted");
-                }
-                let ran = super::tools::run_program(run, command);
+                let ran = run_step(&host, step, &input, &store, &folder, run);
                 if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
                     let _ = std::fs::remove_file(&input);
                 }
@@ -496,9 +483,51 @@ impl Studio {
     }
 }
 
+/// Runs one late step's tool on the image at `input`, on this computer,
+/// and writes its result, and the stars a star removal took out, beside
+/// the store. The run's line shows the tool and how far it has got.
+fn run_step(
+    host: &psf_studio_core::tools::host::LocalHost,
+    step: &LateStep,
+    input: &Path,
+    store: &Path,
+    folder: &Path,
+    run: &Arc<Mutex<super::tools::Run>>,
+) -> Result<(), String> {
+    use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let tool = serde_json::from_value(step.tool.clone())
+        .map_err(|error| format!("the tool is not a step of a tool chain: {error}"))?;
+    let output = result_path(store, &step.identity);
+    let stars = step
+        .removes_stars()
+        .then(|| stars_path(store, &step.identity));
+    let cancel = super::local_tools::cancel_of(run);
+    run_tool(
+        host,
+        &ToolRun {
+            input,
+            tool,
+            output: &output,
+            stars: stars.as_deref(),
+            cache: &folder.join("cache"),
+            shifted: step.shifted(),
+        },
+        &|tool, fraction| {
+            super::tools::set_line(
+                run,
+                &super::local_tools::progress_line("picture", tool, fraction),
+            )
+        },
+        Some(&cancel),
+    )
+    .map(|_| ())
+    .map_err(|error| format!("{error:#}"))
+}
+
 /// The image a late step's tool takes, rendered at full resolution: the
 /// layer alone in gray, as one channel, or the picture in the working
-/// space, as three.
+/// space, as three. The render ends early once `stopped` is true.
+#[allow(clippy::too_many_arguments)]
 fn render_input(
     document: &Document,
     base: &Arc<crate::store_tiles::Bands>,
@@ -507,6 +536,7 @@ fn render_input(
     resolved: &crate::output_stretch::Resolved,
     store: &Path,
     step: &LateStep,
+    stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<seiza_stacking_image::Image, String> {
     let place = match step.on {
         LateOn::Beneath(layer) => {
@@ -538,6 +568,7 @@ fn render_input(
                         store,
                         step,
                         &view,
+                        stopped,
                     );
                 }
                 None => Place::Layer {
@@ -578,6 +609,7 @@ fn render_input(
         store,
         step,
         &place.view(),
+        stopped,
     )
 }
 
@@ -593,6 +625,7 @@ fn render_view(
     store: &Path,
     step: &LateStep,
     view: &crate::studio_model::View,
+    stopped: &(dyn Fn() -> bool + Sync),
 ) -> Result<seiza_stacking_image::Image, String> {
     let bands = base.with_derived(planes);
     let (mut scene, states) = super::panes::scene(
@@ -627,9 +660,15 @@ fn render_view(
         &picture,
         &source,
         region,
-        &seiza_compose::render::RenderOptions::default(),
+        &seiza_compose::render::RenderOptions {
+            stop: Some(stopped),
+            ..seiza_compose::render::RenderOptions::default()
+        },
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| match error {
+        seiza_compose::Error::Cancelled => "stopped".to_string(),
+        error => error.to_string(),
+    })?;
     let (width, height) = (rendered.width, rendered.height);
     Ok(match step.on {
         // A layer alone is gray: its first channel is the layer.
@@ -678,7 +717,7 @@ mod seiza_stacking_image {
 
 /// Whether a star removal step adds its stars back right after it.
 pub(super) fn stars_shown(step: &StepRecord) -> bool {
-    tool_of(step).is_none_or(|tool| tool[STARS_SHOWN_KEY].as_bool().unwrap_or(true))
+    tool_of(step).is_none_or(crate::studio_model::stars_shown)
 }
 
 #[cfg(test)]
@@ -826,11 +865,13 @@ mod tests {
         document.insert_layer(at, layer).unwrap();
         let late = late_steps(&document, Path::new("/nonexistent/picture.pgtiles"));
         let found = late.iter().find(|late| late.id == tool_id).unwrap();
-        assert!(
-            found.words.contains("members beneath it"),
-            "{}",
-            found.words
-        );
+        let group_name = &document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == group_id)
+            .unwrap()
+            .name;
+        assert_eq!(found.words, format!("Noise reduction in {group_name}"));
         let first = identity(&document, tool_id);
         // A layer outside the group does not change what it runs on.
         document.layer_mut(outside).unwrap().opacity = 0.3;

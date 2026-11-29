@@ -5,8 +5,8 @@ use super::Studio;
 use crate::studio_model::{Document, Row};
 use std::time::{Duration, Instant};
 
-/// Edits closer together than this are one edit, so a slider dragged
-/// across its range is undone at once.
+/// Changes of one continuing edit closer together than this are one edit,
+/// so a slider dragged across its range is undone at once.
 const MERGE: Duration = Duration::from_millis(700);
 
 /// The most edits Undo goes back through.
@@ -17,11 +17,39 @@ const DEPTH: usize = 200;
 struct Edit {
     text: String,
     words: String,
+    /// The continuing edit it was, such as one slider's drag, which later
+    /// changes of the same edit join.
+    continuing: Option<u64>,
 }
+
+/// One edit as the history's file keeps it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptEdit {
+    text: String,
+    words: String,
+}
+
+/// The history as a file keeps it beside the document: the edits to undo,
+/// the edits to redo, and the document they lead to.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Kept {
+    version: u32,
+    current: String,
+    undo: Vec<KeptEdit>,
+    redo: Vec<KeptEdit>,
+}
+
+/// What an edit made while the history was not kept is called: the
+/// document changed on another computer, or in a Studio that kept no
+/// history.
+const CHANGED_ELSEWHERE: &str = "Changed outside this history";
 
 /// The document's edits, kept as the document's text before each.
 #[derive(Default)]
 pub(super) struct History {
+    /// How many times the edits changed: what tells the history's file is
+    /// behind.
+    changes: u64,
     /// The document before each edit, the last edit last.
     undo: Vec<Edit>,
     /// The document after each edit undone, the last undone last.
@@ -30,6 +58,8 @@ pub(super) struct History {
     current: String,
     /// When the document last changed, while a change may still join it.
     changed_at: Option<Instant>,
+    /// The continuing edit the next change belongs to, when it is one.
+    next_continues: Option<u64>,
 }
 
 impl History {
@@ -41,22 +71,38 @@ impl History {
         };
     }
 
-    /// Records the document as it is `now`. A change soon after the last
-    /// one joins it. `describe` words the edit from the document's text
-    /// before it and after it. Returns whether the document changed.
+    /// Marks the next change as part of the continuing edit `key`, such as
+    /// one slider's drag: it joins the last edit when that was the same
+    /// continuing edit, soon before.
+    pub(super) fn continues(&mut self, key: u64) {
+        self.next_continues = Some(key);
+    }
+
+    /// Records the document as it is `now`. A change joins the last edit
+    /// only when both are the same continuing edit, marked by
+    /// [`Self::continues`], and it comes soon after. Any other change, such
+    /// as a click or a request from the control socket, is an edit of its
+    /// own. `describe` words the edit from the document's text before it
+    /// and after it. Returns whether the document changed.
     pub(super) fn note(
         &mut self,
         now: String,
         at: Instant,
         describe: impl FnOnce(&str, &str) -> String,
     ) -> bool {
+        let continuing = self.next_continues.take();
         if now == self.current {
             return false;
         }
-        let joins = self
-            .changed_at
-            .is_some_and(|last| at.saturating_duration_since(last) < MERGE)
-            && !self.undo.is_empty();
+        let joins = continuing.is_some()
+            && self
+                .changed_at
+                .is_some_and(|last| at.saturating_duration_since(last) < MERGE)
+            && self
+                .undo
+                .last()
+                .is_some_and(|last| last.continuing == continuing);
+        self.changes += 1;
         let before = std::mem::replace(&mut self.current, now);
         if joins {
             let last = self.undo.last_mut().expect("an edit to join");
@@ -66,6 +112,7 @@ impl History {
             self.undo.push(Edit {
                 text: before,
                 words,
+                continuing,
             });
             if self.undo.len() > DEPTH {
                 self.undo.remove(0);
@@ -76,11 +123,35 @@ impl History {
         true
     }
 
+    /// Takes the document as it is `now` without an edit to undo: a change
+    /// Studio made itself, such as the inputs a new store brought or the
+    /// file an external editor saved. The edits before it keep their
+    /// places, and the next change is an edit of its own. A change counts
+    /// as one, so the history's file is written again with the document it
+    /// leads to.
+    pub(super) fn absorb(&mut self, now: String) {
+        if now != self.current {
+            self.changes += 1;
+        }
+        self.current = now;
+        self.changed_at = None;
+        self.next_continues = None;
+    }
+
     /// The document before the last edit, which becomes the document.
     pub(super) fn undo(&mut self) -> Option<&str> {
-        let Edit { text, words } = self.undo.pop()?;
+        let Edit {
+            text,
+            words,
+            continuing,
+        } = self.undo.pop()?;
+        self.changes += 1;
         let after = std::mem::replace(&mut self.current, text);
-        self.redo.push(Edit { text: after, words });
+        self.redo.push(Edit {
+            text: after,
+            words,
+            continuing,
+        });
         self.changed_at = None;
         Some(&self.current)
     }
@@ -88,11 +159,17 @@ impl History {
     /// The document after the last edit undone, which becomes the
     /// document.
     pub(super) fn redo(&mut self) -> Option<&str> {
-        let Edit { text, words } = self.redo.pop()?;
+        let Edit {
+            text,
+            words,
+            continuing,
+        } = self.redo.pop()?;
+        self.changes += 1;
         let before = std::mem::replace(&mut self.current, text);
         self.undo.push(Edit {
             text: before,
             words,
+            continuing,
         });
         self.changed_at = None;
         Some(&self.current)
@@ -111,10 +188,101 @@ impl History {
         )
     }
 
+    /// Whether the document as it is now, or as any edit to undo or redo
+    /// has it, contains `text`: a file's SHA-256, to tell whether Undo or
+    /// Redo can bring back a layer that shows that file.
+    pub(super) fn mentions(&self, text: &str) -> bool {
+        self.current.contains(text)
+            || self
+                .undo
+                .iter()
+                .chain(&self.redo)
+                .any(|edit| edit.text.contains(text))
+    }
+
     /// [`Self::note`] with every edit worded alike, for the tests.
     #[cfg(test)]
     fn note_plain(&mut self, now: String, at: Instant) -> bool {
         self.note(now, at, |_, after| format!("to {after}"))
+    }
+
+    /// How many times the edits changed since Studio started.
+    pub(super) fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The history as its file holds it: the edits and the document they
+    /// lead to, compressed, since each edit is the whole document.
+    pub(super) fn to_file(&self) -> Vec<u8> {
+        use std::io::Write;
+        let keep = |edits: &[Edit]| -> Vec<KeptEdit> {
+            edits
+                .iter()
+                .map(|edit| KeptEdit {
+                    text: edit.text.clone(),
+                    words: edit.words.clone(),
+                })
+                .collect()
+        };
+        let kept = Kept {
+            version: 1,
+            current: self.current.clone(),
+            undo: keep(&self.undo),
+            redo: keep(&self.redo),
+        };
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = packed.write_all(&serde_json::to_vec(&kept).unwrap_or_default());
+        packed.finish().unwrap_or_default()
+    }
+
+    /// Takes in the edits a history file holds, for the document as it is
+    /// now, which this history was reset to. When the file's edits lead to
+    /// another document, because the document changed on another computer
+    /// or in a Studio that kept no history, the document they lead to is
+    /// one more edit to undo, and nothing is left to redo. Returns whether
+    /// the file was read.
+    pub(super) fn restore_file(&mut self, file: &[u8]) -> bool {
+        use std::io::Read;
+        let mut text = Vec::new();
+        if flate2::read::GzDecoder::new(file)
+            .read_to_end(&mut text)
+            .is_err()
+        {
+            return false;
+        }
+        let Ok(kept) = serde_json::from_slice::<Kept>(&text) else {
+            return false;
+        };
+        if kept.version != 1 {
+            return false;
+        }
+        let edits = |kept: Vec<KeptEdit>| -> Vec<Edit> {
+            kept.into_iter()
+                .map(|edit| Edit {
+                    text: edit.text,
+                    words: edit.words,
+                    continuing: None,
+                })
+                .collect()
+        };
+        self.undo = edits(kept.undo);
+        if kept.current == self.current {
+            self.redo = edits(kept.redo);
+        } else {
+            self.redo = Vec::new();
+            self.undo.push(Edit {
+                text: kept.current,
+                words: CHANGED_ELSEWHERE.to_string(),
+                continuing: None,
+            });
+        }
+        if self.undo.len() > DEPTH {
+            let extra = self.undo.len() - DEPTH;
+            self.undo.drain(..extra);
+        }
+        self.changed_at = None;
+        self.next_continues = None;
+        true
     }
 
     pub(super) fn can_undo(&self) -> bool {
@@ -127,6 +295,69 @@ impl History {
 }
 
 impl Studio {
+    /// The file the open picture's history is kept in, beside its
+    /// document.
+    pub(super) fn history_path(&self) -> Option<std::path::PathBuf> {
+        self.document_path().map(history_file)
+    }
+
+    /// Takes in the history kept beside the picture just opened, so Undo
+    /// and the History panel go back through the edits of earlier
+    /// sessions. Called once the document is as it opened.
+    pub(super) fn restore_history(&mut self) {
+        let Some(path) = self.history_path() else {
+            return;
+        };
+        if let Ok(file) = std::fs::read(&path) {
+            self.history.restore_file(&file);
+        }
+        // The file holds what was just read.
+        self.history_kept = self.history.changes();
+    }
+
+    /// Writes the history beside the document when it has changed, a
+    /// moment after the last edit, so a slider's drag is written once.
+    pub(super) fn keep_history(&mut self) {
+        if self
+            .history
+            .changed_at
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.keep_history_now();
+    }
+
+    /// Writes the history beside the document now, when it has changed:
+    /// as Studio quits, however soon after the last edit.
+    pub(super) fn keep_history_now(&mut self) {
+        // The edit under way is part of what is kept.
+        self.note_edit();
+        if self.history.changes() == self.history_kept {
+            return;
+        }
+        let Some(path) = self.history_path() else {
+            return;
+        };
+        let temporary = path.with_extension("gz.saving");
+        let written = std::fs::write(&temporary, self.history.to_file())
+            .and_then(|()| std::fs::rename(&temporary, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        // A file that could not be written is tried again after the next
+        // edit, not four times a second.
+        self.history_kept = self.history.changes();
+    }
+
+    /// Whether the document as it is now, or as an edit to undo or redo
+    /// has it, contains `text`, such as a kept file's SHA-256. An edit not
+    /// recorded yet is recorded first.
+    pub(super) fn history_mentions(&mut self, text: &str) -> bool {
+        self.note_edit();
+        self.history.mentions(text)
+    }
+
     /// Whether Redo, or else Undo, has an edit to act on.
     pub(super) fn history_can(&self, redo: bool) -> bool {
         if redo {
@@ -134,6 +365,24 @@ impl Studio {
         } else {
             self.history.can_undo()
         }
+    }
+
+    /// Marks the next change to the document as part of the continuing
+    /// edit `key`, such as the drag of one slider, so the changes of that
+    /// edit are undone at once.
+    pub(super) fn edit_continues(&mut self, key: impl std::hash::Hash) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut hasher);
+        self.history.continues(std::hash::Hasher::finish(&hasher));
+    }
+
+    /// Makes a change to the document that Studio makes itself, such as
+    /// taking in the inputs a store brought, which Undo does not take back.
+    /// Edits a person made before it are recorded first.
+    pub(super) fn studio_change(&mut self, change: impl FnOnce(&mut Self)) {
+        self.note_edit();
+        change(self);
+        self.history.absorb(self.document.to_json());
     }
 
     /// Records the document in the history after an edit.
@@ -221,11 +470,26 @@ impl Studio {
                 }
             }
             Row::Mask(mask) => self.document.mask(*mask).map(|_| self.selected.clone()),
+            // A layer whose mask is gone, with the layer still there, is
+            // selected in its mask's place.
+            Row::LayerMask(layer) => {
+                if crate::studio_model::LayerMask::of(&self.document, *layer).is_some() {
+                    Some(self.selected.clone())
+                } else {
+                    has_layer(&self.document, *layer).then_some(Row::Layer(*layer))
+                }
+            }
             Row::Finish(step) => has_step(&self.document, *step).then(|| self.selected.clone()),
             Row::Combined | Row::Final => Some(self.selected.clone()),
         };
         self.selected = kept.unwrap_or(Row::Combined);
     }
+}
+
+/// The file a document's history is kept in: beside the document, named
+/// after it.
+pub(super) fn history_file(document: &std::path::Path) -> std::path::PathBuf {
+    document.with_extension("history.gz")
 }
 
 #[cfg(test)]
@@ -239,9 +503,11 @@ mod tests {
         history.reset("a".to_string());
         assert!(!history.can_undo());
         assert!(!history.note_plain("a".to_string(), start));
+        history.continues(1);
         assert!(history.note_plain("b".to_string(), start));
-        // A drag: changes in quick succession join the first.
+        // A drag: changes of one slider in quick succession join the first.
         for (at, text) in [(100, "c"), (200, "d"), (300, "e")] {
+            history.continues(1);
             assert!(history.note_plain(text.to_string(), start + Duration::from_millis(at)));
         }
         // A later change is an edit of its own.
@@ -255,6 +521,95 @@ mod tests {
         assert!(!history.can_redo());
         assert_eq!(history.undo(), Some("e"));
         assert!(history.can_redo());
+    }
+
+    #[test]
+    fn only_changes_of_one_continuing_edit_join() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let mut history = History::default();
+        history.reset("a".to_string());
+        // Requests from the control socket, a few milliseconds apart, are
+        // an edit each.
+        for (millis, text) in [(0, "b"), (5, "c"), (10, "d")] {
+            assert!(history.note_plain(text.to_string(), at(millis)));
+        }
+        assert_eq!(history.words().0.len(), 3);
+        // A slider's drag joins itself, but not the request before it, nor
+        // another slider moved straight after it.
+        history.continues(7);
+        history.note_plain("e".to_string(), at(20));
+        history.continues(7);
+        history.note_plain("f".to_string(), at(40));
+        history.continues(8);
+        history.note_plain("g".to_string(), at(60));
+        // A click straight after a drag is an edit of its own.
+        history.note_plain("h".to_string(), at(80));
+        assert_eq!(history.words().0.len(), 6);
+        assert_eq!(history.undo(), Some("g"));
+        assert_eq!(history.undo(), Some("f"));
+        assert_eq!(history.undo(), Some("d"));
+        // A mark for a change that changed nothing is not kept for the
+        // change after it.
+        history.continues(9);
+        assert!(!history.note_plain("d".to_string(), at(100)));
+        history.continues(9);
+        history.note_plain("x".to_string(), at(110));
+        history.note_plain("y".to_string(), at(120));
+        assert_eq!(history.undo(), Some("x"));
+    }
+
+    #[test]
+    fn a_change_studio_makes_is_not_an_edit_to_undo() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("opened".to_string());
+        history.absorb("opened with its stars".to_string());
+        assert!(!history.can_undo());
+        history.note_plain("edited".to_string(), start);
+        assert_eq!(history.undo(), Some("opened with its stars"));
+        assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn a_change_studio_makes_is_kept_in_the_history_file() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        history.note_plain("b".to_string(), start);
+        history.undo();
+        let kept = history.changes();
+        // Studio's own change that changes nothing leaves the file as it is.
+        history.absorb("a".to_string());
+        assert_eq!(history.changes(), kept);
+        // One that changes the document has the file written again, so the
+        // next session opens with the document the file leads to and keeps
+        // Redo.
+        history.absorb("a, with a new file".to_string());
+        assert!(history.changes() > kept);
+        let mut opened = History::default();
+        opened.reset("a, with a new file".to_string());
+        assert!(opened.restore_file(&history.to_file()));
+        assert_eq!(opened.words(), (vec![], vec!["to b"]));
+    }
+
+    #[test]
+    fn the_history_tells_which_content_undo_and_redo_can_bring_back() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("layer shows aaa".to_string());
+        history.note_plain("layer shows aaa, dimmed".to_string(), start);
+        // The followed file was saved again: Studio's change, not an edit.
+        history.absorb("layer shows bbb, dimmed".to_string());
+        assert!(history.mentions("bbb"));
+        // Undo goes back to a document that shows the content before.
+        assert!(history.mentions("aaa"));
+        assert_eq!(history.undo(), Some("layer shows aaa"));
+        // The edit undone is kept for Redo, with the content it showed.
+        assert!(history.mentions("bbb"));
+        history.note_plain("no layer".to_string(), start + MERGE * 4);
+        assert!(history.mentions("aaa"));
+        assert!(!history.mentions("bbb"));
     }
 
     #[test]
@@ -287,5 +642,72 @@ mod tests {
         assert_eq!(history.words(), (vec!["to b"], vec!["to c", "to d"]));
         history.redo();
         assert_eq!(history.words(), (vec!["to b", "to c"], vec!["to d"]));
+    }
+
+    #[test]
+    fn the_history_is_kept_in_a_file_and_read_back() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        for (at, text) in ["b", "c", "d"].into_iter().enumerate() {
+            history.note_plain(text.to_string(), start + MERGE * (at as u32 + 1) * 2);
+        }
+        history.undo();
+        let file = history.to_file();
+
+        // Opened again with the document as the history left it: Undo and
+        // Redo go on from there.
+        let mut opened = History::default();
+        opened.reset("c".to_string());
+        assert!(opened.restore_file(&file));
+        assert_eq!(opened.words(), (vec!["to b", "to c"], vec!["to d"]));
+        assert_eq!(opened.undo(), Some("b"));
+        assert_eq!(opened.redo(), Some("c"));
+        assert_eq!(opened.redo(), Some("d"));
+
+        // The document changed where no history was kept: the document
+        // the history led to is one more edit to undo, and nothing is
+        // left to redo.
+        let mut elsewhere = History::default();
+        elsewhere.reset("z".to_string());
+        assert!(elsewhere.restore_file(&file));
+        assert_eq!(
+            elsewhere.words(),
+            (vec!["to b", "to c", CHANGED_ELSEWHERE], vec![])
+        );
+        assert_eq!(elsewhere.undo(), Some("c"));
+        assert_eq!(elsewhere.undo(), Some("b"));
+
+        // A file that is not a history leaves the history as it is.
+        let mut kept = History::default();
+        kept.reset("a".to_string());
+        assert!(!kept.restore_file(b"not a history"));
+        assert!(!kept.can_undo());
+        assert_eq!(
+            history_file(std::path::Path::new("/pictures/m27.json")),
+            std::path::Path::new("/pictures/m27.history.gz")
+        );
+    }
+
+    #[test]
+    fn the_history_counts_its_changes() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        assert_eq!(history.changes(), 0);
+        history.note_plain("a".to_string(), start);
+        assert_eq!(history.changes(), 0);
+        history.note_plain("b".to_string(), start);
+        history.undo();
+        history.redo();
+        assert_eq!(history.changes(), 3);
+        // A long history is cut to its depth when it is read back.
+        for at in 0..DEPTH + 20 {
+            history.note_plain(format!("{at}"), start + MERGE * (at as u32 + 2) * 2);
+        }
+        let mut opened = History::default();
+        opened.reset(history.current.clone());
+        assert!(opened.restore_file(&history.to_file()));
+        assert_eq!(opened.words().0.len(), DEPTH);
     }
 }

@@ -16,19 +16,15 @@ use axum::{
     response::Response,
     Json,
 };
-use seiza_deconvolution::{
-    deconvolve_masked, ChannelDiagnostics, DeconvolutionConfig, ALGORITHM_VERSION,
-};
-use seiza_fits::{HeaderValue, WriteHeaderCard};
-use seiza_stacking::{write_processed_image_fits_f32, FitsFrame, LinearImage};
+use seiza_deconvolution::{DeconvolutionConfig, ALGORITHM_VERSION};
+use seiza_stacking::LinearImage;
 use seiza_stretch::{
     ColorStrategy, ImageShape, RobustStatistics, StretchAnalysis, StretchConfig, StretchModel,
-    StretchParams, StretchPlan,
+    StretchPlan,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -40,7 +36,6 @@ use crate::server::state::AppState;
 pub use psf_studio_core::color::{StackStretchRequest, STRETCH_ANALYSIS_SAMPLES};
 
 const STRETCH_CACHE_VERSION: u32 = 2;
-const DECONVOLUTION_CACHE_VERSION: u32 = 1;
 
 const STRETCH_BYTES_PER_SAMPLE: u64 = 16;
 const DECONVOLUTION_BYTES_PER_SAMPLE: u64 = 40;
@@ -50,11 +45,15 @@ const LINEAR_WHITE_PERCENTILE: f64 = 0.999;
 /// previews and stretch runs key on it rather than on the crate version.
 pub(super) const SEIZA_STRETCH_OUTPUT_VERSION: &str = seiza_stretch::OUTPUT_VERSION;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct StackDeconvolutionResult {
-    pub config: DeconvolutionConfig,
-    pub channels: Vec<ChannelDiagnostics>,
-}
+// Deconvolution and the cache of its results are shared with PSF Studio.
+use psf_studio_core::tools::deconvolution::deconvolution_fits_path;
+pub use psf_studio_core::tools::deconvolution::StackDeconvolutionResult;
+pub(crate) use psf_studio_core::tools::deconvolution::{
+    apply_deconvolution, cached_deconvolution, store_deconvolution,
+};
+pub(super) use psf_studio_core::tools::deconvolution::{
+    deconvolution_cached, deconvolution_result,
+};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct StackViewProcessingRequest {
@@ -141,15 +140,6 @@ pub struct StackStretchInputRange {
     pub white: f32,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct CachedDeconvolution {
-    schema_version: u32,
-    deconvolution_id: String,
-    algorithm_version: u32,
-    config: DeconvolutionConfig,
-    channels: Vec<ChannelDiagnostics>,
-}
-
 pub(super) fn deconvolution_version() -> String {
     format!("algorithm-{ALGORITHM_VERSION}")
 }
@@ -160,31 +150,28 @@ pub(crate) fn deconvolution_cache_id(
     source_revision: &str,
     config: &DeconvolutionConfig,
 ) -> Result<String, AppError> {
-    let encoded = crate::remote_work::steps::identity_json(config).map_err(|error| {
-        AppError::InternalError(format!("Failed to encode deconvolution request: {error}"))
-    })?;
-    let mut hasher = Sha256::new();
-    hasher.update(database_id.as_bytes());
-    hasher.update(source_key.as_bytes());
-    hasher.update(source_revision.as_bytes());
-    hasher.update(DECONVOLUTION_CACHE_VERSION.to_le_bytes());
-    hasher.update(ALGORITHM_VERSION.to_le_bytes());
-    hasher.update(encoded);
-    let mut id = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(&mut id, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    Ok(id)
+    psf_studio_core::tools::deconvolution::deconvolution_cache_id(
+        database_id,
+        source_key,
+        source_revision,
+        config,
+    )
+    .map_err(AppError::InternalError)
 }
 
+/// The stretch a linear stack is shown with when it has none stored: the
+/// Auto MTF stretch at the values a new one starts with, which the core
+/// has. A stack with no stored stretch is drawn with this each time, so a
+/// change to the core's values changes how those stacks look; a test here
+/// fails when the values move.
 pub(crate) fn default_linear_config() -> StretchConfig {
-    StretchConfig::auto_mtf(
-        StretchParams {
-            target_median: 0.2,
-            shadows_clip: -2.8,
-        },
-        STRETCH_ANALYSIS_SAMPLES,
-    )
+    let model = serde_json::from_value(crate::studio::starting_stretch("auto-mtf"))
+        .expect("Seiza reads the Auto MTF stretch the core starts with");
+    StretchConfig {
+        model,
+        color_strategy: ColorStrategy::Linked,
+        max_analysis_samples: STRETCH_ANALYSIS_SAMPLES,
+    }
 }
 
 pub(super) fn display_identity_config() -> StretchConfig {
@@ -1406,11 +1393,12 @@ async fn restore_processing(
     )
     .await
     .map_err(|error| match &error {
-        // A server with no rc-astro or noise model of its own waits for its
+        // A server with no rc-astro or Seiza model of its own waits for its
         // workers, which join again some time after a restart.
         AppError::BadRequest(message)
             if message.contains(crate::server::workers::rc_astro::NOT_INSTALLED)
-                || message.contains(crate::remote_work::noise_model::NOT_INSTALLED) =>
+                || message.contains(crate::remote_work::noise_model::NOT_INSTALLED)
+                || message.contains(crate::remote_work::noise_model::SHARPEN_NOT_INSTALLED) =>
         {
             NotRestored::Retry(message.clone())
         }
@@ -2588,150 +2576,6 @@ fn render_fits_variant(
     })
 }
 
-/// A stack's deconvolution from the cache a channel card and a color build
-/// share, when it is there: the restored image and what deconvolution did.
-/// Marks the entry as used now: the janitor keeps a deconvolution a week
-/// past its last use, and the result that will name it may not be written
-/// yet.
-pub(crate) fn cached_deconvolution(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> Result<Option<(FitsFrame, StackDeconvolutionResult)>, String> {
-    touch_dir(&deconvolution_dir(stack_root, deconvolution_id));
-    let fits = deconvolution_fits_path(stack_root, deconvolution_id);
-    let Some(result) =
-        deconvolution_result(stack_root, deconvolution_id, request).filter(|_| fits.is_file())
-    else {
-        return Ok(None);
-    };
-    let frame = crate::image_io::open_linear_frame(&fits).map_err(|error| error.to_string())?;
-    Ok(Some((frame, result)))
-}
-
-/// What a cached deconvolution did, read from its manifest alone. The
-/// restored FITS may be gone.
-pub(super) fn deconvolution_result(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> Option<StackDeconvolutionResult> {
-    std::fs::read(deconvolution_manifest_path(stack_root, deconvolution_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<CachedDeconvolution>(&bytes).ok())
-        .filter(|cached| {
-            cached.schema_version == DECONVOLUTION_CACHE_VERSION
-                && cached.algorithm_version == ALGORITHM_VERSION
-                && cached.deconvolution_id == deconvolution_id
-                && cached.config == request
-        })
-        .map(|cached| StackDeconvolutionResult {
-            config: cached.config,
-            channels: cached.channels,
-        })
-}
-
-/// Whether a stack's deconvolution is in the shared cache, without reading
-/// its pixels.
-pub(super) fn deconvolution_cached(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> bool {
-    deconvolution_fits_path(stack_root, deconvolution_id).is_file()
-        && deconvolution_result(stack_root, deconvolution_id, request).is_some()
-}
-
-/// File a stack's deconvolution in the cache a channel card and a color
-/// build share, so the next one that asks for it reads it.
-pub(crate) fn store_deconvolution(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    restored: &LinearImage,
-    source_headers: &[(String, HeaderValue)],
-    result: &StackDeconvolutionResult,
-) -> Result<(), String> {
-    let fits = deconvolution_fits_path(stack_root, deconvolution_id);
-    let parent = fits
-        .parent()
-        .ok_or_else(|| "Processed stack FITS path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temporary = fits.with_extension(format!("{}.tmp.fits", super::temporary_tag()));
-    write_processed_image_fits_f32(
-        &temporary,
-        restored,
-        source_headers,
-        &deconvolution_cards(result.config),
-    )
-    .map_err(|error| error.to_string())?;
-    std::fs::rename(&temporary, &fits).map_err(|error| error.to_string())?;
-    write_json_atomic(
-        &deconvolution_manifest_path(stack_root, deconvolution_id),
-        &CachedDeconvolution {
-            schema_version: DECONVOLUTION_CACHE_VERSION,
-            deconvolution_id: deconvolution_id.into(),
-            algorithm_version: ALGORITHM_VERSION,
-            config: result.config,
-            channels: result.channels.clone(),
-        },
-    )
-}
-
-pub(crate) fn apply_deconvolution(
-    image: &LinearImage,
-    request: DeconvolutionConfig,
-) -> Result<(LinearImage, StackDeconvolutionResult), String> {
-    let result = deconvolve_masked(
-        &image.data,
-        image.width,
-        image.height,
-        image.channels,
-        &request,
-    )
-    .map_err(|error| error.to_string())?;
-    let diagnostics = result.channels;
-    let restored = LinearImage::new(image.width, image.height, image.channels, result.data)
-        .map_err(|error| error.to_string())?;
-    Ok((
-        restored,
-        StackDeconvolutionResult {
-            config: request,
-            channels: diagnostics,
-        },
-    ))
-}
-
-fn deconvolution_cards(request: DeconvolutionConfig) -> Vec<WriteHeaderCard> {
-    vec![
-        WriteHeaderCard::new("SEIZADC", HeaderValue::String("RL-GAUSS".into()))
-            .with_comment("Seiza deconvolution method"),
-        WriteHeaderCard::new("SEIZATRF", HeaderValue::String("LINEAR".into()))
-            .with_comment("linear sample transfer"),
-        WriteHeaderCard::new(
-            "DCFWHM",
-            HeaderValue::Float(f64::from(request.psf_fwhm_pixels)),
-        )
-        .with_comment("Gaussian PSF FWHM in pixels"),
-        WriteHeaderCard::new(
-            "DCITER",
-            HeaderValue::Integer(i64::try_from(request.iterations).unwrap_or(i64::MAX)),
-        )
-        .with_comment("Richardson-Lucy iterations"),
-        WriteHeaderCard::new("DCAMT", HeaderValue::Float(f64::from(request.amount)))
-            .with_comment("restored estimate blend"),
-        WriteHeaderCard::new(
-            "DCNOISE",
-            HeaderValue::Float(f64::from(request.noise_fraction)),
-        )
-        .with_comment("channel-relative damping floor"),
-        WriteHeaderCard::new(
-            "DCMAXCOR",
-            HeaderValue::Float(f64::from(request.max_correction)),
-        )
-        .with_comment("per-iteration correction limit"),
-    ]
-}
-
 pub async fn get_stack_stretch_image(
     ctx: DbContext,
     Path((_db_id, stretch_id)): Path<(String, String)>,
@@ -2927,22 +2771,6 @@ fn stretch_stars_original_preview_path(stack_root: &FsPath, stretch_id: &str) ->
     stretch_dir(stack_root, stretch_id).join("stars-original.png")
 }
 
-fn deconvolution_dir(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(
-        stack_root,
-        crate::server::storage::stack_kind::DECONVOLUTION,
-    )
-    .join(deconvolution_id)
-}
-
-fn deconvolution_manifest_path(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    deconvolution_dir(stack_root, deconvolution_id).join("manifest.json")
-}
-
-fn deconvolution_fits_path(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    deconvolution_dir(stack_root, deconvolution_id).join("deconvolved.fits")
-}
-
 fn stretch_artifacts_exist(
     stack_root: &FsPath,
     stretch_id: &str,
@@ -2964,24 +2792,7 @@ fn stretch_artifacts_exist(
 }
 
 pub(super) fn write_json_atomic(path: &FsPath, value: &impl Serialize) -> Result<(), String> {
-    // Windows cannot replace a just-persisted file while another writer still
-    // holds its returned handle. Keep publication and handle close together.
-    static PUBLICATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = PUBLICATION_LOCK.lock().map_err(|error| error.to_string())?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "Stretch manifest path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
-    let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
-    temporary
-        .write_all(&bytes)
-        .map_err(|error| error.to_string())?;
-    temporary
-        .persist(path)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    psf_studio_core::tools::write_json_atomic(path, value)
 }
 
 /// What a 202 poll answer carries: where the run stands. While it waits for
@@ -3051,9 +2862,144 @@ pub(super) fn apply_response(
     }
 }
 
+/// A small stack in physical units for stretch tests: a noisy sky near
+/// 500, a few stars, and a broad core 60 times the sky at the centre.
+#[cfg(test)]
+pub(super) fn core_test_stack(width: usize, height: usize) -> LinearImage {
+    let data = (0..width * height)
+        .map(|index| {
+            let (x, y) = ((index % width) as f32, (index / width) as f32);
+            let noise = ((index * 7919) % 101) as f32 * 0.2;
+            let blob = |cx: f32, cy: f32, peak: f32, sigma: f32| {
+                let r2 = (x - cx).powi(2) + (y - cy).powi(2);
+                peak * (-r2 / (2.0 * sigma * sigma)).exp()
+            };
+            500.0
+                + noise
+                + blob(width as f32 / 2.0, height as f32 / 2.0, 30_000.0, 9.0)
+                + blob(12.0, 10.0, 8_000.0, 1.2)
+                + blob(width as f32 - 20.0, 15.0, 3_000.0, 1.2)
+        })
+        .collect();
+    LinearImage::new(width, height, 1, data).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seiza_stretch::StretchParams;
+
+    /// A Layered, HDR stretch stores 2 stops of headroom, which an SDR
+    /// preview cannot show. The server runs it with none, as PSF Studio does
+    /// in a picture with HDR off: the mono preview stays within white, and
+    /// the core rolls off toward white with its shape kept.
+    #[test]
+    fn a_layered_hdr_request_from_the_browser_renders_a_mono_preview_within_sdr_white() {
+        let request: StackViewProcessingRequest = serde_json::from_value(serde_json::json!({
+            "model": crate::studio::starting_stretch("layered-hdr"),
+            "color_strategy": "linked"
+        }))
+        .unwrap();
+        let StretchModel::LayeredHdr(stored) = &request.stretch.model else {
+            panic!("a Layered, HDR model");
+        };
+        assert_eq!(stored.hdr.headroom, 2.0);
+        let config = request.stretch.config();
+        let StretchModel::LayeredHdr(run) = &config.model else {
+            panic!("a Layered, HDR model");
+        };
+        assert_eq!(run.hdr.headroom, 0.0);
+        assert_eq!(run.hdr.core_compression, stored.hdr.core_compression);
+        assert_eq!(run.layered, stored.layered);
+
+        let (width, height) = (128, 96);
+        let image = core_test_stack(width, height);
+        let cache = tempfile::tempdir().unwrap();
+        let screen = cache.path().join("screen.png");
+        let original = cache.path().join("original.png");
+        let plan = render_image_previews_atomic(
+            &image,
+            &config,
+            StackStretchSourceTransfer::Linear,
+            &screen,
+            &original,
+        )
+        .unwrap();
+        assert_eq!(plan["curves"][0]["type"], "layered");
+        assert!(screen.is_file());
+        let drawn = image::open(&original).unwrap().into_luma8();
+        assert_eq!(drawn.dimensions(), (width as u32, height as u32));
+        let mut levels = drawn.clone().into_raw();
+        levels.sort_unstable();
+        // The sky lands on the stretch's target background.
+        let median = f32::from(levels[levels.len() / 2]) / 255.0;
+        assert!((median - 0.15).abs() < 0.03, "median {median}");
+        // The core is not one flat value: along a row from its centre each
+        // step outward is no brighter, and the row passes through many
+        // levels on its way to the sky.
+        let white = levels.iter().filter(|level| **level == 255).count();
+        let row: Vec<u8> = (width / 2..width / 2 + 40)
+            .map(|x| drawn.get_pixel(x as u32, (height / 2) as u32)[0])
+            .collect();
+        assert!(
+            row.windows(2)
+                .all(|pair| pair[0] >= pair[1] || pair[1] < 100),
+            "{row:?}"
+        );
+        let mut distinct = row.clone();
+        distinct.dedup();
+        assert!(distinct.len() > 20, "{row:?}");
+        assert!(row[0] == 255 && row[39] < 100, "{row:?}");
+
+        // The same render in floating point never leaves 0 to 1. With the
+        // headroom as stored, the core is above white, which an 8-bit
+        // preview would draw as flat white.
+        let (normalized, _) = normalize_linear_image(&image).unwrap();
+        let stretched = |config: &StretchConfig| {
+            let analysis =
+                StretchAnalysis::analyze(&normalized.data, 1, config.max_analysis_samples).unwrap();
+            config
+                .resolve(&analysis)
+                .unwrap()
+                .apply_f32_image(&normalized.data, image_shape(&normalized))
+                .unwrap()
+        };
+        let sdr = stretched(&config);
+        assert!(sdr.iter().all(|value| (0.0..=1.0).contains(value)));
+        let as_stored = stretched(&StretchConfig {
+            model: request.stretch.model.clone(),
+            ..config.clone()
+        });
+        let above = as_stored.iter().filter(|value| **value > 1.0).count();
+        assert!(above > 5 * white, "{above} above white, {white} at white");
+        // Fewer pixels reach white than with the stretch a stack with no
+        // stored stretch is drawn with.
+        let automatic = stretched(&default_linear_config());
+        let at_white = |stretched: &[f32]| stretched.iter().filter(|v| **v >= 0.998).count();
+        assert!(
+            at_white(&sdr) < at_white(&automatic),
+            "{} against {}",
+            at_white(&sdr),
+            at_white(&automatic)
+        );
+    }
+
+    /// Stacks with no stored stretch are drawn with this stretch each time
+    /// they are shown. Changing these values in the core changes how those
+    /// stacks look, so the change must be meant.
+    #[test]
+    fn a_stack_with_no_stored_stretch_is_shown_with_auto_mtf_at_its_starting_values() {
+        let config = default_linear_config();
+        assert_eq!(
+            config.model,
+            StretchModel::AutoMtf(StretchParams {
+                target_median: 0.2,
+                shadows_clip: -2.8,
+            })
+        );
+        assert_eq!(config.color_strategy, ColorStrategy::Linked);
+        assert_eq!(config.max_analysis_samples, STRETCH_ANALYSIS_SAMPLES);
+    }
 
     fn persisted_processing_fixture(cache: &FsPath, stretch_id: &str) -> StackStretchPreview {
         let request: StackViewProcessingRequest = serde_json::from_value(serde_json::json!({
@@ -3507,6 +3453,26 @@ mod tests {
             }),
             serde_json::json!({
                 "model": {"type": "auto-mtf", "target_median": 0.2, "shadows_clip": -2.8},
+                "color_strategy": "linked"
+            }),
+            serde_json::json!({
+                "model": {
+                    "type": "layered-hdr",
+                    "target_background": 0.15,
+                    "aggressiveness": 0.5,
+                    "dynamic_range_compression": 0.0,
+                    "scale_separation": 256,
+                    "contrast_recovery": 0.0,
+                    "saturation_amount": 0.0,
+                    "saturation_boost": 0.5,
+                    "lightness_mask": true,
+                    "sky_floor": 0.0,
+                    "headroom": 2.0,
+                    "knee": 0.75,
+                    "core_compression": 0.7,
+                    "core_threshold": 100.0,
+                    "core_scale": 12.0
+                },
                 "color_strategy": "linked"
             }),
         ];

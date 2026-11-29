@@ -205,7 +205,7 @@ catalog unless the task grants that access.
 | `src/astrometry.rs`, `src/acquisition_context.rs` | Solving, target context, and pointing evidence |
 | `src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `src/calibration.rs` | Calibration catalog, matching, and master provenance |
-| `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`) and tile stores; PSF Guard re-exports its modules at their old paths |
+| `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
 | `static/src/` | React application |
 | `static/e2e/` | Playwright coverage and real FITS fixture manifest |
 | `docs/` | Current user and engineering documentation |

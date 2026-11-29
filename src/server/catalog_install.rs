@@ -4,7 +4,7 @@
 //! installer uses Seiza's verified, content-addressed cache and materializes
 //! the chosen package into the directory PSF Guard already searches.
 
-use seiza_download::{CachePolicy, CatalogManager, CatalogSet, Dataset, DownloadEvent};
+use seiza_download::{Dataset, DownloadEvent};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,12 +60,6 @@ impl CatalogInstallPreset {
             ],
             Self::GaiaPhotometry => &[Dataset::GaiaPhotometry],
         }
-    }
-
-    fn selection(self) -> CatalogSet {
-        self.datasets()
-            .iter()
-            .fold(CatalogSet::empty(), |set, dataset| set.with(*dataset))
     }
 
     fn file_count(self) -> usize {
@@ -264,47 +258,37 @@ impl CatalogInstallManager {
         preset: CatalogInstallPreset,
         output_dir: PathBuf,
     ) -> Result<(), String> {
-        let catalog_manager = CatalogManager::builder()
-            .policy(CachePolicy::ForceRefresh)
-            .build()
-            .map_err(|error| error.to_string())?;
+        // The download and the placing of the files are the shared crate's,
+        // which PSF Studio's Settings call too. The first file placed ends
+        // the download phase.
         let downloaded = Arc::new(AtomicUsize::new(0));
         let progress = Arc::clone(&self.progress);
         let download_count = Arc::clone(&downloaded);
-        let bundle = catalog_manager
-            .ensure_with(&preset.selection(), move |event| {
-                report_download_event(&progress, &download_count, event);
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-
-        {
-            let mut progress = self.progress.write().unwrap();
-            progress.phase = CatalogInstallPhase::Installing;
-            progress.message = format!("Installing catalog bundle {}…", bundle.version);
-            progress.file_name = None;
-            progress.files_completed = 0;
-            progress.bytes_completed = None;
-            progress.bytes_total = None;
-            progress.written_bytes = None;
-            progress.installed_version = Some(bundle.version.clone());
-        }
-
         let installed = Arc::new(AtomicUsize::new(0));
-        let progress = Arc::clone(&self.progress);
+        let installing = Arc::clone(&self.progress);
         let install_count = Arc::clone(&installed);
-        bundle
-            .materialize_with(&output_dir, move |event| {
-                report_install_event(&progress, &install_count, event);
-            })
-            .await
-            .map_err(|error| {
-                format!(
-                    "failed to install catalogs in {}: {error}",
-                    output_dir.display()
-                )
-            })?;
-
+        let version = psf_studio_core::catalog_install::install(
+            preset.datasets(),
+            &output_dir,
+            move |event| report_download_event(&progress, &download_count, event),
+            move |event| {
+                {
+                    let mut progress = installing.write().unwrap();
+                    if progress.phase != CatalogInstallPhase::Installing {
+                        progress.phase = CatalogInstallPhase::Installing;
+                        progress.message = "Installing the catalog bundle…".into();
+                        progress.file_name = None;
+                        progress.files_completed = 0;
+                        progress.bytes_completed = None;
+                        progress.bytes_total = None;
+                        progress.written_bytes = None;
+                    }
+                }
+                report_install_event(&installing, &install_count, event);
+            },
+        )
+        .await?;
+        self.progress.write().unwrap().installed_version = Some(version);
         self.finish(&output_dir);
         Ok(())
     }

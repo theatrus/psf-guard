@@ -1,11 +1,12 @@
-//! Seiza's noise model on the server: where its ONNX Runtime is, what is
-//! installed, and the downloads a person starts in Settings. The provider
-//! itself is in `remote_work::noise_model`.
+//! Seiza's models on the server, the noise model and the sharpen model:
+//! where their ONNX Runtime is, what is installed, and the downloads a
+//! person starts in Settings. The providers themselves are in
+//! `remote_work::noise_model`.
 //!
-//! PSF Guard never fetches ONNX Runtime or the model by itself. Until a
-//! person downloads both, or gives the path of an ONNX Runtime they
-//! installed, the step is not offered and a request for it fails with what
-//! to click.
+//! PSF Guard never fetches ONNX Runtime or a model by itself. Until a
+//! person downloads a model and ONNX Runtime, or gives the path of an ONNX
+//! Runtime they installed, the model's step is not offered and a request
+//! for it fails with what to click.
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -15,7 +16,7 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::remote_work::noise_model::{self, install, Config, Installed};
+use crate::remote_work::noise_model::{self, install, Config, Installed, Model};
 use crate::server::api::ApiResponse;
 use crate::server::handlers::{require_database_management_allowed, update_registry, AppError};
 use crate::server::state::{AppState, InteractiveJobGuard};
@@ -42,7 +43,7 @@ pub fn configure(settings: Option<&NoiseModelSettings>) {
         .map(PathBuf::from);
 }
 
-/// Where this server's ONNX Runtime and model are, and whether the model
+/// Where this server's ONNX Runtime and models are, and whether a model
 /// may use the GPU: Settings › GPU's main switch, as stacking reads it.
 pub fn config() -> Config {
     Config::new(
@@ -58,7 +59,7 @@ pub fn config() -> Config {
 /// under way: one part of `GET /api/tools/processing`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SeizaInstall {
-    /// ONNX Runtime and the noise model on this server.
+    /// ONNX Runtime, the noise model and the sharpen model on this server.
     pub installed: Installed,
     /// The ONNX Runtime path a person set, when one is set.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,6 +94,11 @@ impl SeizaInstall {
             &mut self.installed.model_problem,
             noise_model::MODEL_MISSING,
             "The noise model on this server cannot be used",
+        );
+        plain(
+            &mut self.installed.sharpen.problem,
+            noise_model::SHARPEN_MODEL_MISSING,
+            "The sharpen model on this server cannot be used",
         );
         self.installed.backends.clear();
         if self.download.error.is_some() {
@@ -145,7 +151,7 @@ pub async fn update_settings(
     let probed = Arc::clone(&state);
     let installed = tokio::task::spawn_blocking(move || install_state(&probed))
         .await
-        .map_err(|error| AppError::InternalError(format!("Noise model probe failed: {error}")))?;
+        .map_err(|error| AppError::InternalError(format!("Model probe failed: {error}")))?;
     Ok(Json(ApiResponse::success(installed)))
 }
 
@@ -158,6 +164,33 @@ pub enum DownloadPart {
     Runtime,
     /// The latest noise model Seiza publishes.
     Model,
+    /// The latest sharpen model Seiza publishes.
+    SharpenModel,
+}
+
+impl DownloadPart {
+    /// Every part, in the order a download fetches them.
+    pub const ALL: [DownloadPart; 3] = [Self::Runtime, Self::Model, Self::SharpenModel];
+
+    /// The model the part is, when it is one.
+    pub fn model(self) -> Option<Model> {
+        match self {
+            Self::Runtime => None,
+            Self::Model => Some(Model::Noise),
+            Self::SharpenModel => Some(Model::Sharpen),
+        }
+    }
+}
+
+/// A download of `parts`, as the job line and a wait for it say it: the
+/// sharpen model's when it has that and not the noise model.
+fn download_name(parts: &[DownloadPart]) -> &'static str {
+    let has = |part| parts.contains(&part);
+    if has(DownloadPart::SharpenModel) && !has(DownloadPart::Model) {
+        "a sharpen model download"
+    } else {
+        "a noise model download"
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -236,7 +269,7 @@ impl NoiseModelDownloads {
         guard: InteractiveJobGuard,
         state: &Arc<AppState>,
     ) -> DownloadProgress {
-        let hold = state.shutdown.hold("a noise model download");
+        let hold = state.shutdown.hold(download_name(&parts));
         let shutdown = Arc::clone(&state.shutdown);
         let workers = Arc::downgrade(state);
         self.start_with(
@@ -253,13 +286,13 @@ impl NoiseModelDownloads {
                             progress.bytes_total = step.bytes_total;
                         })
                     };
-                    match part {
-                        DownloadPart::Runtime => install::download_runtime(&config, force, &report)
+                    match part.model() {
+                        None => install::download_runtime(&config, force, &report)
                             .await
                             .map(|_| ()),
-                        DownloadPart::Model => {
-                            install::download_model(&config, &report).await.map(|_| ())
-                        }
+                        Some(model) => install::download_model(&config, model, &report)
+                            .await
+                            .map(|_| ()),
                     }
                 }
             },
@@ -342,7 +375,7 @@ impl NoiseModelDownloads {
                     Ok(()) => progress.message = "Downloaded".into(),
                     Err(error) => {
                         if !stop.requested() {
-                            tracing::error!("Noise model download failed: {error}");
+                            tracing::error!("Model download failed: {error}");
                         }
                         progress.message = if stop.requested() {
                             "Stopped. A part that was not finished is not installed".into()
@@ -366,21 +399,19 @@ pub async fn start_download(
     State(state): State<Arc<AppState>>,
     Json(request): Json<DownloadRequest>,
 ) -> Result<Json<ApiResponse<DownloadProgress>>, AppError> {
-    let mut parts = Vec::new();
-    for part in [DownloadPart::Runtime, DownloadPart::Model] {
-        if request.parts.contains(&part) {
-            parts.push(part);
-        }
-    }
+    let parts: Vec<DownloadPart> = DownloadPart::ALL
+        .into_iter()
+        .filter(|part| request.parts.contains(part))
+        .collect();
     if parts.is_empty() {
         return Err(AppError::BadRequest(
-            "Choose ONNX Runtime, the model, or both".into(),
+            "Choose ONNX Runtime, the noise model, the sharpen model, or several of them".into(),
         ));
     }
     if parts.contains(&DownloadPart::Runtime) && install::release().is_none() {
         return Err(AppError::BadRequest(install::NO_RELEASE.into()));
     }
-    let guard = state.begin_named_interactive_job("a noise model download");
+    let guard = state.begin_named_interactive_job(download_name(&parts));
     let progress = state
         .noise_model_downloads
         .start(parts, request.force, config(), guard, &state);
@@ -472,13 +503,15 @@ mod tests {
     async fn a_failed_part_ends_the_download_with_its_reason() {
         let downloads = NoiseModelDownloads::default();
         downloads.start_with(
-            vec![DownloadPart::Runtime, DownloadPart::Model],
+            DownloadPart::ALL.to_vec(),
             (),
             std::future::pending(),
             |_, part| async move {
                 match part {
                     DownloadPart::Runtime => Err("the archive does not match".to_string()),
-                    DownloadPart::Model => panic!("the model was fetched after a failure"),
+                    DownloadPart::Model | DownloadPart::SharpenModel => {
+                        panic!("a model was fetched after a failure")
+                    }
                 }
             },
             || {},
@@ -516,6 +549,11 @@ mod tests {
                 ),
                 model: Some("noise-v1".into()),
                 model_problem: Some("/srv/psf-guard/noise-model/models/x: bad card".into()),
+                sharpen: noise_model::ModelState {
+                    model: Some("sharpen-v1".into()),
+                    problem: Some("/srv/psf-guard/noise-model/models/y: bad card".into()),
+                    identity: None,
+                },
                 backends: vec![noise_model::BackendLine {
                     backend: "cuda".into(),
                     unavailable: Some("/opt/onnx/libonnxruntime.so has no CUDA".into()),
@@ -538,11 +576,19 @@ mod tests {
         assert!(!json.contains("/srv/psf-guard"), "{json}");
         assert!(json.contains("1.31.1"));
         assert!(json.contains("cannot be used"), "{json}");
+        assert!(
+            json.contains("The sharpen model on this server cannot be used"),
+            "{json}"
+        );
         // "Not installed" is no secret and stays as it is.
         let missing = SeizaInstall {
             installed: Installed {
                 runtime_problem: Some(noise_model::RUNTIME_MISSING.into()),
                 model_problem: Some(noise_model::MODEL_MISSING.into()),
+                sharpen: noise_model::ModelState {
+                    problem: Some(noise_model::SHARPEN_MODEL_MISSING.into()),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
             onnxruntime: None,
@@ -553,6 +599,56 @@ mod tests {
         assert_eq!(
             missing.installed.runtime_problem.as_deref(),
             Some(noise_model::RUNTIME_MISSING)
+        );
+        assert_eq!(
+            missing.installed.sharpen.problem.as_deref(),
+            Some(noise_model::SHARPEN_MODEL_MISSING)
+        );
+    }
+
+    #[test]
+    fn a_download_s_parts_are_read_and_named_by_what_they_fetch() {
+        let request: DownloadRequest = serde_json::from_value(serde_json::json!({
+            "parts": ["sharpen_model", "runtime"],
+        }))
+        .unwrap();
+        assert_eq!(
+            request.parts,
+            [DownloadPart::SharpenModel, DownloadPart::Runtime]
+        );
+        assert_eq!(DownloadPart::Runtime.model(), None);
+        assert_eq!(DownloadPart::Model.model(), Some(Model::Noise));
+        assert_eq!(DownloadPart::SharpenModel.model(), Some(Model::Sharpen));
+        assert_eq!(download_name(&request.parts), "a sharpen model download");
+        assert_eq!(
+            download_name(&[DownloadPart::Runtime]),
+            "a noise model download"
+        );
+        assert_eq!(download_name(&DownloadPart::ALL), "a noise model download");
+    }
+
+    #[tokio::test]
+    async fn the_sharpen_model_is_fetched_after_onnx_runtime_and_the_noise_model() {
+        let downloads = NoiseModelDownloads::default();
+        let fetched = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&fetched);
+        downloads.start_with(
+            DownloadPart::ALL.to_vec(),
+            (),
+            std::future::pending(),
+            move |_, part| {
+                seen.lock().unwrap().push(part);
+                async { Ok(()) }
+            },
+            || {},
+        );
+        let done = finished(&downloads).await;
+        assert_eq!(done.error, None);
+        assert_eq!(done.part, Some(DownloadPart::SharpenModel));
+        assert_eq!(*fetched.lock().unwrap(), DownloadPart::ALL);
+        assert_eq!(
+            serde_json::to_value(done.part).unwrap(),
+            serde_json::json!("sharpen_model")
         );
     }
 }

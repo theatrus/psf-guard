@@ -813,6 +813,142 @@ mod added_image_dir_tests {
     }
 }
 
+#[cfg(test)]
+mod studio_folder_rename_tests {
+    use super::*;
+
+    /// A server with one database, `old`, that has a picture's file in its
+    /// default PSF Studio folder. Returns the registry path too.
+    fn server(folder: &std::path::Path) -> (Arc<AppState>, PathBuf) {
+        let database = folder.join("old.sqlite");
+        rusqlite::Connection::open(&database).unwrap();
+        let images = folder.join("images");
+        std::fs::create_dir_all(&images).unwrap();
+        let registry = folder.join("config.json");
+        std::fs::write(
+            &registry,
+            serde_json::json!({
+                "schema_version": 2,
+                "databases": [{
+                    "id": "old", "name": "Old", "db_path": database, "image_dirs": [images]
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let state = Arc::new(
+            AppState::from_databases(
+                vec![],
+                folder.join("cache").to_string_lossy().into_owned(),
+                crate::cli::PregenerationConfig::default(),
+            )
+            .unwrap(),
+        );
+        state.set_registry_path(Some(registry.clone()));
+        state.set_allow_database_management(true);
+        let studio = crate::studio_home::default_folder(&registry, "old").unwrap();
+        std::fs::create_dir_all(studio.join("files")).unwrap();
+        std::fs::write(studio.join("files").join("a".repeat(64)), b"pixels").unwrap();
+        (state, registry)
+    }
+
+    async fn rename(
+        state: &Arc<AppState>,
+        request: UpdateDatabaseRequest,
+    ) -> Result<Json<ApiResponse<DatabaseSummary>>, AppError> {
+        update_database_route(State(state.clone()), Path("old".to_string()), Json(request)).await
+    }
+
+    fn registry_entry(registry: &std::path::Path) -> crate::db_registry::DbEntry {
+        let registry = crate::db_registry::DbRegistry::load_or_init(registry).unwrap();
+        assert_eq!(registry.databases.len(), 1);
+        registry.databases[0].clone()
+    }
+
+    #[tokio::test]
+    async fn a_rename_that_fails_leaves_the_studio_folder_under_the_old_id() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, registry) = server(folder.path());
+        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
+        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        // The new slug is fine, but the database file cannot be opened, so
+        // the save fails after the request was checked.
+        let failed = rename(
+            &state,
+            UpdateDatabaseRequest {
+                slug: Some("new".into()),
+                db_path: Some(folder.path().join("images").to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(failed.is_err(), "a folder is not a database");
+        assert_eq!(registry_entry(&registry).id, "old");
+        assert!(
+            old.join("files").join("a".repeat(64)).is_file(),
+            "the pictures stay where the registry's id finds them"
+        );
+        assert!(!new.exists());
+    }
+
+    #[tokio::test]
+    async fn a_rename_that_is_saved_takes_the_studio_folder_with_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, registry) = server(folder.path());
+        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
+        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        let Json(renamed) = rename(
+            &state,
+            UpdateDatabaseRequest {
+                slug: Some("new".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed.data.unwrap().id, "new");
+        let entry = registry_entry(&registry);
+        assert_eq!((entry.id.as_str(), entry.studio_dir), ("new", None));
+        assert!(new.join("files").join("a".repeat(64)).is_file());
+        assert!(!old.exists());
+        assert_eq!(
+            state.get_database("new").unwrap().studio_home.chosen(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn a_studio_folder_that_cannot_follow_is_kept_as_the_chosen_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, registry) = server(folder.path());
+        let old = crate::studio_home::default_folder(&registry, "old").unwrap();
+        // A folder is already where the renamed one would go.
+        let new = crate::studio_home::default_folder(&registry, "new").unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        let Json(renamed) = rename(
+            &state,
+            UpdateDatabaseRequest {
+                slug: Some("new".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed.data.unwrap().id, "new");
+        let entry = registry_entry(&registry);
+        assert_eq!(entry.id, "new");
+        assert_eq!(
+            entry.studio_dir.as_deref(),
+            Some(old.to_string_lossy().as_ref())
+        );
+        assert!(old.join("files").join("a".repeat(64)).is_file());
+        assert_eq!(
+            state.get_database("new").unwrap().studio_home.chosen(),
+            Some(old)
+        );
+    }
+}
+
 /// `POST /api/databases` — register a new database. Validates that the file
 /// opens, persists the registry, and inserts the new `DatabaseContext` into
 /// the in-memory map.
@@ -880,6 +1016,9 @@ pub async fn update_database_route(
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 
     let previous_entry = reg.find(&db_id).cloned().ok_or(AppError::NotFound)?;
+    if req.slug.as_ref().is_some_and(|slug| slug != &db_id) {
+        crate::server::studio_home::refuse_rename(&state, &registry_path, &db_id)?;
+    }
     if let Some(image_dirs) = &req.image_dirs {
         require_added_image_dirs_exist(image_dirs, &previous_entry.image_dirs)?;
     }
@@ -1106,11 +1245,50 @@ pub async fn update_database_route(
     reg.save(&registry_path)
         .map_err(|e| AppError::InternalError(format!("persisting registry: {}", e)))?;
 
-    // If slug changed, remove the old entry.
-    if new_id != db_id {
-        state.databases.write().unwrap().remove(&db_id);
+    {
+        // Held while the folder and the database's id change, so a Studio
+        // document request reads the folder under one id or the other.
+        let _no_studio_request_under_way = state.studio_documents_write.lock().unwrap();
+        // The default PSF Studio folder is named for the slug, so it
+        // follows a new one. It is renamed only now, after the registry
+        // was saved with the new slug: a save that failed earlier returned
+        // above and left the folder under the slug the registry still has.
+        // If the folder cannot follow, the registry keeps the old folder as
+        // the chosen one: the pictures in it are not made again.
+        if new_id != db_id
+            && previous_entry.studio_dir.is_none()
+            && let Some(failure) =
+                crate::server::studio_home::follow_rename(&registry_path, &db_id, &new_id)
+        {
+            tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
+            let kept = crate::studio_home::default_folder(&registry_path, &db_id)
+                .map_err(|error| AppError::InternalError(error.to_string()))?;
+            // In the running server first, so it reads the old folder even
+            // if the registry cannot be saved a second time.
+            new_ctx.studio_home.set(Some(kept.clone()));
+            let entry = reg
+                .databases
+                .iter_mut()
+                .find(|entry| entry.id == new_id)
+                .ok_or(AppError::InternalError(
+                    "registry update lost the entry".into(),
+                ))?;
+            entry.studio_dir = Some(kept.to_string_lossy().into_owned());
+            if let Err(error) = reg.save(&registry_path) {
+                tracing::error!(
+                    "Renaming {db_id} to {new_id}: the registry could not record that the PSF \
+                     Studio files stayed in {}: {error}",
+                    kept.display()
+                );
+            }
+        }
+
+        // If slug changed, remove the old entry.
+        if new_id != db_id {
+            state.databases.write().unwrap().remove(&db_id);
+        }
+        state.add_database(new_ctx.clone());
     }
-    state.add_database(new_ctx.clone());
 
     let _ = new_ctx.ensure_cache_available();
     // Lights may be found elsewhere, or found at last.

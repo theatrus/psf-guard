@@ -94,6 +94,7 @@ function runAction(action: ActivityAction): Promise<unknown> {
   if (control.kind === 'noise-model-download') return apiClient.stopNoiseModelDownload();
   if (control.kind === 'sky-map-install') return apiClient.stopSkyMapInstall();
   if (control.kind === 'license-check') return apiClient.stopRcAstroLicenseCheck(control.key);
+  if (control.kind === 'studio-home') return apiClient.stopStudioHomeMove(control.dbId);
   return apiClient.removeQueuedWbppRun(control.dbId, control.queueId);
 }
 

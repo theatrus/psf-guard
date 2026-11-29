@@ -304,6 +304,13 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   `Interactive`, holding the guard. It reads on a connection of its own,
   shows in the job line with Stop, and stops between frames, keeping the
   frames done.
+- Splitting a color camera's stacks into channel stacks
+  (`stack_preview/osc_bands.rs`, `OscSplits`) follows it: one runner per
+  catalog on `CatalogJobs`, started when a person changes **Split into** or
+  clicks **Split the stack**, and so `Interactive`, holding the guard. It
+  splits the stacks of one filter, leases workers for each stack, shows in
+  the job line with Stop, and stops between stacks, keeping the channels
+  written. A build still splits its own stack as its last step.
 - Backups (`backup_job.rs`) run one at a time server-wide, on one
   `CatalogJobs` runner under the fixed key `backups`; each server state has
   its own `CatalogJobs`, so it is one runner per server. A scheduled run

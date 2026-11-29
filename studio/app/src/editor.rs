@@ -1,45 +1,37 @@
-//! The round trip to another editor: the picture written out for an
-//! editor such as Photoshop, and the file it saves read back in.
+//! The round trip to another editor, such as Photoshop.
 //!
-//! **Open in external editor** exports the final picture as a 16-bit TIFF
-//! beside the document, records the Finish stage's junction as exported,
-//! and opens the file in its default app. Studio looks at the file about
-//! once a second. When the editor saves a change, the junction is edited,
-//! Studio reads the file, and the canvas and the export draw it in place of
-//! Studio's picture, until **Use Studio's result** goes back.
+//! **Open in external editor** exports the picture a row shows as a 16-bit
+//! TIFF beside the document, adds a layer on top of every layer that shows
+//! the file, and opens the file in its default app. The file is the whole
+//! frame, not the crop, so it lines up with the picture. When the editor
+//! saves, the layer shows the edit: a file layer follows its file (see
+//! [`super::file_layers`]). The layer is hidden, masked, blended or removed
+//! like any layer, and **Open in external editor** on the layer opens its
+//! file again.
+//!
+//! A file that is there is never written over: each export takes the next
+//! free name, such as `Iris.edit-2.tif`.
 
+use super::file_layers::{file_name, Then};
 use super::Studio;
-use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-use crate::studio_model::{open_in_editor_command, Document, JunctionStatus, StageKind};
+use crate::studio_model::{open_in_editor_command, Place};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use uuid::Uuid;
 
-/// How often the file out with an editor is looked at.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How many numbered names the file for an editor tries before it takes a
+/// name no other file can have.
+const NUMBERED_NAMES: usize = 100;
 
-/// The edited file's planes, or why it could not be read.
-type Read = Result<Vec<DerivedPlane>, String>;
-
-/// The edited file as it is read on a thread of its own.
-pub(super) struct EditorReading {
-    path: PathBuf,
-    done: Arc<Mutex<Option<Read>>>,
-}
-
-/// A key for everything before the Finish stage's junction: the document
-/// with the junction set back, so the junction's own state does not count.
-pub(super) fn editor_upstream(document: &Document) -> String {
-    let mut document = document.clone();
-    document.junction_mut(StageKind::Finish).use_computed();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&document.to_json(), &mut hasher);
-    format!("{:016x}", std::hash::Hasher::finish(&hasher))
-}
-
-/// The file the picture is written to for an editor: beside the document,
-/// or beside the store when the document has not been saved.
-pub(super) fn editor_file(document: Option<&Path>, store: &Path, name: &str) -> PathBuf {
+/// The file a picture is written to for an editor: beside the document,
+/// or beside the store when the document has not been saved. The first of
+/// `<name>.edit.tif`, `<name>.edit-2.tif`, … that `free` allows, so a file
+/// that is there, which may hold a person's edit, is never written over.
+pub(super) fn editor_file(
+    document: Option<&Path>,
+    store: &Path,
+    name: &str,
+    free: impl Fn(&Path) -> bool,
+) -> PathBuf {
     let folder = document
         .and_then(Path::parent)
         .or_else(|| store.parent())
@@ -48,175 +40,115 @@ pub(super) fn editor_file(document: Option<&Path>, store: &Path, name: &str) -> 
         || name.to_string(),
         |stem| stem.to_string_lossy().to_string(),
     );
-    folder.join(format!("{stem}.edit.tif"))
-}
-
-/// The edited file's channels as planes, one per channel of red, green and
-/// blue, with the store's pyramid levels.
-fn read_edited(path: &Path, levels: usize) -> Result<Vec<DerivedPlane>, String> {
-    let image = seiza_image_io::open(path).map_err(|error| error.to_string())?;
-    let channels = image.channels.max(1);
-    let pixels = image.width * image.height;
-    Ok((0..channels.min(3))
-        .map(|channel| {
-            let samples = (0..pixels)
-                .map(|at| {
-                    image
-                        .samples
-                        .get(at * channels + channel)
-                        .copied()
-                        .unwrap_or(0.0)
-                })
-                .collect();
-            DerivedPlane::of_samples(
-                DerivedKey {
-                    kind: DerivedKind::Edited {
-                        channel: channel as u8,
-                    },
-                    bands: Vec::new(),
-                    states: Vec::new(),
-                    range: (0.0, 1.0),
-                },
-                image.width,
-                image.height,
-                samples,
-                levels,
-            )
+    (1..=NUMBERED_NAMES)
+        .map(|number| match number {
+            1 => folder.join(format!("{stem}.edit.tif")),
+            number => folder.join(format!("{stem}.edit-{number}.tif")),
         })
-        .collect())
+        .find(|path| free(path))
+        .unwrap_or_else(|| {
+            folder.join(format!("{stem}.edit-{}.tif", uuid::Uuid::new_v4().simple()))
+        })
 }
 
 impl Studio {
-    /// Exports the final picture for an editor, then opens it there.
-    pub(super) fn open_in_editor(&mut self) {
+    /// Exports the picture at `place` for an editor. Once the file is
+    /// written, a layer that shows it is added on top of every layer, and
+    /// with `launch` the file opens in its default app. Returns the file,
+    /// or why the export did not start.
+    pub(super) fn open_in_editor(&mut self, place: Place, launch: bool) -> Result<PathBuf, String> {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
-            return;
+            return Err(
+                "Only a picture opened from a store can be opened in an editor.".to_string(),
+            );
         };
-        let path = editor_file(self.document_path(), &store, &self.document.name);
-        self.start_export_for(path, Some(editor_upstream(&self.document)));
+        // The export's file becomes a layer: when it could not, nothing is
+        // exported.
+        self.file_layer_ready()?;
+        let path = editor_file(self.document_path(), &store, &self.document.name, |path| {
+            !path.exists()
+        });
+        self.start_export_of(
+            path.clone(),
+            Some(super::export::ForEditor { launch }),
+            place,
+        )?;
+        Ok(path)
     }
 
-    /// Goes back to Studio's own picture; the edited file is left where it
-    /// is.
-    pub(super) fn use_studio_result(&mut self) {
-        self.document.junction_mut(StageKind::Finish).use_computed();
-        self.editor_reading = None;
-        self.drop_edited_planes();
-        self.refresh_canvas();
+    /// Adds the layer that shows the file an export wrote for an editor,
+    /// and with `launch` opens the file there once the layer is added.
+    pub(super) fn exported_for_editor(&mut self, path: &Path, launch: bool) -> Result<(), String> {
+        self.add_file_layer(path.to_path_buf(), None, Then::ForEditor { launch })
     }
 
-    /// What the Finish stage's junction means now.
-    pub(super) fn editor_status(&self) -> JunctionStatus {
-        self.document
-            .stage(StageKind::Finish)
-            .junction
-            .status(&editor_upstream(&self.document))
-    }
-
-    /// Records the file an export wrote for an editor and opens it there.
-    pub(super) fn exported_for_editor(
-        &mut self,
-        path: &Path,
-        upstream: &str,
-    ) -> Result<(), String> {
-        self.document
-            .junction_mut(StageKind::Finish)
-            .exported(path, upstream)
-            .map_err(|error| error.to_string())?;
-        open_in_editor_command(None, path)
+    /// Opens `path` in its default app.
+    pub(super) fn launch_editor(&self, path: &Path) -> Result<(), String> {
+        let mut child = open_in_editor_command(None, path)
             .spawn()
             .map_err(|error| format!("it could not be opened: {error}"))?;
+        // `open` and its kin end once the editor has the file; waiting for
+        // them on a thread of their own leaves no finished process behind.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         Ok(())
     }
 
-    fn drop_edited_planes(&mut self) {
-        let before = self.derived.len();
-        self.derived
-            .retain(|plane| !matches!(plane.key.kind, DerivedKind::Edited { .. }));
-        if self.derived.len() != before {
-            self.show_derived_planes();
-        }
-    }
-
-    /// Looks at the file out with an editor, reads it when it has been
-    /// edited, and takes in what was read.
-    pub(super) fn follow_editor(&mut self) {
-        if let Some(reading) = &self.editor_reading {
-            let done = reading.done.lock().expect("edited file").take();
-            if let Some(done) = done {
-                self.editor_reading = None;
-                match done {
-                    Ok(planes) => {
-                        self.drop_edited_planes();
-                        self.derived.extend(planes.into_iter().map(Arc::new));
-                        self.show_derived_planes();
-                        self.tell_export("The edited file is in. The canvas shows it.");
-                    }
-                    Err(reason) => {
-                        self.tell_export(&format!("The edited file was not read: {reason}"))
-                    }
-                }
-                self.refresh_canvas();
-            }
-            return;
-        }
-        let junction = &self.document.stage(StageKind::Finish).junction;
-        if junction.edited_file().is_none() && junction.state == Default::default() {
-            return;
-        }
-        if self
-            .editor_looked
-            .is_some_and(|last| last.elapsed() < LOOK_EVERY)
-        {
-            return;
-        }
-        self.editor_looked = Some(Instant::now());
-        let edited = self
-            .document
-            .junction_mut(StageKind::Finish)
-            .check_for_edit()
-            .unwrap_or(false);
-        // An edit, or an edited file not read since the document opened.
-        let unread = self
-            .document
-            .stage(StageKind::Finish)
-            .junction
-            .edited_file()
-            .is_some()
-            && !self
-                .derived
-                .iter()
-                .any(|plane| matches!(plane.key.kind, DerivedKind::Edited { .. }));
-        if !(edited || unread) {
-            return;
-        }
-        let Some(path) = self
-            .document
-            .stage(StageKind::Finish)
-            .junction
-            .edited_file()
-            .map(Path::to_path_buf)
+    /// Opens the file a file layer follows in its default app, with
+    /// `launch`. When that file is gone, as on another computer, the
+    /// picture's own copy is written beside the document first, on a
+    /// thread of its own, and the layer follows the new file once it is
+    /// written. Returns the file.
+    pub(super) fn open_layer_in_editor(
+        &mut self,
+        layer: Uuid,
+        launch: bool,
+    ) -> Result<PathBuf, String> {
+        let Some(file) = self
+            .layer(layer)
+            .and_then(|record| record.source.file())
+            .cloned()
         else {
-            return;
+            return Err("The layer does not show a file.".to_string());
         };
-        let done = Arc::new(Mutex::new(None));
-        let levels = usize::from(self.levels).max(1);
-        let reading = EditorReading {
-            path: path.clone(),
-            done: done.clone(),
+        let path = match file.follows.as_ref().filter(|path| path.is_file()) {
+            Some(path) => path.clone(),
+            None => {
+                let (Some(store), Some(folder)) = (
+                    self.store_path().map(Path::to_path_buf),
+                    self.layer_files_folder(),
+                ) else {
+                    return Err("The picture has no folder to write the file to.".to_string());
+                };
+                let extension = Path::new(&file.name).extension().map_or_else(
+                    || "tif".to_string(),
+                    |extension| extension.to_string_lossy().to_string(),
+                );
+                let path = editor_file(self.document_path(), &store, &self.document.name, |path| {
+                    !path.with_extension(&extension).exists()
+                })
+                .with_extension(&extension);
+                // The copy can be as large as the picture, so it is
+                // written on a thread of its own. The layer follows the
+                // file, and the file opens, once it is written.
+                self.restore_layer_file(
+                    layer,
+                    folder.join(file.stored_name()),
+                    path.clone(),
+                    launch,
+                )?;
+                return Ok(path);
+            }
         };
-        std::thread::spawn(move || {
-            let read = read_edited(&path, levels);
-            *done.lock().expect("edited file") = Some(read);
-        });
-        self.tell_export(&format!(
-            "Reading {}…",
-            reading
-                .path
-                .file_name()
-                .map_or_else(String::new, |name| name.to_string_lossy().to_string())
-        ));
-        self.editor_reading = Some(reading);
+        if launch {
+            self.launch_editor(&path)?;
+            self.say(&format!(
+                "Opened {} in its default app. Save it there and its layer shows the edit.",
+                file_name(&path)
+            ));
+        }
+        Ok(path)
     }
 }
 
@@ -228,12 +160,42 @@ mod tests {
     fn the_file_for_an_editor_sits_beside_the_document() {
         let store = Path::new("/data/iris.pgtiles");
         assert_eq!(
-            editor_file(Some(Path::new("/work/Iris v2.json")), store, "Iris"),
+            editor_file(Some(Path::new("/work/Iris v2.json")), store, "Iris", |_| {
+                true
+            }),
             Path::new("/work/Iris v2.edit.tif")
         );
         assert_eq!(
-            editor_file(None, store, "Iris"),
+            editor_file(None, store, "Iris", |_| true),
             Path::new("/data/Iris.edit.tif")
         );
+    }
+
+    #[test]
+    fn a_file_that_is_there_is_never_written_over() {
+        let store = Path::new("/data/iris.pgtiles");
+        let document = Some(Path::new("/work/Iris.json"));
+        // The first file holds a person's edit, so the next name is taken.
+        let taken = [Path::new("/work/Iris.edit.tif")];
+        assert_eq!(
+            editor_file(document, store, "Iris", |path| !taken.contains(&path)),
+            Path::new("/work/Iris.edit-2.tif")
+        );
+        let taken = [
+            Path::new("/work/Iris.edit.tif"),
+            Path::new("/work/Iris.edit-2.tif"),
+        ];
+        assert_eq!(
+            editor_file(document, store, "Iris", |path| !taken.contains(&path)),
+            Path::new("/work/Iris.edit-3.tif")
+        );
+        // With every numbered name taken, a name no file has.
+        let fallback = editor_file(document, store, "Iris", |_| false);
+        let name = fallback.file_name().unwrap().to_string_lossy().to_string();
+        assert!(
+            name.starts_with("Iris.edit-") && name.ends_with(".tif"),
+            "{name}"
+        );
+        assert_eq!(fallback.parent(), Some(Path::new("/work")));
     }
 }

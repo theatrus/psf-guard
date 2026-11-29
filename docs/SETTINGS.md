@@ -47,10 +47,11 @@ also offers its own worker controls under **Workers**.
   See [Offline sky maps](DIRECTOR.md#offline-sky-maps).
 - **Processing tools** is on **Processing → Stacking**. It lists every
   provider of a processing step with its state: the RC-Astro tools, Seiza's
-  noise model and ONNX Runtime. It downloads ONNX Runtime and the noise
-  model when you click **Download**, and stores the path of an ONNX Runtime
-  you installed. See [Seiza's noise
-  model](STACKING_PREVIEWS.md#seizas-noise-model). **Check license** asks
+  noise model, Seiza's sharpen model and ONNX Runtime. It downloads ONNX
+  Runtime and each Seiza model when you click **Download**, and stores the
+  path of an ONNX Runtime you installed. See [Seiza's noise
+  model](STACKING_PREVIEWS.md#seizas-noise-model) and [Seiza's sharpen
+  model](STACKING_PREVIEWS.md#seizas-sharpen-model). **Check license** asks
   RC-Astro for this server's account and license state; see [Check a
   worker's RC-Astro license](REMOTE_WORKERS.md#check-a-workers-rc-astro-license).
 - **Where work runs** under **Performance → Workers** now reads
@@ -104,7 +105,10 @@ control. The selected page includes the database name.
     template filter's bandpass, so a template for `Ha` runs on a wheel
     filter named `H-alpha`.
 - **Database & files** contains database paths, image folders and maintenance.
-  Click **Edit database** to change the name and paths.
+  Click **Edit database** to change the name and paths. **PSF Studio
+  files**, in the same form, shows the folder that holds this database's
+  PSF Studio pictures and exports, and moves them to another folder; see
+  [Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
 - **Import** contains editable scan rules, automatic-import settings and
   import previews. Exclusion and include patterns are editable directly;
   there is no separate Edit step.

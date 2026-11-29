@@ -1381,6 +1381,7 @@ fn latest_index_hides_artifacts_from_older_cache_versions() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut legacy = current.clone();
@@ -1411,6 +1412,7 @@ fn an_old_latest_entry_defaults_to_capture_order_and_calibrated_scoring() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut serialized = serde_json::to_value(current).unwrap();
@@ -1544,6 +1546,7 @@ fn latest_index_keeps_both_orientation_conventions() {
         scoring: StackScoringSettings::default(),
         method: Default::default(),
         wbpp: None,
+        osc: None,
         group: ready_group(10, "B", 1),
     };
     let mut north_up = source_frame.clone();
@@ -4371,7 +4374,16 @@ async fn a_first_color_preview_that_failed_is_not_tried_again_by_each_refresh() 
     persons.color_defaults = refresh.color_defaults.clone();
     automatic::compose_colors_after(&state, &ctx, &persons);
     let retried = state.stack_previews.get_color(&first.job_id).unwrap();
-    assert_eq!(retried.state, StackJobState::Queued);
+    // A small composition takes the quick lane, which the reserved main
+    // lane does not hold, so a runner may have started it already.
+    assert!(
+        matches!(
+            retried.state,
+            StackJobState::Queued | StackJobState::Running
+        ),
+        "tried again: {:?}",
+        retried.state
+    );
     assert!(!retried.automatic);
     state.stack_previews.request_cancel(&first.job_id);
     drop(busy);

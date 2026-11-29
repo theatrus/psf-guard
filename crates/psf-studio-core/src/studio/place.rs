@@ -38,6 +38,10 @@ pub enum Row {
     LayerStep { layer: Uuid, step: Uuid },
     /// One of the masks layers share.
     Mask(Uuid),
+    /// The mask that limits one layer or group, named by the layer: its
+    /// own mask and, for a clipped layer, the mask it is clipped by. Edits
+    /// made with this row selected are edits of the layer.
+    LayerMask(Uuid),
     /// Every layer, blended.
     Combined,
     /// A step on the combined picture.
@@ -63,6 +67,10 @@ pub enum Place {
     LayerEdit { layer: Uuid, after: Option<Uuid> },
     /// One of the masks layers share, drawn in gray.
     Mask(Uuid),
+    /// The mask that limits one layer or group, drawn in gray as the
+    /// compositor applies it: the layer's own mask times, for a clipped
+    /// layer, the mask it is clipped by.
+    LayerMask(Uuid),
     /// Every layer, blended, before the Finish steps.
     Combined,
     /// The combined picture after this Finish step.
@@ -149,6 +157,7 @@ impl Row {
                 after: Some(*step),
             },
             Row::Mask(mask) => Place::Mask(*mask),
+            Row::LayerMask(layer) => Place::LayerMask(*layer),
             Row::Combined => Place::Combined,
             Row::Finish(step) => Place::Finish(*step),
             Row::Final => Place::Final,
@@ -187,6 +196,11 @@ impl Place {
                 alone: false,
             } => (Subject::LayersUpTo(*layer), UpTo::EndOf(StageKind::Combine)),
             Place::Mask(mask) => (Subject::Mask(*mask), UpTo::EndOf(StageKind::Stretch)),
+            // A shared mask behind the layer reads its inputs stretched,
+            // as a view of that mask does.
+            Place::LayerMask(layer) => {
+                (Subject::LayerMask(*layer), UpTo::EndOf(StageKind::Stretch))
+            }
             Place::Combined => (Subject::Combined, UpTo::EndOf(StageKind::Combine)),
             Place::Finish(step) => (Subject::Combined, UpTo::Step(*step)),
             Place::Final => (Subject::Combined, UpTo::Final),
@@ -219,16 +233,11 @@ impl Place {
                         .map(|before| steps[before].id),
                 }
             }
-            Place::Layer { layer, .. } => layers
-                .iter()
-                .position(|other| other.id == *layer)
-                // Before a group is the stack beneath its members.
-                .map(|at| {
-                    layers[..at]
-                        .iter()
-                        .rposition(|other| other.group != Some(*layer))
-                        .map_or(0, |below| below + 1)
-                })
+            Place::Layer { layer, .. } => document
+                .block_of(*layer)
+                // Before a group is the stack beneath its members, however
+                // deep they are.
+                .map(|block| *block.start())
                 .and_then(|at| at.checked_sub(1))
                 .map_or_else(
                     || self.clone(),
@@ -257,7 +266,7 @@ impl Place {
                         .map(|before| own[before].id),
                 }
             }
-            Place::Combined | Place::Mask(_) => self.clone(),
+            Place::Combined | Place::Mask(_) | Place::LayerMask(_) => self.clone(),
             Place::Finish(step) => finish
                 .iter()
                 .position(|other| other.id == *step)
@@ -267,9 +276,44 @@ impl Place {
         }
     }
 
+    /// Which stretch draws this place: the document's Stretch steps, the
+    /// view stretch, or both. `None` for a place that draws no input, such
+    /// as a mask.
+    pub fn stretch_shown(&self, document: &Document) -> Option<StretchShown> {
+        if matches!(self, Place::Mask(_) | Place::LayerMask(_)) {
+            return None;
+        }
+        // Two layers of one input count once.
+        let mut inputs: Vec<(String, bool)> = Vec::new();
+        for channel in plan(document, &self.view()).channels {
+            if !inputs.iter().any(|(name, _)| *name == channel.channel) {
+                inputs.push((channel.channel, channel.stretch == PlannedStretch::Preview));
+            }
+        }
+        let view = inputs.iter().filter(|(_, previewed)| *previewed).count();
+        match (view, inputs.len()) {
+            (_, 0) => None,
+            (0, _) => Some(StretchShown::Document),
+            (view, of) if view == of => Some(StretchShown::View),
+            (view, of) => Some(StretchShown::Both { view, of }),
+        }
+    }
+
     /// A short label for the pane: what it shows, up to where, and whether
     /// the stretch is the document's or a preview.
     pub fn label(&self, document: &Document) -> String {
+        let what = self.name(document);
+        match self.stretch_shown(document) {
+            Some(StretchShown::View | StretchShown::Both { .. }) => {
+                format!("{what} · view stretch, not saved")
+            }
+            Some(StretchShown::Document) | None => what,
+        }
+    }
+
+    /// What the pane shows and up to where, without the stretch it is
+    /// drawn with: [`Self::stretch_shown`] gives that.
+    pub fn name(&self, document: &Document) -> String {
         let finish = &document.stage(StageKind::Finish).steps;
         let step_name = |id: &Uuid| {
             document
@@ -286,7 +330,7 @@ impl Place {
                     layer.name.clone()
                 })
         };
-        let what = match self {
+        match self {
             Place::Input {
                 channel,
                 after: None,
@@ -329,22 +373,59 @@ impl Place {
                     .mask(*mask)
                     .map_or("a mask that is gone", |mask| mask.name.as_str())
             ),
+            // The label says whose mask it is and what the gray stands
+            // for. What the mask is made of is on its row and in its
+            // controls: the label has one line beside the next pane's.
+            Place::LayerMask(layer) => match super::LayerMask::of(document, *layer) {
+                Some(mask) => format!("Mask: {} · {}", mask.title(), mask.legend()),
+                None => format!(
+                    "Mask: {} has none · it applies everywhere",
+                    layer_name(layer)
+                ),
+            },
             // Steps on the picture are layers; a document from before them
             // may still have Finish steps.
             Place::Combined if finish.is_empty() => "Combined".to_string(),
             Place::Combined => "Combined · before Finish".to_string(),
             Place::Finish(step) => format!("Combined · after {}", step_name(step)),
             Place::Final => "Final picture".to_string(),
-        };
-        let planned = plan(document, &self.view());
-        let previewed = planned
-            .channels
-            .iter()
-            .any(|channel| channel.stretch == PlannedStretch::Preview);
-        if previewed {
-            format!("{what} · view stretch, not saved")
-        } else {
-            what
+        }
+    }
+}
+
+/// Which stretch a pane is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StretchShown {
+    /// Every input drawn is drawn with the document's Stretch steps, as an
+    /// export has it.
+    Document,
+    /// No input drawn is stretched by the document at this place: each is
+    /// drawn with the view stretch, which is not saved.
+    View,
+    /// `view` of the `of` inputs drawn are not stretched by the document
+    /// at this place and are drawn with the view stretch; the others are
+    /// drawn with the document's.
+    Both { view: usize, of: usize },
+}
+
+impl StretchShown {
+    /// The marker's words in a pane's label.
+    pub fn words(self) -> &'static str {
+        match self {
+            StretchShown::Document => "Document stretch",
+            StretchShown::View => "View stretch",
+            StretchShown::Both { .. } => "Document + view stretch",
+        }
+    }
+
+    /// What the marker means, as a sentence or two.
+    pub fn explained(self) -> String {
+        match self {
+            StretchShown::Document => "This pane is drawn with the document's Stretch steps, as an export has it.".to_string(),
+            StretchShown::View => "Nothing in the document stretches what this pane shows, so it is drawn with the View stretch. The View stretch is for looking only: it is not saved or exported. Click to change it.".to_string(),
+            StretchShown::Both { view, of } => format!(
+                "{view} of the {of} inputs this pane shows have no Stretch step here and are drawn with the View stretch, which is not saved or exported. The others are drawn with the document's Stretch steps. Click to change the View stretch."
+            ),
         }
     }
 }
@@ -384,17 +465,17 @@ impl Split {
     /// The split's name, as a person reads it.
     pub fn name(self) -> &'static str {
         match self {
-            Split::One => "Single",
-            Split::WithPicture => "With final",
-            Split::BeforeAndAfter => "Before, after, final",
-            Split::Wipe => "Wipe",
+            Split::One => "Selected row only",
+            Split::WithPicture => "Selected row and final picture",
+            Split::BeforeAndAfter => "Before, selected row and final picture",
+            Split::Wipe => "Wipe between before and selected row",
         }
     }
 }
 
 /// The places a split canvas shows, left to right, while `selected` is the
 /// place of the selected row. A pane is not repeated: with the final
-/// picture selected, "With final" is one pane.
+/// picture selected, "Selected row and final picture" is one pane.
 pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> {
     let mut panes = match split {
         Split::One => vec![selected.clone()],

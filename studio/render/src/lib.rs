@@ -7,9 +7,11 @@ mod renderer;
 mod source;
 pub mod synth;
 mod tiles;
+mod turn;
 
 pub use renderer::{
-    pane_rect, Captured, CapturedPixels, Frame, FrameStats, Output, Pane, Previewed, ProbeSlot,
-    Renderer, Sampled, View, WorkingSpace,
+    pane_rect, Captured, CapturedPixels, Frame, FrameMarks, FrameStats, Output, Pane, Previewed,
+    ProbeSlot, Renderer, Sampled, View, WorkingSpace,
 };
-pub use source::{Pyramid, TileSource};
+pub use source::{Pyramid, TileSamples, TileSource};
+pub use turn::MAX_GUIDES;

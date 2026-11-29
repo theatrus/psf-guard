@@ -4315,6 +4315,20 @@
 
 /* The previous stack's processed result, shown while the refreshed stack is
    processed again. */
+/* What a one-shot-color stack is split into, on its card. */
+.stack-osc-channels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+
+.stack-osc-channels p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .stack-preview-carried {
   margin: 0;
   padding: 0.3rem 0.65rem;
@@ -4515,6 +4529,12 @@
   margin: 0;
   color: var(--color-text-muted);
   font-size: 0.62rem;
+}
+
+/* The help under a stretch's settings spans the editor's columns. */
+.stack-stretch-fields > .stack-stretch-help {
+  grid-column: 1 / -1;
+  line-height: 1.5;
 }
 
 .stack-stretch-error {

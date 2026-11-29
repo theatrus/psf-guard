@@ -6,18 +6,25 @@
 //! keeps none of what Studio computes from the document, such as tile
 //! stores, stacks or tool results.
 //!
-//! A database's documents sit beside the database registry, under
-//! `studio-documents/<database id>/`, not in a cache directory, so cache
-//! cleanup never removes them:
+//! A database's documents sit in its Studio folder, which is
+//! `studio-documents/<database id>/` beside the database registry unless
+//! Settings chose another (see `crate::studio_home`). It is not a cache
+//! directory, so cache cleanup never removes them:
 //!
 //! ```text
-//! studio-documents/<database id>/
+//! <Studio folder>/
 //!     <document id>/record.json        the record and its revision list
 //!     <document id>/revisions/<n>.json each revision's document
 //!     files/<sha256>                   files, stored once by content
 //! ```
 //!
 //! Every write goes to a temporary file that is renamed into place.
+//!
+//! A revision lists the files it uses by role, content hash and name. The
+//! store keeps no list of roles: PSF Studio chooses them (`edited` for the
+//! file an external editor saved, others for the files a picture's layers
+//! show), and a file is kept for as long as a kept revision or an export
+//! uses it.
 
 use std::collections::HashSet;
 use std::io::Write as _;
@@ -37,6 +44,9 @@ pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// uploading a file and saving the revision that uses it.
 pub const UNUSED_FILE_SECONDS: i64 = 60 * 60;
 const MAX_NAME_CHARS: usize = 120;
+/// The most characters of a file's role, and of its name.
+const MAX_ROLE_CHARS: usize = 64;
+const MAX_FILE_NAME_CHARS: usize = 255;
 
 /// A channel stack a document was made from, as the color stack list
 /// identifies it.
@@ -59,13 +69,31 @@ pub struct StackFingerprint {
 /// A file a revision uses, by what it is for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileUse {
-    /// What the file is for: `edited` for the file an external editor
-    /// saved at the Finish junction.
+    /// What the file is for, as PSF Studio words it: `edited` for the file
+    /// an external editor saved at the Finish junction, and a role of
+    /// Studio's choosing for a file a layer shows. Any role is kept.
     pub role: String,
     pub sha256: String,
     /// The file's name, for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+}
+
+/// The role of a picture's history file: the steps a person can undo.
+pub const HISTORY_ROLE: &str = "history";
+
+impl FileUse {
+    /// Whether the file is part of the picture's project data, which a
+    /// backup holds, and not one of its image files, which a backup leaves
+    /// out as it leaves out FITS and XISF frames.
+    ///
+    /// The history file is project data. Every other file a revision uses
+    /// is taken as an image file: the file an editor saved, a file a layer
+    /// shows, and any role added later. A new kind of project data is named
+    /// here and nowhere else.
+    pub fn is_project_data(&self) -> bool {
+        self.role == HISTORY_ROLE
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +110,11 @@ pub struct RevisionEntry {
     /// A small image of the picture, when one was saved with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// The SHA-256 of the revision's document text, as the store wrote it.
+    /// A save or create sent again after its reply was lost is recognized
+    /// by it. Revisions saved before this was kept have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_sha256: Option<String>,
 }
 
 /// An export saved to the project.
@@ -183,6 +216,12 @@ impl From<&DocumentRecord> for DocumentSummary {
 /// A new document and its first revision.
 #[derive(Clone, Debug, Deserialize)]
 pub struct NewDocument {
+    /// The id PSF Studio chose for the document. When a document with this
+    /// id is already saved, the create was sent again after its reply was
+    /// lost, and the store answers that document instead of making a
+    /// second one. The store chooses an id when none is given.
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     pub project_id: i32,
     #[serde(default)]
@@ -230,6 +269,15 @@ pub enum Saved {
     Conflict(DocumentRecord),
 }
 
+/// The SHA-256 of a document's text, in lowercase hex.
+fn text_sha256(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// An export recorded against a revision. The file is uploaded first.
 #[derive(Clone, Debug, Deserialize)]
 pub struct NewExport {
@@ -243,20 +291,69 @@ pub struct NewExport {
     pub preview: Option<String>,
 }
 
+/// How much a database's Studio folder holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Usage {
+    pub pictures: usize,
+    /// The revisions kept, over every picture.
+    pub revisions: usize,
+    pub exports: usize,
+    /// The files stored by content: editor files, layer files, exports
+    /// and previews.
+    pub files: usize,
+    /// Every file the store keeps in the folder, documents and revisions
+    /// included. Other files a person keeps in the folder are not counted.
+    pub bytes: u64,
+}
+
 /// One database's Studio documents.
 pub struct StudioDocuments {
     root: PathBuf,
 }
 
-fn valid_sha256(sha: &str) -> bool {
-    sha.len() == 64
-        && sha
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+/// The folder in a Studio folder that holds the files stored by content.
+pub(crate) const FILES_FOLDER: &str = "files";
+
+/// Whether `sha` is the name of a file stored by content: a SHA-256 in
+/// lowercase hex.
+pub(crate) fn valid_sha256(sha: &str) -> bool {
+    sha.len() == 64 && lowercase_hex(sha)
 }
 
-fn valid_id(id: &str) -> bool {
+/// Whether `id` is a document id, which is also the name of the document's
+/// folder in a Studio folder.
+pub(crate) fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.hyphenated().to_string() == id)
+}
+
+fn lowercase_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The start of an upload's temporary file name; see `incoming_file`.
+const INCOMING_PREFIX: &str = ".incoming-";
+/// The end of a save's temporary file name; see `write_atomically`.
+const SAVING_SUFFIX: &str = ".saving";
+
+/// Whether `name` is a random part the store adds to a temporary file's
+/// name: a UUID as 32 hex characters.
+fn random_part(name: &str) -> bool {
+    name.len() == 32 && lowercase_hex(name)
+}
+
+/// Whether `name` is the temporary file of an upload to `files/`.
+pub(crate) fn is_unfinished_upload(name: &str) -> bool {
+    name.strip_prefix(INCOMING_PREFIX).is_some_and(random_part)
+}
+
+/// Whether `name` is the temporary file of a save in a document's folder.
+pub(crate) fn is_unfinished_save(name: &str) -> bool {
+    name.starts_with('.')
+        && name
+            .strip_suffix(SAVING_SUFFIX)
+            .and_then(|rest| rest.rsplit_once('.'))
+            .is_some_and(|(_, random)| random_part(random))
 }
 
 /// The most characters kept of a computer's name.
@@ -312,7 +409,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
         .ok_or_else(|| anyhow!("{} has no folder", path.display()))?;
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let temporary = folder.join(format!(
-        ".{}.{}.saving",
+        ".{}.{}{SAVING_SUFFIX}",
         path.file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().to_string()),
         uuid::Uuid::new_v4().simple()
@@ -325,23 +422,95 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::rename(&temporary, path).with_context(|| format!("writing {}", path.display()))
 }
 
+/// Copies `source` to `path` through a temporary file beside `path`, so a
+/// copy that stops part way leaves no file under the final name.
+fn copy_into_place(source: &Path, path: &Path) -> Result<()> {
+    let temporary = path.with_file_name(format!(
+        "{INCOMING_PREFIX}{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let copy = || -> Result<()> {
+        std::fs::copy(source, &temporary)
+            .with_context(|| format!("copying {} to {}", source.display(), path.display()))?;
+        // Windows flushes a file only through a handle opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)?
+            .sync_all()?;
+        std::fs::rename(&temporary, path).with_context(|| format!("keeping {}", path.display()))
+    };
+    copy().inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
+}
+
 impl StudioDocuments {
     /// The documents of `database`, beside the database registry at
     /// `registry_path`.
     pub fn for_database(registry_path: &Path, database: &str) -> Result<Self> {
-        if database.is_empty()
-            || !database
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
-            bail!("{database:?} is not a database id");
-        }
-        let folder = registry_path
-            .parent()
-            .ok_or_else(|| anyhow!("the database registry has no folder"))?;
         Ok(Self {
-            root: folder.join("studio-documents").join(database),
+            root: crate::studio_home::default_folder(registry_path, database)?,
         })
+    }
+
+    /// The documents in `folder`, a database's Studio folder.
+    pub fn at(folder: PathBuf) -> Self {
+        Self { root: folder }
+    }
+
+    /// The folder the documents are in.
+    pub fn folder(&self) -> &Path {
+        &self.root
+    }
+
+    /// How much the folder holds.
+    pub fn usage(&self) -> Result<Usage> {
+        let records = self.records()?;
+        let mut usage = Usage {
+            pictures: records.len(),
+            revisions: records.iter().map(|record| record.revisions.len()).sum(),
+            exports: records.iter().map(|record| record.exports.len()).sum(),
+            files: 0,
+            bytes: 0,
+        };
+        let files_folder = self.files_folder();
+        // Only the store's own folders are measured. A folder a person
+        // chose may hold other files, which are not Studio's.
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.root)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        name == FILES_FOLDER || valid_id(&name)
+                    })
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+                    continue;
+                };
+                if metadata.is_dir() {
+                    folders.push(entry.path());
+                } else if metadata.is_file() {
+                    usage.bytes += metadata.len();
+                    if folder == files_folder && valid_sha256(&entry.file_name().to_string_lossy())
+                    {
+                        usage.files += 1;
+                    }
+                }
+            }
+        }
+        Ok(usage)
     }
 
     fn document_folder(&self, id: &str) -> Result<PathBuf> {
@@ -352,7 +521,7 @@ impl StudioDocuments {
     }
 
     fn files_folder(&self) -> PathBuf {
-        self.root.join("files")
+        self.root.join(FILES_FOLDER)
     }
 
     /// Where a file is kept, whether or not it is there.
@@ -372,14 +541,33 @@ impl StudioDocuments {
         let folder = self.files_folder();
         std::fs::create_dir_all(&folder)
             .with_context(|| format!("creating {}", folder.display()))?;
-        Ok(folder.join(format!(".incoming-{}", uuid::Uuid::new_v4().simple())))
+        Ok(folder.join(format!(
+            "{INCOMING_PREFIX}{}",
+            uuid::Uuid::new_v4().simple()
+        )))
     }
 
     /// Keeps an uploaded file under its hash, which the caller computed
     /// while it was written.
+    ///
+    /// The upload may be in another folder than this store's: a folder move
+    /// can finish while the file arrives, and the new folder may be on
+    /// another drive. A rename cannot cross drives, so the file is then
+    /// copied to this store and removed from where it was uploaded.
     pub fn keep_file(&self, incoming: &Path, sha256: &str) -> Result<()> {
         let path = self.file_path(sha256)?;
-        std::fs::rename(incoming, &path).with_context(|| format!("keeping {}", path.display()))
+        let folder = self.files_folder();
+        std::fs::create_dir_all(&folder)
+            .with_context(|| format!("creating {}", folder.display()))?;
+        match std::fs::rename(incoming, &path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+                copy_into_place(incoming, &path)?;
+                let _ = std::fs::remove_file(incoming);
+                Ok(())
+            }
+            Err(error) => Err(error).with_context(|| format!("keeping {}", path.display())),
+        }
     }
 
     pub fn record(&self, id: &str) -> Result<Option<DocumentRecord>> {
@@ -392,6 +580,11 @@ impl StudioDocuments {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
         }
+    }
+
+    /// Every document's record, in no order.
+    pub fn all_records(&self) -> Result<Vec<DocumentRecord>> {
+        self.records()
     }
 
     fn records(&self) -> Result<Vec<DocumentRecord>> {
@@ -440,6 +633,23 @@ impl StudioDocuments {
     }
 
     fn check_files(&self, files: &[FileUse], preview: Option<&str>) -> Result<()> {
+        for file in files {
+            let role = file.role.trim();
+            if role.is_empty()
+                || role.chars().count() > MAX_ROLE_CHARS
+                || role.chars().any(char::is_control)
+            {
+                bail!(
+                    "a file's role is 1 to {MAX_ROLE_CHARS} characters, not {:?}",
+                    file.role
+                );
+            }
+            if file.name.as_ref().is_some_and(|name| {
+                name.chars().count() > MAX_FILE_NAME_CHARS || name.chars().any(char::is_control)
+            }) {
+                bail!("a file's name is at most {MAX_FILE_NAME_CHARS} characters");
+            }
+        }
         for sha in files.iter().map(|file| file.sha256.as_str()).chain(preview) {
             if !self.has_file(sha)? {
                 bail!("the file {sha} is not on the server: upload it first");
@@ -461,12 +671,32 @@ impl StudioDocuments {
         write_atomically(&path, text.as_bytes())
     }
 
-    pub fn create(&self, new: NewDocument, by: &str, now: i64) -> Result<DocumentRecord> {
+    /// Saves a new document. When `new` gives the id of a document already
+    /// saved for the same project and target, the create was sent again:
+    /// the document is answered as saved when its current revision holds
+    /// the same text, and as a conflict when another save came after it.
+    pub fn create(&self, new: NewDocument, by: &str, now: i64) -> Result<Saved> {
         let name = clean_name(&new.name)?;
         let text = document_text(&new.document)?;
+        let id = match &new.id {
+            Some(id) if !valid_id(id) => bail!("{id:?} is not a document id"),
+            Some(id) => id.clone(),
+            None => uuid::Uuid::new_v4().hyphenated().to_string(),
+        };
+        if let Some(record) = self.record(&id)? {
+            if record.project_id != new.project_id || record.target_id != new.target_id {
+                bail!("the document {id} belongs to another project or target");
+            }
+            let same = record.current().text_sha256.as_deref() == Some(text_sha256(&text).as_str());
+            return Ok(if same {
+                Saved::Saved(record)
+            } else {
+                Saved::Conflict(record)
+            });
+        }
         self.check_files(&new.files, new.preview.as_deref())?;
         let record = DocumentRecord {
-            id: uuid::Uuid::new_v4().hyphenated().to_string(),
+            id,
             name,
             project_id: new.project_id,
             target_id: new.target_id,
@@ -481,12 +711,13 @@ impl StudioDocuments {
                 saved_from: clean_computer(new.saved_from.as_deref()),
                 files: new.files,
                 preview: new.preview,
+                text_sha256: Some(text_sha256(&text)),
             }],
             exports: Vec::new(),
         };
         self.write_revision(&record.id, 1, &text)?;
         self.write_record(&record)?;
-        Ok(record)
+        Ok(Saved::Saved(record))
     }
 
     /// Renames a document without a new revision. `None` when there is no
@@ -501,14 +732,25 @@ impl StudioDocuments {
     }
 
     /// Saves a new revision, unless another save arrived first.
+    ///
+    /// A save sent again after its reply was lost finds the revision it
+    /// made: the one after its base, current, with the same text. It is
+    /// answered as saved, not as a conflict.
     pub fn save(&self, id: &str, save: Save, by: &str, now: i64) -> Result<Option<Saved>> {
         let Some(mut record) = self.record(id)? else {
             return Ok(None);
         };
-        if record.current().revision != save.base_revision {
-            return Ok(Some(Saved::Conflict(record)));
-        }
         let text = document_text(&save.document)?;
+        if record.current().revision != save.base_revision {
+            let current = record.current();
+            let repeated = current.revision == save.base_revision + 1
+                && current.text_sha256.as_deref() == Some(text_sha256(&text).as_str());
+            return Ok(Some(if repeated {
+                Saved::Saved(record)
+            } else {
+                Saved::Conflict(record)
+            }));
+        }
         self.check_files(&save.files, save.preview.as_deref())?;
         if let Some(name) = &save.name {
             record.name = clean_name(name)?;
@@ -525,6 +767,7 @@ impl StudioDocuments {
             saved_from: clean_computer(save.saved_from.as_deref()),
             files: save.files,
             preview: save.preview,
+            text_sha256: Some(text_sha256(&text)),
         });
         let dropped = self.prune(&mut record);
         self.write_record(&record)?;
@@ -672,6 +915,18 @@ impl StudioDocuments {
 mod tests {
     use super::*;
 
+    impl Saved {
+        /// The record a save or create that was not a conflict saved.
+        fn record(self) -> DocumentRecord {
+            match self {
+                Saved::Saved(record) => record,
+                Saved::Conflict(record) => {
+                    panic!("a conflict with revision {}", record.current().revision)
+                }
+            }
+        }
+    }
+
     fn document() -> Value {
         serde_json::from_str(&crate::studio::Document::new("Iris").to_json()).unwrap()
     }
@@ -694,6 +949,7 @@ mod tests {
 
     fn new_document(files: Vec<FileUse>) -> NewDocument {
         NewDocument {
+            id: None,
             name: "Iris".to_string(),
             project_id: 11,
             target_id: Some(17),
@@ -710,7 +966,10 @@ mod tests {
     fn a_document_is_saved_as_revisions_and_a_stale_save_conflicts() {
         let folder = tempfile::tempdir().unwrap();
         let store = store(&folder);
-        let created = store.create(new_document(Vec::new()), "ana", 100).unwrap();
+        let created = store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
         assert_eq!(created.current().revision, 1);
         let save = |base| Save {
             base_revision: base,
@@ -727,15 +986,102 @@ mod tests {
         };
         assert_eq!(saved.current().revision, 2);
         assert_eq!(saved.current().saved_by, "ben");
-        // A save from revision 1 arrives after revision 2.
+        // A save of other text from revision 1 arrives after revision 2.
+        let other = Save {
+            document: serde_json::from_str(&crate::studio::Document::new("Other").to_json())
+                .unwrap(),
+            ..save(1)
+        };
         assert!(matches!(
-            store.save(&created.id, save(1), "ana", 300).unwrap(),
+            store.save(&created.id, other, "ana", 300).unwrap(),
             Some(Saved::Conflict(record)) if record.current().revision == 2
         ));
         assert!(store.revision(&created.id, 2).unwrap().is_some());
         assert_eq!(store.list(Some(11), None).unwrap()[0].revision, 2);
         assert!(store.list(Some(12), None).unwrap().is_empty());
         assert!(store.list(None, Some(17)).unwrap().len() == 1);
+    }
+
+    #[test]
+    fn a_save_or_create_sent_again_after_a_lost_reply_is_saved_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let id = uuid::Uuid::new_v4().hyphenated().to_string();
+        let new = || NewDocument {
+            id: Some(id.clone()),
+            ..new_document(Vec::new())
+        };
+        let created = store.create(new(), "ana", 100).unwrap().record();
+        assert_eq!(created.id, id);
+        // The same create again finds the document it made.
+        let again = store.create(new(), "ana", 101).unwrap().record();
+        assert_eq!(again, created);
+        assert_eq!(store.list(Some(11), None).unwrap().len(), 1);
+        // The same id for another target is refused.
+        assert!(store
+            .create(
+                NewDocument {
+                    target_id: Some(18),
+                    ..new()
+                },
+                "ana",
+                102
+            )
+            .is_err());
+        assert!(store
+            .create(
+                NewDocument {
+                    id: Some("../x".to_string()),
+                    ..new_document(Vec::new())
+                },
+                "ana",
+                102
+            )
+            .is_err());
+
+        let text = |name: &str| -> Value {
+            serde_json::from_str(&crate::studio::Document::new(name).to_json()).unwrap()
+        };
+        let save = |base, name: &str| Save {
+            base_revision: base,
+            document: text(name),
+            files: Vec::new(),
+            preview: None,
+            name: None,
+            stacks: None,
+            saved_from: None,
+        };
+        let saved = store
+            .save(&id, save(1, "Iris 2"), "ana", 200)
+            .unwrap()
+            .unwrap()
+            .record();
+        assert_eq!(saved.current().revision, 2);
+        // The same save again is answered as saved, with no third revision.
+        let again = store
+            .save(&id, save(1, "Iris 2"), "ana", 201)
+            .unwrap()
+            .unwrap()
+            .record();
+        assert_eq!(again.current().revision, 2);
+        assert_eq!(again.revisions.len(), 2);
+        // Other text from revision 1 is a conflict.
+        assert!(matches!(
+            store.save(&id, save(1, "Other"), "ben", 202).unwrap(),
+            Some(Saved::Conflict(record)) if record.current().revision == 2
+        ));
+        // A create sent again after another save came is a conflict.
+        assert!(matches!(
+            store.create(new(), "ana", 203).unwrap(),
+            Saved::Conflict(record) if record.current().revision == 2
+        ));
+        // A save from an older revision with the same text is still a
+        // conflict once a later revision is current.
+        store.save(&id, save(2, "Iris 3"), "ben", 300).unwrap();
+        assert!(matches!(
+            store.save(&id, save(1, "Iris 2"), "ana", 301).unwrap(),
+            Some(Saved::Conflict(record)) if record.current().revision == 3
+        ));
     }
 
     #[test]
@@ -751,7 +1097,8 @@ mod tests {
                 "ana",
                 100,
             )
-            .unwrap();
+            .unwrap()
+            .record();
         assert_eq!(created.current().saved_from.as_deref(), Some("StudioMac"));
         let save = Save {
             base_revision: 1,
@@ -822,7 +1169,8 @@ mod tests {
                 "ana",
                 100,
             )
-            .unwrap();
+            .unwrap()
+            .record();
         assert!(store.has_file(&sha).unwrap());
         assert!(store.file_path("../etc/passwd").is_err());
         assert!(store.record("../x").is_err());
@@ -833,7 +1181,10 @@ mod tests {
     fn old_revisions_go_but_an_exported_one_stays() {
         let folder = tempfile::tempdir().unwrap();
         let store = store(&folder);
-        let created = store.create(new_document(Vec::new()), "ana", 100).unwrap();
+        let created = store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
         let export = put_file(&store, b"exported picture");
         store
             .add_export(
@@ -901,10 +1252,12 @@ mod tests {
         };
         let first = store
             .create(new_document(vec![uses(&shared), uses(&own)]), "ana", 100)
-            .unwrap();
+            .unwrap()
+            .record();
         store
             .create(new_document(vec![uses(&shared)]), "ana", 100)
-            .unwrap();
+            .unwrap()
+            .record();
         // Uploaded now, used by nothing yet: kept for the save that uses it.
         let pending = put_file(&store, b"pending");
         let now = std::time::SystemTime::now()
@@ -923,6 +1276,270 @@ mod tests {
         assert!(!store.has_file(&pending).unwrap());
         assert!(store.has_file(&shared).unwrap());
         assert!(!store.delete(&first.id, now).unwrap());
+    }
+
+    fn save_with(base: u32, files: Vec<FileUse>) -> Save {
+        Save {
+            base_revision: base,
+            document: document(),
+            files,
+            preview: None,
+            name: None,
+            stacks: None,
+            saved_from: None,
+        }
+    }
+
+    #[test]
+    fn a_file_of_any_role_is_kept_while_a_kept_revision_or_an_export_uses_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let layer = put_file(&store, b"a layer's image");
+        let later_layer = put_file(&store, b"a later layer's image");
+        let exported = put_file(&store, b"an export");
+        let uses = |role: &str, sha: &str, name: &str| FileUse {
+            role: role.to_string(),
+            sha256: sha.to_string(),
+            name: Some(name.to_string()),
+        };
+        // A role the server has never heard of is accepted.
+        let created = store
+            .create(
+                new_document(vec![uses("layer:7f3a/image", &layer, "nebula.tif")]),
+                "ana",
+                100,
+            )
+            .unwrap()
+            .record();
+        let record = store.record(&created.id).unwrap().unwrap();
+        let kept = &record.revisions[0].files[0];
+        assert_eq!(
+            (
+                kept.role.as_str(),
+                kept.name.as_deref(),
+                kept.sha256.as_str()
+            ),
+            ("layer:7f3a/image", Some("nebula.tif"), layer.as_str()),
+            "the record gives the role and the name beside the hash"
+        );
+        assert_eq!(
+            std::fs::read(store.file_path(&layer).unwrap()).unwrap(),
+            b"a layer's image"
+        );
+        // Revision 2 is exported; later revisions use another layer file.
+        store
+            .save(
+                &created.id,
+                save_with(1, vec![uses("layer:7f3a/image", &layer, "nebula.tif")]),
+                "ana",
+                100,
+            )
+            .unwrap();
+        store
+            .add_export(
+                &created.id,
+                NewExport {
+                    sha256: exported.clone(),
+                    revision: 2,
+                    name: "Iris.tif".to_string(),
+                    format: "tif".to_string(),
+                    preview: None,
+                },
+                "ana",
+                100,
+            )
+            .unwrap();
+        // Every later save comes long after the uploads.
+        let far = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + UNUSED_FILE_SECONDS * 10;
+        for base in 2..=(KEPT_REVISIONS as u32 + 4) {
+            store
+                .save(
+                    &created.id,
+                    save_with(
+                        base,
+                        vec![uses("layer:9c1d/image", &later_layer, "stars.tif")],
+                    ),
+                    "ana",
+                    far,
+                )
+                .unwrap();
+        }
+        let record = store.record(&created.id).unwrap().unwrap();
+        assert!(!record
+            .revisions
+            .iter()
+            .any(|revision| revision.revision == 1));
+        assert_eq!(
+            record.revisions[0].revision, 2,
+            "the exported revision stays"
+        );
+        // The exported revision still uses the first layer file, so it
+        // stays; so do the export and the later layer file.
+        store.collect_garbage(far).unwrap();
+        assert!(store.has_file(&layer).unwrap());
+        assert!(store.has_file(&exported).unwrap());
+        assert!(store.has_file(&later_layer).unwrap());
+        let usage = store.usage().unwrap();
+        assert_eq!((usage.pictures, usage.exports, usage.files), (1, 1, 3));
+        assert_eq!(usage.revisions, KEPT_REVISIONS + 1);
+        assert!(usage.bytes > 15 + 21 + 9);
+    }
+
+    #[test]
+    fn a_file_goes_only_after_the_last_revision_that_uses_it_is_dropped() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let old = put_file(&store, b"an old layer's image");
+        let created = store
+            .create(
+                new_document(vec![FileUse {
+                    role: "layer".to_string(),
+                    sha256: old.clone(),
+                    name: None,
+                }]),
+                "ana",
+                100,
+            )
+            .unwrap()
+            .record();
+        let far = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + UNUSED_FILE_SECONDS * 10;
+        for base in 1..=(KEPT_REVISIONS as u32) {
+            store
+                .save(&created.id, save_with(base, Vec::new()), "ana", far)
+                .unwrap();
+            // While revision 1 is kept, so is its file.
+            if base < KEPT_REVISIONS as u32 {
+                assert!(store.has_file(&old).unwrap(), "after revision {}", base + 1);
+            }
+        }
+        assert!(!store.has_file(&old).unwrap());
+    }
+
+    #[test]
+    fn a_role_is_a_short_line_of_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let sha = put_file(&store, b"pixels");
+        for role in [
+            String::new(),
+            "  ".to_string(),
+            "a\nb".to_string(),
+            "r".repeat(65),
+        ] {
+            let error = store
+                .create(
+                    new_document(vec![FileUse {
+                        role: role.clone(),
+                        sha256: sha.clone(),
+                        name: None,
+                    }]),
+                    "ana",
+                    100,
+                )
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("role"), "{role:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn an_upload_is_kept_by_a_store_in_another_folder() {
+        use sha2::{Digest, Sha256};
+        let folder = tempfile::tempdir().unwrap();
+        // The upload began in one folder; a folder move finished before it
+        // was kept, and the new folder has no `files` folder yet.
+        let old = StudioDocuments::at(folder.path().join("old"));
+        let new = StudioDocuments::at(folder.path().join("new"));
+        let bytes = b"edited pixels";
+        let sha: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let incoming = old.incoming_file().unwrap();
+        std::fs::write(&incoming, bytes).unwrap();
+        new.keep_file(&incoming, &sha).unwrap();
+        assert_eq!(std::fs::read(new.file_path(&sha).unwrap()).unwrap(), bytes);
+        assert!(!incoming.exists());
+
+        // The copy a rename across drives falls back to leaves the file
+        // under its name and no temporary file beside it.
+        let source = old.incoming_file().unwrap();
+        std::fs::write(&source, b"an export").unwrap();
+        let kept = new.files_folder().join("b".repeat(64));
+        copy_into_place(&source, &kept).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), b"an export");
+        let mut names: Vec<String> = std::fs::read_dir(new.files_folder())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec![sha, "b".repeat(64)]);
+        // A copy that fails leaves nothing behind.
+        let gone = old.files_folder().join("no-such-upload");
+        assert!(copy_into_place(&gone, &new.files_folder().join("c".repeat(64))).is_err());
+        assert_eq!(std::fs::read_dir(new.files_folder()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn the_stores_temporary_names_are_recognized_and_no_other() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = StudioDocuments::at(folder.path().to_path_buf());
+        let incoming = store.incoming_file().unwrap();
+        let name = incoming.file_name().unwrap().to_string_lossy().to_string();
+        assert!(is_unfinished_upload(&name), "{name}");
+        assert!(!is_unfinished_upload(".incoming-1"));
+        assert!(!is_unfinished_upload(".incoming-notes.txt"));
+        assert!(is_unfinished_save(
+            ".record.json.0123456789abcdef0123456789abcdef.saving"
+        ));
+        assert!(!is_unfinished_save(".draft.saving"));
+        assert!(!is_unfinished_save(
+            "record.json.0123456789abcdef0123456789abcdef.saving"
+        ));
+    }
+
+    #[test]
+    fn usage_counts_only_what_the_store_keeps() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = StudioDocuments::at(folder.path().to_path_buf());
+        store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
+        let before = store.usage().unwrap();
+        assert_eq!(before.pictures, 1);
+        // A person's own files in the same folder.
+        std::fs::create_dir_all(folder.path().join("M31")).unwrap();
+        std::fs::write(folder.path().join("M31").join("light.fits"), [0u8; 4096]).unwrap();
+        std::fs::write(folder.path().join("notes.txt"), b"mine").unwrap();
+        assert_eq!(store.usage().unwrap(), before);
+    }
+
+    #[test]
+    fn a_store_reads_the_folder_it_is_given() {
+        let folder = tempfile::tempdir().unwrap();
+        let chosen = StudioDocuments::at(folder.path().join("tank").join("studio"));
+        let created = chosen
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
+        assert!(folder
+            .path()
+            .join("tank")
+            .join("studio")
+            .join(&created.id)
+            .join("record.json")
+            .is_file());
+        assert!(store(&folder).list(None, None).unwrap().is_empty());
+        assert_eq!(chosen.usage().unwrap().pictures, 1);
     }
 
     #[test]

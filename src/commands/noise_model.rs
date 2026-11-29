@@ -1,22 +1,29 @@
-//! `psf-guard noise-model`: download Seiza's noise model and ONNX Runtime
-//! to this computer, or show what is installed. A worker computer has no
-//! Settings page, so this command is how it gets the model; a server can
-//! use it too.
+//! `psf-guard noise-model`: download Seiza's noise model, its sharpen
+//! model and ONNX Runtime to this computer, or show what is installed. A
+//! worker computer has no Settings page, so this command is how it gets
+//! the models; a server can use it too.
 
 use anyhow::{anyhow, Result};
 use std::io::Write;
 use std::path::PathBuf;
 
 use crate::cli::NoiseModelAction;
-use crate::remote_work::noise_model::{install, Config, SeizaEngine};
+use crate::remote_work::noise_model::{install, Config, Model, SeizaEngine};
 
 pub fn run(action: NoiseModelAction) -> Result<()> {
     match action {
         NoiseModelAction::Download {
             skip_runtime,
             skip_model,
+            sharpen_model,
             force,
-        } => download(!skip_runtime, !skip_model, force),
+        } => {
+            let models = [
+                (!skip_model).then_some(Model::Noise),
+                sharpen_model.then_some(Model::Sharpen),
+            ];
+            download(!skip_runtime, models.into_iter().flatten().collect(), force)
+        }
         NoiseModelAction::Status { onnxruntime } => {
             status(&Config::new(onnxruntime.map(PathBuf::from), true));
             Ok(())
@@ -24,7 +31,7 @@ pub fn run(action: NoiseModelAction) -> Result<()> {
     }
 }
 
-fn download(runtime: bool, model: bool, force: bool) -> Result<()> {
+fn download(runtime: bool, models: Vec<Model>, force: bool) -> Result<()> {
     let config = Config::new(None, true);
     println!("Downloading to {}", config.folder.display());
     let report = |step: install::Step| {
@@ -44,16 +51,16 @@ fn download(runtime: bool, model: bool, force: bool) -> Result<()> {
             let installed = install::download_runtime(&config, force, &report).await?;
             println!("\nONNX Runtime is at {}", installed.library.display());
         }
-        if model {
-            let name = install::download_model(&config, &report).await?;
-            println!("\nInstalled the noise model {name}");
+        for model in models {
+            let name = install::download_model(&config, model, &report).await?;
+            println!("\nInstalled the {} {name}", model.noun());
         }
         Ok::<(), String>(())
     });
     println!();
     ended.map_err(|error| anyhow!(error))?;
     status(&config);
-    println!("Restart the worker, or the server, on this computer to offer the noise model.");
+    println!("Restart the worker, or the server, on this computer to offer what was installed.");
     Ok(())
 }
 
@@ -70,10 +77,19 @@ fn status(config: &Config) {
         (_, _, Some(problem)) => println!("ONNX Runtime: {problem}"),
         _ => println!("ONNX Runtime: not installed"),
     }
-    match (&installed.model, &installed.model_problem) {
-        (Some(model), None) => println!("Model: {model}"),
-        (Some(model), Some(problem)) => println!("Model: {model} ({problem})"),
-        (None, problem) => println!("Model: {}", problem.as_deref().unwrap_or("not installed")),
+    let label = |model: Model| match model {
+        Model::Noise => "Noise model",
+        Model::Sharpen => "Sharpen model",
+    };
+    for model in Model::ALL {
+        let (label, state) = (label(model), installed.state(model));
+        match (&state.model, &state.problem) {
+            (Some(name), None) => println!("{label}: {name}"),
+            (Some(name), Some(problem)) => println!("{label}: {name} ({problem})"),
+            (None, problem) => {
+                println!("{label}: {}", problem.as_deref().unwrap_or("not installed"))
+            }
+        }
     }
     for line in &installed.backends {
         match (&line.unavailable, line.automatic) {
@@ -85,13 +101,20 @@ fn status(config: &Config) {
             (Some(reason), _) => println!("  {:<14} {reason}", line.backend),
         }
     }
-    match &installed.identity {
-        Some(identity) => println!(
-            "This computer runs {}",
-            crate::remote_work::noise_model::display_version(&identity.version())
-        ),
-        None => println!(
-            "This computer cannot run the noise model yet. Run `psf-guard noise-model download`."
-        ),
+    for model in Model::ALL {
+        match (installed.state(model).identity, model) {
+            (Some(identity), _) => println!(
+                "This computer runs {}",
+                crate::remote_work::noise_model::display_version(&identity.version())
+            ),
+            (None, Model::Noise) => println!(
+                "This computer cannot run the noise model yet. Run `psf-guard noise-model \
+                 download`."
+            ),
+            (None, Model::Sharpen) => println!(
+                "This computer cannot run the sharpen model yet. Run `psf-guard noise-model \
+                 download --sharpen-model`."
+            ),
+        }
     }
 }

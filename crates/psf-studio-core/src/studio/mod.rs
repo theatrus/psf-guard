@@ -17,18 +17,24 @@
 //! reduced levels, and reads any region of any level.
 
 mod budget;
+mod crop;
+#[cfg(test)]
+mod crop_tests;
 mod describe;
 mod document;
 mod error;
 mod flow;
 mod junction;
+mod layer_masks;
 mod palette;
 mod pipeline;
 mod place;
 mod recipe;
 mod source;
 mod step;
+mod step_defaults;
 mod store;
+mod stretch_defaults;
 mod stroke;
 mod view;
 
@@ -50,32 +56,43 @@ mod tests;
 mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
+pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub use document::{
-    is_generated_name, shown_name, BlendMode, CropRecord, Document, LayerRecord, LayerSource,
-    MaskRecord, MaskShape, PaletteUse, SharedMask, Stage, StageKind, StepKind, StepRecord,
-    DOCUMENT_VERSION, MAX_GROUP_DEPTH, UNTITLED_PICTURE,
+    is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode, CropRecord,
+    Document, LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, SharedMask,
+    Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH,
+    UNTITLED_PICTURE,
 };
 pub use error::StudioError;
 pub use flow::{
     adjustment_layer, changes_input, color_group_of, color_setup_from_document,
     document_from_color_setup, flow_operations, input_program, is_tool_step, move_linear_step,
-    new_tool_step_index, split_tool_chains, stars_channel, stars_layer, step_channel,
-    stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS, SHIFTED_PASS_KEY,
-    STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    new_tool_step_index, split_tool_chains, stars_channel, stars_follow_star_stretch, stars_layer,
+    step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
+    SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
-pub use junction::{open_in_editor_command, FileStamp, Junction, JunctionState, JunctionStatus};
+pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
+pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
     layer_name, palettes_for, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
-pub use place::{input_steps, panes, InputStep, Place, Row, Split};
+pub use place::{input_steps, panes, InputStep, Place, Row, Split, StretchShown};
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
+pub use step_defaults::{
+    core_compression, filled_settings, shifted_pass, sky_floor, stars_shown,
+    starting_background_model, starting_balance, starting_later_stretch_settings,
+    starting_multiscale_background, starting_settings, starting_stretch_kind,
+    starting_surface_background, step_amount, step_operations, step_setting, Source, AMOUNT,
+    BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
+};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
-pub use stroke::{Heal, PaintedMask, Stroke, StrokeMode};
+pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
+pub use stroke::{Heal, HealSurface, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,
     PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,

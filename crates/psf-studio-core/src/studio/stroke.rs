@@ -29,6 +29,14 @@ pub struct Stroke {
     pub hardness: f32,
     /// Whether the stroke adds or subtracts.
     pub mode: StrokeMode,
+    /// How strongly the stroke paints, from 0 to 1: an adding stroke
+    /// raises the mask to this level and lowers it nowhere, and a
+    /// subtracting stroke lowers it to 1 less this level. `None` is a
+    /// stroke made before strokes had a strength, and a heal's stroke:
+    /// it moves the mask all the way, and its soft edge adds to what is
+    /// beneath as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
 }
 
 /// The document coordinate of a level pixel's centre.
@@ -105,9 +113,15 @@ impl Stroke {
                 }
                 let index = (y as usize - region.y) * region.width + (x as usize - region.x);
                 let value = values[index];
-                values[index] = match self.mode {
-                    StrokeMode::Add => value + (1.0 - value) * covered,
-                    StrokeMode::Subtract => value * (1.0 - covered),
+                values[index] = match (self.mode, self.opacity) {
+                    (StrokeMode::Add, None) => value + (1.0 - value) * covered,
+                    (StrokeMode::Subtract, None) => value * (1.0 - covered),
+                    (StrokeMode::Add, Some(opacity)) => {
+                        value.max(opacity.clamp(0.0, 1.0) * covered)
+                    }
+                    (StrokeMode::Subtract, Some(opacity)) => {
+                        value.min(1.0 - opacity.clamp(0.0, 1.0) * covered)
+                    }
                 };
             }
         }
@@ -162,6 +176,70 @@ impl MaskSource for PaintedMask {
             stroke.draw(&mut values, region, level);
         }
         Ok(Mask::new(region.width, region.height, values)?)
+    }
+}
+
+/// What a heal adds to the pixels it copies so they meet the place healed:
+/// a surface over the stroke, as `seiza_compose::heal::HealMatch` holds
+/// it, in a form a document stores.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HealSurface {
+    /// Where the surface's long axis starts, in document pixels.
+    pub origin: [f32; 2],
+    /// The axis's direction, of length 1.
+    pub axis: [f32; 2],
+    /// The axis's length, in document pixels.
+    pub length: f32,
+    /// How far each side is from the axis, in document pixels.
+    pub half_width: f32,
+    /// The red, green and blue added at places evenly along the axis, on
+    /// its left side.
+    pub left: Vec<[f32; 3]>,
+    /// The same on its right side.
+    pub right: Vec<[f32; 3]>,
+}
+
+impl HealSurface {
+    /// The surface as the compositor reads it. A side with fewer or more
+    /// values than the compositor holds is read at the compositor's places
+    /// along it, so a surface from another version still applies.
+    pub fn to_match(&self) -> seiza_compose::heal::HealMatch {
+        use seiza_compose::heal::{HealMatch, KNOTS};
+        let side = |values: &[[f32; 3]]| -> [[f32; 3]; KNOTS] {
+            std::array::from_fn(|knot| match values {
+                [] => [0.0; 3],
+                [only] => *only,
+                values => {
+                    let place = knot as f32 / (KNOTS - 1) as f32 * (values.len() - 1) as f32;
+                    let first = (place.floor() as usize).min(values.len() - 2);
+                    let part = place - first as f32;
+                    std::array::from_fn(|channel| {
+                        values[first][channel]
+                            + (values[first + 1][channel] - values[first][channel]) * part
+                    })
+                }
+            })
+        };
+        HealMatch {
+            origin: self.origin,
+            axis: self.axis,
+            length: self.length,
+            half_width: self.half_width,
+            sides: Box::new([side(&self.left), side(&self.right)]),
+        }
+    }
+}
+
+impl From<&seiza_compose::heal::HealMatch> for HealSurface {
+    fn from(matched: &seiza_compose::heal::HealMatch) -> Self {
+        Self {
+            origin: matched.origin,
+            axis: matched.axis,
+            length: matched.length,
+            half_width: matched.half_width,
+            left: matched.sides[0].to_vec(),
+            right: matched.sides[1].to_vec(),
+        }
     }
 }
 
@@ -222,11 +300,13 @@ impl Heal {
         let wide = Stroke {
             radius: heal.stroke.radius + band,
             mode: StrokeMode::Add,
+            opacity: None,
             ..heal.stroke.clone()
         };
         let inner = Stroke {
             hardness: 1.0,
             mode: StrokeMode::Add,
+            opacity: None,
             ..heal.stroke.clone()
         };
         let target_samples = reader.read(target)?;

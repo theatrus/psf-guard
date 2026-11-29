@@ -11,6 +11,7 @@ pub mod calibration_health;
 pub mod calibration_quality;
 pub mod calibration_scope;
 pub mod calibration_settings;
+pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
 pub mod catalog_refresh;
@@ -80,6 +81,7 @@ pub mod storage;
 pub mod storage_settings;
 pub mod studio_connect;
 pub mod studio_documents;
+pub mod studio_home;
 pub mod sync_preview;
 pub mod sync_sequence;
 pub mod ts_sync;
@@ -194,7 +196,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     sky_map_admin::configure(registry.sky_maps.as_ref());
 }
 
-/// Have this server's noise model runs lease their threads from the shared
+/// Have this server's Seiza model runs lease their threads from the shared
 /// budget when the job that waits for them holds none: a person's run at
 /// `Interactive`, automatic work at `Viewed`. An automatic run also waits,
 /// between tiles, while a person's work runs.
@@ -299,6 +301,11 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/studio-documents/{id}/processing",
             get(studio_documents::processing_route),
         )
+        .route("/studio-home", get(studio_home::get_route))
+        .route("/studio-home/preview", post(studio_home::preview_route))
+        .route("/studio-home/move", post(studio_home::move_route))
+        .route("/studio-home/move/stop", post(studio_home::stop_route))
+        .route("/studio-home/move/undo", post(studio_home::undo_route))
         .route("/refresh-cache", put(handlers::refresh_file_cache))
         .route("/cache-progress", get(handlers::get_cache_refresh_progress))
         .route(
@@ -540,6 +547,14 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .route(
             "/projects/{project_id}/stack-previews/wbpp",
             get(stack_preview::get_wbpp_stacks),
+        )
+        .route(
+            "/projects/{project_id}/stack-previews/osc",
+            get(stack_preview::get_osc_channels),
+        )
+        .route(
+            "/projects/{project_id}/stack-previews/osc/modes",
+            put(stack_preview::set_osc_mode),
         )
         .route(
             "/projects/{project_id}/stack-previews/wbpp/import",
@@ -1029,6 +1044,13 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .route(
             "/astrometry/catalogs/install/stop",
             post(handlers::stop_astrometry_catalog_install),
+        )
+        // The catalog and model files, for a linked PSF Studio: read in
+        // place on this computer, downloaded on another.
+        .route("/astrometry/catalogs/files", get(catalog_files::list))
+        .route(
+            "/astrometry/catalogs/files/{*key}",
+            get(catalog_files::download),
         )
         .route(
             "/databases",

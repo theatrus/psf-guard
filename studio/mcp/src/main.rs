@@ -7,10 +7,13 @@
 //! up, and see the canvas or the final picture's values as images. It never
 //! closes a window it did not open.
 
+// The tool list is one `json!` array, and the macro recurses once per entry.
+#![recursion_limit = "256"]
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -108,12 +111,13 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_step",
-            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off. The document is saved as Studio saves every edit.",
+            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off, and `opacity` (0 to 1) sets how much of a layer's or the picture's step shows. The document is saved as Studio saves every edit.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },
                 "settings": { "type": "object" },
-                "enabled": { "type": "boolean" }
+                "enabled": { "type": "boolean" },
+                "opacity": { "type": "number" }
             }), &["step"]),
         },
         {
@@ -137,7 +141,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_add_tool",
-            "description": "Adds a processing tool as a step of its own: `band` is an input, such as \"luminance\", or a color group, \"rgb\" or \"lines\"; `provider` is a tool key from studio-tools, such as \"bxt\", \"nxt\", \"noise-model\" or \"sxt\"; `parameters` its settings. It goes after the band's tools of an earlier kind, else before Background extraction. Returns the step's id. It takes effect when the tools run again (studio_run_tools).",
+            "description": "Adds a processing tool as a step of its own: `band` is an input, such as \"luminance\", or a color group, \"rgb\" or \"lines\"; `provider` is a tool key from studio-tools, such as \"bxt\", \"sharpen-model\", \"nxt\", \"noise-model\" or \"sxt\"; `parameters` its settings. It goes after the band's tools of an earlier kind, else before Background extraction. Returns the step's id. It takes effect when the tools run again (studio_run_tools).",
             "inputSchema": object(json!({
                 "instance": instance,
                 "band": { "type": "string" },
@@ -157,7 +161,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_add_step",
-            "description": "Adds a step at the end of a stage, as the inspector's Add step does. `stage` is sources, linear, stretch, combine, finish or export; `operation` the step's name, such as \"Tone and color\", \"Curves\" or \"Stretch\"; `band` the input it is for, when it is one input's; `layer` the layer's id for a layer's own step (stage combine); `settings` its settings (for a tool, {\"provider\": \"nxt\", \"parameters\": {}}: a tool step runs on that layer, or on the layers beneath it, when the tools run); `mask` a mask as the document stores it, such as {\"kind\": \"range\", \"low\": 0.5, \"high\": 1.0, \"feather\": 0.1}. A finish step is added as an adjustment layer on top of every layer, which can then be moved anywhere in the stack; a star removal also adds a layer of the stars it took out. Returns the step's id and, for a finish step, its layer's id.",
+            "description": "Adds a step at the end of a stage, as the inspector's Add step does. `stage` is sources, linear, stretch, combine, finish or export; `operation` the step's name, such as \"Tone and color\", \"Tone curve\", \"Color mixer\", \"Color grading\", \"Multiscale HDR\", \"HDR to SDR\", \"Curves\" or \"Stretch\"; `band` the input it is for, when it is one input's; `layer` the layer's id for a layer's own step (stage combine); `settings` its settings (for a tool, {\"provider\": \"nxt\", \"parameters\": {}}: a tool step runs on that layer, or on the layers beneath it, when the tools run; for a Color mixer or Color grading, one number per control, keyed by group and name, such as {\"green_hue\": -0.5} or {\"shadows_hue\": 220, \"shadows_saturation\": 0.4, \"blending\": 0.5}; for a Tone curve, {\"shadows\": 0.5, \"darks\": 0, \"lights\": 0, \"highlights\": -0.3, \"splits\": [0.25, 0.5, 0.75], \"points\": [[0.2, 0.3]], \"channels\": \"luminance\"}, where a point is a brightness the regions give and the value it becomes; for a Multiscale HDR, {\"amount\": 0.5, \"starts_at\": 0.6, \"scale\": 64, \"detail\": 0.5, \"into_headroom\": 0.5}, and for an HDR to SDR, {\"starts_at\": 0.8, \"scale\": 64, \"detail\": 0}, where `starts_at` is a brightness of the picture and `scale` is in picture pixels); `mask` a mask as the document stores it, such as {\"kind\": \"range\", \"low\": 0.5, \"high\": 1.0, \"feather\": 0.1}. A finish step is added as an adjustment layer on top of every layer, which can then be moved anywhere in the stack; a star removal also adds a layer of the stars it took out. Returns the step's id and, for a finish step, its layer's id.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "stage": { "type": "string" },
@@ -170,12 +174,36 @@ fn tools() -> Value {
         },
         {
             "name": "studio_heal",
-            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (three radii to the right when not given). Select the row first with studio_select. Returns the row the heal added.",
+            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius, from 0 to 1 (0.6 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (when not given, Studio chooses a nearby area like the stroke's surroundings, with no star in it), `matched` whether the copy is matched to the place healed along the stroke (true when not given; false copies the source as it is). Select the row first with studio_select. Returns the row the heal added. The match is measured in the background and the heal copies its source as it is until then: follow it with studio_wait_idle before reading the step or the picture.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
                 "radius": { "type": "number" },
-                "offset": { "type": "array", "items": { "type": "integer" } }
+                "hardness": { "type": "number" },
+                "offset": { "type": "array", "items": { "type": "integer" } },
+                "matched": { "type": "boolean" }
+            }), &["points"]),
+        },
+        {
+            "name": "studio_set_heal",
+            "description": "Changes a heal the document has, by its step id: `offset` [dx, dy] sets where it copies from relative to each healed pixel, the string \"auto\" has Studio choose a source, and `matched` says whether its copy is matched to the place healed (false copies the source as it is). What the heal adds to its copy is measured again, in the background: the step returned does not have the new match yet. Follow it with studio_wait_idle, then read the step with studio_state.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "offset": {},
+                "matched": { "type": "boolean" }
+            }), &["step"]),
+        },
+        {
+            "name": "studio_paint",
+            "description": "Paints one stroke of the mask brush on the selected row's mask, as the brush does: a layer's own mask (with the layer or its row in the Masks list selected), a step's mask, or a shared mask's touch-ups. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius (the brush's when not given), `opacity` how strongly it paints from 0 to 1 (1 when not given: an adding stroke raises the mask to that level, an erasing one lowers it by that much), and `erase` true to take away from the mask. Select the row first with studio_select; studio_state lists the mask rows under `masks` and `layer_masks`. Returns the selected row and how many strokes its mask has.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+                "radius": { "type": "number" },
+                "hardness": { "type": "number" },
+                "opacity": { "type": "number" },
+                "erase": { "type": "boolean" }
             }), &["points"]),
         },
         {
@@ -196,6 +224,44 @@ fn tools() -> Value {
                 "path": { "type": "string" },
                 "format": { "type": "string" }
             }), &["path"]),
+        },
+        {
+            "name": "studio_add_file_layer",
+            "description": "Adds a layer on top of every layer that shows the image file at `path`, as Add › Layer › From a file… does: a TIFF, PNG, FITS or XISF file of the picture's size, or of its crop's, as an export is. `name` names the layer; left out, the layer takes the file's name. The picture keeps its own copy of the file, and the layer follows the file while it is there: a new save shows in the layer. Follow it with studio_wait_idle, then studio_state: `file_layers` lists the layer, and `status` says why a file was refused.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "path": { "type": "string" },
+                "name": { "type": "string" }
+            }), &["path"]),
+        },
+        {
+            "name": "studio_set_background_reference",
+            "description": "Makes the image file at `path` (FITS, XISF or TIFF) the reference image of the Background extraction step `step`, whose method must be Multiscale (set it with studio_set_step: `{\"config\": {\"model\": {\"kind\": \"multiscale\", \"scale\": 0.125, \"smoothness\": 0.5, \"protection\": 1.0}}}`). The picture keeps its own copy of the file. A file whose header has no plate solution is plate solved from its stars before this answers, which can take a minute; one that cannot be solved is refused, and the error says why. The reference is used when the tools run (studio_run_tools): it is placed on the picture by its plate solution, and the background is fitted to what the picture has and the reference has not. Without `path`, the step's reference image is removed.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "path": { "type": "string" }
+            }), &["step"]),
+        },
+        {
+            "name": "studio_open_in_editor",
+            "description": "Exports the final picture as a 16-bit TIFF of the whole frame beside the document and adds a layer on top of every layer that shows the file, as Open in external editor does; with `row` true, what the selected row's pane shows. With `layer`, a file layer's id, there is no export: the answer is the file that layer follows. The file opens in its default app only with `launch` true; without it, write the file yourself and the layer shows the new content. Answers with the file's path. Follow it with studio_wait_idle.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "row": { "type": "boolean" },
+                "layer": { "type": "string" },
+                "launch": { "type": "boolean" }
+            }), &[]),
+        },
+        {
+            "name": "studio_export_workspace",
+            "description": "Writes the open picture as one stand-alone workspace file at `path` (.psfstudio is added when missing), as Export workspace… does: its document, history, the files its file layers show and its channel stacks. Follow it with studio_wait_idle, then studio_state's `status`.",
+            "inputSchema": object(json!({ "instance": instance, "path": { "type": "string" } }), &["path"]),
+        },
+        {
+            "name": "studio_import_workspace",
+            "description": "Opens the workspace file at `path` as a new picture, as Import workspace… does: its files are checked and copied into the pictures folder, then its store is prepared from its stacks. Follow it with studio_wait_idle, then studio_state.",
+            "inputSchema": object(json!({ "instance": instance, "path": { "type": "string" } }), &["path"]),
         },
         {
             "name": "studio_servers",
@@ -241,8 +307,61 @@ fn tools() -> Value {
         },
         {
             "name": "studio_show_clipping",
-            "description": "Marks pixels at their pane's peak with magenta and black stripes, as the Clipping toggle does, so clipped areas such as an HDR core show in a capture; `on` false turns it off.",
+            "description": "Marks clipped pixels, as the Clipping toggle does, so they show in a capture: the picture is drawn gray and dim, a pixel with a channel at its pane's peak red, one pixel wider than it is, and a pixel with every channel at black blue. `on` false turns it off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_set_view",
+            "description": "Moves the canvas's view, as panning and zooming do: `center` is the document pixel at the middle of each pane, `zoom` the screen pixels per document pixel (kept between half the fit and 8), and `fit` true shows the whole picture first: the crop, or while the Crop tool is in hand the whole uncropped picture. Answers with the view and its `turn`, the degrees a rotated crop turns the picture clockwise about the center.",
+            "inputSchema": object(json!({ "instance": instance, "center": { "type": "array", "items": { "type": "number" } }, "zoom": { "type": "number" }, "fit": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_crop",
+            "description": "Reads or drives the Crop tool, as the bar above the canvas and the pointer do, and answers with the crop. With no arguments it only reads. `tool` true takes the Crop tool in hand: the canvas then shows the whole picture, dimmed outside a frame that starts as the document's crop, and nothing is written to the document until `commit`. `ratio` is \"free\", \"original\", a listed ratio (\"1:1\", \"4:5\", \"5:4\", \"3:2\", \"2:3\", \"4:3\", \"3:4\", \"16:9\", \"9:16\") or any \"width:height\" such as \"2.35:1\", which is the custom ratio; the frame is fitted to it about its centre. `swap` true changes the ratio's width and height. `overlay` chooses the guides drawn inside the frame: \"none\", \"thirds\", \"grid\", \"diagonals\", \"golden_ratio\", \"golden_spiral\" or \"centre_cross\"; `flip_spiral` true turns the golden spiral to its next orientation. Guides are never exported. `angle` turns the picture under the frame, in degrees clockwise from -180 to 180, and the frame is made smaller where the turned picture does not fill it; `rotate` \"left\" or \"right\" turns it a quarter turn. `frame` is [x, y, width, height] in document pixels before the turn, or \"largest\" for the largest frame the picture holds at the angle and ratio; `move` is [dx, dy]; `drag` is {\"handle\": \"top_left\" | \"top\" | \"top_right\" | \"left\" | \"right\" | \"bottom_left\" | \"bottom\" | \"bottom_right\", \"to\": [x, y]}, a drag of that handle to a document point, which keeps the ratio and stays inside the picture. `commit` true writes the frame to the document as one edit and puts the tool down, as Return does; `cancel` true leaves the document's crop as it was, as Escape does; `tool` false puts the tool down, which commits. `set` \"automatic\" or \"whole\" sets the document's crop outright, as the Final picture's Auto and Whole do. `fit` true fits the view afterwards. `pointer` is a list of two or more [x, y] window points: a press of the mouse at the first, a move to each of the others and a release at the last, which the window takes after the answer, so a drag on a handle, inside the frame or outside it (which rotates the picture) is done as a person does it; aim it with `frame_in_window` from the answer, the frame's left, top, right and bottom in window points, and read the result with a second call. `key` \"enter\" or \"escape\" presses Return or Escape in the window, which commit and cancel the crop, likewise after the answer. Arguments are applied in this order: set, tool, ratio, swap, overlay, flip_spiral, rotate, angle, frame, move, drag, commit or cancel, fit, pointer, key. The answer has the document's crop (`document`, with `angle` when it is rotated), its frame, the frame being set and whether it differs from the document's (`setting`), the ratio, the overlay and the view with its turn.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "tool": { "type": "boolean" },
+                "set": { "type": "string" },
+                "ratio": { "type": "string" },
+                "swap": { "type": "boolean" },
+                "overlay": { "type": "string" },
+                "flip_spiral": { "type": "boolean" },
+                "angle": { "type": "number" },
+                "rotate": { "type": "string" },
+                "frame": { "type": ["array", "string"], "items": { "type": "number" } },
+                "move": { "type": "array", "items": { "type": "number" } },
+                "drag": { "type": "object" },
+                "commit": { "type": "boolean" },
+                "cancel": { "type": "boolean" },
+                "fit": { "type": "boolean" },
+                "pointer": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+                "key": { "type": "string" }
+            }), &[]),
+        },
+        {
+            "name": "studio_start",
+            "description": "Reads or drives the start page, which Studio shows when no picture is open and which Open shows over the picture: `show` true shows it and false shows the picture again; `open` is the store path of one of the pictures Studio keeps, to open as a click on its row does. Answers with whether the page shows, whether a picture is open, and the pictures listed, newest first, each with its title, its store and document paths, the line under its title, and whether it is the one open. With no arguments it only reads.",
+            "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" }, "open": { "type": "string" } }), &[]),
+        },
+        {
+            "name": "studio_loupe",
+            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
+            "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
+        },
+        {
+            "name": "studio_resize",
+            "description": "Resizes the window's content to `width` by `height` points (at least 400 by 300), as dragging its corner does, to check a layout at another size.",
+            "inputSchema": object(json!({ "instance": instance, "width": { "type": "number" }, "height": { "type": "number" } }), &["width", "height"]),
+        },
+        {
+            "name": "studio_hover",
+            "description": "Moves the pointer to `x`, `y` in window points with no button held, as a hover does, so the control there shows its tooltip after the usual wait: its name and what it does. Follow it with studio_capture of the window to read the tooltip. The top bar is the window's first 44 points; the tool strip is the column at the canvas's left edge.",
+            "inputSchema": object(json!({ "instance": instance, "x": { "type": "number" }, "y": { "type": "number" } }), &["x", "y"]),
+        },
+        {
+            "name": "studio_brush",
+            "description": "Sets the tool in hand and its brush, as the tool strip, the bar above the canvas and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask) or \"heal\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `opacity` how strongly the mask brush paints (0.01 to 1); `heal_offset` where the heal strokes made from now on copy from, as [dx, dy] in document pixels, or \"auto\" to have Seiza choose a source for each stroke; `heal_matched` whether those strokes' copies are matched to the place healed (Matched) or copied as they are (Exact); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
+            "inputSchema": object(json!({ "instance": instance, "tool": { "type": "string" }, "size": { "type": "number" }, "feather": { "type": "number" }, "opacity": { "type": "number" }, "heal_offset": { "type": ["array", "string"], "items": { "type": "integer" } }, "heal_matched": { "type": "boolean" }, "at": { "type": ["array", "null"], "items": { "type": "number" } } }), &[]),
         },
         {
             "name": "studio_move_layer",
@@ -261,13 +380,43 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_tool",
-            "description": "Chooses an input's processing tool of one kind: `category` sharpen, denoise or star_removal, `provider` such as bxt, nxt, noise-model or sxt (leave out for none). Run the tools to apply it.",
+            "description": "Chooses an input's processing tool of one kind: `category` sharpen, denoise or star_removal, `provider` such as bxt, sharpen-model, nxt, noise-model or sxt (leave out for none). Run the tools to apply it.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "input": { "type": "string" },
                 "category": { "type": "string" },
                 "provider": { "type": "string" }
             }), &["input", "category"]),
+        },
+        {
+            "name": "studio_settings",
+            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model, the Seiza sharpen model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
+            "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_install",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "key": { "type": "string", "enum": ["gaia_photometry", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
+                "source": { "type": "string", "enum": ["server", "public"] },
+                "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
+            }), &["key"]),
+        },
+        {
+            "name": "studio_stop_install",
+            "description": "Stops the install of the Settings row `key`, or every install when `key` is left out, as the row's Stop does. A stopped install removes its partial files.",
+            "inputSchema": object(json!({ "instance": instance, "key": { "type": "string" } }), &[]),
+        },
+        {
+            "name": "studio_stop_run",
+            "description": "Stops the run in hand, as Stop in the top bar does: the tool running is ended, the store and the picture stay as they were, and what finished is kept for the next run.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_tools",
+            "description": "Lists the processing tools this computer has, as Studio's Tools controls list them: each provider with its kind, how many settings it has, and why it cannot run when it cannot; and where the rc-astro program was found.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
         },
         {
             "name": "studio_run_tools",
@@ -295,12 +444,13 @@ fn tools() -> Value {
         },
         {
             "name": "studio_sample",
-            "description": "Renders a region of the final picture on the CPU at full resolution, as an export does, and returns each channel's values (min, median, 99th percentile, max, the share above SDR white and at the picture's peak) and an image of it. Use it to check detail above SDR white, such as an HDR core.",
+            "description": "Renders a region of the final picture on the CPU at full resolution, as an export does, and returns each channel's values (min, median, 99th percentile, max, the share above SDR white and at the picture's peak) and an image of it. Use it to check detail above SDR white, such as an HDR core. With `pane`, the region is of what that canvas pane shows instead of the final picture: with a mask's row selected, pane 0 is the mask in gray.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "x": { "type": "integer" }, "y": { "type": "integer" },
                 "width": { "type": "integer", "description": "Default 256, at most 2048." },
                 "height": { "type": "integer", "description": "Default 256, at most 2048." },
+                "pane": { "type": "integer", "description": "A canvas pane, from 0. When not given, the final picture." },
                 "divide": { "type": "number", "description": "Divide the values by this for the image (default 1; the picture's peak shows everything)." }
             }), &["x", "y"]),
         },
@@ -377,7 +527,29 @@ impl Server {
                 json!({
                     "points": arguments["points"],
                     "radius": arguments["radius"],
+                    "hardness": arguments["hardness"],
                     "offset": arguments["offset"],
+                    "matched": arguments["matched"],
+                }),
+            ),
+            "studio_paint" => forward(
+                self.instance(arguments)?,
+                "paint",
+                json!({
+                    "points": arguments["points"],
+                    "radius": arguments["radius"],
+                    "hardness": arguments["hardness"],
+                    "opacity": arguments["opacity"],
+                    "erase": arguments["erase"],
+                }),
+            ),
+            "studio_set_heal" => forward(
+                self.instance(arguments)?,
+                "set_heal",
+                json!({
+                    "step": arguments["step"],
+                    "offset": arguments["offset"],
+                    "matched": arguments["matched"],
                 }),
             ),
             "studio_add_step" => forward(
@@ -403,6 +575,35 @@ impl Server {
                 json!({ "stops": arguments["stops"], "knee": arguments["knee"] }),
             ),
             "studio_export" => forward(self.instance(arguments)?, "export", arguments.clone()),
+            "studio_add_file_layer" => forward(
+                self.instance(arguments)?,
+                "add_file_layer",
+                json!({ "path": arguments["path"], "name": arguments["name"] }),
+            ),
+            "studio_set_background_reference" => forward(
+                self.instance(arguments)?,
+                "set_background_reference",
+                json!({ "step": arguments["step"], "path": arguments["path"] }),
+            ),
+            "studio_open_in_editor" => forward(
+                self.instance(arguments)?,
+                "open_in_editor",
+                json!({
+                    "row": arguments["row"],
+                    "layer": arguments["layer"],
+                    "launch": arguments["launch"],
+                }),
+            ),
+            "studio_export_workspace" => forward(
+                self.instance(arguments)?,
+                "export_workspace",
+                json!({ "path": arguments["path"] }),
+            ),
+            "studio_import_workspace" => forward(
+                self.instance(arguments)?,
+                "import_workspace",
+                json!({ "path": arguments["path"] }),
+            ),
             "studio_servers" => forward(self.instance(arguments)?, "servers", json!({})),
             "studio_connect_server" => forward(
                 self.instance(arguments)?,
@@ -437,6 +638,37 @@ impl Server {
                 "show_clipping",
                 json!({ "on": arguments["on"].as_bool().unwrap_or(true) }),
             ),
+            "studio_set_view" => forward(self.instance(arguments)?, "set_view", arguments.clone()),
+            "studio_start" => forward(
+                self.instance(arguments)?,
+                "start",
+                json!({ "show": arguments["show"], "open": arguments["open"] }),
+            ),
+            "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
+            "studio_resize" => forward(
+                self.instance(arguments)?,
+                "resize",
+                json!({ "width": arguments["width"], "height": arguments["height"] }),
+            ),
+            "studio_hover" => forward(
+                self.instance(arguments)?,
+                "hover",
+                json!({ "x": arguments["x"], "y": arguments["y"] }),
+            ),
+            "studio_crop" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "crop", params)
+            }
+            "studio_brush" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "brush", params)
+            }
             "studio_move_layer" => {
                 forward(self.instance(arguments)?, "move_layer", arguments.clone())
             }
@@ -451,6 +683,27 @@ impl Server {
                 json!({ "kind": arguments["kind"] }),
             ),
             "studio_set_tool" => forward(self.instance(arguments)?, "set_tool", arguments.clone()),
+            "studio_settings" => forward(
+                self.instance(arguments)?,
+                "settings",
+                json!({ "show": arguments["show"] }),
+            ),
+            "studio_install" => forward(
+                self.instance(arguments)?,
+                "install",
+                json!({
+                    "key": arguments["key"],
+                    "source": arguments["source"],
+                    "address": arguments["address"],
+                }),
+            ),
+            "studio_stop_install" => forward(
+                self.instance(arguments)?,
+                "stop_install",
+                json!({ "key": arguments["key"] }),
+            ),
+            "studio_stop_run" => forward(self.instance(arguments)?, "stop_run", json!({})),
+            "studio_tools" => forward(self.instance(arguments)?, "tools", json!({})),
             "studio_run_tools" => forward(self.instance(arguments)?, "run_tools", json!({})),
             "studio_wait_idle" => {
                 let pid = self.instance(arguments)?;
@@ -544,9 +797,6 @@ impl Server {
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|error| error.to_string())?)
             .stderr(log);
-        if let Some(psf_guard) = psf_guard_program() {
-            command.arg("--psf-guard").arg(psf_guard);
-        }
         let child = command
             .spawn()
             .map_err(|error| format!("could not start {}: {error}", program.display()))?;
@@ -722,19 +972,6 @@ fn studio_program() -> Result<PathBuf, String> {
     } else {
         Err("no psf-studio beside psf-studio-mcp; build it or set PSF_STUDIO_BIN".to_string())
     }
-}
-
-/// The `psf-guard` program Studio runs tools with: `PSF_GUARD`, or the
-/// release build of the repository this program was built in.
-fn psf_guard_program() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("PSF_GUARD") {
-        return Some(PathBuf::from(path));
-    }
-    let exe = std::env::current_exe().ok()?;
-    // studio/target/release/psf-studio-mcp → target/release/psf-guard
-    let repository: &Path = exe.parent()?.parent()?.parent()?.parent()?;
-    let guard = repository.join("target/release/psf-guard");
-    guard.is_file().then_some(guard)
 }
 
 /// Standard base64, with padding.

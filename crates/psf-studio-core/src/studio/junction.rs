@@ -25,8 +25,10 @@ fn file_error(path: &Path) -> impl FnOnce(std::io::Error) -> StudioError + '_ {
     }
 }
 
-/// The file's size and modification time, without reading it.
-fn size_and_time(path: &Path) -> Result<(u64, u64), StudioError> {
+/// The file's size in bytes and its modification time in nanoseconds
+/// since 1970, without reading it: what tells that a file may have changed
+/// before it is hashed.
+pub fn size_and_time(path: &Path) -> Result<(u64, u64), StudioError> {
     let metadata = std::fs::metadata(path).map_err(file_error(path))?;
     let modified = metadata
         .modified()
@@ -41,7 +43,23 @@ fn size_and_time(path: &Path) -> Result<(u64, u64), StudioError> {
 impl FileStamp {
     /// Reads the file once, in pieces, to stamp it. An intermediate image
     /// can be many gigabytes, so it is never held whole.
+    ///
+    /// The size and time are read before the content and again after it.
+    /// A file an editor was still writing gives two different readings,
+    /// and is read again, so a stamp never pairs one save's time with
+    /// another save's content.
     pub fn of(path: &Path) -> Result<Self, StudioError> {
+        let mut stamp = Self::of_once(path)?;
+        for _ in 0..4 {
+            if size_and_time(path)? == (stamp.bytes, stamp.modified_nanos) {
+                break;
+            }
+            stamp = Self::of_once(path)?;
+        }
+        Ok(stamp)
+    }
+
+    fn of_once(path: &Path) -> Result<Self, StudioError> {
         let (bytes, modified_nanos) = size_and_time(path)?;
         let mut file = std::fs::File::open(path).map_err(file_error(path))?;
         let mut hasher = Sha256::new();
@@ -66,15 +84,16 @@ impl FileStamp {
     }
 }
 
-/// What stands at the end of a stage.
+/// What stood at the end of a stage.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum JunctionState {
-    /// Later stages read the stage's own result.
+    /// The stage's own result is used. Every document written since file
+    /// layers has this.
     #[default]
     Computed,
-    /// The result was written out for an external editor, and the file is
-    /// still as Studio wrote it.
+    /// The result was written out for an external editor, and the file
+    /// was still as Studio wrote it.
     Exported {
         /// The exported file.
         path: PathBuf,
@@ -84,7 +103,7 @@ pub enum JunctionState {
         /// written.
         upstream: String,
     },
-    /// The file came back changed. Later stages read from it.
+    /// The file came back changed, and stood for the stage's result.
     Edited {
         /// The edited file.
         path: PathBuf,
@@ -98,119 +117,20 @@ pub enum JunctionState {
     },
 }
 
-/// What a junction means for the document now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JunctionStatus {
-    /// Later stages read the stage's own result.
-    Computed,
-    /// A file is out with an editor and has not changed yet.
-    WaitingForEdit,
-    /// Later stages read an edited file made from the current result.
-    Edited,
-    /// Later stages read an edited file, and a step before the junction has
-    /// changed since the file was written. The edit does not include that
-    /// change.
-    EditedFromOlderResult,
-    /// A file is out with an editor, and a step before the junction has
-    /// changed since it was written.
-    WaitingOnOlderResult,
-}
-
-/// The end of a stage, where its result may be replaced by a file corrected
-/// in an external editor.
+/// The end of a stage, as documents written before file layers recorded
+/// a picture edited in another app: the Finish stage's result was written
+/// out for an editor, and the file the editor saved stood for it.
+///
+/// A picture edited in another app is now a layer that shows the file
+/// ([`super::LayerSource::File`]). [`super::Document::from_json`] makes an
+/// edited junction such a layer, so a junction in an open document is
+/// always [`JunctionState::Computed`]. The record is kept so those
+/// documents still load.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Junction {
     /// The junction's state.
     #[serde(flatten)]
     pub state: JunctionState,
-}
-
-impl Junction {
-    /// Records that the stage's result was written to `path` for an editor.
-    /// `upstream` is a key for everything before the junction. The caller
-    /// writes the file first.
-    pub fn exported(&mut self, path: &Path, upstream: &str) -> Result<(), StudioError> {
-        self.state = JunctionState::Exported {
-            path: path.to_path_buf(),
-            exported: FileStamp::of(path)?,
-            upstream: upstream.to_string(),
-        };
-        Ok(())
-    }
-
-    /// Looks at the exported file again and returns whether an edit has
-    /// arrived since the last look.
-    ///
-    /// The file is hashed only when its size or time has changed. A file
-    /// rewritten with the same content is not an edit. A file edited back to
-    /// exactly what Studio wrote returns the junction to waiting.
-    pub fn check_for_edit(&mut self) -> Result<bool, StudioError> {
-        let (path, exported, known, upstream) = match &self.state {
-            JunctionState::Computed => return Ok(false),
-            JunctionState::Exported {
-                path,
-                exported,
-                upstream,
-            } => (path, exported, exported, upstream),
-            JunctionState::Edited {
-                path,
-                exported,
-                edited,
-                upstream,
-            } => (path, exported, edited, upstream),
-        };
-        let (bytes, modified_nanos) = size_and_time(path)?;
-        if (bytes, modified_nanos) == (known.bytes, known.modified_nanos) {
-            return Ok(false);
-        }
-        let now = FileStamp::of(path)?;
-        let changed = now.sha256 != known.sha256;
-        self.state = if now.sha256 == exported.sha256 {
-            JunctionState::Exported {
-                path: path.clone(),
-                exported: now,
-                upstream: upstream.clone(),
-            }
-        } else {
-            JunctionState::Edited {
-                path: path.clone(),
-                exported: exported.clone(),
-                edited: now,
-                upstream: upstream.clone(),
-            }
-        };
-        Ok(changed)
-    }
-
-    /// Goes back to the stage's own result. The file is left where it is.
-    pub fn use_computed(&mut self) {
-        self.state = JunctionState::Computed;
-    }
-
-    /// The file later stages read from, when an edit has replaced the
-    /// stage's result.
-    pub fn edited_file(&self) -> Option<&Path> {
-        match &self.state {
-            JunctionState::Edited { path, .. } => Some(path),
-            _ => None,
-        }
-    }
-
-    /// What the junction means now, given the current key for everything
-    /// before it.
-    pub fn status(&self, current_upstream: &str) -> JunctionStatus {
-        match &self.state {
-            JunctionState::Computed => JunctionStatus::Computed,
-            JunctionState::Exported { upstream, .. } if upstream == current_upstream => {
-                JunctionStatus::WaitingForEdit
-            }
-            JunctionState::Exported { .. } => JunctionStatus::WaitingOnOlderResult,
-            JunctionState::Edited { upstream, .. } if upstream == current_upstream => {
-                JunctionStatus::Edited
-            }
-            JunctionState::Edited { .. } => JunctionStatus::EditedFromOlderResult,
-        }
-    }
 }
 
 /// The command that opens `file` in an external editor.

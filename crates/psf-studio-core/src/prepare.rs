@@ -9,15 +9,18 @@
 //! and whether colors are calibrated.
 
 use crate::channels::{
-    line_channel, ChannelContinuum, LinearProgram, LinearStep, LinearTools, RegisteredChannels,
+    line_channel, BackgroundReference, ChannelContinuum, LinearProgram, LinearStep, LinearTools,
+    RegisteredChannels,
 };
 use crate::color::{
     interleave, role_name, stretch_for_display, unscreen, EmissionProcessing, StackColorRole,
     StackStretchRequest,
 };
+use crate::osc::OscSplit;
 use crate::studio::{
     color_setup_from_document, flow_operations as op, input_program, is_tool_step, stars_channel,
-    stretched_channel, Document, StageKind, StepKind, StoreOptions, TileStore,
+    stars_follow_star_stretch, stretched_channel, Document, StageKind, StepKind, StoreOptions,
+    TileStore,
 };
 use anyhow::{bail, Context, Result};
 use seiza_stacking::LinearImage;
@@ -70,8 +73,9 @@ pub struct Prepare<'a, R: LinearTools> {
     pub stacks: &'a [PrepareStack],
     pub document: &'a Document,
     /// What runs the document's processing tools and deconvolutions. With
-    /// none, those steps do not run, and the record beside the store leaves
-    /// them out, so PSF Studio shows them as still to run.
+    /// none, or with [`NoTools`], those steps do not run, and the record
+    /// beside the store leaves them out, so PSF Studio shows them as still
+    /// to run.
     pub tools: Option<&'a R>,
     /// Where the fitted backgrounds are written.
     pub folder: &'a Path,
@@ -117,6 +121,17 @@ where
         bail!("there are no channel stacks to prepare");
     }
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+    for (at, role) in roles.iter().enumerate() {
+        if roles[..at].contains(role) {
+            bail!(
+                "two stacks are given for {}: a picture takes one stack per channel",
+                role.label()
+            );
+        }
+    }
+    // Tools that run nothing count as none: their steps are left to run
+    // later.
+    let tools = tools.filter(|tools| tools.runs_tools());
     let settings = color_setup_from_document(document)?;
     let emission: Option<EmissionProcessing> = match settings.get("emission") {
         Some(value) if !value.is_null() => Some(
@@ -135,7 +150,8 @@ where
 
     // The Linear steps that change the channels, in the document's order.
     // Without tools, the tool and deconvolution steps are left to run later.
-    let (steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
+    let (mut steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
+    place_references(&mut steps, folder, report)?;
     let inputs: Vec<_> = stacks
         .iter()
         .map(|stack| (stack.role, stack.path.as_path()))
@@ -203,11 +219,20 @@ where
         );
     }
     let calibrated = matches!(calibration, Calibration::Done { .. });
+    // The stars of red, green and blue under a Star stretch stay linear:
+    // PSF Studio stretches them by its amount as it draws.
+    let linear_stars: Vec<String> = document
+        .channels()
+        .iter()
+        .filter(|channel| stars_follow_star_stretch(document, channel))
+        .map(|channel| stars_channel(channel))
+        .collect();
     for name in stretch_whole_images(
         &mut prepared,
         &input_stretches,
         calibrated,
         &display,
+        &linear_stars,
         report,
     ) {
         report(&format!("  {name}: stretched for display"));
@@ -237,9 +262,22 @@ where
                 format!("polynomial of degree {degree}")
             }
             seiza_background::FittedModel::RadialBasis { .. } => "radial basis".to_string(),
+            seiza_background::FittedModel::Grid { columns, rows, .. } => {
+                format!("multiscale, {columns} by {rows} nodes")
+            }
             _ => "another model".to_string(),
         };
-        report(&format!("  {role:?} background: {model}"));
+        let against = match fit.diagnostics.reference_scale.as_deref() {
+            None => String::new(),
+            Some(scales) if scales.iter().any(|scale| *scale != 0.0) => format!(
+                ", against the reference image at {:.4} of its brightness",
+                scales[0]
+            ),
+            Some(_) => ", from the image alone: the reference image shows no structure the two \
+                        share"
+                .to_string(),
+        };
+        report(&format!("  {role:?} background: {model}{against}"));
     }
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     write_atomically(
@@ -272,8 +310,10 @@ where
         })
         .collect();
     // The store's key changes when any channel's stack is rebuilt, with the
-    // Linear steps that ran and their settings, and with continuum
-    // subtraction: its settings, and which stacks had a clipping map.
+    // Linear steps that ran and their settings, with continuum
+    // subtraction (its settings, and which stacks had a clipping map), with
+    // what color calibration did, and with the stretches baked into the
+    // store's stretched planes.
     let key = stacks
         .iter()
         .map(|stack| stack.key.as_str())
@@ -302,8 +342,50 @@ where
         ),
         None => key,
     };
+    let key = {
+        let neutral_sky = matches!(
+            calibration,
+            Calibration::Done {
+                neutral_sky: true,
+                ..
+            }
+        );
+        let baked: BTreeMap<&StackColorRole, &Vec<StackStretchRequest>> = input_stretches
+            .iter()
+            .filter(|(_, stages)| stages.iter().any(needs_whole_image))
+            .collect();
+        format!(
+            "{key}|calibration:{}|{}|stretches:{}",
+            short_digest(&serde_json::to_string(&calibration)?),
+            if neutral_sky {
+                "neutral-sky"
+            } else {
+                "own-sky"
+            },
+            short_digest(&serde_json::to_string(&baked)?)
+        )
+    };
     if stopped() {
         bail!("stopped");
+    }
+    // A record carries its store's key, so a record left beside a new store
+    // by a run that failed after the store was written is not read. A
+    // record written before records carried a key cannot be told apart,
+    // so it goes first. A record with a key stays: when writing the store
+    // fails, the old store stays, and so does its record.
+    let record = prepared_record_path(output);
+    let keyed = std::fs::read_to_string(&record)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|old| old.get("store_key").is_some());
+    if !keyed {
+        match std::fs::remove_file(&record) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("removing {}", record.display()));
+            }
+        }
     }
     let started = Instant::now();
     let store = TileStore::create(
@@ -327,10 +409,10 @@ where
 
     // Beside the store, so whatever opens it knows whether red, green and
     // blue are balanced and may share one stretch, and which planes are
-    // already stretched for display. Written after the store, so it never
-    // describes another store.
-    let record = output.with_extension("prepared.json");
+    // already stretched for display. It carries the store's key, so a
+    // reader can tell it is of this store ([`read_prepared_record`]).
     let prepared_record = serde_json::json!({
+        "store_key": store.key(),
         "calibration": calibration,
         "display": display,
         "star_stretch": star_stretch,
@@ -361,6 +443,61 @@ where
     Ok(shape)
 }
 
+/// Where the record of a store [`prepare_store`] wrote is kept:
+/// `<store>.prepared.json`.
+pub fn prepared_record_path(store: &Path) -> PathBuf {
+    store.with_extension("prepared.json")
+}
+
+/// The record beside the store at `store`, when it is that store's: what
+/// color calibration did, the planes stretched for display, the automatic
+/// crop and the steps the store was prepared with. `None` when there is no
+/// record, it cannot be read, or it was written for another store, as when
+/// a run replaced the store and stopped before it wrote the record.
+///
+/// A record written before records carried their store's key cannot be
+/// checked, and is read as it is.
+pub fn read_prepared_record(store: &Path) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(prepared_record_path(store)).ok()?;
+    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if !record_is_of_store(&record, store) {
+        return None;
+    }
+    Some(record)
+}
+
+/// Whether `record`, as read from beside the store at `store`, is that
+/// store's record: its key is the store's, or it has none, as records had
+/// before they carried one.
+pub fn record_is_of_store(record: &serde_json::Value, store: &Path) -> bool {
+    match record.get("store_key") {
+        None => true,
+        Some(key) => TileStore::open(store)
+            .ok()
+            .is_some_and(|opened| key.as_str() == Some(opened.key())),
+    }
+}
+
+/// The first 16 bytes of the SHA-256 of `text`, in hex.
+fn short_digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Whether a stretch must see the whole image to be resolved, as the
+/// layered stretches do: a channel with one is stretched when the store is
+/// prepared.
+fn needs_whole_image(stage: &StackStretchRequest) -> bool {
+    matches!(
+        stage.model,
+        seiza_stretch::StretchModel::Layered(_) | seiza_stretch::StretchModel::LayeredHdr(_)
+    )
+}
+
 /// A stack's clipping map: `Ok(None)` when there is none at `path`, and an
 /// error that explains why one there cannot be used.
 pub fn read_clipping_map(path: &Path) -> std::result::Result<Option<LinearImage>, String> {
@@ -380,15 +517,116 @@ pub fn read_clipping_map(path: &Path) -> std::result::Result<Option<LinearImage>
 }
 
 /// The file in a sources folder that lists the picture's stacks, which
-/// `psf-guard studio-prepare` reads to prepare the picture again.
+/// [`stacks_of_sources`] reads to prepare the picture again.
 pub const SOURCES_FILE: &str = "sources.json";
 /// The file in a sources folder that says where each stack file is, by its
 /// identity, for stacks read in place rather than downloaded.
 pub const PATHS_FILE: &str = "paths.json";
 
+/// The name of a channel stack in a picture's sources folder. One stack
+/// job can hold several channels, one per group.
+pub fn stack_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}.fits")
+}
+
+/// The name of a channel stack that is an XISF file in a picture's sources
+/// folder. Seiza chooses the container by the file's extension, so a copy
+/// of an XISF stack keeps it.
+pub fn xisf_stack_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}.xisf")
+}
+
+/// Whether `path` has the extension of an XISF file.
+pub fn is_xisf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("xisf") || extension.eq_ignore_ascii_case("xish")
+        })
+}
+
+/// The name of a stack's clipping map in a picture's sources folder.
+pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}-clipped.fits")
+}
+
+/// One stack a sources folder lists, as [`prepare_store`] takes it: where
+/// its file is, and what its tools' results and the store are keyed by.
+/// The file is the one [`PATHS_FILE`] gives for the stack, for a stack
+/// read in place, or the one downloaded to the folder.
+pub fn listed_stack(
+    folder: &Path,
+    role: StackColorRole,
+    job_id: &str,
+    group_index: u64,
+    revision: &str,
+) -> PrepareStack {
+    let path = std::fs::read_to_string(folder.join(PATHS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<BTreeMap<String, PathBuf>>(&text).ok())
+        .and_then(|paths| paths.get(job_id).cloned())
+        .unwrap_or_else(|| {
+            let path = folder.join(stack_file_name(job_id, group_index));
+            // A folder downloaded before the group was in the name.
+            let before = folder.join(format!("{job_id}.fits"));
+            // A stack copied from an XISF file, as a workspace holds it.
+            let xisf = folder.join(xisf_stack_file_name(job_id, group_index));
+            if path.exists() {
+                path
+            } else if xisf.exists() {
+                xisf
+            } else if before.exists() {
+                before
+            } else {
+                path
+            }
+        });
+    PrepareStack {
+        role,
+        path,
+        source: format!("mono:{job_id}:{group_index}"),
+        revision: revision.to_string(),
+        key: format!("{job_id}:{group_index}:{revision}"),
+        clipping: Some(folder.join(clipped_file_name(job_id, group_index))),
+    }
+}
+
+/// The stacks a picture's sources folder lists in [`SOURCES_FILE`], in its
+/// order, the reference first: what a picture is prepared from again when
+/// its tools run.
+pub fn stacks_of_sources(folder: &Path) -> Result<Vec<PrepareStack>> {
+    let listing = folder.join(SOURCES_FILE);
+    let text = std::fs::read_to_string(&listing)
+        .with_context(|| format!("reading {}", listing.display()))?;
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", listing.display()))?;
+    records
+        .iter()
+        .map(|record| {
+            let text = |key: &str| {
+                record[key]
+                    .as_str()
+                    .with_context(|| format!("{} lists a stack with no {key}", listing.display()))
+            };
+            let role: StackColorRole = serde_json::from_value(record["role"].clone())
+                .with_context(|| {
+                    format!("{} lists a stack of {}", listing.display(), record["role"])
+                })?;
+            let group = record["group_index"].as_u64().unwrap_or(0);
+            Ok(listed_stack(
+                folder,
+                role,
+                text("job_id")?,
+                group,
+                text("artifact_revision")?,
+            ))
+        })
+        .collect()
+}
+
 /// Writes the list of a picture's stack files into its sources folder, as
-/// `psf-guard studio-prepare` reads it, so Run tools can prepare the
-/// picture again with PSF Guard: each file's channel, identity and
+/// [`stacks_of_sources`] and `psf-guard studio-prepare` read it, so Run
+/// tools can prepare the picture again: each file's channel, identity and
 /// revision, and where it is. The first file's grid, `first_size` wide and
 /// high, is the picture's.
 pub fn write_file_sources(
@@ -396,6 +634,11 @@ pub fn write_file_sources(
     stacks: &[StackFile],
     first_size: (usize, usize),
 ) -> Result<()> {
+    // Every path is checked before anything is written.
+    let paths: BTreeMap<&str, &str> = stacks
+        .iter()
+        .map(|stack| Ok((stack.identity.as_str(), unicode_path(&stack.path)?)))
+        .collect::<Result<_>>()?;
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let listed = stacks
         .iter()
@@ -411,7 +654,7 @@ pub fn write_file_sources(
                     "source_to_output": seiza_stacking::AffineTransform::IDENTITY,
                 })
             });
-            Ok(serde_json::json!({
+            let mut record = serde_json::json!({
                 "role": stack.role,
                 "filter_name": role_name(stack.role)?,
                 "label": stack.label,
@@ -424,13 +667,15 @@ pub fn write_file_sources(
                 "reference_image_id": null,
                 "sky_orientation": orientation,
                 "registration_transform": null,
-            }))
+            });
+            // Only a channel split from a one-shot-color stack says so, so
+            // the list of a picture from mono files reads as it did.
+            if let Some(origin) = &stack.osc {
+                record["osc"] = serde_json::to_value(origin)?;
+            }
+            Ok(record)
         })
         .collect::<Result<Vec<_>>>()?;
-    let paths: BTreeMap<&str, &Path> = stacks
-        .iter()
-        .map(|stack| (stack.identity.as_str(), stack.path.as_path()))
-        .collect();
     write_atomically(
         &folder.join(PATHS_FILE),
         serde_json::to_string_pretty(&paths)?,
@@ -453,13 +698,35 @@ pub struct StackFile {
     pub revision: String,
     /// The file's name, for a person to read.
     pub label: String,
+    /// The one-shot-color stack this channel was split from, when the
+    /// picture's file is one: `path` is then the channel's own file, made
+    /// from it.
+    pub osc: Option<OscOrigin>,
+}
+
+/// The one-shot-color stack file a channel stack was split from, as a
+/// picture's sources folder records it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OscOrigin {
+    /// The one-shot-color stack's file, as a whole path.
+    pub file: PathBuf,
+    /// The stack's FILTER header, when it has one.
+    #[serde(default)]
+    pub filter: Option<String>,
+    /// How the stack was split.
+    pub split: OscSplit,
 }
 
 impl StackFile {
     /// Reads where `path` is and when it was last written.
+    ///
+    /// A picture's sources folder lists each file's path as text
+    /// ([`write_file_sources`]), so a path that is not valid Unicode is
+    /// refused here, before any store is written for it.
     pub fn new(role: StackColorRole, path: &Path) -> Result<Self> {
         let path =
             std::fs::canonicalize(path).with_context(|| format!("finding {}", path.display()))?;
+        unicode_path(&path)?;
         if !crate::image_io::is_image_path(&path) {
             bail!("{} is not a FITS or XISF file", path.display());
         }
@@ -470,14 +737,7 @@ impl StackFile {
             .ok()
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |since| since.as_nanos());
-        let identity = {
-            use sha2::{Digest, Sha256};
-            let digest = Sha256::digest(format!("{}|{}|{modified}", path.display(), stamp.len()));
-            digest
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
+        let identity = file_identity(&path, stamp.len(), modified);
         let label = path.file_name().map_or_else(
             || role_name(role).unwrap_or_default(),
             |file| file.to_string_lossy().into_owned(),
@@ -488,6 +748,7 @@ impl StackFile {
             revision: format!("{}-{modified}", stamp.len()),
             label,
             path,
+            osc: None,
         })
     }
 
@@ -502,6 +763,32 @@ impl StackFile {
             clipping: None,
         }
     }
+}
+
+/// `path` as text, or an error that explains why a path that is not valid
+/// Unicode cannot be a picture's source.
+fn unicode_path(path: &Path) -> Result<&str> {
+    path.to_str().ok_or_else(|| {
+        anyhow::anyhow!(
+            "{} cannot be a picture's source: the sources folder lists files by path as \
+             Unicode text, and this path is not valid Unicode. Rename the file or its folder.",
+            path.display()
+        )
+    })
+}
+
+/// A file's identity: the SHA-256 of its whole path, as the system spells
+/// it, its size and its modification time, in nanoseconds.
+fn file_identity(path: &Path, size: u64, modified: u128) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(path.as_os_str().as_encoded_bytes());
+    hasher.update(format!("|{size}|{modified}").as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// A stack file's channel: its FILTER header, classified as PSF Guard
@@ -526,6 +813,119 @@ pub fn channel_of_file(path: &Path) -> Result<StackColorRole> {
             path.display()
         )
     })
+}
+
+/// How a one-shot-color stack file is split unless a person says: by its
+/// FILTER header, or failing that by the file's name
+/// ([`OscMode::for_filter`](crate::osc::OscMode::for_filter)). Returns the
+/// FILTER header with it.
+pub fn default_split_of_file(path: &Path) -> Result<(OscSplit, Option<String>)> {
+    let header =
+        seiza_image_io::read_header(path).with_context(|| format!("reading {}", path.display()))?;
+    let filter = crate::image_io::header_text(&header.cards, "FILTER")
+        .map(|filter| filter.trim().to_string())
+        .filter(|filter| !filter.is_empty());
+    let named = filter.clone().unwrap_or_else(|| {
+        path.file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    });
+    Ok((OscSplit::for_filter(&named), filter))
+}
+
+/// The channel stacks of the one-shot-color stack file at `path`, split as
+/// `split` says: one stack file per channel in `folder`, the picture's
+/// sources folder.
+///
+/// Each channel's file is named by its identity, which is made of the
+/// stack file's identity, the split's key and the channel. So a file that
+/// is there already is this stack split this way, and is kept; a changed
+/// stack file, another mode or other responses give other files.
+pub fn osc_stack_files(path: &Path, split: &OscSplit, folder: &Path) -> Result<Vec<StackFile>> {
+    use sha2::{Digest, Sha256};
+    // The stack's own identity and revision, as a mono stack file has them.
+    let stack = StackFile::new(StackColorRole::Luminance, path)?;
+    let (_, filter) = default_split_of_file(&stack.path)?;
+    let key = split.key();
+    let files: Vec<StackFile> = split
+        .mode
+        .roles()
+        .iter()
+        .map(|&role| {
+            let name = role_name(role)?;
+            let mut hasher = Sha256::new();
+            hasher.update(format!("osc|{}|{key}|{name}", stack.identity).as_bytes());
+            let identity: String = hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            Ok(StackFile {
+                role,
+                path: folder.join(stack_file_name(&identity, 0)),
+                identity,
+                revision: stack.revision.clone(),
+                label: format!("{} · {}", stack.label, role.label()),
+                osc: Some(OscOrigin {
+                    file: stack.path.clone(),
+                    filter: filter.clone(),
+                    split: split.clone(),
+                }),
+            })
+        })
+        .collect::<Result<_>>()?;
+    if files.iter().all(|file| file.path.is_file()) {
+        return Ok(files);
+    }
+    std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    let frame = crate::osc::open_stack(&stack.path)?;
+    let (channels, _) = crate::osc::split_stack(&frame.image, split)?;
+    for (file, channel) in files.iter().zip(&channels) {
+        debug_assert_eq!(file.role, channel.role);
+        crate::osc::write_channel(&file.path, channel, &frame.headers, split)?;
+    }
+    Ok(files)
+}
+
+/// The one-shot-color stack files a picture's sources folder lists, each
+/// once, in the list's order. Empty for a picture from mono stacks or from
+/// a server.
+pub fn osc_origins(folder: &Path) -> Vec<OscOrigin> {
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut origins: Vec<OscOrigin> = Vec::new();
+    for record in &records {
+        if let Ok(origin) = serde_json::from_value::<OscOrigin>(record["osc"].clone())
+            && !origins.iter().any(|kept| kept.file == origin.file)
+        {
+            origins.push(origin);
+        }
+    }
+    origins
+}
+
+/// The stack files a picture was opened from, each once, in its sources
+/// folder's order: a one-shot-color stack's own file for the channels split
+/// from it, and each mono stack's file. `None` when the folder lists a
+/// stack that is not a file of this computer's, as a server's is.
+pub fn picture_files(folder: &Path) -> Option<Vec<PathBuf>> {
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(SOURCES_FILE)).ok()?).ok()?;
+    let paths: BTreeMap<String, PathBuf> =
+        serde_json::from_str(&std::fs::read_to_string(folder.join(PATHS_FILE)).ok()?).ok()?;
+    let mut files: Vec<PathBuf> = Vec::new();
+    for record in &records {
+        let file = match serde_json::from_value::<OscOrigin>(record["osc"].clone()) {
+            Ok(origin) => origin.file,
+            Err(_) => paths.get(record["job_id"].as_str()?)?.clone(),
+        };
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    (!files.is_empty()).then_some(files)
 }
 
 /// What a picture from stack files is called: what the first file shows,
@@ -570,13 +970,17 @@ pub fn picture_document(
     Ok(document)
 }
 
-/// No processing tools: what PSF Studio prepares with when PSF Guard is not
-/// on the computer. Tool and deconvolution steps are left for later, and
-/// the picture's record leaves them out.
+/// No processing tools: a preparation that leaves the tool and
+/// deconvolution steps for later, as PSF Studio opens a picture whose
+/// tools this computer cannot run. The picture's record leaves them out.
 pub struct NoTools;
 
 impl LinearTools for NoTools {
     type Tool = serde_json::Value;
+
+    fn runs_tools(&self) -> bool {
+        false
+    }
 
     fn extend_chain(
         &self,
@@ -595,7 +999,7 @@ impl LinearTools for NoTools {
         _run: &crate::channels::ChainRun<'_, serde_json::Value>,
         _progress: &dyn Fn(&str, f32),
     ) -> Result<crate::channels::ChainResult> {
-        bail!("processing tools run through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no processing tools")
     }
 
     fn deconvolve(
@@ -605,12 +1009,12 @@ impl LinearTools for NoTools {
         _revision: &str,
         _frame: &seiza_stacking::FitsFrame,
     ) -> Result<(LinearImage, String)> {
-        bail!("deconvolution runs through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no deconvolution")
     }
 }
 
 /// A new picture's document: PSF Guard's default color setup for these
-/// channels, with the layered stretch Studio starts from.
+/// channels, with the Layered, HDR stretch Studio starts from.
 pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
     let settings: serde_json::Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS)?;
     let names = roles
@@ -619,14 +1023,58 @@ pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
         .collect::<Result<Vec<_>, _>>()?;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut document = crate::studio::document_from_color_setup(title, &settings, &names)?;
-    document.use_layered_stretch();
+    document.use_starting_stretch();
     Ok(document)
+}
+
+/// Places the reference image of each background extraction that has one
+/// on the picture's grid, from the picture's sources folder: see
+/// [`crate::background_reference`].
+pub(crate) fn place_references<T>(
+    steps: &mut [LinearStep<T>],
+    sources: &Path,
+    report: &dyn Fn(&str),
+) -> Result<()> {
+    for step in steps {
+        let LinearStep::Background {
+            reference: Some(reference),
+            ..
+        } = step
+        else {
+            continue;
+        };
+        #[cfg(feature = "calibration")]
+        {
+            let placed = crate::background_reference::place(
+                sources,
+                &reference.file,
+                reference.solution.as_ref(),
+            )
+            .map_err(anyhow::Error::msg)?;
+            report(&format!(
+                "  Reference image {}: covers {:.0} % of the picture",
+                reference.file.name,
+                100.0 * placed.covered
+            ));
+            reference.placed = Some(std::sync::Arc::new(placed));
+        }
+        #[cfg(not(feature = "calibration"))]
+        {
+            let _ = (sources, report);
+            bail!(
+                "this build reads no plate solutions, so the reference image {} cannot be placed",
+                reference.file.name
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The document's Linear steps that change the stacks' samples, in its
 /// order, as preparing a store runs them: each tool step, deconvolution and
 /// background extraction that is on. A color group's tool runs on the
-/// group's stacks, when the document has two of them or more.
+/// group's stacks, when the document has two of them or more; a color
+/// group's deconvolution runs on each of the group's stacks.
 ///
 /// With `tools` false, tool steps and deconvolutions are left out, and
 /// their ids are returned as the steps not run.
@@ -640,6 +1088,20 @@ pub fn linear_steps<T: DeserializeOwned>(
             .iter()
             .find(|role| role_name(**role).ok().as_deref() == Some(band))
             .copied()
+    };
+    // A band's stacks: the input's, or each of a color group's that the
+    // document has.
+    let members_of = |band: &str| -> Vec<StackColorRole> {
+        match crate::studio::COLOR_GROUPS
+            .iter()
+            .find(|(group, _)| *group == band)
+        {
+            Some((_, members)) => members
+                .iter()
+                .filter_map(|member| role_of(member))
+                .collect(),
+            None => role_of(band).into_iter().collect(),
+        }
     };
     let mut steps = Vec::new();
     let mut skipped = BTreeSet::new();
@@ -656,46 +1118,72 @@ pub fn linear_steps<T: DeserializeOwned>(
             None => name.to_string(),
         };
         if name == op::BACKGROUND {
+            // A color group's background extraction is of each of the
+            // group's stacks.
             let roles: Vec<StackColorRole> = match &step.band {
                 None => roles.to_vec(),
-                Some(band) => role_of(band).into_iter().collect(),
+                Some(band) => members_of(band),
             };
+            if roles.is_empty() {
+                continue;
+            }
             let extraction = serde_json::from_value(settings.clone())
                 .with_context(|| format!("the settings of {}", what()))?;
+            // A tool that extracts the background is left to run later
+            // with the other tools, and the step with it.
+            let tool = match crate::background_method::tool(settings) {
+                Some(_) if !tools => {
+                    skipped.insert(step.id);
+                    continue;
+                }
+                Some(tool) => Some(
+                    serde_json::from_value(tool.clone())
+                        .with_context(|| format!("the tool of {}", what()))?,
+                ),
+                None => None,
+            };
+            let reference = crate::background_method::reference(settings).map(|file| {
+                Box::new(BackgroundReference {
+                    file,
+                    solution: crate::background_method::reference_solution(settings).cloned(),
+                    placed: None,
+                })
+            });
             steps.push(LinearStep::Background {
                 step: step.id,
                 roles,
                 extraction,
+                tool,
+                reference,
             });
         } else if name == op::DECONVOLUTION {
-            let Some(role) = step.band.as_deref().and_then(role_of) else {
+            // A color group's deconvolution deconvolves each of its stacks
+            // on its own, with the same settings.
+            let roles = step.band.as_deref().map(members_of).unwrap_or_default();
+            if roles.is_empty() {
                 continue;
-            };
+            }
             if !tools {
                 skipped.insert(step.id);
                 continue;
             }
-            let config = serde_json::from_value(settings.clone())
-                .with_context(|| format!("the settings of {}", what()))?;
-            steps.push(LinearStep::Deconvolution {
-                step: step.id,
-                role,
-                config,
-            });
+            // Seiza reads every setting or refuses the step. A setting the
+            // step leaves out takes the value its slider shows.
+            let config: seiza_deconvolution::DeconvolutionConfig =
+                serde_json::from_value(crate::studio::filled_settings(name, settings))
+                    .with_context(|| format!("the settings of {}", what()))?;
+            for role in roles {
+                steps.push(LinearStep::Deconvolution {
+                    step: step.id,
+                    role,
+                    config,
+                });
+            }
         } else if is_tool_step(step) {
             let Some(band) = step.band.as_deref() else {
                 continue;
             };
-            let roles: Vec<StackColorRole> = match crate::studio::COLOR_GROUPS
-                .iter()
-                .find(|(group, _)| *group == band)
-            {
-                Some((_, members)) => members
-                    .iter()
-                    .filter_map(|member| role_of(member))
-                    .collect(),
-                None => role_of(band).into_iter().collect(),
-            };
+            let roles = members_of(band);
             if roles.is_empty() {
                 continue;
             }
@@ -710,9 +1198,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                 roles,
                 label: band.to_string(),
                 tool,
-                shifted: settings[crate::studio::SHIFTED_PASS_KEY]
-                    .as_bool()
-                    .unwrap_or(false),
+                shifted: crate::studio::shifted_pass(settings),
             });
         }
     }
@@ -724,25 +1210,26 @@ pub fn linear_steps<T: DeserializeOwned>(
 /// Returns the planes added or replaced, which are stretched for display.
 ///
 /// The channel is stretched in its last linear state: after the last
-/// Linear step that changed it, a background correction there in full, or
-/// as stacked. Calibrated red, green and blue with the same stretches are
+/// Linear step that changed it, a background correction there at the
+/// strength it ran at, or as stacked. The record keeps that strength, so a
+/// change to it shows the store needs preparing again. Calibrated red, green and blue with the same stretches are
 /// stretched together, as one color image, so they keep their balance.
 ///
 /// The stars of such a channel follow it: the channel with its stars put
 /// back is stretched with the very stretch the starless channel got, and
 /// the stars are unscreened from that, so they screen back onto the
-/// starless channel as they were. Stars the star stretch already made are
-/// left as they are. A line with its continuum subtracted is stretched as
-/// its channel's stretch chain resolves for it.
+/// starless channel as they were. Stars already stretched for display, and
+/// the stars in `linear_stars`, which the Star stretch stretches as PSF
+/// Studio draws, are left as they are. A line with its continuum
+/// subtracted is stretched as its channel's stretch chain resolves for it.
 fn stretch_whole_images(
     prepared: &mut RegisteredChannels,
     stretches: &BTreeMap<StackColorRole, Vec<StackStretchRequest>>,
     calibrated: bool,
     already_display: &[String],
+    linear_stars: &[String],
     report: &dyn Fn(&str),
 ) -> Vec<String> {
-    use seiza_stretch::StretchModel;
-
     let linear = |prepared: &RegisteredChannels, name: &str| prepared.last_state(name);
     // One image of one channel, or three interleaved, and back.
     let combine = |images: &[LinearImage]| -> Result<LinearImage, String> {
@@ -767,14 +1254,7 @@ fn stretch_whole_images(
     };
     let layered: Vec<(StackColorRole, String)> = stretches
         .iter()
-        .filter(|(_, stages)| {
-            stages.iter().any(|stage| {
-                matches!(
-                    stage.model,
-                    StretchModel::Layered(_) | StretchModel::LayeredHdr(_)
-                )
-            })
-        })
+        .filter(|(_, stages)| stages.iter().any(needs_whole_image))
         .filter_map(|(role, _)| Some((*role, role_name(*role).ok()?)))
         .collect();
     let rgb = [
@@ -842,7 +1322,9 @@ fn stretch_whole_images(
         // The stars, with the starless image's own stretch.
         let wanted = group.iter().all(|(_, name)| {
             let stars = stars_channel(name);
-            prepared.names.contains(&stars) && !already_display.contains(&stars)
+            prepared.names.contains(&stars)
+                && !already_display.contains(&stars)
+                && !linear_stars.contains(&stars)
         });
         if wanted {
             let with_stars: Option<Vec<LinearImage>> = group
@@ -925,20 +1407,118 @@ fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
 }
 
 /// Writes a file through a temporary file beside it, renamed over it, so a
-/// crash or a kill never leaves half a file.
+/// crash or a kill never leaves half a file. Each write has a temporary
+/// file of its own, so two writes of one file at once do not mix, and the
+/// contents are on disk before the rename. A failed write removes its
+/// temporary file and leaves `path` as it was.
 pub fn write_atomically(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
+    use std::io::Write;
     let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".writing");
+    temporary.push(format!(".{}.writing", uuid::Uuid::new_v4().simple()));
     let temporary = PathBuf::from(temporary);
-    std::fs::write(&temporary, contents)
-        .with_context(|| format!("writing {}", temporary.display()))?;
-    std::fs::rename(&temporary, path).with_context(|| format!("writing {}", path.display()))
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(contents.as_ref())?;
+        file.sync_all()
+    })()
+    .with_context(|| format!("writing {}", temporary.display()))
+    .and_then(|()| {
+        std::fs::rename(&temporary, path).with_context(|| format!("writing {}", path.display()))
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    if written.is_ok() {
+        remove_abandoned_writes(path);
+    }
+    written
+}
+
+/// Removes the temporary files of writes to `path` that a crash or a kill
+/// left behind: `<path>.<id>.writing` files more than an hour old. A newer
+/// one may belong to a write another process has under way.
+fn remove_abandoned_writes(path: &Path) {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}.", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let file = file.to_string_lossy();
+        let Some(id) = file
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(".writing"))
+        else {
+            continue;
+        };
+        let abandoned = id.len() == 32
+            && id.chars().all(|character| character.is_ascii_hexdigit())
+            && entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(3600));
+        if abandoned {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use seiza_fits::{HeaderValue, WriteHeaderCard};
+
+    #[test]
+    fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let job = "a".repeat(64);
+        let placed = "b".repeat(64);
+        let listed = serde_json::json!([
+            { "role": "red", "job_id": job, "group_index": 2, "artifact_revision": "r7" },
+            { "role": "ha", "job_id": placed, "group_index": 0, "artifact_revision": "f1" },
+        ]);
+        std::fs::write(folder.path().join(SOURCES_FILE), listed.to_string()).unwrap();
+        // The second stack is read where a person keeps it.
+        std::fs::write(
+            folder.path().join(PATHS_FILE),
+            serde_json::json!({ &placed: "/stacks/M42_Ha.fits" }).to_string(),
+        )
+        .unwrap();
+        let stacks = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].role, StackColorRole::Red);
+        assert_eq!(stacks[0].path, folder.path().join(format!("{job}-2.fits")));
+        assert_eq!(stacks[0].source, format!("mono:{job}:2"));
+        assert_eq!(stacks[0].revision, "r7");
+        assert_eq!(stacks[0].key, format!("{job}:2:r7"));
+        assert_eq!(
+            stacks[0].clipping.as_deref(),
+            Some(
+                folder
+                    .path()
+                    .join(format!("{job}-2-clipped.fits"))
+                    .as_path()
+            )
+        );
+        assert_eq!(stacks[1].path, PathBuf::from("/stacks/M42_Ha.fits"));
+        // A file downloaded before the group was part of its name.
+        std::fs::write(folder.path().join(format!("{job}.fits")), b"").unwrap();
+        let older = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(older[0].path, folder.path().join(format!("{job}.fits")));
+        // A folder with no list, and a list with a stack that names no job.
+        assert!(stacks_of_sources(&folder.path().join("none")).is_err());
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::json!([{ "role": "red" }]).to_string(),
+        )
+        .unwrap();
+        assert!(stacks_of_sources(folder.path()).is_err());
+    }
 
     /// A 192 x 128 Ha stack: a sky with a gradient, noise and a few stars,
     /// as PixInsight writes one, its samples within 0 to 1.
@@ -1032,6 +1612,749 @@ mod tests {
             .any(|line| line.contains("background")),);
     }
 
+    use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};
+    use crate::studio::{tool_step, StepRecord};
+    use seiza_stacking::SimilarityTransform;
+    use std::sync::Mutex;
+
+    /// The sky of [`write_ha`] at a point of the reference grid: a gradient
+    /// and stars, with no noise.
+    fn sky(x: f64, y: f64) -> f32 {
+        let star: f64 = (0..24)
+            .map(|at| {
+                let at = f64::from(at);
+                let (cx, cy) = (12.0 + (at * 37.0) % 168.0, 10.0 + (at * 23.0) % 108.0);
+                0.6 * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.0).exp()
+            })
+            .sum();
+        (0.05 + 0.02 * x / 192.0 + star) as f32
+    }
+
+    /// A 192 x 128 stack of `filter` whose pixel (x, y) sees the sky at
+    /// `transform` of it on the reference grid.
+    fn write_sky(
+        folder: &Path,
+        file: &str,
+        filter: &str,
+        transform: SimilarityTransform,
+    ) -> PathBuf {
+        let (width, height) = (192, 128);
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = transform.apply((at % width) as f64, (at / width) as f64);
+                sky(x, y)
+            })
+            .collect();
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &[WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String(filter.into()),
+            )],
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// Tools that double each image and keep what they ran on. With
+    /// `smaller`, they give an image one pixel narrower.
+    #[derive(Default)]
+    struct Doubling {
+        smaller: bool,
+        runs: Mutex<Vec<(String, usize, usize)>>,
+    }
+
+    impl LinearTools for Doubling {
+        type Tool = serde_json::Value;
+
+        fn extend_chain(
+            &self,
+            _chain: &[serde_json::Value],
+            _tool: &serde_json::Value,
+        ) -> Option<Vec<serde_json::Value>> {
+            None
+        }
+
+        fn name(&self, _tool: &serde_json::Value) -> String {
+            "doubling".to_string()
+        }
+
+        fn run_chain(
+            &self,
+            run: &ChainRun<'_, serde_json::Value>,
+            _progress: &dyn Fn(&str, f32),
+        ) -> Result<ChainResult> {
+            let image = run.image;
+            self.runs
+                .lock()
+                .unwrap()
+                .push((run.revision.to_string(), image.width, image.channels));
+            let width = if self.smaller {
+                image.width - 1
+            } else {
+                image.width
+            };
+            let data = (0..image.height)
+                .flat_map(|y| {
+                    let row = y * image.width * image.channels;
+                    image.data[row..row + width * image.channels].to_vec()
+                })
+                .map(|sample| sample * 2.0)
+                .collect();
+            Ok(ChainResult {
+                image: LinearImage::new(width, image.height, image.channels, data)?,
+                stars: None,
+                ids: vec![format!("{}+doubled", run.revision)],
+            })
+        }
+
+        fn deconvolve(
+            &self,
+            _config: seiza_deconvolution::DeconvolutionConfig,
+            _source: &str,
+            _revision: &str,
+            frame: &seiza_stacking::FitsFrame,
+        ) -> Result<(LinearImage, String)> {
+            Ok((frame.image.clone(), "deconvolved".to_string()))
+        }
+    }
+
+    fn program<'a, R: LinearTools>(
+        tools: Option<&'a R>,
+        roles: &[StackColorRole],
+        steps: Vec<LinearStep<R::Tool>>,
+    ) -> LinearProgram<'a, R> {
+        LinearProgram {
+            tools,
+            sources: roles
+                .iter()
+                .map(|role| (*role, (format!("mono:{role:?}"), "1".to_string())))
+                .collect(),
+            steps,
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        }
+    }
+
+    fn background(
+        strength: f64,
+        regions: Vec<seiza_background::ProtectedRegion>,
+    ) -> StackBackgroundExtraction {
+        StackBackgroundExtraction {
+            config: seiza_background::BackgroundConfig {
+                search_steps: 0,
+                protected_regions: regions,
+                ..Default::default()
+            },
+            correction_mode: Default::default(),
+            strength,
+            protect_catalog_emission: false,
+        }
+    }
+
+    use crate::color::StackBackgroundExtraction;
+
+    /// A region drawn on the picture is kept out of the background fit of a
+    /// channel registered onto it at the same place in the sky, though the
+    /// channel is fitted in its own, shifted and rotated, frame.
+    #[test]
+    fn a_protected_region_covers_the_same_sky_in_every_channel() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let moved = SimilarityTransform {
+            scale: 1.0,
+            rotation_radians: 0.03,
+            translation_x: 22.0,
+            translation_y: -12.0,
+        };
+        let oiii = write_sky(folder.path(), "oiii.xisf", "OIII", moved);
+        let drawn = seiza_background::ProtectedRegion::Ellipse {
+            center: [0.5, 0.5],
+            radii: [0.2, 0.28],
+            rotation_degrees: 0.0,
+        };
+        let roles = [StackColorRole::Ha, StackColorRole::Oiii];
+        let steps = vec![LinearStep::Background {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            extraction: background(1.0, vec![drawn.clone()]),
+            tool: None,
+            reference: None,
+        }];
+        let prepared = RegisteredChannels::prepare(
+            &[(roles[0], ha.as_path()), (roles[1], oiii.as_path())],
+            Some(&program(None::<&NoTools>, &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let inside = |x: f64, y: f64| {
+            let seiza_background::ProtectedRegion::Ellipse { center, radii, .. } = &drawn else {
+                unreachable!()
+            };
+            // A little inside the edge, which a sample's window may touch.
+            let (dx, dy) = (x / 191.0 - center[0], y / 127.0 - center[1]);
+            (dx / (0.8 * radii[0])).powi(2) + (dy / (0.8 * radii[1])).powi(2) <= 1.0
+        };
+        for (role, fit) in &prepared.backgrounds {
+            assert!(fit.diagnostics.protected_regions > 0, "{role:?}");
+            let onto = if *role == StackColorRole::Oiii {
+                moved
+            } else {
+                SimilarityTransform::IDENTITY
+            };
+            for sample in &fit.samples {
+                let (x, y) = onto.apply(sample.x as f64, sample.y as f64);
+                assert!(
+                    !inside(x, y),
+                    "{role:?} sampled ({}, {}), which is ({x:.0}, {y:.0}) on the picture",
+                    sample.x,
+                    sample.y
+                );
+            }
+        }
+    }
+
+    /// A Background extraction step with the multiscale method runs as any
+    /// other: the store's record of the fit is Seiza's grid model, and a
+    /// region a person drew is kept out of the cells it is made from.
+    #[test]
+    fn a_multiscale_background_is_fitted_outside_a_protected_region() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let drawn = seiza_background::ProtectedRegion::Ellipse {
+            center: [0.5, 0.5],
+            radii: [0.2, 0.28],
+            rotation_degrees: 0.0,
+        };
+        let mut settings = serde_json::to_value(background(1.0, vec![drawn])).unwrap();
+        crate::background_method::set_method(
+            &mut settings,
+            crate::background_method::Method::Multiscale,
+        );
+        let extraction: StackBackgroundExtraction = serde_json::from_value(settings).unwrap();
+        let roles = [StackColorRole::Ha];
+        let steps = vec![LinearStep::Background {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            extraction,
+            tool: None,
+            reference: None,
+        }];
+        let prepared = RegisteredChannels::prepare(
+            &[(roles[0], ha.as_path())],
+            Some(&program(None::<&NoTools>, &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let (_, fit) = &prepared.backgrounds[0];
+        assert!(
+            matches!(fit.model, seiza_background::FittedModel::Grid { .. }),
+            "{:?}",
+            fit.model
+        );
+        assert_eq!(fit.diagnostics.protected_regions, 1);
+        assert!(!fit.samples.is_empty());
+        for sample in &fit.samples {
+            let (dx, dy) = (sample.x as f64 / 191.0 - 0.5, sample.y as f64 / 127.0 - 0.5);
+            assert!(
+                (dx / 0.2).powi(2) + (dy / 0.28).powi(2) > 1.0,
+                "a cell at ({}, {}) is inside the region",
+                sample.x,
+                sample.y
+            );
+        }
+    }
+
+    /// The stretched plane of a channel with the layered stretch is made
+    /// from the channel as the background extraction left it at its
+    /// strength, not corrected in full.
+    #[test]
+    fn a_stretched_plane_is_made_at_the_backgrounds_strength() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let roles = [StackColorRole::Ha];
+        let steps = vec![LinearStep::Background {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            extraction: background(0.5, Vec::new()),
+            tool: None,
+            reference: None,
+        }];
+        let mut prepared = RegisteredChannels::prepare(
+            &[(roles[0], ha.as_path())],
+            Some(&program(None::<&NoTools>, &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let half = prepared.last_state_at("ha", 0.5).unwrap();
+        let full = prepared.last_state_at("ha", 1.0).unwrap();
+        assert_ne!(half.data, full.data);
+        assert_eq!(prepared.last_state("ha").unwrap().data, half.data);
+        let stages: Vec<StackStretchRequest> =
+            serde_json::from_value(serde_json::json!([{ "model": { "type": "layered" } }]))
+                .unwrap();
+        let stretches = BTreeMap::from([(StackColorRole::Ha, stages.clone())]);
+        let added = stretch_whole_images(&mut prepared, &stretches, false, &[], &[], &|_| {});
+        assert_eq!(added, ["ha@stretched"]);
+        let (expected, _) = stretch_for_display(&half, &stages).unwrap();
+        assert_eq!(prepared.plane("ha@stretched").unwrap().data, expected.data);
+    }
+
+    /// A picture whose document has the layered stretch: the record keeps
+    /// the strength of the last background extraction, so a change to it
+    /// shows the store needs preparing again.
+    #[test]
+    fn the_record_keeps_a_strength_the_store_baked() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let mut document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        let step = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::BACKGROUND)
+            .unwrap();
+        let StepKind::Operation { settings, .. } = &step.kind else {
+            unreachable!()
+        };
+        let (id, mut settings) = (step.id, settings.clone());
+        settings["strength"] = 0.5.into();
+        assert!(document.set_step_settings(id, settings));
+        let output = folder.path().join("picture.pgtiles");
+        prepare(&[stack.stack()], &document, &output, &|_| {
+            Calibration::NotAsked
+        })
+        .unwrap();
+        let record = read_prepared_record(&output).unwrap();
+        let steps = record["program"]["ha"].as_array().unwrap();
+        let background = steps
+            .iter()
+            .find(|step| step["operation"] == op::BACKGROUND)
+            .unwrap();
+        assert_eq!(background["settings"]["strength"], 0.5, "{record}");
+    }
+
+    /// Continuum subtraction is made from a line and the broadband under it
+    /// at the background's strength, so their records keep it; a channel it
+    /// does not use leaves the strength to the canvas.
+    #[test]
+    fn the_record_keeps_a_strength_continuum_subtraction_used() {
+        let settings = serde_json::json!({
+            "background_extraction": { "config": {}, "strength": 0.5 },
+            "emission": {},
+        });
+        let document = crate::studio::document_from_color_setup(
+            "Lines",
+            &settings,
+            &["ha", "red", "luminance"],
+        )
+        .unwrap();
+        let strength = |channel: &str| {
+            input_program(&document, channel)[0]["settings"]
+                .get("strength")
+                .cloned()
+        };
+        assert_eq!(strength("ha"), Some(0.5.into()));
+        assert_eq!(strength("red"), Some(0.5.into()));
+        assert_eq!(strength("luminance"), None);
+    }
+
+    /// Prepares `stacks` without tools into `output`.
+    fn prepare(
+        stacks: &[PrepareStack],
+        document: &Document,
+        output: &Path,
+        calibrate: &dyn Fn(&mut RegisteredChannels) -> Calibration,
+    ) -> Result<crate::image_steps::ImageShape> {
+        prepare_store(Prepare {
+            stacks,
+            document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output,
+            calibrate,
+            report: &|_| {},
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+    }
+
+    /// A color group's tool with a shifted second pass runs it, on the
+    /// group's color image shifted, and keeps the average.
+    #[test]
+    fn a_color_groups_shifted_pass_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let roles = [
+            StackColorRole::Red,
+            StackColorRole::Green,
+            StackColorRole::Blue,
+        ];
+        let paths: Vec<PathBuf> = roles
+            .iter()
+            .map(|role| {
+                write_sky(
+                    folder.path(),
+                    &format!("{role:?}.xisf"),
+                    role.label(),
+                    SimilarityTransform::IDENTITY,
+                )
+            })
+            .collect();
+        let stacks: Vec<(StackColorRole, &Path)> = roles
+            .iter()
+            .copied()
+            .zip(paths.iter().map(PathBuf::as_path))
+            .collect();
+        let id = uuid::Uuid::new_v4();
+        let tools = Doubling::default();
+        let steps = vec![LinearStep::Tool {
+            step: id,
+            roles: roles.to_vec(),
+            label: "rgb".to_string(),
+            tool: serde_json::json!({ "provider": "bxt" }),
+            shifted: true,
+        }];
+        let prepared = RegisteredChannels::prepare(
+            &stacks,
+            Some(&program(Some(&tools), &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let runs = tools.runs.lock().unwrap().clone();
+        assert!(runs.len() >= 2, "{runs:?}");
+        assert!(
+            runs.iter()
+                .any(|(revision, width, channels)| revision.contains(":shifted:")
+                    && *width > 192
+                    && *channels == 3),
+            "{runs:?}"
+        );
+        // Both passes doubled the image, so their average is doubled too.
+        let red = prepared.stacked(StackColorRole::Red).unwrap();
+        let after = prepared.plane(&step_channel("red", id)).unwrap();
+        for (before, after) in red.data.iter().zip(&after.data) {
+            assert!((after - 2.0 * before).abs() < 1e-5, "{before} {after}");
+        }
+    }
+
+    use crate::studio::step_channel;
+
+    /// A tool that gives the reference channel an image of another size is
+    /// refused with an error, not stored.
+    #[test]
+    fn a_tool_result_of_another_size_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let roles = [StackColorRole::Ha];
+        let tools = Doubling {
+            smaller: true,
+            ..Default::default()
+        };
+        let steps = vec![LinearStep::Tool {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            label: "ha".to_string(),
+            tool: serde_json::json!({ "provider": "nxt" }),
+            shifted: false,
+        }];
+        let error = RegisteredChannels::prepare(
+            &[(roles[0], ha.as_path())],
+            Some(&program(Some(&tools), &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .err()
+        .expect("a smaller image is refused");
+        assert!(error.to_string().contains("191 x 128"), "{error}");
+    }
+
+    /// A deconvolution of a color group deconvolves each of the group's
+    /// stacks; without tools it is left to run, and the record says so.
+    #[test]
+    fn a_color_groups_deconvolution_runs_on_each_member() {
+        let mut document = Document::new("Group");
+        let config = seiza_deconvolution::DeconvolutionConfig::conservative(2.5);
+        let step = StepRecord::new(StepKind::Operation {
+            operation: op::DECONVOLUTION.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: serde_json::to_value(config).unwrap(),
+        })
+        .for_band("rgb");
+        let id = step.id;
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+        let roles = [
+            StackColorRole::Red,
+            StackColorRole::Green,
+            StackColorRole::Blue,
+        ];
+        let (steps, skipped) = linear_steps::<serde_json::Value>(&document, &roles, true).unwrap();
+        let deconvolved: Vec<StackColorRole> = steps
+            .iter()
+            .map(|step| match step {
+                LinearStep::Deconvolution { step, role, .. } if *step == id => *role,
+                _ => panic!("only the deconvolution was asked for"),
+            })
+            .collect();
+        assert_eq!(deconvolved, roles);
+        assert!(skipped.is_empty());
+        let (steps, skipped) = linear_steps::<serde_json::Value>(&document, &roles, false).unwrap();
+        assert!(steps.is_empty());
+        assert_eq!(skipped, BTreeSet::from([id]));
+    }
+
+    /// A Deconvolution step that leaves a setting out runs with the value
+    /// its slider shows for the setting, and with its own for the rest.
+    #[test]
+    fn a_deconvolution_runs_with_the_values_its_sliders_show() {
+        let mut document = Document::new("Partial");
+        let partial = serde_json::json!({ "psf_fwhm_pixels": 2.5, "amount": 0.6 });
+        let step = StepRecord::new(StepKind::Operation {
+            operation: op::DECONVOLUTION.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: partial.clone(),
+        })
+        .for_band("ha");
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+        let (steps, _) =
+            linear_steps::<serde_json::Value>(&document, &[StackColorRole::Ha], true).unwrap();
+        let [LinearStep::Deconvolution { config, .. }] = steps.as_slice() else {
+            panic!("one deconvolution was asked for");
+        };
+        let ran = serde_json::to_value(config).unwrap();
+        for key in [
+            "psf_fwhm_pixels",
+            "iterations",
+            "amount",
+            "noise_fraction",
+            "max_correction",
+        ] {
+            let shown = crate::studio::step_setting(op::DECONVOLUTION, &partial, key).unwrap();
+            assert!((ran[key].as_f64().unwrap() - shown).abs() < 1e-6, "{key}");
+        }
+        assert_eq!((config.psf_fwhm_pixels, config.amount), (2.5, 0.6));
+        assert_eq!(
+            *config,
+            seiza_deconvolution::DeconvolutionConfig {
+                amount: 0.6,
+                ..seiza_deconvolution::DeconvolutionConfig::conservative(2.5)
+            }
+        );
+    }
+
+    /// The tools that run nothing, given as tools, leave the tool steps to
+    /// run later, as no tools do.
+    #[test]
+    fn no_tools_given_as_tools_leave_the_tool_steps_to_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let mut document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        document
+            .insert_step(
+                StageKind::Linear,
+                0,
+                tool_step(serde_json::json!({ "provider": "nxt" })).for_band("ha"),
+            )
+            .unwrap();
+        let output = folder.path().join("picture.pgtiles");
+        prepare_store(Prepare {
+            stacks: &[stack.stack()],
+            document: &document,
+            tools: Some(&NoTools),
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|_| Calibration::NotAsked,
+            report: &|_| {},
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        let record = read_prepared_record(&output).unwrap();
+        let steps = record["program"]["ha"].as_array().unwrap();
+        assert!(
+            steps
+                .iter()
+                .all(|step| step["operation"] != op::NOISE_REDUCTION),
+            "{record}"
+        );
+    }
+
+    /// Two stacks of one channel are refused before anything is read.
+    #[test]
+    fn two_stacks_of_one_channel_are_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        let output = folder.path().join("picture.pgtiles");
+        let error = prepare(&[stack.stack(), stack.stack()], &document, &output, &|_| {
+            Calibration::NotAsked
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("two stacks"), "{error}");
+        assert!(!output.exists());
+        let error = RegisteredChannels::prepare(
+            &[
+                (StackColorRole::Ha, file.as_path()),
+                (StackColorRole::Ha, file.as_path()),
+            ],
+            None::<&LinearProgram<'_, NoTools>>,
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .err()
+        .expect("two stacks of one channel are refused");
+        assert!(error.to_string().contains("two stacks"), "{error}");
+    }
+
+    /// The store's key changes with what color calibration did and with the
+    /// stretches baked into it, and the record beside a store is read only
+    /// when it is that store's.
+    #[test]
+    fn the_record_and_the_key_follow_the_store() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        let key = |output: &Path| TileStore::open(output).unwrap().key().to_string();
+
+        let first = folder.path().join("first.pgtiles");
+        prepare(&[stack.stack()], &document, &first, &|_| {
+            Calibration::NotAsked
+        })
+        .unwrap();
+        let calibrated = folder.path().join("calibrated.pgtiles");
+        prepare(&[stack.stack()], &document, &calibrated, &|_| {
+            Calibration::Done {
+                neutral_sky: false,
+                gains: [1.1, 1.0, 0.9],
+                stars: 12,
+            }
+        })
+        .unwrap();
+        assert_ne!(key(&first), key(&calibrated));
+
+        // Another stretch baked into the stretched plane.
+        let mut stretched = document.clone();
+        let stretch = stretched
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::STRETCH)
+            .map(|step| step.id)
+            .unwrap();
+        assert!(stretched.set_step_settings(
+            stretch,
+            serde_json::json!({ "model": { "type": "layered", "target_background": 0.2 } })
+        ));
+        let other = folder.path().join("other.pgtiles");
+        prepare(&[stack.stack()], &stretched, &other, &|_| {
+            Calibration::NotAsked
+        })
+        .unwrap();
+        assert_ne!(key(&first), key(&other));
+
+        // A record beside the store it was written for is read; beside
+        // another store, it is not.
+        let record = read_prepared_record(&first).unwrap();
+        assert_eq!(record["store_key"], key(&first));
+        std::fs::copy(
+            prepared_record_path(&first),
+            prepared_record_path(&calibrated),
+        )
+        .unwrap();
+        assert!(read_prepared_record(&calibrated).is_none());
+        // A record from before records carried their store's key is read.
+        let mut legacy = record.clone();
+        legacy.as_object_mut().unwrap().remove("store_key");
+        write_atomically(&prepared_record_path(&calibrated), legacy.to_string()).unwrap();
+        assert!(read_prepared_record(&calibrated).is_some());
+    }
+
+    /// A write replaces the file whole and leaves no temporary file.
+    #[test]
+    fn a_file_is_written_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("record.json");
+        write_atomically(&path, "first").unwrap();
+        write_atomically(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        let files: Vec<_> = std::fs::read_dir(folder.path()).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        // A write that cannot finish leaves no temporary file.
+        assert!(write_atomically(&folder.path().join("missing").join("a.json"), "x").is_err());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    /// A file's identity is the one it had when it was hashed from its path
+    /// as text, so results kept under it are found again.
+    #[test]
+    fn a_files_identity_is_unchanged_for_a_unicode_path() {
+        use sha2::{Digest, Sha256};
+        let path = Path::new("/pictures/M 42 Hα.xisf");
+        let before: String = Sha256::digest(format!("{}|{}|{}", path.display(), 1234, 5678))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(file_identity(path, 1234, 5678), before);
+    }
+
+    /// A path that is not valid Unicode is refused with an error that says
+    /// so, before a store is written for it.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_unicode_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"/pictures/M42_\xff.xisf"));
+        let error = unicode_path(path).unwrap_err();
+        assert!(error.to_string().contains("not valid Unicode"), "{error}");
+        let stack = StackFile {
+            role: StackColorRole::Ha,
+            path: path.to_path_buf(),
+            identity: file_identity(path, 1, 2),
+            revision: "1-2".to_string(),
+            label: "M42".to_string(),
+            osc: None,
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let sources = folder.path().join("sources");
+        assert!(write_file_sources(&sources, &[stack], (4, 3)).is_err());
+        assert!(!sources.exists());
+    }
+
     /// A file's channel comes from its name when its header has none.
     #[test]
     fn a_files_channel_comes_from_its_name_without_a_filter() {
@@ -1049,5 +2372,251 @@ mod tests {
         )
         .unwrap();
         assert_eq!(channel_of_file(&path).unwrap(), StackColorRole::Oiii);
+    }
+
+    /// A 192 x 128 one-shot-color stack through `filter`, as an integrated
+    /// stack: three planes and no Bayer headers. H-alpha is the sky of
+    /// [`sky`] and OIII a fainter copy of it over a slope down the frame,
+    /// each as an IMX571 records it, over a sky level with a little noise.
+    fn write_osc(folder: &Path, file: &str, filter: Option<&str>) -> PathBuf {
+        use seiza_compose::LineResponse;
+        let (width, height) = (192, 128);
+        let (ha, oiii) = (LineResponse::IMX571_HA, LineResponse::IMX571_OIII);
+        let mut state = 0x9e37_79b9_u32;
+        let mut noise = move || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state as f32 / u32::MAX as f32 - 0.5) * 0.002
+        };
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for at in 0..width * height {
+            let (x, y) = ((at % width) as f64, (at / width) as f64);
+            let h = f64::from(sky(x, y));
+            let o = 0.4 * h + 0.02 * y / height as f64;
+            for (r, line) in [
+                (ha.red, oiii.red),
+                (ha.green, oiii.green),
+                (ha.blue, oiii.blue),
+            ] {
+                pixels.push((0.03 + h * r + o * line) as f32 + noise());
+            }
+        }
+        let mut cards = vec![
+            WriteHeaderCard::new("IMAGETYP", HeaderValue::String("LIGHT".into())),
+            WriteHeaderCard::new("OBJECT", HeaderValue::String("NGC 2238".into())),
+        ];
+        if let Some(filter) = filter {
+            cards.push(WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String(filter.into()),
+            ));
+        }
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::RgbInterleaved(&pixels),
+            &cards,
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// Prepares a picture from `stacks` with no tools, and returns its
+    /// record and whether color calibration was asked for red, green and
+    /// blue together.
+    fn prepare_files(folder: &Path, stacks: &[StackFile]) -> (serde_json::Value, bool) {
+        let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let output = folder.join("picture.pgtiles");
+        let prepare_stacks: Vec<PrepareStack> = stacks.iter().map(StackFile::stack).collect();
+        let had_rgb = std::sync::atomic::AtomicBool::new(false);
+        prepare_store(Prepare {
+            stacks: &prepare_stacks,
+            document: &document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|channels| {
+                let has = |name: &str| channels.names.iter().any(|own| own == name);
+                if has("red") && has("green") && has("blue") {
+                    had_rgb.store(true, std::sync::atomic::Ordering::Relaxed);
+                    Calibration::Skipped {
+                        why: "this test has no star catalog".to_string(),
+                    }
+                } else {
+                    Calibration::NotAsked
+                }
+            },
+            report: &|_| {},
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        assert!(output.is_file());
+        let record = serde_json::from_str(
+            &std::fs::read_to_string(output.with_extension("prepared.json")).unwrap(),
+        )
+        .unwrap();
+        (record, had_rgb.into_inner())
+    }
+
+    /// A stack through a dual-band filter opens as H-alpha and OIII: its
+    /// mode comes from its FILTER, each channel is a stack file in the
+    /// sources folder, the folder's list says where they came from, and the
+    /// picture prepares as a narrowband one.
+    #[test]
+    fn a_dual_band_one_shot_color_stack_becomes_h_alpha_and_oiii() {
+        use crate::osc::{OscMode, OscSplit};
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_osc(folder.path(), "rosette.xisf", Some("L-eXtreme"));
+        let whole = std::fs::canonicalize(&file).unwrap();
+        assert_eq!(crate::osc::planes(&file).unwrap(), 3);
+        let (split, filter) = default_split_of_file(&file).unwrap();
+        assert_eq!(split, OscSplit::of(OscMode::HaOiii));
+        assert_eq!(filter.as_deref(), Some("L-eXtreme"));
+
+        let sources = folder.path().join("picture.sources");
+        let lines = osc_stack_files(&file, &split, &sources).unwrap();
+        let roles: Vec<StackColorRole> = lines.iter().map(|stack| stack.role).collect();
+        assert_eq!(roles, [StackColorRole::Ha, StackColorRole::Oiii]);
+        for stack in &lines {
+            assert_eq!(stack.path.parent(), Some(sources.as_path()));
+            assert_eq!(crate::osc::planes(&stack.path).unwrap(), 1);
+            assert_eq!(channel_of_file(&stack.path).unwrap(), stack.role);
+            let origin = stack.osc.as_ref().unwrap();
+            assert_eq!((&origin.file, &origin.split), (&whole, &split));
+        }
+        // H-alpha's stars are where the stack's are, and the channel is not
+        // the red plane: the OIII that red records is taken off.
+        let ha = crate::image_io::open_linear_frame(&lines[0].path).unwrap();
+        let stack = crate::image_io::open_linear_frame(&file).unwrap();
+        assert_eq!((ha.image.width, ha.image.height), (192, 128));
+        assert!(ha
+            .image
+            .data
+            .iter()
+            .zip(stack.image.data.iter().step_by(3))
+            .any(|(line, red)| (line - red).abs() > 1e-4));
+
+        // The same stack split the same way is the same files, left alone.
+        let written =
+            |stack: &StackFile| std::fs::metadata(&stack.path).unwrap().modified().unwrap();
+        let before: Vec<_> = lines.iter().map(written).collect();
+        let again = osc_stack_files(&file, &split, &sources).unwrap();
+        assert_eq!(
+            again
+                .iter()
+                .map(|stack| &stack.identity)
+                .collect::<Vec<_>>(),
+            lines
+                .iter()
+                .map(|stack| &stack.identity)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(again.iter().map(written).collect::<Vec<_>>(), before);
+        // Another mode is other files, of other identities.
+        let rgb = osc_stack_files(&file, &OscSplit::of(OscMode::Rgb), &sources).unwrap();
+        assert_eq!(rgb.len(), 3);
+        assert!(rgb
+            .iter()
+            .all(|channel| lines.iter().all(|line| line.identity != channel.identity)));
+
+        // The sources folder lists the channels and the stack they are of.
+        write_file_sources(&sources, &lines, (192, 128)).unwrap();
+        assert_eq!(
+            osc_origins(&sources),
+            [OscOrigin {
+                file: whole.clone(),
+                filter: Some("L-eXtreme".to_string()),
+                split: split.clone(),
+            }]
+        );
+        assert_eq!(picture_files(&sources), Some(vec![whole]));
+        let listed = stacks_of_sources(&sources).unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|stack| (stack.role, &stack.path))
+                .collect::<Vec<_>>(),
+            lines
+                .iter()
+                .map(|stack| (stack.role, &stack.path))
+                .collect::<Vec<_>>()
+        );
+
+        let (record, had_rgb) = prepare_files(folder.path(), &lines);
+        assert!(!had_rgb);
+        assert!(record["program"]["ha"].is_array(), "{record}");
+        assert!(record["program"]["oiii"].is_array(), "{record}");
+        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
+            .iter()
+            .map(|recipe| recipe.name)
+            .collect();
+        assert!(recipes.contains(&"Narrowband"), "{recipes:?}");
+        assert!(!recipes.contains(&"RGB"), "{recipes:?}");
+    }
+
+    /// A stack with no dual-band filter opens as red, green and blue, the
+    /// planes as they are, and its colors are calibrated as three mono
+    /// stacks' are.
+    #[test]
+    fn a_broadband_one_shot_color_stack_becomes_red_green_and_blue() {
+        use crate::osc::{OscMode, OscSplit};
+        let folder = tempfile::tempdir().unwrap();
+        // No FILTER header: the mode comes from the file's name.
+        let file = write_osc(folder.path(), "M45_NoFilter_RGB.xisf", None);
+        let (split, filter) = default_split_of_file(&file).unwrap();
+        assert_eq!((split.clone(), filter), (OscSplit::of(OscMode::Rgb), None));
+        let named = write_osc(folder.path(), "M101_L-Extreme_master.xisf", None);
+        assert_eq!(
+            default_split_of_file(&named).unwrap().0,
+            OscSplit::of(OscMode::HaOiii)
+        );
+
+        let sources = folder.path().join("picture.sources");
+        let planes = osc_stack_files(&file, &split, &sources).unwrap();
+        let roles: Vec<StackColorRole> = planes.iter().map(|stack| stack.role).collect();
+        assert_eq!(
+            roles,
+            [
+                StackColorRole::Red,
+                StackColorRole::Green,
+                StackColorRole::Blue
+            ]
+        );
+        let stack = crate::image_io::open_linear_frame(&file).unwrap();
+        for (at, channel) in planes.iter().enumerate() {
+            let frame = crate::image_io::open_linear_frame(&channel.path).unwrap();
+            assert!(frame
+                .image
+                .data
+                .iter()
+                .zip(stack.image.data.iter().skip(at).step_by(3))
+                .all(|(channel, plane)| channel == plane));
+        }
+        let (record, had_rgb) = prepare_files(folder.path(), &planes);
+        assert!(had_rgb);
+        assert_eq!(record["calibration"]["status"], "skipped", "{record}");
+        let document = picture_document("M 45", &roles, None).unwrap();
+        let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
+            .iter()
+            .map(|recipe| recipe.name)
+            .collect();
+        assert!(recipes.contains(&"RGB"), "{recipes:?}");
+        assert!(recipes.contains(&"RGB with RGB stars"), "{recipes:?}");
+
+        // A mono stack is not split.
+        let mono = write_ha(folder.path());
+        assert!(osc_stack_files(&mono, &split, &sources).is_err());
+        // A picture of mono files lists no one-shot-color stack.
+        let other = folder.path().join("other.sources");
+        let ha = StackFile::new(StackColorRole::Ha, &mono).unwrap();
+        write_file_sources(&other, std::slice::from_ref(&ha), (192, 128)).unwrap();
+        assert!(osc_origins(&other).is_empty());
+        assert_eq!(picture_files(&other), Some(vec![ha.path.clone()]));
     }
 }

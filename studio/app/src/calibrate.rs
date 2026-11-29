@@ -1,0 +1,93 @@
+//! Color calibration while a picture's store is prepared.
+//!
+//! Every preparation in this program (stack files, a server's target, Run
+//! tools) calibrates through [`calibrate`], so there is one place that
+//! decides what a document's Color calibration step does here.
+
+use crate::studio_model::Document;
+use psf_studio_core::channels::RegisteredChannels;
+use psf_studio_core::prepare::Calibration;
+use std::path::Path;
+
+/// Calibrates the registered red, green and blue of `picture`, whose
+/// sources folder is `folder`, and says what was done.
+///
+/// A document that does not ask for calibration gets none. One that does
+/// is calibrated against Gaia's photometry from the plate solve the
+/// sources folder keeps for the first stack: the server's solve of its
+/// reference frame, or Studio's own solve of a stack file. The catalog is
+/// read from Seiza's standard places, where PSF Guard and Studio's
+/// Settings install it, or from the folder of a PSF Guard server on this
+/// computer. A picture that cannot be calibrated keeps its colors as
+/// stacked, and the record beside the store says why.
+pub(super) fn calibrate(
+    picture: &Document,
+    channels: &mut RegisteredChannels,
+    folder: &Path,
+) -> Calibration {
+    use psf_studio_core::calibration::{calibrate_colors, FirstStack};
+    if !super::open::wants_calibration(picture) {
+        return Calibration::NotAsked;
+    }
+    match FirstStack::read(folder) {
+        Ok(first) => calibrate_colors(
+            channels,
+            &first,
+            folder,
+            picture,
+            &super::settings::photometry_source(),
+        ),
+        Err(why) => Calibration::Skipped { why },
+    }
+}
+
+/// Whether a Background extraction step of `picture` that is on has a
+/// reference image, which the plate solve of the first stack places on
+/// the picture.
+fn has_reference(picture: &Document) -> bool {
+    use crate::studio_model::{flow_operations, StageKind, StepKind};
+    picture
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.enabled && step.kind.name() == flow_operations::BACKGROUND)
+        .any(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => {
+                psf_studio_core::background_method::reference(settings).is_some()
+            }
+            StepKind::Heal { .. } => false,
+        })
+}
+
+/// Plate solves the first stack file of a picture, made from files or
+/// from a server's stacks, when
+/// its document asks for color calibration and the sources folder keeps
+/// no solve of this build of the file. The solve is kept in the folder
+/// for [`calibrate`]. A file that cannot be solved leaves the colors
+/// uncalibrated; the reason is returned for the run's line.
+pub(super) fn solve_first_file(
+    picture: &Document,
+    file: &Path,
+    folder: &Path,
+) -> Result<Option<String>, String> {
+    use psf_studio_core::calibration::{
+        read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
+    };
+    // The solve places Gaia's stars for color calibration, and a
+    // background extraction's reference image on the picture.
+    if !super::open::wants_calibration(picture) && !has_reference(picture) {
+        return Ok(None);
+    }
+    let first = FirstStack::read(folder)?;
+    if read_solve::<KeptSolve>(folder, &first.identity).is_some() {
+        return Ok(None);
+    }
+    let catalogs = super::settings::solve_folder();
+    let solved = solve_stack_file(file, PointingHint::default(), catalogs.as_deref())?;
+    let said = format!(
+        "Plate solved the first stack: {} stars, {:.2} arcsec RMS",
+        solved.matched_stars, solved.rms_arcsec
+    );
+    write_solve(folder, &first.identity, &solved).map_err(|error| format!("{error:#}"))?;
+    Ok(Some(said))
+}

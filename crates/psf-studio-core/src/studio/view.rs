@@ -41,6 +41,10 @@ pub enum Subject {
     /// One of the document's shared masks, drawn in gray: white where a
     /// layer behind it shows.
     Mask(Uuid),
+    /// The mask that limits this layer or group, drawn in gray: white
+    /// where the layer applies in full. For a clipped layer it is the
+    /// layer's own mask times the mask it is clipped by.
+    LayerMask(Uuid),
 }
 
 /// The last step the view applies.
@@ -316,7 +320,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
     let layers = document.layers();
     let place = |id: &Uuid| layers.iter().position(|layer| layer.id == *id);
     let drawn: &[super::LayerRecord] = match &view.subject {
-        Subject::Channel(_) | Subject::Mask(_) => &[],
+        Subject::Channel(_) | Subject::Mask(_) | Subject::LayerMask(_) => &[],
         Subject::Combined => layers,
         Subject::LayersUpTo(id) => place(id).map_or(&[], |at| &layers[..=at]),
         Subject::MembersUpTo(id) => place(id).map_or(&[], |at| {
@@ -339,10 +343,10 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             None => &[],
         },
     };
-    // One member alone, or members up to one, are shown as they are, not as
-    // their group blends them.
-    let within_groups = (drawn.len() != 1 || drawn[0].group.is_none())
-        && !matches!(view.subject, Subject::MembersUpTo(_));
+    // One member alone is shown as it is, not as its group blends it. The
+    // members of a group up to one are shown in the groups among them: the
+    // groups they are all inside are left out below.
+    let within_groups = drawn.len() != 1 || drawn[0].group.is_none();
     let gray = matches!(view.subject, Subject::Layer(_))
         && drawn.len() == 1
         && matches!(drawn[0].source, LayerSource::Band { .. });
@@ -370,6 +374,22 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         Subject::Layer(id) | Subject::MembersUpTo(id) => document.ancestors(*id),
         _ => Vec::new(),
     };
+    // Groups that blend on their own and hold no layer that shows pixels,
+    // however deep. Such a group's blend starts from black, so drawing it
+    // would cover the layers beneath it with black; the adjustments in it
+    // have no members beneath them to change. It is not drawn.
+    let hollow: Vec<Uuid> = layers
+        .iter()
+        .filter(|group| group.source == LayerSource::Group && !group.pass_through)
+        .filter(|group| {
+            document.block_of(group.id).is_some_and(|block| {
+                !layers[block]
+                    .iter()
+                    .any(|member| member.source.shows_pixels())
+            })
+        })
+        .map(|group| group.id)
+        .collect();
     // The groups whose members are being listed, outermost first.
     let mut open: Vec<Uuid> = Vec::new();
     for layer in drawn {
@@ -394,6 +414,15 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         if layer.source == LayerSource::Group && !layer.pass_through {
             chain.push(layer.id);
         }
+        if chain.iter().any(|group| hollow.contains(group)) {
+            continue;
+        }
+        // A layer clipped to a group that is not drawn shows nothing, as a
+        // layer clipped to an empty one does.
+        let clip = layer.clipped.then(|| clip_of(layer)).flatten();
+        if clip.is_some_and(|base| hollow.contains(&base)) {
+            continue;
+        }
         while !chain.starts_with(&open) {
             let group = open.pop().expect("a group that is open");
             stack.push(StackEntry::GroupEnd { group });
@@ -407,7 +436,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 stack.push(StackEntry::Band {
                     layer: layer.id,
                     channel: channels.len(),
-                    clip: layer.clipped.then(|| clip_of(layer)).flatten(),
+                    clip,
                 });
                 channels.push(channel_plan(band));
             }
@@ -421,9 +450,10 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
             }
             // A layer of what a step made, such as the stars a star
             // removal took out.
-            LayerSource::Step { .. } => stack.push(StackEntry::Made {
+            // And a layer that shows a file.
+            LayerSource::Step { .. } | LayerSource::File { .. } => stack.push(StackEntry::Made {
                 layer: layer.id,
-                clip: layer.clipped.then(|| clip_of(layer)).flatten(),
+                clip,
             }),
         }
     }
@@ -433,6 +463,8 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
     }
     let own_steps: Vec<Uuid> = drawn
         .iter()
+        // A group that is not drawn has no steps of its own drawn.
+        .filter(|layer| !hollow.contains(&layer.id))
         .flat_map(|layer| {
             let limit = view.own_until.filter(|limit| limit.layer == layer.id);
             let count = match limit {
@@ -477,6 +509,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .mask(*id)
                 .map_or("that is gone", |mask| mask.name.as_str())
         ),
+        Subject::LayerMask(id) => format!("The mask that limits {}", layer_name(id)),
         Subject::Combined => "The combined image".to_string(),
         Subject::Layer(id) => match place(id) {
             Some(at) if layers[at].source.is_adjustment() => {

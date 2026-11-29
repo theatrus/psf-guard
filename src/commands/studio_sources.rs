@@ -1,5 +1,4 @@
 use anyhow::{anyhow, bail, Context, Result};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -123,16 +122,17 @@ fn title_of_sources(folder: &Path) -> String {
         .unwrap_or_else(|| crate::studio::UNTITLED_PICTURE.to_string())
 }
 
-/// The file in a sources folder that holds the plate solve of the first
-/// stack's reference frame, with the stack it solves.
-const SOLVE_FILE: &str = "reference-solve.json";
+/// A sources folder's plate solve of its first stack, which the crate PSF
+/// Studio shares reads and writes.
+use psf_studio_core::calibration::SOLVE_FILE;
 
 /// The identity of a stack as a solve records it: a solve is used only for
 /// the stack it was made for.
 fn stack_identity(stack: &StackColorSource) -> String {
-    format!(
-        "{}:{}:{}",
-        stack.job_id, stack.group_index, stack.artifact_revision
+    psf_studio_core::calibration::stack_identity(
+        &stack.job_id,
+        stack.group_index as u64,
+        &stack.artifact_revision,
     )
 }
 
@@ -141,57 +141,23 @@ fn stack_identity(stack: &StackColorSource) -> String {
 fn write_solve(
     folder: &Path,
     stack: &StackColorSource,
-    solution: &crate::astrometry::AstrometrySolutionResponse,
+    solution: &impl serde::Serialize,
 ) -> Result<()> {
-    let record = serde_json::json!({ "stack": stack_identity(stack), "solution": solution });
-    write_atomically(&folder.join(SOLVE_FILE), serde_json::to_string(&record)?)
-}
-
-/// The plate solve kept for `stack`, if one was made for it.
-fn read_solve(
-    folder: &Path,
-    stack: &StackColorSource,
-) -> Option<crate::astrometry::AstrometrySolutionResponse> {
-    let text = std::fs::read_to_string(folder.join(SOLVE_FILE)).ok()?;
-    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if record["stack"].as_str() != Some(stack_identity(stack).as_str()) {
-        return None;
-    }
-    serde_json::from_value(record["solution"].clone()).ok()
+    psf_studio_core::calibration::write_solve(folder, &stack_identity(stack), solution)
 }
 
 /// The files in a sources folder that list its channel stacks and where
 /// each stack file is, shared with PSF Studio.
-use psf_studio_core::prepare::{PATHS_FILE, SOURCES_FILE};
+use psf_studio_core::prepare::SOURCES_FILE;
 
-/// The name of a downloaded channel stack in its sources folder. One stack
-/// job can hold several channels, one per group.
+/// The name of a downloaded channel stack in its sources folder.
 fn stack_file(stack: &StackColorSource) -> String {
-    format!("{}-{}.fits", stack.job_id, stack.group_index)
+    psf_studio_core::prepare::stack_file_name(&stack.job_id, stack.group_index as u64)
 }
 
 /// The name of a stack's clipping map in its sources folder.
 fn clipped_file(stack: &StackColorSource) -> String {
-    format!("{}-{}-clipped.fits", stack.job_id, stack.group_index)
-}
-
-/// Where one channel's stack is: the file a person named for it, or the
-/// one downloaded to the sources folder.
-fn stack_path(folder: &Path, stack: &StackColorSource) -> PathBuf {
-    std::fs::read_to_string(folder.join(PATHS_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str::<BTreeMap<String, PathBuf>>(&text).ok())
-        .and_then(|paths| paths.get(&stack.job_id).cloned())
-        .unwrap_or_else(|| {
-            let path = folder.join(stack_file(stack));
-            // A folder downloaded before the group was in the name.
-            let before = folder.join(format!("{}.fits", stack.job_id));
-            if !path.exists() && before.exists() {
-                before
-            } else {
-                path
-            }
-        })
+    psf_studio_core::prepare::clipped_file_name(&stack.job_id, stack.group_index as u64)
 }
 
 pub struct StudioFilesOptions {
@@ -245,34 +211,30 @@ pub fn studio_files(options: StudioFilesOptions) -> Result<()> {
             .with_context(|| format!("reading {}", listing.display()))?,
     )
     .with_context(|| format!("reading {}", listing.display()))?;
-    let solver = crate::astrometry::AstrometryContext::new(Default::default());
+    // Seiza solves around the pointing a person gave, and otherwise with
+    // what the file's header says of where it points, or blind.
     let hint = options
         .pointing
-        .map(|(ra, dec, scale)| crate::astrometry::PixelSolveHint {
-            center: (ra, dec),
-            scale_arcsec_per_pixel: scale,
-            source: "command_line",
+        .map_or_else(Default::default, |(ra, dec, scale)| {
+            psf_studio_core::calibration::PointingHint {
+                center: Some((ra, dec)),
+                scale_arcsec_per_pixel: Some(scale),
+            }
         });
     let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
-    match solver.solve_stack(0, &first, None, hint) {
-        Ok(analysis) => match analysis.solution {
-            Some(solution) => {
-                write_solve(&folder, &stacks[0], &solution)?;
-                println!(
-                    "Plate solve of {}: {} stars, {:.2} arcsec RMS",
-                    stacks[0].label, solution.matched_stars, solution.rms_arcsec
-                );
-            }
-            None => println!(
-                "{} could not be plate solved{}; colors stay uncalibrated. \
-                 Give --pointing when the file records no pointing",
-                stacks[0].label,
-                analysis
-                    .error
-                    .map_or_else(String::new, |error| format!(" ({error})"))
-            ),
-        },
-        Err(error) => println!("No plate solve of {}: {error}", stacks[0].label),
+    match psf_studio_core::calibration::solve_stack_file(&first, hint, None) {
+        Ok(solution) => {
+            write_solve(&folder, &stacks[0], &solution)?;
+            println!(
+                "Plate solve of {}: {} stars, {:.2} arcsec RMS",
+                stacks[0].label, solution.matched_stars, solution.rms_arcsec
+            );
+        }
+        Err(error) => println!(
+            "{} could not be plate solved ({error}); colors stay uncalibrated. \
+             Give --pointing when the file records no pointing",
+            stacks[0].label
+        ),
     }
 
     prepare_store(
@@ -331,33 +293,26 @@ fn prepare_store(
     if stacks.is_empty() {
         bail!("there are no channel stacks to prepare");
     }
-    let files: Vec<(StackColorRole, PathBuf)> = stacks
-        .iter()
-        .map(|stack| (stack.role, stack_path(folder, stack)))
-        .collect();
-
     // The document decides what runs: a new one is PSF Guard's default flow.
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     let document = psf_studio_core::prepare::picture_document(title, &roles, apply)?;
     // A tool's result is kept beside the downloaded stacks.
     let workers = Workers::default();
     let tools = crate::studio_sources::WorkerTools {
-        workers: &workers,
+        host: &workers,
         cache: folder,
+        cancel: None,
     };
     let prepare_stacks: Vec<PrepareStack> = stacks
         .iter()
-        .zip(files)
-        .map(|(stack, (role, path))| PrepareStack {
-            role,
-            path,
-            source: format!("mono:{}:{}", stack.job_id, stack.group_index),
-            revision: stack.artifact_revision.clone(),
-            key: format!(
-                "{}:{}:{}",
-                stack.job_id, stack.group_index, stack.artifact_revision
-            ),
-            clipping: Some(folder.join(clipped_file(stack))),
+        .map(|stack| {
+            psf_studio_core::prepare::listed_stack(
+                folder,
+                stack.role,
+                &stack.job_id,
+                stack.group_index as u64,
+                &stack.artifact_revision,
+            )
         })
         .collect();
     // One line per tool and per hundredth of its chain, which PSF Studio
@@ -412,41 +367,12 @@ pub struct StudioToolOptions {
 /// is kept by the image's content and the tool's settings, so the same
 /// image and tool run once.
 pub fn studio_tool(options: StudioToolOptions) -> Result<()> {
-    use crate::server::stack_preview::rc_astro::{ProcessingChain, ProcessingStep};
-    use crate::server::workers::rc_astro::RcAstroRunner;
-    use sha2::{Digest, Sha256};
-    let bytes = std::fs::read(&options.input)
-        .with_context(|| format!("reading {}", options.input.display()))?;
-    let digest: String = Sha256::digest(&bytes)
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    drop(bytes);
-    let mut frame = crate::image_io::open_linear_frame(&options.input)
-        .with_context(|| format!("reading {}", options.input.display()))?;
-    // The tools clip at 1. An image of an HDR picture reaches above it, so
-    // it goes to them scaled into 0 to 1 by its brightest sample, and comes
-    // back at its own scale.
-    let brightest = frame
-        .image
-        .data
-        .iter()
-        .copied()
-        .filter(|value| value.is_finite())
-        .fold(0.0_f32, f32::max);
-    let scale = brightest.max(1.0);
-    if scale > 1.0 {
-        for sample in &mut frame.image.data {
-            *sample /= scale;
-        }
-    }
-    let digest = format!("{digest}:unit");
-    let tool: ProcessingStep =
+    use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let tool =
         serde_json::from_str(&options.tool).context("the tool is not a step of a tool chain")?;
     let workers = Workers::default();
-    let chain = ProcessingChain { steps: vec![tool] };
-    std::fs::create_dir_all(&options.cache)?;
+    // One line per tool and per hundredth of its run, which PSF Studio's
+    // scripts read as progress.
     let reported = std::cell::RefCell::new((String::new(), u32::MAX));
     let report = |tool: &str, fraction: f32| {
         let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
@@ -457,80 +383,24 @@ pub fn studio_tool(options: StudioToolOptions) -> Result<()> {
             *last = (line, percent);
         }
     };
-    let run = |image: &seiza_stacking::LinearImage, revision: &str, label: &str| {
-        let resolved = crate::color_steps::ToolChain::resolve(
-            &workers, &chain, "studio", "picture", revision, None,
-        )
-        .map_err(anyhow::Error::msg)?;
-        crate::color_steps::run_tool_chain(
-            RcAstroRunner {
-                workers: &workers,
-                person: true,
-            },
-            &options.cache,
-            &resolved,
-            image,
-            &frame.headers,
-            None,
-            |crate::color_steps::ToolEvent::Running {
-                 label: tool,
-                 fraction,
-             }| { report(&format!("{tool}{label}"), fraction) },
-            &mut || Ok(()),
-        )
-        .map_err(anyhow::Error::msg)
-    };
     let started = Instant::now();
-    let mut outcome = run(&frame.image, &digest, "")?;
-    if options.shifted {
-        use crate::studio_sources::{shifted_passes, Pass};
-        let first = Pass {
-            image: outcome.image,
-            stars: outcome.stars,
-        };
-        let both = shifted_passes(&frame.image, first, &mut |image, suffix| {
-            let moved = run(image, &format!("{digest}:{suffix}"), ", shifted")?;
-            Ok(Pass {
-                image: moved.image,
-                stars: moved.stars,
-            })
-        })?;
-        outcome.image = both.image;
-        outcome.stars = both.stars;
-    }
-    if scale > 1.0 {
-        for image in std::iter::once(&mut outcome.image).chain(outcome.stars.as_mut()) {
-            for sample in &mut image.data {
-                *sample *= scale;
-            }
-        }
-    }
-    let write = |path: &Path, image: &seiza_stacking::LinearImage| -> Result<()> {
-        let data = match image.channels {
-            1 => seiza_fits::F32ImageData::Mono(&image.data),
-            3 => seiza_fits::F32ImageData::RgbInterleaved(&image.data),
-            other => bail!("a tool gave {other} channels"),
-        };
-        let partial = path.with_extension("partial.fits");
-        seiza_fits::write_f32_image(&partial, image.width, image.height, data, &[])
-            .map_err(|error| anyhow!("writing {}: {error}", path.display()))?;
-        std::fs::rename(&partial, path)?;
-        Ok(())
-    };
-    // The stars first: the result's file is how a reader knows the run is
-    // complete, stars and all.
-    if let (Some(path), Some(stars)) = (&options.stars, &outcome.stars) {
-        write(path, stars)?;
-    }
-    write(&options.output, &outcome.image)?;
+    let ran = run_tool(
+        &workers,
+        &ToolRun {
+            input: &options.input,
+            tool,
+            output: &options.output,
+            stars: options.stars.as_deref(),
+            cache: &options.cache,
+            shifted: options.shifted,
+        },
+        &report,
+        None,
+    )?;
     println!(
         "Ran the tool in {:.1} s{}",
         started.elapsed().as_secs_f64(),
-        if outcome.stars.is_some() {
-            ", with stars"
-        } else {
-            ""
-        }
+        if ran.stars { ", with stars" } else { "" }
     );
     Ok(())
 }
@@ -539,22 +409,7 @@ pub fn studio_tool(options: StudioToolOptions) -> Result<()> {
 /// settings, as JSON: what PSF-Studio offers a person to choose from.
 pub fn studio_tools() -> Result<()> {
     let workers = Workers::default();
-    let tools: Vec<serde_json::Value> = crate::remote_work::steps::PROVIDERS
-        .iter()
-        .map(|provider| {
-            let (schema, unavailable) = match workers.step_schema(provider.key) {
-                Ok(schema) => (Some(schema), None),
-                Err(why) => (None, Some(why)),
-            };
-            serde_json::json!({
-                "key": provider.key,
-                "category": provider.category,
-                "name": provider.name,
-                "schema": schema,
-                "unavailable": unavailable,
-            })
-        })
-        .collect();
+    let tools = psf_studio_core::tools::host::list_tools(&workers);
     println!("{}", serde_json::to_string_pretty(&tools)?);
     Ok(())
 }
@@ -569,92 +424,26 @@ fn calibrate_colors(
     folder: &Path,
     document: &Document,
 ) -> Calibration {
-    use crate::server::stack_preview::color_calibration::StackColorCalibrationOutcome as Outcome;
-    use crate::studio::{flow_operations, StageKind};
-
-    const RGB: [StackColorRole; 3] = [
-        StackColorRole::Red,
-        StackColorRole::Green,
-        StackColorRole::Blue,
-    ];
-    let step = document
-        .stage(StageKind::Linear)
-        .steps
-        .iter()
-        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
-    if step.is_some_and(|step| !step.enabled) {
-        return Calibration::NotAsked;
-    }
-    let [Some(red), Some(green), Some(blue)] = RGB.map(|role| prepared.stacked(role)) else {
-        return Calibration::NotAsked;
+    use psf_studio_core::calibration::{FirstStack, GaiaSource, SkyLayout};
+    let first = FirstStack {
+        identity: stack_identity(&stacks[0]),
+        layout: stacks[0]
+            .sky_orientation
+            .as_ref()
+            .map(|orientation| SkyLayout {
+                source: orientation.source.clone(),
+                output_width: orientation.output_width,
+                output_height: orientation.output_height,
+                source_to_output: orientation.source_to_output,
+            }),
     };
-    let settings: crate::server::stack_preview::color_calibration::StackColorCalibration =
-        match step.map(|step| &step.kind) {
-            Some(crate::studio::StepKind::Operation { settings, .. }) if !settings.is_null() => {
-                match serde_json::from_value(settings.clone()) {
-                    Ok(settings) => settings,
-                    Err(error) => {
-                        return Calibration::Skipped {
-                            why: format!("the Color calibration step's settings: {error}"),
-                        }
-                    }
-                }
-            }
-            _ => Default::default(),
-        };
-    if !settings.enabled {
-        return Calibration::NotAsked;
-    }
-    let Some(orientation) = stacks[0].sky_orientation.as_ref() else {
-        return Calibration::Skipped {
-            why: "the first stack records no sky layout".into(),
-        };
-    };
-    // A mosaic's grid is the canvas, which its reference frame's solve
-    // does not cover; PSF Guard calibrates a mosaic with the canvas's own
-    // solve, which Studio does not make yet.
-    if crate::server::stack_preview::canvas_astrometry::is_mosaic(Some(orientation)) {
-        return Calibration::Skipped {
-            why: "a mosaic needs a solve of its canvas, which Studio does not make yet".into(),
-        };
-    }
-    let Some(solution) = read_solve(folder, &stacks[0]) else {
-        return Calibration::Skipped {
-            why: "the sources have no plate solve of the first stack".into(),
-        };
-    };
-    let service = crate::astrometry::AstrometryContext::new(Default::default());
-    let catalog = match service.gaia_photometry_catalog() {
-        Ok((catalog, _)) => catalog,
-        Err(error) => {
-            return Calibration::Skipped {
-                why: format!("Gaia colors: {error}"),
-            }
-        }
-    };
-    let measured = crate::color_steps::measure_color_gains(
-        [&red, &green, &blue],
-        &solution,
-        orientation,
-        &catalog,
-        &settings,
-    );
-    match (measured.outcome, measured.gains) {
-        (Outcome::Calibrated(report), Some(gains)) => {
-            for (role, gain) in RGB.into_iter().zip(gains) {
-                prepared.scale_channel(role, gain);
-            }
-            Calibration::Done {
-                neutral_sky: settings.neutralize_background,
-                gains,
-                stars: report.stars_used,
-            }
-        }
-        (Outcome::Skipped(skip), _) => Calibration::Skipped { why: skip.detail },
-        (Outcome::Calibrated(_), None) => Calibration::Skipped {
-            why: "no gains were measured".into(),
-        },
-    }
+    psf_studio_core::calibration::calibrate_colors(
+        prepared,
+        &first,
+        folder,
+        document,
+        &GaiaSource::Standard,
+    )
 }
 
 /// Where a picture's channel stacks come from.
@@ -876,7 +665,9 @@ mod tests {
             (4, 3)
         );
         // The stack is read where it is, as a file a person keeps.
-        assert_eq!(super::stack_path(&sources, &listed[0]), stack.path);
+        let prepared = psf_studio_core::prepare::stacks_of_sources(&sources).unwrap();
+        assert_eq!(prepared[0].path, stack.path);
+        assert_eq!(prepared[0].key, stack.stack().key);
         assert!(sources.join(PATHS_FILE).is_file());
     }
 
@@ -889,6 +680,7 @@ mod tests {
         assert_eq!(crate::studio::TOOL_PROVIDERS.len(), PROVIDERS.len());
         for provider in PROVIDERS {
             let wanted = match provider.category {
+                Category::Background => op::BACKGROUND,
                 Category::Sharpen => op::SHARPENING,
                 Category::Denoise => op::NOISE_REDUCTION,
                 Category::StarRemoval => op::STAR_REMOVAL,

@@ -5,6 +5,7 @@ import type {
 } from '../api/types';
 import {
   defaultStretchModel,
+  isLayeredStretch,
   stretchModelLabels,
   type StretchModelType,
 } from './stackStretchModels';
@@ -86,12 +87,12 @@ export default function StackStretchStageEditor({
           disabled={disabled}
           onChange={(event) => {
             const type = event.target.value as StretchModelType;
-            // The layered stretch carries colour by luminance itself, so it
+            // A layered stretch carries colour by luminance itself, so it
             // takes no color strategy and refuses unlinked channels.
             onChange({
               ...request,
               model: defaultStretchModel(type),
-              color_strategy: type === 'layered' ? 'linked' : request.color_strategy,
+              color_strategy: isLayeredStretch(type) ? 'linked' : request.color_strategy,
             });
           }}
         >
@@ -100,7 +101,7 @@ export default function StackStretchStageEditor({
           ))}
         </select>
       </label>
-      {channels === 3 && model.type !== 'layered' && (
+      {channels === 3 && !isLayeredStretch(model.type) && (
         <label className="stack-stretch-field stack-stretch-strategy">
           <span>Color</span>
           <select
@@ -225,6 +226,49 @@ export default function StackStretchStageEditor({
               disabled={disabled} onChange={(lightness_mask) => updateModel({ lightness_mask })} />
           </>}
         </>}
+      </>}
+      {model.type === 'layered-hdr' && <>
+        <NumberField controlLabel={label} label="Background" value={model.target_background}
+          min={0.05} max={0.5} step={0.01} disabled={disabled}
+          onChange={(target_background) => updateModel({ target_background })} />
+        <NumberField controlLabel={label} label="Black point" value={model.aggressiveness}
+          min={0} max={1} step={0.05} disabled={disabled}
+          onChange={(aggressiveness) => updateModel({ aggressiveness })} />
+        <NumberField controlLabel={label} label="Contrast" value={model.contrast_recovery}
+          min={0} max={1} step={0.05} disabled={disabled}
+          onChange={(contrast_recovery) => updateModel({ contrast_recovery })} />
+        <NumberField controlLabel={label} label="Knee" value={model.knee}
+          min={0.5} max={0.95} step={0.01} disabled={disabled}
+          onChange={(knee) => updateModel({ knee })} />
+        <NumberField controlLabel={label} label="Core compression" value={model.core_compression}
+          min={0} max={1} step={0.05} disabled={disabled}
+          onChange={(core_compression) => updateModel({ core_compression })} />
+        <NumberField controlLabel={label} label="Core from, σ" value={model.core_threshold}
+          min={10} max={500} step={5} disabled={disabled}
+          onChange={(core_threshold) => updateModel({ core_threshold })} />
+        <NumberField controlLabel={label} label="Core size, px" value={model.core_scale}
+          min={2} max={64} step={1} disabled={disabled}
+          onChange={(core_scale) => updateModel({ core_scale })} />
+        <NumberField controlLabel={label} label="Sky floor" value={model.sky_floor}
+          min={0} max={0.5} step={0.01} disabled={disabled}
+          onChange={(sky_floor) => updateModel({ sky_floor })} />
+        <p className="stack-stretch-note stack-stretch-help">
+          <strong>Background</strong> is the brightness the sky's median is stretched to.{' '}
+          <strong>Black point</strong> sets how close to the sky the black point is: 6 robust
+          sigmas below the sky's median at 0, and 1.5 at 1.{' '}
+          <strong>Contrast</strong> keeps more local contrast on bright structure.{' '}
+          <strong>Knee</strong> is the brightness above which the curve rolls off toward white.{' '}
+          <strong>Core compression</strong> lowers the broad brightness of a bright core, such as
+          a galaxy's center, and keeps the detail in it; 0 compresses nothing.{' '}
+          <strong>Core from, σ</strong> is how far above the sky the compression starts, in
+          robust sigmas of the sky's noise.{' '}
+          <strong>Core size, px</strong> is the size of the structure that is compressed: about
+          a third of the bright object's radius.{' '}
+          <strong>Sky floor</strong> is the stretched level drawn as black; 0 keeps every level.
+          Color follows luminance, so this stretch has no Color choice. PSF Guard's previews
+          are SDR, so the brightest structure rolls off to white here. PSF Studio draws the
+          same stretch above SDR white when the picture's HDR is on.
+        </p>
       </>}
       {model.type === 'auto-mtf' && <>
         <NumberField controlLabel={label} label="Target median" value={model.target_median}

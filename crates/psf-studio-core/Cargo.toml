@@ -11,6 +11,37 @@ description = "What PSF Guard and PSF Studio share: the Studio document model, i
 # its own workspace by path, so both programs read and write the same
 # documents and stores with the same code.
 
+[features]
+# Seiza's learned noise model as a processing tool: `noise_model`. It runs
+# through ONNX Runtime, which is opened from a library on disk at run time,
+# so the feature links nothing native. PSF Guard turns it on; PSF Studio
+# does once it runs the model itself.
+noise-model = ["dep:seiza-model", "dep:dirs", "dep:rayon"]
+# Color calibration against Gaia and the plate solve of a stack file
+# (`calibration`): they read Seiza's catalogs through the `seiza` crate,
+# which seiza-compose already builds.
+calibration = ["dep:seiza", "dep:tracing"]
+# Installing what the two programs read: Seiza's catalogs from its hosted
+# downloads (`catalog_install`), ONNX Runtime from its release archive and
+# the noise model from Seiza's manifest (`noise_model::install`), each
+# checked against the hash on record (`verified_download`). It brings an
+# HTTP client and tokio, so a caller without a runtime starts one.
+downloads = [
+    "noise-model",
+    "seiza-model/download",
+    "dep:seiza-download",
+    "dep:reqwest",
+    "dep:tokio",
+    "dep:tar",
+    "dep:zip",
+    "dep:flate2",
+    "dep:tracing",
+]
+
+# A picture as one stand-alone file (`workspace`): a tar archive of its
+# document, history, layer files and stacks.
+workspace = ["dep:tar"]
+
 [dependencies]
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -19,16 +50,39 @@ thiserror = "2"
 half = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 sha2 = "0.11"
+# Catalogs, plate solving and the WCS, for `calibration`. In PSF Studio's
+# workspace it is patched to the commit seiza-compose is pinned to, so the
+# two agree on their types.
+seiza = { version = "0.58.0", optional = true }
+tracing = { version = "0.1", optional = true }
 seiza-background = "0.4.0"
 # Pinned to the Seiza commit on main that added it, as PSF Guard and PSF
 # Studio pin it, until a release has it.
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "def5cc3785e1564f783d86cfe8998cc7e19043a6", default-features = false }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2", default-features = false }
 seiza-deconvolution = "0.3.0"
-seiza-fits = "0.9.0"
-seiza-image-io = "0.14.0"
-seiza-stacking = "0.65.0"
-seiza-stretch = "0.4.0"
-seiza-xisf = "0.10.0"
+seiza-fits = "0.10.0"
+seiza-image-io = "0.15.0"
+seiza-stacking = "0.66.0"
+seiza-stretch = "0.5.0"
+# Without `download`: PSF Guard installs the model, and this crate only
+# runs it.
+seiza-model = { version = "0.9.0", default-features = false, optional = true }
+dirs = { version = "7.0", optional = true }
+seiza-download = { version = "0.12.1", optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"], optional = true }
+tokio = { version = "1", features = ["fs", "io-util", "rt", "time", "macros"], optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
+flate2 = { version = "1", optional = true }
+rayon = { version = "1", optional = true }
+seiza-xisf = "0.11.0"
+tempfile = "3"
+
+# Ending a tool's whole process group on Stop.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
+# The download tests serve their files from a local server.
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }

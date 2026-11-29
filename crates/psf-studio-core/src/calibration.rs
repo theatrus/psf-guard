@@ -1,0 +1,1205 @@
+//! Color calibration of red, green and blue against Gaia, and the plate
+//! solve it rests on.
+//!
+//! Seiza does the work: `seiza_compose::calibrate_color_image` fits the
+//! colors of the stars it measures against their Gaia BP-RP colors, and
+//! `seiza::image_solve::solve_image` solves a stack file. This module is
+//! what PSF Guard and PSF Studio share around them:
+//!
+//! - the settings of a calibration and what it reports;
+//! - [`calibrate_channels`], which calibrates three registered channels in
+//!   place, and [`measure_color_gains`], which gives the gains alone for a
+//!   caller that holds several states of each channel;
+//! - the plate solve a picture's sources folder keeps for its first stack
+//!   ([`write_solve`], [`read_solve`]), and [`solve_stack_file`], which
+//!   makes one for a stack a person has as a file;
+//! - [`calibrate_colors`], the Color calibration step of a picture being
+//!   prepared, in the shape [`crate::prepare::Prepare::calibrate`] takes;
+//! - where the catalogs are ([`GaiaSource`], [`catalog_files`]).
+//!
+//! The catalogs are files on this computer. Neither function downloads
+//! anything.
+
+use crate::channels::RegisteredChannels;
+use crate::color::{interleave, StackColorRole};
+use crate::prepare::{write_atomically, Calibration, SOURCES_FILE};
+use crate::studio::{flow_operations, Document, StageKind, StepKind};
+use seiza::catalog::PhotometryCatalog;
+use seiza_compose::{ColorCalibrationOptions, GaiaColors, SOLAR_BP_RP};
+use seiza_stacking::{AffineTransform, LinearImage, ReferenceRegion};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// What a color request asks of calibration. RGB and LRGB requests without
+/// this get the defaults: calibrated, sky neutral, white like the Sun.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StackColorCalibration {
+    #[serde(default = "enabled")]
+    pub enabled: bool,
+    /// Offset each channel so the sky is the same gray in all three.
+    #[serde(default = "enabled")]
+    pub neutralize_background: bool,
+    #[serde(default)]
+    pub white_reference: StackColorWhiteReference,
+}
+
+const fn enabled() -> bool {
+    true
+}
+
+impl Default for StackColorCalibration {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            neutralize_background: true,
+            white_reference: StackColorWhiteReference::Solar,
+        }
+    }
+}
+
+impl StackColorCalibration {
+    pub fn validate(&self) -> Result<(), String> {
+        let bp_rp = self.white_reference.bp_rp();
+        if !bp_rp.is_finite() || !(-0.5..=4.0).contains(&bp_rp) {
+            return Err("The white reference's Gaia BP-RP color must be between -0.5 and 4".into());
+        }
+        Ok(())
+    }
+
+    /// The settings as Seiza takes them.
+    pub fn options(&self) -> ColorCalibrationOptions {
+        ColorCalibrationOptions {
+            white_bp_rp: self.white_reference.bp_rp(),
+            neutralize_background: self.neutralize_background,
+            ..ColorCalibrationOptions::default()
+        }
+    }
+}
+
+/// The star color rendered white.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackColorWhiteReference {
+    /// A G2V star like the Sun.
+    #[default]
+    Solar,
+    /// A Gaia BP-RP color.
+    BpRp(f32),
+}
+
+impl StackColorWhiteReference {
+    /// The Gaia BP-RP color of the reference.
+    pub fn bp_rp(self) -> f32 {
+        match self {
+            Self::Solar => SOLAR_BP_RP,
+            Self::BpRp(value) => value,
+        }
+    }
+}
+
+/// Why a picture was not color calibrated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackColorCalibrationSkipReason {
+    /// The reference frame has no fresh pixel solve.
+    NoPlateSolve,
+    /// The generated mosaic canvas has no usable pixel solve.
+    NoMosaicSolve,
+    /// No Gaia photometry catalog is installed.
+    NoGaiaCatalog,
+    /// Too few Gaia stars measured cleanly for the fits.
+    TooFewStars,
+    /// Anything else; `detail` says what.
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StackColorCalibrationSkip {
+    pub reason: StackColorCalibrationSkipReason,
+    pub detail: String,
+}
+
+impl StackColorCalibrationSkip {
+    pub fn new(reason: StackColorCalibrationSkipReason, detail: impl Into<String>) -> Self {
+        Self {
+            reason,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// A straight-line fit of an instrumental color against Gaia BP-RP.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StackColorFit {
+    /// Instrumental color, in magnitudes, at BP-RP = 0.
+    pub intercept: f64,
+    /// Magnitudes of instrumental color per magnitude of BP-RP.
+    pub slope: f64,
+    /// Robust scatter of the stars about the line, in magnitudes.
+    pub scatter: f64,
+    pub stars: usize,
+}
+
+impl From<seiza_compose::ColorFit> for StackColorFit {
+    fn from(fit: seiza_compose::ColorFit) -> Self {
+        Self {
+            intercept: fit.intercept,
+            slope: fit.slope,
+            scatter: fit.scatter,
+            stars: fit.stars,
+        }
+    }
+}
+
+/// The gains and offsets a calibration applied, and the evidence for them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StackColorCalibrationReport {
+    /// Multipliers for R, G, B on the normalized channels; green's is 1.
+    pub gains: [f32; 3],
+    /// Offsets added after the gains to neutralize the sky; zero without it.
+    pub offsets: [f32; 3],
+    /// Each channel's sky median before calibration.
+    pub background: [f32; 3],
+    pub white_bp_rp: f32,
+    /// `-2.5 log10(R / G)` against BP-RP.
+    pub red_fit: StackColorFit,
+    /// `-2.5 log10(B / G)` against BP-RP.
+    pub blue_fit: StackColorFit,
+    pub aperture_radius: f64,
+    /// Gaia stars on the image, and those measured cleanly in all channels.
+    pub stars_offered: usize,
+    pub stars_measured: usize,
+    /// Stars behind the weaker of the two fits.
+    pub stars_used: usize,
+    /// The channels had stretches of their own and were stretched one by
+    /// one after calibration, which pulls each toward its own median and
+    /// undoes most of the balance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stretched_separately: bool,
+}
+
+/// What color calibration did for one picture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum StackColorCalibrationOutcome {
+    Calibrated(StackColorCalibrationReport),
+    Skipped(StackColorCalibrationSkip),
+}
+
+impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutcome {
+    fn from(outcome: seiza_compose::ColorCalibrationOutcome) -> Self {
+        use seiza_compose::ColorCalibrationSkipReason as Seiza;
+        match outcome {
+            seiza_compose::ColorCalibrationOutcome::Calibrated(calibration) => {
+                Self::Calibrated(StackColorCalibrationReport {
+                    gains: calibration.gains,
+                    offsets: calibration.offsets,
+                    background: calibration.background,
+                    white_bp_rp: calibration.white_bp_rp,
+                    red_fit: calibration.red_fit.into(),
+                    blue_fit: calibration.blue_fit.into(),
+                    aperture_radius: calibration.aperture_radius,
+                    stars_offered: calibration.stars_offered,
+                    stars_measured: calibration.stars_measured,
+                    stars_used: calibration.red_fit.stars.min(calibration.blue_fit.stars),
+                    stretched_separately: false,
+                })
+            }
+            seiza_compose::ColorCalibrationOutcome::Skipped(skip) => {
+                let reason = match skip.reason {
+                    Seiza::NoSolution => StackColorCalibrationSkipReason::NoPlateSolve,
+                    Seiza::NoCatalog => StackColorCalibrationSkipReason::NoGaiaCatalog,
+                    Seiza::NoStars | Seiza::TooFewStars => {
+                        StackColorCalibrationSkipReason::TooFewStars
+                    }
+                    Seiza::NotRgb | Seiza::InvalidOptions | Seiza::FitFailed => {
+                        StackColorCalibrationSkipReason::Failed
+                    }
+                };
+                Self::Skipped(StackColorCalibrationSkip::new(reason, skip.detail))
+            }
+        }
+    }
+}
+
+impl StackColorCalibrationOutcome {
+    /// A skip for something found before Seiza ran.
+    pub fn skipped(reason: StackColorCalibrationSkipReason, detail: impl Into<String>) -> Self {
+        Self::Skipped(StackColorCalibrationSkip::new(reason, detail))
+    }
+
+    pub fn is_calibrated(&self) -> bool {
+        matches!(self, Self::Calibrated(_))
+    }
+}
+
+/// Render neutral the pixels of calibrated RGB `image` that `clipped` marks,
+/// when there is a map. One that does not fit the image, as a stack whose
+/// map was written for another grid, is logged and left out: the image
+/// stays calibrated, only its clipped cores keep the gains' tint.
+pub fn neutralize_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
+    if let Some(clipped) = clipped
+        && let Err(error) = seiza_compose::neutralize_clipped(image, clipped)
+    {
+        tracing::warn!("Not rendering clipped pixels neutral: {error}");
+    }
+}
+
+/// Calibrate the registered red, green and blue channels in place against
+/// `catalog`, through `wcs`, the solution of their shared grid. Seiza
+/// leaves the channels as they were when it cannot calibrate.
+pub fn calibrate_channels(
+    channels: [&mut LinearImage; 3],
+    wcs: &seiza::Wcs,
+    catalog: &PhotometryCatalog,
+    settings: &StackColorCalibration,
+    clipped: Option<&LinearImage>,
+) -> StackColorCalibrationOutcome {
+    let [red, green, blue] = channels;
+    let mut rgb = match interleave(red, green, blue) {
+        Ok(rgb) => rgb,
+        Err(error) => {
+            return StackColorCalibrationOutcome::skipped(
+                StackColorCalibrationSkipReason::Failed,
+                error,
+            );
+        }
+    };
+    let outcome = seiza_compose::calibrate_color_image(
+        &mut rgb,
+        Some(wcs),
+        GaiaColors::Catalog(catalog),
+        &settings.options(),
+    );
+    if outcome.calibration().is_some() {
+        neutralize_clipped(&mut rgb, clipped);
+        for (channel, image) in [red, green, blue].into_iter().enumerate() {
+            for (sample, pixel) in image.data.iter_mut().zip(rgb.data.as_chunks::<3>().0) {
+                *sample = pixel[channel];
+            }
+        }
+    }
+    outcome.into()
+}
+
+/// A TAN solution as PSF Guard's API and a kept solve write it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WcsResponse {
+    pub crval: [f64; 2],
+    pub crpix: [f64; 2],
+    pub cd: [[f64; 2]; 2],
+    pub ctype: [String; 2],
+    pub cunit: [String; 2],
+    pub radesys: String,
+    pub equinox: f64,
+}
+
+impl WcsResponse {
+    /// A TAN solution in ICRS degrees, as a solve of pixels gives it.
+    pub fn tan(wcs: &seiza::Wcs) -> Self {
+        Self {
+            crval: [wcs.crval.0, wcs.crval.1],
+            crpix: [wcs.crpix.0, wcs.crpix.1],
+            cd: wcs.cd,
+            ctype: ["RA---TAN".into(), "DEC--TAN".into()],
+            cunit: ["deg".into(), "deg".into()],
+            radesys: "ICRS".into(),
+            equinox: 2000.0,
+        }
+    }
+}
+
+/// The solution Seiza computes with, from one a response or a kept solve
+/// holds.
+pub fn wcs_from_response(response: &WcsResponse) -> seiza::Wcs {
+    seiza::Wcs {
+        crval: (response.crval[0], response.crval[1]),
+        crpix: (response.crpix[0], response.crpix[1]),
+        cd: response.cd,
+        sip: None,
+    }
+}
+
+/// The solution of the grid every channel is registered to, or of the part
+/// of it a composition kept: the reference frame's solve carried through
+/// the stack's layout, `source_to_output`, and the crop.
+pub fn carry_wcs(
+    wcs: &seiza::Wcs,
+    source_to_output: AffineTransform,
+    crop: Option<ReferenceRegion>,
+) -> Result<seiza::Wcs, String> {
+    let mut source_to_image = source_to_output;
+    if let Some(region) = crop {
+        source_to_image = source_to_image.then(AffineTransform {
+            translation_x: -(region.x as f64),
+            translation_y: -(region.y as f64),
+            ..AffineTransform::IDENTITY
+        });
+    }
+    seiza_compose::transform_wcs(wcs, source_to_image)
+        .map_err(|error| format!("The reference solve does not carry to the stack: {error}"))
+}
+
+/// What a stack's sky layout says its integration is: `source` of a
+/// generated mosaic canvas.
+pub const MOSAIC_CANVAS: &str = "mosaic canvas";
+
+/// Whether a stack's sky layout, by its `source`, is a mosaic's: its grid
+/// is the generated canvas, which its reference frame's solve does not
+/// cover.
+pub fn is_mosaic_source(source: &str) -> bool {
+    source == MOSAIC_CANVAS
+}
+
+/// How a stack lies on the sky relative to its reference frame: what a
+/// stack's record keeps as `sky_orientation`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkyLayout {
+    /// What decided the layout; [`MOSAIC_CANVAS`] for a mosaic.
+    pub source: String,
+    pub output_width: usize,
+    pub output_height: usize,
+    /// From the reference frame's pixels to the stack's.
+    pub source_to_output: AffineTransform,
+}
+
+/// What [`measure_color_gains`] found.
+pub struct ColorGains {
+    /// What the calibration did, with its evidence, or why it did not run.
+    pub outcome: StackColorCalibrationOutcome,
+    /// The multipliers of red, green and blue that calibrate them, when
+    /// the calibration ran. Green's is 1.
+    pub gains: Option<[f32; 3]>,
+}
+
+/// Measures the gains that calibrate registered red, green and blue
+/// channels against Gaia: the step PSF Guard's color previews run, without
+/// its sky offsets.
+///
+/// `reference` is the plate solve of the reference frame of the stack whose
+/// grid the channels are on, and `layout` that stack's sky layout. The
+/// channels are measured as given and not changed, so a caller applies the
+/// gains to every state of a channel it holds: as stacked, after its
+/// tools, its stars, and with its background corrected. The channels
+/// measured must still have their stars.
+pub fn measure_color_gains(
+    channels: [&LinearImage; 3],
+    reference: &seiza::Wcs,
+    layout: &SkyLayout,
+    catalog: &PhotometryCatalog,
+    settings: &StackColorCalibration,
+) -> ColorGains {
+    let skipped = |detail: String| ColorGains {
+        outcome: StackColorCalibrationOutcome::skipped(
+            StackColorCalibrationSkipReason::Failed,
+            detail,
+        ),
+        gains: None,
+    };
+    if (channels[0].width, channels[0].height) != (layout.output_width, layout.output_height) {
+        return skipped("the stack's sky layout does not match its pixels".into());
+    }
+    let wcs = match carry_wcs(reference, layout.source_to_output, None) {
+        Ok(wcs) => wcs,
+        Err(error) => return skipped(error),
+    };
+    // Gains alone: a sky offset belongs to one state of a channel, and the
+    // background step already levels the sky of the corrected state.
+    let settings = StackColorCalibration {
+        neutralize_background: false,
+        ..*settings
+    };
+    let [mut red, mut green, mut blue] = channels.map(Clone::clone);
+    let outcome = calibrate_channels(
+        [&mut red, &mut green, &mut blue],
+        &wcs,
+        catalog,
+        &settings,
+        None,
+    );
+    let gains = outcome.is_calibrated().then(|| {
+        let ratio = |before: &LinearImage, after: &LinearImage| -> f32 {
+            let (mut was, mut is) = (0.0f64, 0.0f64);
+            for (a, b) in before.data.iter().zip(&after.data) {
+                if a.is_finite() && b.is_finite() {
+                    was += f64::from(*a);
+                    is += f64::from(*b);
+                }
+            }
+            if was.abs() > f64::EPSILON {
+                (is / was) as f32
+            } else {
+                1.0
+            }
+        };
+        let measured = [
+            ratio(channels[0], &red),
+            ratio(channels[1], &green),
+            ratio(channels[2], &blue),
+        ];
+        // Green is the anchor, whatever common scale Seiza applied.
+        let green = if measured[1].abs() > f32::EPSILON {
+            measured[1]
+        } else {
+            1.0
+        };
+        measured.map(|gain| gain / green)
+    });
+    ColorGains { outcome, gains }
+}
+
+// ---- the plate solve a sources folder keeps ---------------------------
+
+/// The file in a sources folder that holds the plate solve of the first
+/// stack's reference frame, with the stack it solves.
+pub const SOLVE_FILE: &str = "reference-solve.json";
+
+/// The identity of a stack as a kept solve records it: a solve is used
+/// only for the build of the stack it was made for.
+pub fn stack_identity(job: &str, group: u64, revision: &str) -> String {
+    format!("{job}:{group}:{revision}")
+}
+
+/// Keeps `solution`, the plate solve of the stack `identity` names, in the
+/// sources folder. `solution` is written whole, so a solve PSF Guard's
+/// server answered keeps everything the server said.
+pub fn write_solve(folder: &Path, identity: &str, solution: &impl Serialize) -> anyhow::Result<()> {
+    let record = serde_json::json!({ "stack": identity, "solution": solution });
+    write_atomically(&folder.join(SOLVE_FILE), serde_json::to_string(&record)?)
+}
+
+/// The plate solve the sources folder keeps for the stack `identity`
+/// names. `None` when there is none, or the one kept was made for another
+/// stack or another build of this one.
+pub fn read_solve<T: DeserializeOwned>(folder: &Path, identity: &str) -> Option<T> {
+    let text = std::fs::read_to_string(folder.join(SOLVE_FILE)).ok()?;
+    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if record["stack"].as_str() != Some(identity) {
+        return None;
+    }
+    serde_json::from_value(record["solution"].clone()).ok()
+}
+
+/// What calibration reads of a kept solve. PSF Guard's server writes more,
+/// which is kept in the file and not read here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeptSolve {
+    pub wcs: WcsResponse,
+    #[serde(default)]
+    pub image_width: u32,
+    #[serde(default)]
+    pub image_height: u32,
+    #[serde(default)]
+    pub matched_stars: usize,
+    #[serde(default)]
+    pub rms_arcsec: f64,
+    #[serde(default)]
+    pub pixel_scale_arcsec_per_pixel: f64,
+}
+
+/// The first stack of a picture, whose grid every channel is registered
+/// to: what a kept solve is checked against, and how the stack lies on the
+/// sky.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FirstStack {
+    /// See [`stack_identity`].
+    pub identity: String,
+    /// `None` for a stack built before layouts were recorded.
+    pub layout: Option<SkyLayout>,
+}
+
+impl FirstStack {
+    /// The first stack as a sources folder lists it, from one record of
+    /// its `sources.json`.
+    pub fn from_record(record: &serde_json::Value) -> Result<Self, String> {
+        let text = |key: &str| {
+            record[key]
+                .as_str()
+                .ok_or_else(|| format!("the first stack's record has no {key}"))
+        };
+        Ok(Self {
+            identity: stack_identity(
+                text("job_id")?,
+                record["group_index"].as_u64().unwrap_or(0),
+                text("artifact_revision")?,
+            ),
+            layout: serde_json::from_value(record["sky_orientation"].clone()).ok(),
+        })
+    }
+
+    /// The first stack a sources folder lists.
+    pub fn read(folder: &Path) -> Result<Self, String> {
+        let listing = folder.join(SOURCES_FILE);
+        let text = std::fs::read_to_string(&listing)
+            .map_err(|error| format!("{}: {error}", listing.display()))?;
+        let records: Vec<serde_json::Value> = serde_json::from_str(&text)
+            .map_err(|error| format!("{}: {error}", listing.display()))?;
+        Self::from_record(
+            records
+                .first()
+                .ok_or_else(|| format!("{} lists no stacks", listing.display()))?,
+        )
+    }
+}
+
+// ---- catalogs ---------------------------------------------------------
+
+/// Where the catalogs are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum GaiaSource {
+    /// Seiza's standard places: the catalog's environment variable, beside
+    /// the program, then the folders `seiza setup` and PSF Guard's Settings
+    /// install into ([`seiza::data_paths::search_dirs`]).
+    #[default]
+    Standard,
+    /// A catalog file, or a folder that holds the catalogs.
+    At(PathBuf),
+}
+
+impl GaiaSource {
+    fn given(&self) -> Option<&Path> {
+        match self {
+            Self::Standard => None,
+            Self::At(path) => Some(path),
+        }
+    }
+
+    /// Where Studio looked, in words, for a reason a person reads.
+    fn looked(&self) -> String {
+        match self {
+            Self::At(path) => path.display().to_string(),
+            Self::Standard => seiza::data_paths::search_dirs()
+                .iter()
+                .map(|folder| folder.display().to_string())
+                .collect::<Vec<_>>()
+                .join(" and "),
+        }
+    }
+
+    /// Opens the Gaia photometry catalog. The error names the file and
+    /// where it was looked for.
+    pub fn photometry(&self) -> Result<PhotometryCatalog, String> {
+        let missing = || {
+            format!(
+                "the Gaia photometry catalog ({GAIA_PHOTOMETRY_FILE}) is not installed; looked in {}",
+                self.looked()
+            )
+        };
+        let path = seiza::data_paths::gaia_photometry(self.given())
+            .map_err(|error| format!("{}: {error}", missing()))?
+            .ok_or_else(missing)?;
+        PhotometryCatalog::open(&path).map_err(|error| {
+            format!(
+                "the Gaia photometry catalog {} could not be read: {error}",
+                path.display()
+            )
+        })
+    }
+}
+
+/// The Gaia photometry catalog's file name.
+pub const GAIA_PHOTOMETRY_FILE: &str = "stars-gaia-photometry.bin";
+
+/// The folder Seiza's catalogs are installed into on this computer: the
+/// one `SEIZA_CATALOG_DIR` gives, or Seiza's own data folder. PSF Guard's
+/// Settings and PSF Studio's both install there, and
+/// [`GaiaSource::Standard`] reads it.
+pub fn standard_catalog_folder() -> PathBuf {
+    seiza::data_paths::default_catalog_dir()
+}
+
+/// One catalog Studio reads, and whether it is on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CatalogFile {
+    /// What the catalog is, as a person reads it.
+    pub name: &'static str,
+    /// What it is for.
+    pub used_for: &'static str,
+    /// Whether the work it is for cannot run without it.
+    pub required: bool,
+    /// The file, when it is installed.
+    pub path: Option<PathBuf>,
+    /// Its size in bytes, when it is installed.
+    pub bytes: Option<u64>,
+}
+
+/// The catalogs color calibration and plate solving read, each with where
+/// it is on this computer, if it is: for a page that shows what is
+/// installed and what is missing.
+pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
+    let given = source.given();
+    let found = |name, used_for, required, path: Option<PathBuf>| CatalogFile {
+        name,
+        used_for,
+        required,
+        bytes: path
+            .as_ref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map(|file| file.len()),
+        path,
+    };
+    vec![
+        found(
+            "Gaia photometry",
+            "color calibration",
+            true,
+            seiza::data_paths::gaia_photometry(given).ok().flatten(),
+        ),
+        found(
+            "Star catalog",
+            "plate solving a stack file",
+            true,
+            seiza::data_paths::star_data(given).ok(),
+        ),
+        found(
+            "Blind index",
+            "plate solving a stack file that records no pointing",
+            false,
+            seiza::data_paths::blind_index(given).ok().flatten(),
+        ),
+    ]
+}
+
+// ---- the Color calibration step ---------------------------------------
+
+/// Runs a document's Color calibration step on a picture being prepared:
+/// measures the gains of red, green and blue against Gaia on the stacks as
+/// registered, and applies them to every state of the three channels.
+///
+/// `first` is the picture's first stack, and `sources_folder` the folder
+/// that keeps its plate solve. A picture that cannot be calibrated is left
+/// as it is, with the reason: a mosaic, a first stack with no kept solve,
+/// or a computer without the Gaia photometry catalog.
+pub fn calibrate_colors(
+    prepared: &mut RegisteredChannels,
+    first: &FirstStack,
+    sources_folder: &Path,
+    document: &Document,
+    gaia: &GaiaSource,
+) -> Calibration {
+    const RGB: [StackColorRole; 3] = [
+        StackColorRole::Red,
+        StackColorRole::Green,
+        StackColorRole::Blue,
+    ];
+    let skipped = |why: String| Calibration::Skipped { why };
+    let step = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
+    if step.is_some_and(|step| !step.enabled) {
+        return Calibration::NotAsked;
+    }
+    let [Some(red), Some(green), Some(blue)] = RGB.map(|role| prepared.stacked(role)) else {
+        return Calibration::NotAsked;
+    };
+    let settings: StackColorCalibration = match step.map(|step| &step.kind) {
+        Some(StepKind::Operation { settings, .. }) if !settings.is_null() => {
+            match serde_json::from_value(settings.clone()) {
+                Ok(settings) => settings,
+                Err(error) => {
+                    return skipped(format!("the Color calibration step's settings: {error}"));
+                }
+            }
+        }
+        _ => StackColorCalibration::default(),
+    };
+    if !settings.enabled {
+        return Calibration::NotAsked;
+    }
+    let Some(layout) = first.layout.as_ref() else {
+        return skipped("the first stack records no sky layout".into());
+    };
+    // A mosaic's grid is the canvas, which its reference frame's solve
+    // does not cover; PSF Guard calibrates a mosaic with the canvas's own
+    // solve, which Studio does not make yet.
+    if is_mosaic_source(&layout.source) {
+        return skipped(
+            "a mosaic needs a solve of its canvas, which Studio does not make yet".into(),
+        );
+    }
+    let Some(solve) = read_solve::<KeptSolve>(sources_folder, &first.identity) else {
+        return skipped("the sources have no plate solve of the first stack".into());
+    };
+    let catalog = match gaia.photometry() {
+        Ok(catalog) => catalog,
+        Err(error) => return skipped(error),
+    };
+    let measured = measure_color_gains(
+        [&red, &green, &blue],
+        &wcs_from_response(&solve.wcs),
+        layout,
+        &catalog,
+        &settings,
+    );
+    match (measured.outcome, measured.gains) {
+        (StackColorCalibrationOutcome::Calibrated(report), Some(gains)) => {
+            for (role, gain) in RGB.into_iter().zip(gains) {
+                prepared.scale_channel(role, gain);
+            }
+            Calibration::Done {
+                neutral_sky: settings.neutralize_background,
+                gains,
+                stars: report.stars_used,
+            }
+        }
+        (StackColorCalibrationOutcome::Skipped(skip), _) => skipped(skip.detail),
+        (StackColorCalibrationOutcome::Calibrated(_), None) => {
+            skipped("no gains were measured".into())
+        }
+    }
+}
+
+// ---- solving a stack file ---------------------------------------------
+
+/// How long [`solve_stack_file`] searches before it gives up.
+const SOLVE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// The pixel scales a solve tries when nobody says the stack's, in
+/// arcseconds per pixel.
+const SOLVE_SCALES: (f64, f64) = (0.1, 20.0);
+/// How far from a given pixel scale a solve looks, as a factor each way.
+const SCALE_TOLERANCE: f64 = 1.25;
+
+/// What a person knows of where a stack points, which its header often
+/// does not keep.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PointingHint {
+    /// Right ascension and declination of the picture's middle, in ICRS
+    /// degrees.
+    pub center: Option<(f64, f64)>,
+    pub scale_arcsec_per_pixel: Option<f64>,
+}
+
+impl PointingHint {
+    fn scale(&self) -> Option<f64> {
+        self.scale_arcsec_per_pixel
+            .filter(|scale| scale.is_finite() && *scale > 0.0)
+    }
+}
+
+/// Plate solves a stack a person has as a file, FITS or XISF, on its own
+/// pixels.
+///
+/// With a center and a pixel scale in `hint`, Seiza first solves around
+/// them, which needs the star catalog alone. Otherwise, and when that
+/// finds nothing, Seiza solves the file with what its header says of where
+/// it points and its pixel scale, and blind when the header says nothing;
+/// a pixel scale in `hint` narrows the blind search. `catalogs` is a
+/// folder that holds the star catalog and the blind index, or `None` for
+/// Seiza's standard places. The error says which catalog is missing and
+/// where it was looked for, or why no solve was found.
+pub fn solve_stack_file(
+    path: &Path,
+    hint: PointingHint,
+    catalogs: Option<&Path>,
+) -> Result<KeptSolve, String> {
+    let source = catalogs.map_or(GaiaSource::Standard, |folder| GaiaSource::At(folder.into()));
+    let star_path = seiza::data_paths::star_data(catalogs).map_err(|_| {
+        format!(
+            "the star catalog (such as stars-deep-gaia17.bin) is not installed; looked in {}",
+            source.looked()
+        )
+    })?;
+    let limits = seiza::solve::SolveLimits::within(SOLVE_LIMIT);
+    let kept = |wcs: &seiza::Wcs, width: u32, height: u32, solution: &seiza::solve::Solution| {
+        let wcs = seiza::Wcs {
+            sip: None,
+            ..wcs.clone()
+        };
+        KeptSolve {
+            pixel_scale_arcsec_per_pixel: wcs.scale_arcsec_per_px(),
+            wcs: WcsResponse::tan(&wcs),
+            image_width: width,
+            image_height: height,
+            matched_stars: solution.matched_stars,
+            rms_arcsec: solution.rms_arcsec,
+        }
+    };
+
+    // Around where a person said the stack points.
+    if let (Some(center), Some(scale)) = (hint.center, hint.scale()) {
+        let near = (|| {
+            let image = seiza_image_io::read_astronomy(path).ok()?.image;
+            let (width, height) = (
+                u32::try_from(image.width).ok()?,
+                u32::try_from(image.height).ok()?,
+            );
+            let stars = seiza::image_solve::detect_on_stretch(
+                &image,
+                &seiza::detect::DetectConfig {
+                    max_stars: 600,
+                    ..Default::default()
+                },
+            );
+            let catalog = seiza::catalog::TileCatalog::open(&star_path).ok()?;
+            let found = seiza::prior::solve_with_prior(
+                &stars,
+                &catalog,
+                None,
+                &seiza::prior::SolvePrior {
+                    wcs: None,
+                    center: Some(center),
+                    scale_arcsec_px: Some(scale),
+                },
+                &seiza::blind::BlindParams {
+                    sip_order: 0,
+                    ..Default::default()
+                },
+                (width, height),
+                &limits,
+            )
+            .ok()?;
+            Some(kept(&found.solution.wcs, width, height, &found.solution))
+        })();
+        if let Some(solved) = near {
+            return Ok(solved);
+        }
+    }
+
+    let (min_scale, max_scale) = match hint.scale() {
+        Some(scale) => (scale / SCALE_TOLERANCE, scale * SCALE_TOLERANCE),
+        None => SOLVE_SCALES,
+    };
+    let solved = seiza::image_solve::solve_image(
+        path,
+        &seiza::image_solve::ImageSolveOptions {
+            catalog_directory: catalogs,
+            min_scale_arcsec_px: min_scale,
+            max_scale_arcsec_px: max_scale,
+            sip_order: 0,
+        },
+        &limits,
+    )
+    .map_err(|error| error.to_string())?;
+    // A header's own solution that no star confirmed may describe other
+    // pixels: only a solve of these pixels places Gaia's stars on them.
+    if solved.source == seiza::prior::SolveSource::HeaderUnchecked {
+        return Err(
+            "its stars matched no part of the sky, and its header's own solution could not be checked"
+                .into(),
+        );
+    }
+    Ok(kept(
+        &solved.solution.wcs,
+        solved.width,
+        solved.height,
+        &solved.solution,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio::StepRecord;
+
+    fn response() -> WcsResponse {
+        WcsResponse::tan(&seiza::Wcs {
+            crval: (299.9, 22.72),
+            crpix: (100.0, 80.0),
+            cd: [[-2.5e-4, 0.0], [0.0, 2.5e-4]],
+            sip: None,
+        })
+    }
+
+    fn kept() -> KeptSolve {
+        KeptSolve {
+            wcs: response(),
+            image_width: 200,
+            image_height: 160,
+            matched_stars: 120,
+            rms_arcsec: 0.3,
+            pixel_scale_arcsec_per_pixel: 0.9,
+        }
+    }
+
+    #[test]
+    fn a_kept_solve_is_read_only_for_the_stack_it_was_made_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let identity = stack_identity(&"a".repeat(64), 0, "r1");
+        assert_eq!(read_solve::<KeptSolve>(folder.path(), &identity), None);
+        // A server's solve says more than calibration reads; all of it is
+        // kept in the file.
+        let mut whole = serde_json::to_value(kept()).unwrap();
+        whole["footprint"] = serde_json::json!([[299.0, 22.0]]);
+        write_solve(folder.path(), &identity, &whole).unwrap();
+        assert_eq!(
+            read_solve::<KeptSolve>(folder.path(), &identity),
+            Some(kept())
+        );
+        let text = std::fs::read_to_string(folder.path().join(SOLVE_FILE)).unwrap();
+        assert!(text.contains("footprint"));
+        // Another build of the stack, or another stack, has no solve here.
+        let rebuilt = stack_identity(&"a".repeat(64), 0, "r2");
+        assert_eq!(read_solve::<KeptSolve>(folder.path(), &rebuilt), None);
+        let other = stack_identity(&"b".repeat(64), 0, "r1");
+        assert_eq!(read_solve::<KeptSolve>(folder.path(), &other), None);
+        // The solution a kept solve gives Seiza is the one written.
+        let wcs = wcs_from_response(&kept().wcs);
+        assert_eq!(wcs.crval, (299.9, 22.72));
+        assert_eq!(wcs.cd[1][1], 2.5e-4);
+    }
+
+    #[test]
+    fn the_first_stack_is_read_from_the_sources_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(FirstStack::read(folder.path()).is_err());
+        let record = serde_json::json!({
+            "role": "red",
+            "job_id": "c".repeat(64),
+            "group_index": 2,
+            "artifact_revision": "r7",
+            "sky_orientation": {
+                "convention": "source_frame",
+                "version": 1,
+                "source": "file",
+                "output_width": 200,
+                "output_height": 160,
+                "source_to_output": AffineTransform::IDENTITY,
+            },
+        });
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::to_string(&[&record, &serde_json::json!({ "role": "green" })]).unwrap(),
+        )
+        .unwrap();
+        let first = FirstStack::read(folder.path()).unwrap();
+        assert_eq!(first.identity, format!("{}:2:r7", "c".repeat(64)));
+        let layout = first.layout.unwrap();
+        assert_eq!((layout.output_width, layout.output_height), (200, 160));
+        assert!(!is_mosaic_source(&layout.source));
+        // A stack built before layouts were recorded has none.
+        let mut older = record.clone();
+        older["sky_orientation"] = serde_json::Value::Null;
+        assert_eq!(FirstStack::from_record(&older).unwrap().layout, None);
+        assert!(FirstStack::from_record(&serde_json::json!({ "role": "red" })).is_err());
+    }
+
+    /// Three registered channels of one gray level, 200 by 160.
+    fn registered() -> RegisteredChannels {
+        RegisteredChannels::flat_for_tests(
+            200,
+            160,
+            &[
+                (StackColorRole::Red, 0.2),
+                (StackColorRole::Green, 0.2),
+                (StackColorRole::Blue, 0.2),
+            ],
+        )
+    }
+
+    fn layout(source: &str) -> Option<SkyLayout> {
+        Some(SkyLayout {
+            source: source.into(),
+            output_width: 200,
+            output_height: 160,
+            source_to_output: AffineTransform::IDENTITY,
+        })
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_calibrated_says_why_and_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let nowhere = GaiaSource::At(folder.path().join("no-catalogs"));
+        let document = crate::prepare::new_document(
+            "test",
+            &[
+                StackColorRole::Red,
+                StackColorRole::Green,
+                StackColorRole::Blue,
+            ],
+        )
+        .unwrap();
+        let identity = stack_identity(&"a".repeat(64), 0, "r1");
+        let first = |layout| FirstStack {
+            identity: identity.clone(),
+            layout,
+        };
+        let why = |calibration: Calibration| match calibration {
+            Calibration::Skipped { why } => why,
+            other => panic!("{other:?}"),
+        };
+        let mut prepared = registered();
+        let before = prepared.stacked(StackColorRole::Red).unwrap().data;
+
+        // No sky layout, then a mosaic, then no kept solve.
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(None),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(said.contains("no sky layout"), "{said}");
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout(MOSAIC_CANVAS)),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(said.contains("mosaic"), "{said}");
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout("file")),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(said.contains("no plate solve"), "{said}");
+
+        // A solve, and no catalog: the reason names the file and the place.
+        write_solve(folder.path(), &identity, &kept()).unwrap();
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout("file")),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
+        assert!(said.contains("no-catalogs"), "{said}");
+        assert_eq!(prepared.stacked(StackColorRole::Red).unwrap().data, before);
+
+        // The step turned off asks for nothing, with or without a solve.
+        let mut off = document.clone();
+        let step = off
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION)
+            .map(|step| step.id)
+            .expect("the default flow calibrates colors");
+        assert!(off.set_step_enabled(step, false));
+        assert!(matches!(
+            calibrate_colors(
+                &mut prepared,
+                &first(layout("file")),
+                folder.path(),
+                &off,
+                &nowhere
+            ),
+            Calibration::NotAsked
+        ));
+        // So does a picture without red, green and blue.
+        let mut narrow = RegisteredChannels::flat_for_tests(200, 160, &[(StackColorRole::Ha, 0.2)]);
+        assert!(matches!(
+            calibrate_colors(
+                &mut narrow,
+                &first(layout("file")),
+                folder.path(),
+                &document,
+                &nowhere
+            ),
+            Calibration::NotAsked
+        ));
+        // Settings that cannot be read are a reason, not a default.
+        let mut odd = document.clone();
+        let record = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::COLOR_CALIBRATION.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: serde_json::json!({ "enabled": "yes" }),
+        });
+        let _ = odd.remove_step(step);
+        odd.insert_step(StageKind::Linear, 0, record).unwrap();
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout("file")),
+            folder.path(),
+            &odd,
+            &nowhere,
+        ));
+        assert!(said.contains("settings"), "{said}");
+    }
+
+    #[test]
+    fn missing_catalogs_are_named_with_where_they_were_looked_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let empty = GaiaSource::At(folder.path().to_path_buf());
+        let error = empty.photometry().err().unwrap();
+        assert!(error.contains(GAIA_PHOTOMETRY_FILE), "{error}");
+        assert!(
+            error.contains(&folder.path().display().to_string()),
+            "{error}"
+        );
+        let listed = catalog_files(&empty);
+        assert_eq!(listed.len(), 3);
+        assert!(listed
+            .iter()
+            .all(|file| file.path.is_none() && file.bytes.is_none()));
+        // A file in the folder is found, with its size.
+        std::fs::write(folder.path().join(GAIA_PHOTOMETRY_FILE), b"not a catalog").unwrap();
+        let listed = catalog_files(&empty);
+        assert_eq!(listed[0].bytes, Some(13));
+        // One that is not a catalog says it could not be read.
+        let error = empty.photometry().err().unwrap();
+        assert!(error.contains("could not be read"), "{error}");
+        // A stack file is not solved without a star catalog.
+        let error = solve_stack_file(
+            Path::new("nothing.fits"),
+            PointingHint::default(),
+            Some(folder.path()),
+        )
+        .unwrap_err();
+        assert!(error.contains("star catalog"), "{error}");
+    }
+
+    /// Solves a real stack file with this computer's catalogs. Run with
+    /// `PSF_STUDIO_SOLVE_FILE=/path/to/stack.fits cargo test -p
+    /// psf-studio-core --features calibration -- --ignored a_real_stack`.
+    #[test]
+    #[ignore = "needs a stack file and Seiza's catalogs on this computer"]
+    fn a_real_stack_file_is_solved_with_the_installed_catalogs() {
+        let Some(file) = std::env::var_os("PSF_STUDIO_SOLVE_FILE") else {
+            return;
+        };
+        // `PSF_STUDIO_SOLVE_HINT=RA,DEC,SCALE` solves around a pointing.
+        let hint = std::env::var("PSF_STUDIO_SOLVE_HINT")
+            .ok()
+            .map(|hint| {
+                let numbers: Vec<f64> = hint
+                    .split(',')
+                    .filter_map(|number| number.trim().parse().ok())
+                    .collect();
+                PointingHint {
+                    center: Some((numbers[0], numbers[1])),
+                    scale_arcsec_per_pixel: Some(numbers[2]),
+                }
+            })
+            .unwrap_or_default();
+        let started = std::time::Instant::now();
+        let solved = solve_stack_file(Path::new(&file), hint, None).unwrap();
+        println!(
+            "solved in {:.1} s: {} stars, {:.2} arcsec RMS, {:.3} arcsec per pixel, center {:?}, {} x {}",
+            started.elapsed().as_secs_f64(),
+            solved.matched_stars,
+            solved.rms_arcsec,
+            solved.pixel_scale_arcsec_per_pixel,
+            solved.wcs.crval,
+            solved.image_width,
+            solved.image_height,
+        );
+        assert!(solved.matched_stars > 10);
+    }
+
+    #[test]
+    fn a_solution_is_carried_through_a_layout_and_a_crop() {
+        let wcs = wcs_from_response(&response());
+        let same = carry_wcs(&wcs, AffineTransform::IDENTITY, None).unwrap();
+        assert_eq!(same.crpix, wcs.crpix);
+        // A crop moves the reference pixel by its corner.
+        let cropped = carry_wcs(
+            &wcs,
+            AffineTransform::IDENTITY,
+            Some(ReferenceRegion {
+                x: 30,
+                y: 20,
+                width: 100,
+                height: 100,
+            }),
+        )
+        .unwrap();
+        assert!((cropped.crpix.0 - (wcs.crpix.0 - 30.0)).abs() < 1e-9);
+        assert!((cropped.crpix.1 - (wcs.crpix.1 - 20.0)).abs() < 1e-9);
+    }
+}

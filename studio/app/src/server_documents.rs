@@ -8,7 +8,7 @@
 //!
 //! Studio saves the document on this computer as it does without a server.
 //! A few seconds after edits stop, it also saves a new revision to the
-//! server, with the file an external editor saved at the Finish junction.
+//! server, with the files its file layers show.
 //! When the server cannot be reached, it keeps saving here and tries again
 //! later; it sends only the newest text. When another computer saved first,
 //! Studio keeps this computer's edits and offers **Save as a copy** or
@@ -22,7 +22,7 @@ use super::servers::{
     ServerRecord, StacksChanged,
 };
 use super::Studio;
-use crate::studio_model::{Document, JunctionState, StageKind};
+use crate::studio_model::Document;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -50,6 +50,8 @@ pub fn quit_after_saving(cx: &mut gpui::App) {
     })
     .detach();
 }
+/// The role of a revision's file that holds the picture's history.
+const HISTORY_ROLE: &str = "history";
 /// How long to wait before trying an unreachable server again.
 const RETRY: Duration = Duration::from_secs(30);
 /// How often a save also sends a new preview for the document list. The
@@ -118,6 +120,25 @@ pub fn text_hash(text: &str) -> String {
         .collect()
 }
 
+/// Whether `text` is the document the link's revision on the server holds.
+fn is_saved(link: &ServerLink, text: &str) -> bool {
+    link.document_id.is_some()
+        && link.revision.is_some()
+        && !link.opened
+        && link.sent.as_deref() == Some(text_hash(text).as_str())
+}
+
+/// Whether `id` is a document id as PSF Guard makes them: a UUID, written
+/// in lowercase with hyphens.
+pub fn is_document_id(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.hyphenated().to_string() == id)
+}
+
+/// The first eight hex digits of a document id, for a picture's name.
+fn short_id(id: &str) -> String {
+    id.chars().filter(|letter| *letter != '-').take(8).collect()
+}
+
 /// Where the server copy of a picture's document stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SaveState {
@@ -142,13 +163,13 @@ pub(super) struct ServerSave {
     pub state: Option<SaveState>,
     /// When the document text last changed, and its hash then.
     changed: Option<(Instant, String)>,
-    running: Option<Arc<Mutex<Option<Outcome>>>>,
+    running: Option<RunningSave>,
     /// Exports being sent to the project.
     exporting: Option<Arc<Mutex<Option<ExportOutcome>>>>,
     retry_after: Option<Instant>,
-    /// Exports to save to the project once the document is saved, each with
-    /// its preview when one was written.
-    exports: Vec<(PathBuf, Option<PathBuf>)>,
+    /// Exports to save to the project once their picture's document is
+    /// saved there.
+    exports: Vec<QueuedExport>,
     /// Whether an export is also saved to the project.
     pub export_to_project: bool,
     /// When the person asked to quit while changes were unsent.
@@ -165,6 +186,36 @@ pub(super) struct ServerSave {
 /// A preview asked of the render thread: its id, when it was asked, and
 /// the picture's peak once the request is made.
 type PreviewAsked = (u64, Instant, Arc<Mutex<Option<f32>>>);
+
+/// A save running on its own thread, with the picture it saves. Another
+/// picture may be open by the time it finishes, so its result is written
+/// to the link of the picture it was started for.
+struct RunningSave {
+    /// The document file of the picture the save is for.
+    document: PathBuf,
+    /// The picture's name as the save sent it.
+    name: String,
+    outcome: Arc<Mutex<Option<Outcome>>>,
+}
+
+/// An export waiting to be saved to its picture's project.
+struct QueuedExport {
+    /// The document file of the picture the export was made from.
+    document: PathBuf,
+    file: PathBuf,
+    /// The export's preview, when one was written.
+    preview: Option<PathBuf>,
+}
+
+/// Whether the exports of a picture can be saved to the project now.
+enum ExportLink {
+    /// The picture's document is on the server: the link to save them with.
+    Ready(ServerLink),
+    /// The picture's changes are still being saved.
+    Waiting,
+    /// The picture was closed before its changes reached the server.
+    Never,
+}
 
 /// A preview for a save: the render thread's image and the picture's peak.
 pub(super) struct SavePreview {
@@ -200,16 +251,33 @@ impl ServerSave {
     }
 }
 
-/// The edited file at the Finish junction, by hash, when there is one.
-fn edited_file(document: &Document) -> Option<(PathBuf, String)> {
-    match &document.stage(StageKind::Finish).junction.state {
-        JunctionState::Edited { path, edited, .. } => Some((path.clone(), edited.sha256.clone())),
-        _ => None,
+/// The role of a revision's file that a file layer shows. A revision has
+/// one such file for each content its file layers show.
+const LAYER_FILE_ROLE: &str = "layer-file";
+/// The role revisions saved before file layers gave the file an external
+/// editor saved. Opening such a revision fetches it as a layer's file.
+const EDITED_ROLE: &str = "edited";
+
+/// The files a document keeps in its files folder (what its file layers
+/// show, and the reference image of a background extraction): each
+/// content once, as its SHA-256, its name, and the name of the picture's
+/// copy in its files folder.
+fn layer_files(document: &Document) -> Vec<(String, String, String)> {
+    let mut files: Vec<(String, String, String)> = Vec::new();
+    for (_, file) in document.kept_files() {
+        if files.iter().all(|(sha, _, _)| *sha != file.stamp.sha256) {
+            files.push((
+                file.stamp.sha256.clone(),
+                file.name.clone(),
+                file.stored_name(),
+            ));
+        }
     }
+    files
 }
 
-/// The stacks a picture was made from, from the sources `psf-guard studio`
-/// wrote beside it.
+/// The stacks a picture was made from, from the sources folder written
+/// beside it when it was prepared.
 fn stacks_of(document: &Path) -> Value {
     let Some(stem) = document.file_stem() else {
         return json!([]);
@@ -240,8 +308,8 @@ fn stacks_of(document: &Path) -> Value {
     )
 }
 
-/// Saves `text` to the server: the edited file first, then a new document
-/// or a revision of the linked one.
+/// Saves `text` to the server: the files its layers show first, then a
+/// new document or a revision of the linked one.
 fn send(
     client: &Client,
     link: &ServerLink,
@@ -259,21 +327,54 @@ fn send(
         None => None,
     };
     let mut files = Vec::new();
-    if let Ok(parsed) = Document::from_json(text)
-        && let Some((path, sha)) = edited_file(&parsed)
-        && path.is_file()
-    {
-        client
-            .upload_file(&link.database, &sha, &path)
-            .map_err(SaveFailure::Failed)?;
-        files.push(FileUse {
-            role: "edited".to_string(),
-            sha256: sha,
-            name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string()),
-        });
+    // The picture's history goes with it, so Undo and the History panel
+    // reach back through the same edits on another computer.
+    let history = super::history::history_file(document_path);
+    if let Ok(bytes) = std::fs::read(&history) {
+        use sha2::{Digest, Sha256};
+        let sha: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        // Sent from a copy, so the file being written again meanwhile
+        // does not send bytes that are not the ones named. A history that
+        // cannot be sent does not hold up the picture's save.
+        let sending = history.with_extension("gz.sending");
+        let sent = std::fs::write(&sending, &bytes).is_ok()
+            && client.upload_file(&link.database, &sha, &sending).is_ok();
+        let _ = std::fs::remove_file(&sending);
+        if sent {
+            files.push(FileUse {
+                role: HISTORY_ROLE.to_string(),
+                sha256: sha,
+                name: Some("history.gz".to_string()),
+            });
+        }
     }
+    // Each file a file layer shows goes with the revision that uses it,
+    // from the picture's own copy, which is named by its content. A copy
+    // that is gone, as when its layer has moved on to a newer save since
+    // this text was written, is left out: the next revision has the new.
+    if let Ok(parsed) = Document::from_json(text) {
+        let folder = crate::studio_model::layer_files_folder(document_path);
+        for (sha, name, stored) in layer_files(&parsed) {
+            let path = folder.join(stored);
+            if !path.is_file() {
+                continue;
+            }
+            client
+                .upload_file(&link.database, &sha, &path)
+                .map_err(SaveFailure::Failed)?;
+            files.push(FileUse {
+                role: LAYER_FILE_ROLE.to_string(),
+                sha256: sha,
+                name: Some(name),
+            });
+        }
+    }
+    // A link without a revision has a document not made on the server yet.
+    // Its id goes with the create, so a create sent again after its reply
+    // was lost finds the document the first one made.
     let record = match (&link.document_id, link.revision) {
         (Some(id), Some(revision)) => client.save_document(
             &link.database,
@@ -289,23 +390,43 @@ fn send(
                 "saved_from": super::servers::this_computer(),
             }),
         )?,
-        _ => client
-            .create_document(
-                &link.database,
-                json!({
-                    "name": name,
-                    "project_id": link.project,
-                    "target_id": link.target,
-                    "stacks": stacks_of(document_path),
-                    "document": document,
-                    "files": files,
-                    "preview": preview,
-                    "saved_from": super::servers::this_computer(),
-                }),
-            )
-            .map_err(SaveFailure::Failed)?,
+        (id, _) => client.create_document(
+            &link.database,
+            json!({
+                "id": id,
+                "name": name,
+                "project_id": link.project,
+                "target_id": link.target,
+                "stacks": stacks_of(document_path),
+                "document": document,
+                "files": files,
+                "preview": preview,
+                "saved_from": super::servers::this_computer(),
+            }),
+        )?,
     };
     Ok((record, text_hash(text)))
+}
+
+/// Writes a save's result to the link of the picture it was for, once
+/// another picture is open, so that picture's next save starts from the
+/// revision this one made. A conflict or a failure changes nothing: the
+/// picture's next save, once it is open again, meets it again and shows it.
+/// Returns the server, project and target of the document when the save
+/// went through.
+fn save_finished_closed(running: &RunningSave, outcome: Outcome) -> Option<(String, i32, i32)> {
+    let (record, sent) = outcome.ok()?;
+    let mut link = ServerLink::load(&running.document)?;
+    link.document_id = Some(record.id.clone());
+    link.revision = record.current().map(|current| current.revision);
+    link.sent = Some(sent);
+    // A name changed on the server since is taken when the picture is open
+    // again: the link keeps the name it had, so that save sends no rename.
+    if record.name == running.name {
+        link.name = Some(record.name.clone());
+    }
+    link.save(&running.document).ok()?;
+    Some((link.server, link.project, link.target))
 }
 
 /// Writes a save's preview as a small PNG and uploads it. Returns its hash,
@@ -386,9 +507,9 @@ fn send_export(
     )
 }
 
-/// Prepares a document from a server for this computer: the edited file it
-/// uses downloaded beside it, and its junction pointed there. A junction
-/// whose file stayed on another computer reads Studio's own result.
+/// Prepares a document from a server for this computer: the files its file
+/// layers show are downloaded into the picture's files folder, each under
+/// the name its content gives it.
 pub fn localize(
     client: &Client,
     database: &str,
@@ -396,24 +517,36 @@ pub fn localize(
     text: &str,
     document_path: &Path,
 ) -> Result<String, Failure> {
-    let mut document =
-        Document::from_json(text).map_err(|error| Failure::Failed(error.to_string()))?;
-    let junction = document.junction_mut(StageKind::Finish);
-    match &mut junction.state {
-        JunctionState::Edited { path, edited, .. } => {
-            match uses.iter().find(|file| file.role == "edited") {
-                Some(file) if file.sha256 == edited.sha256 => {
-                    let local = document_path.with_extension("edit.tif");
-                    client.download_file(database, &file.sha256, &local)?;
-                    *edited = crate::studio_model::FileStamp::of(&local)
-                        .map_err(|error| Failure::Failed(error.to_string()))?;
-                    *path = local;
-                }
-                _ => junction.use_computed(),
-            }
+    // The history saved with this revision replaces the one here. A
+    // revision saved without one leaves this computer's history, which
+    // then leads to the document as it was here.
+    if let Some(file) = uses.iter().find(|file| file.role == HISTORY_ROLE) {
+        let local = super::history::history_file(document_path);
+        // A history that cannot be fetched costs Undo its reach, not the
+        // picture.
+        let _ = client.download_file(database, &file.sha256, &local);
+    }
+    // A revision saved before file layers kept an edited picture at the
+    // Finish junction; reading it makes that a file layer.
+    let document = Document::from_json(text).map_err(|error| Failure::Failed(error.to_string()))?;
+    let folder = crate::studio_model::layer_files_folder(document_path);
+    for (sha, _, stored) in layer_files(&document) {
+        let local = folder.join(stored);
+        if local.is_file() {
+            continue;
         }
-        JunctionState::Exported { .. } => junction.use_computed(),
-        JunctionState::Computed => {}
+        // A file the revision does not hold stayed on the computer that
+        // saved it. The layer is kept, and shows nothing here until its
+        // file is there.
+        let held = uses.iter().any(|file| {
+            file.sha256 == sha && (file.role == LAYER_FILE_ROLE || file.role == EDITED_ROLE)
+        });
+        if !held {
+            continue;
+        }
+        std::fs::create_dir_all(&folder).map_err(|error| Failure::Failed(error.to_string()))?;
+        // Written under a temporary name and renamed into place.
+        client.download_file(database, &sha, &local)?;
     }
     Ok(document.to_json())
 }
@@ -421,6 +554,10 @@ pub fn localize(
 impl Studio {
     /// The link of the picture open now, read again when another picture
     /// opened.
+    ///
+    /// A save or an export under way for the picture open before goes on:
+    /// its result is written to that picture's link. A preview asked for
+    /// that picture's save is dropped.
     fn current_link(&mut self) -> Option<ServerLink> {
         let path = self.document_path()?.to_path_buf();
         let save = &mut self.server_save;
@@ -429,8 +566,11 @@ impl Studio {
             save.state = None;
             save.changed = None;
             save.retry_after = None;
+            if save.preview_asked.take().is_some() {
+                self.canvas.edit(|state| state.preview = None);
+            }
         }
-        save.link.as_ref().map(|(_, link)| link.clone())
+        self.server_save.link.as_ref().map(|(_, link)| link.clone())
     }
 
     fn server_record(&self, address: &str) -> Option<ServerRecord> {
@@ -442,24 +582,27 @@ impl Studio {
     pub(super) fn follow_server_save(&mut self) {
         self.follow_running_save();
         self.send_when_settled();
+        self.follow_exports();
     }
 
     /// Whether the open picture has changes or exports not on its server,
     /// which a save can still send.
     fn has_unsent(&self) -> bool {
         let save = &self.server_save;
-        let Some((_, link)) = &save.link else {
+        // A save or an export under way may be for a picture open before.
+        if save.running.is_some() || save.exporting.is_some() {
+            return true;
+        }
+        let Some((path, link)) = &save.link else {
             return false;
         };
         if matches!(
             save.state,
             Some(SaveState::Conflict(_)) | Some(SaveState::LocalOnly(_))
         ) {
-            return save.running.is_some();
+            return false;
         }
-        save.running.is_some()
-            || save.exporting.is_some()
-            || !save.exports.is_empty()
+        save.exports.iter().any(|export| export.document == *path)
             || link.opened
             || link.sent.as_deref() != Some(text_hash(&self.document.to_json()).as_str())
     }
@@ -470,8 +613,11 @@ impl Studio {
         if !QUIT_ASKED.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        // The last edit is saved here first, however soon the quit came.
+        self.stop_work_for_quit();
+        // The last edit is saved here first, however soon the quit came,
+        // and the history with it.
         self.save_document();
+        self.keep_history_now();
         let asked = *self
             .server_save
             .quit_asked_at
@@ -521,7 +667,6 @@ impl Studio {
             if save.running.is_none() {
                 save.state = Some(SaveState::Saved);
             }
-            self.follow_exports(&link);
             return;
         }
         // Wait until edits stop, unless an export waits on this save.
@@ -538,7 +683,10 @@ impl Studio {
             .changed
             .as_ref()
             .is_some_and(|(at, _)| at.elapsed() >= SETTLE)
-            || !save.exports.is_empty()
+            || save
+                .exports
+                .iter()
+                .any(|export| export.document == document_path)
             || quitting;
         let waiting = !quitting && save.retry_after.is_some_and(|at| Instant::now() < at);
         if save.running.is_some() || !settled || waiting {
@@ -560,16 +708,36 @@ impl Studio {
             PreviewStep::Waiting => return,
             PreviewStep::Without => None,
         };
+        let mut link = link;
+        if link.document_id.is_none() {
+            // The document's id is chosen here and kept in the link before
+            // the create goes, so a create sent again after a lost reply
+            // carries the same id.
+            link.document_id = Some(uuid::Uuid::new_v4().hyphenated().to_string());
+            if let Err(reason) = link.save(&document_path) {
+                self.server_save.state = Some(SaveState::LocalOnly(format!(
+                    "the link was not saved: {reason}"
+                )));
+                return;
+            }
+            self.server_save.link = Some((document_path.clone(), link.clone()));
+        }
         let client = Client::new(&record.address, token);
         let name = self.document.name.clone();
         let slot = Arc::new(Mutex::new(None));
         let filled = slot.clone();
+        let sent_name = name.clone();
+        let document = document_path.clone();
         std::thread::spawn(move || {
             let outcome = send(&client, &link, &name, &text, &document_path, preview);
             *filled.lock().expect("server save") = Some(outcome);
         });
         let save = &mut self.server_save;
-        save.running = Some(slot);
+        save.running = Some(RunningSave {
+            document,
+            name: sent_name,
+            outcome: slot,
+        });
         save.state = Some(SaveState::Saving);
     }
 
@@ -659,15 +827,29 @@ impl Studio {
     }
 
     fn follow_running_save(&mut self) {
-        let Some(slot) = &self.server_save.running else {
+        let Some(running) = &self.server_save.running else {
             return;
         };
-        let Some(outcome) = slot.lock().expect("server save").take() else {
+        let Some(outcome) = running.outcome.lock().expect("server save").take() else {
             return;
         };
-        self.server_save.running = None;
-        let Some((path, mut link)) = self.server_save.link.clone() else {
+        let Some(running) = self.server_save.running.take() else {
             return;
+        };
+        // The picture open now, not the link kept for the picture open
+        // before: the kept link is refreshed later in the same tick.
+        let open_now = self.document_path() == Some(running.document.as_path());
+        if open_now {
+            self.current_link();
+        }
+        let (path, mut link) = match self.server_save.link.clone() {
+            Some((path, link)) if open_now && path == running.document => (path, link),
+            _ => {
+                if let Some(target) = save_finished_closed(&running, outcome) {
+                    self.refresh_documents_of(&target);
+                }
+                return;
+            }
         };
         match outcome {
             Ok((record, sent)) => {
@@ -711,9 +893,10 @@ impl Studio {
         }
     }
 
-    /// Sends exports waiting for the project, now that the document is on
-    /// the server, and takes in sends that finished.
-    fn follow_exports(&mut self, link: &ServerLink) {
+    /// Sends exports waiting for the project once their picture's document
+    /// is on the server, and takes in sends that finished. The exports of
+    /// a picture closed before its changes reached the server are not sent.
+    fn follow_exports(&mut self) {
         if let Some(slot) = &self.server_save.exporting {
             let Some(outcome) = slot.lock().expect("export save").take() else {
                 return;
@@ -727,9 +910,31 @@ impl Studio {
                 self.tell_export("The export is saved to the project.");
             }
         }
-        if self.server_save.exports.is_empty() {
+        let Some(document) = self
+            .server_save
+            .exports
+            .first()
+            .map(|export| export.document.clone())
+        else {
             return;
-        }
+        };
+        let link = match self.export_link(&document) {
+            ExportLink::Ready(link) => link,
+            ExportLink::Waiting => return,
+            ExportLink::Never => {
+                for export in self.take_exports_of(&document) {
+                    if let Some(preview) = export.preview {
+                        let _ = std::fs::remove_file(preview);
+                    }
+                }
+                self.tell_export(
+                    "The export was not saved to the project: another picture was opened \
+                     before the exported picture's changes reached the server. The exported \
+                     file is kept.",
+                );
+                return;
+            }
+        };
         let Some(record) = self.server_record(&link.server) else {
             return;
         };
@@ -738,18 +943,55 @@ impl Studio {
             .then(|| kept_token(&record.address))
             .flatten();
         let client = Client::new(&record.address, token);
-        let exports = std::mem::take(&mut self.server_save.exports);
-        let link = link.clone();
+        let exports = self.take_exports_of(&document);
         let slot = Arc::new(Mutex::new(None));
         let filled = slot.clone();
         std::thread::spawn(move || {
-            let outcome = exports.iter().try_for_each(|(path, preview)| {
-                send_export(&client, &link, path, preview.as_deref())
+            let outcome = exports.iter().try_for_each(|export| {
+                send_export(&client, &link, &export.file, export.preview.as_deref())
             });
             *filled.lock().expect("export save") = Some(outcome);
         });
         self.server_save.exporting = Some(slot);
         self.tell_export("Saving the export to the project…");
+    }
+
+    /// Removes the queued exports of one picture and returns them.
+    fn take_exports_of(&mut self, document: &Path) -> Vec<QueuedExport> {
+        let (taken, kept) = std::mem::take(&mut self.server_save.exports)
+            .into_iter()
+            .partition(|export| export.document == document);
+        self.server_save.exports = kept;
+        taken
+    }
+
+    /// The link the exports of the picture whose document is at `document`
+    /// are saved with, once its document is on the server.
+    fn export_link(&self, document: &Path) -> ExportLink {
+        let save = &self.server_save;
+        if save
+            .running
+            .as_ref()
+            .is_some_and(|running| running.document == document)
+        {
+            return ExportLink::Waiting;
+        }
+        match &save.link {
+            Some((path, link)) if path == document => {
+                if is_saved(link, &self.document.to_json()) {
+                    ExportLink::Ready(link.clone())
+                } else {
+                    ExportLink::Waiting
+                }
+            }
+            _ => match (
+                ServerLink::load(document),
+                std::fs::read_to_string(document),
+            ) {
+                (Some(link), Ok(text)) if is_saved(&link, &text) => ExportLink::Ready(link),
+                _ => ExportLink::Never,
+            },
+        }
     }
 
     /// An export finished: saves it to the project too, when the picture is
@@ -758,8 +1000,15 @@ impl Studio {
         if self.current_link().is_none() {
             return;
         }
+        let Some(document) = self.document_path().map(Path::to_path_buf) else {
+            return;
+        };
         if self.server_save.export_to_project {
-            self.server_save.exports.push((path.to_path_buf(), preview));
+            self.server_save.exports.push(QueuedExport {
+                document,
+                file: path.to_path_buf(),
+                preview,
+            });
         } else if let Some(preview) = preview {
             let _ = std::fs::remove_file(preview);
         }
@@ -1014,6 +1263,12 @@ impl Studio {
         discard: bool,
         new_stacks: bool,
     ) {
+        if let Which::Document(id) | Which::Revision(id, _) = &which
+            && !is_document_id(id)
+        {
+            self.say("Not opened: the document id is not one PSF Guard makes");
+            return;
+        }
         let Some(record) = self.server_record(&target.server) else {
             self.say("Not opened: Studio is not connected to that server");
             return;
@@ -1040,10 +1295,13 @@ impl Studio {
                 std::fs::create_dir_all(&folder)
                     .map_err(|error| Failure::Failed(error.to_string()))?;
                 // A target opens from its channel stacks; without them there
-                // is nothing to prepare.
-                let now = client
-                    .stacked_targets(&target.database, target.project)
-                    .unwrap_or_default()
+                // is nothing to prepare. A sign-out or an unreachable server
+                // is reported as it is; any other failure of the stacks'
+                // list reads as no stacks.
+                let (stacked, _) = super::servers::listed_or_empty(
+                    client.stacked_targets(&target.database, target.project),
+                )?;
+                let now = stacked
                     .into_iter()
                     .find(|stacked| stacked.target_id == target.target)
                     .map(|stacked| stacked.source_candidates)
@@ -1119,7 +1377,7 @@ impl Studio {
                 };
                 // An earlier revision is a picture of its own here, so it
                 // leaves edits to the newest one alone.
-                let short = &id.replace('-', "")[..8.min(id.len())];
+                let short = short_id(&id);
                 let name = match at {
                     Some(revision) => format!("{base}-{short}-r{revision}"),
                     None => format!("{base}-{short}"),
@@ -1194,6 +1452,114 @@ mod tests {
         assert_eq!(ServerLink::load(&document), Some(link));
     }
 
+    fn record(id: &str, name: &str, revision: u32) -> DocumentRecord {
+        DocumentRecord {
+            id: id.to_string(),
+            name: name.to_string(),
+            revisions: vec![super::super::servers::RevisionEntry {
+                revision,
+                saved_at: 0,
+                saved_by: "ana".to_string(),
+                saved_from: None,
+                files: Vec::new(),
+            }],
+            stacks: Vec::new(),
+        }
+    }
+
+    fn running(document: &Path, name: &str) -> RunningSave {
+        RunningSave {
+            document: document.to_path_buf(),
+            name: name.to_string(),
+            outcome: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    #[test]
+    fn a_save_that_finishes_after_another_picture_opened_updates_its_own_link() {
+        let folder = tempfile::tempdir().unwrap();
+        let first = folder.path().join("A.json");
+        let second = folder.path().join("B.json");
+        let link = |id: &str, revision| ServerLink {
+            server: "http://localhost:3000".to_string(),
+            database: "main".to_string(),
+            project: 11,
+            target: 17,
+            document_id: Some(id.to_string()),
+            revision,
+            sent: None,
+            opened: false,
+            name: Some("A".to_string()),
+        };
+        let id = "0b1c8f9e-7d6a-4c3b-9a8e-1f2d3c4b5a69";
+        link(id, None).save(&first).unwrap();
+        let other = link("6f7e8d9c-0b1a-4c3d-8e9f-a0b1c2d3e4f5", Some(4));
+        other.save(&second).unwrap();
+        let target = save_finished_closed(
+            &running(&first, "A"),
+            Ok((record(id, "A", 1), text_hash("{}"))),
+        );
+        assert_eq!(target, Some(("http://localhost:3000".to_string(), 11, 17)));
+        let saved = ServerLink::load(&first).unwrap();
+        assert_eq!(saved.document_id.as_deref(), Some(id));
+        assert_eq!(saved.revision, Some(1));
+        assert_eq!(saved.sent, Some(text_hash("{}")));
+        // The picture open now keeps its own link.
+        assert_eq!(ServerLink::load(&second), Some(other));
+
+        // A name changed on the server since is left for the picture's
+        // next save to take.
+        save_finished_closed(
+            &running(&first, "A"),
+            Ok((record(id, "Renamed", 2), text_hash("{}"))),
+        );
+        assert_eq!(ServerLink::load(&first).unwrap().name.as_deref(), Some("A"));
+        // A failure changes nothing.
+        let before = ServerLink::load(&first);
+        assert_eq!(
+            save_finished_closed(
+                &running(&first, "A"),
+                Err(SaveFailure::Failed(Failure::SignedOut))
+            ),
+            None
+        );
+        assert_eq!(ServerLink::load(&first), before);
+    }
+
+    #[test]
+    fn an_export_waits_for_the_revision_that_holds_its_picture() {
+        let mut link = ServerLink {
+            server: "http://localhost:3000".to_string(),
+            database: "main".to_string(),
+            project: 11,
+            target: 17,
+            ..ServerLink::default()
+        };
+        assert!(!is_saved(&link, "{}"));
+        link.document_id = Some("0b1c8f9e-7d6a-4c3b-9a8e-1f2d3c4b5a69".to_string());
+        link.sent = Some(text_hash("{}"));
+        // The create has not answered yet.
+        assert!(!is_saved(&link, "{}"));
+        link.revision = Some(1);
+        assert!(is_saved(&link, "{}"));
+        assert!(!is_saved(&link, "{\"edited\":true}"));
+    }
+
+    #[test]
+    fn only_a_uuid_is_taken_as_a_document_id() {
+        let id = "0b1c8f9e-7d6a-4c3b-9a8e-1f2d3c4b5a69";
+        assert!(is_document_id(id));
+        assert_eq!(short_id(id), "0b1c8f9e");
+        assert!(!is_document_id(&id.to_uppercase()));
+        assert!(!is_document_id("0b1c8f9e7d6a4c3b9a8e1f2d3c4b5a69"));
+        assert!(!is_document_id("../../etc"));
+        assert!(!is_document_id("ééééééééé"));
+        assert!(!is_document_id(""));
+        // A name is made from any id without splitting a character.
+        assert_eq!(short_id("éé-é"), "ééé");
+        assert_eq!(short_id(""), "");
+    }
+
     #[test]
     fn the_stacks_a_picture_was_made_from_come_from_its_sources() {
         let folder = tempfile::tempdir().unwrap();
@@ -1213,29 +1579,64 @@ mod tests {
     }
 
     #[test]
-    fn an_exported_junction_reads_studios_result_on_another_computer() {
+    fn a_layer_s_file_is_fetched_only_when_this_computer_lacks_it() {
+        use crate::studio_model::{layer_files_folder, FileStamp, LayerFile};
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("out.tif");
         std::fs::write(&file, b"pixels").unwrap();
+        let stamp = FileStamp::of(&file).unwrap();
         let mut document = Document::new("Iris");
-        document
-            .junction_mut(StageKind::Finish)
-            .exported(&file, "upstream")
-            .unwrap();
-        // No request is made for an exported junction.
+        let layer_file = LayerFile {
+            name: "out.tif".to_string(),
+            stamp: stamp.clone(),
+            follows: Some(file.clone()),
+            origin: None,
+        };
+        // Two layers that show the same content name one file.
+        document.add_file_layer("Retouched", layer_file.clone());
+        document.add_file_layer("Retouched again", layer_file.clone());
+        assert_eq!(
+            layer_files(&document),
+            [(
+                stamp.sha256.clone(),
+                "out.tif".to_string(),
+                format!("{}.tif", stamp.sha256)
+            )]
+        );
+        let document_path = folder.path().join("Iris.json");
+        // No server answers at this address.
         let client = Client::new("http://127.0.0.1:9", None);
-        let text = localize(
+        // A file the revision does not hold stayed on another computer: no
+        // request is made, and the layer is kept.
+        let text = localize(&client, "main", &[], &document.to_json(), &document_path).unwrap();
+        assert_eq!(Document::from_json(&text).unwrap(), document);
+        // The picture's own copy is there: no request is made either.
+        let files = layer_files_folder(&document_path);
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join(layer_file.stored_name()), b"pixels").unwrap();
+        let uses = [FileUse {
+            role: LAYER_FILE_ROLE.to_string(),
+            sha256: stamp.sha256.clone(),
+            name: Some("out.tif".to_string()),
+        }];
+        assert!(localize(&client, "main", &uses, &document.to_json(), &document_path).is_ok());
+        // Without the copy, the file is asked of the server, which fails
+        // here; a revision from before file layers names it as edited.
+        std::fs::remove_file(files.join(layer_file.stored_name())).unwrap();
+        assert!(localize(&client, "main", &uses, &document.to_json(), &document_path).is_err());
+        let before = [FileUse {
+            role: EDITED_ROLE.to_string(),
+            ..uses[0].clone()
+        }];
+        assert!(localize(
             &client,
             "main",
-            &[],
+            &before,
             &document.to_json(),
-            &folder.path().join("Iris.json"),
+            &document_path
         )
-        .unwrap();
-        let localized = Document::from_json(&text).unwrap();
-        assert_eq!(
-            localized.stage(StageKind::Finish).junction.state,
-            JunctionState::Computed
-        );
+        .is_err());
+        // Nothing half-fetched is left in the folder.
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
     }
 }

@@ -30,7 +30,7 @@ identity=${PSF_STUDIO_SIGN_IDENTITY:-${APPLE_SIGNING_IDENTITY:-$(setting bundle 
 out="$PWD/target/release/studio-bundle"
 mkdir -p "$out"
 studio=$(PSF_STUDIO_VERSION="$version" PSF_STUDIO_SIGN_IDENTITY="$identity" \
-    bash studio/bundle-macos.sh "" "$out" | tail -1)
+    bash studio/bundle-macos.sh "$out" | tail -1)
 test -d "$studio"
 
 # Tauri copies the signed Studio into the app's Contents before it signs

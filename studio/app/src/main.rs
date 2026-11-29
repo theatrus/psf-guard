@@ -18,12 +18,18 @@ mod bench;
 /// What the canvas draws, and the Seiza picture it becomes.
 #[cfg(any(target_os = "macos", windows))]
 mod canvas;
+/// The Color mixer and Color grading steps' settings.
+#[cfg(any(target_os = "macos", windows))]
+mod color_steps;
 /// Planes worked out from the whole image while a person edits.
 #[cfg(any(target_os = "macos", windows))]
 mod derived;
 /// The histogram of the finished picture.
 #[cfg(any(target_os = "macos", windows))]
 mod histogram;
+/// The Multiscale HDR and HDR to SDR steps' settings.
+#[cfg(any(target_os = "macos", windows))]
+mod multiscale_step;
 /// The output stretches of the combined picture.
 #[cfg(any(target_os = "macos", windows))]
 mod output_stretch;
@@ -31,6 +37,9 @@ mod output_stretch;
 mod store_tiles;
 #[cfg(any(target_os = "macos", windows))]
 mod studio;
+/// The Tone curve step's settings, and what its editor does to them.
+#[cfg(any(target_os = "macos", windows))]
+mod tone_curve_step;
 /// The Tone and color step's settings.
 #[cfg(any(target_os = "macos", windows))]
 mod tone_step;
@@ -54,8 +63,10 @@ fn main() {
             #[cfg(target_os = "macos")]
             "--no-control" => options.control = false,
             "--open" => options.open = arguments.next().map(Into::into),
+            // The generated example in place of a picture, to try Studio
+            // with no stacks at hand.
+            "--example" => options.example = true,
             "--document" => options.document = arguments.next().map(Into::into),
-            "--psf-guard" => options.psf_guard = arguments.next().map(Into::into),
             "--make-store" => {
                 // Writes part of the synthetic document to a tile store and
                 // exits: something to open with --open.

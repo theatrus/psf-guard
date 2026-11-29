@@ -23,16 +23,30 @@ use crate::auth_registry::unix_now;
 use crate::server::api::ApiResponse;
 use crate::server::auth::RequestAccess;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{require_registry_path, AppError};
+use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use crate::server::studio_home;
 use crate::studio_documents::{
     NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
 };
 
-fn store(state: &AppState, database: &str) -> Result<StudioDocuments, AppError> {
-    let registry = require_registry_path(state)?;
-    StudioDocuments::for_database(&registry, database)
-        .map_err(|error| AppError::BadRequest(error.to_string()))
+/// The store of a database's Studio folder: the one Settings chose, or
+/// the default beside the registry. A chosen folder that is not there, as
+/// when its drive is not connected, is answered 503 before any store work:
+/// see `studio_home::usable_folder`.
+fn store(state: &AppState, ctx: &DbContext) -> Result<StudioDocuments, AppError> {
+    Ok(StudioDocuments::at(studio_home::usable_folder(
+        state,
+        &ctx.id,
+        &ctx.studio_home,
+    )?))
+}
+
+/// Whether a request only reads the store, or changes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
 }
 
 /// Who saves: the signed-in user, or "this computer" on a server without
@@ -44,19 +58,30 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
         .unwrap_or_else(|| "this computer".to_string())
 }
 
-/// Runs store work on the blocking pool, one write at a time per server.
-async fn blocking<T: Send + 'static>(
+/// Runs store work on the blocking pool, one request at a time per server.
+///
+/// The folder is read under the same lock a folder move takes to switch a
+/// database to its new folder, so the work sees one whole folder. A write
+/// is refused with 503 while the database's files are being moved. Every
+/// request is refused with 503 while a folder a person chose is not there.
+async fn with_store<T: Send + 'static>(
     state: &Arc<AppState>,
-    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    ctx: &DbContext,
+    access: Access,
+    work: impl FnOnce(&StudioDocuments) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, AppError> {
     let state = state.clone();
+    let (database, home) = (ctx.id.clone(), ctx.studio_home.clone());
     tokio::task::spawn_blocking(move || {
         let _one_at_a_time = state.studio_documents_write.lock().unwrap();
-        work()
+        if access == Access::Write {
+            studio_home::refuse_write_during_move(&state, &database)?;
+        }
+        let store = StudioDocuments::at(studio_home::usable_folder(&state, &database, &home)?);
+        work(&store).map_err(|error| AppError::BadRequest(error.to_string()))
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Studio document task failed: {error}")))?
-    .map_err(|error| AppError::BadRequest(error.to_string()))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -73,22 +98,49 @@ pub async fn list_route(
     ctx: DbContext,
     Query(query): Query<ListQuery>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    let list = blocking(&state, move || store.list(query.project, query.target)).await?;
+    let list = with_store(&state, &ctx, Access::Read, move |store| {
+        store.list(query.project, query.target)
+    })
+    .await?;
     Ok(Json(ApiResponse::success(list)).into_response())
 }
 
-/// `POST /studio-documents`: a new document and its first revision.
+/// `POST /studio-documents`: a new document and its first revision. A
+/// create sent again with the same `id` answers the document it made; see
+/// `StudioDocuments::create`.
 pub async fn create_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     access: Option<Extension<RequestAccess>>,
     Json(new): Json<NewDocument>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    let record = blocking(&state, move || store.create(new, &by, unix_now())).await?;
-    Ok(Json(ApiResponse::success(record)).into_response())
+    let saved = with_store(&state, &ctx, Access::Write, move |store| {
+        store.create(new, &by, unix_now())
+    })
+    .await?;
+    Ok(saved_response(saved))
+}
+
+/// A save's answer: the record, or 409 with the record as it is when
+/// another save arrived first.
+fn saved_response(saved: Saved) -> Response {
+    match saved {
+        Saved::Saved(record) => Json(ApiResponse::success(record)).into_response(),
+        Saved::Conflict(record) => (
+            StatusCode::CONFLICT,
+            Json(ApiResponse {
+                success: false,
+                error: Some(format!(
+                    "Revision {} was saved after the one this save started from",
+                    record.current().revision
+                )),
+                data: Some(record),
+                status: None,
+            }),
+        )
+            .into_response(),
+    }
 }
 
 /// `GET /studio-documents/{id}`: the record, with its revision list.
@@ -97,8 +149,7 @@ pub async fn record_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.record(&id)).await? {
+    match with_store(&state, &ctx, Access::Read, move |store| store.record(&id)).await? {
         Some(record) => Ok(Json(ApiResponse::success(record)).into_response()),
         None => Err(AppError::NotFound),
     }
@@ -110,8 +161,11 @@ pub async fn revision_route(
     ctx: DbContext,
     Path((_db, id, revision)): Path<(String, String, u32)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.revision(&id, revision)).await? {
+    match with_store(&state, &ctx, Access::Read, move |store| {
+        store.revision(&id, revision)
+    })
+    .await?
+    {
         Some(text) => Ok(([(header::CONTENT_TYPE, "application/json")], text).into_response()),
         None => Err(AppError::NotFound),
     }
@@ -126,8 +180,7 @@ pub async fn processing_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    let text = blocking(&state, move || {
+    let text = with_store(&state, &ctx, Access::Read, move |store| {
         let Some(record) = store.record(&id)? else {
             return Ok(None);
         };
@@ -146,7 +199,8 @@ pub async fn processing_route(
 }
 
 /// `PUT /studio-documents/{id}`: a new revision. When another save arrived
-/// first, 409 with the record as it is.
+/// first, 409 with the record as it is. A save sent again after its reply
+/// was lost is answered as saved.
 pub async fn save_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
@@ -154,23 +208,13 @@ pub async fn save_route(
     Path((_db, id)): Path<(String, String)>,
     Json(save): Json<Save>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    match blocking(&state, move || store.save(&id, save, &by, unix_now())).await? {
-        Some(Saved::Saved(record)) => Ok(Json(ApiResponse::success(record)).into_response()),
-        Some(Saved::Conflict(record)) => Ok((
-            StatusCode::CONFLICT,
-            Json(ApiResponse {
-                success: false,
-                error: Some(format!(
-                    "Revision {} was saved after the one this save started from",
-                    record.current().revision
-                )),
-                data: Some(record),
-                status: None,
-            }),
-        )
-            .into_response()),
+    match with_store(&state, &ctx, Access::Write, move |store| {
+        store.save(&id, save, &by, unix_now())
+    })
+    .await?
+    {
+        Some(saved) => Ok(saved_response(saved)),
         None => Err(AppError::NotFound),
     }
 }
@@ -183,9 +227,8 @@ pub async fn export_route(
     Path((_db, id)): Path<(String, String)>,
     Json(export): Json<NewExport>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    match blocking(&state, move || {
+    match with_store(&state, &ctx, Access::Write, move |store| {
         store.add_export(&id, export, &by, unix_now())
     })
     .await?
@@ -211,8 +254,11 @@ pub async fn rename_route(
     Path((_db, id)): Path<(String, String)>,
     Json(rename): Json<Rename>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.rename(&id, &rename.name)).await? {
+    match with_store(&state, &ctx, Access::Write, move |store| {
+        store.rename(&id, &rename.name)
+    })
+    .await?
+    {
         Some(record) => Ok(Json(ApiResponse::success(
             crate::studio_documents::DocumentSummary::from(&record),
         ))
@@ -226,8 +272,11 @@ pub async fn delete_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    if blocking(&state, move || store.delete(&id, unix_now())).await? {
+    if with_store(&state, &ctx, Access::Write, move |store| {
+        store.delete(&id, unix_now())
+    })
+    .await?
+    {
         Ok(Json(ApiResponse::success(())).into_response())
     } else {
         Err(AppError::NotFound)
@@ -240,7 +289,7 @@ pub async fn file_route(
     ctx: DbContext,
     Path((_db, sha)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
+    let store = store(&state, &ctx)?;
     let path = store
         .file_path(&sha)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
@@ -274,7 +323,9 @@ pub async fn upload_route(
     Path((_db, sha)): Path<(String, String)>,
     body: Body,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
+    // Refused before the body is read, and again when the file is kept.
+    studio_home::refuse_write_during_move(&state, &ctx.id)?;
+    let store = store(&state, &ctx)?;
     if store
         .has_file(&sha)
         .map_err(|error| AppError::BadRequest(error.to_string()))?
@@ -298,7 +349,17 @@ pub async fn upload_route(
             "The file's SHA-256 is {hash}, not {sha}"
         )));
     }
-    blocking(&state, move || store.keep_file(&incoming, &sha)).await?;
+    // Kept in the folder in use now: a folder move may have finished
+    // while the body arrived.
+    let uploaded = incoming.clone();
+    let kept = with_store(&state, &ctx, Access::Write, move |store| {
+        store.keep_file(&uploaded, &sha)
+    })
+    .await;
+    if kept.is_err() {
+        let _ = tokio::fs::remove_file(&incoming).await;
+    }
+    kept?;
     Ok(Json(ApiResponse::success(())).into_response())
 }
 
@@ -336,4 +397,103 @@ async fn write_upload(body: Body, path: &std::path::Path) -> Result<String, AppE
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_document() -> NewDocument {
+        serde_json::from_value(serde_json::json!({
+            "name": "Iris",
+            "project_id": 11,
+            "document": serde_json::from_str::<serde_json::Value>(
+                &crate::studio::Document::new("Iris").to_json()
+            )
+            .unwrap(),
+        }))
+        .unwrap()
+    }
+
+    /// A server whose registry is in `folder`, and its one database.
+    fn server(folder: &std::path::Path) -> (Arc<AppState>, DbContext) {
+        let state = Arc::new(AppState::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        state.set_registry_path(Some(folder.join("config.json")));
+        let ctx = DbContext(state.get_database("test").unwrap());
+        (state, ctx)
+    }
+
+    async fn list(state: &Arc<AppState>, ctx: &DbContext) -> Result<Response, AppError> {
+        list_route(
+            State(state.clone()),
+            DbContext(ctx.0.clone()),
+            Query(ListQuery::default()),
+        )
+        .await
+    }
+
+    async fn create(state: &Arc<AppState>, ctx: &DbContext) -> Result<Response, AppError> {
+        create_route(
+            State(state.clone()),
+            DbContext(ctx.0.clone()),
+            None,
+            Json(new_document()),
+        )
+        .await
+    }
+
+    fn refusal(result: Result<Response, AppError>) -> String {
+        match result {
+            Err(AppError::Busy(message)) => message,
+            Err(error) => panic!("another error: {}", error.message()),
+            Ok(_) => panic!("the request was answered"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chosen_folder_that_is_not_there_refuses_a_list_and_a_new_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, ctx) = server(folder.path());
+        // The folder's drive is not connected: the place it mounts at is
+        // there, the folder is not.
+        let mount = folder.path().join("drive");
+        let chosen = mount.join("studio");
+        std::fs::create_dir_all(&mount).unwrap();
+        ctx.studio_home.set(Some(chosen.clone()));
+
+        let listed = refusal(list(&state, &ctx).await);
+        assert!(listed.contains(&chosen.display().to_string()), "{listed}");
+        assert!(listed.contains("connect the drive"), "{listed}");
+        let created = refusal(create(&state, &ctx).await);
+        assert!(created.contains(&chosen.display().to_string()), "{created}");
+        assert_eq!(
+            std::fs::read_dir(&mount).unwrap().count(),
+            0,
+            "no picture is saved below the place the drive mounts at"
+        );
+        assert_eq!(
+            AppError::Busy(listed).into_response().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+
+        // With the drive back, the same requests are answered.
+        std::fs::create_dir_all(&chosen).unwrap();
+        assert!(list(&state, &ctx).await.is_ok());
+        assert!(create(&state, &ctx).await.is_ok());
+        assert_eq!(StudioDocuments::at(chosen).usage().unwrap().pictures, 1);
+    }
+
+    #[tokio::test]
+    async fn the_default_folder_is_made_by_the_first_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, ctx) = server(folder.path());
+        let default =
+            crate::studio_home::default_folder(&folder.path().join("config.json"), "test").unwrap();
+        assert!(list(&state, &ctx).await.is_ok());
+        assert!(!default.exists(), "a list makes no folder");
+        assert!(create(&state, &ctx).await.is_ok());
+        assert_eq!(StudioDocuments::at(default).usage().unwrap().pictures, 1);
+    }
 }

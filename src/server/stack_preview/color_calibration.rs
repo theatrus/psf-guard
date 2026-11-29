@@ -9,80 +9,23 @@
 //!
 //! Narrowband palettes are false color and never calibrate.
 
+// The settings, the outcome and the calibration of three channels are in
+// the crate PSF Studio shares, which calibrates a picture the same way.
+pub(crate) use psf_studio_core::calibration::{calibrate_channels, neutralize_clipped};
+pub use psf_studio_core::calibration::{
+    StackColorCalibration, StackColorCalibrationOutcome, StackColorCalibrationReport,
+    StackColorCalibrationSkip, StackColorCalibrationSkipReason, StackColorFit,
+    StackColorWhiteReference,
+};
 pub(crate) use psf_studio_core::color::interleave;
-use seiza_compose::{ColorCalibrationOptions, GaiaColors, SOLAR_BP_RP};
-use seiza_stacking::{AffineTransform, LinearImage, ReferenceRegion};
+use seiza_compose::GaiaColors;
+use seiza_stacking::{LinearImage, ReferenceRegion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
 use super::StackSkyOrientation;
 use crate::astrometry::{AstrometryCatalogFileSignature, AstrometrySolutionResponse};
-
-/// What a color request asks of calibration. RGB and LRGB requests without
-/// this get the defaults: calibrated, sky neutral, white like the Sun.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct StackColorCalibration {
-    #[serde(default = "enabled")]
-    pub enabled: bool,
-    /// Offset each channel so the sky is the same gray in all three.
-    #[serde(default = "enabled")]
-    pub neutralize_background: bool,
-    #[serde(default)]
-    pub white_reference: StackColorWhiteReference,
-}
-
-const fn enabled() -> bool {
-    true
-}
-
-impl Default for StackColorCalibration {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            neutralize_background: true,
-            white_reference: StackColorWhiteReference::Solar,
-        }
-    }
-}
-
-impl StackColorCalibration {
-    pub(super) fn validate(&self) -> Result<(), String> {
-        let bp_rp = self.white_reference.bp_rp();
-        if !bp_rp.is_finite() || !(-0.5..=4.0).contains(&bp_rp) {
-            return Err("The white reference's Gaia BP-RP color must be between -0.5 and 4".into());
-        }
-        Ok(())
-    }
-
-    pub(super) fn options(&self) -> ColorCalibrationOptions {
-        ColorCalibrationOptions {
-            white_bp_rp: self.white_reference.bp_rp(),
-            neutralize_background: self.neutralize_background,
-            ..ColorCalibrationOptions::default()
-        }
-    }
-}
-
-/// The star color rendered white.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackColorWhiteReference {
-    /// A G2V star like the Sun.
-    #[default]
-    Solar,
-    /// A Gaia BP-RP color.
-    BpRp(f32),
-}
-
-impl StackColorWhiteReference {
-    fn bp_rp(self) -> f32 {
-        match self {
-            Self::Solar => SOLAR_BP_RP,
-            Self::BpRp(value) => value,
-        }
-    }
-}
 
 /// What a calibration rests on, fixed when the job is prepared. It is part
 /// of the job's cache identity, so a new solve or a newly installed catalog
@@ -106,95 +49,6 @@ pub struct StackColorCalibrationBasis {
     /// Guard recorded it, which is then out of date.
     #[serde(default)]
     pub compose_version: String,
-}
-
-/// Why a preview was not color calibrated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackColorCalibrationSkipReason {
-    /// The reference frame has no fresh pixel solve.
-    NoPlateSolve,
-    /// The generated mosaic canvas has no usable pixel solve.
-    NoMosaicSolve,
-    /// No Gaia photometry catalog is installed.
-    NoGaiaCatalog,
-    /// Too few Gaia stars measured cleanly for the fits.
-    TooFewStars,
-    /// Anything else; `detail` says what.
-    Failed,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StackColorCalibrationSkip {
-    pub reason: StackColorCalibrationSkipReason,
-    pub detail: String,
-}
-
-impl StackColorCalibrationSkip {
-    pub(crate) fn new(reason: StackColorCalibrationSkipReason, detail: impl Into<String>) -> Self {
-        Self {
-            reason,
-            detail: detail.into(),
-        }
-    }
-}
-
-/// A straight-line fit of an instrumental color against Gaia BP-RP.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct StackColorFit {
-    /// Instrumental color, in magnitudes, at BP-RP = 0.
-    pub intercept: f64,
-    /// Magnitudes of instrumental color per magnitude of BP-RP.
-    pub slope: f64,
-    /// Robust scatter of the stars about the line, in magnitudes.
-    pub scatter: f64,
-    pub stars: usize,
-}
-
-impl From<seiza_compose::ColorFit> for StackColorFit {
-    fn from(fit: seiza_compose::ColorFit) -> Self {
-        Self {
-            intercept: fit.intercept,
-            slope: fit.slope,
-            scatter: fit.scatter,
-            stars: fit.stars,
-        }
-    }
-}
-
-/// The gains and offsets a calibration applied, and the evidence for them.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StackColorCalibrationReport {
-    /// Multipliers for R, G, B on the normalized channels; green's is 1.
-    pub gains: [f32; 3],
-    /// Offsets added after the gains to neutralize the sky; zero without it.
-    pub offsets: [f32; 3],
-    /// Each channel's sky median before calibration.
-    pub background: [f32; 3],
-    pub white_bp_rp: f32,
-    /// `-2.5 log10(R / G)` against BP-RP.
-    pub red_fit: StackColorFit,
-    /// `-2.5 log10(B / G)` against BP-RP.
-    pub blue_fit: StackColorFit,
-    pub aperture_radius: f64,
-    /// Gaia stars on the image, and those measured cleanly in all channels.
-    pub stars_offered: usize,
-    pub stars_measured: usize,
-    /// Stars behind the weaker of the two fits.
-    pub stars_used: usize,
-    /// The channels had stretches of their own and were stretched one by
-    /// one after calibration, which pulls each toward its own median and
-    /// undoes most of the balance.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub stretched_separately: bool,
-}
-
-/// What color calibration did for one preview.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum StackColorCalibrationOutcome {
-    Calibrated(StackColorCalibrationReport),
-    Skipped(StackColorCalibrationSkip),
 }
 
 /// How Gaia stars reach the composition grid: its pixel solve and layout.
@@ -284,109 +138,13 @@ fn solution_fingerprint(solution: &AstrometrySolutionResponse) -> String {
     fingerprint
 }
 
-impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutcome {
-    fn from(outcome: seiza_compose::ColorCalibrationOutcome) -> Self {
-        use seiza_compose::ColorCalibrationSkipReason as Seiza;
-        match outcome {
-            seiza_compose::ColorCalibrationOutcome::Calibrated(calibration) => {
-                Self::Calibrated(StackColorCalibrationReport {
-                    gains: calibration.gains,
-                    offsets: calibration.offsets,
-                    background: calibration.background,
-                    white_bp_rp: calibration.white_bp_rp,
-                    red_fit: calibration.red_fit.into(),
-                    blue_fit: calibration.blue_fit.into(),
-                    aperture_radius: calibration.aperture_radius,
-                    stars_offered: calibration.stars_offered,
-                    stars_measured: calibration.stars_measured,
-                    stars_used: calibration.red_fit.stars.min(calibration.blue_fit.stars),
-                    stretched_separately: false,
-                })
-            }
-            seiza_compose::ColorCalibrationOutcome::Skipped(skip) => {
-                let reason = match skip.reason {
-                    Seiza::NoSolution => StackColorCalibrationSkipReason::NoPlateSolve,
-                    Seiza::NoCatalog => StackColorCalibrationSkipReason::NoGaiaCatalog,
-                    Seiza::NoStars | Seiza::TooFewStars => {
-                        StackColorCalibrationSkipReason::TooFewStars
-                    }
-                    Seiza::NotRgb | Seiza::InvalidOptions | Seiza::FitFailed => {
-                        StackColorCalibrationSkipReason::Failed
-                    }
-                };
-                Self::Skipped(StackColorCalibrationSkip::new(reason, skip.detail))
-            }
-        }
-    }
-}
-
-impl StackColorCalibrationOutcome {
-    /// A skip for something PSF Guard found before Seiza ran.
-    pub(super) fn skipped(
-        reason: StackColorCalibrationSkipReason,
-        detail: impl Into<String>,
-    ) -> Self {
-        Self::Skipped(StackColorCalibrationSkip::new(reason, detail))
-    }
-
-    pub(super) fn is_calibrated(&self) -> bool {
-        matches!(self, Self::Calibrated(_))
-    }
-}
-
 impl StarPlacement {
     /// The solution of the grid every channel is registered to, or of the
     /// part of it a composition kept: the reference frame's solve carried
     /// through the stack's layout and the crop.
     pub(crate) fn wcs_on(&self, crop: Option<ReferenceRegion>) -> Result<seiza::Wcs, String> {
-        let mut source_to_image = self.orientation.source_to_output;
-        if let Some(region) = crop {
-            source_to_image = source_to_image.then(AffineTransform {
-                translation_x: -(region.x as f64),
-                translation_y: -(region.y as f64),
-                ..AffineTransform::IDENTITY
-            });
-        }
-        seiza_compose::transform_wcs(&self.wcs, source_to_image)
-            .map_err(|error| format!("The reference solve does not carry to the stack: {error}"))
+        psf_studio_core::calibration::carry_wcs(&self.wcs, self.orientation.source_to_output, crop)
     }
-}
-
-/// Calibrate the registered red, green and blue channels in place against
-/// `catalog`, through `wcs`, the solution of their shared grid. Seiza
-/// leaves the channels as they were when it cannot calibrate.
-pub(crate) fn calibrate_channels(
-    channels: [&mut LinearImage; 3],
-    wcs: &seiza::Wcs,
-    catalog: &seiza::catalog::PhotometryCatalog,
-    settings: &StackColorCalibration,
-    clipped: Option<&LinearImage>,
-) -> StackColorCalibrationOutcome {
-    let [red, green, blue] = channels;
-    let mut rgb = match interleave(red, green, blue) {
-        Ok(rgb) => rgb,
-        Err(error) => {
-            return StackColorCalibrationOutcome::skipped(
-                StackColorCalibrationSkipReason::Failed,
-                error,
-            )
-        }
-    };
-    let outcome = seiza_compose::calibrate_color_image(
-        &mut rgb,
-        Some(wcs),
-        GaiaColors::Catalog(catalog),
-        &settings.options(),
-    );
-    if outcome.calibration().is_some() {
-        neutralize_clipped(&mut rgb, clipped);
-        for (channel, image) in [red, green, blue].into_iter().enumerate() {
-            for (sample, pixel) in image.data.iter_mut().zip(rgb.data.as_chunks::<3>().0) {
-                *sample = pixel[channel];
-            }
-        }
-    }
-    outcome.into()
 }
 
 /// What an OSC stack offers color calibration: its reference-frame or
@@ -567,18 +325,6 @@ pub(super) fn calibrate_stack(
         (Some(calibrated), outcome)
     } else {
         (None, outcome)
-    }
-}
-
-/// Render neutral the pixels of calibrated RGB `image` that `clipped` marks,
-/// when there is a map. One that does not fit the image, as a stack whose
-/// map was written for another grid, is logged and left out: the image
-/// stays calibrated, only its clipped cores keep the gains' tint.
-pub(super) fn neutralize_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
-    if let Some(clipped) = clipped
-        && let Err(error) = seiza_compose::neutralize_clipped(image, clipped)
-    {
-        tracing::warn!("Not rendering clipped pixels neutral: {error}");
     }
 }
 
@@ -827,7 +573,7 @@ pub(super) mod tests {
             let bp_rp = 0.1 + ((index * 37) % 160) as f32 / 100.0;
             let g = 9.0 + ((index * 13) % 40) as f32 / 10.0;
             let flux = 2.0e5 * 10f64.powf(-0.4 * f64::from(g - 9.0));
-            let delta = f64::from(bp_rp - SOLAR_BP_RP);
+            let delta = f64::from(bp_rp - seiza_compose::SOLAR_BP_RP);
             let ratios = [
                 0.6 * 10f64.powf(0.4 * 0.5 * delta),
                 1.0,

@@ -6,12 +6,550 @@
 
 ## Changes
 
+- A new stretch now starts as **Layered, HDR** in PSF Studio and in the web
+  UI. In PSF Studio, a new picture's inputs start with it, where they
+  started with **Layered**; with the picture's HDR off it rolls off to SDR
+  white. A stretch you add after an input's first one, and a new Output
+  stretch, still start as **Generalized hyperbolic**. In the web UI,
+  **Layered, HDR** is a new choice under **Model**, with PSF Studio's
+  settings: **Background**, **Black point**, **Contrast**, **Knee**, **Core
+  compression**, **Core from, σ**, **Core size, px** and **Sky floor**.
+  **View processing** on a stack with no processing applied opens with it
+  selected, and **Add stage** on a color build's input with no stretch
+  stage adds it, where both started as **Auto MTF**. Previews and color
+  builds are SDR, so the brightest structure rolls off to white. Nothing
+  you have saved changes: a stack with no processing applied is still drawn
+  with Auto MTF until you click **Apply processing**, and stretches, setups
+  and the **Default** Color setup keep their stretch.
+
+- A stretch you choose in the web UI now starts from the same values as in
+  PSF Studio. Four kinds start differently than before: **Asinh** at a
+  strength of 50, where it was 10; **Percentile asinh** at percentiles of
+  0.001 and 0.999 and a strength of 50, where they were 0.01, 0.995 and 10;
+  **MTF** at a midtone of 0.25, where it was 0.5; and **Generalized
+  hyperbolic** at a local intensity of 4 and a symmetry point of 0.2, where
+  both were 0. Stretches and processing setups you have saved keep their
+  values.
+
+- One-shot-color cameras now take the same path as mono setups. PSF Guard
+  splits a color camera's stack into channel stacks after it is built:
+  red, green and blue, or the H-alpha and OIII a dual-band filter passes.
+  Choose the mode with **Split into** on the stack's card; PSF Guard
+  suggests one from the filter's name, such as dual narrowband for
+  `L-eXtreme`. A change of mode splits the stack as a job you can follow
+  and stop in the header, and **Split the stack** runs a split again
+  after one failed or was stopped. **Combine channel stacks** then offers RGB, or the HOO and
+  Foraxx-HOO palettes, and narrowband with RGB stars for a target with a
+  broadband set and a dual-band set. **Open in PSF Studio** opens the
+  channel stacks. PSF Studio also opens a three-plane stack file directly:
+  click **Open**, choose the file, and change its mode under **Setup ›
+  One-shot-color stacks**. The dual narrowband modes assume a Sony IMX571
+  color sensor (ASI2600MC, QHY268C); see
+  [one-shot-color processing](../design/osc-processing.md).
+
+- N.I.N.A.'s XISF lights from a color camera are now stacked in color.
+  Their Bayer pattern is written in a form Seiza did not read, so they
+  stacked as mono frames of the raw mosaic. Every stack is marked out of
+  date once after this update, and every color preview is composed again,
+  because Seiza's stacking version moved; rebuild the stacks of such a
+  camera.
+
+- Background extraction has a second method, **Multiscale**, for a
+  gradient that a plane or a gentle curve cannot follow, such as a glow
+  from one corner of the frame. It models the background from the whole
+  frame down to a scale you choose, and leaves stars and objects smaller
+  than about half that scale out of the model. In PSF Studio, select a
+  **Background extraction** step and choose **Multiscale** under
+  **Method**, then set **Scale**, **Smoothness** and **Object protection**;
+  regions drawn with **Protect** apply to it, and a change takes effect
+  when the tools run. In PSF Guard, choose **Multiscale** under **Surface
+  model** in a color preview's background settings. Pictures and setups
+  that use the existing method are unchanged.
+
+- GraXpert can extract the background. Install GraXpert and run a
+  background extraction with its **AI** method once, so GraXpert downloads
+  its model; PSF Guard and PSF Studio never download it. In PSF Studio,
+  select a **Background extraction** step and choose **GraXpert** under
+  **Method**, then set **Smoothing** and **Correction** (Subtraction or
+  Division). In PSF Guard, check **GraXpert** under **Background
+  extraction** in a stack's processing tools; **Settings › Processing ›
+  Processing tools** shows whether it is ready and on which computers. A
+  worker runs it too: `--work graxpert` accepts only GraXpert, and
+  `--graxpert PATH` gives the program when it is not where its installer
+  puts it. See [GraXpert](../STACKING_PREVIEWS.md#graxpert).
+
+- In PSF Studio, a **Background extraction** step with the **Multiscale**
+  method can use a **Reference image**: another picture of the same sky
+  without this picture's gradient, such as a wider field or a survey
+  image. Click **Choose…** and choose a FITS, XISF or TIFF file. Studio
+  copies it into the picture's folder, places it on the picture by the two
+  plate solutions when the tools run, and removes what the picture has and
+  the reference has not, so a large object is not taken for background.
+  The reference must be linear and have no gradient of its own. PSF Guard's
+  color previews do not offer a reference image, and Studio does not fetch
+  survey images. See
+  [Use a reference image](../../studio/README.md#use-a-reference-image).
+
+- A full backup now holds each catalog's PSF Studio pictures: every
+  picture's record, its revisions and its history, under
+  `catalogs/<slug>/studio/` in the archive. It leaves out a picture's image
+  files (exports, previews, files saved from an editor and files that layers
+  show), as it leaves out FITS and XISF frames, and `manifest.json` lists
+  each one with its size and SHA-256 so you can copy them yourself. The
+  archive's `README.txt` explains how to put the pictures back.
+
+- PSF Studio's **Crop** tool now shows the whole picture with a frame over
+  it, dimmed outside the frame, and crops only when you commit. Drag a
+  handle to resize the frame, inside it to move it, and outside it to
+  rotate the picture. Press Return or click **Commit crop** to crop, as one
+  edit that Undo takes back; press Escape or click **Cancel crop** to keep
+  the crop the picture had. Taking another tool in hand commits the frame.
+  - **Ratio** keeps the frame to Original, 1:1, 4:5, 5:4, 3:2, 2:3, 4:3,
+    3:4, 16:9, 9:16 or a custom ratio, and **Swap** changes its width and
+    height.
+  - **Guides** draws the rule of thirds, a grid, diagonals, the golden
+    ratio, a golden spiral or a centre cross inside the frame. Guides are
+    never exported.
+  - **Angle** rotates the picture from -45° to 45°, and **90° left** and
+    **90° right** turn it a quarter turn. The canvas and an export show
+    the rotated crop. An export resamples the rotated picture with
+    Lanczos-3, which keeps fine detail and small stars sharp; the canvas
+    shows a faster, slightly softer preview. Masks, heals and protected
+    regions stay on the sky they were painted on.
+  - Taking the tool in hand again shows the whole picture with the crop
+    you set, so you can widen it.
+  - While the crop is rotated, **Add › Layer › From a file…** takes only a
+    file of the picture's whole size, and the picture's preview on a PSF
+    Guard server shows the largest upright part of the crop.
+  - A picture you cropped before this change opens with the same crop. You
+    do not need to do anything.
+  See [Crop and rotate a picture](../../studio/README.md#crop-and-rotate-a-picture).
+- PSF Studio can show an image file as a layer. **Add › Layer › From a
+  file…** adds a TIFF, PNG, FITS or XISF file on top of every layer; set
+  its opacity and blend, mask it, adjust it, hide it or remove it like any
+  layer. The file must be the size of the picture or of its crop. The
+  picture keeps its own copy, and while the file you chose is still there
+  the layer follows it: save the file again and the layer shows the new
+  content. Studio reads the file's values as display values in the
+  picture's working space and does not read a color profile from it.
+- **Open in external editor** in PSF Studio now adds a layer. It writes
+  the picture as a 16-bit TIFF, adds a layer on top that shows the file,
+  and opens the file in its default app. Save it there and the layer shows
+  the edit; hide or remove the layer to go back to Studio's picture. The
+  button is under **Final picture** and in every row's **Export** section,
+  and on the layer itself to open its file again.
+  - A picture you edited in another app before this change opens with the
+    edit as a layer named **Edited in another app**. You do not need to do
+    anything.
+  - The edit of a cropped picture now lines up with the picture. Before, it
+    came back shifted by the crop's offset.
+  - An input's pane shows the input. Before, every pane showed the edited
+    file.
+  - For a picture on a PSF Guard server, each layer's file is saved to the
+    project with the picture and downloaded when another computer opens it.
+- PSF Studio can move a picture to another computer as one file, with no
+  PSF Guard server. **Export workspace…** under **Final picture** writes a
+  `.psfstudio` file with the picture's edits, its history, the files its
+  layers show and its channel stacks. **Import workspace…**, there and on
+  the start page, opens one as a new picture and prepares it from the
+  stacks. Studio checks every file in a workspace and refuses one that was
+  changed or damaged.
+- Choose where the server keeps each database's PSF Studio files: its
+  pictures and their history, files saved from an external editor, image
+  files that layers show, and exports. **Settings › [database] › Database &
+  files › Edit database › PSF Studio files** shows the folder in use and
+  how many pictures and exports it holds. To use another folder, enter it,
+  click **Preview move** to see how many files and how much data would
+  move, then **Move files**. PSF Guard copies the files before it removes
+  them from the old folder, never overwrites a file, and offers **Finish
+  move** or **Undo move** if a move stops part way. A move carries only
+  PSF Studio's files, so any other file in the old folder stays there, and
+  PSF Guard refuses a new folder that overlaps an image folder or the
+  server's cache, stack or calibration folders. If the folder you chose is
+  on a drive that is not connected, PSF Guard shows that the folder was not
+  found and saves nothing until the drive is back. Your current setup
+  keeps its folder; you do not need to do anything. Changing a database's
+  URL name no longer leaves its PSF Studio pictures in the old name's
+  folder.
+
+- PSF Studio has two new adjustment layers under **Add › Adjustment**
+  that change the large-scale brightness of a picture and keep its fine
+  detail. Each takes a mask and an opacity like any adjustment layer, and
+  the canvas and an export show the same result.
+  - **Multiscale HDR** shows the structure in a bright core, such as
+    M 42's or M 31's. **Amount** sets how far the core's brightness moves
+    and **Starts at** the brightness where the layer begins; darker areas
+    stay as they are. **Into headroom** chooses where the change goes: at
+    0 the core is compressed beneath white, as PixInsight's
+    HDRMultiscaleTransform compresses it, and at 1 it rises above white in
+    an HDR picture. In a picture that is not HDR the layer only compresses.
+  - **HDR to SDR** brings the areas of an HDR picture that are brighter
+    than white back under white and keeps the detail that clipping at
+    white would flatten. **Starts at** is the brightness beneath white
+    where compression begins. Nothing beneath the layer is brighter than
+    white after it.
+  - In both, **Scale** is the size, in pixels of the picture, above which
+    structure counts as large-scale, and **Detail** strengthens the detail
+    where the brightness moved. The eyedropper beside **Starts at** sets
+    it from a click on the picture. Stars get no halos.
+- PSF Studio has a **Tone curve** adjustment layer under **Add ›
+  Adjustment**, with a curve editor in the right pane. The editor draws
+  the curve over a histogram of the brightness the layer receives. Click
+  the curve to add a point, drag a point to move it, and drag it out of
+  the square to remove it; a curve has up to 16 points and never turns
+  back. Under the editor, **Shadows**, **Darks**, **Lights** and
+  **Highlights** each brighten or darken one part of the range, and
+  **Shadows end**, **Darks end** and **Lights end** move where the parts
+  meet. **Applies to** chooses **Luminance**, which keeps each pixel's
+  color, or **RGB**. An HDR picture keeps its highlights: brightness above
+  SDR white continues along the curve's slope at white.
+- PSF Studio has two new adjustment layers under **Add › Adjustment**,
+  modeled on Lightroom's color panels. **Color mixer** changes the hue,
+  saturation and luminance of red, orange, yellow, green, aqua, blue,
+  purple and magenta separately: turn a narrowband picture's green toward
+  gold, or mute one color, without changing the others. **Color grading**
+  tints the shadows, the midtones, the highlights and the whole picture,
+  each with a hue, a strength and a luminance; **Blending** sets how far
+  the three overlap and **Balance** where the shadows end and the
+  highlights begin. Both keep each pixel's brightness when they change its
+  color, keep an HDR picture's highlights, and take a mask and an opacity
+  like any adjustment layer.
+- **Seiza sharpen model** is a new **Sharpening** tool beside
+  BlurXTerminator, in PSF Guard and in PSF Studio. It needs no RC-Astro
+  license: it runs Seiza's learned sharpen model through ONNX Runtime, as
+  the Seiza noise model does. Neither program downloads the model, about
+  1 GB, until you ask for it.
+  - In PSF Guard, click **Download** beside **Seiza sharpen model** in
+    **Settings › Processing › Processing tools**, then choose it under
+    **Sharpening** in a stack's **View processing**, a channel card or a
+    color build. On a worker, run `psf-guard-cli noise-model download
+    --sharpen-model`, or click **Download sharpen model** under **Seiza
+    models** in the desktop app's **Worker on this computer**, then restart
+    the worker. `--work sharpen-model` limits a worker to it.
+  - In PSF Studio, **Settings › Catalogs and models** has a **Seiza
+    sharpen model** row. Studio reads the model of a PSF Guard server on
+    the same computer where it is, downloads another server's copy, or
+    installs it from Seiza. The Sharpen menu of an input then lists
+    **Seiza sharpen model**.
+  - **Stars** and **Detail** set how far stars and everything else are
+    sharpened, and **Hold back fine noise** and **Hold back broad noise**
+    keep the model from sharpening noise. The model measures the image's
+    stars, so it cannot run on an image with too few of them. See [Seiza's
+    sharpen model](../STACKING_PREVIEWS.md#seizas-sharpen-model).
+- In **Settings › Processing › Processing tools**, the button that
+  downloads ONNX Runtime and the noise model together now reads
+  **Download ONNX Runtime and the noise model**; it read **Download
+  both**. In the desktop app's **Worker on this computer**, the **Noise
+  model** group is now **Seiza models**.
+- PSF Studio has a **Settings** page, opened from the top bar or the start
+  page. **Catalogs and models** shows whether Gaia photometry, the star
+  catalog, the blind index, the Seiza noise model and ONNX Runtime are on
+  your computer, and installs the ones that are missing. When Studio is
+  connected to a PSF Guard server on the same computer, it reads the
+  server's files where they are and copies nothing. From a server on
+  another computer, click **Download from *server***. Otherwise click
+  **Install** to download from Seiza. Each install shows its progress and
+  can be stopped.
+- When PSF Studio could not calibrate a picture's colors because a catalog
+  is missing, the Color calibration step shows an **Open Settings** button.
+  After you install the catalog, **Run tools** calibrates the picture.
+- PSF Guard lists its catalog and noise model files for a connected PSF
+  Studio at `/api/astrometry/catalogs/files` and sends each file from
+  `/api/astrometry/catalogs/files/{key}`, with `Range` support. Both need
+  the same sign-in as the rest of the API.
+- PSF Studio runs the processing tools and prepares pictures itself. You
+  no longer need PSF Guard installed on the same computer to open a
+  target from a server, to use **Run tools**, or to run BlurXTerminator,
+  NoiseXTerminator and StarXTerminator; RC-Astro's tools need RC-Astro's
+  `rc-astro` program, and the Tools controls say when it or a license is
+  missing. A picture whose tools this computer cannot run still opens,
+  with those tools listed under **Run tools**. PSF Studio's own disk image
+  and the copy inside PSF Guard are the same app.
 - The Windows Setup EXE and MSI install PSF Studio with PSF Guard. Open it
   from the Start menu or use **Open in PSF Studio** from a target's stacks.
   Studio opens, edits, and exports stack files. It uses Windows keyboard
   shortcuts and stores PSF Guard sign-ins in Windows Credential Manager.
+- On a Mac, pinch on the trackpad to zoom PSF Studio's canvas. The zoom
+  follows the point between your fingers.
+- PSF Studio's **Star stretch** amount now changes the RGB stars on the
+  canvas. Before, a picture whose inputs used the layered stretch had its
+  stars stretched with them when it was prepared, and the amount did
+  nothing. Pictures prepared before list red, green and blue under
+  **Run tools**; run them once to prepare the stars again.
+- **Star reduction** in PSF Studio is now drawn for stars whose input has
+  a background correction, which were left unreduced.
+- **Star reduction** now draws each star smaller and keeps its colors, in
+  PSF Studio and in PSF Guard's **RGB star reduction**. At 100% each star
+  is about half its size, bright cores are dimmed more than faint stars,
+  and the faintest stars fade out. Before, reduction dimmed small stars
+  without making large ones smaller and turned colored stars grey. Seiza's
+  color output version changed with it, so color previews are composed
+  again the next time they are viewed. For a color-calibrated preview with
+  RGB star removal, that runs star removal on its RGB again.
 
-- PSF Guard now uses Seiza 0.57. Seiza's stacking output changed, so stacks
+- PSF Studio opens the picture you had open when you last used it, with
+  the same row selected. Before, it started with a generated example
+  picture every time.
+- When PSF Studio has no picture to open, it shows a start page in place
+  of the example. The page lists your recent pictures, newest first, and
+  has **Choose stack files…** to start a new picture from one stacked FITS
+  or XISF file per filter, and **Choose a server and target…** to open one
+  from a PSF Guard server. Each block explains what to choose and what
+  Studio does with it.
+- **Open** in PSF Studio's top bar shows the same page over the picture
+  you have open. Click a recent picture to switch to it, or **Back to the
+  picture** to carry on. Before, **Open** went straight to a file dialog
+  with no explanation of which files to choose.
+- PSF Studio's top bar is in groups, with icons where a word is not
+  needed: the picture (its name, **Open**, **PSF Guard**), Undo and Redo,
+  the pane layouts and **View stretch**, HDR, then Clipping and the Loupe.
+  Hold the pointer over an icon to read its name and what it does. The
+  pane layouts are one joined set with the layout in use lit; switches
+  such as HDR, Clipping and the Loupe are lit while they are on.
+- The pane layouts in PSF Studio say what they show. Their tooltips name
+  each pane: for example, **Before, selected row and final picture** shows
+  the picture one row before the selected row, the picture as the selected
+  row leaves it, and the final picture. They were With final, Before,
+  after, final, Wipe and Single.
+- PSF Studio's tools (Pan, Mask brush, Heal, Crop, Protect) are a strip of
+  icons at the canvas's left edge. A tool that cannot be used with the
+  selected row is dimmed, and its tooltip says why.
+- The settings of the tool in hand are in a bar above PSF Studio's canvas,
+  beside the tool's icon and name: Size and Feather for the brushes, Paint
+  or Erase and Opacity for the mask brush, Source and Copy for the heal
+  brush. Hold the pointer over a setting to read what it does. They were in
+  the inspector among the selected row's controls. The inspector now shows
+  the selected row only; a row's mask has its Blur, **Overlay** and **Undo
+  stroke** there under **Painted mask**.
+- **View stretch** in PSF Studio opens a panel under its button and no
+  longer replaces the selected row's controls. Close it with the button,
+  the panel's close button or Escape. The view stretch is for looking
+  only: it is not saved with the picture or exported.
+- On a Mac, PSF Studio's canvas now uses what the display can show: the
+  Display P3 colors of a wide-gamut display, and brightness above white
+  for an HDR picture on a display that shows HDR, such as a MacBook Pro's
+  built-in display. Before, the canvas was limited to sRGB unless Studio
+  was started from a terminal with `--output`.
+- Each pane's label in PSF Studio shows which stretch the pane is drawn
+  with: **Document stretch** when the picture's own Stretch steps draw it,
+  as an export has it, or a lit **View stretch** when nothing stretches
+  what the pane shows yet. Click a lit marker to open the View stretch
+  panel.
+- The **Editing** line above PSF Studio's canvas starts with the name of
+  what is selected, then says in a few words what it is and what it
+  changes: "Local contrast · adjustment of the layers beneath it" in place
+  of "the adjustment Local contrast, of every layer beneath it".
+- In PSF Studio, layers are added from the layers list, in one row after
+  **Add**: **Part**, **Layer**, **Adjustment** and **Tool**. A layer goes
+  into the selected part, and an adjustment or a tool goes right above the
+  selected layer, or on top of every layer when no layer is selected.
+  **Recipe** is at the end of the heading over the layers. Before, these
+  were menus in the right pane named "Add above" and "Add on top".
+- PSF Studio's histogram is always at the top of the right pane and shows
+  what the selected row's pane shows: an input, the layers up to a layer,
+  the combined picture or the final picture. Click the chart to switch
+  between a linear and a logarithmic scale; the logarithmic one shows the
+  few bright pixels of a mostly dark picture. Hold the pointer over the
+  chart for a larger, finer one with the median and mean brightness.
+  Before, only the Final picture and a few steps had a histogram.
+- PSF Studio has an eyedropper on settings that are a brightness of the
+  picture: a generalized hyperbolic stretch's **Symmetry point**,
+  **Protect below** and **Protect above**, and the
+  **From** and **To** of a mask by brightness. Click the eyedropper at the
+  end of the setting's row, then a point of the picture. The setting takes
+  the brightness there, as the step receives it.
+- Curves in PSF Studio keeps an HDR picture's highlights. Before, a
+  Curves step or adjustment flattened everything brighter than white to
+  white.
+- With **HDR** on, PSF Studio shows **Shown in SDR** beside the button
+  when the display or the canvas cannot show brighter than white, and
+  explains that the highlights are clipped on screen and kept in the
+  picture and its HDR exports. The HDR button is the word **HDR**.
+- In PSF Studio's layers list, **Combined** and **Final picture** are
+  under a **Picture** heading, apart from the masks.
+- In PSF Studio's layers list, each layer has an eye to show or hide it,
+  in place of the words "shown" and "hidden". A right click on a layer
+  opens a menu with **Hide** or **Show**, **Move up**, **Move down** and
+  **Remove**. While a layer is dragged, a line marks the gap it will go
+  to; a row lights only when the layer would go into it, as a group's
+  member or as a layer's own adjustment.
+- PSF Studio's top bar shows where the server copy of a picture stands as
+  an icon beside the picture's name: saved, saving, or not saved, with the
+  sentence in its tooltip. Before, the sentence was text in the bar and the
+  controls after it moved each time it changed. A second mark beside it is
+  lit while Studio is still working, and its tooltip lists what.
+- While a picture opens in PSF Studio, a line at the foot of the canvas
+  says the picture is still being built, until the canvas shows it as the
+  document has it.
+- PSF Studio's two side panes can be made wider or narrower: drag the
+  edge between a pane and the canvas. Studio remembers both widths. Its sliders are laid out in columns, with the
+  name at the left, the slider in the middle and the value at the right,
+  so names and values line up from row to row. Some long names are
+  shorter: **Protect below** and **Protect above** on a generalized
+  hyperbolic stretch, **Knee**, **Core from, σ** and **Core size, px** on
+  a layered HDR stretch, and **Compress from** on a median anchor stretch.
+- PSF Studio's sliders can be set finely. Hold Shift while dragging any
+  slider to move it a tenth as far as the pointer. On the sliders shown
+  with two decimals (stretch settings, Tone and color, the narrowband
+  balance, an adjustment's amount, the HDR knee and the view stretch),
+  click the number to type a value with as many digits as you want; a
+  value with more than two decimals is shown with them. A plain drag still
+  lands on two decimals. Every other slider in the right pane takes a
+  typed number too, to the digits it shows: click the 40 of **Opacity
+  40%**, type, and press Return.
+- With **HDR** on, PSF Studio's histogram runs to the picture's peak
+  instead of ending at white, with a line at SDR white, so the highlights
+  above white show.
+- PSF Studio plate solves the first stack of a picture from a PSF Guard
+  server when the server has no solve of it, so color calibration works
+  there. It needs the star catalog, which **Settings** installs. Before,
+  such a picture was left uncalibrated.
+- PSF Studio can export any row, not only the final picture: select an
+  input, a step, a layer or a mask and open **Export** under its controls.
+  The file holds what that row's pane shows at full resolution, as TIFF,
+  PNG, AVIF, FITS or XISF. An input before its Stretch step is written
+  linear, and one input or a mask has one channel in FITS, XISF and TIFF.
+- In PSF Studio, a tool chosen for an input that no layer uses no longer
+  starts a run by itself, since a run prepares every input again. **Run
+  tools** runs it, and it runs when a layer uses the input.
+- PSF Studio's histogram no longer shows spikes in a regular pattern. They
+  came from the canvas holding 16-bit samples, which a steep stretch
+  spreads apart; the counts are now smoothed. **Settings › Canvas ›
+  Samples** makes the canvas hold 32-bit samples, at once and for later
+  starts, at twice the graphics memory, and the histogram is then drawn as
+  counted. Exports always used the picture's full precision.
+- The histogram of one input in PSF Studio is drawn in gray. It showed
+  red, green and blue bars that did not line up.
+- While a PSF Studio eyedropper is waiting for a click, the pointer over
+  the picture is a crosshair and the loupe is on. On a **Tone curve** the
+  eyedropper adds a point at the brightness clicked.
+- PSF Studio has a recipe **RGB with RGB stars**: red, green and blue
+  without their stars, and the stars over them with a stretch of their
+  own. Choosing it removes the stars with your star removal tool and adds
+  the Star stretch.
+- PSF Studio's mask brush has an **Opacity**. A stroke painted at 40%
+  raises the mask to 40%, evenly along its whole length, so what is behind
+  the mask applies at 40% there; with **Erase** it lowers the mask by that
+  much. Masks you have already painted are unchanged.
+- PSF Studio's **Masks** list now has a row for every mask in the picture,
+  not only the shared masks: one for each layer or group with a mask of
+  its own, and one for each clipped layer. Select a row to see the mask in
+  gray, white where the layer applies. For a clipped layer the canvas
+  shows what limits it in full: the mask of the layer beneath, times the
+  clipped layer's own mask. Paint with the mask brush while the row is
+  selected to change the layer's own mask and watch it change.
+- PSF Studio keeps a picture's history. **Undo**, **Redo** and the
+  History list reach back through the edits of earlier sessions when you
+  open the picture again; before, they started empty each time. The
+  history is saved beside the picture, and with it when the picture is
+  saved to a PSF Guard server, so it follows the picture to another
+  computer.
+- PSF Studio runs the processing tools on its own. A moment after a
+  change that needs them, such as a tool's setting, a deconvolution or how
+  the stars are stretched, the tools run and the picture follows; before,
+  nothing changed until you clicked **Run tools**. A run you stop, or one
+  that fails, waits for **Run tools** or for the next change. To run only
+  when you click, choose **When I click** beside **Runs** under an
+  input's tools.
+- **Star reduction** in PSF Studio makes stars smaller whichever way they
+  are stretched. With the stars stretched as their inputs, raising it made
+  them larger on the canvas while exports made them smaller, and at 100%
+  every star faded out.
+- Opening a target from PSF Guard in PSF Studio no longer downloads its
+  channel stacks every time. A picture whose stacks have not changed on
+  the server opens at once; when some were rebuilt, only those are
+  downloaded; and a new document of a target you have opened before uses
+  the stacks already on this computer.
+- The stars of red, green and blue in PSF Studio have their stretch
+  choice where the stars are. Select a stars input, under **Stars and
+  lines**, and choose **Star stretch** (with its **Amount**), **As the
+  input**, or **Own** for a stretch of those stars alone; the **RGB
+  stars** part has **Star stretch** or **Each input's**. A change to or
+  from Star stretch prepares the stars again, which takes a few seconds.
+- A picture opened in PSF Studio from files or from a server is fitted to
+  its pane. Before, it could open at the place of the picture shown
+  before it, partly out of view.
+- A pinch on a Mac trackpad zooms PSF Studio's canvas also right after a
+  key press. Before, a pinch that followed a key did nothing until the
+  pointer moved.
+- PSF Studio's **Heal** tool chooses where each stroke copies from: a
+  nearby area like the stroke's surroundings, with no star in it. Before,
+  a stroke with no source set copied from three brush widths to the right,
+  whatever was there. To choose the source yourself, click **Pick a
+  point** and then the picture, or Option-click the picture.
+- A heal in PSF Studio is matched to its surroundings along the whole
+  stroke. Before, one brightness was added to the whole copy, so a long
+  stroke, or one across a gradient, met the picture in one place and
+  showed as a band elsewhere. A star beside the stroke or beside its
+  source no longer shifts the match. Choose **Exact** beside **Copy** for
+  a plain copy, as a clone brush makes.
+- Select a heal in PSF Studio to change it: **Choose again** picks a new
+  source for it, **Pick a point** lets you click the source on the
+  picture, and **Matched** or **Exact** changes how it copies. Heals in
+  documents you already have look the same until you change them.
+- In PSF Studio the mask brush and the Heal tool show the brush as a
+  circle at the pointer, so you can see how much a stroke will cover
+  before you paint. With a heal source set, a second circle marks where
+  the stroke will copy from.
+- PSF Studio's brushes have a **Feather** slider beside **Size**: the
+  share of the brush's radius over which a stroke's edge fades. Before,
+  every stroke faded over the outer 40%. Press `[` or `]` to change Size,
+  and Shift with `[` or `]` to change Feather.
+- In PSF Studio, **Blur** for a painted mask is available as soon as you
+  select the mask brush. Before, the slider appeared only after the first
+  stroke.
+- PSF Studio has a **Loupe** toggle in the toolbar. While it is on, a
+  panel beside the pointer shows the picture's own pixels around it,
+  enlarged, with the red, green and blue values of the pixel under the
+  pointer, at any zoom. Pixels clipped to white have a red edge and pixels
+  clipped to black a blue one.
+- PSF Studio's **Clipping** view now draws the picture gray and dim, with
+  pixels clipped to white in red and pixels clipped to black in blue.
+  Before, it drew magenta and black stripes over the picture in color, and
+  did not mark black.
+- In PSF Studio, stars given a stretch of their own (**Stretch on their
+  own**) are now drawn and exported with it. Before, they kept their
+  input's stretch and the step's sliders did nothing.
+- PSF Studio's **Export** now waits while reduced or stretched stars are
+  being worked out for the last change, and explains why. Before, an export
+  started straight after moving **Star reduction** or **Star stretch** could
+  write the stars as they were for the earlier setting.
+- An output stretch in PSF Studio no longer offers **Layered** and
+  **Layered, HDR**, which were never drawn or exported there; a step that
+  already uses one explains this. **Add step** no longer lists **Local
+  contrast**, which did nothing; **Tone and color** has Texture and
+  Clarity.
+- In PSF Studio, selecting the **Star stretch** step now shows the stars
+  alone with the star stretch applied, so the amount changes the pane.
+  Selecting the **Narrowband** step shows the combined picture, where its
+  balance is drawn. Before, both showed an input where they changed
+  nothing.
+- A tool that runs on one layer in PSF Studio now follows its **Opacity**,
+  its painted mask and its **Mask by brightness**: the tool's result is
+  mixed with the layer as it was before the tool, with no new run. Before,
+  the three controls did nothing. A heal of one layer follows its
+  **Opacity** too.
+- PSF Studio can add **Deconvolution** to an input (**Add deconvolution**
+  on the input) and change its settings: star width, passes, amount, noise
+  floor and max change. It runs when the tools run.
+- **Core compression** and the layered stretches are offered only on an
+  input's first Stretch step in PSF Studio, where they are applied. Before,
+  core compression set on a later Stretch step was applied before the
+  first one.
+- In PSF Studio, **Hue** on a layer with no saturation keeps its place
+  until Saturation is raised. Choosing a third input for a shared mask
+  replaces the one chosen first. The HDR **Headroom** slider stops at half
+  a stop, as the toolbar's buttons do. A pane lists a stretch whose
+  settings Seiza refuses, in place of drawing the input unstretched without
+  a word.
+- When the mask brush cannot paint, such as on a layer with a range mask,
+  the bar above the canvas explains why. Before, the stroke disappeared.
+- A **Star stretch** step is no longer marked “recorded, not drawn yet”
+  while the canvas draws it.
+- The notes in the corner of a PSF Studio pane are shorter: “To run: Noise
+  reduction” for tools that have not run, and “Not drawn: …” for the rest.
+
+- PSF Guard now uses Seiza 0.58. Seiza's stacking output changed, so stacks
   and color previews made before this update are stacked again the next
   time they are needed. When an expanded mosaic is reintegrated, its panel
   backgrounds now match. Processing tools such as RC-Astro now receive the
@@ -76,6 +614,45 @@
   the same document, the second keeps its edits and offers **Save as a copy**
   or **Open the newer version**. Quitting PSF Studio saves to the server
   first.
+- PSF Studio asks before it adds a server from a link. A link to a server
+  that Studio is not connected to opens only after you click **Add and
+  open**; Studio connects to that server only then. On a server with
+  sign-in, the target opens once you allow the code. Large exports now
+  reach the project: Studio no longer stops an upload or a download after
+  30 seconds. When Studio is signed out of a server, opening a target says
+  so instead of reporting that the target has no channel stacks. A save
+  sent again after a lost reply no longer shows a conflict or makes a
+  second document.
+- PSF Studio fixes:
+  - **Open in external editor** no longer writes over a file you edited.
+    When that file has changed, Studio writes a new one beside it, and
+    **Open again** exports Studio's picture, not the earlier edit. A file
+    Studio wrote that no editor saved over is written again rather than
+    adding another file.
+  - Opening another picture no longer applies an export, an editor's save
+    or a queued tool run of the previous picture to it. **Run tools** is
+    unavailable while another picture is opening. Clicked while the picture
+    reloads after a run, **Run tools** starts once the picture is open.
+  - Quitting stops the tools Studio started, and removes the partial store
+    a stopped run leaves.
+  - An export that fails or is stopped no longer leaves half a file, or
+    replaces the file it was saving over: Studio writes a hidden file
+    beside it and renames it into place when it is complete.
+  - An empty group no longer turns the picture beneath it black. **Add
+    above** on a layer in a group keeps the new adjustment in the group, and
+    removing a shared mask keeps a mask painted on the layer.
+  - An automatic output stretch above another stretch or a Tone step is
+    measured from the picture beneath them, not from it with them applied
+    twice. The histogram and output stretches follow new samples of the
+    whole image.
+  - Protected background regions cover the same sky in every channel,
+    including one from another camera. With the layered stretch, changing a
+    background extraction's strength lists the input under **Run tools**,
+    since the stretched picture is made from it. A picture whose strength
+    is below 100% lists those inputs once after this update.
+  - One Undo step is one slider drag, one click or one request from an
+    assistant, and Undo after opening a picture no longer removes inputs
+    Studio added.
 - A project's stacks page lists its PSF Studio documents, with a preview,
   who saved each one and from which computer, the exports to download,
   **Open in PSF Studio**, and for an editor **Save as a Color setup** and
@@ -184,6 +761,13 @@
 - BlurXTerminator's shifted second pass now measures how far apart its
   seams are and, when it moved by the wrong amount, runs once more moved by
   half of that, which removes more of the seam pattern.
+- In an HDR picture, a generalized hyperbolic stretch (GHS) in PSF Studio
+  has two HDR settings of its own on an input's first Stretch step.
+  **Headroom from** is the brightness where the curve leaves its shape
+  for the headroom; set it with the slider or pick it from the picture.
+  **Headroom amount** is how far into the headroom the input's brightest
+  sample goes, from white (0) to the top of the headroom (1). Until you set
+  them the stretch follows the picture's Knee as before.
 - PSF Studio has a **History** panel at the bottom of the tree: each edit
   in a few words, such as "Ha: opacity 100% → 60%". Click an edit to go
   back to it; later edits stay until you make a new one.

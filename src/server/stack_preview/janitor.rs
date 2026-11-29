@@ -290,6 +290,8 @@ pub(super) fn drop_project_indices(stack_root: &Path, project_id: i32) -> usize 
     [
         (stacks(stack_root), "latest-project-"),
         (stacks(stack_root), "wbpp-project-"),
+        (stacks(stack_root), "osc-project-"),
+        (stacks(stack_root), "osc-modes-project-"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -317,6 +319,8 @@ fn drop_orphaned_indices_locked(stack_root: &Path, live: &HashSet<i32>) -> usize
     for (folder, prefix) in [
         (stacks(stack_root), "latest-project-"),
         (stacks(stack_root), "wbpp-project-"),
+        (stacks(stack_root), "osc-project-"),
+        (stacks(stack_root), "osc-modes-project-"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -365,6 +369,7 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
     for (folder, prefix, list) in [
         (stacks(stack_root), "latest-project-", "groups"),
         (stacks(stack_root), "wbpp-project-", "groups"),
+        (stacks(stack_root), "osc-project-", "groups"),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -417,27 +422,81 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
             moved["project_id"] = to.into();
             moved
         };
-        let staged = folder.join(format!(".{prefix}{to}.json.moving"));
-        let written = serde_json::to_vec(&merged)
-            .map_err(std::io::Error::other)
-            .and_then(|bytes| std::fs::write(&staged, bytes))
-            .and_then(|()| std::fs::rename(&staged, &target))
-            .and_then(|()| std::fs::remove_file(&source));
-        if let Err(error) = written {
-            let _ = std::fs::remove_file(&staged);
-            tracing::warn!(
-                "Could not move {} onto project {to}: {error}",
-                source.display()
-            );
-        }
+        write_moved(&folder, prefix, to, &merged, &source);
+    }
+    move_project_modes_locked(&stacks(stack_root), from, to);
+}
+
+/// Write `merged` as project `to`'s file of the kind `prefix`, through a
+/// staged file, then remove `source`, the file it was moved from.
+fn write_moved(folder: &Path, prefix: &str, to: i32, merged: &serde_json::Value, source: &Path) {
+    let target = folder.join(format!("{prefix}{to}.json"));
+    let staged = folder.join(format!(".{prefix}{to}.json.moving"));
+    let written = serde_json::to_vec(merged)
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| std::fs::write(&staged, bytes))
+        .and_then(|()| std::fs::rename(&staged, &target))
+        .and_then(|()| std::fs::remove_file(source));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&staged);
+        tracing::warn!(
+            "Could not move {} onto project {to}: {error}",
+            source.display()
+        );
     }
 }
 
-/// The three kinds of stack index: folder, file prefix, entry list, and how
+/// Move a merged project's choices of one-shot-color mode
+/// (`osc-modes-project-<id>.json`) onto the project it merged into, so its
+/// stacks keep the modes chosen for them and are not split again in the
+/// mode their filter's name suggests. A filter both projects chose a mode
+/// for keeps the destination's. A file that cannot be read is left where it
+/// is.
+fn move_project_modes_locked(folder: &Path, from: i32, to: i32) {
+    const PREFIX: &str = "osc-modes-project-";
+    let source = folder.join(format!("{PREFIX}{from}.json"));
+    let target = folder.join(format!("{PREFIX}{to}.json"));
+    let read = |path: &Path| -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    };
+    if !source.exists() {
+        return;
+    }
+    let Some(mut moved) = read(&source) else {
+        tracing::warn!("Left {} in place: it could not be read", source.display());
+        return;
+    };
+    let merged = if target.exists() {
+        let Some(mut kept) = read(&target) else {
+            tracing::warn!(
+                "Left {} in place: {} could not be read",
+                source.display(),
+                target.display()
+            );
+            return;
+        };
+        let incoming = moved["filters"].as_object().cloned().unwrap_or_default();
+        if !kept["filters"].is_object() {
+            kept["filters"] = serde_json::json!({});
+        }
+        if let Some(filters) = kept["filters"].as_object_mut() {
+            for (filter, split) in incoming {
+                filters.entry(filter).or_insert(split);
+            }
+        }
+        kept
+    } else {
+        moved["project_id"] = to.into();
+        moved
+    };
+    write_moved(folder, PREFIX, to, &merged, &source);
+}
+
+/// The four kinds of stack index: folder, file prefix, entry list, and how
 /// an entry identifies its target.
 fn index_kinds(
     stack_root: &Path,
-) -> [(std::path::PathBuf, &'static str, &'static str, TargetOf); 3] {
+) -> [(std::path::PathBuf, &'static str, &'static str, TargetOf); 4] {
     use crate::server::storage::{stack_folder, stack_kind, stacks};
     [
         (
@@ -447,6 +506,7 @@ fn index_kinds(
             group_target,
         ),
         (stacks(stack_root), "wbpp-project-", "groups", group_target),
+        (stacks(stack_root), "osc-project-", "groups", group_target),
         (
             stack_folder(stack_root, stack_kind::COLOR),
             "latest-project-",
@@ -458,7 +518,7 @@ fn index_kinds(
 
 type TargetOf = fn(&serde_json::Value) -> Option<i64>;
 
-/// A mono or WBPP entry's target.
+/// A mono, WBPP or split-channel entry's target.
 fn group_target(entry: &serde_json::Value) -> Option<i64> {
     entry["group"]["target_id"].as_i64()
 }
@@ -482,8 +542,9 @@ fn same_target_name(left: &str, right: &str) -> bool {
 }
 
 /// The identity the index writers replace an entry by: for a mono or WBPP
-/// stack its target, filter, exposure group and WBPP exposure; for a color
-/// preview its target, kind, palette and source family.
+/// stack its target, filter, exposure group and WBPP exposure, and for a
+/// channel split from a one-shot-color stack the filter of that stack too;
+/// for a color preview its target, kind, palette and source family.
 fn entry_identity(entry: &serde_json::Value) -> String {
     if entry.get("group").is_some() {
         serde_json::json!([
@@ -491,6 +552,7 @@ fn entry_identity(entry: &serde_json::Value) -> String {
             entry["group"]["filter_name"],
             entry["group"]["exposure_group"]["key"],
             entry["wbpp"]["exposure_seconds"],
+            entry["osc"]["parent_filter_name"],
         ])
         .to_string()
     } else {
@@ -967,6 +1029,10 @@ mod tests {
             "latest-project-1.json",
             "latest-project-2.json",
             "wbpp-project-2.json",
+            "osc-project-1.json",
+            "osc-project-2.json",
+            "osc-modes-project-1.json",
+            "osc-modes-project-2.json",
             "color/latest-project-2.json",
         ] {
             fs::write(stacks.join(name), "{}").unwrap();
@@ -974,10 +1040,16 @@ mod tests {
 
         let removed = drop_orphaned_indices(cache.path(), &[1].into_iter().collect());
 
-        assert_eq!(removed, 3);
+        assert_eq!(removed, 5);
         assert!(stacks.join("latest-project-1.json").exists());
         assert!(!stacks.join("wbpp-project-2.json").exists());
         assert!(!stacks.join("color/latest-project-2.json").exists());
+        // A project's split channels and its choice of modes go with it,
+        // and a kept project's stay.
+        assert!(!stacks.join("osc-project-2.json").exists());
+        assert!(!stacks.join("osc-modes-project-2.json").exists());
+        assert!(stacks.join("osc-project-1.json").exists());
+        assert!(stacks.join("osc-modes-project-1.json").exists());
     }
 
     #[test]
@@ -1016,6 +1088,66 @@ mod tests {
         assert_eq!(read("wbpp-project-1.json")["project_id"], 1);
         assert!(!stacks.join("latest-project-2.json").exists());
         assert!(!stacks.join("wbpp-project-2.json").exists());
+    }
+
+    /// The modes chosen for a merged project's one-shot-color filters go
+    /// with its stacks; a filter both projects chose a mode for keeps the
+    /// destination's.
+    #[test]
+    fn a_merged_projects_osc_modes_join_the_project_it_merged_into() {
+        let cache = tempfile::tempdir().unwrap();
+        let stacks = cache.path().join("stack-previews");
+        fs::create_dir_all(&stacks).unwrap();
+        let read = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&fs::read(stacks.join(name)).unwrap()).unwrap()
+        };
+        fs::write(
+            stacks.join("osc-modes-project-2.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":2,
+                "filters":{"L-eXtreme":{"mode":"rgb"},"OSC":{"mode":"ha_oiii"}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            stacks.join("osc-modes-project-1.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":1,
+                "filters":{"L-eXtreme":{"mode":"sii_oiii"}}}"#,
+        )
+        .unwrap();
+
+        move_project_indices(cache.path(), 2, 1);
+
+        let merged = read("osc-modes-project-1.json");
+        assert_eq!(merged["project_id"], 1);
+        assert_eq!(merged["filters"]["L-eXtreme"]["mode"], "sii_oiii");
+        assert_eq!(merged["filters"]["OSC"]["mode"], "ha_oiii");
+        assert!(!stacks.join("osc-modes-project-2.json").exists());
+
+        // A project with no choices of its own takes the moved project's.
+        fs::write(
+            stacks.join("osc-modes-project-4.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":4,
+                "filters":{"OSC":{"mode":"sii_oiii"}}}"#,
+        )
+        .unwrap();
+        move_project_indices(cache.path(), 4, 3);
+        let moved = read("osc-modes-project-3.json");
+        assert_eq!(moved["project_id"], 3);
+        assert_eq!(moved["filters"]["OSC"]["mode"], "sii_oiii");
+        assert!(!stacks.join("osc-modes-project-4.json").exists());
+
+        // A destination file that cannot be read keeps both files.
+        fs::write(stacks.join("osc-modes-project-5.json"), "not json").unwrap();
+        fs::write(
+            stacks.join("osc-modes-project-6.json"),
+            r#"{"project_id":6,"filters":{"OSC":{"mode":"rgb"}}}"#,
+        )
+        .unwrap();
+        move_project_indices(cache.path(), 6, 5);
+        assert!(stacks.join("osc-modes-project-6.json").exists());
+        assert_eq!(
+            fs::read_to_string(stacks.join("osc-modes-project-5.json")).unwrap(),
+            "not json"
+        );
     }
 
     /// A mono or WBPP index entry for one target and filter.

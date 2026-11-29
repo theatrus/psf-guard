@@ -58,6 +58,7 @@ fn dab(x: f32, y: f32, radius: f32, mode: StrokeMode) -> Stroke {
         radius,
         hardness: 0.5,
         mode,
+        opacity: None,
     }
 }
 
@@ -277,6 +278,7 @@ fn a_mask_drawn_for_a_region_matches_the_same_pixels_of_a_larger_one() {
             radius: 9.0,
             hardness: 0.3,
             mode: StrokeMode::Add,
+            opacity: None,
         }],
         blur: 0.0,
     };
@@ -366,66 +368,230 @@ fn healing_from_outside_the_image_leaves_the_pixels_alone() {
     assert_eq!(reader.read(whole).unwrap(), source.read(whole).unwrap());
 }
 
-// ---- junctions ---------------------------------------------------------
+// ---- file layers -------------------------------------------------------
+
+fn stamp_of(content: &[u8]) -> (tempfile::TempDir, std::path::PathBuf, FileStamp) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Iris.edit.tif");
+    std::fs::write(&path, content).unwrap();
+    let stamp = FileStamp::of(&path).unwrap();
+    (folder, path, stamp)
+}
 
 #[test]
-fn a_junction_tells_an_edit_from_a_file_that_was_only_rewritten() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("linear.tif");
-    std::fs::write(&path, b"as Studio wrote it").unwrap();
-
-    let mut junction = Junction::default();
-    assert_eq!(junction.status("key-1"), JunctionStatus::Computed);
-    junction.exported(&path, "key-1").unwrap();
-    assert_eq!(junction.status("key-1"), JunctionStatus::WaitingForEdit);
-    assert!(!junction.check_for_edit().unwrap());
-
-    // Saved again with the same content: a new time, and not an edit.
+fn a_stamp_tells_an_edit_from_a_file_that_was_only_rewritten() {
+    let (_folder, path, stamp) = stamp_of(b"as Studio wrote it");
+    assert_eq!(
+        size_and_time(&path).unwrap(),
+        (stamp.bytes, stamp.modified_nanos)
+    );
+    // Saved again with the same content: a new time, and the same hash.
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     let file = std::fs::File::options().write(true).open(&path).unwrap();
     file.set_modified(later).unwrap();
-    assert!(!junction.check_for_edit().unwrap());
-    assert_eq!(junction.status("key-1"), JunctionStatus::WaitingForEdit);
-    assert_eq!(junction.edited_file(), None);
-
+    let touched = FileStamp::of(&path).unwrap();
+    assert_ne!(touched.modified_nanos, stamp.modified_nanos);
+    assert_eq!(touched.sha256, stamp.sha256);
     // A real edit.
     std::fs::write(&path, b"corrected in an editor").unwrap();
-    assert!(junction.check_for_edit().unwrap());
-    assert_eq!(junction.status("key-1"), JunctionStatus::Edited);
-    assert_eq!(junction.edited_file(), Some(path.as_path()));
-    assert!(
-        !junction.check_for_edit().unwrap(),
-        "the same edit is reported once"
-    );
-
-    // A step before the junction changes: the edit is from an older result.
-    assert_eq!(
-        junction.status("key-2"),
-        JunctionStatus::EditedFromOlderResult
-    );
-
-    // The state survives a save and a load.
-    let json = serde_json::to_string(&junction).unwrap();
-    let loaded: Junction = serde_json::from_str(&json).unwrap();
-    assert_eq!(loaded, junction);
-
-    // Edited back to what Studio wrote: no longer an edit.
-    std::fs::write(&path, b"as Studio wrote it").unwrap();
-    assert!(junction.check_for_edit().unwrap());
-    assert_eq!(junction.status("key-1"), JunctionStatus::WaitingForEdit);
-
-    junction.use_computed();
-    assert_eq!(junction.status("key-1"), JunctionStatus::Computed);
-    assert!(path.exists(), "going back keeps the file");
+    assert_ne!(FileStamp::of(&path).unwrap().sha256, stamp.sha256);
 }
 
 #[test]
 fn a_missing_file_is_an_error_that_names_the_file() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("gone.tif");
-    let mut junction = Junction::default();
-    let error = junction.exported(&path, "key").unwrap_err();
+    let error = FileStamp::of(&path).unwrap_err();
     assert!(error.to_string().contains("gone.tif"), "{error}");
+}
+
+#[test]
+fn a_file_layer_is_kept_in_the_document_and_drawn_as_a_layer_of_its_own() {
+    let (_folder, path, stamp) = stamp_of(b"a retouched picture");
+    let mut document = Document::new("Iris");
+    document
+        .insert_layer(
+            usize::MAX,
+            LayerRecord::new(
+                "Ha",
+                LayerSource::Band {
+                    band: "ha".to_string(),
+                },
+            ),
+        )
+        .unwrap();
+    let file = LayerFile {
+        name: "Iris.Edit.TIF".to_string(),
+        stamp: stamp.clone(),
+        follows: Some(path.clone()),
+        origin: None,
+    };
+    // The picture's own copy is named by its content, with the extension
+    // that says how to read it.
+    assert_eq!(file.stored_name(), format!("{}.tif", stamp.sha256));
+    assert_eq!(stored_file_name("abc", "no extension"), "abc");
+    assert_eq!(stored_file_name("abc", "odd.t/f"), "abc");
+    assert_eq!(
+        layer_files_folder(std::path::Path::new("/pictures/Iris.json")),
+        std::path::Path::new("/pictures/Iris.files")
+    );
+    let id = document.add_file_layer("Retouched", file.clone());
+    // On top of every layer, and a layer with pixels of its own.
+    let top = document.layers().last().unwrap();
+    assert_eq!(top.id, id);
+    assert!(top.source.shows_pixels());
+    assert!(!top.source.is_adjustment());
+    assert_eq!(top.source.file(), Some(&file));
+    // As the document is written.
+    let written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    let layer = written["stages"][StageKind::Combine as usize]["layers"][1].clone();
+    assert_eq!(layer["source"]["from"], "file");
+    assert_eq!(layer["source"]["file"]["name"], "Iris.Edit.TIF");
+    assert_eq!(layer["source"]["file"]["stamp"]["sha256"], stamp.sha256);
+    assert_eq!(
+        layer["source"]["file"]["follows"],
+        path.to_string_lossy().as_ref()
+    );
+    let loaded = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(loaded, document);
+    // The final picture draws it as a layer above the band, blended and
+    // masked as the layer says.
+    let planned = plan(&document, &Place::Final.view());
+    assert!(
+        matches!(
+            planned.stack.as_slice(),
+            [StackEntry::Band { .. }, StackEntry::Made { layer, clip: None }] if *layer == id
+        ),
+        "{:?}",
+        planned.stack
+    );
+    // A new save of the followed file is a new content; the same one is not.
+    assert!(!document.set_layer_file_stamp(id, stamp.clone()));
+    std::fs::write(&path, b"retouched again").unwrap();
+    let again = FileStamp::of(&path).unwrap();
+    assert!(document.set_layer_file_stamp(id, again.clone()));
+    assert_eq!(document.file_layers().next().unwrap().1.stamp, again);
+    // A layer that is not a file layer has no file to record.
+    let band = document.layers()[0].id;
+    assert!(!document.set_layer_file_stamp(band, again));
+    // Brought to another computer, the layer shows the picture's own copy.
+    document.stop_following_files();
+    assert_eq!(document.file_layers().next().unwrap().1.follows, None);
+    let written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    assert!(
+        written["stages"][StageKind::Combine as usize]["layers"][1]["source"]["file"]
+            .get("follows")
+            .is_none()
+    );
+    // A file of the whole frame has no place of its own to record.
+    assert!(
+        written["stages"][StageKind::Combine as usize]["layers"][1]["source"]["file"]
+            .get("origin")
+            .is_none()
+    );
+    // A file that is the picture's crop keeps where it was placed.
+    assert!(document.set_layer_file_origin(id, Some([42, 45])));
+    assert!(!document.set_layer_file_origin(id, Some([42, 45])));
+    assert!(!document.set_layer_file_origin(band, Some([42, 45])));
+    let loaded = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(
+        loaded.file_layers().next().unwrap().1.origin,
+        Some([42, 45])
+    );
+}
+
+#[test]
+fn a_document_from_before_file_layers_still_loads() {
+    // As a build before file layers wrote it: no layer names a file, and
+    // the Finish stage's junction reads Studio's own result.
+    let mut written: serde_json::Value =
+        serde_json::from_str(&Document::new("Iris").to_json()).unwrap();
+    written["stages"][StageKind::Finish as usize]["junction"] =
+        serde_json::json!({ "state": "computed" });
+    let loaded = Document::from_json(&written.to_string()).unwrap();
+    assert_eq!(loaded.file_layers().count(), 0);
+    assert_eq!(loaded, Document::new("Iris"));
+    // And one with no junction at all.
+    written["stages"][StageKind::Finish as usize]
+        .as_object_mut()
+        .unwrap()
+        .remove("junction");
+    assert!(Document::from_json(&written.to_string()).is_ok());
+}
+
+#[test]
+fn a_picture_edited_in_another_app_becomes_a_file_layer_on_top() {
+    let (_folder, path, edited) = stamp_of(b"corrected in an editor");
+    let exported = FileStamp {
+        bytes: 18,
+        modified_nanos: 1,
+        sha256: "00".repeat(32),
+    };
+    let mut document = Document::new("Iris");
+    document
+        .insert_layer(
+            usize::MAX,
+            LayerRecord::new(
+                "Ha",
+                LayerSource::Band {
+                    band: "ha".to_string(),
+                },
+            ),
+        )
+        .unwrap();
+    let mut written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    // The edited junction, as a build before file layers wrote it.
+    written["stages"][StageKind::Finish as usize]["junction"] = serde_json::json!({
+        "state": "edited",
+        "path": path,
+        "exported": exported,
+        "edited": edited,
+        "upstream": "0123456789abcdef",
+    });
+    let loaded = Document::from_json(&written.to_string()).unwrap();
+    // The junction reads Studio's own result, and the edit is the top layer.
+    assert_eq!(
+        loaded.stage(StageKind::Finish).junction,
+        Junction::default()
+    );
+    let (layer, file) = loaded.file_layers().next().expect("a file layer");
+    assert_eq!(layer.id, loaded.layers().last().unwrap().id);
+    assert_eq!(layer.name, EDITED_LAYER_NAME);
+    assert!(layer.visible);
+    assert_eq!((layer.opacity, layer.blend), (1.0, BlendMode::Normal));
+    assert_eq!(file.name, "Iris.edit.tif");
+    assert_eq!(file.stamp, edited);
+    assert_eq!(file.follows.as_deref(), Some(path.as_path()));
+    // It draws: the final picture's stack ends with it.
+    let planned = plan(&loaded, &Place::Final.view());
+    assert!(
+        matches!(planned.stack.last(), Some(StackEntry::Made { layer: made, .. }) if *made == layer.id),
+        "{:?}",
+        planned.stack
+    );
+    // Opened twice, it is the same layer, so Undo's copies of the old
+    // document agree with the one open.
+    let again = Document::from_json(&written.to_string()).unwrap();
+    assert_eq!(again, loaded);
+    // Saved and opened again, there is still one layer.
+    let saved = Document::from_json(&loaded.to_json()).unwrap();
+    assert_eq!(saved.file_layers().count(), 1);
+    assert_eq!(saved, loaded);
+
+    // A file written for an editor and never saved there held Studio's own
+    // picture: it leaves no layer.
+    written["stages"][StageKind::Finish as usize]["junction"] = serde_json::json!({
+        "state": "exported",
+        "path": path,
+        "exported": exported,
+        "upstream": "0123456789abcdef",
+    });
+    let waiting = Document::from_json(&written.to_string()).unwrap();
+    assert_eq!(waiting.file_layers().count(), 0);
+    assert_eq!(
+        waiting.stage(StageKind::Finish).junction,
+        Junction::default()
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -474,6 +640,7 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
             StageKind::Finish,
             0,
             StepRecord::new(StepKind::Heal {
+                matched: None,
                 stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
                 offset: [12, -3],
                 shift: vec![0.01, 0.0, -0.02],
@@ -511,6 +678,84 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
 }
 
 #[test]
+fn a_stroke_s_strength_is_kept_and_a_stroke_without_one_reads_as_before() {
+    let painted = Stroke {
+        opacity: Some(0.4),
+        ..dab(10.0, 10.0, 4.0, StrokeMode::Add)
+    };
+    let text = serde_json::to_string(&painted).unwrap();
+    assert_eq!(serde_json::from_str::<Stroke>(&text).unwrap(), painted);
+    // A stroke saved before strokes had a strength has none.
+    let older = serde_json::to_string(&dab(10.0, 10.0, 4.0, StrokeMode::Add)).unwrap();
+    assert!(!older.contains("opacity"));
+    assert_eq!(
+        serde_json::from_str::<Stroke>(&older).unwrap().opacity,
+        None
+    );
+}
+
+#[test]
+fn a_heal_keeps_what_it_adds_along_its_stroke() {
+    use seiza_compose::heal::{HealMatch, KNOTS};
+    let mut fitted = HealMatch::level([0.0; 3]);
+    fitted.origin = [10.0, 20.0];
+    fitted.axis = [0.6, 0.8];
+    fitted.length = 126.0;
+    fitted.half_width = 9.0;
+    for (knot, value) in fitted.sides[1].iter_mut().enumerate() {
+        *value = [knot as f32 * 0.01, 0.5, -0.25];
+    }
+    let surface = HealSurface::from(&fitted);
+    assert_eq!(surface.left.len(), KNOTS);
+    assert_eq!(surface.to_match(), fitted);
+    // A surface with fewer values per side is read along the same line.
+    let coarse = HealSurface {
+        left: vec![[0.0; 3], [1.0; 3]],
+        right: vec![[2.0; 3]],
+        ..surface.clone()
+    };
+    let read = coarse.to_match();
+    assert!((read.sides[0][21][0] - 21.0 / 63.0).abs() < 1e-6);
+    assert_eq!(read.sides[1][40], [2.0; 3]);
+
+    // The document stores it, and a heal saved without one still opens.
+    let mut document = Document::new("test");
+    let heal = StepRecord::new(StepKind::Heal {
+        matched: Some(surface.clone()),
+        stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
+        offset: [12, -3],
+        shift: Vec::new(),
+    });
+    let id = heal.id;
+    document.insert_step(StageKind::Linear, 0, heal).unwrap();
+    let saved = document.to_json();
+    assert_eq!(Document::from_json(&saved).unwrap(), document);
+    let mut older: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    fn strip(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                fields.remove("matched");
+                fields.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut older);
+    let opened = Document::from_json(&older.to_string()).unwrap();
+    assert!(matches!(
+        opened.step(id).unwrap().1.kind,
+        StepKind::Heal { matched: None, .. }
+    ));
+    // Setting a heal's source replaces its shift and its match.
+    assert!(document.set_heal(id, [-5, 7], None));
+    assert!(matches!(
+        &document.step(id).unwrap().1.kind,
+        StepKind::Heal { offset: [-5, 7], matched: None, shift, .. } if shift.is_empty()
+    ));
+}
+
+#[test]
 fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
     let mut document = Document::new("test");
     let refused = document.insert_step(
@@ -523,6 +768,7 @@ fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
     assert!(matches!(refused, Err(StudioError::Domain(_))));
 
     let heal = StepRecord::new(StepKind::Heal {
+        matched: None,
         stroke: dab(1.0, 1.0, 2.0, StrokeMode::Add),
         offset: [4, 0],
         shift: vec![0.0],
@@ -726,7 +972,8 @@ fn the_newest_stroke_of_a_mask_is_removed_and_an_empty_mask_goes() {
             x: 0,
             y: 10,
             width: 80,
-            height: 50
+            height: 50,
+            angle: 0.0,
         })
     );
     assert_eq!(

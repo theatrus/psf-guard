@@ -1103,6 +1103,43 @@ fn an_artifact_search_waits_in_the_stack_line_and_stops() {
 }
 
 #[test]
+fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
+    use crate::server::stack_preview::osc_bands::{OscSplitState, OscSplitStatus};
+    let row = row_list(&Snapshot {
+        databases: vec![db("db-1", "Home")],
+        osc_splits: vec![OscSplitStatus {
+            job_id: Some("split-1".into()),
+            database_id: "db-1".into(),
+            project_id: 4,
+            filter_name: "L-eXtreme".into(),
+            state: OscSplitState::Running,
+            stacks_done: 1,
+            stacks_total: 2,
+            error: None,
+        }],
+        ..Snapshot::default()
+    })
+    .into_iter()
+    .find(|row| row.key == "osc-split:split-1")
+    .unwrap();
+    assert_eq!(row.title, "Splitting color stacks into channels");
+    assert_eq!(row.scope, "Home · L-eXtreme");
+    assert_eq!(row.detail, "1 of 2 stacks split");
+    assert_eq!(row.status, RowStatus::Running);
+    assert_eq!(row.percent, Some(50.0));
+    assert!(row.stoppable && !row.background && !row.automatic);
+    // Stop goes through the stack line's cancel route.
+    assert_eq!(
+        row.control,
+        Some(RowControl::Stack {
+            job_id: "split-1".into()
+        })
+    );
+    let link = row.link.unwrap();
+    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(4)));
+}
+
+#[test]
 fn a_preview_is_a_persons_work_that_stop_ends() {
     let row = row_list(&Snapshot {
         databases: vec![db("db-1", "Home")],
@@ -1672,4 +1709,54 @@ fn a_paused_analysis_lists_a_persons_scan_beside_it() {
     });
     let databases = databases(&idle, &no_projects);
     assert!(!databases[0].busy && !databases[0].scanning);
+}
+
+/// A move of a database's PSF Studio files is a person's row, with Stop
+/// while it copies and none once the database uses the new folder.
+#[test]
+fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
+    use crate::server::studio_home::{MoveStage, RunningMove};
+    let running = |stage, stop_requested| RunningMove {
+        from: "/srv/psf-guard/studio-documents/astro".into(),
+        to: "/tank/studio".into(),
+        stage,
+        progress: crate::studio_home::CopyProgress {
+            done_files: 4,
+            total_files: 22,
+            done_bytes: 30 * 1024 * 1024,
+            total_bytes: 120 * 1024 * 1024,
+        },
+        stop_requested,
+    };
+    let snapshot = |running| Snapshot {
+        studio_moves: vec![("astro".to_string(), "Observatory".to_string(), running)],
+        ..Snapshot::default()
+    };
+    let rows = row_list(&snapshot(running(MoveStage::Copying, false)));
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.key, "studio-home:astro");
+    assert_eq!(row.kind, RowKind::StudioFiles);
+    assert_eq!(row.title, "Moving PSF Studio files");
+    assert_eq!(row.scope, "Observatory");
+    assert_eq!(row.detail, "4/22 files · 30 of 120 MB");
+    assert_eq!(row.percent, Some(25.0));
+    assert!(row.stoppable && !row.automatic);
+    assert_eq!(
+        row.control,
+        Some(RowControl::StudioHome {
+            db_id: "astro".into()
+        })
+    );
+    assert_eq!(
+        row.hint.as_deref(),
+        Some("/srv/psf-guard/studio-documents/astro → /tank/studio")
+    );
+
+    let stopping = row_list(&snapshot(running(MoveStage::Copying, true)));
+    assert_eq!(stopping[0].detail, "Stopping after this file");
+    let removing = row_list(&snapshot(running(MoveStage::RemovingOld, false)));
+    assert_eq!(removing[0].detail, "Removing the old copies");
+    assert!(!removing[0].stoppable);
+    assert_eq!(removing[0].percent, None);
 }

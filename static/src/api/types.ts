@@ -1174,9 +1174,60 @@ export interface WbppStackImport {
   skipped: string[];
 }
 
+/** What a one-shot-color stack is split into. */
+export type OscMode = 'rgb' | 'ha_oiii' | 'sii_oiii';
+
+/** The one-shot-color stack a channel stack was split from. */
+export interface OscBandSource {
+  parent_job_id: string;
+  parent_group_index: number;
+  parent_artifact_revision: string;
+  /** The filter of that stack's frames, such as L-eXtreme. */
+  parent_filter_name: string;
+  role: string;
+  mode: OscMode;
+  split_key: string;
+}
+
+/** The split of one filter's one-shot-color stacks: the job a chosen mode
+ *  started, or the last step of a stack build. */
+export interface OscSplitStatus {
+  /** The job's id, which Stop takes. Absent for the split a build runs as its last step. */
+  job_id?: string;
+  database_id: string;
+  project_id: number;
+  filter_name: string;
+  /** `queued` behind another split, `running`, or `failed` with `error`. */
+  state: 'queued' | 'running' | 'failed';
+  /** Stacks split or failed so far, of `stacks_total`. */
+  stacks_done: number;
+  stacks_total: number;
+  error?: string;
+}
+
+/** One filter of a project's one-shot-color stacks, and what its stacks are split into. */
+export interface OscFilterMode {
+  filter_name: string;
+  /** The saved mode, which the server splits in. */
+  mode: OscMode;
+  /** The mode the filter's name suggests. */
+  suggested_mode: OscMode;
+  own_responses: boolean;
+  /** The split that waits, runs or failed; absent when none is pending and the last did not fail. */
+  split?: OscSplitStatus;
+}
+
+/** A project's one-shot-color filters and the channel stacks split from their stacks. */
+export interface OscChannels {
+  filters: OscFilterMode[];
+  channels: LatestStackPreviewGroup[];
+}
+
 export interface LatestStackPreviewGroup {
   /** Set when WBPP made this stack and PSF Guard only took it in. */
   wbpp?: WbppStackSource | null;
+  /** Set when this stack is one channel split from a one-shot-color stack. */
+  osc?: OscBandSource | null;
   job_id: string;
   artifact_revision: string;
   accepted_only: boolean;
@@ -1334,6 +1385,43 @@ export type StackStretchModel =
       saturation_amount: number;
       saturation_boost: number;
       lightness_mask: boolean;
+      /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
+       *  every level. The web UI has no control for it. */
+      sky_floor?: number;
+    }
+  | {
+      /** The layered stretch with a compression of bright cores. PSF Studio
+       *  draws it into an HDR picture's headroom. PSF Guard's previews and
+       *  color builds are SDR, so the server runs it with no headroom and
+       *  its curve rolls off to white. */
+      type: 'layered-hdr';
+      target_background: number;
+      aggressiveness: number;
+      /** Seiza writes this out but the stretch does not use it: the core
+       *  compression takes its place. */
+      dynamic_range_compression: number;
+      /** Pixels that split large structure from detail, 8 through 1024. */
+      scale_separation: number;
+      contrast_recovery: number;
+      saturation_amount: number;
+      saturation_boost: number;
+      lightness_mask: boolean;
+      /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
+       *  every level. */
+      sky_floor: number;
+      /** Stops above SDR white that PSF Studio's HDR picture reaches, 0
+       *  through 4. The server does not read it. */
+      headroom: number;
+      /** The curve's output, 0.3 through 0.95, above which it rolls off. */
+      knee: number;
+      /** How much of a bright core's large-scale range is taken out, 0
+       *  through 1. */
+      core_compression: number;
+      /** Where the compression starts, in robust sigmas above the sky. */
+      core_threshold: number;
+      /** The size of the structure that is compressed, as a blur in pixels,
+       *  1 through 256. */
+      core_scale: number;
     };
 
 export interface StackStretchRequest {
@@ -1376,12 +1464,13 @@ export interface ExternalToolSchema {
 }
 
 /** The kinds of processing step, in the order a chain runs them. */
-export type ProcessingCategory = 'sharpen' | 'denoise' | 'star_removal';
+export type ProcessingCategory = 'background' | 'sharpen' | 'denoise' | 'star_removal';
 
 /** One tool that can fill a category, and whether it can run. */
 export interface ProcessingProvider {
   category: ProcessingCategory;
-  /** The step's key: `bxt`, `nxt`, `noise-model`, `sxt`. */
+  /** The step's key: `graxpert`, `bxt`, `sharpen-model`, `nxt`,
+   *  `noise-model`, `sxt`. */
   provider: string;
   name: string;
   /** `excluded`: only machines that Settings › Workers keeps processing
@@ -1389,7 +1478,8 @@ export interface ProcessingProvider {
   state: 'ready' | 'not_licensed' | 'not_installed' | 'excluded';
   /** Why it cannot run, with what to do about it. */
   reason?: string;
-  remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'change_placement';
+  remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'download_sharpen_model'
+    | 'install_graxpert' | 'change_placement';
   /** The version the next run uses, for display. */
   version?: string;
   /** Present when some machine has the provider. */
@@ -1399,15 +1489,19 @@ export interface ProcessingProvider {
   workers: string[];
 }
 
-/** What this server has installed for Seiza's noise model. */
+/** What this server has installed for Seiza's models: the noise model, in
+ *  `model` and `model_problem`, the sharpen model and ONNX Runtime. */
 export interface NoiseModelInstalled {
   /** ONNX Runtime's library; sent to people who manage the server. */
   runtime_path?: string;
   runtime_version?: string;
   runtime_problem?: string;
-  /** The installed model's name, such as `noise-v1-d33`. */
+  /** The installed noise model's name, such as `noise-v1-d33`. */
   model?: string;
   model_problem?: string;
+  /** The sharpen model: its name, such as `sharpen-v1-s102`, or why there
+   *  is none. Absent from a server older than the sharpen model. */
+  sharpen?: { model?: string; problem?: string };
   backends?: Array<{ backend: string; unavailable?: string; automatic: boolean }>;
   /** The folder the downloads go to; empty for a viewer. */
   folder: string;
@@ -1470,7 +1564,9 @@ export interface SkyMapsView {
   install: SkyMapInstallProgress;
 }
 
-export type NoiseModelDownloadPart = 'runtime' | 'model';
+/** What a download fetches: ONNX Runtime, the noise model (`model`) or the
+ *  sharpen model. */
+export type NoiseModelDownloadPart = 'runtime' | 'model' | 'sharpen_model';
 
 export interface NoiseModelDownloadProgress {
   running: boolean;
@@ -1483,7 +1579,8 @@ export interface NoiseModelDownloadProgress {
   finished_at?: number;
 }
 
-/** Seiza's noise model on this server: what is installed and its download. */
+/** Seiza's models on this server: what is installed and the download under
+ *  way. */
 export interface SeizaNoiseModel {
   installed: NoiseModelInstalled;
   /** The ONNX Runtime path a person set. */
@@ -1842,7 +1939,10 @@ export interface StackBackgroundConfig {
         minimum_improvement: number;
       }
     | { kind: 'polynomial'; degree: number; ridge: number }
-    | { kind: 'radial_basis'; smoothing: number; max_control_points: number };
+    | { kind: 'radial_basis'; smoothing: number; max_control_points: number }
+    /** The background at several scales, down to `scale`: a fraction of the
+     * stack's longest side. The sample-window settings are not used. */
+    | { kind: 'multiscale'; scale: number; smoothness: number; protection: number };
   samples_per_axis: number;
   sample_radius: number | null;
   search_steps: number;
@@ -1872,7 +1972,8 @@ export interface StackBackgroundFit {
         smoothing: number;
         centers: number[][];
         coefficients: number[][];
-      };
+      }
+    | { kind: 'grid'; columns: number; rows: number; values: number[][] };
   reference: number[];
   samples: Array<{
     x: number;
@@ -2521,7 +2622,8 @@ export type JobControl =
   | { kind: 'catalog-install' }
   | { kind: 'noise-model-download' }
   | { kind: 'sky-map-install' }
-  | { kind: 'license-check'; key: string };
+  | { kind: 'license-check'; key: string }
+  | { kind: 'studio-home'; db_id: string };
 
 /** The automatic jobs a person can pause. Mirrors `PausableJob` in
  *  `src/server/catalog_jobs.rs`. */
@@ -2553,7 +2655,7 @@ export interface JobLink {
 /** One job in the header's list, as `GET /api/jobs` returns it. */
 export interface JobRow {
   key: string;
-  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup';
+  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup' | 'studio_files';
   title: string;
   scope: string;
   detail: string;
@@ -2782,6 +2884,68 @@ export interface StudioDocumentExport {
 }
 
 /** A PSF Studio document saved to a project, as the list shows it. */
+/** How much a database's PSF Studio folder holds. Mirrors `Usage` in
+ *  `src/studio_documents.rs`. */
+export interface StudioHomeUsage {
+  pictures: number;
+  revisions: number;
+  exports: number;
+  /** Files stored by content: editor files, layer files, exports, previews. */
+  files: number;
+  bytes: number;
+}
+
+/** A move of a database's PSF Studio files, running or stopped. */
+export interface StudioHomeMove {
+  /** `stopped`: before the database was switched, so it can be finished or
+   *  undone. `switched`: the database uses the new folder and old copies
+   *  remain to remove. */
+  state: 'running' | 'stopped' | 'switched';
+  stage?: 'copying' | 'removing_old';
+  from: string;
+  to: string;
+  done_files: number;
+  total_files: number;
+  done_bytes: number;
+  total_bytes: number;
+  stop_requested: boolean;
+  can_undo: boolean;
+}
+
+/** `GET /api/db/{db}/studio-home`. */
+export interface StudioHome {
+  /** The folder in use. */
+  folder: string;
+  default_folder: string;
+  is_default: boolean;
+  usage: StudioHomeUsage;
+  /** Why the folder could not be read, when it could not. */
+  folder_error?: string;
+  /** Whether this server allows choosing another folder. */
+  can_change: boolean;
+  move?: StudioHomeMove;
+  last_note?: string;
+  last_error?: string;
+}
+
+/** `POST /api/db/{db}/studio-home/preview`: what a move would do. */
+export interface StudioHomeMovePreview {
+  from: string;
+  to: string;
+  pictures: number;
+  /** The files the move would copy, and their size. */
+  files: number;
+  bytes: number;
+  /** Files the new folder already holds with the same contents. */
+  already_there: number;
+  /** Files the new folder holds with other contents. A move does not start
+   *  while there is one. */
+  conflicts: number;
+  conflicting_files: string[];
+  free_bytes: number | null;
+  enough_space: boolean;
+}
+
 export interface StudioDocumentSummary {
   id: string;
   name: string;
@@ -5714,6 +5878,8 @@ export interface WorkerSessionSummary {
   stacking_version?: string;
   /** The noise model it runs, as "noise-v1-d33 cpu f32, …". */
   noise_model?: string;
+  /** The sharpen model it runs, as "sharpen-v1-s102 cpu f32, …". */
+  sharpen_model?: string;
   /** The rc-astro it found. */
   rc_astro_path?: string;
   /** Each RC-Astro tool it has, with the license state the tool reports

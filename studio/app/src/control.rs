@@ -14,12 +14,13 @@ use super::panes::scene;
 use super::Studio;
 use crate::store_tiles::StoreSource;
 use crate::studio_model::{
-    channel_label, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
+    channel_label, flow_operations, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
 };
 use psf_studio_render::Captured;
 use seiza_compose::render::{render_image, RenderOptions};
 use seiza_compose::ReferenceRegion;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,50 @@ pub(super) struct Control {
     captures: Vec<PendingCapture>,
     next_capture: u64,
     pub path: PathBuf,
+    /// The PNG files written for captures and samples, oldest first. A
+    /// client reads a file after its reply, so the files stay until
+    /// [`KEPT_FILES`] newer ones are written, or Studio quits.
+    files: VecDeque<PathBuf>,
+    /// Pinches and pointer moves a request asked for, sent to the window
+    /// once this frame's requests are answered, as the trackpad's would
+    /// be.
+    pub inputs: Vec<gpui::PlatformInput>,
+    /// The size a request asked the window's content to take, in points,
+    /// until the window has taken it.
+    pub resize: Option<[f32; 2]>,
+}
+
+/// How many capture and sample files are kept for clients to read.
+const KEPT_FILES: usize = 16;
+
+impl Control {
+    /// Keeps `path` for a client to read, and removes the oldest file when
+    /// more than [`KEPT_FILES`] are kept.
+    fn keep_file(&mut self, path: PathBuf) {
+        // A file written again counts as the newest.
+        self.files.retain(|kept| *kept != path);
+        self.files.push_back(path);
+        while self.files.len() > KEPT_FILES {
+            if let Some(oldest) = self.files.pop_front() {
+                let _ = std::fs::remove_file(oldest);
+            }
+        }
+    }
+
+    /// Removes the socket and every capture and sample file kept, for
+    /// quitting. A client can no longer connect afterwards.
+    pub(super) fn remove_files(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+        for file in self.files.drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
+impl Drop for Control {
+    fn drop(&mut self) {
+        self.remove_files();
+    }
 }
 
 /// Where this user's Studio sockets and captures are kept:
@@ -99,6 +144,9 @@ impl Control {
             captures: Vec::new(),
             next_capture: 1,
             path,
+            files: VecDeque::new(),
+            inputs: Vec::new(),
+            resize: None,
         })
     }
 }
@@ -233,10 +281,186 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // Types `value` into the slider on screen whose label starts
+            // with `name`, as a click on its number and Return do. With no
+            // name, lists the sliders' labels.
+            "type_slider" => match (params["name"].as_str(), params["value"].as_f64()) {
+                (Some(name), Some(value)) => match self.type_slider_named(name, value) {
+                    Some(label) => Ok(json!({ "was": label })),
+                    None => Err(format!("no slider on screen starts with `{name}`")),
+                },
+                _ => Ok(json!({ "sliders": self.slider_labels_shown() })),
+            },
+            // The canvas's sample precision, as Settings sets it: `float`
+            // for 32-bit samples.
+            "canvas_samples" => {
+                if let Some(float) = params["float"].as_bool() {
+                    self.choose_float_tiles(float);
+                }
+                Ok(json!({ "float": self.canvas_is_float() }))
+            }
+            // Opens the menu a right click on the layer's row opens, at the
+            // window point `x`, `y`; with no layer, closes it.
+            "layer_menu" => {
+                self.layer_menu = uuid_param(params, "layer").ok().map(|layer| {
+                    let at = |name: &str| gpui::px(params[name].as_f64().unwrap_or(120.0) as f32);
+                    (layer, gpui::point(at("x"), at("y")))
+                });
+                Ok(json!({ "open": self.layer_menu.is_some() }))
+            }
+            // Marks where the layer `dragged` would go if dropped on the row
+            // of `over`, on its lower half when `lower`, as a drag over that
+            // row does; with no `over`, takes the mark away.
+            "drag_over" => {
+                let over = uuid_param(params, "over").ok();
+                self.drop_lower =
+                    over.map(|over| (over, params["lower"].as_bool().unwrap_or(false)));
+                self.drop_dragged = over.and(uuid_param(params, "dragged").ok());
+                Ok(json!({ "marked": self.drop_lower.is_some() }))
+            }
+            // Sets a setting of the selected step from the picture at the
+            // document pixel `x`, `y`, as its eyedropper and a click do:
+            // `setting` is a stretch setting's key, such as
+            // `symmetry_point`, `starts_at` for a Multiscale HDR or an HDR
+            // to SDR step, or `range_low` or `range_high`.
+            "pick" => {
+                let slider = match params["setting"].as_str() {
+                    Some("range_low") => Some(super::SliderId::RangeLow),
+                    Some("range_high") => Some(super::SliderId::RangeHigh),
+                    Some(crate::multiscale_step::STARTS_AT) => self
+                        .selected_step()
+                        .and_then(|step| self.document.step(step))
+                        .and_then(|(_, step)| {
+                            crate::multiscale_step::starts_at_index(step.kind.name())
+                        })
+                        .map(super::SliderId::FinishParam),
+                    Some(key) => self
+                        .selected_step()
+                        .and_then(|step| self.document.step(step))
+                        .and_then(|(_, step)| {
+                            let kind = settings_of(step)["model"]["type"].as_str()?.to_string();
+                            super::panes::stretch_settings(&kind)
+                                .iter()
+                                .position(|(name, _, _, _)| *name == key)
+                        })
+                        .map(super::SliderId::StretchParam),
+                    None => None,
+                };
+                match (slider, params["x"].as_f64(), params["y"].as_f64()) {
+                    (Some(slider), Some(x), Some(y)) if self.pickable(slider).is_some() => {
+                        self.arm_pick(Some(slider));
+                        self.pick_at([x, y])
+                            .map(|brightness| json!({ "brightness": brightness }))
+                    }
+                    (Some(_), Some(_), Some(_)) | (None, _, _) => {
+                        Err("the selected step has no such setting to pick".to_string())
+                    }
+                    _ => Err("`x` and `y` are needed".to_string()),
+                }
+            }
+            // The histogram's scale: `log` for a logarithmic one. Its
+            // counts are in `state`, with the median and mean luminance.
+            "histogram" => {
+                if let Some(log) = params["log"].as_bool() {
+                    self.histogram_log = log;
+                }
+                // `large` shows or hides the larger chart, as the pointer
+                // over the inspector's chart does.
+                if let Some(large) = params["large"].as_bool() {
+                    self.histogram_hovered = large;
+                }
+                Ok(json!({ "log": self.histogram_log, "large": self.histogram_hovered }))
+            }
+            // Opens or closes the View stretch panel: `open`.
+            "view_stretch" => {
+                self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
+                Ok(json!({ "open": self.view_stretch_open }))
+            }
+            "crop" => self.control_crop(params),
             "show_clipping" => {
                 let on = params["on"].as_bool().unwrap_or(true);
                 self.canvas.edit(|canvas| canvas.show_clipping = on);
                 Ok(json!({ "show_clipping": on }))
+            }
+            "set_view" => {
+                let fit = params["fit"].as_bool().unwrap_or(false);
+                let center = serde_json::from_value::<[f64; 2]>(params["center"].clone()).ok();
+                let zoom = params["zoom"].as_f64();
+                let view = self.canvas.edit(|canvas| {
+                    if fit {
+                        canvas.fit();
+                    }
+                    if let Some(center) = center {
+                        canvas.view.center = center;
+                    }
+                    if let Some(zoom) = zoom {
+                        canvas.view.zoom = canvas.allowed_zoom(zoom);
+                    }
+                    canvas.view
+                });
+                let turn = self.canvas.read(|shared| shared.canvas.turn);
+                Ok(json!({ "center": view.center, "zoom": view.zoom, "turn": turn }))
+            }
+            "loupe" => {
+                let on = params["on"].as_bool().unwrap_or(true);
+                self.set_loupe(on);
+                let pixel = (params["x"].as_u64(), params["y"].as_u64());
+                if let (true, (Some(x), Some(y))) = (on, pixel) {
+                    self.loupe_at = None;
+                    self.ask_loupe(Some(super::loupe::LoupeRequest {
+                        pane: params["pane"].as_u64().unwrap_or(0) as usize,
+                        pixel: [x as u32, y as u32],
+                    }));
+                }
+                Ok(json!({ "loupe": on }))
+            }
+            // The brush in hand, as the Tools controls and the pointer set
+            // it: `tool` ("pan", "brush" or "heal"), `size` (the radius in
+            // points on screen), `feather` (0 to 1), and `at`, the document
+            // pixel the pointer is over, or null for off the canvas.
+            "brush" => {
+                let tool = match params["tool"].as_str() {
+                    Some("pan") => Ok(Some(super::Tool::Pan)),
+                    Some("brush") if self.can_mask() => Ok(Some(super::Tool::Brush)),
+                    Some("brush") => Err("the selected row has no mask to paint".to_string()),
+                    Some("heal") => Ok(Some(super::Tool::Heal)),
+                    Some(other) => Err(format!("`{other}` is not pan, brush or heal")),
+                    None => Ok(None),
+                };
+                match tool {
+                    Ok(tool) => {
+                        if let Some(tool) = tool {
+                            self.tool = tool;
+                        }
+                        if let Some(size) = params["size"].as_f64() {
+                            self.brush_size =
+                                (size as f32).clamp(super::brush::SMALLEST, super::brush::LARGEST);
+                        }
+                        if let Some(feather) = params["feather"].as_f64() {
+                            self.brush_feather = (feather as f32).clamp(0.0, 1.0);
+                        }
+                        if let Some(opacity) = params["opacity"].as_f64() {
+                            self.brush_opacity = (opacity as f32).clamp(0.01, 1.0);
+                        }
+                        if let Some(at) = params.get("at") {
+                            self.brush_at = serde_json::from_value(at.clone()).ok();
+                        }
+                        // Where heal strokes copy from: [dx, dy], or "auto".
+                        match &params["heal_offset"] {
+                            serde_json::Value::Null => {}
+                            other => {
+                                self.heal_offset = serde_json::from_value(other.clone()).ok();
+                                self.heal_source = None;
+                            }
+                        }
+                        if let Some(matched) = params["heal_matched"].as_bool() {
+                            self.heal_matches = matched;
+                        }
+                        self.refresh_canvas();
+                        Ok(self.control_brush())
+                    }
+                    Err(error) => Err(error),
+                }
             }
             "export" => match params["path"].as_str() {
                 Some(path) => {
@@ -250,10 +474,82 @@ impl Studio {
                         })
                         .unwrap_or_else(|| self.export_format());
                     let path = super::export::with_format(PathBuf::from(path), format);
-                    self.start_export(path.clone());
+                    // With `row`, what the selected row's pane shows; the
+                    // final picture otherwise.
+                    let place = if params["row"].as_bool().unwrap_or(false) {
+                        self.selected_place()
+                    } else {
+                        Place::Final
+                    };
+                    if let Err(reason) = self.start_export_of(path.clone(), None, place) {
+                        self.tell_export(&reason);
+                    }
                     Ok(json!({ "path": path, "status": self.export_line }))
                 }
                 None => Err("`path` is needed".to_string()),
+            },
+            // Adds a layer on top of every layer that shows the image file
+            // at `path`, named `name` when given. The file is copied and
+            // read on a thread of its own: `busy` is empty once the layer
+            // is there, and `status` says why a file was refused.
+            "add_file_layer" => match params["path"].as_str() {
+                Some(path) => self
+                    .add_file_layer(
+                        PathBuf::from(path),
+                        params["name"].as_str().map(str::to_string),
+                        super::file_layers::Then::Nothing,
+                    )
+                    .map(|()| json!({ "started": true })),
+                None => Err("`path` (an image file) is needed".to_string()),
+            },
+            // Makes the image file at `path` the reference image of the
+            // Background extraction step `step`, whose method is
+            // Multiscale: the file is copied into the picture's folder,
+            // and plate solved when its header has no plate solution,
+            // before this answers. With no `path`, the step's reference
+            // image is removed.
+            "set_background_reference" => uuid_param(params, "step").and_then(|step| {
+                self.background_reference_from(step, params["path"].as_str().map(Path::new))
+                    .map(|()| {
+                        self.refresh_canvas();
+                        json!({ "status": self.run_status() })
+                    })
+            }),
+            // Exports a picture for an external editor and adds the layer
+            // that shows the file: the final picture, or with `row` what
+            // the selected row's pane shows. With `layer`, the file that
+            // file layer follows, with no export. The file opens in its
+            // default app only with `launch`, so a test can write the file
+            // itself. Answers with the file.
+            "open_in_editor" => {
+                let launch = params["launch"].as_bool().unwrap_or(false);
+                let opened = if params.get("layer").is_some_and(|layer| !layer.is_null()) {
+                    uuid_param(params, "layer")
+                        .and_then(|layer| self.open_layer_in_editor(layer, launch))
+                } else {
+                    let place = if params["row"].as_bool().unwrap_or(false) {
+                        self.selected_place()
+                    } else {
+                        Place::Final
+                    };
+                    self.open_in_editor(place, launch)
+                };
+                opened.map(|path| json!({ "path": path, "launched": launch }))
+            }
+            // Writes the open picture's workspace to `path`, on a thread
+            // of its own: `status` says how it ended.
+            "export_workspace" => match params["path"].as_str() {
+                Some(path) => self
+                    .export_workspace(PathBuf::from(path))
+                    .map(|path| json!({ "path": path })),
+                None => Err("`path` is needed".to_string()),
+            },
+            // Opens the workspace at `path` as a new picture.
+            "import_workspace" => match params["path"].as_str() {
+                Some(path) => self
+                    .import_workspace(PathBuf::from(path))
+                    .map(|()| json!({ "started": true })),
+                None => Err("`path` (a workspace file) is needed".to_string()),
             },
             "undo" | "redo" => {
                 if method == "undo" {
@@ -331,7 +627,19 @@ impl Studio {
                         let mut step = StepRecord::new(StepKind::Operation {
                             operation: operation.to_string(),
                             accepts,
-                            settings: params.get("settings").cloned().unwrap_or(Value::Null),
+                            // The settings given, with the value the step
+                            // runs with for each one left out; with none
+                            // given, the settings a new step starts with.
+                            settings: match params.get("settings").filter(|given| !given.is_null())
+                            {
+                                Some(given) => {
+                                    crate::studio_model::filled_settings(operation, given)
+                                }
+                                None if operation == flow_operations::STRETCH => {
+                                    self.document.new_stretch_settings(params["band"].as_str())
+                                }
+                                None => crate::studio_model::starting_settings(operation),
+                            },
                         });
                         if let Some(band) = params["band"].as_str() {
                             step = step.for_band(band);
@@ -380,24 +688,37 @@ impl Studio {
                     (_, None) => Err("`operation` is needed".to_string()),
                 }
             }
+            // One stroke of the mask brush on the selected row's mask, as
+            // the brush paints it: `points` in document pixels, `radius`,
+            // `hardness`, `opacity` (1 when not given) and `erase`.
+            "paint" => self.control_paint(params),
             // A heal stroke, as the Heal tool paints it where the selection
-            // is: `points` in document pixels, `radius`, and `offset`, where
-            // it copies from relative to each healed pixel.
+            // is: `points` in document pixels, `radius`, `hardness` (where
+            // the stroke's edge starts to fade, as a share of the radius),
+            // and `offset`, where it copies from relative to each healed
+            // pixel.
             "heal" => {
                 let points: Option<Vec<[f32; 2]>> =
                     serde_json::from_value(params["points"].clone()).ok();
                 match points.filter(|points| !points.is_empty()) {
                     Some(points) => {
-                        let radius = params["radius"].as_f64().unwrap_or(20.0) as f32;
-                        let offset = serde_json::from_value(params["offset"].clone())
-                            .unwrap_or([(radius * 3.0) as i64, 0]);
+                        let radius = super::mask_view::stroke_radius(params["radius"].as_f64());
+                        // With no `offset`, Seiza chooses the source.
+                        let offset: Option<[i64; 2]> =
+                            serde_json::from_value(params["offset"].clone()).ok();
+                        let matched = params["matched"].as_bool().unwrap_or(true);
+                        let hardness = params["hardness"].as_f64().map_or_else(
+                            || super::brush::hardness(super::brush::DEFAULT_FEATHER),
+                            |hardness| (hardness as f32).clamp(0.0, 1.0),
+                        );
                         let stroke = crate::studio_model::Stroke {
                             points,
                             radius,
-                            hardness: 0.6,
+                            hardness,
                             mode: crate::studio_model::StrokeMode::Add,
+                            opacity: None,
                         };
-                        match self.add_heal(stroke, offset) {
+                        match self.add_heal(stroke, offset, matched) {
                             Some(row) => {
                                 self.selected = row.clone();
                                 self.refresh_canvas();
@@ -409,6 +730,29 @@ impl Studio {
                     None => Err("`points` (a list of [x, y]) is needed".to_string()),
                 }
             }
+            // Changes a heal the document has: `offset` [dx, dy] sets where
+            // it copies from, "auto" has Seiza choose, and `matched` says
+            // whether its copy is matched to the place healed.
+            "set_heal" => match params["step"]
+                .as_str()
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+            {
+                Some(step) => {
+                    let offset = match &params["offset"] {
+                        serde_json::Value::Null => None,
+                        serde_json::Value::String(word) if word == "auto" => Some(None),
+                        other => serde_json::from_value::<[i64; 2]>(other.clone())
+                            .ok()
+                            .map(Some),
+                    };
+                    if self.change_heal(step, offset, params["matched"].as_bool()) {
+                        Ok(json!({ "step": self.document.step(step).map(|(_, step)| step) }))
+                    } else {
+                        Err("that step is not a heal".to_string())
+                    }
+                }
+                None => Err("`step` (a heal's id) is needed".to_string()),
+            },
             "remove_step" => match params["step"]
                 .as_str()
                 .and_then(|id| id.parse::<uuid::Uuid>().ok())
@@ -423,6 +767,35 @@ impl Studio {
                 }
                 None => Err("`step` (an id) is needed".to_string()),
             },
+            // A control point added to a Tone curve step at a
+            // brightness the step receives, as a pick in the picture adds
+            // one: `step` and `brightness`, from 0 to 1.
+            "curve_pick" => match (uuid_param(params, "step"), params["brightness"].as_f64()) {
+                (Ok(step), Some(brightness)) => {
+                    let added = self.add_curve_point_at_brightness(step, brightness as f32);
+                    Ok(json!({ "added": added }))
+                }
+                (Err(error), _) => Err(error),
+                (_, None) => Err("`brightness` (0 to 1) is needed".to_string()),
+            },
+            // A press on the selected Tone curve step's editor and a drag
+            // from it, as the pointer makes them: `from`, then each of
+            // `to`, places on the curve's graph (the brightness received
+            // across, the curve's value up, 0 to 1 inside the square).
+            "curve_drag" => {
+                let place = |value: &Value| -> Option<[f32; 2]> {
+                    Some([value[0].as_f64()? as f32, value[1].as_f64()? as f32])
+                };
+                let to: Option<Vec<[f32; 2]>> = match &params["to"] {
+                    Value::Null => Some(Vec::new()),
+                    Value::Array(places) => places.iter().map(place).collect(),
+                    _ => None,
+                };
+                match (place(&params["from"]), to) {
+                    (Some(from), Some(to)) => self.control_curve_drag(from, &to),
+                    _ => Err("`from` ([x, y]) is needed, and `to` is a list of [x, y]".to_string()),
+                }
+            }
             "set_headroom" => {
                 // A number of stops makes the picture HDR; null makes it SDR.
                 let stops = params["stops"]
@@ -489,14 +862,26 @@ impl Studio {
                 }
             }
             "set_layer" => self.control_set_layer(params),
+            // The processing tools this computer has, as the Tools
+            // controls list them, and where rc-astro was found.
+            "tools" => Ok(self.control_tools()),
             "run_tools" => {
                 if let Some(why) = self.cannot_run() {
                     Err(why.to_string())
                 } else {
                     let running = self.is_running();
                     self.run_tools();
-                    Ok(json!({ "started": !running, "queued": self.run_is_queued() }))
+                    Ok(json!({
+                        "started": !running && self.is_running(),
+                        "queued": self.run_is_queued(),
+                    }))
                 }
+            }
+            // Stops the run in hand, as Stop in the top bar does.
+            "stop_run" => {
+                let running = self.is_running();
+                self.stop_run();
+                Ok(json!({ "was_running": running }))
             }
             "setup" => {
                 // Shows Setup over the canvas, or the canvas again.
@@ -505,17 +890,137 @@ impl Studio {
                 } else {
                     self.setup_open = false;
                 }
-                Ok(json!({ "setup_open": self.setup_open }))
+                // The one-shot-color stacks the picture was split from,
+                // read now: Setup lists them with their modes.
+                Ok(json!({
+                    "setup_open": self.setup_open,
+                    "osc_sources": self.read_osc_sources(),
+                }))
             }
             "servers" => Ok(self.control_servers()),
+            // The Settings page: each catalog and model with where it is,
+            // the install under way and the ways to install it. `show`
+            // shows the page or takes it away.
+            "settings" => {
+                if let Some(show) = params["show"].as_bool() {
+                    self.show_settings(show);
+                }
+                Ok(self.control_settings())
+            }
+            // Installs one row of Settings, as its button does.
+            "install" => self.control_install(params),
+            // Stops the install of the row `key`, or every install.
+            "stop_install" => match params["key"].as_str() {
+                Some(key) => match super::settings::Item::from_key(key) {
+                    Some(item) => Ok(json!({ "stopped": self.stop_install(Some(item)).len() })),
+                    None => Err(format!("{key} is not a row of Settings")),
+                },
+                None => Ok(json!({ "stopped": self.stop_install(None).len() })),
+            },
             // Stack files to open as a picture, one per channel, as Open
             // opens them.
+            // The start page: `show` shows it over the picture or shows
+            // the picture again, and `open` opens one of the pictures
+            // Studio keeps, by its store's path. Answers with the page:
+            // whether it shows, and the pictures it lists.
+            "start" => {
+                if let Some(shown) = params["show"].as_bool() {
+                    self.show_start(shown);
+                }
+                let opened = match params["open"].as_str() {
+                    Some(store) => self.open_recent(std::path::Path::new(store)),
+                    None => Ok(()),
+                };
+                opened.map(|()| self.control_start())
+            }
             "open_files" => match serde_json::from_value::<Vec<PathBuf>>(params["files"].clone()) {
                 Ok(files) if !files.is_empty() => {
-                    self.open_files(files);
-                    Ok(json!({ "running": self.is_running() }))
+                    // `modes` gives, by file, what a one-shot-color stack
+                    // is split into: `rgb`, `ha_oiii` or `sii_oiii`.
+                    let modes = match &params["modes"] {
+                        Value::Null => Ok(Default::default()),
+                        modes => serde_json::from_value(modes.clone()).map_err(|error| {
+                            format!("`modes` maps a file to rgb, ha_oiii or sii_oiii: {error}")
+                        }),
+                    };
+                    match modes {
+                        Ok(modes) if self.open_files_as(files, &modes) => {
+                            Ok(json!({ "started": true, "running": self.is_running() }))
+                        }
+                        Ok(_) => Err(self.run_status().to_string()),
+                        Err(error) => Err(error),
+                    }
                 }
                 _ => Err("`files` (a list of stack files) is needed".to_string()),
+            },
+            // Opens the open picture's stack files with one of its
+            // one-shot-color stacks split in another mode, as Setup does.
+            "open_in_osc_mode" => match (
+                params["file"].as_str(),
+                serde_json::from_value::<psf_studio_core::osc::OscMode>(params["mode"].clone()),
+            ) {
+                (Some(file), Ok(mode)) => {
+                    if self.open_in_osc_mode(std::path::Path::new(file), mode) {
+                        Ok(json!({ "started": true, "running": self.is_running() }))
+                    } else {
+                        Err(self.run_status().to_string())
+                    }
+                }
+                _ => Err("`file` and `mode` (rgb, ha_oiii or sii_oiii) are needed".to_string()),
+            },
+            // A trackpad pinch at `x`, `y` in window points, `delta` the
+            // change in scale (0.1 zooms in 10%).
+            "pinch" => match (
+                params["x"].as_f64(),
+                params["y"].as_f64(),
+                params["delta"].as_f64(),
+            ) {
+                (Some(x), Some(y), Some(delta)) => {
+                    if let Some(control) = self.control.as_mut() {
+                        control
+                            .inputs
+                            .push(gpui::PlatformInput::Pinch(gpui::PinchEvent {
+                                position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
+                                delta: delta as f32,
+                                phase: gpui::TouchPhase::Moved,
+                                ..Default::default()
+                            }));
+                    }
+                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+                    Ok(json!({ "zoom_before": zoom }))
+                }
+                _ => Err("`x`, `y` and `delta` are needed".to_string()),
+            },
+            // The window's content resized to `width` by `height` points,
+            // as dragging its corner does.
+            "resize" => match (params["width"].as_f64(), params["height"].as_f64()) {
+                (Some(width), Some(height)) if width >= 400.0 && height >= 300.0 => {
+                    if let Some(control) = self.control.as_mut() {
+                        control.resize = Some([width as f32, height as f32]);
+                    }
+                    Ok(json!({ "resizing_to": [width, height] }))
+                }
+                _ => {
+                    Err("`width` (at least 400) and `height` (at least 300) are needed".to_string())
+                }
+            },
+            // The pointer moved to `x`, `y` in window points with no
+            // button held, as a hover is: a control there shows its
+            // tooltip after the usual wait.
+            "hover" => match (params["x"].as_f64(), params["y"].as_f64()) {
+                (Some(x), Some(y)) => {
+                    if let Some(control) = self.control.as_mut() {
+                        control
+                            .inputs
+                            .push(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
+                                pressed_button: None,
+                                modifiers: gpui::Modifiers::default(),
+                            }));
+                    }
+                    Ok(json!({ "hovering": [x, y] }))
+                }
+                _ => Err("`x` and `y` are needed".to_string()),
             },
             "rename" => match params["name"].as_str() {
                 Some(name) => self.rename_picture(name).map(|()| {
@@ -549,6 +1054,61 @@ impl Studio {
             "store": self.store_path(),
             "title": self.window_title,
             "socket": self.control.as_ref().map(|control| control.path.clone()),
+            // The inspector's Canvas lines: among them the pixel format
+            // and color space of the layer the canvas draws into.
+            "canvas": self.readout(),
+        })
+    }
+
+    /// The brush in hand: the tool, its size and feather, the blur the Blur
+    /// slider shows, and where the canvas draws the brush's outline.
+    /// The start page: whether it shows, and the pictures it lists, newest
+    /// first. Read from the pictures folder as the page reads it.
+    fn control_start(&self) -> Value {
+        let now = std::time::SystemTime::now();
+        let listed = super::start::recent_pictures(&super::open::pictures_folder(), 12);
+        let pictures: Vec<Value> = listed
+            .iter()
+            .map(|picture| {
+                json!({
+                    "title": picture.title,
+                    "store": picture.store,
+                    "document": picture.document,
+                    "line": super::start::recent_line(picture, now),
+                    "open_now": self.store_path() == Some(picture.store.as_path()),
+                })
+            })
+            .collect();
+        json!({
+            "shown": self.start_shown(),
+            "has_picture": self.has_picture(),
+            "listed_on_the_page": self.recent().len(),
+            "pictures": pictures,
+        })
+    }
+
+    fn control_brush(&self) -> Value {
+        json!({
+            "tool": match self.tool {
+                super::Tool::Pan => "pan",
+                super::Tool::Brush => "brush",
+                super::Tool::Heal => "heal",
+                super::Tool::Crop => "crop",
+                super::Tool::Protect => "protect",
+            },
+            "size": self.brush_size,
+            "feather": self.brush_feather,
+            "opacity": self.brush_opacity,
+            "hardness": self.brush_hardness(),
+            "radius_in_document": self.brush_radius(),
+            "mask_blur": self.brush_blur(),
+            "at": self.brush_at,
+            // Where heal strokes copy from: an offset a person set, or
+            // null when Studio chooses for each stroke.
+            "heal_offset": self.heal_offset,
+            // A source picked for the next stroke, in document pixels.
+            "heal_source": self.heal_source,
+            "heal_matched": self.heal_matches,
         })
     }
 
@@ -644,11 +1204,40 @@ impl Studio {
                 "clipped_black": histogram.black,
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
+                "gray": histogram.gray,
+                "smoothed": histogram.smoothed,
+                "median": histogram.median(),
+                "mean": histogram.mean,
+                "pixels": histogram.pixels,
                 "masked": histogram.masked,
             })
         });
+        // The loupe's last reading, when it answers what is asked for.
+        let loupe = self.canvas.read(|shared| {
+            let asked = shared.canvas.loupe?;
+            let pixels = shared
+                .loupe
+                .clone()
+                .filter(|pixels| pixels.request == asked)?;
+            let (white, black) = pixels.clipped();
+            Some(json!({
+                "pane": asked.pane,
+                "pixel": asked.pixel,
+                "rgb": pixels.pointed(),
+                "peak": pixels.peak,
+                "origin": pixels.origin,
+                "size": pixels.size,
+                "clipped_white": white,
+                "clipped_black": black,
+            }))
+        });
         json!({
             "info": self.control_info(),
+            "start_shown": self.start_shown(),
+            "loupe_on": self.loupe_on,
+            "loupe": loupe,
+            "brush": self.control_brush(),
+            "crop": self.crop_state(),
             "selected": self.selected,
             "split": self.split,
             "headroom": document.headroom,
@@ -657,6 +1246,37 @@ impl Studio {
             "panes": panes,
             "inputs": inputs,
             "layers": layers,
+            // The layers that show a file: the file, the content the layer
+            // shows, whether the canvas has it, and why not when it has not.
+            "file_layers": document
+                .file_layers()
+                .map(|(layer, file)| {
+                    let state = self.file_layer_state(layer.id);
+                    json!({
+                        "layer": layer.id,
+                        "name": layer.name,
+                        "file": file.name,
+                        "sha256": file.stamp.sha256,
+                        "follows": file.follows,
+                        "shown": state.is_none(),
+                        "state": state,
+                    })
+                })
+                .collect::<Vec<Value>>(),
+            // The workspace being written or read, when one is.
+            "workspace": self.workspace_task().map(|task| task.describe()),
+            // The Masks list: the masks layers share, then each layer or
+            // group a mask limits, with the row that shows the mask.
+            "masks": document
+                .masks()
+                .iter()
+                .map(|mask| json!({
+                    "row": Row::Mask(mask.id),
+                    "name": mask.name,
+                    "touch_ups": mask.touch_ups.len(),
+                }))
+                .collect::<Vec<Value>>(),
+            "layer_masks": self.control_layer_masks(),
             "finish": finish,
             "status": self.run_status(),
             "export": {
@@ -678,81 +1298,6 @@ impl Studio {
         })
     }
 
-    /// What Studio is still doing before the canvas shows the document as
-    /// it is: empty when it is idle.
-    pub(super) fn busy(&self) -> Vec<String> {
-        let mut busy = Vec::new();
-        if self.scene_worker.busy() {
-            busy.push("building scenes".to_string());
-        }
-        let (drawn, stats, dirty) = self.canvas.read(|shared| {
-            (
-                shared
-                    .canvas
-                    .scenes
-                    .iter()
-                    .map(|scene| scene.place.clone())
-                    .collect::<Vec<_>>(),
-                shared.readout.stats,
-                shared.dirty,
-            )
-        });
-        if drawn.len() != self.places.len()
-            || drawn
-                .iter()
-                .zip(&self.places)
-                .any(|(drawn, wanted)| drawn.as_ref() != Some(wanted))
-        {
-            busy.push("panes waiting for their scenes".to_string());
-        }
-        if dirty {
-            busy.push("a frame to draw".to_string());
-        }
-        let loading = stats.tiles_coarse + stats.tiles_in_flight;
-        if loading > 0 {
-            busy.push(format!("{loading} tiles loading"));
-        }
-        if let Some((what, _, _)) = self.run_progress() {
-            busy.push(what);
-        }
-        if self.late_reading() {
-            busy.push("reading a tool's result".to_string());
-        }
-        if self.run_is_queued() {
-            busy.push("a run of the tools to start".to_string());
-        }
-        for task in &self.derive_tasks {
-            busy.push(task.describe().to_string());
-        }
-        // A plane a scene reads that no task has started yet.
-        let waiting = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .flat_map(|scene| scene.missing_planes())
-                .filter(|key| self.derived.iter().all(|plane| plane.key != *key))
-                .count()
-        });
-        if self.derive_tasks.is_empty() && waiting > 0 {
-            busy.push(format!("{waiting} planes to work out"));
-        }
-        if self.export.is_some() {
-            busy.push(self.export_line.clone());
-        }
-        if self.picture_wanted.is_some()
-            && self.picture_samples.as_ref().map(|(id, _)| *id) != self.picture_wanted
-        {
-            busy.push("sampling the picture".to_string());
-        }
-        if self.final_wanted.is_some()
-            && self.final_samples.as_ref().map(|(id, _)| *id) != self.final_wanted
-        {
-            busy.push("sampling the final picture for the histogram".to_string());
-        }
-        busy
-    }
-
     /// Merges `settings` into a step's settings, and turns it on or off.
     fn control_set_step(&mut self, params: &Value) -> Result<Value, String> {
         let id = uuid_param(params, "step")?;
@@ -760,7 +1305,12 @@ impl Studio {
         if !params["settings"].is_null() {
             let mut settings = settings_of(step);
             if settings.is_null() {
-                return Err("that step has no settings".to_string());
+                // An adjustment just added has none yet: its slider's first
+                // move makes them, and so does this.
+                if !matches!(step.kind, StepKind::Operation { .. }) {
+                    return Err("that step has no settings".to_string());
+                }
+                settings = json!({});
             }
             // A stretch switched to another kind starts from that kind's
             // settings, as the inspector's choice does.
@@ -776,9 +1326,17 @@ impl Studio {
         if let Some(enabled) = params["enabled"].as_bool() {
             self.document.set_step_enabled(id, enabled);
         }
+        if let Some(opacity) = params["opacity"].as_f64() {
+            self.document
+                .set_step_opacity(id, (opacity as f32).clamp(0.0, 1.0));
+        }
         self.refresh_canvas();
         let (_, step) = self.document.step(id).ok_or("the step is gone")?;
-        Ok(json!({ "enabled": step.enabled, "settings": settings_of(step) }))
+        Ok(json!({
+            "enabled": step.enabled,
+            "opacity": step.opacity,
+            "settings": settings_of(step),
+        }))
     }
 
     /// Merges `patch` into a layer, as the document stores it: opacity,
@@ -851,6 +1409,9 @@ impl Studio {
             .and_then(|pane| self.places.get(pane))
             .map(|place| place.label(&self.document));
         let path = control_dir().join(format!("capture-{}-{id}.png", std::process::id()));
+        if let Some(control) = self.control.as_mut() {
+            control.keep_file(path.clone());
+        }
         std::thread::spawn(move || {
             let _ = pending
                 .reply
@@ -859,7 +1420,12 @@ impl Studio {
     }
 
     /// Renders a region of the final picture on the CPU, as an export does,
-    /// and answers with its values and a PNG of it.
+    /// and answers with its values and a PNG of it. With `pane`, the region
+    /// is of what that pane shows instead. Seiza's render takes
+    /// the area it is given as the whole picture, so a step that reads
+    /// other pixels, such as a heal, would read the region's own pixels
+    /// mirrored at its edge. The region is therefore rendered with
+    /// [`SAMPLE_MARGIN`] pixels of the picture around it, and cut out.
     fn start_sample(&mut self, params: &Value, reply: Reply) -> Option<Result<Value, String>> {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return Some(Err(
@@ -878,12 +1444,30 @@ impl Studio {
                 .clamp(1, 2048)
                 .min(height as usize - y),
         };
+        // The region with the picture around it, inside the picture.
+        let left = region.x.saturating_sub(SAMPLE_MARGIN);
+        let top = region.y.saturating_sub(SAMPLE_MARGIN);
+        let around = ReferenceRegion {
+            x: left,
+            y: top,
+            width: (region.x + region.width + SAMPLE_MARGIN).min(width as usize) - left,
+            height: (region.y + region.height + SAMPLE_MARGIN).min(height as usize) - top,
+        };
         let divide = params["divide"].as_f64().unwrap_or(1.0) as f32;
+        // The final picture, or what a pane shows when `pane` is given: a
+        // mask row's gray picture, say.
+        let place = match params["pane"].as_u64() {
+            None => Place::Final,
+            Some(pane) => match self.places.get(pane as usize) {
+                Some(place) => place.clone(),
+                None => return Some(Err(format!("there is no pane {pane}"))),
+            },
+        };
         let view_stretch = self.view_stretch_stages();
         let (mut final_scene, states) = scene(
             &self.document,
             &self.band_info,
-            &Place::Final.view(),
+            &place.view(),
             self.scene_version,
             self.picture_samples
                 .as_ref()
@@ -899,15 +1483,24 @@ impl Studio {
             std::process::id(),
             self.scene_version
         ));
+        if let Some(control) = self.control.as_mut() {
+            control.keep_file(path.clone());
+        }
         std::thread::spawn(move || {
             let answer = (|| -> Result<Value, String> {
                 let (store, _) = crate::store_tiles::open_store(&store)?;
                 let source = StoreSource::new(store).with_planes(planes);
-                let image = render_image(&picture, &source, region, &RenderOptions::default())
+                let image = render_image(&picture, &source, around, &RenderOptions::default())
                     .map_err(|error| error.to_string())?;
+                // The region's rows, out of the area rendered around it.
+                let mut data = Vec::with_capacity(region.width * region.height * 3);
+                for row in region.y - around.y..region.y - around.y + region.height {
+                    let start = (row * around.width + region.x - around.x) * 3;
+                    data.extend_from_slice(&image.data[start..start + region.width * 3]);
+                }
                 let peak = picture.peak();
                 let shown = super::export::for_display(
-                    &image.data,
+                    &data,
                     seiza_compose::space::WorkingSpace::DisplayP3,
                 );
                 let rgb: Vec<u8> = shown
@@ -923,7 +1516,7 @@ impl Studio {
                 Ok(json!({
                     "region": [region.x, region.y, region.width, region.height],
                     "peak": peak,
-                    "channels": channel_stats(&image.data, peak),
+                    "channels": channel_stats(&data, peak),
                     "png": path,
                     "png_divided_by": divide,
                 }))
@@ -933,6 +1526,11 @@ impl Studio {
         None
     }
 }
+
+/// How much of the picture a sample is rendered with on every side, so the
+/// steps that read other pixels have them to read: a heal copying from up
+/// to this far away is sampled as an export writes it.
+const SAMPLE_MARGIN: usize = 256;
 
 /// Each channel's least, median, 99th percentile and largest value, and
 /// the shares above SDR white and at the picture's peak.

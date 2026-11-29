@@ -10,8 +10,8 @@ import { normalizeCapabilities, processingCapabilitiesKey } from './processingTo
 
 /**
  * The server's processing providers and their live schemas, shared across
- * panels: the RC-Astro tools and Seiza's noise model. Polls while a noise
- * model download runs.
+ * panels: the RC-Astro tools, Seiza's noise model and Seiza's sharpen
+ * model. Polls while a model download runs.
  */
 export function useRcAstroCapabilities(options: { refetchOnMount?: 'always' } = {}) {
   return useQuery({

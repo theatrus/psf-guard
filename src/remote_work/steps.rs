@@ -1,8 +1,9 @@
 //! The processing steps a stack's linear image can go through before its
 //! stretch, by category and provider.
 //!
-//! A category is what a step does: sharpen, reduce noise, remove stars. A
-//! provider is what does it: an RC-Astro tool, or one of Seiza's models. A
+//! A category is what a step does: extract the background, sharpen, reduce
+//! noise, remove stars. A provider is what does it: GraXpert, an RC-Astro
+//! tool, or one of Seiza's models. A
 //! chain runs the categories in a fixed order with at most one provider in
 //! each, so a new model is one more provider here and no new flow: the
 //! chain's cache, the worker task, the capabilities answer and the controls
@@ -10,119 +11,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What a step does. The order here is the order a chain runs them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Category {
-    Sharpen,
-    Denoise,
-    StarRemoval,
-}
-
-impl Category {
-    pub const ALL: [Category; 3] = [Self::Sharpen, Self::Denoise, Self::StarRemoval];
-
-    /// The category as a person reads it.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Sharpen => "Sharpening",
-            Self::Denoise => "Noise reduction",
-            Self::StarRemoval => "Star removal",
-        }
-    }
-}
-
-/// What runs a provider's steps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    /// RC-Astro's standalone `rc-astro` CLI; the provider's key is the
-    /// subcommand.
-    RcAstro,
-    /// Seiza's noise model, through ONNX Runtime.
-    SeizaNoiseModel,
-}
-
-/// One provider of one category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Provider {
-    /// The provider's key in a stored step, an offer and a task. The
-    /// RC-Astro keys are the tool names stored steps have always used.
-    pub key: &'static str,
-    pub category: Category,
-    /// The provider's name, for a message before any machine has reported
-    /// its own.
-    pub name: &'static str,
-    pub engine: Engine,
-}
-
-/// Every provider, in the order a chain runs their categories and a picker
-/// lists them.
-pub const PROVIDERS: [Provider; 4] = [
-    Provider {
-        key: "bxt",
-        category: Category::Sharpen,
-        name: "RC-Astro BlurXTerminator",
-        engine: Engine::RcAstro,
-    },
-    Provider {
-        key: "nxt",
-        category: Category::Denoise,
-        name: "RC-Astro NoiseXTerminator",
-        engine: Engine::RcAstro,
-    },
-    Provider {
-        key: super::noise_model::TOOL,
-        category: Category::Denoise,
-        name: super::noise_model::NAME,
-        engine: Engine::SeizaNoiseModel,
-    },
-    Provider {
-        key: "sxt",
-        category: Category::StarRemoval,
-        name: "RC-Astro StarXTerminator",
-        engine: Engine::RcAstro,
-    },
-];
-
-/// The provider with this key.
-pub fn provider(key: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|provider| provider.key == key)
-}
-
-/// The category a provider key belongs to.
-pub fn category_of(key: &str) -> Option<Category> {
-    provider(key).map(|provider| provider.category)
-}
-
-/// Whether a provider is one of RC-Astro's tools.
-pub fn is_rc_astro(key: &str) -> bool {
-    provider(key).is_some_and(|found| found.engine == Engine::RcAstro)
-}
-
-thread_local! {
-    /// Whether this thread is encoding a value for an identity.
-    static FOR_IDENTITY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether a step being serialized on this thread is part of an identity.
-pub fn encoding_identity() -> bool {
-    FOR_IDENTITY.with(std::cell::Cell::get)
-}
-
-/// `value` as JSON for a cache or job identity. A step in it is encoded as
-/// it was before providers, `{"tool", "parameters"}`, so every identity
-/// made then is the one made now: a color job, a stretch, an emission
-/// input. Use this, not `serde_json::to_vec`, wherever the bytes are hashed.
-pub fn identity_json<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<Vec<u8>> {
-    struct Reset(bool);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            FOR_IDENTITY.with(|flag| flag.set(self.0));
-        }
-    }
-    let _reset = Reset(FOR_IDENTITY.with(|flag| flag.replace(true)));
-    serde_json::to_vec(value)
-}
+// The categories, the providers and the encoding of a step for an identity
+// are shared with PSF Studio.
+pub use psf_studio_core::tools::steps::{
+    category_of, encoding_identity, identity_json, is_rc_astro, provider, Category, Engine,
+    Provider, PROVIDERS,
+};
 
 /// One provider a worker can run: its schema gives the name, the version
 /// that identifies its output, whether it is licensed, and its parameters.
@@ -207,6 +101,10 @@ pub enum Remedy {
     License,
     /// Download ONNX Runtime and the noise model in Settings.
     DownloadNoiseModel,
+    /// Download ONNX Runtime and the sharpen model in Settings.
+    DownloadSharpenModel,
+    /// Install GraXpert, and have it download its background model.
+    InstallGraxpert,
     /// Change where processing steps run in Settings › Workers: the only
     /// machines that have the provider are ones the placement leaves out.
     ChangePlacement,
@@ -269,7 +167,13 @@ pub trait StepRunner: Sync {
 pub fn runner(engine: Engine) -> &'static dyn StepRunner {
     match engine {
         Engine::RcAstro => &super::rc_astro::RcAstroEngine,
-        Engine::SeizaNoiseModel => &super::noise_model::SeizaNoiseEngine,
+        Engine::SeizaNoiseModel => {
+            &super::noise_model::SeizaModelEngine(super::noise_model::Model::Noise)
+        }
+        Engine::SeizaSharpenModel => {
+            &super::noise_model::SeizaModelEngine(super::noise_model::Model::Sharpen)
+        }
+        Engine::GraXpert => &super::graxpert::GraXpertEngine,
     }
 }
 
@@ -290,18 +194,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn providers_list_one_category_after_another_in_run_order() {
-        let categories: Vec<Category> = PROVIDERS.iter().map(|found| found.category).collect();
-        let mut sorted = categories.clone();
-        sorted.sort();
-        assert_eq!(categories, sorted);
+    fn each_seiza_model_is_the_provider_the_shared_list_names() {
+        use super::super::noise_model::Model;
+        use psf_studio_core::tools::steps::{
+            NOISE_MODEL, NOISE_MODEL_NAME, SHARPEN_MODEL, SHARPEN_MODEL_NAME,
+        };
+        assert_eq!(Model::Noise.tool(), NOISE_MODEL);
+        assert_eq!(Model::Noise.name(), NOISE_MODEL_NAME);
+        assert_eq!(Model::Sharpen.tool(), SHARPEN_MODEL);
+        assert_eq!(Model::Sharpen.name(), SHARPEN_MODEL_NAME);
+        for (model, engine, category) in [
+            (Model::Noise, Engine::SeizaNoiseModel, Category::Denoise),
+            (Model::Sharpen, Engine::SeizaSharpenModel, Category::Sharpen),
+        ] {
+            let listed = provider(model.tool()).unwrap();
+            assert_eq!(listed.engine, engine);
+            assert_eq!(listed.category, category);
+            // The category a list of tools gives is the stored spelling.
+            assert_eq!(
+                serde_json::to_value(category).unwrap(),
+                serde_json::json!(model.category())
+            );
+        }
         assert_eq!(category_of("nxt"), Some(Category::Denoise));
-        assert_eq!(category_of("noise-model"), Some(Category::Denoise));
-        assert_eq!(category_of("gxt"), None);
-        // The stored spelling of a category.
+        // Each model says what to download when no machine has it.
         assert_eq!(
-            serde_json::to_string(&Category::StarRemoval).unwrap(),
-            "\"star_removal\""
+            runner(Engine::SeizaSharpenModel).missing(),
+            (
+                super::super::noise_model::SHARPEN_NOT_INSTALLED,
+                Remedy::DownloadSharpenModel
+            )
+        );
+        assert_eq!(
+            runner(Engine::SeizaNoiseModel).missing().1,
+            Remedy::DownloadNoiseModel
         );
     }
 }

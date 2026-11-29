@@ -389,6 +389,21 @@ impl BandStretch {
         planes: &dyn Fn(&DerivedKey) -> Option<usize>,
         missing: &mut Vec<DerivedKey>,
     ) -> Transfer {
+        self.transfer_noting(stages, nudge, hdr, planes, missing, &mut Vec::new())
+    }
+
+    /// [`Self::transfer`], with Seiza's reason for each stage it refuses
+    /// added to `refused`. A refused stage is left out of the transfer, so
+    /// the band is drawn without it.
+    pub fn transfer_noting<S: Clone + Into<Stretch>>(
+        &self,
+        stages: &[S],
+        nudge: f64,
+        hdr: (f64, f64),
+        planes: &dyn Fn(&DerivedKey) -> Option<usize>,
+        missing: &mut Vec<DerivedKey>,
+        refused: &mut Vec<String>,
+    ) -> Transfer {
         let (headroom, knee) = hdr;
         let unit = TransferStage::Clamp {
             low: 0.0,
@@ -472,7 +487,13 @@ impl BandStretch {
                 None => config.resolve(&self.analysis),
                 Some(seen) => config.resolve_for(seen, 1),
             };
-            let Ok(plan) = plan else { continue };
+            let plan = match plan {
+                Ok(plan) => plan,
+                Err(error) => {
+                    refused.push(error.to_string());
+                    continue;
+                }
+            };
             let mut curve = plan.curves()[0];
             // Red, green and blue stretched together with a layered stretch
             // read their luminance, once the plane of it is done.
@@ -671,11 +692,9 @@ impl Bands {
     /// stretch of each channel on its own pulls each toward its own median
     /// and undoes the balance.
     fn read_calibration(&mut self, store: &Path) {
-        let record = store.with_extension("prepared.json");
-        let Some(record) = std::fs::read_to_string(record)
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        else {
+        // A record written for another store, as when a run replaced the
+        // store and stopped before writing its record, is not read.
+        let Some(record) = psf_studio_core::prepare::read_prepared_record(store) else {
             return;
         };
         self.automatic_crop = record["crop"].as_array().and_then(|values| {
@@ -719,9 +738,9 @@ impl Bands {
         self.display.contains(&band)
     }
 
-    /// Whether the store holds stars already stretched for display.
-    pub fn has_star_layer(&self) -> bool {
-        !self.display.is_empty()
+    /// Whether the store holds the stars a tool took out of an input.
+    pub fn has_stars(&self) -> bool {
+        self.names.iter().any(|name| name.ends_with("@stars"))
     }
 
     /// Whether red, green and blue were calibrated and share one stretch.
@@ -784,6 +803,8 @@ impl Bands {
             corrected: corrected
                 .filter(|_| state.background > 0.0)
                 .map(|channel| (channel, state.background)),
+            scale: self.plane_scales.get(plane).copied().unwrap_or(1.0),
+            display: self.is_display(band),
         }
     }
 
@@ -1301,9 +1322,13 @@ impl TileSource for StoreTiles {
     }
 
     fn tile(&self, key: TileKey) -> Vec<u16> {
+        self.tile_float(key).into_iter().map(half_bits).collect()
+    }
+
+    fn tile_float(&self, key: TileKey) -> Vec<f32> {
         let tile = TILE as usize;
         let plane = tile * tile;
-        let mut out = vec![0u16; plane * self.bands];
+        let mut out = vec![0.0_f32; plane * self.bands];
         let Some(level) = self.levels.get(key.level as usize) else {
             return out;
         };
@@ -1332,7 +1357,7 @@ impl TileSource for StoreTiles {
             } else {
                 0.0
             };
-            out[band * plane + y * tile + x] = half_bits(value);
+            out[band * plane + y * tile + x] = value;
         }
         out
     }
@@ -1446,10 +1471,7 @@ fn analyse_synthetic() -> Bands {
 /// its channels are divided by.
 pub fn open_store(path: &Path) -> Result<(StoreTiles, Bands), String> {
     let mut store = StoreTiles::open(path).map_err(|error| error.to_string())?;
-    let record = std::fs::read_to_string(path.with_extension("prepared.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .unwrap_or_default();
+    let record = psf_studio_core::prepare::read_prepared_record(path).unwrap_or_default();
     // The planes already stretched for display keep a scale of 1.
     store.display = record["display"]
         .as_array()
@@ -1782,6 +1804,110 @@ mod tests {
     }
 
     #[test]
+    fn a_ghs_stretch_s_own_hdr_settings_take_the_place_of_the_picture_s_knee() {
+        // A faint sky with a bright core, far above the stretch's range.
+        let (width, height) = (64, 64);
+        let value = |x: usize, y: usize| {
+            let r2 = (x as f32 - 32.0).powi(2) + (y as f32 - 32.0).powi(2);
+            100.0 + ((x * 7 + y * 13) % 11) as f32 + 5000.0 * (-r2 / 40.0).exp()
+        };
+        let full: Vec<f32> = (0..width * height)
+            .map(|at| value(at % width, at / width))
+            .collect();
+        let quarter: Vec<f32> = (0..16 * 16)
+            .map(|at| {
+                let (x, y) = ((at % 16) * 4, (at / 16) * 4);
+                (0..16).map(|k| value(x + k % 4, y + k / 4)).sum::<f32>() / 16.0
+            })
+            .collect();
+        let mut band = BandStretch::analyse(&full).unwrap();
+        band.set_quarter(&quarter, 16, 16);
+        let (black, white) = band.domain.input_range();
+        band.brightest = Some(black + (white - black) * 4.0);
+        let ghs = |own: serde_json::Value| -> StretchModel {
+            let mut model = serde_json::json!({
+                "type": "ghs", "stretch_factor": 3.0, "local_intensity": 2.0,
+                "symmetry_point": 0.1, "protect_shadows": 0.0, "protect_highlights": 1.0,
+                "black": 0.0, "white": 1.0,
+            });
+            for (key, value) in own.as_object().unwrap() {
+                model[key] = value.clone();
+            }
+            serde_json::from_value(model).unwrap()
+        };
+        let tail = |model: &StretchModel, hdr: (f64, f64)| {
+            let transfer = band.transfer(
+                std::slice::from_ref(model),
+                0.0,
+                hdr,
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let tail = transfer.stages.iter().find_map(|stage| match stage {
+                TransferStage::TailedCurve { tail, .. } => Some(*tail),
+                _ => None,
+            });
+            (transfer, tail.expect("a tail"))
+        };
+        // Without settings of its own the stretch follows the picture's knee.
+        let plain = ghs(serde_json::json!({}));
+        let (_, high) = tail(&plain, (2.0, 0.75));
+        let (_, low) = tail(&plain, (2.0, 0.5));
+        assert!(low.knee_input < high.knee_input);
+        // With a start of its own it leaves there, whatever the knee.
+        let own = ghs(serde_json::json!({ "headroom_start": 0.6 }));
+        let (transfer, at_high) = tail(&own, (2.0, 0.75));
+        let (_, at_low) = tail(&own, (2.0, 0.5));
+        assert_eq!(at_high, at_low);
+        assert!((at_high.knee_input - 0.6).abs() < 1e-9);
+        // The brightest sample reaches the picture's peak, and the samples
+        // on the way to it rise.
+        let sample = |unit: f32| black + (white - black) * unit;
+        let mut levels = [
+            sample(0.3),
+            sample(0.6),
+            sample(1.0),
+            sample(2.0),
+            sample(4.0),
+        ];
+        transfer.apply(&mut levels);
+        assert!(
+            levels.windows(2).all(|pair| pair[0] < pair[1]),
+            "{levels:?}"
+        );
+        let peak = seiza_stretch::extended_srgb_encode(4.0);
+        assert!((levels[4] - peak).abs() < 2e-3, "{levels:?}");
+        // At half strength it reaches one of the two stops.
+        let half = ghs(serde_json::json!({ "headroom_start": 0.6, "headroom_strength": 0.5 }));
+        let (transfer, _) = tail(&half, (2.0, 0.75));
+        let mut brightest = [sample(4.0)];
+        transfer.apply(&mut brightest);
+        let one_stop = seiza_stretch::extended_srgb_encode(2.0);
+        assert!((brightest[0] - one_stop).abs() < 2e-3, "{brightest:?}");
+        // At no strength nothing is brighter than white.
+        let none = ghs(serde_json::json!({ "headroom_strength": 0.0 }));
+        let (transfer, _) = tail(&none, (2.0, 0.75));
+        let mut levels = [sample(1.0), sample(2.0), sample(4.0)];
+        transfer.apply(&mut levels);
+        assert!(levels.iter().all(|level| *level <= 1.0), "{levels:?}");
+        assert!((levels[2] - 1.0).abs() < 2e-3, "{levels:?}");
+        // In an SDR picture the settings change nothing.
+        let sdr = |model: &StretchModel| {
+            let transfer = band.transfer(
+                std::slice::from_ref(model),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut levels = [sample(0.05), sample(0.3), sample(0.9), sample(3.0)];
+            transfer.apply(&mut levels);
+            levels
+        };
+        assert_eq!(sdr(&half), sdr(&plain));
+    }
+
+    #[test]
     fn a_layered_stretch_reads_maps_of_the_whole_band_and_the_picture_s_headroom() {
         // A faint sky with a bright core, at full and quarter resolution.
         let (width, height) = (64, 64);
@@ -1831,6 +1957,40 @@ mod tests {
             stage,
             TransferStage::Clamp { high, .. } if (*high - 1.0).abs() < 1e-4
         )));
+        // Drawn over the whole band, the SDR picture stays within white.
+        // The core, 50 times the sky here, rolls off toward white and
+        // keeps its shape: it is not one flat value. The stretch a new
+        // Stretch step starts with draws the same.
+        let draw = |transfer: &Transfer| {
+            let mut drawn = full.clone();
+            transfer.apply_at(&mut drawn, [0, 0], width);
+            drawn
+        };
+        let drawn = draw(&sdr);
+        assert!(drawn.iter().all(|value| (0.0..=1.0).contains(value)));
+        // Along a row from the core outward, each pixel is darker than
+        // the one before it until the sky.
+        let row = |x: usize| drawn[32 * width + x];
+        for x in 35..46 {
+            assert!(row(x) > row(x + 1), "{} then {}", row(x), row(x + 1));
+        }
+        assert!(row(35) > 0.99 && row(46) < 0.5, "{} {}", row(35), row(46));
+        let near_white = drawn.iter().filter(|value| **value > 0.9999).count();
+        assert!(near_white * 100 < drawn.len(), "{near_white} pixels");
+        let starting: StretchModel = serde_json::from_value(
+            crate::studio_model::starting_settings(crate::studio_model::flow_operations::STRETCH)
+                ["model"]
+                .clone(),
+        )
+        .unwrap();
+        let started = band.transfer(
+            std::slice::from_ref(&starting),
+            0.0,
+            (0.0, 0.75),
+            &|_| None,
+            &mut Vec::new(),
+        );
+        assert_eq!(draw(&started), drawn);
         // A second stretch after the HDR one keeps the headroom: it shapes
         // the range up to SDR white, and the transfer reaches the peak.
         let midtones: StretchModel = serde_json::from_value(serde_json::json!({

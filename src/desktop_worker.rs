@@ -113,12 +113,13 @@ pub async fn get_desktop_worker() -> Result<DesktopWorker, String> {
 #[tauri::command]
 pub async fn save_desktop_worker(worker: SaveDesktopWorker) -> Result<DesktopWorker, String> {
     let path = settings_path()?;
+    let saved = WorkerSettings::load(&path).map_err(|error| format!("{error:#}"))?;
+    // The desktop settings have no field for GraXpert's path: one written
+    // into the settings file by hand is kept.
+    let graxpert = saved.as_ref().and_then(|saved| saved.graxpert.clone());
     let token = match worker.token.filter(|token| !token.trim().is_empty()) {
         Some(token) => token.trim().to_string(),
-        None => WorkerSettings::load(&path)
-            .map_err(|error| format!("{error:#}"))?
-            .map(|saved| saved.token)
-            .unwrap_or_default(),
+        None => saved.map(|saved| saved.token).unwrap_or_default(),
     };
     let view = worker.settings;
     let settings = WorkerSettings {
@@ -129,6 +130,7 @@ pub async fn save_desktop_worker(worker: SaveDesktopWorker) -> Result<DesktopWor
         maps: view.maps,
         work_dir: view.work_dir,
         rc_astro: view.rc_astro,
+        graxpert,
         onnxruntime: view.onnxruntime,
         work: view.work,
         slots: view.slots,
@@ -231,7 +233,8 @@ fn noise_model_config() -> Result<crate::remote_work::noise_model::Config, Strin
     ))
 }
 
-/// What Settings shows about the noise model on this computer.
+/// What Settings shows about ONNX Runtime, the noise model and the sharpen
+/// model on this computer.
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerNoiseModel {
     pub installed: crate::remote_work::noise_model::Installed,
@@ -240,7 +243,7 @@ pub struct WorkerNoiseModel {
     pub runtime_download: Option<String>,
 }
 
-/// What this computer has on disk for the noise model. The app does not
+/// What this computer has on disk for Seiza's models. The app does not
 /// open ONNX Runtime here: it also hosts the app's own server, a process
 /// loads one ONNX Runtime for its life, and the worker's saved path may be
 /// another library than the server's. The worker opens its own.
@@ -257,21 +260,27 @@ pub async fn get_worker_noise_model() -> Result<WorkerNoiseModel, String> {
     })
 }
 
-/// Download ONNX Runtime, the noise model, or both to this computer, for
-/// its worker. Returns what is installed once the download ends. A running
-/// worker offers the model after it is restarted.
+/// Download ONNX Runtime, the noise model, the sharpen model, or several
+/// of them to this computer, for its worker. Returns what is installed
+/// once the download ends. A running worker offers a model after it is
+/// restarted. A page older than the sharpen model sends no `sharpen`.
 #[tauri::command]
 pub async fn download_worker_noise_model(
     runtime: bool,
     model: bool,
+    sharpen: Option<bool>,
 ) -> Result<WorkerNoiseModel, String> {
-    use crate::remote_work::noise_model::install;
+    use crate::remote_work::noise_model::{install, Model};
     let config = noise_model_config()?;
     if runtime {
         install::download_runtime(&config, false, &|_| {}).await?;
     }
-    if model {
-        install::download_model(&config, &|_| {}).await?;
+    let models = [
+        model.then_some(Model::Noise),
+        sharpen.unwrap_or(false).then_some(Model::Sharpen),
+    ];
+    for model in models.into_iter().flatten() {
+        install::download_model(&config, model, &|_| {}).await?;
     }
     get_worker_noise_model().await
 }

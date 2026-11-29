@@ -26,6 +26,7 @@ pub(crate) mod canvas_astrometry;
 pub mod method;
 mod mono_build;
 mod mosaic;
+pub mod osc_bands;
 mod processing_queue;
 pub mod rc_astro;
 pub(crate) mod reapply;
@@ -688,6 +689,10 @@ pub struct LatestStackPreviewGroup {
     /// Set when WBPP made this stack and PSF Guard only took it in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wbpp: Option<wbpp_stacks::WbppStackSource>,
+    /// Set when this stack is one channel split from a one-shot-color
+    /// stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osc: Option<osc_bands::OscBandSource>,
     pub group: StackGroupStatus,
 }
 
@@ -1153,6 +1158,9 @@ pub struct StackPreviewManager {
     stretch_runs: stretch::StretchRuns,
     /// Builds a person asked for that wait to be prepared, in click order.
     preparing: build_set::PreparationLine,
+    /// Splits of one-shot-color stacks a person started by choosing a mode,
+    /// and the projects whose build is publishing its cards.
+    osc_splits: osc_bands::OscSplitLine,
     /// The longest the next turn is kept for a person's re-apply that has
     /// not joined the line yet, once that turn holds anything up.
     turn_held_for: std::time::Duration,
@@ -1175,6 +1183,7 @@ impl StackPreviewManager {
             reapplies: Mutex::new(HashMap::new()),
             yielded: Mutex::new(HashSet::new()),
             preparing: build_set::PreparationLine::default(),
+            osc_splits: osc_bands::OscSplitLine::default(),
             turn_held_for: reapply::TURN_HELD_FOR,
         }
     }
@@ -1320,6 +1329,11 @@ impl StackPreviewManager {
     /// Ask a queued or running job to stop. Returns false when the job is not
     /// in flight, which includes a job that already finished.
     pub fn request_cancel(&self, job_id: &str) -> bool {
+        // A split of one-shot-color stacks has its own runner, outside the
+        // line.
+        if self.osc_splits.stop(job_id) {
+            return true;
+        }
         // A build that has ended has nothing to stop, though its flag may
         // not be forgotten yet.
         if matches!(
@@ -1366,6 +1380,11 @@ impl StackPreviewManager {
         // A build still waiting sees it at once and leaves the line.
         self.line.changed();
         true
+    }
+
+    /// The splits of one-shot-color stacks that run now, for the job line.
+    pub fn osc_splits_under_way(&self) -> Vec<osc_bands::OscSplitStatus> {
+        self.osc_splits.under_way()
     }
 
     /// Every queued or running stack build, oldest first. Jobs outlive the
@@ -1503,6 +1522,12 @@ impl StackPreviewManager {
             .chain(try_read_indices::<LatestStackPreviews>(
                 &stacks,
                 "wbpp-project-",
+            )?)
+            // The channels split from one-shot-color stacks are stacks in
+            // the same store.
+            .chain(try_read_indices::<LatestStackPreviews>(
+                &stacks,
+                "osc-project-",
             )?)
         {
             for group in latest.groups {
@@ -2113,7 +2138,24 @@ pub(super) fn persist_latest_and_reapply(
     job: &StackPreviewJob,
     personal: bool,
 ) -> Result<(), String> {
+    // A page that reads the project's channels meanwhile is told a split is
+    // under way, and reads again until this ends.
+    let publishing = state
+        .stack_previews
+        .osc_splits
+        .begin_publishing(&ctx.id, job.project_id);
     let moved = state.stack_previews.persist_latest(ctx, job)?;
+    // A one-shot-color stack's channels follow its cards: this splits a
+    // stack the build just made, as the build's last step, and does nothing
+    // for a project with no such stack.
+    let published = osc_bands::publish(ctx, job.project_id);
+    drop(publishing);
+    for failure in &published.failed {
+        tracing::warn!(
+            project_id = job.project_id,
+            "Could not split a one-shot-color stack into channels: {failure}"
+        );
+    }
     if !moved.is_empty() {
         reapply::after_build(state, ctx, job.project_id, moved, personal);
     }
@@ -2223,6 +2265,91 @@ pub async fn import_wbpp_stacks(
     .map_err(|error| AppError::InternalError(error.to_string()))?
     .map_err(AppError::BadRequest)
     .map(|outcome| Json(ApiResponse::success(outcome)))
+}
+
+/// `GET /api/db/{db}/projects/{project}/stack-previews/osc` — the project's
+/// one-shot-color filters, what each one's stacks are split into, the split
+/// of each that waits, runs or failed, and the channel stacks that are
+/// channel sources now.
+pub async fn get_osc_channels(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db_id, project_id)): Path<(String, i32)>,
+) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
+    let stacks = project_cards(&ctx, project_id)?;
+    Ok(Json(ApiResponse::success(osc_bands::view_with(
+        &ctx,
+        project_id,
+        &stacks,
+        &state.stack_previews.osc_splits,
+    ))))
+}
+
+/// The project's cards that are current, or none when it has no index.
+fn project_cards(
+    ctx: &DatabaseContext,
+    project_id: i32,
+) -> Result<Vec<LatestStackPreviewGroup>, AppError> {
+    let Ok(bytes) = std::fs::read(latest_path(&ctx.stack_root, project_id)) else {
+        return Ok(Vec::new());
+    };
+    let latest = serde_json::from_slice::<LatestStackPreviews>(&bytes).map_err(|error| {
+        AppError::InternalError(format!("Invalid latest stack preview index: {error}"))
+    })?;
+    if latest.database_id != ctx.id || latest.project_id != project_id {
+        return Ok(Vec::new());
+    }
+    Ok(current_project_latest_stacks(ctx, project_id, latest)?.groups)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetOscModeRequest {
+    /// The filter, as the frames' FILTER header spells it.
+    pub filter_name: String,
+    pub mode: psf_studio_core::osc::OscMode,
+    /// The camera's red, green and blue response to each of the mode's
+    /// lines, for a sensor other than an IMX571. Omitted uses the built-in
+    /// responses.
+    #[serde(default)]
+    pub responses: Option<Vec<seiza_compose::LineResponse>>,
+}
+
+/// `PUT /api/db/{db}/projects/{project}/stack-previews/osc/modes` — choose
+/// what one filter's one-shot-color stacks are split into.
+///
+/// The request saves the mode, queues the split of that filter's stacks as
+/// a job and answers `202` at once with the project's view: the saved mode,
+/// and the filter's `split`, which the page follows on the `osc` route.
+/// The split reads and writes FITS files, so it never runs here; see
+/// [`osc_bands::OscSplits`]. A second request for the same filter joins the
+/// split that waits, or queues one more behind the split that runs.
+pub async fn set_osc_mode(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db_id, project_id)): Path<(String, i32)>,
+    Json(request): Json<SetOscModeRequest>,
+) -> Result<(StatusCode, Json<ApiResponse<osc_bands::OscChannels>>), AppError> {
+    let filter_name = request.filter_name.trim().to_string();
+    if filter_name.is_empty() {
+        return Err(AppError::BadRequest("Enter the filter's name.".into()));
+    }
+    let split = psf_studio_core::osc::OscSplit {
+        mode: request.mode,
+        responses: request.responses,
+    };
+    let ctx = Arc::clone(&ctx.0);
+    // Two small index files are read and one is written.
+    let view = tokio::task::spawn_blocking(move || {
+        osc_bands::save_mode(&ctx, project_id, &filter_name, split)
+            .map_err(AppError::BadRequest)?;
+        let splits = &state.stack_previews.osc_splits;
+        splits.start(&state, &ctx, project_id, &filter_name);
+        let stacks = project_cards(&ctx, project_id)?;
+        Ok::<_, AppError>(osc_bands::view_with(&ctx, project_id, &stacks, splits))
+    })
+    .await
+    .map_err(|error| AppError::InternalError(error.to_string()))??;
+    Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(view))))
 }
 
 pub async fn get_latest_stack_previews(
@@ -2938,6 +3065,7 @@ fn persist_latest_groups_locked(
             scoring: job.scoring,
             method: job.method,
             wbpp: None,
+            osc: None,
             group,
         };
         if let Some(existing) = latest.groups.iter_mut().find(|existing| {

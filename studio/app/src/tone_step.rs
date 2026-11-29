@@ -7,7 +7,9 @@ use seiza_compose::tone::{Tone, CONTROLS, MAX_HEADROOM};
 /// The picture's HDR headroom control: how far above SDR white an HDR
 /// picture reaches, in stops. The document holds it for the whole picture;
 /// every Tone and color step takes it from there.
-pub const HEADROOM: (&str, &str, f32, f32) = ("headroom", "Headroom", 0.0, MAX_HEADROOM);
+/// The least is half a stop: with none, an HDR picture is an SDR one, which
+/// the HDR switch turned off says.
+pub const HEADROOM: (&str, &str, f32, f32) = ("headroom", "Headroom", 0.5, MAX_HEADROOM);
 
 /// The picture's HDR knee control: where each stretch's continuation into
 /// the headroom starts, as the stretch's output.
@@ -26,10 +28,10 @@ pub fn control(index: usize) -> Option<(&'static str, &'static str, f32, f32)> {
 }
 
 /// The name of the step in a document.
-pub const OPERATION: &str = "Tone and color";
+pub const OPERATION: &str = crate::studio_model::step_operations::TONE;
 
-/// The step's settings, with 0 for a control they leave out or do not give
-/// as a number, and each control held to its range. Whether the picture is
+/// The step's settings, with Seiza's value for a control they leave out or
+/// do not give as a number, and each control held to its range. Whether the picture is
 /// HDR is the document's, not the step's.
 pub fn from_settings(settings: &serde_json::Value) -> Tone {
     let numbers: serde_json::Map<String, serde_json::Value> = CONTROLS
@@ -44,13 +46,10 @@ pub fn from_settings(settings: &serde_json::Value) -> Tone {
         .held()
 }
 
-/// The settings a new step starts with: every control at 0.
+/// The settings a new step starts with: every control at Seiza's value for
+/// it, which leaves the picture as it is.
 pub fn new_settings() -> serde_json::Value {
-    let settings: serde_json::Map<String, serde_json::Value> = CONTROLS
-        .iter()
-        .map(|(key, ..)| (key.to_string(), serde_json::Value::from(0.0)))
-        .collect();
-    serde_json::Value::Object(settings)
+    crate::studio_model::starting_settings(OPERATION)
 }
 
 /// Moves HDR from a Tone and color step to the document. A document made
@@ -98,6 +97,28 @@ mod tests {
         assert_eq!(tone, Tone::default());
         assert_eq!(tone.peak(), 1.0);
         assert_eq!(control(CONTROLS.len()), None);
+        // Every control is written out, and nothing else.
+        let settings = new_settings();
+        let written = settings.as_object().unwrap();
+        assert_eq!(written.len(), CONTROLS.len());
+        assert!(CONTROLS.iter().all(|(key, ..)| written[*key].is_number()));
+    }
+
+    /// The inspector and the canvas read a step through [`from_settings`].
+    /// For a step that leaves a control out, both get the value the core
+    /// crate gives for it.
+    #[test]
+    fn a_slider_shows_the_value_a_partial_step_is_drawn_with() {
+        let partial = json!({ "exposure": 1.5 });
+        let drawn = serde_json::to_value(from_settings(&partial)).unwrap();
+        for (key, ..) in CONTROLS {
+            assert_eq!(
+                crate::studio_model::step_setting(OPERATION, &partial, key),
+                drawn[key].as_f64(),
+                "{key}"
+            );
+        }
+        assert_eq!(drawn["exposure"], 1.5);
     }
 
     #[test]

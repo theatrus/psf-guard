@@ -65,6 +65,8 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   AuthTokenSummary,
   StudioConnectWaiting,
   StudioDocumentSummary,
+  StudioHome,
+  StudioHomeMovePreview,
   AuthUserSummary,
   CreateAuthTokenRequest,
   CreateAuthUserRequest,
@@ -138,6 +140,8 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   WbppActivity,
   JobsResponse,
   WbppStackImport,
+  OscChannels,
+  OscMode,
   StackMethodSettings,
   ScoringDefaultsSettings,
   RigStarDetection,
@@ -1201,6 +1205,57 @@ export const apiClient = {
     return data.data;
   },
 
+  /** The folder that holds a database's PSF Studio files, what it holds,
+   *  and a folder move under way or stopped. */
+  getStudioHome: async (dbId: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home`
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the PSF Studio folder');
+    return data.data;
+  },
+
+  /** What moving a database's PSF Studio files to `folder` would do.
+   *  Nothing is moved. A blank folder is the default one. */
+  previewStudioHomeMove: async (dbId: string, folder: string): Promise<StudioHomeMovePreview> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHomeMovePreview>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/preview`,
+      { folder },
+    );
+    if (!data.data) throw new Error(data.error || 'The move could not be previewed');
+    return data.data;
+  },
+
+  /** Starts moving a database's PSF Studio files to `folder`, or finishes
+   *  a stopped move to it. */
+  moveStudioHome: async (dbId: string, folder: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/move`,
+      { folder },
+    );
+    if (!data.data) throw new Error(data.error || 'The move did not start');
+    return data.data;
+  },
+
+  /** Stops the running move after the file it is copying. */
+  stopStudioHomeMove: async (dbId: string): Promise<void> => {
+    const apiInstance = await getApi();
+    await apiInstance.post(`/db/${encodeURIComponent(dbId)}/studio-home/move/stop`);
+  },
+
+  /** Undoes a stopped move: removes the files it copied to the new folder. */
+  undoStudioHomeMove: async (dbId: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/move/undo`
+    );
+    if (!data.data) throw new Error(data.error || 'The move was not undone');
+    return data.data;
+  },
+
   /** Where a file a Studio document uses can be downloaded. */
   studioFileUrl: (dbId: string, sha256: string): string =>
     withServerUrl(`/api/db/${encodeURIComponent(dbId)}/studio-documents/files/${sha256}`),
@@ -1887,7 +1942,8 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Download ONNX Runtime, the noise model, or both to the server. */
+  /** Download ONNX Runtime, the noise model, the sharpen model, or several
+   *  of them to the server. */
   downloadNoiseModel: async (
     parts: NoiseModelDownloadPart[],
     /** Download ONNX Runtime again when this release is installed. */
@@ -1955,7 +2011,7 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Stop the noise model download under way. */
+  /** Stop the download of ONNX Runtime or a Seiza model under way. */
   stopNoiseModelDownload: async (): Promise<void> => {
     const apiInstance = await getApi();
     await apiInstance.post('/tools/noise-model/download/stop');
@@ -3308,6 +3364,35 @@ export const apiClient = {
       dbPath(dbId, `/projects/${projectId}/stack-previews/wbpp`)
     );
     if (!data.data) throw new Error(data.error || 'Failed to load WBPP stacks');
+    return data.data;
+  },
+
+  /** A project's one-shot-color filters, their modes, and the channel stacks split from their stacks. */
+  getOscChannels: async (dbId: string, projectId: number): Promise<OscChannels> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<OscChannels>>(
+      dbPath(dbId, `/projects/${projectId}/stack-previews/osc`)
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the one-shot-color channels');
+    return data.data;
+  },
+
+  /**
+   * Save what one filter's one-shot-color stacks are split into. The server
+   * answers at once with the saved mode and the split it queued as a job;
+   * follow the filter's `split` with `getOscChannels`.
+   */
+  setOscMode: async (
+    dbId: string,
+    projectId: number,
+    request: { filter_name: string; mode: OscMode }
+  ): Promise<OscChannels> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<OscChannels>>(
+      dbPath(dbId, `/projects/${projectId}/stack-previews/osc/modes`),
+      request
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to save the mode');
     return data.data;
   },
 

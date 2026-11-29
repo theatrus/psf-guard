@@ -222,7 +222,8 @@ impl Workers {
 pub(crate) fn local_tools() -> LocalTools {
     LocalTools {
         rc_astro: crate::remote_work::rc_astro::locate(None),
-        noise_model: Some(local_noise_model()),
+        graxpert: crate::remote_work::graxpert::locate(None),
+        seiza_models: Some(local_seiza_models()),
         compute: LOCAL_COMPUTE
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -236,9 +237,9 @@ pub(crate) fn local_tools() -> LocalTools {
     }
 }
 
-/// What runs the noise model on this server: Seiza, with the ONNX Runtime
+/// What runs Seiza's models on this server: Seiza, with the ONNX Runtime
 /// path and the GPU choice from Settings as they are now.
-fn local_noise_model() -> Arc<dyn crate::remote_work::noise_model::Engine> {
+fn local_seiza_models() -> Arc<dyn crate::remote_work::noise_model::Engine> {
     crate::remote_work::noise_model::SeizaEngine::new(crate::server::noise_model::config())
 }
 
@@ -256,8 +257,8 @@ pub fn set_local_yield(hook: crate::remote_work::YieldHook) {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(hook);
 }
 
-/// Lease the threads of this server's noise model runs from `source`. A
-/// server sets it once it has its budgets.
+/// Lease the threads of this server's model runs from `source`. A server
+/// sets it once it has its budgets.
 pub fn set_local_compute(source: crate::remote_work::ComputeSource) {
     *LOCAL_COMPUTE
         .write()

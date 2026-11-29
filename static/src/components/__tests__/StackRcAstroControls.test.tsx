@@ -177,6 +177,57 @@ describe('StackRcAstroControls', () => {
     expect(within(card).getAllByRole('combobox')).toHaveLength(1);
   });
 
+  it('offers GraXpert as the background extraction, first in the chain, with its settings', async () => {
+    const graxpertSchema = {
+      schema_version: 6,
+      cli_version: '3.1.0 bge-ai 1.0.1',
+      key: 'graxpert',
+      name: 'GraXpert',
+      ml_version: null,
+      licensed: true,
+      license_message: null,
+      parameters: [
+        { name: 'smoothing', flag: '-smoothing', label: 'Smoothing', description: 'How smooth the background model is',
+          kind: { type: 'float', default: 0, min: 0, max: 1 } },
+        { name: 'division', flag: '-correction', label: 'Correct by division', description: 'Divide by the model',
+          kind: { type: 'bool', default: false } },
+      ],
+    };
+    server.use(http.get('/api/tools/rc-astro', () => ok({
+      ...listed,
+      tools: [...listed.tools, graxpertSchema],
+      // After the others, as a server may list them in any order.
+      providers: [...listed.providers, provider('background', graxpertSchema)],
+    })));
+    const onChange = vi.fn();
+    const props = { label: 'R', disabled: false, onChange };
+    const { rerender } = render(<StackRcAstroControls {...props} config={null} />,
+      { wrapper: wrapper() });
+    const card = await screen.findByRole('region', { name: 'R processing tools' });
+    expect(within(card).getAllByRole('group').map((group) => group.getAttribute('aria-label')))
+      .toEqual(['Background extraction', 'Sharpening', 'Noise reduction', 'Star removal']);
+    const background = within(card).getByRole('group', { name: 'Background extraction' });
+    fireEvent.click(within(background).getByRole('checkbox', { name: 'GraXpert' }));
+    expect(onChange).toHaveBeenLastCalledWith({ steps: [{ tool: 'graxpert', parameters: {} }] });
+
+    // With sharpening chosen first, the stored chain still starts with
+    // the background extraction.
+    rerender(<StackRcAstroControls {...props} config={{ steps: [{ tool: 'bxt', parameters: {} }] }} />);
+    fireEvent.click(within(background).getByRole('checkbox', { name: 'GraXpert' }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'graxpert', parameters: {} }, { tool: 'bxt', parameters: {} }],
+    });
+
+    rerender(<StackRcAstroControls {...props} config={{ steps: [{ tool: 'graxpert', parameters: {} }] }} />);
+    const smoothing = within(background).getByRole('spinbutton', { name: 'Smoothing' });
+    expect(smoothing).toHaveValue(0);
+    fireEvent.change(smoothing, { target: { value: '0.4' } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'graxpert', parameters: { smoothing: 0.4 } }],
+    });
+    expect(within(background).getByRole('checkbox', { name: 'Correct by division' })).not.toBeChecked();
+  });
+
   it('adds and removes a step with the checkbox of a single provider', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(listed)));
     const onChange = vi.fn();
@@ -332,6 +383,85 @@ describe('StackRcAstroControls', () => {
     expect(screen.getByRole('button', { name: 'Download in Settings' })).toBeInTheDocument();
     fireEvent.click(saved);
     expect(onChange).toHaveBeenCalledWith(null);
+  });
+
+  it('offers the Seiza sharpen model beside BlurXTerminator, one of the two at a time', async () => {
+    const sharpenVersion = 'sharpen-v1-s102 cpu f32, seiza-model 0.1.0';
+    const sharpenSchema = {
+      schema_version: 1,
+      cli_version: `${sharpenVersion}, card abc`,
+      key: 'sharpen-model',
+      name: 'Seiza sharpen model',
+      ml_version: null,
+      licensed: true,
+      license_message: null,
+      parameters: [
+        { name: 'stars', flag: '--stars', label: 'Stars', description: 'The share of its width each star is brought to', kind: { type: 'float', default: 0.46, min: 0.25, max: 1 } },
+        { name: 'rest', flag: '--rest', label: 'Detail', description: 'The share everything else is brought to', kind: { type: 'float', default: 0.35, min: 0.25, max: 1 } },
+      ],
+    };
+    server.use(http.get('/api/tools/rc-astro', () => ok({
+      ...listed,
+      tools: [...listed.tools, sharpenSchema],
+      providers: [
+        listed.providers[0],
+        provider('sharpen', sharpenSchema, { version: sharpenVersion }),
+        ...listed.providers.slice(1),
+      ],
+    })));
+    const onChange = vi.fn();
+    const denoise = { tool: 'noise-model', parameters: {} };
+    const props = { label: 'R', disabled: false, onChange };
+    const { rerender } = render(
+      <StackRcAstroControls {...props} config={{ steps: [denoise] }} />,
+      { wrapper: wrapper() }
+    );
+    // Two sharpening providers make a picker, in the server's order.
+    const sharpening = await screen.findByRole('combobox', { name: 'Sharpening' });
+    expect(options(sharpening)).toEqual(['Off', 'BlurXTerminator', 'Seiza sharpen model']);
+    fireEvent.change(sharpening, { target: { value: 'sharpen-model' } });
+    // Sharpening runs before noise reduction.
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'sharpen-model', parameters: {} }, denoise],
+    });
+
+    rerender(<StackRcAstroControls {...props}
+      config={{ steps: [{ tool: 'sharpen-model', parameters: {} }, denoise] }} />);
+    // The model's own settings show, with its card's defaults.
+    const group = screen.getByRole('group', { name: 'Sharpening' });
+    expect(within(group).getByRole('spinbutton', { name: 'Stars' })).toHaveValue(0.46);
+    const detail = within(group).getByRole('spinbutton', { name: 'Detail' });
+    expect(detail).toHaveValue(0.35);
+    expect(within(group).queryByRole('spinbutton', { name: 'Sharpen Stars' })).toBeNull();
+    fireEvent.change(detail, { target: { value: '0.5' } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'sharpen-model', parameters: { rest: 0.5 } }, denoise],
+    });
+    // BlurXTerminator takes the model's place, never a second step.
+    fireEvent.change(sharpening, { target: { value: 'bxt' } });
+    expect(onChange).toHaveBeenLastCalledWith({ steps: [{ tool: 'bxt', parameters: {} }, denoise] });
+  });
+
+  it('leads to Settings when the Seiza sharpen model is not downloaded', async () => {
+    server.use(http.get('/api/tools/rc-astro', () => ok({
+      ...listed, tools: [],
+      providers: [{
+        category: 'sharpen', provider: 'sharpen-model', name: 'Seiza sharpen model',
+        state: 'not_installed', reason: 'The sharpen model is not installed.',
+        remedy: 'download_sharpen_model', this_server: false, workers: [],
+      }],
+    })));
+    const opened = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, opened);
+    render(<StackRcAstroControls label="M31 L" config={null} disabled={false} onChange={() => {}} />,
+      { wrapper: wrapper() });
+    const sharpening = await screen.findByRole('group', { name: 'Sharpening' });
+    expect(within(sharpening).getByText(/Seiza sharpen model: The sharpen model is not installed\./))
+      .toBeInTheDocument();
+    expect(within(sharpening).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(sharpening).getByRole('button', { name: 'Download in Settings' }));
+    window.removeEventListener(OPEN_SETTINGS_EVENT, opened);
+    expect((opened.mock.calls[0][0] as CustomEvent).detail).toEqual({ intent: 'processing-tools' });
   });
 
   it('shows no checkbox for a provider that is not installed and not in use', async () => {

@@ -762,6 +762,23 @@ curl -X POST http://localhost:3000/api/astrometry/catalogs/validate
 
 For a server with accounts, include an API token as described under
 [REST API](#rest-api). Validation reads each catalog file and can take time.
+
+PSF Studio reads the same catalogs, the Seiza noise model and the Seiza
+sharpen model on its own computer. A connected PSF Studio asks the server which of these files it
+has, and downloads them when it runs on another computer:
+
+```bash
+# The files, with each one's key, name, size and modified time, and the
+# folders they are in on the server
+curl http://localhost:3000/api/astrometry/catalogs/files
+# One file by its key; a Range header returns part of it
+curl http://localhost:3000/api/astrometry/catalogs/files/gaia_photometry -o stars-gaia-photometry.bin
+curl -H "Range: bytes=1048576-" http://localhost:3000/api/astrometry/catalogs/files/gaia_photometry
+```
+
+The keys are `gaia_photometry`, `star_catalog`, `blind_index`, and
+`noise_model/` followed by a model file's path. The server sends only the
+files in this list and answers 404 for any other key.
 Solves are cached per database and invalidated when the source image,
 relevant catalogs, or solver version changes. See
 [astrometry quality](docs/ASTROMETRY_QUALITY.md).

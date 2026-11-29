@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 const CANVAS_ID: i32 = 0;
 
 pub(crate) fn is_mosaic(orientation: Option<&StackSkyOrientation>) -> bool {
-    orientation.is_some_and(|orientation| orientation.source == "mosaic canvas")
+    orientation.is_some_and(|orientation| {
+        psf_studio_core::calibration::is_mosaic_source(&orientation.source)
+    })
 }
 
 fn cache_dir(path: &Path) -> PathBuf {

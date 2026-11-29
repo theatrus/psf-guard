@@ -8,6 +8,11 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
+/// Bytes as lowercase hexadecimal.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// How long a server may take to accept the connection.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// How long a transfer may go without receiving anything.
@@ -116,7 +121,7 @@ pub async fn fetch(
     }
     file.sync_all().await.map_err(written)?;
     drop(file);
-    let sha256 = crate::remote_work::hex(&hasher.finalize());
+    let sha256 = hex(&hasher.finalize());
     let size_differs = expected.bytes.is_some_and(|bytes| bytes != received);
     let hash_differs = expected.sha256.is_some_and(|wanted| wanted != sha256);
     if size_differs || hash_differs {
@@ -150,7 +155,7 @@ mod tests {
     #[tokio::test]
     async fn a_file_passes_only_when_it_is_the_one_on_record() {
         let body = b"the archive".to_vec();
-        let hash = crate::remote_work::hex(&Sha256::digest(&body));
+        let hash = hex(&Sha256::digest(&body));
         let url = serve(body.clone()).await;
         let folder = tempfile::tempdir().unwrap();
         let to = folder.path().join("file");

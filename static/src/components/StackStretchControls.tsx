@@ -16,6 +16,7 @@ import { validateDeconvolution } from './stackDeconvolution';
 import { applyingLabel } from './stackProcessingLabel';
 import {
   defaultStretchRequest,
+  newStretchRequest,
   stretchModelLabels,
 } from './stackStretchModels';
 
@@ -50,7 +51,10 @@ function requestForPreview(
     deconvolution: applied.deconvolution?.config ?? null,
     rc_astro: null,
   } : {
-    ...defaultStretchRequest(displayReferred ? 'identity' : 'auto-mtf'),
+    // A view with no processing applied: the stretch a person starts with
+    // is the one a new stretch starts as. The stack itself is drawn with
+    // the server's default stretch until they click Apply processing.
+    ...(displayReferred ? defaultStretchRequest('identity') : newStretchRequest()),
     deconvolution: null,
     rc_astro: null,
   });

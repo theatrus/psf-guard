@@ -1,0 +1,207 @@
+{
+  "background_extraction": {
+    "config": {
+      "border_fraction": 0.03,
+      "fit_rejection_iterations": 3,
+      "fit_rejection_sigma": 3,
+      "model": {
+        "allow_radial_basis": false,
+        "kind": "automatic",
+        "max_control_points": 192,
+        "max_degree": 2,
+        "minimum_improvement": 0.08,
+        "rbf_smoothing": 0.01,
+        "ridge": 1e-8
+      },
+      "sample_radius": null,
+      "sample_rejection_sigma": 3.5,
+      "samples_per_axis": 12,
+      "search_steps": 4
+    },
+    "correction_mode": "subtract",
+    "protect_catalog_emission": true,
+    "strength": 1
+  },
+  "background_models": {
+    "automatic": {
+      "allow_radial_basis": false,
+      "kind": "automatic",
+      "max_control_points": 192,
+      "max_degree": 2,
+      "minimum_improvement": 0.08,
+      "rbf_smoothing": 0.01,
+      "ridge": 1e-8
+    },
+    "multiscale": {
+      "kind": "multiscale",
+      "protection": 1.0,
+      "scale": 0.125,
+      "smoothness": 0.5
+    },
+    "polynomial": {
+      "degree": 2,
+      "kind": "polynomial",
+      "ridge": 1e-8
+    },
+    "radial_basis": {
+      "kind": "radial_basis",
+      "max_control_points": 192,
+      "smoothing": 0.01
+    }
+  },
+  "color_calibration": {
+    "enabled": true,
+    "neutralize_background": true,
+    "white_reference": "solar"
+  },
+  "deconvolution": {
+    "amount": 0.35,
+    "iterations": 4,
+    "max_correction": 2.0,
+    "noise_fraction": 0.001,
+    "psf_fwhm_pixels": 3.1
+  },
+  "emission": {
+    "broadband_amount": 0.0,
+    "fit": {
+      "fallbackToSingle": true,
+      "maxCentroidOffset": 1.0,
+      "maxConditionNumber": 1000.0,
+      "maxFractionalError": 0.15,
+      "maxIterations": 8,
+      "maxPsfRatio": 1.3,
+      "maxStars": 400,
+      "minimumInlierFraction": 0.7,
+      "minimumSnr": 20.0,
+      "minimumStars": 12,
+      "rejectionSigma": 3.5,
+      "saturationFraction": 0.8
+    },
+    "flux_calibration": null,
+    "lines": {
+      "ha": {
+        "amount": 0.25,
+        "coefficients": [],
+        "reference_flux_ratios": []
+      },
+      "oiii": {
+        "amount": 0.25,
+        "coefficients": [],
+        "reference_flux_ratios": []
+      },
+      "sii": {
+        "amount": 0.25,
+        "coefficients": [],
+        "reference_flux_ratios": []
+      }
+    },
+    "mode": "automatic",
+    "photometry": {
+      "annulusInner": 12.0,
+      "annulusOuter": 20.0,
+      "apertureRadius": 8.0,
+      "maxPixelResidual": 0.15,
+      "psfMatching": null,
+      "target": "with_stars"
+    },
+    "positive_contribution": true,
+    "saturation": {}
+  },
+  "generated": "Written from crates/psf-studio-core/src/studio/step_defaults.rs by src/web_step_defaults.rs. Do not edit: run PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults",
+  "narrowband_balance": {
+    "has_sii": true,
+    "max_samples": 1000000,
+    "oiii_boost": 1.0,
+    "shadow_protection": 1.0,
+    "sii_boost": 1.0,
+    "star_mask_radius": null
+  },
+  "star_stretch": {
+    "amount": 5.0
+  },
+  "stretch": {
+    "color_strategy": "linked",
+    "models": {
+      "asinh": {
+        "black": 0.0,
+        "strength": 50.0,
+        "type": "asinh",
+        "white": 1.0
+      },
+      "auto-mtf": {
+        "shadows_clip": -2.8,
+        "target_median": 0.2,
+        "type": "auto-mtf"
+      },
+      "ghs": {
+        "black": 0.0,
+        "local_intensity": 4.0,
+        "protect_highlights": 1.0,
+        "protect_shadows": 0.0,
+        "stretch_factor": 1.0,
+        "symmetry_point": 0.2,
+        "type": "ghs",
+        "white": 1.0
+      },
+      "identity": {
+        "type": "identity"
+      },
+      "layered": {
+        "aggressiveness": 0.5,
+        "contrast_recovery": 0.0,
+        "dynamic_range_compression": 0.0,
+        "lightness_mask": true,
+        "saturation_amount": 0.0,
+        "saturation_boost": 0.5,
+        "scale_separation": 256,
+        "sky_floor": 0.0,
+        "target_background": 0.15,
+        "type": "layered"
+      },
+      "layered-hdr": {
+        "aggressiveness": 0.5,
+        "contrast_recovery": 0.0,
+        "core_compression": 0.7,
+        "core_scale": 12.0,
+        "core_threshold": 100.0,
+        "dynamic_range_compression": 0.0,
+        "headroom": 2.0,
+        "knee": 0.75,
+        "lightness_mask": true,
+        "saturation_amount": 0.0,
+        "saturation_boost": 0.5,
+        "scale_separation": 256,
+        "sky_floor": 0.0,
+        "target_background": 0.15,
+        "type": "layered-hdr"
+      },
+      "linear": {
+        "black": 0.0,
+        "type": "linear",
+        "white": 1.0
+      },
+      "median-anchor": {
+        "black_point_sigma": 2.7,
+        "curves_boost": 0.0,
+        "hdr_amount": 0.0,
+        "hdr_knee": 0.75,
+        "normalize": false,
+        "target_median": 0.25,
+        "type": "median-anchor"
+      },
+      "mtf": {
+        "highlights": 1.0,
+        "midtone": 0.25,
+        "shadows": 0.0,
+        "type": "mtf"
+      },
+      "percentile-asinh": {
+        "black_percentile": 0.001,
+        "strength": 50.0,
+        "type": "percentile-asinh",
+        "white_percentile": 0.999
+      }
+    },
+    "starting_kind": "layered-hdr"
+  }
+}

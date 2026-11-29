@@ -61,6 +61,13 @@ pub struct DbEntry {
     /// processing project. Absent means the save is not offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_dir: Option<String>,
+    /// The folder that holds this database's PSF Studio files: pictures,
+    /// their history, files from an editor and exports. Absent means
+    /// `studio-documents/<id>/` beside this registry. Settings changes it
+    /// by moving the files (see `crate::studio_home`), so do not edit it
+    /// by hand while the folder in use holds files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio_dir: Option<String>,
     /// Import new frames from the image folders on its own. Absent means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autoimport: Option<AutoImportSettings>,
@@ -713,8 +720,8 @@ pub struct DbRegistry {
         skip_serializing_if = "Option::is_none"
     )]
     pub remote_workers: Option<RemoteWorkerSettings>,
-    /// The path of an ONNX Runtime a person installed for the noise model,
-    /// edited in Settings › Stacking. Additive within registry
+    /// The path of an ONNX Runtime a person installed for the noise model
+    /// and the sharpen model, edited in Settings › Stacking. Additive within registry
     /// v2; absent uses the ONNX Runtime PSF Guard downloaded. A block this
     /// version cannot read reads as absent.
     #[serde(
@@ -1300,6 +1307,7 @@ impl DbRegistry {
                 remote_image_upload: None,
                 export_dir: None,
                 process_dir: None,
+                studio_dir: None,
                 autoimport: None,
                 scan_rules: None,
                 analyze_new_frames: false,
@@ -1376,6 +1384,7 @@ impl DbRegistry {
             remote_image_upload: None,
             export_dir: None,
             process_dir: None,
+            studio_dir: None,
             autoimport: None,
             scan_rules: None,
             analyze_new_frames: self.processing_defaults.analyze_new_frames,
@@ -1753,6 +1762,7 @@ mod tests {
             }),
             export_dir: None,
             process_dir: None,
+            studio_dir: None,
             autoimport: None,
             scan_rules: None,
             analyze_new_frames: false,

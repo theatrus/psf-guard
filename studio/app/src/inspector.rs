@@ -6,25 +6,30 @@
 
 use super::panes::{
     amount, amount_in, amount_range, is_drawn, mask_words, new_stretch, operation,
-    output_stretch_step, stretch_settings, ADJUSTMENTS, MAX_SKY_FLOOR, PANE, SKY_FLOOR, STRETCHES,
+    output_stretch_step, stretch_settings, stretch_step, ADJUSTMENTS, MAX_SKY_FLOOR, PANE,
+    STRETCHES,
 };
-use super::{SliderId, Studio, Tool, PANEL_WIDTH};
+use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
     balance_colors, channel_label, flow_operations, hue_of, layer_name, level_for_zoom,
-    own_step_for_channel, BlendMode, CropRecord, JunctionStatus, LayerRecord, LayerSource,
-    MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
+    own_step_for_channel, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape,
+    Row, SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 5] = [
+pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
+    (crate::tone_curve_step::OPERATION, Accepts::Display),
+    (crate::color_steps::MIXER, Accepts::Display),
+    (crate::color_steps::GRADING, Accepts::Display),
+    (crate::multiscale_step::HDR, Accepts::Display),
+    (crate::multiscale_step::TO_SDR, Accepts::Display),
     ("Curves", Accepts::Display),
     ("Saturation", Accepts::Display),
-    ("Local contrast", Accepts::Display),
 ];
 
 fn column() -> gpui::Div {
@@ -55,15 +60,12 @@ impl Studio {
             .map(|other| other.id)
     }
 
-    /// Puts a new adjustment layer right above `layer` and selects it.
+    /// Puts a new adjustment layer right above `layer`, in the group `layer`
+    /// is in, and selects it.
     fn add_adjustment_above(&mut self, layer: Option<Uuid>, name: &str) {
-        let layers = self.document.layers();
-        let above = layer
-            .and_then(|id| layers.iter().position(|other| other.id == id))
-            .map_or(layers.len(), |at| at + 1);
         let adjustment = crate::studio_model::adjustment_layer(operation(name, Accepts::Display));
         let id = adjustment.id;
-        if self.document.insert_layer(above, adjustment).is_ok() {
+        if self.document.insert_layer_above(layer, adjustment).is_ok() {
             self.selected = Row::Layer(id);
         }
     }
@@ -88,41 +90,89 @@ impl Studio {
         self.menu(id, label, picks, cx)
     }
 
-    /// The menus that add a step or a tool on top of every layer, as an
-    /// adjustment layer of its own.
-    fn finish_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let picks = FINISH_STEPS
+    /// The layer in hand: the selected layer, or the layer the selected
+    /// edit belongs to. A new adjustment goes right above it.
+    fn layer_in_hand(&self) -> Option<Uuid> {
+        match &self.selected {
+            Row::Layer(layer) | Row::LayerStep { layer, .. } => Some(*layer),
+            _ => None,
+        }
+    }
+
+    /// The part a new layer goes into: the selected group, or the group
+    /// the selected layer is in. `None` puts it on top of every layer.
+    pub(super) fn part_in_hand(&self) -> Option<Uuid> {
+        let layer = self.layer(self.layer_in_hand()?)?;
+        if layer.source == LayerSource::Group {
+            Some(layer.id)
+        } else {
+            layer.group
+        }
+    }
+
+    /// Adds an adjustment layer that holds `step` right above the layer in
+    /// hand, in its group, or on top of every layer when no layer is
+    /// selected, and selects it.
+    fn add_step_layer(&mut self, step: StepRecord) {
+        match self.layer_in_hand() {
+            Some(layer) => {
+                let adjustment = crate::studio_model::adjustment_layer(step);
+                let id = adjustment.id;
+                if self
+                    .document
+                    .insert_layer_above(Some(layer), adjustment)
+                    .is_ok()
+                {
+                    self.selected = Row::Layer(id);
+                }
+            }
+            None => self.selected = Row::Layer(self.document.add_picture_step(step)),
+        }
+    }
+
+    /// The layers list's menu that adds an adjustment layer: exposure,
+    /// curves, saturation and green reduction, an output stretch, Tone and
+    /// color, a tone curve, a color mixer, a color grading, Multiscale HDR
+    /// or HDR to SDR. It goes right above the
+    /// selected layer, or on top of every layer when no layer is selected.
+    pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
+        let mut picks: Vec<_> = ADJUSTMENTS
             .iter()
             .enumerate()
-            .map(|(index, (name, accepts))| {
-                let (name, accepts) = (*name, *accepts);
-                Self::pick(name, ("add-finish", index), false, cx, move |this| {
-                    let step = if name == flow_operations::OUTPUT_STRETCH {
-                        output_stretch_step()
-                    } else if name == crate::tone_step::OPERATION {
-                        StepRecord::new(StepKind::Operation {
-                            operation: name.to_string(),
-                            accepts,
-                            settings: crate::tone_step::new_settings(),
-                        })
-                    } else {
-                        operation(name, accepts)
-                    };
-                    this.selected = Row::Layer(this.document.add_picture_step(step));
+            .map(|(index, (name, _))| {
+                let name = *name;
+                Self::pick(name, ("add-adjustment", index), false, cx, move |this| {
+                    this.add_adjustment_above(this.layer_in_hand(), name)
                 })
             })
             .collect();
-        column()
-            .child(Self::field(
-                "On top",
-                self.menu("add-finish", "Add step", picks, cx),
-            ))
-            .child(Self::field(
-                "",
-                self.tool_menu("add-finish-tool", "Add tool", cx, |this, step| {
-                    this.selected = Row::Layer(this.document.add_picture_step(step));
-                }),
-            ))
+        // The steps of the whole picture that are not plain adjustments.
+        let listed: Vec<&str> = ADJUSTMENTS.iter().map(|(name, _)| *name).collect();
+        for (index, (name, accepts)) in FINISH_STEPS.iter().enumerate() {
+            let (name, accepts) = (*name, *accepts);
+            if listed.contains(&name) {
+                continue;
+            }
+            picks.push(Self::pick(
+                name,
+                ("add-adjustment-step", index),
+                false,
+                cx,
+                move |this| {
+                    // Every step starts with the core crate's settings for
+                    // its operation.
+                    let step = operation(name, accepts);
+                    this.add_step_layer(step);
+                },
+            ));
+        }
+        picks
+    }
+
+    /// The layers list's menu that adds a processing tool as an adjustment
+    /// layer, right above the selected layer or on top of every layer.
+    pub(super) fn add_tool_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
+        Self::tool_picks("add-tool-layer", cx, |this, step| this.add_step_layer(step))
     }
 
     /// The narrowband balance: on or off, and its settings, which the canvas
@@ -155,11 +205,7 @@ impl Studio {
                 settings["balance"] = if on {
                     serde_json::Value::Null
                 } else {
-                    serde_json::json!({
-                        "shadow_protection": 1.0,
-                        "oiii_boost": 1.0,
-                        "sii_boost": 1.0,
-                    })
+                    crate::studio_model::starting_balance()
                 };
                 this.document.set_step_settings(id, settings);
             },
@@ -169,11 +215,22 @@ impl Studio {
             .enumerate()
             .filter(|_| on)
             .map(|(index, (key, label, low, high))| {
-                let value = balance[*key].as_f64().unwrap_or(1.0);
-                self.labelled_slider(
-                    format!("{label} {value:.2}"),
+                // The step's own value, or the one Seiza balances with
+                // when the step leaves the setting out.
+                let value = crate::studio_model::step_setting(
+                    flow_operations::NARROWBAND,
+                    settings,
+                    &format!("{}/{key}", crate::studio_model::BALANCE),
+                )
+                .unwrap_or(*low);
+                self.value_slider(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    false,
                     SliderId::BalanceParam(index),
-                    ((value - low) / (high - low)) as f32,
+                    600 + index,
                     cx,
                 )
             })
@@ -199,6 +256,10 @@ impl Studio {
         let enabled = step.enabled;
         let name = step.kind.name().to_string();
         let masked = step.mask.is_some();
+        // A heal of one layer applies where its stroke is, so it has an
+        // opacity and no mask of its own.
+        let own_heal = matches!(step.kind, StepKind::Heal { .. })
+            && matches!(self.selected, Row::LayerStep { .. });
         let slider = match &step.kind {
             StepKind::Operation {
                 operation,
@@ -214,37 +275,50 @@ impl Studio {
                 settings,
                 ..
             } if operation == crate::tone_step::OPERATION => Some(self.tone_controls(settings, cx)),
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if crate::color_steps::is_color_step(operation) => {
+                Some(self.color_controls(operation, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if crate::multiscale_step::is_multiscale(operation) => {
+                Some(self.multiscale_controls(operation, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == crate::tone_curve_step::OPERATION => {
+                Some(self.curve_controls(id, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::DECONVOLUTION => {
+                Some(self.deconvolution_controls(settings, cx))
+            }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
-                self.labelled_slider(
-                    format!("{name} {value:.2}"),
+                self.value_slider(
+                    "Amount".to_string(),
+                    value,
+                    low,
+                    high,
+                    false,
                     SliderId::Amount,
-                    (value - low) / (high - low),
+                    300,
                     cx,
                 )
             }),
             StepKind::Heal { .. } => None,
         };
-        // Where a heal copies from, from the healed pixels.
-        let copies = match &step.kind {
-            StepKind::Heal { offset: [x, y], .. } => {
-                let part = |amount: i64, positive: &str, negative: &str| match amount {
-                    0 => None,
-                    amount if amount > 0 => Some(format!("{amount} px {positive}")),
-                    amount => Some(format!("{} px {negative}", -amount)),
-                };
-                let parts: Vec<String> = [part(*x, "right", "left"), part(*y, "down", "up")]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                Some(if parts.is_empty() {
-                    "Copies from the healed pixels themselves.".to_string()
-                } else {
-                    format!("Copies from {}.", parts.join(" and "))
-                })
-            }
-            StepKind::Operation { .. } => None,
-        };
+        let heal = self.heal_step_options(step, cx);
         column()
             .child(Self::act(
                 if enabled { "On" } else { "Off" },
@@ -256,7 +330,7 @@ impl Studio {
                 },
             ))
             .children(slider)
-            .children(copies.map(Self::note))
+            .children(heal)
             .when(name == flow_operations::NARROWBAND, |pane| {
                 pane.child(self.balance_block(step, cx))
             })
@@ -276,7 +350,22 @@ impl Studio {
             .when(
                 name == flow_operations::COLOR_CALIBRATION
                     && !self.band_info.calibration.is_empty(),
-                |pane| pane.child(Self::note(self.band_info.calibration.clone())),
+                |pane| {
+                    pane.child(Self::note(self.band_info.calibration.clone()))
+                        // A picture left uncalibrated for want of a
+                        // catalog: Settings installs it.
+                        .when(
+                            self.calibration_needs_settings(&self.band_info.calibration),
+                            |pane| {
+                                pane.child(
+                                    div().flex().child(Self::open_settings_button(
+                                        "calibration-settings",
+                                        cx,
+                                    )),
+                                )
+                            },
+                        )
+                },
             )
             .when(
                 !is_drawn(stage, step, &self.band_info)
@@ -294,7 +383,7 @@ impl Studio {
             // A step on layers or on the picture can be limited by
             // brightness; an input's steps are baked into the input.
             .when(
-                stage != StageKind::Linear && stage != StageKind::Stretch,
+                stage != StageKind::Linear && stage != StageKind::Stretch && !own_heal,
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| {
                         pane.child(Self::heading("Mask"))
@@ -334,9 +423,29 @@ impl Studio {
             .as_str()
             .unwrap_or_default()
             .to_string();
+        // Whether this is the first Stretch step of its input: the one
+        // that reads the input as stacked.
+        let band = self
+            .document
+            .step(id)
+            .and_then(|(_, step)| step.band.clone());
+        let first = self
+            .document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|other| {
+                other.enabled && other.kind.name() == flow_operations::STRETCH && other.band == band
+            })
+            .is_none_or(|first| first.id == id);
+        // A layered stretch reads maps of the input as stacked. An output
+        // stretch is drawn from samples of the picture, and a later Stretch
+        // step from what the one before it left, so neither offers one.
+        let layered = |name: &str| matches!(name, "layered" | "layered-hdr");
         let kinds = STRETCHES
             .iter()
             .enumerate()
+            .filter(|(_, (name, _))| !((output || !first) && layered(name)))
             .map(|(index, (name, label))| {
                 let (name, settings) = (*name, settings.clone());
                 Self::pick(
@@ -347,7 +456,12 @@ impl Studio {
                     move |this| {
                         let mut settings = settings.clone();
                         if !settings.is_object() {
-                            settings = serde_json::json!({ "color_strategy": "linked" });
+                            // A step with no settings starts as a new one.
+                            settings = crate::studio_model::starting_settings(if output {
+                                flow_operations::OUTPUT_STRETCH
+                            } else {
+                                flow_operations::STRETCH
+                            });
                         }
                         settings["model"] = new_stretch(name);
                         this.document.set_step_settings(id, settings);
@@ -365,22 +479,47 @@ impl Studio {
                 block.child(Self::note(format!(
                     "This step uses the stretch “{kind}”, which the canvas does not draw."
                 )))
+            })
+            .when(output && layered(&kind), |block| {
+                block.child(Self::note(
+                    "A layered stretch of the whole picture is not drawn or exported. Choose another kind, or use the layered stretch on the inputs.",
+                ))
+            })
+            .when(!output && !first && layered(&kind), |block| {
+                block.child(Self::note(
+                    "A layered stretch after another stretch is drawn as a plain curve, without its local contrast. Choose another kind, or make this the input's first Stretch step.",
+                ))
             });
         if output {
             block = block.child(self.channels_field(id, settings, cx));
         }
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
-            let value = settings["model"][*key].as_f64().unwrap_or(*low);
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:.2}"),
-                SliderId::StretchParam(index),
-                ((value - low) / (high - low)) as f32,
-                cx,
-            ));
+            // The HDR settings are under the HDR heading.
+            if super::panes::is_hdr_setting(key) {
+                continue;
+            }
+            let value = super::panes::stretch_value(&settings["model"], key, *low);
+            block = block.child(
+                self.value_slider(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    false,
+                    SliderId::StretchParam(index),
+                    400 + index,
+                    cx,
+                )
+                .children(self.pick_in_row(
+                    SliderId::StretchParam(index),
+                    index,
+                    cx,
+                )),
+            );
         }
         // A stretch with no sky floor of its own takes one after it.
         if !output && !kind.starts_with("layered") {
-            let floor = settings[SKY_FLOOR].as_f64().unwrap_or(0.0);
+            let floor = super::panes::sky_floor(settings);
             block = block
                 .child(self.labelled_slider(
                     format!("Sky floor {floor:.2}"),
@@ -392,16 +531,17 @@ impl Studio {
                     "Takes the stretched sky up to this level to black, and stretches the range above it so white stays white, as the layered stretches' Sky floor does. Use it for what background extraction leaves. 0 leaves the stretch as it is.",
                 ));
         }
-        // Core compression before any stretch but the layered ones, which
-        // read maps of their own (Layered, HDR has its own compression).
-        if !output && !kind.starts_with("layered") {
-            let core: seiza_stretch::CoreCompression = settings
-                .get(super::panes::CORE_COMPRESSION)
-                .and_then(|value| serde_json::from_value(value.clone()).ok())
-                .unwrap_or(seiza_stretch::CoreCompression {
-                    amount: 0.0,
-                    ..Default::default()
-                });
+        // Core compression before an input's first stretch, unless that is
+        // a layered one, which reads maps of its own (Layered, HDR has its
+        // own compression). It works on the input as stacked, so a later
+        // Stretch step has none.
+        if !output && !kind.starts_with("layered") && !first {
+            block = block.child(Self::note(
+                "Core compression is set on this input's first Stretch step: it works on the input before any stretch.",
+            ));
+        }
+        if !output && !kind.starts_with("layered") && first {
+            let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::panes::CORE_THRESHOLD;
             block = block
                 .child(Self::heading("Core compression"))
@@ -430,9 +570,74 @@ impl Studio {
                     "Brings a bright core's broad glow down before the stretch, so the stretch can show more inside it. Structure smaller than Size keeps its contrast. Threshold is how far above the background, in noise sigmas, the compression starts. 0 leaves the stretch as it is.",
                 ));
         }
-        // In an HDR picture every stretch continues into the headroom; the
-        // knee is the picture's, shown here where the core is worked on.
-        if self.document.headroom.is_some() && kind != "layered-hdr" {
+        // A generalized hyperbolic stretch has HDR settings of its own. They
+        // act where the stretch continues into the headroom: on an input's
+        // first Stretch step.
+        let own_hdr = kind == "ghs" && !output && first;
+        if own_hdr && self.document.headroom.is_none() {
+            block = block.child(Self::heading("HDR")).child(Self::note(
+                "Headroom from and Headroom amount shape this stretch above white. They need an HDR picture. To set them, turn on HDR in the top bar or under Final picture.",
+            ));
+        }
+        if own_hdr && self.document.headroom.is_some() {
+            let knee = f64::from(
+                self.document
+                    .hdr_knee
+                    .unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE),
+            );
+            let own_start = settings["model"][super::panes::GHS_HEADROOM_START].is_number();
+            block = block.child(Self::heading("HDR"));
+            for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
+                if !super::panes::is_hdr_setting(key) {
+                    continue;
+                }
+                block = block.child(
+                    self.value_slider(
+                        label.to_string(),
+                        super::panes::ghs_hdr_value(&settings["model"], key, knee),
+                        *low,
+                        *high,
+                        false,
+                        SliderId::StretchParam(index),
+                        400 + index,
+                        cx,
+                    )
+                    .children(self.pick_in_row(
+                        SliderId::StretchParam(index),
+                        index,
+                        cx,
+                    )),
+                );
+            }
+            block = block
+                .child(Self::note(if own_start {
+                    "This stretch leaves for the headroom at its own Headroom from. The picture's Knee does not move it."
+                } else {
+                    "This stretch leaves for the headroom at the picture's Knee, until you set Headroom from."
+                }))
+                .children(Self::help(
+                    "Headroom from is a brightness this stretch receives, between its Black point (0) and its White point (1). Up to that brightness the curve is the one the settings above describe. Above it, the curve continues into the picture's headroom with no step or kink, up to the input's brightest sample. A lower start gives a bright core more of the headroom and more contrast there. Headroom amount is how far into the headroom the brightest sample goes: at 1 it reaches the top of the headroom, at 0.5 half of the headroom's stops, and at 0 it ends at white, so nothing in this input is brighter than white.",
+                ));
+            if own_start {
+                let settings = settings.clone();
+                block = block.child(Self::act(
+                    "Use the picture's Knee",
+                    "ghs-headroom-start-clear",
+                    false,
+                    cx,
+                    move |this| {
+                        let mut settings = settings.clone();
+                        if let Some(model) = settings["model"].as_object_mut() {
+                            model.remove(super::panes::GHS_HEADROOM_START);
+                        }
+                        this.document.set_step_settings(id, settings);
+                    },
+                ));
+            }
+        }
+        // In an HDR picture every other stretch continues into the headroom
+        // above the picture's knee, shown here where the core is worked on.
+        if self.document.headroom.is_some() && kind != "layered-hdr" && !own_hdr {
             block = block
                 .child(Self::heading("HDR"))
                 .child(self.knee_slider(cx))
@@ -463,14 +668,7 @@ impl Studio {
                 let mut next = if output {
                     output_stretch_step()
                 } else {
-                    StepRecord::new(StepKind::Operation {
-                        operation: flow_operations::STRETCH.to_string(),
-                        accepts: Accepts::Linear,
-                        settings: serde_json::json!({
-                            "model": new_stretch("ghs"),
-                            "color_strategy": "linked",
-                        }),
-                    })
+                    stretch_step(&this.document, band.as_deref())
                 };
                 next.band = band.clone();
                 let new = next.id;
@@ -520,16 +718,138 @@ impl Studio {
             if index == 6 {
                 block = block.child(Self::heading("Presence"));
             }
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:+.2}"),
+            block = block.child(self.value_slider(
+                label.to_string(),
+                value,
+                *low,
+                *high,
+                true,
                 SliderId::FinishParam(index),
-                (value - low) / (high - low),
+                700 + index,
                 cx,
             ));
         }
         block.children(Self::help(
-            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (set under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
+            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
         ))
+    }
+
+    /// A Color mixer or Color grading step's controls: three sliders for
+    /// each color or tonal range, a section each, and a grading's Blending
+    /// and Balance. A color mixer's sections start collapsed, with the
+    /// values that are not 0 in each section's title.
+    fn color_controls(
+        &self,
+        operation: &str,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::color_steps::{controls, GRADING, GRADING_GROUPS, MIXER_GROUPS};
+        let grading = operation == GRADING;
+        let all = controls(operation);
+        let values: Vec<f32> = all.iter().map(|control| control.value(settings)).collect();
+        let groups: &[crate::color_steps::Group] = if grading {
+            &GRADING_GROUPS
+        } else {
+            &MIXER_GROUPS
+        };
+        let mut block = column();
+        for (at, group) in groups.iter().enumerate() {
+            let first = at * 3;
+            let own: Vec<(usize, crate::color_steps::Control, f32)> = (first..first + 3)
+                .map(|index| (index, all[index].clone(), values[index]))
+                .collect();
+            // What the group changes, for a section that is collapsed. A
+            // grading's hue changes nothing while its saturation is 0.
+            let set: Vec<String> = own
+                .iter()
+                .filter(|(_, control, value)| {
+                    *value != control.default && !(grading && control.is_hue())
+                })
+                .map(|(_, control, value)| control.labelled(*value).to_lowercase())
+                .collect();
+            let title = if set.is_empty() {
+                group.label.to_string()
+            } else {
+                format!("{}: {}", group.label, set.join(", "))
+            };
+            block =
+                block.child(
+                    self.section(group.section, title, grading, cx, move |this, cx| {
+                        let mut sliders = column();
+                        for (index, control, value) in own {
+                            sliders = sliders.child(this.labelled_slider(
+                                control.labelled(value),
+                                SliderId::FinishParam(index),
+                                control.position(value),
+                                cx,
+                            ));
+                        }
+                        sliders
+                    }),
+                );
+        }
+        if grading {
+            for index in [12, 13] {
+                block = block.child(self.labelled_slider(
+                    all[index].labelled(values[index]),
+                    SliderId::FinishParam(index),
+                    all[index].position(values[index]),
+                    cx,
+                ));
+            }
+            return block.children(Self::help(
+                "Shadows, Midtones and Highlights each tint one part of the brightness range; Whole picture tints every pixel. Hue is the tint's color on the color wheel: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta. Saturation is the tint's strength: at 0 there is no tint, whatever the hue. Luminance brightens or darkens that part by up to half a stop. Blending sets how far the three parts overlap: low keeps each tint to its own tones, high spreads all three across most of the picture. Balance moves the boundary between them: above 0 more of the picture counts as highlights, below 0 as shadows. A tint keeps each pixel's brightness. In an HDR picture, areas above SDR white count as highlights and are not clipped.",
+            ));
+        }
+        block.children(Self::help(
+            "Each color has three controls, which change the colors near it. A color between two of them takes some of both, so no edge shows in a gradient. Hue turns the color toward the next one in the list at 1 (red toward orange) and toward the one before at -1 (red toward magenta). Saturation below 0 makes the color grayer, gray at -1; above 0, more vivid. Luminance brightens or darkens the color by up to one stop, and leaves grays as they are. A change of hue or saturation keeps each pixel's brightness. In an HDR picture, areas above SDR white change the same way and are not clipped.",
+        ))
+    }
+
+    /// A Multiscale HDR or HDR to SDR step's controls: a slider each, with
+    /// an eyedropper on Starts at, which is a brightness of the picture.
+    fn multiscale_controls(
+        &self,
+        operation: &str,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::multiscale_step::{controls, STARTS_AT, TO_SDR};
+        let to_sdr = operation == TO_SDR;
+        let hdr = self.document.headroom.is_some();
+        let mut block = column();
+        for (index, control) in controls(operation).into_iter().enumerate() {
+            let value = control.value(settings);
+            let slider = SliderId::FinishParam(index);
+            let row =
+                self.labelled_slider(control.labelled(value), slider, control.position(value), cx);
+            block = block.child(if control.key == STARTS_AT {
+                row.children(self.pick_in_row(slider, 300 + index, cx))
+            } else {
+                row
+            });
+        }
+        if to_sdr {
+            return block
+                .when(!hdr, |block| {
+                    block.child(Self::note(
+                        "This picture is not HDR, so little of it is brighter than white. HDR to SDR changes only what is.",
+                    ))
+                })
+                .children(Self::help(
+                    "Brings the areas of an HDR picture that are brighter than white back under white and keeps the fine detail in them, where clipping at white would flatten it. Starts at is the brightness, beneath white, where compression begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail in the compressed areas; at 0 the detail keeps the contrast it had. Nothing beneath this layer is brighter than white after it. The eyedropper sets Starts at from a click on the picture.",
+                ));
+        }
+        block
+            .when(!hdr, |block| {
+                block.child(Self::note(
+                    "This picture is not HDR, so the step compresses bright areas beneath white whatever Into headroom is. To lift them above white, turn on HDR in the top bar or under Final picture.",
+                ))
+            })
+            .children(Self::help(
+                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white, as PixInsight's HDRMultiscaleTransform compresses them; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
+            ))
     }
 
     /// How an output stretch treats the channels: one curve for all three,
@@ -541,7 +861,10 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let current = settings["color_strategy"].as_str().unwrap_or("linked");
+        // The step's own treatment of color, or Seiza's when it has none.
+        let filled =
+            crate::studio_model::filled_settings(flow_operations::OUTPUT_STRETCH, settings);
+        let current = filled["color_strategy"].as_str().unwrap_or_default();
         let mut choices = Self::segmented();
         for (index, (strategy, label)) in [
             ("linked", "Linked"),
@@ -586,15 +909,87 @@ impl Studio {
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
+            .children(self.deconvolution_block(channel, cx))
             .child(self.tools_block(channel, cx))
             .child(self.zoom_notes(channel))
             .into_any_element()
     }
 
-    /// For the stars a tool took out of an input: whether they follow the
-    /// input's stretch or have one of their own, and a button for each.
+    /// For an input as stacked: its Deconvolution step, or a button that
+    /// adds one. The stars and the line taken out of an input have none.
+    fn deconvolution_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if channel.contains('@') {
+            return None;
+        }
+        let own: Option<Uuid> = self
+            .document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| {
+                step.band.as_deref() == Some(channel)
+                    && step.kind.name() == flow_operations::DECONVOLUTION
+            })
+            .map(|step| step.id);
+        let channel = channel.to_string();
+        Some(
+            column()
+                .child(Self::heading("Deconvolution"))
+                .child(match own {
+                    None => Self::act("Add deconvolution", "add-deconvolution", false, cx, move |this| {
+                        this.add_deconvolution(&channel)
+                    }),
+                    Some(step) => Self::act("Show Deconvolution settings", "show-deconvolution", false, cx, move |this| {
+                        this.selected = Row::InputStep {
+                            channel: channel.clone(),
+                            step,
+                        };
+                    }),
+                })
+                .children(Self::help(
+                    "Sharpens this input before its tools and its stretch, with Seiza's damped Richardson–Lucy deconvolution. It runs when the tools run; the toolbar lists the input until then.",
+                )),
+        )
+    }
+
+    /// A Deconvolution step's settings, each a slider.
+    fn deconvolution_controls(
+        &self,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut block = column();
+        for (index, (key, label, low, high)) in
+            super::panes::DECONVOLUTION_SETTINGS.iter().enumerate()
+        {
+            let value = super::panes::deconvolution_value(settings, key, *low);
+            let words = match *key {
+                "psf_fwhm_pixels" => format!("{label} {value:.1} px"),
+                "iterations" => format!("{label} {value:.0}"),
+                "noise_fraction" => format!("{label} {value:.4}"),
+                _ => format!("{label} {value:.2}"),
+            };
+            block = block.child(self.labelled_slider(
+                words,
+                SliderId::DeconvolutionParam(index),
+                ((value - low) / (high - low)).clamp(0.0, 1.0) as f32,
+                cx,
+            ));
+        }
+        block.children(Self::help(
+            "Star width is the full width at half maximum of the stars in this stack, in pixels: measure a few unsaturated stars. Passes and Amount set how far the picture is sharpened; Amount blends the sharpened picture into the stack. Noise floor damps changes smaller than that share of the range, and Max change limits each pass. Check bright stars for dark rings, and lower Amount or Passes if they show. A change runs when the tools run.",
+        ))
+    }
+
+    /// For the stars a tool took out of an input, how they are stretched:
+    /// by the Star stretch (the stars of red, green and blue), as their
+    /// input, or with a Stretch step of their own.
     fn stars_stretch_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let input = channel.strip_suffix("@stars")?.to_string();
+        let colored = ["red", "green", "blue"].contains(&input.as_str());
+        let star_stretch = self.star_stretch().filter(|_| colored);
+        let by_star_stretch =
+            crate::studio_model::stars_follow_star_stretch(&self.document, &input);
         let own: Option<Uuid> = self
             .document
             .stage(StageKind::Stretch)
@@ -605,24 +1000,147 @@ impl Studio {
                     && step.kind.name() == flow_operations::STRETCH
             })
             .map(|step| step.id);
-        let channel = channel.to_string();
-        let words = match own {
-            Some(_) => "Their own".to_string(),
-            None => format!("Follows {}'s", channel_label(&input)),
+        let as_input = !by_star_stretch && own.is_none();
+        let (follows, owns) = (channel.to_string(), channel.to_string());
+        let source = input.clone();
+        let choices = Self::segmented()
+            .when(colored, |row| {
+                row.child(Self::act(
+                    "Star stretch",
+                    "stars-star-stretch",
+                    by_star_stretch,
+                    cx,
+                    |this| this.use_star_stretch(true),
+                ))
+            })
+            .child(Self::act(
+                "As the input",
+                "stars-follow",
+                as_input,
+                cx,
+                move |this| {
+                    this.use_star_stretch(false);
+                    if let Some(id) = this.own_stars_stretch(&follows) {
+                        this.document.remove_step(id);
+                    }
+                },
+            ))
+            .child(Self::act(
+                "Own Stretch step",
+                "stars-own-stretch",
+                !by_star_stretch && own.is_some(),
+                cx,
+                move |this| {
+                    this.use_star_stretch(false);
+                    if this.own_stars_stretch(&owns).is_none() {
+                        this.give_stars_a_stretch(&owns, &source);
+                    }
+                },
+            ));
+        let label = channel_label(&input);
+        let help = if by_star_stretch {
+            "Star stretch brightens the stars by Amount and keeps each star's color. It stretches the stars of red, green and blue together, so the choice is the same for all three.".to_string()
+        } else if own.is_some() {
+            "These stars have a Stretch step of their own, which changes without changing the nebula. Select it under the stars' input to set it.".to_string()
+        } else {
+            format!(
+                "These stars are stretched as {label} is, so they go back as they were taken out."
+            )
         };
+        // The store keeps the stars one way for the Star stretch and
+        // another without it.
+        let rerun = colored.then_some(
+            "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
+        );
         Some(
             column()
-                .child(Self::field("Stretch", Self::note(words)))
-                .child(match own {
-                    None => Self::act("Stretch on their own", "stars-own-stretch", false, cx, move |this| {
-                        this.give_stars_a_stretch(&channel, &input)
-                    }),
-                    Some(id) => Self::act("Follow the input's stretch", "stars-follow", false, cx, move |this| {
-                        this.document.remove_step(id);
-                    }),
-                })
+                .child(Self::field("Stretch", choices))
+                .children(
+                    star_stretch
+                        .filter(|_| by_star_stretch)
+                        .map(|(_, _, amount)| {
+                            self.labelled_slider(
+                                format!("Amount {amount:.1}"),
+                                SliderId::StarStretch,
+                                amount / 8.0,
+                                cx,
+                            )
+                        }),
+                )
+                .children(Self::help(help))
+                .children(rerun.and_then(Self::help)),
+        )
+    }
+
+    /// The Stretch step of the stars `channel` alone, when they have one.
+    fn own_stars_stretch(&self, channel: &str) -> Option<Uuid> {
+        self.document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| {
+                step.band.as_deref() == Some(channel)
+                    && step.kind.name() == flow_operations::STRETCH
+            })
+            .map(|step| step.id)
+    }
+
+    /// For a group that shows the stars of red, green and blue: whether
+    /// the Star stretch stretches them, with its amount.
+    fn group_star_stretch_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if layer.source != LayerSource::Group {
+            return None;
+        }
+        let colored = self.document.group_members(layer.id).any(|member| {
+            matches!(&member.source, LayerSource::Band { band }
+                if ["red@stars", "green@stars", "blue@stars"].contains(&band.as_str()))
+        });
+        if !colored {
+            return None;
+        }
+        let on = crate::studio_model::stars_follow_star_stretch(&self.document, "red")
+            || crate::studio_model::stars_follow_star_stretch(&self.document, "green")
+            || crate::studio_model::stars_follow_star_stretch(&self.document, "blue");
+        let amount = self.star_stretch().map(|(_, _, amount)| amount);
+        Some(
+            column()
+                .child(Self::field(
+                    "Stretch",
+                    Self::segmented()
+                        .child(Self::act(
+                            "Star stretch",
+                            "group-star-stretch",
+                            on,
+                            cx,
+                            |this| this.use_star_stretch(true),
+                        ))
+                        .child(Self::act(
+                            "Each input's",
+                            "group-stars-inputs",
+                            !on,
+                            cx,
+                            |this| this.use_star_stretch(false),
+                        )),
+                ))
+                .children(amount.filter(|_| on).map(|amount| {
+                    self.labelled_slider(
+                        format!("Amount {amount:.1}"),
+                        SliderId::StarStretch,
+                        amount / 8.0,
+                        cx,
+                    )
+                }))
+                .children(Self::help(if on {
+                    "Star stretch brightens the stars of red, green and blue together by Amount and keeps each star's color."
+                } else {
+                    "Each input's stars are stretched as that input is, or by a Stretch step of their own: select the stars' input, under Stars and lines, to choose."
+                }))
                 .children(Self::help(
-                    "Stars follow their input's stretch, so they go back as they were taken out. Stretched on their own, they start from a copy of it, a Stretch step of the stars that changes without changing the nebula; select it to set it.",
+                    "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
                 )),
         )
     }
@@ -725,7 +1243,8 @@ impl Studio {
             })
             .children(self.linear_order_block(step, &channel, cx))
             .when(step.kind.name() == flow_operations::BACKGROUND, |pane| {
-                pane.child(self.protect_block(id, cx))
+                pane.child(self.background_method_block(id, cx))
+                    .child(self.protect_block(id, cx))
             })
             .children(own)
             .child(Self::act(
@@ -810,6 +1329,7 @@ impl Studio {
                 layer.opacity,
                 cx,
             ))
+            .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.mask_block(layer, cx))
@@ -847,12 +1367,6 @@ impl Studio {
                         };
                     }
                 },
-            )))
-            .child(Self::field("", self.adjustment_menu(
-                "adjust-above",
-                "Add above",
-                cx,
-                move |this, name| this.add_adjustment_above(Some(id), name),
             )))
             .child(Self::field(
                 "Tools",
@@ -1030,9 +1544,9 @@ impl Studio {
             .flatten()
             .filter(|amount| *amount > 0.0);
         let help = if group {
-            "Makes the group's stars smaller: each is blended toward a one-pixel erosion of itself. The stars of its layers are reduced together, so their colors keep. The first change works out the reduced stars from the whole image, which takes a moment."
+            "Makes the group's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. The stars of its layers are reduced together, so their colors keep. Each new amount works out the reduced stars from the whole image, which takes a moment."
         } else {
-            "Makes this layer's stars smaller: each is blended toward a one-pixel erosion of itself. Above 0%, this layer's amount is used in place of its group's. The first change works out the reduced stars from the whole image, which takes a moment."
+            "Makes this layer's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. Above 0%, this layer's amount is used in place of its group's. Each new amount works out the reduced stars from the whole image, which takes a moment."
         };
         Some(
             div()
@@ -1086,10 +1600,10 @@ impl Studio {
                 layer.opacity,
                 cx,
             ))
+            .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.palette_block(Some(id), cx))
-            .child(Self::field("Layers", self.add_layer_menu(Some(id), cx)))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
             .child(Self::field("Adjust", self.adjustment_menu(
@@ -1106,12 +1620,6 @@ impl Studio {
                         };
                     }
                 },
-            )))
-            .child(Self::field("", self.adjustment_menu(
-                "adjust-above",
-                "Add above",
-                cx,
-                move |this, name| this.add_adjustment_above(Some(id), name),
             )))
             .child(Self::heading("Group"))
             .child(Self::act(
@@ -1220,7 +1728,7 @@ impl Studio {
                 },
             )))
             .children(Self::help(
-                "A shared mask follows the signal of one or two inputs. Several layers can be behind the same mask, or its inverse.",
+                "A shared mask follows the signal of one or two inputs. Choosing a third replaces the one chosen first. Several layers can be behind the same mask, or its inverse.",
             ))
             .when(painted || layer.painted_too.is_some(), |pane| {
                 pane.children(Self::help(
@@ -1289,7 +1797,12 @@ impl Studio {
                         let mut inputs = chosen.clone();
                         if on && inputs.len() > 1 {
                             inputs.retain(|input| *input != channel);
-                        } else if !on && inputs.len() < 2 {
+                        } else if !on {
+                            // A mask follows two inputs at most: a third
+                            // takes the place of the one chosen first.
+                            if inputs.len() >= 2 {
+                                inputs.remove(0);
+                            }
                             inputs.push(channel.clone());
                         }
                         if let Some(mask) = this.document.mask_mut(id) {
@@ -1337,7 +1850,7 @@ impl Studio {
                     )),
             )
             .children(Self::help(
-                "The With final view shows the mask and the final picture side by side.",
+                "The Selected row and final picture layout shows the mask and the final picture side by side.",
             ))
             .child(Self::heading("Used by"))
             .child(div().text_xs().child(if users.is_empty() {
@@ -1443,6 +1956,12 @@ impl Studio {
                 continue;
             }
             let (hue, saturation, _) = hue_of(color);
+            // A gray shows the hue last set for it.
+            let hue = if saturation > 0.0 {
+                hue
+            } else {
+                self.gray_hues.get(&layer.id).copied().unwrap_or(hue)
+            };
             block = block
                 .child(
                     div()
@@ -1494,13 +2013,14 @@ impl Studio {
                     format!("To {high:.2}")
                 };
                 column()
-                    .child(self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx))
-                    .child(self.labelled_slider(
-                        to,
-                        SliderId::RangeHigh,
-                        high.min(1.0),
-                        cx,
-                    ))
+                    .child(
+                        self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx)
+                            .children(self.pick_in_row(SliderId::RangeLow, 100, cx)),
+                    )
+                    .child(
+                        self.labelled_slider(to, SliderId::RangeHigh, high.min(1.0), cx)
+                            .children(self.pick_in_row(SliderId::RangeHigh, 101, cx)),
+                    )
                     .child(self.labelled_slider(
                         format!("Softness {feather:.2}"),
                         SliderId::RangeFeather,
@@ -1573,10 +2093,14 @@ impl Studio {
         };
         let value = amount_in(operation, settings);
         let slider = amount_range(operation).map(|(low, high)| {
-            self.labelled_slider(
-                format!("{operation} {value:.2}"),
+            self.value_slider(
+                operation.to_string(),
+                value,
+                low,
+                high,
+                false,
                 SliderId::LayerAmount,
-                (value - low) / (high - low),
+                301,
                 cx,
             )
         });
@@ -1655,7 +2179,6 @@ impl Studio {
                     "A step on the picture as the layers beneath it make it."
                 },
             ))
-            .child(self.histogram_block())
             .child(self.step_controls(StageKind::Finish, &shown, cx))
             .when(tool, |pane| {
                 pane.child(self.late_tool_block(
@@ -1677,7 +2200,6 @@ impl Studio {
                 this.selected = Row::Combined;
             }))
             .child(self.order_block(id, cx))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
@@ -1814,14 +2336,6 @@ impl Studio {
             .children(Self::help(
                 "Scales the added layers together so their sum is full scale.",
             ))
-            .child(Self::field("Layers", self.add_layer_menu(None, cx)))
-            .child(Self::field(
-                "Adjust",
-                self.adjustment_menu("adjust-top", "Add on top", cx, |this, name| {
-                    this.add_adjustment_above(None, name)
-                }),
-            ))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
@@ -1834,7 +2348,6 @@ impl Studio {
                 step.kind.name().to_string(),
                 "A step on the whole picture, after the layers are combined.",
             ))
-            .child(self.histogram_block())
             .child(self.step_controls(stage, step, cx))
             .when(crate::studio_model::is_tool_step(step), |pane| {
                 pane.child(self.late_tool_block(step, "the picture", cx))
@@ -1848,37 +2361,67 @@ impl Studio {
                 this.document.remove_step(id);
                 this.selected = Row::Combined;
             }))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
-    /// The histogram of the final picture: red, green and blue over the
+    /// The histogram, always at the top of the inspector: of what the
+    /// selected row's pane shows, named in its title. It folds. `None` for
+    /// a row with no histogram, such as a mask.
+    fn histogram_section(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let place = self.histogram_place()?;
+        let masked = self
+            .histogram
+            .as_ref()
+            .is_some_and(|histogram| histogram.masked);
+        let title = format!(
+            "Histogram · {}{}",
+            place.name(&self.document),
+            if masked { " · masked area" } else { "" }
+        );
+        Some(self.section("histogram", title, true, cx, |this, cx| {
+            this.histogram_block(cx)
+        }))
+    }
+
+    /// The histogram's chart and counts: red, green and blue over the
     /// luminance, with the share of pixels clipped to black and to white.
-    fn histogram_block(&self) -> gpui::Div {
+    ///
+    /// A click on the chart changes its scale between linear and
+    /// logarithmic, and the pointer over it shows the larger chart beside
+    /// the inspector.
+    fn histogram_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let Some(histogram) = self.histogram.clone() else {
-            return column()
-                .child(Self::heading("Histogram"))
-                .child(Self::note("Reading the picture…"));
+            return column().child(Self::note("Reading the picture…"));
         };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
         let empty = histogram.masked && histogram.pixels == 0;
-        let title = if histogram.masked {
-            "Histogram of the masked area"
-        } else {
-            "Histogram"
-        };
+        let log = self.histogram_log;
         let chart = gpui::canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
                 let peak = histogram.peak() as f32;
+                let bar = |count: f32| crate::histogram::bar_height(count, peak, log);
                 let width = f32::from(bounds.size.width) / crate::histogram::BINS as f32;
                 let height = f32::from(bounds.size.height);
-                // Luminance first, in gray, then each channel over it.
-                let colors = [0x9a9a9aff, 0xe0505080, 0x50d05080, 0x5080f080];
-                for (channel, color) in [3, 0, 1, 2].into_iter().zip(colors) {
+                // SDR white, where an HDR picture's range goes above it.
+                if let Some(white) = histogram.white_at() {
+                    window.paint_quad(gpui::fill(
+                        gpui::Bounds::new(
+                            gpui::point(
+                                bounds.origin.x + gpui::px(f32::from(bounds.size.width) * white),
+                                bounds.origin.y,
+                            ),
+                            gpui::size(gpui::px(1.0), bounds.size.height),
+                        ),
+                        gpui::rgb(super::panes::QUIET),
+                    ));
+                }
+                // Luminance first, in gray, then each channel over it; a
+                // gray picture has the luminance alone.
+                for (channel, color) in histogram.drawn().iter().copied() {
                     for (index, count) in histogram.bins[channel].iter().enumerate() {
-                        let tall = (*count as f32 / peak).min(1.0) * height;
+                        let tall = bar(*count as f32) * height;
                         if tall <= 0.0 {
                             continue;
                         }
@@ -1897,13 +2440,37 @@ impl Studio {
         .w_full()
         .h(gpui::px(80.0));
         column()
-            .child(Self::heading(title))
             .when(empty, |block| {
                 block.child(Self::note(
                     "The mask covers none of the sampled picture. Paint it larger, or move it, to see its area here.",
                 ))
             })
-            .child(div().bg(gpui::rgb(0x111316)).child(chart))
+            .child(
+                div()
+                    .id("histogram-chart")
+                    .bg(gpui::rgb(0x111316))
+                    .cursor_pointer()
+                    .role(gpui::Role::Button)
+                    .aria_label(if log {
+                        "Histogram, logarithmic scale. Click for linear."
+                    } else {
+                        "Histogram, linear scale. Click for logarithmic."
+                    })
+                    .child(chart)
+                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                        this.histogram_hovered = *over;
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.histogram_log = !this.histogram_log;
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            )
+            .child(Self::note(format!(
+                "{} scale · click the chart to change",
+                if log { "Log" } else { "Linear" }
+            )))
             .child(Self::note(if above > 0.0 {
                 format!(
                     "Clipped: {black:.2}% to black, {white:.2}% to white. Above SDR white: {above:.2}%"
@@ -1911,6 +2478,9 @@ impl Studio {
             } else {
                 format!("Clipped: {black:.2}% to black, {white:.2}% to white")
             }))
+            .children(Self::help(
+                "A logarithmic scale draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky. Hold the pointer over the chart for a larger one.",
+            ))
     }
 
     /// HDR: whether the whole picture may be brighter than SDR white, and how
@@ -1938,6 +2508,17 @@ impl Studio {
                 ))
                 .child(self.knee_slider(cx));
         }
+        if let Some(warning) = self.hdr_warning() {
+            block = block.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgb(super::panes::WARNING))
+                    .text_xs()
+                    .child(warning),
+            );
+        }
         block.children(Self::help(
             "With HDR on, the whole picture may be brighter than SDR white, up to the headroom (each stop doubles the light): the stretches, the combined picture and every Finish step. Every stretch continues above its knee into the headroom, so the band's brightest sample reaches the top; Layered, HDR also compresses the core. A lower knee gives the bright core more of the headroom and more contrast there. Every view of the picture shows it brighter than white on an HDR display. Export it as AVIF, a 32-bit float TIFF, FITS or XISF to keep it.",
         ))
@@ -1950,17 +2531,53 @@ impl Studio {
             .document
             .hdr_knee
             .unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE);
-        self.labelled_slider(
-            format!("{label} {knee:.2}"),
+        self.value_slider(
+            label.to_string(),
+            (knee) as f64,
+            low,
+            high,
+            false,
             SliderId::HdrKnee,
-            (knee - low) / (high - low),
+            302,
             cx,
         )
     }
 
     /// Export: the final picture at full resolution, to a file.
     fn export_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        self.export_block_of(crate::studio_model::Place::Final, cx)
+    }
+
+    /// Export for a row other than the final picture: what its pane shows,
+    /// as a file. Folded until asked for, under the row's controls.
+    fn export_row_section(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let place = self.selected_place();
+        if place == crate::studio_model::Place::Final || self.store_path().is_none() {
+            return None;
+        }
+        let name = place.name(&self.document);
+        Some(self.section(
+            "export-row",
+            format!("Export · {name}"),
+            false,
+            cx,
+            move |this, cx| {
+                this.export_block_of(place.clone(), cx).children(Self::help(
+                    "Saves what this row's pane shows as a file, at full resolution. What the document does not stretch at this row is written as its samples are, so an input before its Stretch step is linear. One input, or a mask, is written with one channel in FITS, XISF and TIFF.",
+                ))
+                .child(this.editor_block(place.clone(), cx))
+            },
+        ))
+    }
+
+    /// The Export controls for the picture at `place`.
+    fn export_block_of(
+        &self,
+        place: crate::studio_model::Place,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let running = self.export.clone();
+        let of_final = place == crate::studio_model::Place::Final;
         column()
             .child(Self::field(
                 "Export",
@@ -1969,9 +2586,9 @@ impl Studio {
                         run.stop()
                     }),
                     None => Self::button("Export…", "export", false).on_click(cx.listener(
-                        |this, _, _, cx| {
+                        move |this, _, _, cx| {
                             this.open_menu = None;
-                            this.pick_export(cx);
+                            this.pick_export_of(place.clone(), cx);
                             cx.stop_propagation();
                             cx.notify();
                         },
@@ -2009,7 +2626,7 @@ impl Studio {
                         })),
                 ))
             })
-            .when(self.server_save.linked(), |block| {
+            .when(self.server_save.linked() && of_final, |block| {
                 block.child(Self::field(
                     "Project",
                     Self::act(
@@ -2031,69 +2648,19 @@ impl Studio {
             ))
     }
 
-    /// The view stretch: what draws a channel nothing stretches yet, for
-    /// looking only.
-    fn inspect_view_stretch(&self, cx: &mut Context<Self>) -> AnyElement {
-        let kind = self.view_stretch["type"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let kinds = STRETCHES
-            .iter()
-            .enumerate()
-            .map(|(index, (name, label))| {
-                let name = *name;
-                Self::pick(
-                    *label,
-                    ("view-stretch-kind", index),
-                    name == kind,
-                    cx,
-                    move |this| this.view_stretch = new_stretch(name),
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut block = column()
-            .child(Self::title(
-                "View stretch",
-                "For looking only. Not saved or exported.",
-            ))
-            .child(Self::field(
-                "Stretch",
-                self.menu("view-stretch-kind", "Kind", kinds, cx),
-            ));
-        for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
-            let value = self.view_stretch[*key].as_f64().unwrap_or(*low);
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:.2}"),
-                SliderId::ViewStretchParam(index),
-                ((value - low) / (high - low)) as f32,
-                cx,
-            ));
-        }
-        block
-            .child(Self::act("Done", "view-stretch-done", false, cx, |this| {
-                this.view_stretch_open = false
-            }))
-            .children(Self::help(
-                "The view stretch draws a channel that nothing in the view stretches yet: before the Stretch stage, or a channel with no Stretch step. A channel the document stretches is always drawn with the document's stretch. The view stretch only changes what you see: the document does not keep it, and an export leaves such a channel linear.",
-            ))
-            .into_any_element()
-    }
-
     fn inspect_final(&self, cx: &mut Context<Self>) -> AnyElement {
         column()
             .child(Self::title("Final picture", "Every step of the document."))
-            .child(self.histogram_block())
             .child(self.hdr_block(cx))
             .child(self.export_block(cx))
             .child(self.crop_block(cx))
-            .child(self.finish_menu(cx))
-            .child(self.junction_block(cx))
+            .child(self.editor_block(crate::studio_model::Place::Final, cx))
+            .child(self.workspace_block(cx))
             .into_any_element()
     }
 
-    /// What the picture keeps: the automatic crop, the whole image, or a
-    /// rectangle drawn with the Crop tool.
+    /// What the picture keeps: the automatic crop, the whole image, or the
+    /// frame committed with the Crop tool.
     fn crop_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crop = self.document.crop;
         let drawn = matches!(crop, CropRecord::Region { .. });
@@ -2139,7 +2706,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn crops to a rectangle drawn with the Crop tool.",
+                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn takes the Crop tool in hand: set its frame, which can be rotated, and commit it.",
             ))
     }
 
@@ -2158,192 +2725,274 @@ impl Studio {
         )
     }
 
-    /// The round trip to another editor: what the canvas shows, and the
-    /// buttons that open the picture there and come back.
-    fn junction_block(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let status = self.editor_status();
-        let out = !matches!(status, JunctionStatus::Computed);
-        let words = match status {
-            JunctionStatus::Computed => "The canvas and Export show Studio's picture.",
-            JunctionStatus::WaitingForEdit => {
-                "The picture is open in another app. Save it there and Studio brings the edit back."
-            }
-            JunctionStatus::Edited => "The canvas and Export show the file the other app saved.",
-            JunctionStatus::EditedFromOlderResult => {
-                "The canvas and Export show the file the other app saved, which does not include the changes made in Studio since it was opened there."
-            }
-            JunctionStatus::WaitingOnOlderResult => {
-                "The picture is open in another app, and has changed in Studio since. Open it again to edit the current picture."
-            }
-        };
+    /// The round trip to another editor for the picture at `place`: the
+    /// button that writes it to a file, adds a layer that shows the file,
+    /// and opens the file in its default app.
+    fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("External editor"))
-            .child(div().text_xs().child(words))
-            .child(
-                wrap()
-                    .child(Self::act(
-                        if out { "Open again" } else { "Open in external editor" },
-                        "editor-open",
-                        false,
-                        cx,
-                        |this| this.open_in_editor(),
-                    ))
-                    .when(out, |row| {
-                        row.child(Self::act(
-                            "Use Studio's result",
-                            "editor-back",
-                            false,
-                            cx,
-                            |this| this.use_studio_result(),
-                        ))
-                    }),
-            )
-            .children(Self::help(
-                "Opens the final picture as a 16-bit TIFF in its default app, such as Photoshop. The file is kept beside the document.",
+            .child(Self::act(
+                "Open in external editor",
+                "editor-open",
+                false,
+                cx,
+                move |this| {
+                    if let Err(reason) = this.open_in_editor(place.clone(), true) {
+                        this.tell_export(&reason);
+                    }
+                },
             ))
             .children(Self::help(
-                "Disabled: Studio cannot write the file for an editor yet.",
+                "Writes this picture as a 16-bit TIFF beside the document, adds a layer on top of every layer that shows the file, and opens the file in its default app, such as Photoshop. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture.",
             ))
     }
 
+    /// A picture as one file: the buttons that write the open picture's
+    /// workspace and open one as a new picture.
+    fn workspace_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        // While a workspace is written or read, the one button stops it.
+        if let Some(task) = self.workspace_task() {
+            return column()
+                .child(Self::heading("Workspace"))
+                .child(Self::note(task.describe()))
+                .child(Self::act("Stop", "workspace-stop", false, cx, |this| {
+                    this.stop_workspace()
+                }));
+        }
+        column()
+            .child(Self::heading("Workspace"))
+            .child(
+                wrap()
+                    .child(
+                        Self::button("Export workspace…", "workspace-export", false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.pick_export_workspace(cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        Self::button("Import workspace…", "workspace-import", false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.pick_import_workspace(cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            )
+            .children(Self::help(
+                "Export workspace writes one .psfstudio file that contains this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",
+            ))
+    }
+
+    /// A layer that shows an image file: its file, and the controls every
+    /// layer has.
+    fn inspect_file_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+        let id = layer.id;
+        let Some(file) = layer.source.file() else {
+            return div().into_any_element();
+        };
+        // Whether the file is there is what Studio last saw when it looked
+        // at the followed files: drawing does not read the disk.
+        let follows = file
+            .follows
+            .as_ref()
+            .filter(|_| self.follows_file(id))
+            .map(|path| format!("Follows {}", path.display()));
+        column()
+            .child(Self::title(
+                layer.name.clone(),
+                "A layer that shows an image file.",
+            ))
+            .child(self.shows_block(
+                "Only shows this layer's file, without its opacity or blend, and without the layers beneath.",
+                cx,
+            ))
+            .child(Self::heading("File"))
+            .child(Self::note(file.name.clone()))
+            .children(follows.map(Self::note))
+            .children(self.file_layer_state(id).map(Self::note))
+            .child(Self::act(
+                "Open in external editor",
+                "layer-editor-open",
+                false,
+                cx,
+                move |this| {
+                    if let Err(reason) = this.open_layer_in_editor(id, true) {
+                        this.say(&reason);
+                    }
+                },
+            ))
+            .children(Self::help(
+                "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in its default app. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
+            ))
+            .child(self.labelled_slider(
+                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                SliderId::Opacity,
+                layer.opacity,
+                cx,
+            ))
+            .child(self.blend_block(layer, cx))
+            .child(self.mask_block(layer, cx))
+            .child(self.shared_mask_block(layer, cx))
+            .child(Self::field("Adjust", self.adjustment_menu(
+                "adjust-own",
+                "Add to this",
+                cx,
+                move |this, name| {
+                    let step = operation(name, Accepts::Display);
+                    let step_id = step.id;
+                    if this.document.insert_layer_step(id, step).is_ok() {
+                        this.selected = Row::LayerStep {
+                            layer: id,
+                            step: step_id,
+                        };
+                    }
+                },
+            )))
+            .child(Self::heading("Layer"))
+            .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
+                this.document.remove_layer(id);
+                this.selected = Row::Combined;
+            }))
+            .child(self.order_block(id, cx))
+            .into_any_element()
+    }
+
     /// Where a heal stroke goes, for the selected row.
-    fn heal_target(&self) -> String {
+    pub(super) fn heal_target(&self) -> String {
         match &self.selected {
             Row::Input(channel) | Row::InputStep { channel, .. } => {
                 format!("the {} input only", channel_label(channel))
             }
-            Row::Layer(layer) | Row::LayerStep { layer, .. } => match self.layer(*layer) {
-                Some(layer) if layer.source.shows_pixels() => {
-                    format!("the layer {} only", layer.name)
+            Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
+                match self.layer(*layer) {
+                    Some(layer) if layer.source.shows_pixels() => {
+                        format!("the layer {} only", layer.name)
+                    }
+                    Some(layer) if layer.source.is_adjustment() => format!(
+                        "the picture as {} leaves it, as a Heal layer right above it",
+                        layer.name
+                    ),
+                    _ => "nothing: a group has no pixels to heal".to_string(),
                 }
-                Some(layer) if layer.source.is_adjustment() => format!(
-                    "the picture as {} leaves it, as a Heal layer right above it",
-                    layer.name
-                ),
-                _ => "nothing: a group has no pixels to heal".to_string(),
-            },
+            }
             Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
                 "the whole picture".to_string()
             }
         }
     }
 
-    fn tools(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let tool = |tool: Tool, label: &'static str, cx: &mut Context<Self>| {
-            Self::act(label, label, self.tool == tool, cx, move |this| {
-                this.tool = tool;
-                // A person who picks the mask brush wants to see the mask.
-                if tool == Tool::Brush {
-                    this.mask_shown = true;
+    /// A selected heal's choices: its source, and whether its copy is
+    /// matched to the place healed.
+    fn heal_step_options(&self, step: &StepRecord, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        use super::heal::{offset_words, HealPick};
+        let StepKind::Heal {
+            offset,
+            shift,
+            matched,
+            ..
+        } = &step.kind
+        else {
+            return None;
+        };
+        let id = step.id;
+        let picking = self.heal_pick == Some(HealPick::Step(id));
+        let is_matched = matched.is_some() || shift.iter().any(|value| *value != 0.0);
+        // A heal of an input copies the stacked samples, which Studio does
+        // not measure.
+        let measured = self.heal_beneath(id).is_some();
+        let copies = if picking {
+            "Click the picture where the start of this heal's stroke should copy from.".to_string()
+        } else {
+            match offset_words(*offset) {
+                Some(words) => {
+                    format!("Copies from {words}. The source is marked in red on the picture.")
                 }
-            })
-        };
-        let can_mask = self.can_mask();
-        let help = match self.tool {
-            Tool::Pan => "Drag to move the view. Every pane moves together.".to_string(),
-            Tool::Brush => "Drag to paint the selected row's mask.".to_string(),
-            Tool::Heal => format!(
-                "{}-click where the heal copies from, then drag over a blemish. Later strokes copy from the same distance. Each stroke becomes a Heal step of {}.",
-                if cfg!(windows) { "Alt" } else { "Option" },
-                self.heal_target()
-            ),
-            Tool::Crop => {
-                "Drag a rectangle over the picture. Studio crops the picture to it.".to_string()
-            }
-            Tool::Protect => {
-                "Press at a region's centre and drag out to set its width and height. The background extraction keeps it out of the sky it measures.".to_string()
+                None => "Copies from the healed pixels themselves.".to_string(),
             }
         };
-        let brushing = matches!(self.tool, Tool::Brush | Tool::Heal);
-        let painting = self.tool == Tool::Brush && can_mask;
-        let removes = self.brush_removes;
-        let target = self.mask_target();
-        let blur = self.mask_blur();
-        column()
-            .child(Self::heading("Tools"))
-            .child(
-                Self::segmented()
-                    .child(tool(Tool::Pan, "Pan", cx))
-                    .when(can_mask, |row| {
-                        row.child(tool(Tool::Brush, "Brush", cx))
-                    })
-                    .child(tool(Tool::Heal, "Heal", cx))
-                    .child(tool(Tool::Crop, "Crop", cx))
-                    .when(self.selected_background_step().is_some(), |row| {
-                        row.child(tool(Tool::Protect, "Protect", cx))
-                    }),
+        let copies = if measured && !picking {
+            format!(
+                "{copies} Click Choose again to let Studio choose a new source for this stroke."
             )
-            .children(Self::help(help))
-            .when(brushing, |pane| {
-                pane.child(self.labelled_slider(
-                    format!("Size {:.0}", self.brush_size),
-                    SliderId::BrushSize,
-                    ((self.brush_size - 2.0) / 198.0).max(0.0).sqrt(),
-                    cx,
-                ))
-            })
-            .when(painting, |pane| {
-                pane.child(Self::field(
-                    "Brush",
+        } else {
+            copies
+        };
+        let measuring = self.heal_match_measuring(id);
+        let how = if !measured {
+            "A heal of an input copies its source as it is."
+        } else if measuring {
+            "Studio is measuring the match along the stroke. Until the match is measured, the heal copies its source without the new match."
+        } else if matched.is_some() {
+            "Matched: the copy takes the brightness and color around the stroke, all along it."
+        } else if is_matched {
+            "Matched by one brightness for the whole stroke, as documents saved before this version did. Click Matched to match it along the stroke."
+        } else {
+            "Exact: the copy is the source as it is."
+        };
+        Some(
+            column()
+                .child(Self::field(
+                    "Source",
                     Self::segmented()
-                        .child(Self::act("Paint", "brush-paints", !removes, cx, |this| {
-                            this.brush_removes = false
-                        }))
-                        .child(Self::act("Erase", "brush-erases", removes, cx, |this| {
-                            this.brush_removes = true
-                        })),
+                        .when(measured, |row| {
+                            row.child(Self::act(
+                                "Choose again",
+                                "heal-step-automatic",
+                                false,
+                                cx,
+                                move |this| {
+                                    this.heal_pick = None;
+                                    this.change_heal(id, Some(None), None);
+                                },
+                            ))
+                        })
+                        .child(Self::act(
+                            "Pick a point",
+                            "heal-step-pick",
+                            picking,
+                            cx,
+                            move |this| this.heal_pick = Some(HealPick::Step(id)),
+                        )),
                 ))
-            })
-            .when(self.can_undo_stroke(), |pane| {
-                pane.child(Self::field(
-                    "",
-                    Self::act("Undo stroke", "undo-stroke", false, cx, move |this| {
-                        if let Some(target) = target {
-                            this.document.remove_last_stroke(target);
-                        }
-                    }),
-                ))
-            })
-            .when_some(blur, |pane, blur| {
-                pane.child(self.labelled_slider(
-                    format!("Blur {blur:.0} px"),
-                    SliderId::MaskBlur,
-                    (blur / 64.0).sqrt(),
-                    cx,
-                ))
-                .children(Self::help(
-                    "Blur softens the edge of every stroke of this mask. The strokes are kept as painted.",
-                ))
-            })
-            .when(can_mask || self.has_strokes(), |pane| {
-                let shown = self.mask_shown;
-                pane.child(Self::act(
-                    if shown {
-                        "Overlay on"
-                    } else {
-                        "Overlay off"
-                    },
-                    "mask-shown",
-                    shown,
-                    cx,
-                    move |this| this.mask_shown = !shown,
-                ))
-                .children(Self::help(
-                    "The overlay marks where the selected row's mask is painted. Hiding it does not change the mask.",
-                ))
-            })
-            .when(!can_mask, |pane| {
-                pane.children(Self::help(
-                    "Mask brush: select a layer, a layer's adjustment or a Finish step.",
-                ))
-            })
+                .child(Self::note(copies))
+                .when(measured, |pane| {
+                    pane.child(Self::field(
+                        "Copy",
+                        Self::segmented()
+                            .child(Self::act(
+                                "Matched",
+                                "heal-step-matched",
+                                matched.is_some() || measuring,
+                                cx,
+                                move |this| {
+                                    this.change_heal(id, None, Some(true));
+                                },
+                            ))
+                            .child(Self::act(
+                                "Exact",
+                                "heal-step-exact",
+                                !is_matched && !measuring,
+                                cx,
+                                move |this| {
+                                    this.change_heal(id, None, Some(false));
+                                },
+                            )),
+                    ))
+                })
+                .child(Self::note(how.to_string())),
+        )
     }
 
     // ---- the pane -------------------------------------------------------
 
     pub(super) fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = match self.selected.clone() {
-            _ if self.view_stretch_open => self.inspect_view_stretch(cx),
             Row::Input(channel) => self.inspect_input(&channel, cx),
             Row::InputStep { channel, step } => self.inspect_input_step(&channel, step, cx),
             Row::Layer(id) => match self.layer(id) {
@@ -2354,19 +3003,22 @@ impl Studio {
                     self.inspect_adjustment_layer(layer, cx)
                 }
                 Some(layer) if layer.source == LayerSource::Group => self.inspect_group(layer, cx),
+                Some(layer) if layer.source.file().is_some() => self.inspect_file_layer(layer, cx),
                 Some(layer) => self.inspect_band_layer(layer, cx),
                 None => Self::note("This layer is gone.").into_any_element(),
             },
             Row::Mask(mask) => self.inspect_mask(mask, cx),
+            Row::LayerMask(layer) => self.inspect_layer_mask(layer, cx),
             Row::LayerStep { layer, step } => self.inspect_layer_step(layer, step, cx),
             Row::Combined => self.inspect_combined(cx),
             Row::Finish(step) => self.inspect_finish(step, cx),
             Row::Final => self.inspect_final(cx),
         };
+        let brushing = self.tool == Tool::Brush;
         div()
             .id("inspector")
             .flex_none()
-            .w(px(PANEL_WIDTH))
+            .w(px(self.panel_width))
             .h_full()
             .overflow_y_scroll()
             .flex()
@@ -2374,8 +3026,15 @@ impl Studio {
             .gap_2()
             .p_3()
             .bg(rgb(PANE))
+            // The tool in hand's settings are in the bar above the canvas.
+            // The row's painted mask is the row's, so it is here: first
+            // while the mask brush is in hand, where a person looks while
+            // painting, and after the row's other controls otherwise.
+            .children(self.histogram_section(cx))
+            .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
             .child(controls)
-            .child(self.tools(cx))
+            .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .children(self.export_row_section(cx))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {
                 column().children(

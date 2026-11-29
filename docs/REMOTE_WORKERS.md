@@ -9,8 +9,8 @@ Workers run two kinds of work:
 - **Processing steps**: sharpening, noise reduction and star removal for
   stack previews, color previews and narrowband stars. The providers are
   RC-Astro's BlurXTerminator, NoiseXTerminator and StarXTerminator, and
-  Seiza's noise model, which needs no RC-Astro license; see [Noise model on
-  a worker](#noise-model-on-a-worker).
+  Seiza's noise model and sharpen model, which need no RC-Astro license;
+  see [Noise model on a worker](#noise-model-on-a-worker).
 - **Stack builds**: each channel of a build, stacked from its frames. Stack
   builds stay on the server unless you send them to workers; see [Stack
   builds on a worker](#stack-builds-on-a-worker).
@@ -28,8 +28,8 @@ database management.
    models before the first task. Workers that only build stacks do not
    need rc-astro.
 3. If the worker will run the noise model, run `psf-guard-cli noise-model
-   download` on that computer. See [Noise model on a
-   worker](#noise-model-on-a-worker).
+   download` on that computer; add `--sharpen-model` for the sharpen
+   model. See [Noise model on a worker](#noise-model-on-a-worker).
 4. On the server, open **Settings › Performance › Workers** and click **+ Add a worker**.
    Enter a name for the worker, such as `studio-pc`, and click **Create
    token**.
@@ -74,7 +74,8 @@ continues running when you close the app window.
    **Worker token**. Leave **Worker name** blank to use the computer's host
    name. Under **Task types**, select **Stack builds**, **Processing
    steps**, or both. To run the noise model, click **Download noise model**
-   under **Noise model**.
+   under **Seiza models**; to run the sharpen model, click **Download
+   sharpen model** there.
 5. Set **Concurrent tasks** to the maximum number of tasks this worker can
    run at the same time, from 1 to 16. Start with 1 for GPU work.
 6. To start the worker when you log in, select **Start worker at login**.
@@ -301,10 +302,17 @@ A worker accepts everything it can run unless you list its work with
 
 - `--work stack` accepts stack builds.
 - `--work processing` accepts every processing step the worker can run:
-  the RC-Astro tools installed there and Seiza's noise model. `--work
-  rc-astro` means the same, as it did before the noise model, so a worker
-  set up with it runs the model once the model is downloaded.
-- `--work noise-model` accepts only Seiza's noise model.
+  the RC-Astro tools installed there, GraXpert, and Seiza's noise model
+  and sharpen model. `--work rc-astro` means the same, as it did before
+  the models, so a worker set up with it runs a model once the model is
+  downloaded.
+- `--work graxpert` accepts only GraXpert's background extraction. The
+  worker offers it when GraXpert is installed there and has downloaded its
+  background model; see [GraXpert](STACKING_PREVIEWS.md#graxpert).
+  `--graxpert PATH`, or the `graxpert` key of the worker's settings file,
+  gives the GraXpert program when it is not where its installer puts it.
+- `--work noise-model` accepts only Seiza's noise model, and `--work
+  sharpen-model` only Seiza's sharpen model.
 - `--work bxt`, `--work nxt` or `--work sxt` accepts only that tool.
 
 For example, `--work bxt --work sxt` sends BlurXTerminator and
@@ -316,7 +324,7 @@ accepts, and whether it accepts stack builds.
 
 Under **Where work runs** in **Settings › Performance › Workers**, choose where
 **Processing steps** run, and where **Stack builds** run. **Processing
-steps** covers every provider: the RC-Astro tools and Seiza's noise model.
+steps** covers every provider: the RC-Astro tools and Seiza's models.
 It is the choice that read **RC-Astro tools** before, and keeps the value
 you set:
 
@@ -352,8 +360,19 @@ PSF Guard never downloads them by itself. On the worker computer:
    server's **Settings › Performance › Workers** shows **Noise model** on the
    worker's row.
 
-In the desktop app, use **Download noise model** under **Noise model** in
+In the desktop app, use **Download noise model** under **Seiza models** in
 **Worker on this computer** instead, then click **Restart worker**.
+
+A worker runs Seiza's sharpen model the same way. Run `psf-guard-cli
+noise-model download --sharpen-model`, which also downloads Seiza's latest
+published sharpen model, about 1 GB, into the same folder; add
+`--skip-model` to leave the noise model out. In the desktop app, click
+**Download sharpen model** under **Seiza models**. After a restart the
+worker logs **Accepts the sharpen model …**, and the server's
+**Settings › Performance › Workers** shows **Sharpen model** on the
+worker's row. Everything this section says about which worker runs a noise
+model step, its backend and its ONNX Runtime applies to a sharpen model
+step.
 
 `psf-guard-cli noise-model status` shows what is installed and which model
 this computer runs. To use an ONNX Runtime you installed yourself, 1.17 or
@@ -382,7 +401,9 @@ account, or set `PSF_GUARD_NOISE_MODEL_DIR` for both.
 
 Update workers with the server. A worker from before this release still
 runs RC-Astro tools for a newer server, and a newer worker still runs them
-for an older server; neither runs the noise model for the other.
+for an older server; neither runs the noise model for the other. A worker
+from before the sharpen model runs the noise model for a newer server, and
+is not sent a sharpen model step.
 
 ## Stack builds on a worker
 

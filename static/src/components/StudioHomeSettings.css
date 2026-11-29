@@ -1,0 +1,74 @@
+.studio-home-settings {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 5px;
+}
+
+.studio-home-settings legend {
+  padding: 0 6px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.studio-home-settings p {
+  margin: 0;
+}
+
+.studio-home-settings code {
+  overflow-wrap: anywhere;
+}
+
+.studio-home-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.studio-home-facts dt {
+  color: var(--color-text-secondary);
+}
+
+.studio-home-facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.studio-home-help {
+  display: block;
+}
+
+.studio-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.studio-home-move,
+.studio-home-preview {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 5px;
+}
+
+.studio-home-move progress {
+  width: 100%;
+}
+
+.studio-home-attention {
+  border-color: var(--state-attention-border);
+}
+
+.studio-home-note {
+  color: var(--color-text-secondary);
+}
+
+.studio-home-error {
+  color: var(--color-error);
+}

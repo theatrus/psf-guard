@@ -6,9 +6,9 @@
 //! [`LinearTools`]: PSF Guard's workers, or none.
 
 use crate::color::{
-    correct_channel_backgrounds, fit_continuum_line, interleave, place_on_reference,
-    register_channels, role_name, BackgroundEvent, ContinuumMode, EmissionProcessing,
-    StackBackgroundExtraction, StackColorRole,
+    correct_channel_backgrounds_in_frames, fit_continuum_line, interleave, place_on_reference,
+    protected_regions_in_frame, register_channels, role_name, BackgroundEvent, ContinuumMode,
+    EmissionProcessing, StackBackgroundExtraction, StackColorRole,
 };
 use crate::image_steps::{Domain, ImageShape, Region};
 use crate::studio::{stars_channel, step_channel, RegionReader, StudioError};
@@ -82,6 +82,10 @@ pub struct RegisteredChannels {
     /// For each channel whose stars a tool took out, the plane of the
     /// channel just after that tool: the image the stars add back to.
     pub starless: BTreeMap<String, String>,
+    /// The strength each background extraction ran at, by its step: what
+    /// the steps after it took, and [`RegisteredChannels::last_state`]
+    /// gives.
+    strengths: BTreeMap<uuid::Uuid, f32>,
 }
 
 /// Continuum subtraction: its settings, and where each channel's stack
@@ -127,7 +131,27 @@ pub enum LinearStep<T> {
         step: uuid::Uuid,
         roles: Vec<StackColorRole>,
         extraction: StackBackgroundExtraction,
+        /// The tool that extracts the background in place of Seiza's
+        /// model, such as GraXpert: it runs on each channel alone, and
+        /// its result is the channel corrected in full.
+        tool: Option<T>,
+        /// The reference image the multiscale model is fitted against.
+        reference: Option<Box<BackgroundReference>>,
     },
+}
+
+/// The reference image of a background extraction.
+#[derive(Debug, Clone)]
+pub struct BackgroundReference {
+    /// The file, as the step's settings record it. Its content is what
+    /// the correction is kept by.
+    pub file: crate::studio::LayerFile,
+    /// The file's plate solution, as the step's settings keep it for a
+    /// file whose header has none.
+    pub solution: Option<serde_json::Value>,
+    /// The reference on the picture's grid. Without it the step cannot
+    /// run, and says so.
+    pub placed: Option<std::sync::Arc<crate::background_reference::ReferenceOnGrid>>,
 }
 
 impl<T> LinearStep<T> {
@@ -145,6 +169,13 @@ impl<T> LinearStep<T> {
 pub trait LinearTools {
     /// One processing tool with its settings.
     type Tool: Clone;
+
+    /// Whether these run tools at all. When they do not, preparing a store
+    /// leaves the tool and deconvolution steps to run later, as it does
+    /// with no tools given.
+    fn runs_tools(&self) -> bool {
+        true
+    }
 
     /// `chain` with `tool` after it, when one chain can run them all: each
     /// tool does something later in a chain's order than the one before
@@ -199,7 +230,8 @@ pub struct ChainResult {
 
 /// The Linear steps to run on the channels, and what runs their tools.
 pub struct LinearProgram<'a, R: LinearTools> {
-    /// What runs the tools and deconvolutions. With none, tool steps and
+    /// What runs the tools and deconvolutions. With none, or with tools
+    /// that run none ([`LinearTools::runs_tools`]), tool steps and
     /// deconvolutions are passed over, and the other steps run.
     pub tools: Option<&'a R>,
     /// Each stack's source and revision, which the results are kept by.
@@ -511,6 +543,14 @@ impl RegisteredChannels {
         if stacks.is_empty() {
             bail!("a document needs at least one channel stack");
         }
+        for (at, (role, _)) in stacks.iter().enumerate() {
+            if stacks[..at].iter().any(|(other, _)| other == role) {
+                bail!(
+                    "two stacks are given for {}: a picture takes one stack per channel",
+                    role.label()
+                );
+            }
+        }
         let frames = stacks
             .iter()
             .map(|(_, path)| open_mono(path))
@@ -544,8 +584,23 @@ impl RegisteredChannels {
                     }),
                 }),
         );
-        // Places one channel's image on the reference grid.
+        // Places one channel's image, in the channel's own frame, on the
+        // reference grid. An image of another size than the channel's stack
+        // is refused: the registration is the stack's.
         let place = |channel: usize, image: LinearImage| -> Result<Vec<f32>> {
+            let stack = &frames[channel].image;
+            if (image.width, image.height, image.channels) != (stack.width, stack.height, 1) {
+                bail!(
+                    "{} came back as {} x {} pixels with {} channel(s), and its stack is \
+                     {} x {} pixels with one",
+                    roles[channel].label(),
+                    image.width,
+                    image.height,
+                    image.channels,
+                    stack.width,
+                    stack.height
+                );
+            }
             match channel.checked_sub(1) {
                 None => Ok(image.data),
                 Some(other) => {
@@ -568,11 +623,19 @@ impl RegisteredChannels {
         for (channel, frame) in frames.iter().enumerate() {
             planes.push(place(channel, frame.image.clone())?);
         }
-        // Adds a plane, or replaces one of the same name.
+        // Adds a plane, or replaces one of the same name. A plane has one
+        // sample for each pixel of the reference grid.
         let set = |names: &mut Vec<String>,
                    planes: &mut Vec<Vec<f32>>,
                    name: String,
-                   samples: Vec<f32>| {
+                   samples: Vec<f32>|
+         -> Result<()> {
+            if samples.len() != width * height {
+                bail!(
+                    "{name} has {} samples, and the picture is {width} x {height} pixels",
+                    samples.len()
+                );
+            }
             match names.iter().position(|other| *other == name) {
                 Some(at) => planes[at] = samples,
                 None => {
@@ -580,6 +643,7 @@ impl RegisteredChannels {
                     planes.push(samples);
                 }
             }
+            Ok(())
         };
 
         let mut tracks: Vec<Track<R::Tool>> = frames
@@ -595,6 +659,7 @@ impl RegisteredChannels {
         let mut states: BTreeMap<String, Vec<ChannelState>> = BTreeMap::new();
         let mut starless = BTreeMap::new();
         let mut backgrounds = Vec::new();
+        let mut strengths = BTreeMap::new();
         let mut tool_runs = Vec::new();
         let mut group: Option<GroupTrack<R::Tool>> = None;
         let position = |role: &StackColorRole| roles.iter().position(|other| other == role);
@@ -630,7 +695,7 @@ impl RegisteredChannels {
                     tool,
                     shifted,
                 } if wanted.len() == 1 => {
-                    let Some(tools) = program.tools else {
+                    let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
                     };
                     let channel = members[0];
@@ -711,14 +776,14 @@ impl RegisteredChannels {
                     } else {
                         place(channel, track.image.clone())?
                     };
-                    set(&mut names, &mut planes, plane.clone(), samples);
+                    set(&mut names, &mut planes, plane.clone(), samples)?;
                     if let Some(stars) = outcome.stars {
                         let stars = if track.on_grid {
                             stars.data
                         } else {
                             place(channel, stars)?
                         };
-                        set(&mut names, &mut planes, stars_channel(name), stars);
+                        set(&mut names, &mut planes, stars_channel(name), stars)?;
                         starless.insert(name.clone(), plane.clone());
                     }
                     states.entry(name.clone()).or_default().push(ChannelState {
@@ -733,19 +798,20 @@ impl RegisteredChannels {
                     roles: wanted,
                     label,
                     tool,
-                    ..
+                    shifted,
                 } => {
-                    let Some(tools) = program.tools else {
+                    let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
                     };
                     if members.len() < 2 {
                         continue;
                     }
                     // The group's chain in hand, or a new one on the group's
-                    // channels as they are now, registered.
+                    // channels as they are now, registered. A tool with a
+                    // shifted second pass runs alone, as on one channel.
                     let extended = group
                         .as_ref()
-                        .filter(|track| track.roles == *wanted)
+                        .filter(|track| !*shifted && track.roles == *wanted)
                         .and_then(|track| tools.extend_chain(&track.chain, tool));
                     let track = match (extended, group.take()) {
                         (Some(chain), Some(mut track)) => {
@@ -797,7 +863,8 @@ impl RegisteredChannels {
                             }
                         }
                     };
-                    let outcome = tools
+                    let headers = &frames[members[0]].headers;
+                    let mut outcome = tools
                         .run_chain(
                             &ChainRun {
                                 chain: &track.chain,
@@ -805,27 +872,88 @@ impl RegisteredChannels {
                                 revision: &track.revision,
                                 deconvolution: None,
                                 image: &track.start,
-                                headers: &frames[members[0]].headers,
+                                headers,
                             },
                             &|running, fraction| (program.progress)(label, running, fraction),
                         )
                         .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
+                    if *shifted {
+                        // More passes, on the group's color image shifted
+                        // down and right, mirrored at its edges, each kept
+                        // by its own id.
+                        let first = Pass {
+                            image: outcome.image,
+                            stars: outcome.stars,
+                        };
+                        let both = shifted_passes(&track.start, first, &mut |image, suffix| {
+                            let revision = format!("{}:{suffix}", track.revision);
+                            let moved = tools
+                                .run_chain(
+                                    &ChainRun {
+                                        chain: &track.chain,
+                                        source: &track.source,
+                                        revision: &revision,
+                                        deconvolution: None,
+                                        image,
+                                        headers,
+                                    },
+                                    &|running, fraction| {
+                                        (program.progress)(
+                                            label,
+                                            &format!("{running}, shifted"),
+                                            fraction,
+                                        )
+                                    },
+                                )
+                                .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
+                            Ok(Pass {
+                                image: moved.image,
+                                stars: moved.stars,
+                            })
+                        })?;
+                        outcome.image = both.image;
+                        outcome.stars = both.stars;
+                    }
+                    let check = |image: &LinearImage, what: &str| -> Result<()> {
+                        if (image.width, image.height, image.channels) != (width, height, 3) {
+                            bail!(
+                                "the tools of {label} gave {what} of {} x {} pixels with {} \
+                                 channel(s), and the picture is {width} x {height} pixels \
+                                 with three",
+                                image.width,
+                                image.height,
+                                image.channels
+                            );
+                        }
+                        Ok(())
+                    };
+                    check(&outcome.image, "an image")?;
+                    if let Some(stars) = &outcome.stars {
+                        check(stars, "stars")?;
+                    }
                     let split = |image: &LinearImage, at: usize| -> Vec<f32> {
                         image.data.iter().skip(at).step_by(3).copied().collect()
                     };
+                    // The average of shifted passes is no chain's result,
+                    // and what follows starts from it.
                     let id_now = outcome.ids.last().cloned().unwrap_or_default();
+                    let id_now = if *shifted {
+                        format!("{id_now}:shifted")
+                    } else {
+                        id_now
+                    };
                     for (at, channel) in members.iter().enumerate() {
                         let name = &channel_names[*channel];
                         let samples = split(&outcome.image, at);
                         let plane = step_channel(name, *id);
-                        set(&mut names, &mut planes, plane.clone(), samples.clone());
+                        set(&mut names, &mut planes, plane.clone(), samples.clone())?;
                         if let Some(stars) = &outcome.stars {
                             set(
                                 &mut names,
                                 &mut planes,
                                 stars_channel(name),
                                 split(stars, at),
-                            );
+                            )?;
                             starless.insert(name.clone(), plane.clone());
                         }
                         let member = &mut tracks[*channel];
@@ -839,14 +967,14 @@ impl RegisteredChannels {
                         });
                         tool_runs.push((roles[*channel], tools.name(tool)));
                     }
-                    group = Some(track);
+                    group = (!*shifted).then_some(track);
                 }
                 LinearStep::Deconvolution {
                     step: id,
                     role,
                     config,
                 } => {
-                    let Some(tools) = program.tools else {
+                    let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
                     };
                     let channel = members[0];
@@ -875,7 +1003,7 @@ impl RegisteredChannels {
                     } else {
                         place(channel, track.image.clone())?
                     };
-                    set(&mut names, &mut planes, plane.clone(), samples);
+                    set(&mut names, &mut planes, plane.clone(), samples)?;
                     states.entry(label).or_default().push(ChannelState {
                         step: *id,
                         plane,
@@ -885,6 +1013,8 @@ impl RegisteredChannels {
                 LinearStep::Background {
                     step: id,
                     extraction,
+                    tool,
+                    reference,
                     ..
                 } => {
                     // Corrected in full: the strength is applied when the
@@ -896,32 +1026,223 @@ impl RegisteredChannels {
                     let strength = extraction.strength as f32;
                     // What the correction depends on: its settings and
                     // every channel it fits, as they are now.
-                    let key = short_digest(&format!(
-                        "{}|{}",
-                        serde_json::to_string(extraction)?,
-                        members
-                            .iter()
-                            .map(|channel| tracks[*channel].group_part())
-                            .collect::<Vec<_>>()
-                            .join("+")
-                    ));
+                    let fitted_from = members
+                        .iter()
+                        .map(|channel| tracks[*channel].group_part())
+                        .collect::<Vec<_>>()
+                        .join("+");
+                    let key_of = |made_by: &str| -> Result<String> {
+                        Ok(short_digest(&format!(
+                            "{}|{fitted_from}{made_by}",
+                            serde_json::to_string(extraction)?
+                        )))
+                    };
+                    // A tool extracts the background of each channel
+                    // alone, in the channel's own frame.
+                    if let Some(tool) = tool {
+                        let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
+                            continue;
+                        };
+                        let mut made = Vec::with_capacity(members.len());
+                        for channel in &members {
+                            let label = &channel_names[*channel];
+                            let track = &mut tracks[*channel];
+                            // The tool starts a chain of its own, on the
+                            // channel as it is now.
+                            track.settle();
+                            let outcome = tools
+                                .run_chain(
+                                    &ChainRun {
+                                        chain: std::slice::from_ref(tool),
+                                        source: &program.sources[&roles[*channel]].0,
+                                        revision: &track.revision,
+                                        deconvolution: None,
+                                        image: &track.image,
+                                        headers: &frames[*channel].headers,
+                                    },
+                                    &|running, fraction| {
+                                        (program.progress)(label, running, fraction)
+                                    },
+                                )
+                                .map_err(|error| {
+                                    anyhow!("the background extraction of {label}: {error}")
+                                })?;
+                            if (
+                                outcome.image.width,
+                                outcome.image.height,
+                                outcome.image.channels,
+                            ) != (track.image.width, track.image.height, 1)
+                            {
+                                bail!(
+                                    "the background extraction of {label} gave an image of {} x \
+                                     {} pixels with {} channel(s)",
+                                    outcome.image.width,
+                                    outcome.image.height,
+                                    outcome.image.channels
+                                );
+                            }
+                            tool_runs.push((roles[*channel], tools.name(tool)));
+                            made.push((outcome.image, outcome.ids.join("+")));
+                        }
+                        for (channel, (corrected, made_by)) in members.iter().zip(made) {
+                            let name = channel_names[*channel].clone();
+                            let track = &mut tracks[*channel];
+                            let plane = step_channel(&name, *id);
+                            let samples = if track.on_grid {
+                                corrected.data.clone()
+                            } else {
+                                place(*channel, corrected.clone())?
+                            };
+                            set(&mut names, &mut planes, plane.clone(), samples)?;
+                            let blended = blend(&track.image, &corrected, strength)?;
+                            let key = key_of(&format!("|tool:{made_by}"))?;
+                            track.replace(blended, format!("background:{key}"));
+                            states.entry(name).or_default().push(ChannelState {
+                                step: *id,
+                                plane,
+                                correction: true,
+                            });
+                        }
+                        strengths.insert(*id, strength);
+                        continue;
+                    }
+                    // A reference image is on the picture's grid, so each
+                    // channel is fitted against it there.
+                    if let Some(reference) = reference {
+                        let Some(placed) = reference.placed.as_deref() else {
+                            bail!(
+                                "the reference image {} was not placed on the picture",
+                                reference.file.name
+                            );
+                        };
+                        if (placed.width, placed.height) != (width, height) {
+                            bail!(
+                                "the reference image {} was placed on {} x {} pixels, and the \
+                                 picture is {width} x {height}",
+                                reference.file.name,
+                                placed.width,
+                                placed.height
+                            );
+                        }
+                        // The kept plate solution places the reference, so
+                        // another solve of the same file is another result.
+                        let solution = reference
+                            .solution
+                            .as_ref()
+                            .map(|solution| short_digest(&solution.to_string()))
+                            .unwrap_or_default();
+                        let key = key_of(&format!(
+                            "|reference:{}:{solution}",
+                            reference.file.stamp.sha256
+                        ))?;
+                        for channel in &members {
+                            let name = channel_names[*channel].clone();
+                            let role = roles[*channel];
+                            if !tracks[*channel].on_grid {
+                                let placed = place(*channel, tracks[*channel].image.clone())?;
+                                let track = &mut tracks[*channel];
+                                track.settle();
+                                track.image = LinearImage::new(width, height, 1, placed)?;
+                                track.start = track.image.clone();
+                                track.on_grid = true;
+                            }
+                            let track = &mut tracks[*channel];
+                            let against = placed.plane(role);
+                            // Both are measured on the pixels both have.
+                            let missing: Vec<bool> = track
+                                .image
+                                .data
+                                .iter()
+                                .zip(&against)
+                                .map(|(image, reference)| {
+                                    !(image.is_finite() && reference.is_finite())
+                                })
+                                .collect();
+                            let fit = seiza_background::fit_background_against_reference(
+                                &track.image.data,
+                                &against,
+                                width,
+                                height,
+                                1,
+                                Some(&missing),
+                                &extraction.config,
+                            )
+                            .map_err(|error| {
+                                anyhow!(
+                                    "the background of {name} against the reference image {}: \
+                                     {error}",
+                                    reference.file.name
+                                )
+                            })?;
+                            let mut corrected = track.image.clone();
+                            fit.correct_in_place_with_strength(
+                                &mut corrected.data,
+                                extraction.correction_mode,
+                                1.0,
+                            )
+                            .map_err(|error| {
+                                anyhow!("correcting the background of {name}: {error}")
+                            })?;
+                            backgrounds.push((role, fit));
+                            let plane = step_channel(&name, *id);
+                            set(
+                                &mut names,
+                                &mut planes,
+                                plane.clone(),
+                                corrected.data.clone(),
+                            )?;
+                            let blended = blend(&track.image, &corrected, strength)?;
+                            track.replace(blended, format!("background:{key}"));
+                            states.entry(name).or_default().push(ChannelState {
+                                step: *id,
+                                plane,
+                                correction: true,
+                            });
+                        }
+                        strengths.insert(*id, strength);
+                        continue;
+                    }
+                    let key = key_of("")?;
                     let mut corrected: Vec<LinearImage> = members
                         .iter()
                         .map(|channel| tracks[*channel].image.clone())
                         .collect();
                     let member_roles: Vec<StackColorRole> =
                         members.iter().map(|channel| roles[*channel]).collect();
+                    // The regions a person drew are fractions of the
+                    // reference grid. A channel fitted in its own frame
+                    // takes them moved there, onto the same sky.
+                    let drawn: BTreeMap<StackColorRole, Vec<_>> = members
+                        .iter()
+                        .map(|channel| {
+                            let regions = &extraction.config.protected_regions;
+                            let track = &tracks[*channel];
+                            let regions = match channel.checked_sub(1) {
+                                Some(other) if !track.on_grid && !regions.is_empty() => {
+                                    protected_regions_in_frame(
+                                        regions,
+                                        (width, height),
+                                        (track.image.width, track.image.height),
+                                        registrations[other].1.transform,
+                                    )
+                                }
+                                _ => regions.clone(),
+                            };
+                            (roles[*channel], regions)
+                        })
+                        .collect();
                     let mut channels: Vec<(StackColorRole, &mut LinearImage)> = member_roles
                         .iter()
                         .copied()
                         .zip(corrected.iter_mut())
                         .collect();
                     // Catalog protection needs a plate solve of the stack,
-                    // which Studio does not read yet, so no region is
-                    // protected.
-                    correct_channel_backgrounds(
+                    // which Studio does not read yet, so no catalog region
+                    // is protected.
+                    correct_channel_backgrounds_in_frames(
                         &mut channels,
                         &full,
+                        |role| drawn.get(&role).cloned().unwrap_or_default(),
                         |_| Vec::new(),
                         |role, event| {
                             if let BackgroundEvent::Corrected { fit, .. } = event {
@@ -940,7 +1261,7 @@ impl RegisteredChannels {
                         } else {
                             place(*channel, corrected.clone())?
                         };
-                        set(&mut names, &mut planes, plane.clone(), samples);
+                        set(&mut names, &mut planes, plane.clone(), samples)?;
                         let blended = blend(&track.image, &corrected, strength)?;
                         track.replace(blended, format!("background:{key}"));
                         states.entry(name).or_default().push(ChannelState {
@@ -949,6 +1270,7 @@ impl RegisteredChannels {
                             correction: true,
                         });
                     }
+                    strengths.insert(*id, strength);
                 }
             }
         }
@@ -967,6 +1289,7 @@ impl RegisteredChannels {
             continuum: Vec::new(),
             states,
             starless,
+            strengths,
         };
         if let Some(continuum) = continuum {
             prepared.subtract_continuum(continuum, &roles, &channel_names, &|channel, image| {
@@ -1157,10 +1480,19 @@ impl RegisteredChannels {
         blend(&before, &after, strength).ok()
     }
 
-    /// One channel in its last linear state, with a last background
-    /// correction in full.
+    /// One channel in its last linear state, as the Linear steps left it:
+    /// with a last background correction at the strength its step ran at.
+    /// What a store bakes from the channel, such as its stretched plane or
+    /// a line with its continuum subtracted, is made from this.
     pub fn last_state(&self, channel: &str) -> Option<LinearImage> {
-        self.last_state_at(channel, 1.0)
+        let strength = self
+            .states
+            .get(channel)
+            .and_then(|states| states.last())
+            .and_then(|last| self.strengths.get(&last.step))
+            .copied()
+            .unwrap_or(1.0);
+        self.last_state_at(channel, strength)
     }
 }
 
@@ -1373,6 +1705,39 @@ impl RegionReader for RegisteredChannels {
     }
 }
 
+#[cfg(all(test, feature = "calibration"))]
+impl RegisteredChannels {
+    /// Channels of one level each, as stacked, for the calibration tests.
+    pub(crate) fn flat_for_tests(
+        width: usize,
+        height: usize,
+        channels: &[(StackColorRole, f32)],
+    ) -> Self {
+        Self {
+            shape: ImageShape {
+                width,
+                height,
+                channels: channels.len(),
+            },
+            planes: channels
+                .iter()
+                .map(|(_, level)| vec![*level; width * height])
+                .collect(),
+            names: channels
+                .iter()
+                .map(|(role, _)| role_name(*role).expect("a role with a name"))
+                .collect(),
+            placements: Vec::new(),
+            backgrounds: Vec::new(),
+            tools: Vec::new(),
+            continuum: Vec::new(),
+            states: BTreeMap::new(),
+            starless: BTreeMap::new(),
+            strengths: BTreeMap::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1392,6 +1757,7 @@ mod tests {
             continuum: Vec::new(),
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
+            strengths: BTreeMap::new(),
         }
     }
 

@@ -1067,6 +1067,13 @@ test('builds a real three-frame Seiza stack and exposes its frame decisions', as
   await expect(stretchControls).toContainText('this is off unless enabled');
   await stretchControls.getByRole('checkbox', { name: 'Deconvolution' }).check();
   await stretchControls.getByRole('spinbutton', { name: 'Deconvolution Iterations' }).fill('1');
+  // A view with no processing applied opens with the stretch a new stretch
+  // starts as. This test applies Auto MTF.
+  const stretchModel = stretchControls.getByRole('combobox', {
+    name: 'Alpha M44 B stretch model',
+  });
+  await expect(stretchModel).toHaveValue('layered-hdr');
+  await stretchModel.selectOption('auto-mtf');
   await stretchControls.getByRole('spinbutton', { name: 'Alpha M44 B Target median' }).fill('0.25');
   await stretchControls.getByRole('button', { name: 'Apply processing' }).click();
   await expect(stretchControls).toContainText(
@@ -1587,6 +1594,8 @@ test('re-applies processing to a rebuilt stack, showing the previous result mean
   const controls = panel.locator('.stack-preview-card .stack-stretch-controls');
   await controls.locator('summary').click();
   await controls.getByRole('checkbox', { name: 'Deconvolution' }).check();
+  await controls.getByRole('combobox', { name: 'Alpha M44 B stretch model' })
+    .selectOption('auto-mtf');
   await controls.getByRole('spinbutton', { name: 'Alpha M44 B Target median' }).fill('0.3');
   // The re-apply after the rebuild must outlast the panel's 1 s job poll.
   // At 4 iterations it took 0.9 s, so the card's first look could already

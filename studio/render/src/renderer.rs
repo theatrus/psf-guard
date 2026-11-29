@@ -72,10 +72,37 @@ pub struct Frame<'a> {
     /// bottom in document pixels. Nothing outside it is drawn. `None` keeps
     /// the whole document.
     pub crop: Option<[f32; 4]>,
-    /// Whether pixels at their pane's peak are marked with stripes, so
-    /// clipped areas show however small they are.
+    /// Whether clipped pixels are marked: the picture is drawn gray and
+    /// dim, a pixel with a channel at its pane's peak red, and a pixel with
+    /// every channel at black blue.
     pub show_clipping: bool,
+    /// How far the picture is turned on the surface, in degrees clockwise
+    /// about the view's center: a rotated crop's angle. The crop is then
+    /// upright on the surface and the picture is turned under it. 0 draws
+    /// the picture upright, as a crop with no angle does.
+    pub turn: f32,
+    /// The crop frame to draw while a person sets it, or `None`. With it,
+    /// the whole document is drawn, dimmed outside `crop`, and the frame's
+    /// edge, its handles and its guides are drawn over the picture. They
+    /// are only on the surface: no picture sampled or previewed has them.
+    pub marks: Option<FrameMarks<'a>>,
 }
+
+/// What is drawn over the picture while a person sets the crop.
+#[derive(Clone, Copy)]
+pub struct FrameMarks<'a> {
+    /// Guide lines inside the frame, each from one point to another as
+    /// shares of the frame's width and height: 0 is its left or top edge
+    /// and 1 its right or bottom edge. At most [`crate::MAX_GUIDES`] are
+    /// drawn.
+    pub guides: &'a [[f32; 4]],
+    /// How wide a line is drawn, in surface pixels.
+    pub line: f32,
+}
+
+/// How bright the picture outside the crop frame is drawn while a person
+/// sets the crop, as a share of its brightness.
+const OUTSIDE_FRAME: f32 = 0.25;
 
 /// The pixels between two panes.
 const PANE_GAP: u32 = 2;
@@ -106,6 +133,33 @@ fn within_surface(rect: [u32; 4], surface: (u32, u32)) -> [u32; 4] {
         rect[2].clamp(1, surface.0 - x),
         rect[3].clamp(1, surface.1 - y),
     ]
+}
+
+/// The part of `scissor` a pane's picture covers: left, top, right and
+/// bottom in surface pixels, all 0 when the picture is outside it. The
+/// picture is `crop` (left, top, right and bottom in document pixels), or
+/// the whole `document` (its width and height), laid out by `view` about
+/// the middle of `viewport` and turned by `turn` degrees.
+fn picture_on_surface(
+    document: [u32; 2],
+    crop: Option<[f32; 4]>,
+    view: View,
+    turn: f32,
+    viewport: [u32; 4],
+    scissor: [u32; 4],
+) -> [f32; 4] {
+    let [left, top, right, bottom] =
+        crate::turn::frame_on_surface(document, crop, view, turn, viewport);
+    let kept = [
+        left.max(f64::from(scissor[0])),
+        top.max(f64::from(scissor[1])),
+        right.min(f64::from(scissor[0] + scissor[2])),
+        bottom.min(f64::from(scissor[1] + scissor[3])),
+    ];
+    if kept[0] >= kept[2] || kept[1] >= kept[3] {
+        return [0.0; 4];
+    }
+    kept.map(|value| value as f32)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -140,6 +194,10 @@ pub struct Output {
     pub display: WorkingSpace,
     /// Whether presenting waits for the display's refresh.
     pub vsync: bool,
+    /// Whether the canvas holds its tiles as 32-bit floats where the GPU
+    /// can filter them: twice the memory of half floats, and every sample
+    /// as the store has it.
+    pub float_tiles: bool,
 }
 
 impl Default for Output {
@@ -150,6 +208,7 @@ impl Default for Output {
             working: WorkingSpace::Srgb,
             display: WorkingSpace::Srgb,
             vsync: true,
+            float_tiles: false,
         }
     }
 }
@@ -161,7 +220,7 @@ struct PresentUniform {
     /// Linear working-space RGB to linear target RGB, as a std140
     /// `mat3x3f`.
     to_display: DisplayMapping,
-    /// x: 1 when pixels at their pane's peak are marked.
+    /// x: 1 when clipped pixels are marked.
     /// y: 1 when the surface takes values above SDR white (EDR).
     /// z: how many of `panes` are in use. w: the peak outside them.
     display: [f32; 4],
@@ -169,6 +228,38 @@ struct PresentUniform {
     panes: [[f32; 4]; PRESENT_PANES],
     /// Each pane's peak, four to an entry.
     peaks: [[f32; 4]; PRESENT_PANES / 4],
+    /// The part of each pane's scissor the picture covers: left, top,
+    /// right and bottom in surface pixels. Only a pixel inside it can be
+    /// clipped to black; the surface around the picture is not.
+    pictures: [[f32; 4]; PRESENT_PANES],
+    /// The turn the picture is read through. x and y: the cosine and sine
+    /// of the angle. z: cell pixels per surface pixel. w: 1 when the
+    /// picture is turned, and the finished picture holds one upright cell
+    /// for each pane.
+    turn: [f32; 4],
+    /// For a turned picture, per pane: x and y, the middle of the pane's
+    /// layout in surface pixels; z and w, the middle of its cell in the
+    /// finished picture.
+    cells: [[f32; 4]; PRESENT_PANES],
+    /// The crop frame in each pane: left, top, right and bottom in surface
+    /// pixels, not cut off at the pane's edges.
+    frames: [[f32; 4]; PRESENT_PANES],
+    /// x: 1 when the crop frame is drawn. y: how bright the picture
+    /// outside the frame is. z: a line's width in surface pixels. w: how
+    /// many of `guides` are in use.
+    frame: [f32; 4],
+    /// Guide lines inside the frame, each from x, y to z, w as shares of
+    /// the frame's width and height.
+    guides: [[f32; 4]; crate::turn::MAX_GUIDES],
+}
+
+/// The compositor's textures for a turned picture, with one square cell
+/// for each pane side by side, and the present pass's inputs that read
+/// them.
+struct TurnedTargets {
+    targets: GpuTargets,
+    inputs: wgpu::BindGroup,
+    size: (u32, u32),
 }
 
 /// One input tile chosen for a draw: the tile whose textures are read, and
@@ -209,11 +300,18 @@ pub struct Renderer {
     /// The finished picture, the uniform and the display curves, for the
     /// present pass. Made again with the targets.
     present_inputs: wgpu::BindGroup,
+    /// The targets a turned picture is drawn into, while one is shown.
+    turned: Option<TurnedTargets>,
     surface_offers: String,
     cache: TileCache,
     /// The most bytes of tiles kept on the GPU.
     cache_budget_bytes: u64,
     producer: TileProducer,
+    /// The document drawn, kept to make its tiles again at another
+    /// precision.
+    source: Arc<dyn TileSource>,
+    /// Whether the tiles are 32-bit floats on the GPU.
+    float_tiles: bool,
     /// The threads that compute tiles.
     workers: usize,
     /// The document's size and levels.
@@ -227,9 +325,9 @@ pub struct Renderer {
     /// The last captured frame.
     pub captured: Option<Captured>,
     /// The samplings of the picture under way, one per [`ProbeSlot`].
-    probes: [Option<PictureProbe>; 2],
+    probes: [Option<PictureProbe>; 3],
     /// The tiles each sampling still needs, asked for after the view's.
-    probe_wanted: [Vec<TileKey>; 2],
+    probe_wanted: [Vec<TileKey>; 3],
     /// A small picture of the whole document under way.
     preview: Option<PreviewRender>,
     /// The tiles the preview still needs, asked for after the view's.
@@ -239,12 +337,14 @@ pub struct Renderer {
     last_wanted: Vec<TileKey>,
 }
 
-/// Which of two samplings of the picture a call is about, so a host can
-/// sample two scenes at once: the combined picture and the final one.
+/// Which of three samplings of the picture a call is about, so a host can
+/// sample three scenes at once: the combined picture, the final one, and
+/// the pixels under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProbeSlot {
     First,
     Second,
+    Third,
 }
 
 impl ProbeSlot {
@@ -252,6 +352,7 @@ impl ProbeSlot {
         match self {
             Self::First => 0,
             Self::Second => 1,
+            Self::Third => 2,
         }
     }
 }
@@ -667,7 +768,13 @@ impl Renderer {
 
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
-        let mut cache = TileCache::new(cache_budget_bytes, bands);
+        // 32-bit tiles are sampled with a linear filter, which not every
+        // GPU does for that format.
+        let float_tiles = output.float_tiles
+            && device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
+        let mut cache = TileCache::new(cache_budget_bytes, bands, float_tiles);
         load_coarsest(
             &mut cache,
             &device,
@@ -675,6 +782,7 @@ impl Renderer {
             compositor.tile_layout(),
             source.as_ref(),
             0,
+            float_tiles,
         );
         Ok(Self {
             device,
@@ -689,10 +797,13 @@ impl Renderer {
             present_base: uniform,
             sampler,
             present_inputs,
+            turned: None,
             surface_offers,
             cache,
             cache_budget_bytes,
-            producer: TileProducer::new(workers, source),
+            producer: TileProducer::new(workers, source.clone(), float_tiles),
+            source,
+            float_tiles,
             workers,
             pyramid,
             frame: 0,
@@ -700,11 +811,11 @@ impl Renderer {
             last: LastFrame::default(),
             capture_next: false,
             captured: None,
-            probes: [None, None],
+            probes: [None, None, None],
             preview: None,
             preview_wanted: Vec::new(),
             last_wanted: Vec::new(),
-            probe_wanted: [Vec::new(), Vec::new()],
+            probe_wanted: [Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
@@ -714,9 +825,10 @@ impl Renderer {
         // A sampling of the old document's picture is of no use now.
         self.stop_sampling(ProbeSlot::First);
         self.stop_sampling(ProbeSlot::Second);
+        self.stop_sampling(ProbeSlot::Third);
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
-        let mut cache = TileCache::new(self.cache_budget_bytes, bands);
+        let mut cache = TileCache::new(self.cache_budget_bytes, bands, self.float_tiles);
         load_coarsest(
             &mut cache,
             &self.device,
@@ -724,9 +836,11 @@ impl Renderer {
             self.compositor.tile_layout(),
             source.as_ref(),
             self.frame,
+            self.float_tiles,
         );
         self.cache = cache;
-        self.producer = TileProducer::new(self.workers, source);
+        self.producer = TileProducer::new(self.workers, source.clone(), self.float_tiles);
+        self.source = source;
         self.pyramid = pyramid;
         self.last = LastFrame::default();
     }
@@ -743,6 +857,28 @@ impl Renderer {
     }
 
     /// The formats and color spaces the surface offered.
+    /// Holds the tiles as 32-bit floats from now on, where the GPU filters
+    /// that format, or as half floats. The tiles are made again; returns
+    /// whether the precision changed.
+    pub fn set_float_tiles(&mut self, wanted: bool) -> bool {
+        let float_tiles = wanted
+            && self
+                .device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
+        if float_tiles == self.float_tiles {
+            return false;
+        }
+        self.float_tiles = float_tiles;
+        self.replace_source(self.source.clone());
+        true
+    }
+
+    /// Whether the canvas holds its tiles as 32-bit floats.
+    pub fn float_tiles(&self) -> bool {
+        self.float_tiles
+    }
+
     pub fn surface_offers(&self) -> &str {
         &self.surface_offers
     }
@@ -803,6 +939,22 @@ impl Renderer {
             });
         let (width, height) = (first_rect[2] as f64, first_rect[3] as f64);
         let view = frame.view;
+        // A turned picture is read through the present pass's cells, which
+        // it has for as many panes as it tells apart.
+        let turn = if frame.panes.len() <= PRESENT_PANES {
+            frame.turn
+        } else {
+            0.0
+        };
+        let turned = turn != 0.0;
+        // The compositor cuts an upright picture off at its crop. A turned
+        // crop, and a crop being set, are cut off or dimmed by the present
+        // pass, which knows where the frame is on the surface.
+        let clip = if turned || frame.marks.is_some() {
+            None
+        } else {
+            frame.crop
+        };
 
         // Tiles: upload what the workers finished, then choose what to draw.
         stats.tiles_uploaded = self.upload_finished();
@@ -812,7 +964,7 @@ impl Renderer {
             .floor()
             .clamp(0.0, self.pyramid.max_level() as f64)) as u8;
         stats.level = level;
-        let half = [width / (2.0 * view.zoom), height / (2.0 * view.zoom)];
+        let half = crate::turn::visible_half((width, height), view.zoom, turn);
         let visible = [
             view.center[0] - half[0],
             view.center[1] - half[1],
@@ -877,28 +1029,60 @@ impl Renderer {
             if source != *key {
                 stats.tiles_coarse += 1;
             }
-            if let Some(tile) = chosen_tile(&self.pyramid, *key, source, frame.crop) {
+            if let Some(tile) = chosen_tile(&self.pyramid, *key, source, clip) {
                 chosen.push(tile);
             }
         }
         stats.tiles_drawn = chosen.len() as u32;
 
+        // A turned picture's panes are drawn upright, each into its own
+        // cell, and the present pass turns them.
+        let cells = turned.then(|| {
+            let (side, scale) = crate::turn::cell_side(
+                (first_rect[2], first_rect[3]),
+                frame.panes.len(),
+                self.device.limits().max_texture_dimension_2d,
+            );
+            self.turned_targets((side * frame.panes.len().max(1) as u32, side));
+            (side, scale)
+        });
+        if cells.is_none() {
+            self.turned = None;
+        }
         for (index, pane) in frame.panes.iter().enumerate() {
             let rect = within_surface(pane.viewport, surface);
             let scissor = within_surface(pane.scissor, surface);
             let draws = tile_draws(&self.cache, &chosen);
+            let (targets, zoom, area) = match (cells, &self.turned) {
+                (Some((side, scale)), Some(turned)) => {
+                    let cell = [index as u32 * side, 0, side, side];
+                    (
+                        &turned.targets,
+                        view.zoom * scale,
+                        DrawArea {
+                            viewport: cell,
+                            scissor: cell,
+                        },
+                    )
+                }
+                _ => (
+                    &self.targets,
+                    view.zoom,
+                    DrawArea {
+                        viewport: rect,
+                        scissor,
+                    },
+                ),
+            };
             self.compositor.draw(
                 pane.scene,
                 pane.version,
-                &self.targets,
+                targets,
                 GpuView {
                     center: view.center,
-                    zoom: view.zoom,
+                    zoom,
                 },
-                DrawArea {
-                    viewport: rect,
-                    scissor,
-                },
+                area,
                 &draws,
                 frame.overlay,
                 frame.overlay_strength,
@@ -921,6 +1105,36 @@ impl Renderer {
         for (index, pane) in frame.panes.iter().take(kept).enumerate() {
             uniform.panes[index] = within_surface(pane.scissor, surface).map(|value| value as f32);
             uniform.peaks[index / 4][index % 4] = pane.peak.max(1.0);
+            let viewport = within_surface(pane.viewport, surface);
+            let document = [self.pyramid.width, self.pyramid.height];
+            uniform.pictures[index] = picture_on_surface(
+                document,
+                frame.crop,
+                frame.view,
+                turn,
+                viewport,
+                within_surface(pane.scissor, surface),
+            );
+            uniform.frames[index] =
+                crate::turn::frame_on_surface(document, frame.crop, frame.view, turn, viewport)
+                    .map(|value| value as f32);
+            if let Some((side, _)) = cells {
+                uniform.cells[index] = [
+                    viewport[0] as f32 + viewport[2] as f32 / 2.0,
+                    viewport[1] as f32 + viewport[3] as f32 / 2.0,
+                    (index as u32 * side) as f32 + side as f32 / 2.0,
+                    side as f32 / 2.0,
+                ];
+            }
+        }
+        if let Some((_, scale)) = cells {
+            let (sin, cos) = crate::turn::sin_cos(turn);
+            uniform.turn = [cos as f32, sin as f32, scale as f32, 1.0];
+        }
+        if let Some(marks) = frame.marks {
+            let count = marks.guides.len().min(crate::turn::MAX_GUIDES);
+            uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
+            uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
         }
         uniform.display[0] = if frame.show_clipping { 1.0 } else { 0.0 };
         uniform.display[2] = kept as f32;
@@ -947,11 +1161,11 @@ impl Renderer {
             let view = target
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
-            self.present(&mut encoder, &view);
+            self.present(&mut encoder, &view, turned);
         }
         let capture = capture_texture.map(|texture| {
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            self.present(&mut encoder, &view);
+            self.present(&mut encoder, &view, turned);
             let row_bytes = (self.config.width * pixel_bytes).next_multiple_of(256);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("capture"),
@@ -1027,7 +1241,17 @@ impl Renderer {
 
     /// The present pass: the finished picture through the display
     /// transform, over the whole of `target`.
-    fn present(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+    fn present(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        turned: bool,
+    ) {
+        // A turned picture is read from its cells.
+        let inputs = match &self.turned {
+            Some(cells) if turned => &cells.inputs,
+            _ => &self.present_inputs,
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1042,8 +1266,33 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_pipeline(&self.present_pipeline);
-        pass.set_bind_group(0, &self.present_inputs, &[]);
+        pass.set_bind_group(0, inputs, &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    /// Makes the targets a turned picture is drawn into, `size` across and
+    /// down, unless they are that size already.
+    fn turned_targets(&mut self, size: (u32, u32)) {
+        if self
+            .turned
+            .as_ref()
+            .is_some_and(|turned| turned.size == size)
+        {
+            return;
+        }
+        let targets = self.compositor.targets(size.0, size.1);
+        let inputs = present_bind_group(
+            &self.device,
+            &self.present_layout,
+            &self.present_uniform,
+            &self.sampler,
+            targets.finished_view(),
+        );
+        self.turned = Some(TurnedTargets {
+            targets,
+            inputs,
+            size,
+        });
     }
 
     /// A texture of the surface's size and format that can be drawn to.
@@ -1476,7 +1725,7 @@ impl Renderer {
                 let mut encoder = self
                     .device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                self.present(&mut encoder, &target);
+                self.present(&mut encoder, &target, false);
                 self.queue.submit([encoder.finish()]);
             }
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
@@ -1506,6 +1755,7 @@ fn load_coarsest(
     layout: &wgpu::BindGroupLayout,
     source: &dyn TileSource,
     frame: u64,
+    float: bool,
 ) {
     let pyramid = source.pyramid();
     let (across, down) = pyramid.tiles_across(pyramid.max_level());
@@ -1516,7 +1766,8 @@ fn load_coarsest(
                 x,
                 y,
             };
-            cache.insert(device, queue, layout, key, &source.tile(key), frame);
+            let samples = crate::source::TileSamples::read(source, key, float);
+            cache.insert(device, queue, layout, key, &samples, frame);
             cache.pin(key);
         }
     }
@@ -1639,7 +1890,56 @@ fn center_distance(pyramid: &Pyramid, key: TileKey, center: [f64; 2]) -> f64 {
 
 #[cfg(test)]
 mod shader_tests {
-    use super::{present_source, preview_fit};
+    use super::{picture_on_surface, present_source, preview_fit, View};
+
+    #[test]
+    fn a_picture_covers_the_part_of_its_pane_the_view_puts_it_on() {
+        let view = View {
+            center: [500.0, 250.0],
+            zoom: 0.5,
+        };
+        // A 1000 by 500 picture at half size, in the middle of an 800 by
+        // 600 pane that starts 10 pixels across.
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                None,
+                view,
+                0.0,
+                [10, 0, 800, 600],
+                [10, 0, 800, 600]
+            ),
+            [160.0, 175.0, 660.0, 425.0]
+        );
+        // A crop keeps its own part, and one side of a wipe cuts it off.
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                Some([200.0, 100.0, 800.0, 400.0]),
+                view,
+                0.0,
+                [10, 0, 800, 600],
+                [10, 0, 400, 600]
+            ),
+            [260.0, 225.0, 410.0, 375.0]
+        );
+        // A picture panned out of the pane covers none of it.
+        let away = View {
+            center: [9000.0, 250.0],
+            zoom: 0.5,
+        };
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                None,
+                away,
+                0.0,
+                [10, 0, 800, 600],
+                [10, 0, 800, 600]
+            ),
+            [0.0; 4]
+        );
+    }
 
     /// The present shader parses and validates, so a mistake in it is found
     /// by the tests rather than when the canvas starts. Seiza tests its

@@ -356,16 +356,9 @@ pub struct AstrometryCoordinateSource {
 }
 
 /// TAN WCS response compatible with the seiza-server/Tenrankai overlay model.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct WcsResponse {
-    pub crval: [f64; 2],
-    pub crpix: [f64; 2],
-    pub cd: [[f64; 2]; 2],
-    pub ctype: [String; 2],
-    pub cunit: [String; 2],
-    pub radesys: String,
-    pub equinox: f64,
-}
+/// PSF Studio reads it from a kept plate solve, so it is defined in the
+/// crate the two share.
+pub use psf_studio_core::calibration::WcsResponse;
 
 /// Seiza object identity, hierarchy, and provenance carried through PSF Guard APIs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1843,14 +1836,7 @@ fn solution_response(
     }
 }
 
-pub(crate) fn wcs_from_response(response: &WcsResponse) -> seiza::Wcs {
-    seiza::Wcs {
-        crval: (response.crval[0], response.crval[1]),
-        crpix: (response.crpix[0], response.crpix[1]),
-        cd: response.cd,
-        sip: None,
-    }
-}
+pub(crate) use psf_studio_core::calibration::wcs_from_response;
 
 /// A solver failure that records which solve stages actually executed, so the
 /// caller can distinguish deterministic pixel evidence (a solver ran and did

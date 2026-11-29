@@ -1,12 +1,19 @@
-use super::{Junction, PaintedMask, Stroke, StrokeMode, StudioError};
+use super::{
+    FileStamp, HealSurface, Junction, JunctionState, PaintedMask, Stroke, StrokeMode, StudioError,
+};
 use crate::image_steps::{Accepts, Domain};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use uuid::Uuid;
 
 /// The version of the document format this build writes.
 pub const DOCUMENT_VERSION: u32 = 1;
+
+/// The name of the layer a picture edited in another app becomes when a
+/// document written before file layers is opened.
+pub const EDITED_LAYER_NAME: &str = "Edited in another app";
 
 /// One stage of the workflow. A document has each stage once, in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -108,6 +115,13 @@ pub enum StepKind {
         /// The brightness added to each channel of the copied samples,
         /// measured when the stroke was made.
         shift: Vec<f32>,
+        /// What the heal adds beside `shift`, which varies along the
+        /// stroke so the copy meets the place healed all along it:
+        /// measured when the stroke was made. `None` for a heal that
+        /// copies its source as it is, and in a document saved before
+        /// heals were matched along the stroke.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        matched: Option<HealSurface>,
     },
 }
 
@@ -422,13 +436,93 @@ pub enum LayerSource {
     /// blend, mask and own steps then apply to that result as they would to
     /// one layer.
     Group,
+    /// An image file: a picture retouched in another editor, or any TIFF,
+    /// PNG, FITS or XISF file of the picture's size or of its crop's. The
+    /// file's samples are read as display values in the working space.
+    File {
+        /// The file the layer shows.
+        file: LayerFile,
+    },
+}
+
+/// The file a file layer shows.
+///
+/// The picture keeps its own copy of the file, named by the SHA-256 of its
+/// content, in the folder beside the document (`Iris.json` has
+/// `Iris.files`), so the picture does not depend on where the file was.
+/// While the file the copy was made from is still there, the layer follows
+/// it: when that file changes, Studio copies it again and the layer shows
+/// the new content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayerFile {
+    /// The file's name with its extension, as a person reads it. The
+    /// extension says how the file is read.
+    pub name: String,
+    /// The content the layer shows: its size and SHA-256, and the
+    /// modification time of the followed file when it was copied.
+    pub stamp: FileStamp,
+    /// The file the layer follows: where it was added from, or where
+    /// Studio wrote it for an editor. `None` when the picture has only its
+    /// own copy, as on another computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<PathBuf>,
+    /// For a file smaller than the picture: where its first pixel is in
+    /// the picture, as x and y. A file that is the picture's crop, such
+    /// as an export, is placed at the crop's corner, and keeps that place
+    /// when the crop changes later. `None` is a file of the picture's
+    /// whole frame, or one not placed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<[u32; 2]>,
+}
+
+impl LayerFile {
+    /// The name of the picture's own copy in its files folder: the
+    /// content's SHA-256 with the file's extension in lowercase.
+    pub fn stored_name(&self) -> String {
+        stored_file_name(&self.stamp.sha256, &self.name)
+    }
+}
+
+/// The name a file with the content hash `sha256` is kept under in a
+/// picture's files folder, with the extension of `name` in lowercase.
+pub fn stored_file_name(sha256: &str, name: &str) -> String {
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| {
+            !extension.is_empty()
+                && extension
+                    .chars()
+                    .all(|letter| letter.is_ascii_alphanumeric())
+        });
+    match extension {
+        Some(extension) => format!("{sha256}.{}", extension.to_ascii_lowercase()),
+        None => sha256.to_string(),
+    }
+}
+
+/// The folder beside a document that holds the files its file layers
+/// show: `Iris.json` has `Iris.files`.
+pub fn layer_files_folder(document: &Path) -> PathBuf {
+    document.with_extension("files")
 }
 
 impl LayerSource {
-    /// Whether a layer with this source shows pixels of its own: a band or
-    /// a step's result, and not an adjustment or a group.
+    /// Whether a layer with this source shows pixels of its own: a band,
+    /// a step's result or a file, and not an adjustment or a group.
     pub fn shows_pixels(&self) -> bool {
-        matches!(self, LayerSource::Band { .. } | LayerSource::Step { .. })
+        matches!(
+            self,
+            LayerSource::Band { .. } | LayerSource::Step { .. } | LayerSource::File { .. }
+        )
+    }
+
+    /// The file a file layer shows.
+    pub fn file(&self) -> Option<&LayerFile> {
+        match self {
+            LayerSource::File { file } => Some(file),
+            _ => None,
+        }
     }
 
     /// Whether the layer adjusts what is beneath it.
@@ -465,8 +559,9 @@ fn derived_id(from: Uuid, salt: u8) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-/// How deep groups nest: a layer inside this many groups at most, as deep
-/// as Seiza's compositor draws them.
+/// How deep groups nest: a layer inside this many groups at most. Seiza's
+/// compositor draws one deeper, which PSF Studio uses for a group of its
+/// own around a layer whose tool is mixed with it.
 pub const MAX_GROUP_DEPTH: usize = 4;
 
 /// One layer of the Combine stage: a source with its own color, mask and
@@ -616,13 +711,30 @@ pub enum CropRecord {
     Automatic,
     /// The whole image, empty edges included.
     Whole,
-    /// A rectangle a person drew, in document pixels.
+    /// A rectangle a person set with the Crop tool, in document pixels.
+    ///
+    /// `x` and `y` are the rectangle's top-left corner before the picture
+    /// is turned. They can be negative for a rotated crop, whose rectangle
+    /// is inside the picture only once it is turned.
     Region {
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         width: u32,
         height: u32,
+        /// How far the picture is turned under the rectangle, in degrees
+        /// clockwise as the canvas shows it. The rectangle keeps its
+        /// centre and its size, so the cropped picture is `width` by
+        /// `height` at any angle, and the part of the document it shows is
+        /// the rectangle turned the other way about its centre. A document
+        /// saved before the crop could be rotated has no angle, which is 0.
+        #[serde(default, skip_serializing_if = "is_no_angle")]
+        angle: f32,
     },
+}
+
+/// Whether a crop's angle is 0, which a document does not write.
+fn is_no_angle(angle: &f32) -> bool {
+    *angle == 0.0
 }
 
 impl CropRecord {
@@ -638,11 +750,20 @@ impl CropRecord {
         let (x0, x1) = (clamp(a[0].min(b[0]), size.0), clamp(a[0].max(b[0]), size.0));
         let (y0, y1) = (clamp(a[1].min(b[1]), size.1), clamp(a[1].max(b[1]), size.1));
         (x1 - x0 >= 8 && y1 - y0 >= 8).then_some(CropRecord::Region {
-            x: x0,
-            y: y0,
+            x: x0 as i32,
+            y: y0 as i32,
             width: x1 - x0,
             height: y1 - y0,
+            angle: 0.0,
         })
+    }
+
+    /// The crop's angle in degrees: 0 for any crop but a rotated rectangle.
+    pub fn angle(&self) -> f32 {
+        match self {
+            CropRecord::Region { angle, .. } => *angle,
+            CropRecord::Automatic | CropRecord::Whole => 0.0,
+        }
     }
 }
 
@@ -739,7 +860,7 @@ impl Document {
     }
 
     /// Takes a shared mask out of the document. The layers that used it
-    /// then show everywhere.
+    /// then show everywhere, or where a mask painted on them as well shows.
     pub fn remove_mask(&mut self, id: Uuid) -> Option<SharedMask> {
         let at = self.masks.iter().position(|mask| mask.id == id)?;
         let clear = |record: &mut Option<MaskRecord>| {
@@ -752,7 +873,11 @@ impl Document {
                 clear(&mut step.mask);
             }
             for layer in &mut stage.layers {
-                clear(&mut layer.mask);
+                // A painted mask kept behind the shared one becomes the
+                // layer's mask, as it does when the layer leaves the mask.
+                if matches!(&layer.mask, Some(MaskRecord::Shared { mask, .. }) if *mask == id) {
+                    layer.mask = layer.painted_too.take().map(MaskRecord::Painted);
+                }
                 for step in &mut layer.steps {
                     clear(&mut step.mask);
                 }
@@ -861,6 +986,21 @@ impl Document {
         layers.insert(index.min(layers.len()), layer);
         self.keep_groups_together();
         Ok(())
+    }
+
+    /// Puts a layer right above `target`, in the group `target` is in: a
+    /// member's group, or for a group the group around it. With no target,
+    /// or one that is gone, the layer goes on top of the stack, in no group.
+    pub fn insert_layer_above(
+        &mut self,
+        target: Option<Uuid>,
+        mut layer: LayerRecord,
+    ) -> Result<(), StudioError> {
+        let layers = self.layers();
+        let found = target.and_then(|id| layers.iter().position(|other| other.id == id));
+        let index = found.map_or(layers.len(), |at| at + 1);
+        layer.group = found.and_then(|at| layers[at].group);
+        self.insert_layer(index, layer)
     }
 
     /// Restores the rules of groups after the stack changed: a group's
@@ -1047,11 +1187,6 @@ impl Document {
         self.remove_layer(group).is_some()
     }
 
-    /// Moves a layer so that it lands under the layer that is at `position`
-    /// now, counted from the bottom, as a member of `group` or of none. A
-    /// group moves with its members and joins no group.
-    ///
-    /// Returns whether the document has the layer.
     /// Lists the layers a palette made in the palette's order from the top,
     /// as palettes now stack them. A document saved before stacks them in
     /// the palette's order from the bottom, so R, G and B read B, G, R in
@@ -1109,19 +1244,28 @@ impl Document {
         moved
     }
 
+    /// Moves a layer so that it lands under the layer that is at `position`
+    /// now, counted from the bottom, as a member of `group` or of none. A
+    /// group moves with its members.
+    ///
+    /// Returns `false`, and changes nothing, when the document has no such
+    /// layer, when `group` is the layer itself or inside it, or when groups
+    /// would nest deeper than [`MAX_GROUP_DEPTH`].
     pub fn place_layer(&mut self, id: Uuid, position: usize, group: Option<Uuid>) -> bool {
         let Some(block) = self.block_of(id) else {
             return false;
         };
-        // A group joins a group only outside itself, and no deeper than
-        // groups go.
+        // A group joins a group only outside itself. A place inside itself,
+        // such as among its own members, is refused: the group stays where
+        // it is, in the group it was in.
+        if group.is_some_and(|group| group == id || self.ancestors(group).contains(&id)) {
+            return false;
+        }
+        // A layer joins a group no deeper than groups go.
         let joins = group.filter(|group| {
-            *group != id
-                && !self.ancestors(*group).contains(&id)
-                && self
-                    .layers()
-                    .iter()
-                    .any(|layer| layer.id == *group && layer.source == LayerSource::Group)
+            self.layers()
+                .iter()
+                .any(|layer| layer.id == *group && layer.source == LayerSource::Group)
         });
         let before = self.stages[StageKind::Combine as usize].layers.clone();
         let layers = &mut self.stages[StageKind::Combine as usize].layers;
@@ -1411,13 +1555,10 @@ impl Document {
         layer.visible = visible;
         layer.mask = mask;
         layer.opacity = opacity;
-        // Above its owner, in the owner's group: a group's own step becomes
-        // a layer above the group, a member's stays in the member's group.
-        layer.group = if layers[at].source == LayerSource::Group {
-            None
-        } else {
-            layers[at].group
-        };
+        // Right above its owner, in the group the owner is in: a group's
+        // own step becomes a layer above the group, in the group around it
+        // if it has one, and a member's stays in the member's group.
+        layer.group = layers[at].group;
         let id = layer.id;
         layers.insert(at + 1, layer);
         self.keep_groups_together();
@@ -1436,6 +1577,34 @@ impl Document {
                 },
             )) => {
                 *settings = new;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Changes where a heal copies from and what it adds to its copy:
+    /// `offset`, relative to each healed pixel, and `matched`, which
+    /// replaces the heal's shift and its match. `None` has the heal copy
+    /// its source as it is. Returns whether `id` is a heal.
+    pub fn set_heal(&mut self, id: Uuid, offset: [i64; 2], matched: Option<HealSurface>) -> bool {
+        match self.step_mut(id) {
+            Some((
+                _,
+                StepRecord {
+                    kind:
+                        StepKind::Heal {
+                            offset: from,
+                            shift,
+                            matched: surface,
+                            ..
+                        },
+                    ..
+                },
+            )) => {
+                *from = offset;
+                shift.clear();
+                *surface = matched;
                 true
             }
             _ => false,
@@ -1773,9 +1942,7 @@ impl Document {
             );
             let stars =
                 (step.kind.name() == super::flow::flow_operations::STAR_REMOVAL).then(|| {
-                    let shown = super::flow::tool_of(&step)
-                        .and_then(|tool| tool[super::flow::STARS_SHOWN_KEY].as_bool())
-                        .unwrap_or(true);
+                    let shown = super::flow::tool_of(&step).is_none_or(super::stars_shown);
                     let mut stars = super::flow::stars_layer(step.id);
                     stars.id = derived_id(step.id, 3);
                     stars.visible = shown;
@@ -1795,6 +1962,125 @@ impl Document {
             layers.push(layer);
             layers.extend(stars);
         }
+    }
+
+    /// Adds a layer that shows `file` on top of every layer, and returns
+    /// its id.
+    pub fn add_file_layer(&mut self, name: &str, file: LayerFile) -> Uuid {
+        let layer = LayerRecord::new(name, LayerSource::File { file });
+        let id = layer.id;
+        self.stages[StageKind::Combine as usize].layers.push(layer);
+        id
+    }
+
+    /// The file layers, bottom first, each with its file.
+    pub fn file_layers(&self) -> impl Iterator<Item = (&LayerRecord, &LayerFile)> {
+        self.layers()
+            .iter()
+            .filter_map(|layer| Some((layer, layer.source.file()?)))
+    }
+
+    /// Every file the picture keeps a copy of in its files folder, each
+    /// with what reads it, in words: the file of each file layer, and the
+    /// reference image of each Background extraction step that has one.
+    /// A step that is off keeps its file too.
+    pub fn kept_files(&self) -> Vec<(String, LayerFile)> {
+        let layers = self
+            .file_layers()
+            .map(|(layer, file)| (format!("the layer {}", layer.name), file.clone()));
+        let references = self
+            .stages
+            .iter()
+            .flat_map(|stage| &stage.steps)
+            .filter_map(|step| match &step.kind {
+                StepKind::Operation { settings, .. }
+                    if step.kind.name() == super::flow_operations::BACKGROUND =>
+                {
+                    crate::background_method::reference(settings)
+                }
+                _ => None,
+            })
+            .map(|file| ("a background extraction".to_string(), file));
+        layers.chain(references).collect()
+    }
+
+    /// Records the content a file layer shows now, as its followed file
+    /// was copied again. Returns whether the layer is a file layer whose
+    /// content changed.
+    pub fn set_layer_file_stamp(&mut self, id: Uuid, stamp: FileStamp) -> bool {
+        match self.layer_mut(id).map(|layer| &mut layer.source) {
+            Some(LayerSource::File { file }) if file.stamp != stamp => {
+                file.stamp = stamp;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Records where a file layer's file is placed in the picture. Returns
+    /// whether the layer is a file layer whose place changed.
+    pub fn set_layer_file_origin(&mut self, id: Uuid, origin: Option<[u32; 2]>) -> bool {
+        match self.layer_mut(id).map(|layer| &mut layer.source) {
+            Some(LayerSource::File { file }) if file.origin != origin => {
+                file.origin = origin;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Makes every file layer show only the picture's own copy of its
+    /// file: for a picture brought to another computer, where the files
+    /// the layers followed are not.
+    pub fn stop_following_files(&mut self) {
+        for layer in &mut self.stages[StageKind::Combine as usize].layers {
+            if let LayerSource::File { file } = &mut layer.source {
+                file.follows = None;
+            }
+        }
+    }
+
+    /// Brings a document written before file layers up to date. Such a
+    /// document kept a picture edited in another app at the Finish stage's
+    /// junction, where the edited file stood for the whole picture. The
+    /// edit becomes a file layer on top of every layer, which draws the
+    /// same picture, and the junction reads Studio's own result again. A
+    /// file that was written for an editor and never saved there held
+    /// Studio's own picture, so it leaves no layer.
+    ///
+    /// The layer's id is made from the file's hash, so opening the same
+    /// document twice makes the same layer.
+    pub fn adopt_edited_file(&mut self) {
+        let junction = &mut self.stages[StageKind::Finish as usize].junction;
+        let state = std::mem::take(&mut junction.state);
+        let JunctionState::Edited { path, edited, .. } = state else {
+            return;
+        };
+        let mut id = [0_u8; 16];
+        for (at, byte) in id.iter_mut().enumerate() {
+            *byte = edited
+                .sha256
+                .get(at * 2..at * 2 + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .unwrap_or(at as u8);
+        }
+        let name = path.file_name().map_or_else(
+            || "edited.tif".to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut layer = LayerRecord::new(
+            EDITED_LAYER_NAME,
+            LayerSource::File {
+                file: LayerFile {
+                    name,
+                    stamp: edited,
+                    follows: Some(path),
+                    origin: None,
+                },
+            },
+        );
+        layer.id = Uuid::from_bytes(id);
+        self.stages[StageKind::Combine as usize].layers.push(layer);
     }
 
     /// The document as JSON.
@@ -1823,6 +2109,8 @@ impl Document {
         super::flow::split_tool_chains(&mut document);
         // And from before the Finish stage was adjustment layers.
         document.adopt_adjustment_layers();
+        // And from before a picture edited in another app was a file layer.
+        document.adopt_edited_file();
         Ok(document)
     }
 }

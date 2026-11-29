@@ -135,12 +135,22 @@ impl Studio {
         block
     }
 
-    /// The menu that adds a layer showing an input to a part, or on top of
-    /// every layer.
-    pub(super) fn add_layer_menu(&self, part: Option<Uuid>, cx: &mut Context<Self>) -> gpui::Div {
+    /// The choices of the menu that adds a layer showing an input to a
+    /// part, or on top of every layer.
+    pub(super) fn add_layer_picks(
+        &self,
+        part: Option<Uuid>,
+        cx: &mut Context<Self>,
+    ) -> Vec<super::widgets::Pick> {
         let key = part.map_or("top".to_string(), |part| part.to_string());
-        let picks = self
-            .showable()
+        // A layer that shows an image file goes on top of every layer.
+        let from_file = Self::pick_that_asks(
+            "From a file…",
+            id(format!("add-layer-{key}-file")),
+            cx,
+            |this, cx| this.pick_layer_file(cx),
+        );
+        self.showable()
             .into_iter()
             .enumerate()
             .map(|(index, input)| {
@@ -158,8 +168,8 @@ impl Studio {
                     },
                 )
             })
-            .collect();
-        self.menu(format!("add-layer-{key}"), "Add layer", picks, cx)
+            .chain([from_file])
+            .collect()
     }
 
     /// The parts an input goes to, as words for its row in the tree.
@@ -314,7 +324,10 @@ impl Studio {
         self.separate_stars();
     }
 
-    pub(super) fn parts_bar(&self, cx: &mut Context<Self>) -> gpui::Div {
+    /// The line over the layers: `heading`, which says how they combine,
+    /// with **Recipe** at its end, then one row of menus that add to the
+    /// stack. The open menu's choices are listed under its row.
+    pub(super) fn parts_bar(&self, heading: String, cx: &mut Context<Self>) -> gpui::Div {
         let inputs = self.inputs();
         let recipes = recipes_for(&inputs)
             .into_iter()
@@ -335,12 +348,77 @@ impl Studio {
                 })
             })
             .collect();
+        let layers = self.add_layer_picks(self.part_in_hand(), cx);
+        let adjustments = Self::add_adjustment_picks(cx);
+        let tools = Self::add_tool_picks(cx);
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(self.menu("recipe", "Recipe", recipes, cx))
-            .child(self.menu("add-part", "Add part", kinds, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap_2()
+                    .child(Self::heading(heading))
+                    .child(self.menu_head(
+                        "recipe",
+                        "Recipe",
+                        "Recipe",
+                        "Makes the picture again from a recipe: its parts, their layers and the steps they need.",
+                        true,
+                        cx,
+                    )),
+            )
+            .children(self.menu_picks("recipe", recipes))
+            // What goes into the stack is added here, beside the stack: a
+            // part, a layer into the selected part, an adjustment or a tool
+            // right above the selected layer.
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(Self::note("Add"))
+                    .child(self.menu_head(
+                        "add-part",
+                        "Part",
+                        "Add part",
+                        "Adds a part: a set of layers made together, such as the RGB layers or the RGB stars.",
+                        false,
+                        cx,
+                    ))
+                    .child(self.menu_head(
+                        "add-layer",
+                        "Layer",
+                        "Add layer",
+                        "Adds a layer that shows an input to the selected part, or on top of every layer when no part is selected. From a file… adds a layer on top of every layer that shows a TIFF, PNG, FITS or XISF file of the picture's size, or of its crop's, as an export is.",
+                        false,
+                        cx,
+                    ))
+                    .child(self.menu_head(
+                        "add-adjustment",
+                        "Adjustment",
+                        "Add adjustment",
+                        "Adds an adjustment layer right above the selected layer, or on top of every layer when no layer is selected.",
+                        false,
+                        cx,
+                    ))
+                    .child(self.menu_head(
+                        "add-tool-layer",
+                        "Tool",
+                        "Add tool",
+                        "Adds a processing tool as an adjustment layer right above the selected layer, or on top of every layer when no layer is selected.",
+                        false,
+                        cx,
+                    )),
+            )
+            .children(self.menu_picks("add-part", kinds))
+            .children(self.menu_picks("add-layer", layers))
+            .children(self.menu_picks("add-adjustment", adjustments))
+            .children(self.menu_picks("add-tool-layer", tools))
             .when(self.stars_missing() && !self.is_running(), |bar| {
                 bar.child(Self::note(
                     "The stars layers show no stars yet: their inputs' stars have not been removed. Choose the recipe again to remove them with a star removal tool and prepare the store, or give each input a star removal tool and run the tools.",

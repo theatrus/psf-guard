@@ -228,6 +228,39 @@ impl Workers {
     }
 }
 
+/// PSF Guard's workers as a host of the tools: this server's own, and any
+/// connected to it. A step run through this is one a person waits for.
+impl psf_studio_core::tools::host::ToolHost for Workers {
+    fn schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
+        self.step_schema(provider)
+    }
+
+    fn reads_holes(&self, provider: &str) -> bool {
+        steps::provider(provider)
+            .is_some_and(|provider| steps::runner(provider.engine).reads_holes())
+    }
+
+    fn version(&self, _provider: &str, schema: &ExternalToolSchema) -> String {
+        crate::remote_work::noise_model::display_version(&schema.cli_version).to_string()
+    }
+
+    fn run(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        cancel: Option<&seiza_stacking::CancelSignal>,
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<ProcessedStackImage, String> {
+        RcAstroRunner {
+            workers: self,
+            person: true,
+        }
+        .run(schema, request, image, headers, cancel, progress)
+    }
+}
+
 impl RcAstroRunner<'_> {
     /// Run one step over `image` on the first worker that offers its
     /// provider at `schema`'s version. `cancel` takes the task off the board, and the
@@ -364,6 +397,38 @@ mod tests {
             refused.contains("Trial of Ann Example expired"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn graxpert_is_listed_as_background_extraction_with_what_to_do_when_no_machine_has_it() {
+        let graxpert = steps::provider("graxpert").unwrap();
+        let missing = provider_state(graxpert, &[], &[]);
+        assert_eq!(missing.state, ProviderReadiness::NotInstalled);
+        assert_eq!(missing.remedy, Some(Remedy::InstallGraxpert));
+        let reason = missing.reason.clone().unwrap();
+        assert!(reason.contains("background model"), "{reason}");
+        assert!(reason.contains("PSF_GUARD_GRAXPERT"), "{reason}");
+        // What a browser reads.
+        let sent = serde_json::to_value(&missing).unwrap();
+        assert_eq!(sent["category"], "background");
+        assert_eq!(sent["remedy"], "install_graxpert");
+        assert_eq!(sent["name"], "GraXpert");
+
+        let offer =
+            StepOffer::of(psf_studio_core::tools::graxpert::schema("3.1.0", "1.0.1")).unwrap();
+        let ready = provider_state(graxpert, &[("studio".to_string(), false, vec![offer])], &[]);
+        assert_eq!(ready.state, ProviderReadiness::Ready);
+        assert_eq!(ready.version.as_deref(), Some("3.1.0 bge-ai 1.0.1"));
+        assert_eq!(ready.workers, ["studio"]);
+        assert!(!ready.this_server);
+        // Its settings are the ones a step may set.
+        let schema = ready.runnable().unwrap();
+        let names: Vec<&str> = schema
+            .parameters
+            .iter()
+            .map(|parameter| parameter.name.as_str())
+            .collect();
+        assert_eq!(names, ["smoothing", "division"]);
     }
 
     #[test]

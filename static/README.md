@@ -184,3 +184,20 @@ may only shrink; regenerate it after removing one with
 The frontend expects the backend API at `/api`. Vite proxies this to
 `http://localhost:3000` in development. In production, the Rust server serves
 both the API and the embedded frontend.
+
+## Step starting values
+
+The values a stretch, deconvolution, background extraction and the other
+processing steps start with come from the core crate, the same source PSF
+Studio uses. `src/generated/stepDefaults.json` is written from the core; do
+not edit it. Read a starting value through `src/api/stepDefaults.ts`, and do
+not write one in a component. To change a value, change it in the core, then
+rewrite the file from the repository root:
+
+```bash
+PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults
+```
+
+A Rust test fails when the file differs from the core. See "One source of
+starting values for every step" in
+[the PSF Studio design record](../docs/design/psf-studio.md).

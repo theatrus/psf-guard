@@ -87,6 +87,15 @@ export const handlers = [
   http.get('/api/ts-sync', () => HttpResponse.json({ success: true, data: [], error: null })),
   // A project has no PSF Studio documents unless a test says so.
   http.get('/api/db/:dbId/studio-documents', () => HttpResponse.json({ success: true, data: [], error: null })),
+  // A database keeps its PSF Studio files in the default folder, which is
+  // empty, unless a test says so.
+  http.get('/api/db/:dbId/studio-home', ({ params }) => HttpResponse.json({ success: true, error: null, data: {
+    folder: `/srv/psf-guard/studio-documents/${String(params.dbId)}`,
+    default_folder: `/srv/psf-guard/studio-documents/${String(params.dbId)}`,
+    is_default: true,
+    usage: { pictures: 0, revisions: 0, exports: 0, files: 0, bytes: 0 },
+    can_change: true,
+  } })),
   emptyCollaborationActivation,
   emptyTransfers,
   // A whole-set build asks for one build per channel. A test that mocks only

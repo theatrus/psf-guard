@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "name": "NAME",
+  "task": "sharpen",
+  "graphs": [
+    {
+      "precision": "f32",
+      "file": "body-f32.onnx",
+      "sha256": "900f27daacaa19d3c5e10c576203b611a39725765ab7d7e42caacc74e8c6a734"
+    }
+  ],
+  "inputs": [
+    {
+      "tensor": "planes",
+      "planes": [
+        "image",
+        "noise",
+        "ratio",
+        "nonstellar-ratio",
+        "points"
+      ]
+    }
+  ],
+  "output": "residual",
+  "dimensions": [
+    "height",
+    "width"
+  ],
+  "reading": {
+    "noise_map": "image",
+    "noise_plane": "asinh",
+    "sky": "global",
+    "sky_block": 32,
+    "flat_block": 256,
+    "image_map_scale": 1.13,
+    "noise_correlation": 1.24
+  },
+  "tiling": {
+    "tile": 512,
+    "margin": 122,
+    "ramp": 32,
+    "multiple": 16
+  },
+  "parity": [],
+  "sharpen": {
+    "encoder": {
+      "file": "encoder-f32.onnx",
+      "sha256": "c2cf34f6bcedc685c0617e860b5c250052a0c4bf3126dfc67cba97d8163c255b",
+      "input": "stamp",
+      "output": "vector",
+      "planes": [
+        "peak",
+        "wings"
+      ],
+      "side": 129,
+      "wings": 0.001,
+      "features": 64
+    },
+    "vector": {
+      "tensor": "vector",
+      "dimensions": [
+        "map_height",
+        "map_width"
+      ]
+    },
+    "residual": "asinh",
+    "floor_px": 1.5,
+    "sharpest": 0.25,
+    "strengths": {
+      "stars": 0.46,
+      "rest": 0.35
+    },
+    "psf": {
+      "components": 3,
+      "minimum_stars": 30,
+      "maximum_stars": 400,
+      "minimum_snr": 30.0,
+      "detection_sigma": 5.0,
+      "isolation_magnitudes": 5.0,
+      "grid_px": 256,
+      "width_core": 0.05
+    },
+    "points": {
+      "noise_reduction_radius": 0,
+      "structure_removals": [
+        "filtered",
+        "atrous"
+      ],
+      "clip_peaks": 300,
+      "peak_block": 16,
+      "core_radius": 24.0
+    },
+    "scaled": {
+      "stars_px": 3.5,
+      "blend": 0.5,
+      "rest": 0.35,
+      "stars": 2.0
+    }
+  }
+}

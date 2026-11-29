@@ -354,6 +354,7 @@ pub fn import_masters(
             order: Default::default(),
             scoring: Default::default(),
             method: None,
+            osc: None,
             wbpp: Some(WbppStackSource {
                 master_file: label.clone(),
                 output_dir: output_dir.display().to_string(),

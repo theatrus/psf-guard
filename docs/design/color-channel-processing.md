@@ -463,12 +463,13 @@ reusable. It applies only during RGB restoration, after mapping/green reduction
 and broadband-structure blending. Native stars and natural RGB/LRGB are unchanged.
 
 Seiza uses the independently stretched linear residual when selected; legacy
-mode derives its screen-star layer from the consistently stretched RGB pair. Its maximum RGB component supplies an intensity plane.
-Blend that plane toward a one-pixel cross erosion, then apply the resulting
-common gain to all three star components before screen recombination. This
-preserves layer RGB ratios and cannot brighten stars. Invalid neighbours and
-outer edges keep the unreduced layer; centre coverage remains unchanged.
-Zero follows the existing arithmetic bit for bit. This is display star-size/
+mode derives its screen-star layer from the consistently stretched RGB pair.
+Seiza's `StarPatches` finds each star as a connected patch of the layer's
+brightest RGB component, and reduction draws each patch smaller about its
+center from its own samples, up to half its size at 1, so all three
+components keep their profile and colors. Bright cores are dimmed more than
+faint stars, and samples outside any star fade out. Missing coverage masks
+whole pixels. Zero follows the existing arithmetic bit for bit. This is display star-size/
 prominence reduction, not a change to a calibrated PSF or scientific artifact.
 
 ### Real validation on Supergateway

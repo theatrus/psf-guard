@@ -2,7 +2,8 @@
 //!
 //! One archive is a zip: `manifest.json`, a short `README.txt` on restoring,
 //! PSF Guard's settings under `meta/` and, for a full backup, each
-//! registered catalog under `catalogs/<slug>/`. SQLite files are copied with
+//! registered catalog under `catalogs/<slug>/`, with its PSF Studio project
+//! data under `catalogs/<slug>/studio/` ([`studio`]). SQLite files are copied with
 //! SQLite's online backup ([`sqlite_copy`]), never by copying the file, so a
 //! catalog N.I.N.A. is writing is copied consistently. The archive is written
 //! under a temporary name in the destination and renamed once complete.
@@ -13,6 +14,7 @@
 pub mod schedule;
 pub mod secrets;
 pub mod sqlite_copy;
+pub mod studio;
 
 use crate::db_registry::DbRegistry;
 use anyhow::{Context, Result};
@@ -92,6 +94,23 @@ pub enum FileRole {
     RemoteAudit,
     /// A registered Target Scheduler catalog.
     Catalog,
+    /// A PSF Studio picture's record: its name, revisions and exports.
+    StudioRecord,
+    /// The document of one revision of a PSF Studio picture.
+    StudioRevision,
+    /// A file that is part of a PSF Studio picture's project data and not
+    /// an image, such as its history.
+    StudioProjectFile,
+}
+
+impl FileRole {
+    /// Whether the file is PSF Studio project data of a catalog.
+    pub fn is_studio(self) -> bool {
+        matches!(
+            self,
+            FileRole::StudioRecord | FileRole::StudioRevision | FileRole::StudioProjectFile
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +120,8 @@ pub enum FileKind {
     Json,
     Toml,
     Text,
+    /// A file copied as it is, whatever it holds.
+    Data,
 }
 
 /// Where PSF Guard keeps its own state, beyond what the registry names.
@@ -217,6 +238,11 @@ pub struct CatalogRecord {
     pub archive_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// The catalog's PSF Studio folder, when the archive holds project data
+    /// from it under `catalogs/<slug>/studio/`. A restore copies that folder
+    /// back here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio_folder: Option<String>,
 }
 
 /// What a backup will copy, before it copies anything. A dry run prints it.
@@ -319,8 +345,25 @@ pub fn plan(
             included: false,
             archive_path: None,
             problem: None,
+            studio_folder: None,
         };
         if scope == BackupScope::Full {
+            // Kept even when the catalog file cannot be reached: the
+            // pictures are in another folder.
+            let studio_problem = studio::missing_chosen_folder(entry).map(|folder| {
+                format!(
+                    "the PSF Studio folder {} was not found, so its pictures are not in this \
+                     backup",
+                    folder.display()
+                )
+            });
+            let studio_items = studio::plan_items(&locations.registry, entry);
+            if !studio_items.is_empty() {
+                record.studio_folder = studio::folder(&locations.registry, entry)
+                    .map(|folder| folder.display().to_string());
+                names.extend(studio_items.iter().map(|item| item.archive_path.clone()));
+                items.extend(studio_items);
+            }
             if path.is_file() {
                 let name = path
                     .file_name()
@@ -340,6 +383,12 @@ pub fn plan(
                 });
             } else {
                 record.problem = Some(format!("{} is not reachable", entry.db_path));
+            }
+            if let Some(studio_problem) = studio_problem {
+                record.problem = Some(match record.problem.take() {
+                    Some(problem) => format!("{problem}; {studio_problem}"),
+                    None => studio_problem,
+                });
             }
         }
         catalogs.push(record);
@@ -418,6 +467,11 @@ pub struct Manifest {
     pub catalogs: Vec<CatalogRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub omitted: Vec<Omitted>,
+    /// Image files of PSF Studio pictures the archive leaves out: exports,
+    /// previews, files saved from an editor and files layers show. The
+    /// pictures' records in the archive still name them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub studio_left_out: Vec<studio::StudioLeftOut>,
     /// Files that could not be copied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
@@ -555,6 +609,7 @@ pub fn write(
         .collect();
     let mut catalogs = plan.catalogs.clone();
     let mut settings_incomplete = false;
+    let mut studio_left_out = Vec::new();
     for (index, item) in plan.items.iter().enumerate() {
         cancelled()?;
         (hooks.yield_now)();
@@ -582,6 +637,20 @@ pub fn write(
                     .and_then(|_| sqlite_copy::inspect(&staged))
                     .map(|info| (Some(info), Vec::new()))
             }
+            // A picture's record is written after its revisions, cut down
+            // to those the archive holds.
+            _ if item.role == FileRole::StudioRecord => studio::record_for_archive(item, &files)
+                .and_then(|(bytes, left_out)| {
+                    std::fs::write(&staged, bytes)
+                        .with_context(|| format!("staging {}", item.source.display()))?;
+                    studio_left_out.extend(left_out);
+                    Ok((None, Vec::new()))
+                }),
+            _ if item.role.is_studio() => studio::read(&item.source).and_then(|bytes| {
+                std::fs::write(&staged, bytes)
+                    .with_context(|| format!("staging {}", item.source.display()))?;
+                Ok((None, Vec::new()))
+            }),
             _ => std::fs::read(&item.source)
                 .with_context(|| format!("reading {}", item.source.display()))
                 .and_then(|bytes| {
@@ -598,16 +667,23 @@ pub fn write(
         let (sqlite, redacted) = match prepared {
             Ok(prepared) => prepared,
             Err(error) if error.downcast_ref::<Cancelled>().is_some() => return Err(error),
+            // A picture deleted, or a revision dropped, since the plan.
+            Err(error) if error.downcast_ref::<studio::Gone>().is_some() => {
+                progress.files_done += 1;
+                progress.bytes_done = base + weight(item);
+                continue;
+            }
             Err(error) => {
                 let message = format!("{label}: {error:#}");
                 tracing::warn!("Backup left out {message}");
                 problems.push(message.clone());
-                if item.role != FileRole::Catalog {
+                if item.catalog_id.is_none() {
                     settings_incomplete = true;
                 }
-                if let Some(record) = catalogs
-                    .iter_mut()
-                    .find(|record| Some(&record.id) == item.catalog_id.as_ref())
+                if item.role == FileRole::Catalog
+                    && let Some(record) = catalogs
+                        .iter_mut()
+                        .find(|record| Some(&record.id) == item.catalog_id.as_ref())
                 {
                     record.included = false;
                     record.archive_path = None;
@@ -699,6 +775,7 @@ pub fn write(
         files,
         catalogs,
         omitted: plan.omitted.clone(),
+        studio_left_out: studio::listed_once(studio_left_out),
         problems,
         not_included: NOT_INCLUDED.iter().map(|line| line.to_string()).collect(),
     };
@@ -870,6 +947,7 @@ fn persist(
 fn describe(item: &PlanItem) -> String {
     match (&item.role, &item.catalog_id) {
         (FileRole::Catalog, Some(id)) => format!("catalog {id}"),
+        (role, Some(id)) if role.is_studio() => format!("PSF Studio pictures of {id}"),
         _ => item.archive_path.trim_start_matches("meta/").to_string(),
     }
 }
@@ -886,6 +964,8 @@ pub const NOT_INCLUDED: &[&str] = &[
     "astrometry solves, satellite elements and sky maps (the cache folder)",
     "Seiza star catalogs (reinstall under Settings › Storage & backups › Reference catalogs)",
     "the FITS and XISF frames themselves",
+    "the image files of PSF Studio pictures: exports, previews, files saved from an editor \
+     and files layers show (manifest.json lists them under studio_left_out)",
 ];
 
 const README: &str = "\
@@ -903,9 +983,19 @@ To restore by hand:
 3. Copy each file under meta/ back to its source path in manifest.json, and,
    for a full backup, each catalog under catalogs/<slug>/ back to its
    db_path.
-4. If the backup was made without secrets, enter peer keys, collaboration
+4. For a catalog with PSF Studio pictures, copy the contents of
+   catalogs/<slug>/studio/ into that catalog's studio_folder in
+   manifest.json. This puts back each picture, its revisions and its
+   history.
+5. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
-5. Start PSF Guard. Previews, stacks and masters are made again as needed.
+6. Start PSF Guard. Previews, stacks and masters are made again as needed.
+
+A backup holds no image files. For PSF Studio pictures, manifest.json lists
+under studio_left_out each export, preview, file saved from an editor and
+file a layer shows, with its SHA-256, size and where it was. A restored
+picture opens without them; to keep them, copy the files/ folder of the
+catalog's PSF Studio folder yourself.
 
 See docs/BACKUPS.md in the PSF Guard repository.
 ";

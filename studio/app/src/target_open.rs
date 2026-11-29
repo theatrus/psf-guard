@@ -1,0 +1,633 @@
+//! Opening a target from a PSF Guard server, in this program.
+//!
+//! Studio asks the server for the target's current channel stacks and
+//! compares them with what the picture's sources folder holds from the
+//! last time. A stack whose build has not changed is not downloaded again,
+//! and a picture whose stacks are all unchanged opens as it is, with no
+//! download and no preparation. A stack another picture on this computer
+//! already holds, such as another document of the same target, is taken
+//! from that picture. Otherwise the changed stacks are downloaded, with their clipping maps and the plate solve of the first
+//! stack's reference frame, and the store is prepared in this program, with
+//! the document's tools run on this computer.
+
+use super::servers::{Client, Failure};
+use super::tools::{is_stopped, set_line, Run};
+use psf_studio_core::color::StackColorRole;
+use psf_studio_core::prepare::{
+    clipped_file_name, listed_stack, picture_document, stack_file_name, write_atomically,
+    PrepareStack, SOURCES_FILE,
+};
+use psf_studio_core::tools::host::LocalHost;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// The file in a sources folder that holds the plate solve of the first
+/// stack's reference frame, with the stack it solves. PSF Guard reads it
+/// by this name.
+const SOLVE_FILE: &str = "reference-solve.json";
+
+/// One channel stack as a server lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ListedStack {
+    /// The server's whole record, which the sources folder keeps: PSF
+    /// Guard reads it back when it prepares the store.
+    pub record: Value,
+    pub role: StackColorRole,
+    pub filter: String,
+    pub job: String,
+    pub group: u64,
+    pub revision: String,
+    /// The frame the stack was registered to, which the server can plate
+    /// solve.
+    pub reference_image: Option<i64>,
+}
+
+impl ListedStack {
+    fn read(record: &Value) -> Result<Self, String> {
+        let text = |key: &str| {
+            record[key]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("the server listed a stack with no {key}"))
+        };
+        let job = text("job_id")?;
+        // The job names the stack's file, so an id that is not a job's is
+        // refused before it is part of a path or a URL.
+        if job.len() != 64 || !job.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(format!(
+                "the server listed a stack with the job id {job:?}, which is not 64 hexadecimal digits"
+            ));
+        }
+        Ok(Self {
+            role: serde_json::from_value(record["role"].clone())
+                .map_err(|_| format!("the server listed a stack of {}", record["role"]))?,
+            filter: text("filter_name")?,
+            group: record["group_index"]
+                .as_u64()
+                .ok_or("the server listed a stack with no group_index")?,
+            revision: text("artifact_revision")?,
+            reference_image: record["reference_image_id"].as_i64(),
+            job,
+            record: record.clone(),
+        })
+    }
+
+    /// What tells one build of a stack from another.
+    fn identity(&self) -> String {
+        format!("{}:{}:{}", self.job, self.group, self.revision)
+    }
+
+    /// The stack's file in the sources folder.
+    fn file(&self) -> String {
+        stack_file_name(&self.job, self.group)
+    }
+
+    /// The stack's clipping map in the sources folder.
+    fn clipped_file(&self) -> String {
+        clipped_file_name(&self.job, self.group)
+    }
+}
+
+/// A target's name and its current channel stacks, one per channel, from a
+/// project's list of color stacks.
+pub(super) fn stacks_of_target(
+    catalog: &Value,
+    target: i32,
+) -> Result<(String, Vec<ListedStack>), String> {
+    let listed = catalog["targets"]
+        .as_array()
+        .and_then(|targets| {
+            targets
+                .iter()
+                .find(|listed| listed["target_id"].as_i64() == Some(i64::from(target)))
+        })
+        .ok_or_else(|| format!("the project has no channel stacks for target {target}"))?;
+    let mut stacks: Vec<ListedStack> = Vec::new();
+    for record in listed["source_candidates"].as_array().into_iter().flatten() {
+        let stack = ListedStack::read(record)?;
+        if stacks.iter().any(|kept| kept.role == stack.role) {
+            return Err(format!(
+                "the target has more than one current {} stack; choosing between them is not built yet",
+                stack.filter
+            ));
+        }
+        stacks.push(stack);
+    }
+    if stacks.is_empty() {
+        return Err(format!("target {target} has no channel stacks"));
+    }
+    let name = listed["target_name"]
+        .as_str()
+        .map_or_else(|| format!("Target {target}"), str::to_string);
+    Ok((name, stacks))
+}
+
+/// The builds a sources folder lists, as [`ListedStack::identity`] gives
+/// them. Empty when the folder lists none that can be read.
+fn kept_identities(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
+        .map(|records| {
+            records
+                .iter()
+                .filter_map(|record| ListedStack::read(record).ok())
+                .map(|stack| stack.identity())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The file in a sources folder that lists the builds the store was last
+/// prepared from, as [`ListedStack::identity`] gives them. It is written
+/// only once a preparation has succeeded, so it describes the store that
+/// is there. The sources list is written before the preparation, and
+/// describes the downloaded stacks.
+const PREPARED_FROM_FILE: &str = "prepared-from.json";
+
+/// The builds the store at `store` was prepared from, for the picture
+/// whose sources folder is `folder`. Empty when that is not known, which
+/// has the store prepared again.
+///
+/// A folder prepared before Studio wrote [`PREPARED_FROM_FILE`] has only
+/// its sources list. That list describes the store when the store's record
+/// was written after it: a preparation that was stopped or failed leaves
+/// the record of the store before, which is older than the list.
+fn prepared_identities(folder: &Path, store: &Path) -> Vec<String> {
+    let listed = std::fs::read_to_string(folder.join(PREPARED_FROM_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok());
+    if let Some(listed) = listed {
+        return listed;
+    }
+    let written = |path: &Path| std::fs::metadata(path).and_then(|metadata| metadata.modified());
+    match (
+        written(&folder.join(SOURCES_FILE)),
+        written(&store.with_extension("prepared.json")),
+    ) {
+        (Ok(sources), Ok(record)) if record >= sources => kept_identities(folder),
+        _ => Vec::new(),
+    }
+}
+
+/// Records the builds the store was just prepared from.
+fn keep_prepared_identities(folder: &Path, stacks: &[ListedStack]) -> Result<(), String> {
+    let identities: Vec<String> = stacks.iter().map(ListedStack::identity).collect();
+    write_atomically(
+        &folder.join(PREPARED_FROM_FILE),
+        serde_json::to_string_pretty(&identities).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("{error:#}"))
+}
+
+/// Where another picture on this computer keeps the same build of `stack`:
+/// a sources folder beside `folder` that lists it and holds its file.
+fn kept_elsewhere(folder: &Path, stack: &ListedStack) -> Option<PathBuf> {
+    let beside = std::fs::read_dir(folder.parent()?).ok()?;
+    beside
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|other| {
+            other != folder
+                && other
+                    .extension()
+                    .is_some_and(|extension| extension == "sources")
+        })
+        .find(|other| {
+            other.join(stack.file()).is_file() && kept_identities(other).contains(&stack.identity())
+        })
+}
+
+/// Puts `from` at `to` without reading it where the disk allows, as a
+/// second name for the same file, and as a copy otherwise. A stack's file
+/// is never changed once it is written, so two pictures can share one.
+fn share_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(to);
+    std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(|_| ()))
+}
+
+/// Whether the picture can open as it is: its store was prepared from the
+/// same builds of the same stacks, in the same order, and its store, the
+/// store's record and its document are there. `kept` is what
+/// [`prepared_identities`] gives: the builds the store was prepared from,
+/// not the builds downloaded since.
+pub(super) fn opens_as_it_is(
+    kept: &[String],
+    listed: &[ListedStack],
+    store: &Path,
+    document: &Path,
+) -> bool {
+    kept.len() == listed.len()
+        && kept
+            .iter()
+            .zip(listed)
+            .all(|(kept, listed)| *kept == listed.identity())
+        && store.exists()
+        && store.with_extension("prepared.json").is_file()
+        && document.is_file()
+}
+
+/// What opening a target needs to know.
+pub(super) struct TargetOpen {
+    pub address: String,
+    pub database: String,
+    pub project: i32,
+    pub target: i32,
+    pub token: Option<String>,
+    pub store: PathBuf,
+    pub document: PathBuf,
+    /// The tools on this computer, which run the document's tools.
+    pub host: Arc<LocalHost>,
+}
+
+fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / (1 << 20) as f64
+}
+
+/// Opens a target's channel stacks as a picture: see the module's
+/// description. `run` shows what is being done, and stops the work when a
+/// person asks.
+pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<(), String> {
+    let said = |failure: Failure| failure.to_string();
+    let stopped = || is_stopped(run);
+    let client = Client::new(&open.address, open.token.clone());
+    set_line(run, "Asking the server for the target's stacks");
+    let catalog = client
+        .color_stacks(&open.database, open.project)
+        .map_err(said)?;
+    let (title, stacks) = stacks_of_target(&catalog, open.target)?;
+    let folder = open.store.with_extension("sources");
+    // The store may be older than the downloaded stacks: a preparation
+    // that was stopped or failed leaves the store of the builds before.
+    let prepared = prepared_identities(&folder, &open.store);
+    if opens_as_it_is(&prepared, &stacks, &open.store, &open.document) {
+        set_line(
+            run,
+            "The stacks have not changed since this picture was prepared",
+        );
+        return Ok(());
+    }
+    std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    // The stacks downloaded before, which are not downloaded again.
+    let kept = kept_identities(&folder);
+
+    let mut downloaded = 0;
+    for (at, stack) in stacks.iter().enumerate() {
+        if stopped() {
+            return Err("stopped".to_string());
+        }
+        let path = folder.join(stack.file());
+        if kept.contains(&stack.identity()) && path.is_file() {
+            continue;
+        }
+        // Another picture's copy of the same build serves as well.
+        if let Some(other) = kept_elsewhere(&folder, stack)
+            && share_file(&other.join(stack.file()), &path).is_ok()
+        {
+            let clipped = stack.clipped_file();
+            if other.join(&clipped).is_file() {
+                let _ = share_file(&other.join(&clipped), &folder.join(&clipped));
+            } else {
+                let _ = std::fs::remove_file(folder.join(&clipped));
+            }
+            continue;
+        }
+        let place = format!("{} stack, {} of {}", stack.filter, at + 1, stacks.len());
+        let progress = |bytes: u64, total: Option<u64>| {
+            set_line(
+                run,
+                &match total {
+                    Some(total) if total > 0 => format!(
+                        "Downloading the {place} ({:.0} of {:.0} MB) ({:.0}%)",
+                        megabytes(bytes),
+                        megabytes(total),
+                        bytes as f64 / total as f64 * 100.0
+                    ),
+                    _ => format!("Downloading the {place} ({:.0} MB)", megabytes(bytes)),
+                },
+            );
+            !stopped()
+        };
+        let part = |file: &str, path: &Path| {
+            client.download_stack_file(
+                &open.database,
+                &stack.job,
+                stack.group,
+                file,
+                &stack.revision,
+                path,
+                &progress,
+            )
+        };
+        if part("fits", &path).map_err(said)?.is_none() {
+            return Err(format!("the server has no {} stack", stack.filter));
+        }
+        // Where the stack's frames clipped, for continuum subtraction. A
+        // map kept from an earlier build is not this stack's.
+        let clipped = folder.join(stack.clipped_file());
+        if !matches!(part("clipped", &clipped), Ok(Some(_))) {
+            let _ = std::fs::remove_file(&clipped);
+        }
+        downloaded += 1;
+    }
+    if stopped() {
+        return Err("stopped".to_string());
+    }
+
+    // The plate solve of the first stack's reference frame, which color
+    // calibration needs. One kept for this build of the stack is kept.
+    let first = &stacks[0];
+    let solved_for = std::fs::read_to_string(folder.join(SOLVE_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|record| record["stack"].as_str().map(str::to_string));
+    if solved_for.as_deref() != Some(first.identity().as_str()) {
+        let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
+        if let Some(image) = first.reference_image {
+            set_line(
+                run,
+                "Asking the server for the reference frame's plate solve",
+            );
+            // A frame the server cannot solve leaves the colors
+            // uncalibrated; the picture still opens.
+            if let Ok(Some(solution)) = client.frame_solve(&open.database, image) {
+                let record = serde_json::json!({ "stack": first.identity(), "solution": solution });
+                write_atomically(&folder.join(SOLVE_FILE), record.to_string())
+                    .map_err(|error| format!("{error:#}"))?;
+            }
+        }
+    }
+    let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+    write_atomically(
+        &folder.join(SOURCES_FILE),
+        serde_json::to_string_pretty(&records).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("{error:#}"))?;
+    set_line(
+        run,
+        &format!(
+            "Downloaded {downloaded} of {} stacks; preparing the picture",
+            stacks.len()
+        ),
+    );
+
+    prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))?;
+    // Only now does the store hold these builds.
+    keep_prepared_identities(&folder, &stacks)
+}
+
+/// Prepares the store in this program: the stacks registered, the
+/// document's tools run on this computer, the backgrounds fitted and the
+/// document's stretches applied. A new picture's document is named after
+/// the target.
+fn prepare_here(
+    title: &str,
+    stacks: &[ListedStack],
+    folder: &Path,
+    open: &TargetOpen,
+    run: &Arc<Mutex<Run>>,
+) -> anyhow::Result<()> {
+    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+    let saved = open.document.is_file().then_some(open.document.as_path());
+    let picture = picture_document(title, &roles, saved)?;
+    let prepare_stacks: Vec<PrepareStack> = stacks
+        .iter()
+        .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
+        .collect();
+    // Color calibration needs a plate solve of the first stack. Where the
+    // server gave none for its reference frame, Studio solves the stack
+    // itself; a stack that cannot be solved leaves the colors as stacked.
+    if let Some(first) = prepare_stacks.first() {
+        set_line(run, "Plate solving the first stack");
+        match super::calibrate::solve_first_file(&picture, &first.path, folder) {
+            Ok(Some(solved)) => set_line(run, &solved),
+            Ok(None) => {}
+            Err(why) => set_line(run, &format!("Not plate solved: {why}")),
+        }
+    }
+    super::local_tools::prepare(
+        &open.host,
+        &prepare_stacks,
+        &picture,
+        folder,
+        &open.store,
+        super::local_tools::MissingTool::LeavesTools,
+        run,
+    )?;
+    if saved.is_none() {
+        write_atomically(&open.document, picture.to_json())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn listed(role: &str, filter: &str, job: char, revision: &str) -> Value {
+        json!({
+            "role": role,
+            "filter_name": filter,
+            "job_id": job.to_string().repeat(64),
+            "group_index": 0,
+            "artifact_revision": revision,
+            "accepted_frames": 12,
+            "reference_image_id": 41,
+            "label": "kept as the server sent it",
+        })
+    }
+
+    fn catalog() -> Value {
+        json!({ "targets": [
+            { "target_id": 3, "target_name": "Elsewhere", "source_candidates": [] },
+            { "target_id": 7, "target_name": "M 27", "source_candidates": [
+                listed("red", "R", 'a', "r1"),
+                listed("ha", "HA", 'b', "h1"),
+            ] },
+        ] })
+    }
+
+    #[test]
+    fn a_target_s_stacks_are_read_from_the_project_s_list() {
+        let (name, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        assert_eq!(name, "M 27");
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[1].role, StackColorRole::Ha);
+        assert_eq!(stacks[1].file(), format!("{}-0.fits", "b".repeat(64)));
+        assert_eq!(stacks[0].reference_image, Some(41));
+        // The record is kept whole, for PSF Guard to read back.
+        assert_eq!(stacks[0].record["label"], "kept as the server sent it");
+        assert!(stacks_of_target(&catalog(), 3)
+            .unwrap_err()
+            .contains("no channel stacks"));
+        assert!(stacks_of_target(&catalog(), 9).is_err());
+        // Two current stacks of one channel are refused.
+        let mut twice = catalog();
+        twice["targets"][1]["source_candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(listed("red", "R", 'c', "r9"));
+        assert!(stacks_of_target(&twice, 7)
+            .unwrap_err()
+            .contains("more than one"));
+        // A job id that is not one never reaches a path.
+        let mut odd = catalog();
+        odd["targets"][1]["source_candidates"][0]["job_id"] = json!("../../etc");
+        assert!(stacks_of_target(&odd, 7).is_err());
+    }
+
+    #[test]
+    fn a_picture_opens_as_it_is_only_while_every_stack_is_the_same_build() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("m27.pgtiles");
+        let document = folder.path().join("m27.json");
+        let sources = store.with_extension("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+        std::fs::write(
+            sources.join(SOURCES_FILE),
+            serde_json::to_string(&records).unwrap(),
+        )
+        .unwrap();
+        let kept = kept_identities(&sources);
+        assert_eq!(kept.len(), 2);
+        // Nothing prepared yet: the stacks match, the store is missing.
+        assert!(!opens_as_it_is(&kept, &stacks, &store, &document));
+        for file in [&store, &store.with_extension("prepared.json"), &document] {
+            std::fs::write(file, b"{}").unwrap();
+        }
+        assert!(opens_as_it_is(&kept, &stacks, &store, &document));
+        // One stack built again: its revision differs.
+        let mut rebuilt = catalog();
+        rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
+        let (_, newer) = stacks_of_target(&rebuilt, 7).unwrap();
+        assert!(!opens_as_it_is(&kept, &newer, &store, &document));
+        // A channel added on the server.
+        let mut more = catalog();
+        more["targets"][1]["source_candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(listed("oiii", "OIII", 'd', "o1"));
+        let (_, wider) = stacks_of_target(&more, 7).unwrap();
+        assert!(!opens_as_it_is(&kept, &wider, &store, &document));
+        // A folder with no list keeps nothing.
+        assert!(kept_identities(folder.path()).is_empty());
+    }
+
+    #[test]
+    fn a_preparation_that_did_not_finish_does_not_open_the_old_store_as_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("m27.pgtiles");
+        let document = folder.path().join("m27.json");
+        let sources = store.with_extension("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let list = |stacks: &[ListedStack]| {
+            let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+            std::fs::write(
+                sources.join(SOURCES_FILE),
+                serde_json::to_string(&records).unwrap(),
+            )
+            .unwrap();
+        };
+        // The picture was prepared from the first builds.
+        let (_, first) = stacks_of_target(&catalog(), 7).unwrap();
+        list(&first);
+        for file in [&store, &store.with_extension("prepared.json"), &document] {
+            std::fs::write(file, b"{}").unwrap();
+        }
+        keep_prepared_identities(&sources, &first).unwrap();
+        let prepared = prepared_identities(&sources, &store);
+        assert!(opens_as_it_is(&prepared, &first, &store, &document));
+
+        // The server builds a stack again. Studio downloads it and lists
+        // it, and the preparation is stopped: the store is still the one
+        // made from the first builds.
+        let mut rebuilt = catalog();
+        rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
+        let (_, second) = stacks_of_target(&rebuilt, 7).unwrap();
+        list(&second);
+        assert_eq!(
+            kept_identities(&sources)[1],
+            second[1].identity(),
+            "the sources list has the new build"
+        );
+        // Opened again, the picture is prepared, not shown as unchanged.
+        let prepared = prepared_identities(&sources, &store);
+        assert!(!opens_as_it_is(&prepared, &second, &store, &document));
+        // Once the preparation succeeds, it opens as it is.
+        keep_prepared_identities(&sources, &second).unwrap();
+        let prepared = prepared_identities(&sources, &store);
+        assert!(opens_as_it_is(&prepared, &second, &store, &document));
+    }
+
+    #[test]
+    fn a_folder_from_before_the_prepared_list_goes_by_which_file_is_newer() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("m27.pgtiles");
+        let sources = store.with_extension("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+        let list = sources.join(SOURCES_FILE);
+        std::fs::write(&list, serde_json::to_string(&records).unwrap()).unwrap();
+        let record = store.with_extension("prepared.json");
+        // No record: nothing is known of the store.
+        assert!(prepared_identities(&sources, &store).is_empty());
+        std::fs::write(&record, b"{}").unwrap();
+        let set_time = |path: &Path, seconds: u64| {
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        // The record was written after the list: the store was prepared
+        // from the listed builds.
+        set_time(&list, 1_000);
+        set_time(&record, 2_000);
+        assert_eq!(prepared_identities(&sources, &store).len(), 2);
+        // The list is newer: a preparation after a download did not end.
+        set_time(&list, 3_000);
+        assert!(prepared_identities(&sources, &store).is_empty());
+    }
+
+    #[test]
+    fn a_stack_another_picture_holds_is_taken_from_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let first = folder.path().join("one.sources");
+        let second = folder.path().join("two.sources");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        // The first picture lists both stacks and holds red's file only.
+        let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+        std::fs::write(
+            first.join(SOURCES_FILE),
+            serde_json::to_string(&records).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(first.join(stacks[0].file()), b"red").unwrap();
+        assert_eq!(kept_elsewhere(&second, &stacks[0]), Some(first.clone()));
+        assert_eq!(kept_elsewhere(&second, &stacks[1]), None);
+        // Never from the picture's own folder.
+        assert_eq!(kept_elsewhere(&first, &stacks[0]), None);
+        // Another build of the stack is not the same file.
+        let mut rebuilt = catalog();
+        rebuilt["targets"][1]["source_candidates"][0]["artifact_revision"] = json!("r2");
+        let (_, newer) = stacks_of_target(&rebuilt, 7).unwrap();
+        assert_eq!(kept_elsewhere(&second, &newer[0]), None);
+        share_file(
+            &first.join(stacks[0].file()),
+            &second.join(stacks[0].file()),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(second.join(stacks[0].file())).unwrap(),
+            b"red"
+        );
+    }
+}

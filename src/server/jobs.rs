@@ -101,6 +101,7 @@ pub enum RowKind {
     PlanningPush,
     Pregeneration,
     WbppCleanup,
+    StudioFiles,
 }
 
 /// The two lines a person can reorder. Each runs one job at a time.
@@ -138,6 +139,7 @@ pub enum RowControl {
     NoiseModelDownload,
     SkyMapInstall,
     LicenseCheck { key: String },
+    StudioHome { db_id: String },
 }
 
 /// The job a row's Pause or Resume button calls
@@ -424,8 +426,13 @@ pub struct Snapshot {
     /// Artifact searches in the stack line, with their places while they
     /// wait.
     pub artifact_searches: Vec<(ArtifactSearchJob, Option<usize>)>,
+    /// Splits of one-shot-color stacks into channel stacks that run now.
+    pub osc_splits: Vec<crate::server::stack_preview::osc_bands::OscSplitStatus>,
     /// Peers the director is resending planning to, by name.
     pub planning_pushes: Vec<String>,
+    /// Moves of a database's PSF Studio files to another folder, with the
+    /// database's id and name.
+    pub studio_moves: Vec<(String, String, crate::server::studio_home::RunningMove)>,
     /// The person's work that background jobs wait for, if any runs.
     pub interactive: Option<String>,
 }
@@ -454,7 +461,9 @@ impl Default for Snapshot {
             license_checks: Vec::new(),
             previews: Vec::new(),
             artifact_searches: Vec::new(),
+            osc_splits: Vec::new(),
             planning_pushes: Vec::new(),
+            studio_moves: Vec::new(),
             interactive: None,
         }
     }
@@ -1576,6 +1585,40 @@ fn artifact_search_row(
     }
 }
 
+/// A split of one filter's one-shot-color stacks into channel stacks, which
+/// a person started with **Split into** on a stack's card. Stop ends it
+/// before its next stack.
+fn osc_split_row(
+    split: &crate::server::stack_preview::osc_bands::OscSplitStatus,
+    names: &HashMap<&str, &str>,
+) -> Option<JobRow> {
+    let job_id = split.job_id.clone()?;
+    let database = names
+        .get(split.database_id.as_str())
+        .copied()
+        .unwrap_or(&split.database_id);
+    Some(JobRow {
+        detail: format!(
+            "{} of {} {} split",
+            grouped(split.stacks_done.min(split.stacks_total)),
+            grouped(split.stacks_total),
+            plural(split.stacks_total, "stack", "stacks")
+        ),
+        percent: percent(split.stacks_done, split.stacks_total),
+        control: Some(RowControl::Stack {
+            job_id: job_id.clone(),
+        }),
+        stoppable: true,
+        link: Some(stacks_link(&split.database_id, split.project_id, None)),
+        ..JobRow::new(
+            format!("osc-split:{job_id}"),
+            RowKind::Processing,
+            "Splitting color stacks into channels",
+            format!("{database} · {}", split.filter_name),
+        )
+    })
+}
+
 /// A preview: one a person waits for, or one the server started on its
 /// own. It runs at once and Stop ends it.
 fn preview_row(run: &PreviewRun, names: &HashMap<&str, &str>) -> JobRow {
@@ -1650,10 +1693,16 @@ fn license_check_row(check: &crate::server::workers::license::RunningCheck) -> J
     }
 }
 
-/// A download of ONNX Runtime or the noise model a person started in
-/// Settings › Stacking. Settings is a dialog, not a view, so the
-/// row has no link.
+/// A download of ONNX Runtime, the noise model or the sharpen model a
+/// person started in Settings › Processing › Processing tools. Settings is
+/// a dialog, not a view, so the row has no link.
 fn noise_model_download_row(progress: &crate::server::noise_model::DownloadProgress) -> JobRow {
+    use crate::server::noise_model::DownloadPart;
+    let (title, subject) = match progress.part {
+        Some(DownloadPart::Runtime) => ("Downloading ONNX Runtime", "Noise model"),
+        Some(DownloadPart::SharpenModel) => ("Downloading the sharpen model", "Sharpen model"),
+        _ => ("Downloading the noise model", "Noise model"),
+    };
     JobRow {
         detail: progress.message.clone(),
         percent: match progress.bytes_total {
@@ -1667,13 +1716,8 @@ fn noise_model_download_row(progress: &crate::server::noise_model::DownloadProgr
         ..JobRow::new(
             format!("noise-model:{}", progress.started_at.unwrap_or(0)),
             RowKind::Catalog,
-            match progress.part {
-                Some(crate::server::noise_model::DownloadPart::Runtime) => {
-                    "Downloading ONNX Runtime"
-                }
-                _ => "Downloading the noise model",
-            },
-            "Noise model",
+            title,
+            subject,
         )
     }
 }
@@ -1702,6 +1746,57 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
             RowKind::Catalog,
             "Installing an offline sky map",
             set,
+        )
+    }
+}
+
+/// A move of a database's PSF Studio files to the folder Settings chose.
+/// Stop ends it after the file being copied; Settings › Databases can then
+/// finish or undo it.
+fn studio_move_row(
+    db_id: &str,
+    db_name: &str,
+    running: &crate::server::studio_home::RunningMove,
+) -> JobRow {
+    use crate::server::studio_home::MoveStage;
+    let copying = running.stage == MoveStage::Copying;
+    let megabytes = |bytes: u64| bytes.div_ceil(1024 * 1024);
+    JobRow {
+        detail: if running.stop_requested && copying {
+            "Stopping after this file".to_string()
+        } else if copying {
+            format!(
+                "{}/{} files \u{00b7} {} of {} MB",
+                running.progress.done_files,
+                running.progress.total_files,
+                megabytes(running.progress.done_bytes),
+                megabytes(running.progress.total_bytes)
+            )
+        } else {
+            "Removing the old copies".to_string()
+        },
+        percent: if copying {
+            percent(
+                running.progress.done_bytes as usize,
+                running.progress.total_bytes as usize,
+            )
+        } else {
+            None
+        },
+        hint: Some(format!(
+            "{} \u{2192} {}",
+            running.from.display(),
+            running.to.display()
+        )),
+        stoppable: copying,
+        control: Some(RowControl::StudioHome {
+            db_id: db_id.to_string(),
+        }),
+        ..JobRow::new(
+            format!("studio-home:{db_id}"),
+            RowKind::StudioFiles,
+            "Moving PSF Studio files",
+            db_name,
         )
     }
 }
@@ -1850,6 +1945,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
     if let Some(install) = snapshot.sky_map_install.as_ref().filter(|p| p.running) {
         rows.push(sky_map_install_row(install));
     }
+    rows.extend(
+        snapshot
+            .studio_moves
+            .iter()
+            .map(|(id, name, running)| studio_move_row(id, name, running)),
+    );
     rows.extend(snapshot.license_checks.iter().map(license_check_row));
     rows.extend(snapshot.ts_sync.iter().filter_map(ts_sync_row));
     let names: HashMap<&str, &str> = snapshot
@@ -1876,6 +1977,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
             .artifact_searches
             .iter()
             .map(|(search, position)| artifact_search_row(search, *position, &names)),
+    );
+    rows.extend(
+        snapshot
+            .osc_splits
+            .iter()
+            .filter_map(|split| osc_split_row(split, &names)),
     );
     // A stable sort: rows that compare equal keep the order above.
     rows.sort_by(compare);
@@ -1983,8 +2090,24 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         license_checks: state.workers.license_checks.running(),
         previews: state.previews.running(),
         artifact_searches: state.stack_previews.artifact_searches_under_way(),
+        osc_splits: state.stack_previews.osc_splits_under_way(),
         planning_pushes: if manages {
             crate::server::director::resends_under_way(state)
+        } else {
+            Vec::new()
+        },
+        studio_moves: if manages {
+            state
+                .studio_home_moves
+                .running()
+                .into_iter()
+                .map(|(id, running)| {
+                    let name = state
+                        .get_database(&id)
+                        .map_or_else(|| id.clone(), |ctx| ctx.name.clone());
+                    (id, name, running)
+                })
+                .collect()
         } else {
             Vec::new()
         },
