@@ -188,6 +188,8 @@ enum Drag {
     Divider,
     /// The left edge of the right pane, which sets its width.
     Panel,
+    /// The right edge of the left pane, which sets its width.
+    Tree,
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -1423,6 +1425,8 @@ pub struct Studio {
     picking: Option<SliderId>,
     /// The right pane's width, which a drag of its left edge sets.
     panel_width: f32,
+    /// The left pane's width, which a drag of its right edge sets.
+    tree_width: f32,
     /// Where each slider is, as last drawn or set: a fine drag moves from
     /// there.
     slider_positions: RefCell<HashMap<SliderId, f32>>,
@@ -1855,6 +1859,9 @@ impl Studio {
             panel_width: canvas_settings::CanvasSettings::load()
                 .panel_width
                 .unwrap_or(PANEL_WIDTH),
+            tree_width: canvas_settings::CanvasSettings::load()
+                .tree_width
+                .unwrap_or(STEPS_WIDTH),
             slider_positions: RefCell::default(),
             slider_ranges: RefCell::default(),
             slider_grab: None,
@@ -2087,6 +2094,12 @@ impl Studio {
                 );
                 cx.notify();
             }
+            Some(Drag::Tree) => {
+                let window_width = f32::from(window.viewport_size().width);
+                self.tree_width =
+                    canvas_settings::panel_width_for(f32::from(event.position.x), window_width);
+                cx.notify();
+            }
             Some(Drag::Divider) => {
                 self.wipe = self.across_canvas(event.position).clamp(0.02, 0.98);
                 let wipe = self.wipe;
@@ -2179,7 +2192,7 @@ impl Studio {
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A new width of the right pane is kept for the next start.
-        if matches!(self.drag, Some(Drag::Panel)) {
+        if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
             self.keep_panel_width();
         }
         self.drag = None;

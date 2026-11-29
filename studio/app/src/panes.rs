@@ -4779,6 +4779,7 @@ impl Render for Studio {
                     .flex()
                     .overflow_hidden()
                     .child(self.tree(cx))
+                    .child(self.tree_edge(cx))
                     .child(
                         div()
                             .flex_1()

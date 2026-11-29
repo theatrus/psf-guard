@@ -215,8 +215,8 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
-- PSF Studio's right pane can be made wider: drag its left edge. Studio
-  remembers the width. Its sliders are laid out in columns, with the
+- PSF Studio's two side panes can be made wider or narrower: drag the
+  edge between a pane and the canvas. Studio remembers both widths. Its sliders are laid out in columns, with the
   name at the left, the slider in the middle and the value at the right,
   so names and values line up from row to row. Some long names are
   shorter: **Protect below** and **Protect above** on a generalized

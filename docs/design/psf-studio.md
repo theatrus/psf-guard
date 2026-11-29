@@ -2524,9 +2524,9 @@ Studio is first idle.
 A slider's row has three columns that line up from row to row
 (`slider_row`): its name, the slider, and its value at the right, with
 room kept at the end of every row for an eyedropper. A name too long for
-its column is cut short, so names are a few words. The right pane's left
-edge drags to set the pane's width, between 280 points and half the
-window; the width is kept in `canvas.json`.
+its column is cut short, so names are a few words. The edge between each
+side pane and the canvas drags to set that pane's width, between 280
+points and half the window; both widths are kept in `canvas.json`.
 
 A drag moves a slider with the pointer; with Shift held it moves a tenth
 as far and carries on from where the slider is (`sliders.rs`). A slider of

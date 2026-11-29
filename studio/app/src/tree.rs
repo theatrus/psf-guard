@@ -10,7 +10,7 @@
 use super::panes::{
     counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, STRETCHES, TEXT,
 };
-use super::{Studio, STEPS_WIDTH};
+use super::Studio;
 use crate::studio_model::{
     channel_label, input_steps, palettes_for, LayerRecord, LayerSource, Row, StageKind, StepKind,
     StepRecord,
@@ -930,7 +930,7 @@ impl Studio {
         div()
             .id("tree")
             .flex_none()
-            .w(px(STEPS_WIDTH))
+            .w(px(self.tree_width))
             .h_full()
             .overflow_y_scroll()
             .flex()

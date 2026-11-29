@@ -25,6 +25,9 @@ pub(super) struct CanvasSettings {
     /// The right pane's width, once a person has dragged it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_width: Option<f32>,
+    /// The left pane's width, once a person has dragged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_width: Option<f32>,
 }
 
 /// The narrowest the right pane goes, and the most of the window it takes.
@@ -75,19 +78,36 @@ impl CanvasSettings {
 }
 
 impl Studio {
-    /// Keeps the right pane's width for the next start.
+    /// Keeps the two panes' widths for the next start.
     pub(super) fn keep_panel_width(&mut self) {
         self.canvas_settings.panel_width = Some(self.panel_width);
+        self.canvas_settings.tree_width = Some(self.tree_width);
         if let Err(error) = self.canvas_settings.write(&file()) {
             self.say(&format!("The pane's width was not saved: {error}"));
         }
     }
 
+    /// The right edge of the left pane: a drag of it sets that pane's
+    /// width.
+    pub(super) fn tree_edge(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Self::pane_edge("tree-edge", "left", super::Drag::Tree, cx)
+    }
+
     /// The left edge of the right pane: a drag of it sets the pane's
     /// width.
     pub(super) fn panel_edge(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        Self::pane_edge("panel-edge", "right", super::Drag::Panel, cx)
+    }
+
+    /// The edge of a pane that a drag moves.
+    fn pane_edge(
+        id: &'static str,
+        side: &'static str,
+        drag: super::Drag,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         div()
-            .id("panel-edge")
+            .id(id)
             .flex_none()
             .w(gpui::px(5.0))
             .h_full()
@@ -95,15 +115,15 @@ impl Studio {
             .bg(rgb(super::panes::BACKGROUND))
             .hover(|edge| edge.bg(rgb(super::panes::SELECTED)))
             .role(gpui::Role::Splitter)
-            .aria_label("Width of the right pane")
+            .aria_label(format!("Width of the {side} pane"))
             .tooltip(super::top_bar::tip(
                 "Pane width",
-                "Drag to make the right pane wider or narrower.",
+                format!("Drag to make the {side} pane wider or narrower."),
             ))
             .on_mouse_down(
                 gpui::MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.drag = Some(super::Drag::Panel);
+                cx.listener(move |this, _, _, cx| {
+                    this.drag = Some(drag);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -188,6 +208,7 @@ mod tests {
         let chosen = CanvasSettings {
             float_tiles: true,
             panel_width: Some(412.0),
+            tree_width: Some(360.0),
         };
         chosen.write(&path).unwrap();
         assert_eq!(CanvasSettings::read(&path), chosen);
