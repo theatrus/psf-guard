@@ -85,6 +85,10 @@ pub(super) const TOOL_PROTECT: &str = icon!(
     r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
 );
 
+/// A tone curve over its axes: the stretch a pane is drawn with.
+pub(super) const STRETCH: &str =
+    icon!(r#"<path d="M3.5 3v13.5H17"/><path d="M3.5 16.5c6.5 0 5-11.5 13-12.5"/>"#);
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -105,6 +109,7 @@ mod tests {
             super::TOOL_HEAL,
             super::TOOL_CROP,
             super::TOOL_PROTECT,
+            super::STRETCH,
         ] {
             assert!(
                 icon.starts_with("<svg ") && icon.ends_with("</svg>"),

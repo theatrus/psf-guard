@@ -1377,6 +1377,9 @@ pub struct Studio {
     view_stretch: serde_json::Value,
     /// Whether the inspector shows the view stretch's settings.
     view_stretch_open: bool,
+    /// Where the View stretch button is in the window, so its panel opens
+    /// under it.
+    view_stretch_button: Rc<Cell<Bounds<Pixels>>>,
     /// Where to write the parity report, until it is written.
     parity_report: Option<PathBuf>,
     /// The levels in the document's pyramid.
@@ -1762,6 +1765,7 @@ impl Studio {
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
+            view_stretch_button: Rc::default(),
             parity_report,
             levels,
             tools,
@@ -2460,6 +2464,8 @@ mod setup;
 mod start;
 #[path = "target_open.rs"]
 mod target_open;
+#[path = "tool_options.rs"]
+mod tool_options;
 #[path = "tools.rs"]
 mod tools;
 #[path = "top_bar.rs"]

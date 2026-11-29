@@ -20,8 +20,9 @@
 //! keeps its word.
 //!
 //! The tools are a strip down the canvas's left edge, as layer editors
-//! have them: a tool acts on the canvas, so it is chosen beside it, and the
-//! inspector is left for the settings of the tool in hand.
+//! have them: a tool acts on the canvas, so it is chosen beside it. The
+//! settings of the tool in hand are in the bar above the canvas
+//! (`tool_options.rs`), and the inspector is left for the selected row.
 
 use super::panes::{brand_mark, BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::{icons, Studio, Tool};
@@ -77,7 +78,7 @@ impl Render for Tip {
 }
 
 /// A tooltip with a control's name and what it does.
-fn tip(
+pub(super) fn tip(
     name: impl Into<SharedString>,
     what: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -113,7 +114,7 @@ impl Look {
 }
 
 /// An icon as GPUI draws it, in `color`.
-fn icon(drawing: &'static str, color: u32) -> gpui::Svg {
+pub(super) fn icon(drawing: &'static str, color: u32) -> gpui::Svg {
     svg()
         .data(drawing.as_bytes())
         .size(px(ICON))
@@ -232,7 +233,7 @@ impl Tool {
         }
     }
 
-    fn icon(self) -> &'static str {
+    pub(super) fn icon(self) -> &'static str {
         match self {
             Tool::Pan => icons::TOOL_PAN,
             Tool::Brush => icons::TOOL_BRUSH,
@@ -243,7 +244,7 @@ impl Tool {
     }
 
     /// What the tool does, in a sentence or two.
-    fn what(self) -> &'static str {
+    pub(super) fn what(self) -> &'static str {
         match self {
             Tool::Pan => "Drag to move the view. Every pane moves together.",
             Tool::Brush => {
@@ -516,10 +517,12 @@ impl Studio {
                 |this| this.view_stretch_open = !this.view_stretch_open,
             )
             .flex_none()
+            .relative()
             .whitespace_nowrap()
+            .child(self.view_stretch_anchor())
             .tooltip(tip(
                 "View stretch",
-                "Shows, in the inspector, the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture.",
+                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture.",
             ))
             .into_any_element(),
         );

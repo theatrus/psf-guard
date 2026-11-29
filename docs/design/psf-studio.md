@@ -1839,9 +1839,9 @@ Not done in the view:
 - **A step's result in the middle of a channel's chain** is shown only for
   the steps the canvas can apply: the background strength, the stretch
   and the Finish steps. Other steps are recorded and not drawn.
-- **The view stretch** is set with **View stretch** in the View toolbar:
-  any of Seiza's stretches but the layered ones, Automatic midtones to
-  start. Studio keeps it while it runs; the document does not, and an
+- **The view stretch** is set with **View stretch** in the top bar, which
+  opens a panel under the button: any of Seiza's stretches but the layered
+  ones, Automatic midtones to start. Studio keeps it while it runs; the document does not, and an
   export leaves a channel nothing stretches linear. It is used only where
   nothing stretches a channel, never in place of a document's stretch. It
   cannot be linked across channels.
@@ -2304,8 +2304,8 @@ to make, not one for what to edit and another for what to look at.
   it is the same layer without the edit, so a before and after of one edit
   compares like with like.
 - A place before an input's stretch is drawn with the view stretch, and
-  the pane's label says so: “Ha · as stacked · view stretch, not saved.”
-  There is no separate stretch choice.
+  the pane's label has a marker that says so (`Place::stretch_shown`): see
+  "Which stretch draws a pane". There is no separate stretch choice.
 
 `Place::view` gives the `View` that `plan` already turned into what a
 canvas draws, so the earlier
@@ -2383,11 +2383,42 @@ of room. Before, the tools were a row of words in the inspector's Tools
 section, below the selected row's controls, and Brush and Protect were
 missing unless the selection allowed them. Now a tool that cannot be used
 is dimmed, and its tooltip says why: the Mask brush needs a row with a
-mask to paint, and Protect a selected Background extraction step. The
-inspector keeps the settings of the tool in hand under **Tool in hand:**
-with the tool's name: Size, Feather, Source, Copy, Blur, Paint or Erase,
-Undo stroke and the mask overlay. With a tool other than Pan in hand that
-section is the inspector's first, above the selected row's controls.
+mask to paint, and Protect a selected Background extraction step.
+**The settings of the tool in hand are in a bar above the canvas**, from
+the tool strip's edge (`tool_options.rs`): the tool's icon and name, then
+Size and Feather for both brushes, Paint or Erase and Opacity for the mask
+brush, and Source and Copy for the heal brush. A tool with no settings
+shows what it does. Each setting's tooltip explains it. The bar is always
+there, so the canvas keeps its size when the tool changes. Before, these
+settings were in the inspector under **Tool in hand**, among the selected
+row's controls, and a person could not tell which belonged to the tool.
+
+**The inspector shows the selected row and nothing else.** What belongs to
+the row's painted mask is part of the document, so it stays there under
+**Painted mask**: Blur, the mask overlay and Undo stroke. With the mask
+brush in hand that block is the inspector's first, above the row's other
+controls.
+
+**View stretch is a panel that floats under its button**, over the canvas.
+The view stretch is a way of looking and no part of the document, so it no
+longer replaces the selected row's controls in the inspector. The panel
+says it is not saved or exported, and closes with its button, its close
+button or Escape.
+
+#### Which stretch draws a pane
+
+Each pane's label has a marker of the stretch the pane is drawn with
+(`StretchShown`):
+
+| Marker | When | Look |
+|---|---|---|
+| **Document stretch** | Every input the pane draws has a Stretch step at that place | Quiet |
+| **View stretch** | No input the pane draws is stretched there, so each is drawn with the view stretch | Lit; click to open the View stretch panel |
+| **Document + view stretch** | Some inputs are stretched there and some are not | Lit; click to open the View stretch panel |
+
+A pane that draws no input, such as a mask, has no marker. The marker's
+tooltip says how many inputs the view stretch draws and that the view
+stretch is not saved or exported.
 
 The control socket has `hover` (the pointer moves to a window point with
 no button held, so the control there shows its tooltip) and `resize` (the
@@ -2414,7 +2445,7 @@ stretch different samples.
 ### The mask overlay
 
 The selected row's mask, or a heal's stroke, can be drawn over the image
-in red. The overlay button under **Tool in hand** in the inspector switches it on and off;
+in red. **Overlay** under **Painted mask** in the inspector switches it on and off;
 picking the mask brush switches it on. Hiding the overlay does not change
 the mask. A stroke shows while it is being drawn either way.
 

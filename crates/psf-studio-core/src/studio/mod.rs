@@ -72,7 +72,7 @@ pub use palette::{
     layer_name, palettes_for, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
-pub use place::{input_steps, panes, InputStep, Place, Row, Split};
+pub use place::{input_steps, panes, InputStep, Place, Row, Split, StretchShown};
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};

@@ -231,6 +231,42 @@ fn a_place_before_the_stretch_is_labelled_as_a_preview() {
         PlannedStretch::Document(vec![last, second_id])
     );
     assert!(before.label(&document).ends_with("view stretch, not saved"));
+
+    // The pane's marker says which stretch draws it, and the name leaves
+    // the stretch out.
+    assert_eq!(before.stretch_shown(&document), Some(StretchShown::View));
+    assert!(!before.name(&document).contains("view stretch"));
+    assert_eq!(
+        stretched.stretch_shown(&document),
+        Some(StretchShown::Document)
+    );
+    assert_eq!(stretched.name(&document), stretched.label(&document));
+    // With one of the three inputs not stretched, the final picture is
+    // drawn with both.
+    let mut partly = document.clone();
+    let stretches: Vec<Uuid> = input_steps(&partly, "oiii")
+        .into_iter()
+        .filter(|row| {
+            partly
+                .step(row.id)
+                .is_some_and(|(stage, _)| stage == StageKind::Stretch)
+        })
+        .map(|row| row.id)
+        .collect();
+    assert!(!stretches.is_empty());
+    for id in stretches {
+        partly.remove_step(id);
+    }
+    assert_eq!(
+        Place::Final.stretch_shown(&partly),
+        Some(StretchShown::Both { view: 1, of: 3 })
+    );
+    assert_eq!(
+        Place::Final.stretch_shown(&document),
+        Some(StretchShown::Document)
+    );
+    // A mask draws no input.
+    assert_eq!(Place::Mask(Uuid::new_v4()).stretch_shown(&document), None);
 }
 
 #[test]

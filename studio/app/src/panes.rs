@@ -43,6 +43,9 @@ pub(super) const TEXT: u32 = 0xd8dee6;
 pub(super) const QUIET: u32 = 0x8a93a0;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
+/// The ground of a pane's marker while the view stretch draws the pane:
+/// what is shown is not what the document keeps.
+pub(super) const VIEW_ONLY: u32 = 0x5b4b8a;
 
 /// The adjustments offered in the Combine stage, for one layer or for the
 /// layers beneath: the name and what the canvas does.
@@ -4556,7 +4559,9 @@ impl Studio {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(shown.label(&self.document))
+                            .flex_wrap()
+                            .child(shown.name(&self.document))
+                            .children(self.stretch_marker(index, &shown, cx))
                             .child(Self::act(
                                 if pinned { "Pinned" } else { "Pin" },
                                 ("pin", index),
@@ -4598,6 +4603,7 @@ impl Render for Studio {
         #[cfg(windows)]
         let bitmap = self.windows_canvas(window);
         let server_panel = self.server_panel(window, cx);
+        let view_stretch = self.view_stretch_panel(window, cx);
         div()
             .size_full()
             .relative()
@@ -4620,7 +4626,12 @@ impl Render for Studio {
             // The bracket keys size and feather the brush in hand. A text
             // field takes its keys first and stops them there.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if this.press_brush_key(&event.keystroke) {
+                // Escape closes the View stretch panel.
+                let closes = this.view_stretch_open && event.keystroke.key == "escape";
+                if closes {
+                    this.view_stretch_open = false;
+                }
+                if closes || this.press_brush_key(&event.keystroke) {
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -4637,67 +4648,99 @@ impl Render for Studio {
                     .flex()
                     .overflow_hidden()
                     .child(self.tree(cx))
-                    // The tools, beside the canvas they act on.
-                    .child(self.tool_strip(cx))
                     .child(
-                        div().flex_1().h_full().flex().flex_col().child(
-                            div()
-                                .flex_1()
-                                .w_full()
-                                .relative()
-                                .children(bitmap)
-                                .child(
-                                    // In front of the picture, so
-                                    // GPUI receives the mouse there. It
-                                    // also reports the canvas's size.
-                                    div()
-                                        .absolute()
-                                        .size_full()
-                                        .top_0()
-                                        .left_0()
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(Self::canvas_down),
-                                        )
-                                        .on_mouse_move(cx.listener(Self::mouse_move))
-                                        .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-                                        .on_scroll(cx.listener(Self::scroll))
-                                        .capture_pinch(cx.listener(Self::pinch))
-                                        .child(
-                                            canvas(
-                                                move |bounds, _, _| {
-                                                    canvas_bounds.set(bounds);
-                                                    let size = (
-                                                        (f32::from(bounds.size.width)
-                                                            * scale_factor)
-                                                            .round()
-                                                            as u32,
-                                                        (f32::from(bounds.size.height)
-                                                            * scale_factor)
-                                                            .round()
-                                                            as u32,
-                                                    );
-                                                    let known = handle
-                                                        .read(|shared| shared.canvas.surface_size);
-                                                    if known != size {
-                                                        handle.edit(|canvas| {
-                                                            canvas.surface_size = size
-                                                        });
-                                                    }
-                                                },
-                                                |_, _, _, _| {},
-                                            )
-                                            .size_full(),
-                                        )
-                                        .children(self.pane_labels(cx))
-                                        .children(self.loupe_panel()),
-                                )
-                                .when(self.setup_open, |area| area.child(self.setup_view(cx))),
-                        ),
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            // The settings of the tool in hand, above the
+                            // strip the tool is chosen from.
+                            .child(self.tool_options_bar(cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .w_full()
+                                    .flex()
+                                    .overflow_hidden()
+                                    // The tools, beside the canvas they act on.
+                                    .child(self.tool_strip(cx))
+                                    .child(
+                                        div().flex_1().h_full().flex().flex_col().child(
+                                            div()
+                                                .flex_1()
+                                                .w_full()
+                                                .relative()
+                                                .children(bitmap)
+                                                .child(
+                                                    // In front of the picture, so
+                                                    // GPUI receives the mouse there. It
+                                                    // also reports the canvas's size.
+                                                    div()
+                                                        .absolute()
+                                                        .size_full()
+                                                        .top_0()
+                                                        .left_0()
+                                                        .on_mouse_down(
+                                                            MouseButton::Left,
+                                                            cx.listener(Self::canvas_down),
+                                                        )
+                                                        .on_mouse_move(
+                                                            cx.listener(Self::mouse_move),
+                                                        )
+                                                        .on_mouse_up(
+                                                            MouseButton::Left,
+                                                            cx.listener(Self::mouse_up),
+                                                        )
+                                                        .on_scroll(cx.listener(Self::scroll))
+                                                        .capture_pinch(cx.listener(Self::pinch))
+                                                        .child(
+                                                            canvas(
+                                                                move |bounds, _, _| {
+                                                                    canvas_bounds.set(bounds);
+                                                                    let size = (
+                                                                        (f32::from(
+                                                                            bounds.size.width,
+                                                                        ) * scale_factor)
+                                                                            .round()
+                                                                            as u32,
+                                                                        (f32::from(
+                                                                            bounds.size.height,
+                                                                        ) * scale_factor)
+                                                                            .round()
+                                                                            as u32,
+                                                                    );
+                                                                    let known =
+                                                                        handle.read(|shared| {
+                                                                            shared
+                                                                                .canvas
+                                                                                .surface_size
+                                                                        });
+                                                                    if known != size {
+                                                                        handle.edit(|canvas| {
+                                                                            canvas.surface_size =
+                                                                                size
+                                                                        });
+                                                                    }
+                                                                },
+                                                                |_, _, _, _| {},
+                                                            )
+                                                            .size_full(),
+                                                        )
+                                                        .children(self.pane_labels(cx))
+                                                        .children(self.loupe_panel()),
+                                                )
+                                                .when(self.setup_open, |area| {
+                                                    area.child(self.setup_view(cx))
+                                                }),
+                                        ),
+                                    ),
+                            ),
                     )
                     .child(self.inspector(cx))
                     .when(self.start_shown(), |area| area.child(self.start_page(cx))),
             )
+            .children(view_stretch)
             .children(server_panel)
     }
 }

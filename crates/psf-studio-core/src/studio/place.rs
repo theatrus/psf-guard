@@ -276,9 +276,44 @@ impl Place {
         }
     }
 
+    /// Which stretch draws this place: the document's Stretch steps, the
+    /// view stretch, or both. `None` for a place that draws no input, such
+    /// as a mask.
+    pub fn stretch_shown(&self, document: &Document) -> Option<StretchShown> {
+        if matches!(self, Place::Mask(_) | Place::LayerMask(_)) {
+            return None;
+        }
+        // Two layers of one input count once.
+        let mut inputs: Vec<(String, bool)> = Vec::new();
+        for channel in plan(document, &self.view()).channels {
+            if !inputs.iter().any(|(name, _)| *name == channel.channel) {
+                inputs.push((channel.channel, channel.stretch == PlannedStretch::Preview));
+            }
+        }
+        let view = inputs.iter().filter(|(_, previewed)| *previewed).count();
+        match (view, inputs.len()) {
+            (_, 0) => None,
+            (0, _) => Some(StretchShown::Document),
+            (view, of) if view == of => Some(StretchShown::View),
+            (view, of) => Some(StretchShown::Both { view, of }),
+        }
+    }
+
     /// A short label for the pane: what it shows, up to where, and whether
     /// the stretch is the document's or a preview.
     pub fn label(&self, document: &Document) -> String {
+        let what = self.name(document);
+        match self.stretch_shown(document) {
+            Some(StretchShown::View | StretchShown::Both { .. }) => {
+                format!("{what} · view stretch, not saved")
+            }
+            Some(StretchShown::Document) | None => what,
+        }
+    }
+
+    /// What the pane shows and up to where, without the stretch it is
+    /// drawn with: [`Self::stretch_shown`] gives that.
+    pub fn name(&self, document: &Document) -> String {
         let finish = &document.stage(StageKind::Finish).steps;
         let step_name = |id: &Uuid| {
             document
@@ -295,7 +330,7 @@ impl Place {
                     layer.name.clone()
                 })
         };
-        let what = match self {
+        match self {
             Place::Input {
                 channel,
                 after: None,
@@ -354,16 +389,43 @@ impl Place {
             Place::Combined => "Combined · before Finish".to_string(),
             Place::Finish(step) => format!("Combined · after {}", step_name(step)),
             Place::Final => "Final picture".to_string(),
-        };
-        let planned = plan(document, &self.view());
-        let previewed = planned
-            .channels
-            .iter()
-            .any(|channel| channel.stretch == PlannedStretch::Preview);
-        if previewed {
-            format!("{what} · view stretch, not saved")
-        } else {
-            what
+        }
+    }
+}
+
+/// Which stretch a pane is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StretchShown {
+    /// Every input drawn is drawn with the document's Stretch steps, as an
+    /// export has it.
+    Document,
+    /// No input drawn is stretched by the document at this place: each is
+    /// drawn with the view stretch, which is not saved.
+    View,
+    /// `view` of the `of` inputs drawn are not stretched by the document
+    /// at this place and are drawn with the view stretch; the others are
+    /// drawn with the document's.
+    Both { view: usize, of: usize },
+}
+
+impl StretchShown {
+    /// The marker's words in a pane's label.
+    pub fn words(self) -> &'static str {
+        match self {
+            StretchShown::Document => "Document stretch",
+            StretchShown::View => "View stretch",
+            StretchShown::Both { .. } => "Document + view stretch",
+        }
+    }
+
+    /// What the marker means, as a sentence or two.
+    pub fn explained(self) -> String {
+        match self {
+            StretchShown::Document => "This pane is drawn with the document's Stretch steps, as an export has it.".to_string(),
+            StretchShown::View => "Nothing in the document stretches what this pane shows, so it is drawn with the View stretch. The View stretch is for looking only: it is not saved or exported. Click to change it.".to_string(),
+            StretchShown::Both { view, of } => format!(
+                "{view} of the {of} inputs this pane shows have no Stretch step here and are drawn with the View stretch, which is not saved or exported. The others are drawn with the document's Stretch steps. Click to change the View stretch."
+            ),
         }
     }
 }

@@ -281,6 +281,11 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // Opens or closes the View stretch panel: `open`.
+            "view_stretch" => {
+                self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
+                Ok(json!({ "open": self.view_stretch_open }))
+            }
             "show_clipping" => {
                 let on = params["on"].as_bool().unwrap_or(true);
                 self.canvas.edit(|canvas| canvas.show_clipping = on);

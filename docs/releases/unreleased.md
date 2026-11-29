@@ -62,8 +62,23 @@
   after, final, Wipe and Single.
 - PSF Studio's tools (Pan, Mask brush, Heal, Crop, Protect) are a strip of
   icons at the canvas's left edge. A tool that cannot be used with the
-  selected row is dimmed, and its tooltip says why. The inspector shows
-  the settings of the tool in hand, first when the tool has any.
+  selected row is dimmed, and its tooltip says why.
+- The settings of the tool in hand are in a bar above PSF Studio's canvas,
+  beside the tool's icon and name: Size and Feather for the brushes, Paint
+  or Erase and Opacity for the mask brush, Source and Copy for the heal
+  brush. Hold the pointer over a setting to read what it does. They were in
+  the inspector among the selected row's controls. The inspector now shows
+  the selected row only; a row's mask has its Blur, **Overlay** and **Undo
+  stroke** there under **Painted mask**.
+- **View stretch** in PSF Studio opens a panel under its button and no
+  longer replaces the selected row's controls. Close it with the button,
+  the panel's close button or Escape. The view stretch is for looking
+  only: it is not saved with the picture or exported.
+- Each pane's label in PSF Studio shows which stretch the pane is drawn
+  with: **Document stretch** when the picture's own Stretch steps draw it,
+  as an export has it, or a lit **View stretch** when nothing stretches
+  what the pane shows yet. Click a lit marker to open the View stretch
+  panel.
 - The **Editing** line above PSF Studio's canvas starts with the name of
   what is selected, then says in a few words what it is and what it
   changes: "Local contrast · adjustment of the layers beneath it" in place

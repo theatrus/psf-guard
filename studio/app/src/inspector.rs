@@ -2302,55 +2302,6 @@ impl Studio {
             ))
     }
 
-    /// The view stretch: what draws a channel nothing stretches yet, for
-    /// looking only.
-    fn inspect_view_stretch(&self, cx: &mut Context<Self>) -> AnyElement {
-        let kind = self.view_stretch["type"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let kinds = STRETCHES
-            .iter()
-            .enumerate()
-            .map(|(index, (name, label))| {
-                let name = *name;
-                Self::pick(
-                    *label,
-                    ("view-stretch-kind", index),
-                    name == kind,
-                    cx,
-                    move |this| this.view_stretch = new_stretch(name),
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut block = column()
-            .child(Self::title(
-                "View stretch",
-                "For looking only. Not saved or exported.",
-            ))
-            .child(Self::field(
-                "Stretch",
-                self.menu("view-stretch-kind", "Kind", kinds, cx),
-            ));
-        for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
-            let value = self.view_stretch[*key].as_f64().unwrap_or(*low);
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:.2}"),
-                SliderId::ViewStretchParam(index),
-                ((value - low) / (high - low)) as f32,
-                cx,
-            ));
-        }
-        block
-            .child(Self::act("Done", "view-stretch-done", false, cx, |this| {
-                this.view_stretch_open = false
-            }))
-            .children(Self::help(
-                "The view stretch draws a channel that nothing in the view stretches yet: before the Stretch stage, or a channel with no Stretch step. A channel the document stretches is always drawn with the document's stretch. The view stretch only changes what you see: the document does not keep it, and an export leaves such a channel linear.",
-            ))
-            .into_any_element()
-    }
-
     fn inspect_final(&self, cx: &mut Context<Self>) -> AnyElement {
         column()
             .child(Self::title("Final picture", "Every step of the document."))
@@ -2474,7 +2425,7 @@ impl Studio {
     }
 
     /// Where a heal stroke goes, for the selected row.
-    fn heal_target(&self) -> String {
+    pub(super) fn heal_target(&self) -> String {
         match &self.selected {
             Row::Input(channel) | Row::InputStep { channel, .. } => {
                 format!("the {} input only", channel_label(channel))
@@ -2495,76 +2446,6 @@ impl Studio {
                 "the whole picture".to_string()
             }
         }
-    }
-
-    /// The Heal tool's choices: where strokes copy from, and whether the
-    /// copy is matched to the place healed.
-    fn heal_options(&self, cx: &mut Context<Self>) -> gpui::Div {
-        use super::heal::{offset_words, HealPick};
-        let picking = self.heal_pick == Some(HealPick::Next);
-        let set = self.heal_source.is_some() || self.heal_offset.is_some();
-        let automatic = !set && !picking;
-        let matches = self.heal_matches;
-        let key = if cfg!(windows) { "Alt" } else { "Option" };
-        let source = if picking {
-            "Click the picture where the next stroke should copy from.".to_string()
-        } else if self.heal_source.is_some() {
-            "The next stroke copies from the cross on the picture. Later strokes copy from the same distance and direction.".to_string()
-        } else if let Some(offset) = self.heal_offset {
-            match offset_words(offset) {
-                Some(words) => format!(
-                    "Strokes copy from {words} of the brush. The second circle at the pointer shows where."
-                ),
-                None => "Strokes copy from the healed pixels themselves.".to_string(),
-            }
-        } else {
-            format!(
-                "Studio chooses where each stroke copies from: a nearby area like the stroke's surroundings, with no star in it. To choose the source yourself, click Pick a point and then the picture, or {key}-click the picture."
-            )
-        };
-        column()
-            .child(Self::field(
-                "Source",
-                Self::segmented()
-                    .child(Self::act(
-                        "Automatic",
-                        "heal-source-automatic",
-                        automatic,
-                        cx,
-                        |this| {
-                            this.heal_source = None;
-                            this.heal_offset = None;
-                            this.heal_pick = None;
-                        },
-                    ))
-                    .child(Self::act(
-                        "Pick a point",
-                        "heal-source-pick",
-                        !automatic,
-                        cx,
-                        |this| this.heal_pick = Some(HealPick::Next),
-                    )),
-            ))
-            .children(Self::help(source))
-            .child(Self::field(
-                "Copy",
-                Self::segmented()
-                    .child(Self::act(
-                        "Matched",
-                        "heal-copy-matched",
-                        matches,
-                        cx,
-                        |this| this.heal_matches = true,
-                    ))
-                    .child(Self::act("Exact", "heal-copy-exact", !matches, cx, |this| {
-                        this.heal_matches = false
-                    })),
-            ))
-            .children(Self::help(if matches {
-                "Matched: the copy keeps the source's grain and takes the brightness and color around the stroke, all along it."
-            } else {
-                "Exact: the copy is the source as it is, as a clone brush copies."
-            }))
     }
 
     /// A selected heal's choices: its source, and whether its copy is
@@ -2664,131 +2545,10 @@ impl Studio {
         )
     }
 
-    /// The settings of the tool in hand. The tool itself is chosen in the
-    /// strip beside the canvas.
-    fn tools(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let can_mask = self.can_mask();
-        let help = match self.tool {
-            Tool::Pan => "Drag to move the view. Every pane moves together.".to_string(),
-            Tool::Brush => {
-                "Drag to paint the selected row's mask. The circle at the pointer is the brush."
-                    .to_string()
-            }
-            Tool::Heal => format!(
-                "Drag over a blemish. Each stroke becomes a Heal step of {}.",
-                self.heal_target()
-            ),
-            Tool::Crop => {
-                "Drag a rectangle over the picture. Studio crops the picture to it.".to_string()
-            }
-            Tool::Protect => {
-                "Press at a region's centre and drag out to set its width and height. The background extraction keeps it out of the sky it measures.".to_string()
-            }
-        };
-        let brushing = self.brushing();
-        let painting = self.tool == Tool::Brush && can_mask;
-        let removes = self.brush_removes;
-        let target = self.mask_target();
-        let blur = self.brush_blur();
-        let has_mask = self.mask_blur().is_some();
-        let feather = self.brush_feather;
-        column()
-            // The tool in hand, by its name in the strip beside the canvas.
-            .child(Self::heading(format!("Tool in hand: {}", self.tool.name())))
-            .children(Self::help(help))
-            .when(brushing, |pane| {
-                pane.child(self.labelled_slider(
-                    format!("Size {:.0} px", self.brush_size),
-                    SliderId::BrushSize,
-                    super::brush::size_position(self.brush_size),
-                    cx,
-                ))
-                .child(self.labelled_slider(
-                    format!("Feather {:.0}%", feather * 100.0),
-                    SliderId::BrushFeather,
-                    feather,
-                    cx,
-                ))
-                .children(Self::help(
-                    "Size is the brush's radius on screen, so the brush covers more of the picture when the view is zoomed out. Feather is the share of that radius over which a stroke's edge fades; the inner circle at the pointer marks where the fade starts. Press [ or ] to change Size, and Shift with [ or ] to change Feather.",
-                ))
-            })
-            .when(self.tool == Tool::Heal, |pane| pane.child(self.heal_options(cx)))
-            .when(painting, |pane| {
-                pane.child(Self::field(
-                    "Brush",
-                    Self::segmented()
-                        .child(Self::act("Paint", "brush-paints", !removes, cx, |this| {
-                            this.brush_removes = false
-                        }))
-                        .child(Self::act("Erase", "brush-erases", removes, cx, |this| {
-                            this.brush_removes = true
-                        })),
-                ))
-                .child(self.labelled_slider(
-                    format!("Opacity {:.0}%", self.brush_opacity * 100.0),
-                    SliderId::BrushOpacity,
-                    self.brush_opacity,
-                    cx,
-                ))
-                .children(Self::help(if removes {
-                    "Opacity is how far a stroke lowers the mask: at 100% to none, at 40% to 60% at most. A stroke is that strong along its whole length, and a second stroke at the same Opacity over it changes nothing more."
-                } else {
-                    "Opacity is the level a stroke raises the mask to: at 40%, what is behind the mask applies at 40% there. A stroke is that strong along its whole length, and it lowers nothing that is fuller already."
-                }))
-            })
-            .when(self.can_undo_stroke(), |pane| {
-                pane.child(Self::field(
-                    "",
-                    Self::act("Undo stroke", "undo-stroke", false, cx, move |this| {
-                        if let Some(target) = target {
-                            this.document.remove_last_stroke(target);
-                        }
-                    }),
-                ))
-            })
-            .when_some(blur, |pane, blur| {
-                pane.child(self.labelled_slider(
-                    format!("Blur {blur:.0} px"),
-                    SliderId::MaskBlur,
-                    super::brush::blur_position(blur),
-                    cx,
-                ))
-                .children(Self::help(if has_mask {
-                    "Blur softens the edge of every stroke of this mask, by this many pixels of the picture. The strokes are kept as painted."
-                } else {
-                    "Blur softens the edge of every stroke of a mask, by this many pixels of the picture. This row has no painted mask yet: its first stroke makes one with this Blur."
-                }))
-            })
-            .when(can_mask || self.has_strokes(), |pane| {
-                let shown = self.mask_shown;
-                pane.child(Self::act(
-                    if shown {
-                        "Overlay on"
-                    } else {
-                        "Overlay off"
-                    },
-                    "mask-shown",
-                    shown,
-                    cx,
-                    move |this| this.mask_shown = !shown,
-                ))
-                .children(Self::help(
-                    "The overlay marks where the selected row's mask is painted. Hiding it does not change the mask.",
-                ))
-            })
-            .when(!can_mask, |pane| {
-                pane.children(Self::help(
-                    "Mask brush: select a layer, a layer's adjustment or a Finish step.",
-                ))
-            })
-    }
-
     // ---- the pane -------------------------------------------------------
 
     pub(super) fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = match self.selected.clone() {
-            _ if self.view_stretch_open => self.inspect_view_stretch(cx),
             Row::Input(channel) => self.inspect_input(&channel, cx),
             Row::InputStep { channel, step } => self.inspect_input_step(&channel, step, cx),
             Row::Layer(id) => match self.layer(id) {
@@ -2809,6 +2569,7 @@ impl Studio {
             Row::Finish(step) => self.inspect_finish(step, cx),
             Row::Final => self.inspect_final(cx),
         };
+        let brushing = self.tool == Tool::Brush;
         div()
             .id("inspector")
             .flex_none()
@@ -2820,12 +2581,13 @@ impl Studio {
             .gap_2()
             .p_3()
             .bg(rgb(PANE))
-            // A tool with settings shows them first, where a person looks
-            // after taking it in hand; the selected row's controls follow.
-            // Pan has none, so its section stays below the row's.
-            .when(self.tool != Tool::Pan, |pane| pane.child(self.tools(cx)))
+            // The tool in hand's settings are in the bar above the canvas.
+            // The row's painted mask is the row's, so it is here: first
+            // while the mask brush is in hand, where a person looks while
+            // painting, and after the row's other controls otherwise.
+            .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
             .child(controls)
-            .when(self.tool == Tool::Pan, |pane| pane.child(self.tools(cx)))
+            .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {
                 column().children(
