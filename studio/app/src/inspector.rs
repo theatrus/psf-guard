@@ -19,9 +19,10 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 6] = [
+const FINISH_STEPS: [(&str, Accepts); 7] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
+    (crate::tone_curve_step::OPERATION, Accepts::Display),
     (crate::color_steps::MIXER, Accepts::Display),
     (crate::color_steps::GRADING, Accepts::Display),
     ("Curves", Accepts::Display),
@@ -128,7 +129,7 @@ impl Studio {
 
     /// The layers list's menu that adds an adjustment layer: exposure,
     /// curves, saturation and green reduction, an output stretch, Tone and
-    /// color, a color mixer or a color grading. It goes right above the
+    /// color, a tone curve, a color mixer or a color grading. It goes right above the
     /// selected layer, or on top of every layer when no layer is selected.
     pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
         let mut picks: Vec<_> = ADJUSTMENTS
@@ -161,6 +162,12 @@ impl Studio {
                             operation: name.to_string(),
                             accepts,
                             settings: crate::tone_step::new_settings(),
+                        })
+                    } else if name == crate::tone_curve_step::OPERATION {
+                        StepRecord::new(StepKind::Operation {
+                            operation: name.to_string(),
+                            accepts,
+                            settings: crate::tone_curve_step::new_settings(),
                         })
                     } else if crate::color_steps::is_color_step(name) {
                         StepRecord::new(StepKind::Operation {
@@ -283,6 +290,13 @@ impl Studio {
                 ..
             } if crate::color_steps::is_color_step(operation) => {
                 Some(self.color_controls(operation, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == crate::tone_curve_step::OPERATION => {
+                Some(self.curve_controls(id, settings, cx))
             }
             StepKind::Operation {
                 operation,

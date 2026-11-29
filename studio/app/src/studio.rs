@@ -120,9 +120,10 @@ enum SliderId {
     /// list of its settings.
     DeconvolutionParam(usize),
     /// One control of the selected Tone and color step, by its place in
-    /// [`seiza_compose::tone::CONTROLS`], or of the selected Color mixer
-    /// or Color grading step, by its place in
-    /// [`crate::color_steps::controls`].
+    /// [`seiza_compose::tone::CONTROLS`]; of the selected Color mixer or
+    /// Color grading step, by its place in
+    /// [`crate::color_steps::controls`]; or of the selected Tone curve
+    /// step, as [`crate::tone_curve_step::slider`] counts them.
     FinishParam(usize),
     /// One setting of the narrowband balance, by its place in
     /// [`panes::BALANCE_CONTROLS`].
@@ -174,6 +175,9 @@ enum SliderId {
 #[derive(Clone, Copy)]
 enum Drag {
     Slider(SliderId),
+    /// A control point of the selected Tone curve step, by its place in
+    /// the curve's points.
+    CurvePoint(usize),
     Canvas(Point<Pixels>),
     /// The divider of a wipe.
     Divider,
@@ -1221,6 +1225,11 @@ pub struct Studio {
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Where each slider was last drawn, made as a slider is first drawn.
     slider_bounds: RefCell<HashMap<SliderId, Rc<Cell<Bounds<Pixels>>>>>,
+    /// Where the Tone curve step's editor was last drawn.
+    curve_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// How many presses the curve editor has taken: a press and its drag
+    /// are one edit to undo.
+    curve_press: u64,
     tool: Tool,
     /// Whether the loupe follows the pointer over the canvas.
     loupe_on: bool,
@@ -1720,6 +1729,8 @@ impl Studio {
             canvas,
             canvas_bounds: Rc::default(),
             slider_bounds: RefCell::default(),
+            curve_bounds: Rc::default(),
+            curve_press: 0,
             tool: Tool::Pan,
             loupe_on: false,
             loupe_at: None,
@@ -2018,6 +2029,10 @@ impl Studio {
         match self.drag {
             Some(Drag::Slider(id)) => {
                 self.set_slider(id, event.position.x);
+                cx.notify();
+            }
+            Some(Drag::CurvePoint(index)) => {
+                self.curve_dragged(index, event.position);
                 cx.notify();
             }
             Some(Drag::Divider) => {
@@ -2591,6 +2606,8 @@ mod calibrate;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;
+#[path = "curve_editor.rs"]
+mod curve_editor;
 #[path = "editor.rs"]
 mod editor;
 #[path = "export.rs"]

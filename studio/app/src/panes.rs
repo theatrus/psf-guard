@@ -24,7 +24,7 @@ use crate::studio_model::{
     LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, Row, SharedMask, Split, StackEntry,
     StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{color_steps, output_stretch, tone_step};
+use crate::{color_steps, output_stretch, tone_curve_step, tone_step};
 use gpui::{
     canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
     Rgba, SharedString, Window,
@@ -525,6 +525,7 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
                 || operation == "Saturation"
                 || operation == tone_step::OPERATION
                 || color_steps::is_color_step(operation)
+                || operation == tone_curve_step::OPERATION
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
                     && output_stretch::config_of(settings)
@@ -854,6 +855,13 @@ fn finish_kind(
         },
         StepKind::Operation { operation, .. } if operation == "Saturation" => {
             FinishKind::Saturation(amount(step))
+        }
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } if operation == tone_curve_step::OPERATION => {
+            FinishKind::ToneCurve(tone_curve_step::from_settings(settings))
         }
         StepKind::Operation {
             operation,
@@ -3830,7 +3838,12 @@ impl Studio {
                     return;
                 };
                 let mut settings = settings.clone();
-                if color_steps::is_color_step(operation) {
+                if operation == tone_curve_step::OPERATION {
+                    let curve = tone_curve_step::from_settings(&settings);
+                    settings = tone_curve_step::to_settings(&tone_curve_step::with_slider(
+                        &curve, index, position,
+                    ));
+                } else if color_steps::is_color_step(operation) {
                     let Some(control) = color_steps::controls(operation).into_iter().nth(index)
                     else {
                         return;

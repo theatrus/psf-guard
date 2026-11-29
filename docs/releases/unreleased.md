@@ -6,6 +6,17 @@
 
 ## Changes
 
+- PSF Studio has a **Tone curve** adjustment layer under **Add ›
+  Adjustment**, with a curve editor in the right pane. The editor draws
+  the curve over a histogram of the brightness the layer receives. Click
+  the curve to add a point, drag a point to move it, and drag it out of
+  the square to remove it; a curve has up to 16 points and never turns
+  back. Under the editor, **Shadows**, **Darks**, **Lights** and
+  **Highlights** each brighten or darken one part of the range, and
+  **Shadows end**, **Darks end** and **Lights end** move where the parts
+  meet. **Applies to** chooses **Luminance**, which keeps each pixel's
+  color, or **RGB**. An HDR picture keeps its highlights: brightness above
+  SDR white continues along the curve's slope at white.
 - PSF Studio has two new adjustment layers under **Add › Adjustment**,
   modeled on Lightroom's color panels. **Color mixer** changes the hue,
   saturation and luminance of red, orange, yellow, green, aqua, blue,

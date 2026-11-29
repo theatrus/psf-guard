@@ -34,6 +34,9 @@ mod output_stretch;
 mod store_tiles;
 #[cfg(any(target_os = "macos", windows))]
 mod studio;
+/// The Tone curve step's settings, and what its editor does to them.
+#[cfg(any(target_os = "macos", windows))]
+mod tone_curve_step;
 /// The Tone and color step's settings.
 #[cfg(any(target_os = "macos", windows))]
 mod tone_step;

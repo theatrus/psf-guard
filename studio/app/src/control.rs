@@ -636,6 +636,35 @@ impl Studio {
                 }
                 None => Err("`step` (an id) is needed".to_string()),
             },
+            // A control point added to a Tone curve step at a
+            // brightness the step receives, as a pick in the picture adds
+            // one: `step` and `brightness`, from 0 to 1.
+            "curve_pick" => match (uuid_param(params, "step"), params["brightness"].as_f64()) {
+                (Ok(step), Some(brightness)) => {
+                    let added = self.add_curve_point_at_brightness(step, brightness as f32);
+                    Ok(json!({ "added": added }))
+                }
+                (Err(error), _) => Err(error),
+                (_, None) => Err("`brightness` (0 to 1) is needed".to_string()),
+            },
+            // A press on the selected Tone curve step's editor and a drag
+            // from it, as the pointer makes them: `from`, then each of
+            // `to`, places on the curve's graph (the brightness received
+            // across, the curve's value up, 0 to 1 inside the square).
+            "curve_drag" => {
+                let place = |value: &Value| -> Option<[f32; 2]> {
+                    Some([value[0].as_f64()? as f32, value[1].as_f64()? as f32])
+                };
+                let to: Option<Vec<[f32; 2]>> = match &params["to"] {
+                    Value::Null => Some(Vec::new()),
+                    Value::Array(places) => places.iter().map(place).collect(),
+                    _ => None,
+                };
+                match (place(&params["from"]), to) {
+                    (Some(from), Some(to)) => self.control_curve_drag(from, &to),
+                    _ => Err("`from` ([x, y]) is needed, and `to` is a list of [x, y]".to_string()),
+                }
+            }
             "set_headroom" => {
                 // A number of stops makes the picture HDR; null makes it SDR.
                 let stops = params["stops"]

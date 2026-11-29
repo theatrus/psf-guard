@@ -1946,6 +1946,46 @@ gains a subject for one layer and for the stack up to a layer, beside one
 channel and Combined. Finish steps become adjustment layers at the top of
 the stack, so there is one way to adjust and not two.
 
+**Tone curve** (2026-11-29) is an adjustment layer of this kind, modeled
+on Lightroom's Tone Curve. Seiza's `seiza_compose::curve::ToneCurve` draws
+it; the step's settings are the curve as Seiza serializes it (`shadows`,
+`darks`, `lights`, `highlights`, `splits`, `points`, `channels`), read and
+written by `studio/app/src/tone_curve_step.rs`.
+
+- **Regions:** Shadows, Darks, Lights and Highlights, each from -1 to 1,
+  bend the curve within one part of the range, and three splits set where
+  the parts meet (0.25, 0.5 and 0.75 at first). The curve meets the
+  diagonal at each split, so a region changes nothing outside its part.
+- **Point curve:** up to 16 points joined by a monotone curve, with no
+  overshoot between points.
+- **Order:** the regions apply first and the point curve to their result,
+  on the canvas and in exports. The splits are then brightnesses the layer
+  receives, where the editor's histogram shows them.
+- **Applies to:** the luminance, with each pixel's color kept, or red,
+  green and blue alike.
+- **Above SDR white** the curve continues along its slope at white, at
+  least 1, so an HDR picture's highlights keep their order.
+
+The editor (`studio/app/src/curve_editor.rs`) is a 256-pixel square: the
+curve over a faint histogram, a vertical line at each split, and the
+control points. A press takes the point under it or adds one on the curve
+at that brightness; a drag moves it between the points beside it; a drag
+well out of the square removes it. A press and its drag are one edit to
+undo. A point is kept as the regions' value at its brightness and the
+value it becomes, so the editor draws it where the regions give that
+value (`ToneCurve::place_of`).
+
+The histogram behind the curve is of the brightness the layer receives.
+Studio samples the layer's result, not what it receives, so the editor
+takes each bin of the result's histogram back through the curve at the
+layer's opacity (`tone_curve_step::received_histogram`). That is exact for
+the channel the curve maps while no mask limits the layer, and close
+otherwise. Sampling the picture beneath the layer would replace it.
+
+`Studio::add_curve_point_at_brightness` adds a point at a brightness the
+layer receives, for the eyedropper; the control socket's `curve_pick`
+calls it. The eyedropper's button is not wired to it yet.
+
 **Color mixer** and **Color grading** (2026-11-28) are adjustment layers
 of this kind, modeled on Lightroom's color panels. Seiza's
 `seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
