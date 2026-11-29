@@ -574,18 +574,27 @@ fn correct(
 /// Ends `child` and the processes it started: on Unix the process group
 /// the child leads, on Windows the child's process tree.
 fn end_with_children(child: &mut std::process::Child) {
-    let id = child.id().to_string();
-    let quiet = |command: &mut std::process::Command| {
-        let _ = command
+    #[cfg(unix)]
+    {
+        // The child was started as the leader of its own group, so its
+        // id is the group's. An id that does not fit is left to `kill`.
+        if let Ok(group) = libc::pid_t::try_from(child.id())
+            && group > 1
+        {
+            // SAFETY: `killpg` takes two integers and touches no memory.
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
-    };
-    if cfg!(windows) {
-        quiet(std::process::Command::new("taskkill").args(["/PID", &id, "/T", "/F"]));
-    } else {
-        quiet(std::process::Command::new("kill").args(["-KILL", &format!("-{id}")]));
     }
     let _ = child.kill();
     let _ = child.wait();

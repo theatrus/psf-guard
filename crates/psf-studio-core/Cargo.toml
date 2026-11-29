@@ -78,6 +78,10 @@ rayon = { version = "1", optional = true }
 seiza-xisf = "0.11.0"
 tempfile = "3"
 
+# Ending a tool's whole process group on Stop.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # The download tests serve their files from a local server.
 axum = "0.8"

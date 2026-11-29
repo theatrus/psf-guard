@@ -4231,6 +4231,7 @@ dependencies = [
  "dirs 7.0.0",
  "flate2",
  "half",
+ "libc",
  "rayon",
  "reqwest",
  "seiza",
