@@ -304,6 +304,45 @@ describe('StackColorProcessingControls', () => {
     }));
   });
 
+  it('offers the multiscale background model with its own settings', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    renderWithQueries(
+      <StackColorProcessingControls
+        label="Test RGB"
+        roles={['red', 'green', 'blue']}
+        applied={defaultColorProcessing(['red', 'green', 'blue'])}
+        backgrounds={{}}
+        protections={{}}
+        fallbacks={{}}
+        deconvolutions={{}}
+        disabled={false}
+        onApply={onApply}
+      />
+    );
+
+    await openProcessingFlow();
+    expect(screen.getByRole('spinbutton', { name: 'Background Samples per axis' })).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Background surface model' }), 'multiscale'
+    );
+    // The sample-window settings do not apply to it.
+    expect(screen.queryByRole('spinbutton', { name: 'Background Samples per axis' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton', { name: 'Background Ridge' })).not.toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Background Scale (fraction of frame)' })).toHaveValue(0.125);
+    expect(screen.getByRole('spinbutton', { name: 'Background Smoothness' })).toHaveValue(0.5);
+    expect(screen.getByRole('spinbutton', { name: 'Background Object protection' })).toHaveValue(1);
+
+    await user.click(screen.getByRole('button', { name: 'Apply processing stack' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      background_extraction: expect.objectContaining({
+        config: expect.objectContaining({
+          model: { kind: 'multiscale', scale: 0.125, smoothness: 0.5, protection: 1 },
+        }),
+      }),
+    }));
+  });
+
   it('runs BlurXTerminator in Correct only mode on the color channels together', async () => {
     const user = userEvent.setup();
     const onApply = vi.fn();

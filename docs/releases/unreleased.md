@@ -6,6 +6,18 @@
 
 ## Changes
 
+- Background extraction has a second method, **Multiscale**, for a
+  gradient that a plane or a gentle curve cannot follow, such as a glow
+  from one corner of the frame. It models the background from the whole
+  frame down to a scale you choose, and leaves stars and objects smaller
+  than about half that scale out of the model. In PSF Studio, select a
+  **Background extraction** step and choose **Multiscale** under
+  **Method**, then set **Scale**, **Smoothness** and **Object protection**;
+  regions drawn with **Protect** apply to it, and a change takes effect
+  when the tools run. In PSF Guard, choose **Multiscale** under **Surface
+  model** in a color preview's background settings. Pictures and setups
+  that use the existing method are unchanged.
+
 - A full backup now holds each catalog's PSF Studio pictures: every
   picture's record, its revisions and its history, under
   `catalogs/<slug>/studio/` in the archive. It leaves out a picture's image

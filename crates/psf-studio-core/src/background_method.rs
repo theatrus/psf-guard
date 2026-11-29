@@ -101,7 +101,8 @@ impl Setting {
     /// The value as the controls show it.
     pub fn words(&self, value: f64) -> String {
         match self.key {
-            "scale" => format!("{} 1/{:.0} of the frame", self.label, 1.0 / value),
+            // A share of the frame's longest side.
+            "scale" => format!("{} {:.1} %", self.label, 100.0 * value),
             _ => format!("{} {:.0} %", self.label, 100.0 * value),
         }
     }
@@ -245,7 +246,7 @@ mod tests {
                 .unwrap();
             }
         }
-        assert_eq!(SETTINGS[0].words(0.125), "Scale 1/8 of the frame");
+        assert_eq!(SETTINGS[0].words(0.125), "Scale 12.5 %");
         assert_eq!(SETTINGS[1].words(0.5), "Smoothness 50 %");
     }
 }

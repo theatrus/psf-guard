@@ -21,6 +21,7 @@ export function defaultBackgroundModel(
 ): StackBackgroundConfig['model'] {
   if (kind === 'polynomial') return { kind, degree: 2, ridge: 1e-8 };
   if (kind === 'radial_basis') return { kind, smoothing: 0.01, max_control_points: 192 };
+  if (kind === 'multiscale') return { kind, scale: 0.125, smoothness: 0.5, protection: 1 };
   return {
     kind,
     max_degree: 2,

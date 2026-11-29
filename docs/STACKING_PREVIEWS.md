@@ -2465,6 +2465,29 @@ can follow smaller-scale variation, but costs more to apply and can mistake
 real extended emission for sky. Enable it only as an advanced option, or select
 a fixed polynomial or radial-basis model for manual control.
 
+For a gradient that a plane or a gentle curve cannot follow, such as a glow
+from one corner of the frame, choose **Multiscale** under **Surface model**.
+It models the background from the whole frame down to **Scale**, and leaves
+stars and objects smaller than about half of **Scale** out of the model.
+
+| Setting | Range | Default | What it changes |
+|---|---|---|---|
+| Scale (fraction of frame) | 0.0157 to 0.5 (1/64 to 1/2 of the stack's longer side) | 0.125 | The smallest structure the model follows. A smaller value follows more local gradients and removes more of an extended object. |
+| Smoothness | 0 to 1 | 0.5 | How much each scale is evened across its neighbours. |
+| Object protection | 0 to 1 | 1 | How far a region the size of Scale is held to its surroundings, so the model passes under an object that size. Lower it if a real gradient that size is left in. |
+
+The sample settings (Samples per axis, Sample radius, Search steps, Noise
+sigma, Fit sigma and Rejection passes) do not apply to Multiscale, and the
+controls hide them. Border fraction, the correction mode, the strength and
+catalog protection apply as they do to the other models. If the target is
+larger than about half of Scale, raise Scale: the model cannot tell a large
+faint object from a gradient of the same size. On three 6248 by 4176 stacks
+of M 27 (red, green, blue) the medians of sky patches across the frame
+spread over 5.3, 8.4 and 11.0 ADU before correction, 1.8, 4.4 and 5.0 ADU
+with the automatic surface, and 1.1, 1.7 and 1.8 ADU with Multiscale at its
+defaults; the nebula's flux, measured in an aperture against a ring around
+it, changed by under 2 % with either.
+
 Automatic selection scores every channel, but all channels of one color
 preview get the same surface. PSF Guard averages each candidate's held-out
 error across the channels, picks one model by the same rule, and refits any

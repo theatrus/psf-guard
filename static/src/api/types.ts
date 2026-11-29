@@ -1850,7 +1850,10 @@ export interface StackBackgroundConfig {
         minimum_improvement: number;
       }
     | { kind: 'polynomial'; degree: number; ridge: number }
-    | { kind: 'radial_basis'; smoothing: number; max_control_points: number };
+    | { kind: 'radial_basis'; smoothing: number; max_control_points: number }
+    /** The background at several scales, down to `scale`: a fraction of the
+     * stack's longest side. The sample-window settings are not used. */
+    | { kind: 'multiscale'; scale: number; smoothness: number; protection: number };
   samples_per_axis: number;
   sample_radius: number | null;
   search_steps: number;
@@ -1880,7 +1883,8 @@ export interface StackBackgroundFit {
         smoothing: number;
         centers: number[][];
         coefficients: number[][];
-      };
+      }
+    | { kind: 'grid'; columns: number; rows: number; values: number[][] };
   reference: number[];
   samples: Array<{
     x: number;

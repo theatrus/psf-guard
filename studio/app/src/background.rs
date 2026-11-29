@@ -76,7 +76,7 @@ impl Studio {
         });
         let help = match method {
             Method::Surface => "Surface fits a plane or a gentle curve through quiet patches of sky, and chooses between them. It suits an even gradient across the frame.",
-            Method::Multiscale => "Multiscale models the background from the whole frame down to Scale, so it follows a glow from one corner that a curve cannot. Stars, and objects smaller than about half of Scale, stay out of the model; draw a protected region over a larger object, or raise Scale. Smoothness evens each scale across its neighbours. Object protection sets how far a region the size of Scale is held to its surroundings: lower it if a real gradient that size is left in.",
+            Method::Multiscale => "Multiscale models the background from the whole frame down to Scale, a share of the frame's longer side, so it follows a glow from one corner that a curve cannot. Stars, and objects smaller than about half of Scale, stay out of the model; draw a protected region over a larger object, or raise Scale. Smoothness evens each scale across its neighbours. Object protection sets how far a region the size of Scale is held to its surroundings: lower it if a real gradient that size is left in.",
         };
         div()
             .flex()

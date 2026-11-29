@@ -2073,6 +2073,65 @@ Not done:
   grid: the reference channel, a one-shot color image, a mosaic.
 - **Memory for a mosaic.** Every stack is held while the channels are
   prepared. Seiza registers and resamples whole images.
+
+#### Background methods: gradient correction
+
+Gradient correction is the Background extraction step, not a step beside
+it. Both model the sky's background and subtract it while keeping its
+level, and a second step would leave two that do one thing under two
+names, each with its own protected regions, strength and place in the
+order. The step has a **Method** instead:
+
+- **Surface** is the fit PSF Guard has always made: a plane or a gentle
+  curve through sample windows, chosen by held-out error.
+- **Multiscale** is Seiza's `ModelConfig::Multiscale`: the background from
+  the whole frame down to a scale, with stars and objects smaller than the
+  scale left out. It follows a glow from one corner, which no low
+  polynomial does.
+
+The method is which model the step's `config.model` holds, so nothing else
+about the step changes with it:
+
+- The settings are PSF Guard's `StackBackgroundExtraction`, and
+  `background_method` in the shared crate reads and writes them for
+  Studio's controls. PSF Guard's color processing offers the same model
+  under **Surface model**.
+- The regions drawn with Protect are kept out of the cells the multiscale
+  model measures, as they are kept out of the surface's samples.
+- The fit is a `BackgroundFit` like any other: `backgrounds.json` records
+  it, the store keeps the input before and after it, the canvas applies
+  the strength, and an export renders the same planes.
+- The step is part of an input's program (`changes_input`), and the
+  program lists its settings, so the store's key changes with the method
+  and with each of its settings. The model is in `seiza-background`, whose
+  version the pinned Seiza gives.
+- Changing the method or a setting is an edit of the step's settings: it
+  is undone and saved like any other, and runs when the tools run.
+
+The inspector shows three sliders for Multiscale, with Seiza's ranges:
+Scale (1/64 to 1/2 of the frame's longer side, 1/8 to start), Smoothness (0
+to 1, 0.5) and Object protection (0 to 1, 1).
+
+Not done:
+
+- **A reference image.** Seiza can fit the multiscale model to what an
+  image has and a reference image of the same sky has not
+  (`fit_background_against_reference`), which keeps an object of any size
+  out of the model. Studio does not offer it yet. It needs the reference
+  on each input's grid: the first stack's kept solve carried to each input
+  by its registration (`calibration::carry_wcs`), the reference file's own
+  solution, and `seiza_stacking::reproject`. A picture opened from files
+  has no kept solve, so it would need one made first. The reference is a
+  file a person chooses; fetching a survey image is a separate decision.
+- **GraXpert as an engine.** Not built. GraXpert's command line takes a
+  file and writes the corrected image and, with `-bg`, its background
+  model: `GraXpert -cli -cmd background-extraction <file> -output <name>
+  -correction Subtraction -smoothing <0 to 1> -ai_version <version> -gpu
+  <true|false> -bg`. A runner belongs in Seiza beside `RcAstroCli`, with
+  the same exchange of a 0 to 1 image. Its background model is smooth, so
+  it can be kept as a `FittedModel::Grid` and the step stays one step:
+  strength, the store and export need nothing new. GraXpert must have its
+  background model downloaded before the command line can run.
 - **The stretch on the canvas** is still the spike's Auto-MTF at its own
   target, not the stretch in the document's steps.
 
