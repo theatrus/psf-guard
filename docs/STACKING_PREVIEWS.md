@@ -710,8 +710,10 @@ folder.
 To go back to the default folder, leave the field blank, then preview and
 move as before.
 
-A backup does not include PSF Studio files. Copy the folder in use to back
-them up.
+A full backup holds each picture, its revisions and its history, and leaves
+out the image files: exports, previews, files saved from an editor and
+files that layers show. Copy the folder's `files` folder to keep those. See
+[PSF Studio pictures](BACKUPS.md#psf-studio-pictures).
 
 ### From the command line
 

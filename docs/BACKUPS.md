@@ -19,14 +19,16 @@ for a scheduled one). It holds:
   version, a `quick_check` result and its `psf_guard_*` tables;
 - `README.txt`: how to restore by hand;
 - `meta/`: PSF Guard's own state (below);
-- `catalogs/<slug>/`: for a full backup, each registered catalog.
+- `catalogs/<slug>/`: for a full backup, each registered catalog;
+- `catalogs/<slug>/studio/`: for a full backup, the catalog's PSF Studio
+  pictures (see [PSF Studio pictures](#psf-studio-pictures)).
 
 There are two scopes:
 
 | Scope | Holds | Size on a scratch setup |
 |---|---|---|
 | Settings only (`meta`) | PSF Guard's own files | 702 KB, mostly Planning's store |
-| Settings and catalogs (`full`) | The same, plus every catalog | 731 MB before compression for two catalogs, one with a million frames |
+| Settings and catalogs (`full`) | The same, plus every catalog and its PSF Studio pictures | 731 MB before compression for two catalogs, one with a million frames |
 
 ### PSF Guard's own state
 
@@ -47,10 +49,6 @@ named `other.auth.json` and so on.
 | The server's TOML file | When the server started with `--config` |
 | `remote-sync-audit.jsonl` | The record of remote sync actions, in the cache folder |
 | `remote-sync-latest.json` | Each database's latest Sync actions, for the Live page, in the cache folder |
-
-A backup does not include the files PSF Studio saves to a database. To
-back them up, copy the folder shown in
-[Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
 
 ### Catalogs
 
@@ -77,6 +75,34 @@ folds them in. To copy a catalog while PSF Guard runs, make a backup rather
 than copying the file. A catalog on a network share keeps SQLite's rollback
 journal, because the write-ahead log needs a local disk.
 
+### PSF Studio pictures
+
+A full backup holds the project data of every picture PSF Studio saved to
+a catalog, under `catalogs/<slug>/studio/`:
+
+- `<document id>/record.json`: the picture's name, project and target, its
+  revisions and its exports;
+- `<document id>/revisions/<n>.json`: the document of each kept revision;
+- `files/<sha256>`: each revision's history file.
+
+The folder has the layout of the catalog's PSF Studio folder, so a restore
+copies it back as it is. `manifest.json` lists each file with its SHA-256,
+size and source path, and gives the PSF Studio folder as `studio_folder` on
+the catalog. A catalog with no PSF Studio pictures adds nothing.
+
+A backup holds no image files, and that includes a picture's image files:
+exports, previews, files saved from an external editor and image files that
+layers show. `manifest.json` lists each of them under `studio_left_out`,
+with the picture it belongs to, its SHA-256, its size and where it is. A
+picture restored without them opens with its steps and history; its layers
+that show an image file, and its exports, need those files. To keep them,
+copy the `files` folder of the catalog's PSF Studio folder yourself. See
+[Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
+
+PSF Studio can save while a backup runs. A picture saved during the backup
+is in the archive as it was at some moment of the run: the archive's record
+lists only the revisions the archive holds.
+
 ### What a backup leaves out
 
 PSF Guard makes these again, so a backup never holds them:
@@ -87,6 +113,9 @@ PSF Guard makes these again, so a backup never holds them:
 - astrometry solves, satellite elements and sky maps (the cache folder);
 - Seiza star catalogs, which you can reinstall under **Settings → Storage & backups → Reference catalogs**;
 - the FITS and XISF frames themselves.
+
+A backup also leaves out the image files of PSF Studio pictures, which PSF
+Guard cannot make again; see [PSF Studio pictures](#psf-studio-pictures).
 
 On a working rig these folders are usually far larger than everything a
 backup contains. Check their sizes under **Settings → Storage & backups → Folders & limits**.
@@ -218,9 +247,13 @@ catalog N.I.N.A. is using. To restore:
    `manifest.json`. For a full backup, copy each file under
    `catalogs/<slug>/` back to its catalog's `db_path`. Delete any
    `-wal` and `-shm` files beside a catalog you replace.
-5. If the backup was made without secrets, enter peer keys, collaboration
+5. For a catalog with PSF Studio pictures, copy the contents of
+   `catalogs/<slug>/studio/` into the catalog's `studio_folder` in
+   `manifest.json`. If you kept a copy of the PSF Studio folder's `files`
+   folder, copy it back too.
+6. If the backup was made without secrets, enter peer keys, collaboration
    sign-ins and the server's remote tokens again.
-6. Start PSF Guard. Previews, stacks and masters are made again as you use
+7. Start PSF Guard. Previews, stacks and masters are made again as you use
    them.
 
 To move to a new machine, restore the same way and then fix catalog and
@@ -231,6 +264,12 @@ Databases & rigs → Overview**, then choose **Database & files → Edit databas
 
 - Core: `src/backup/` (plan, archive, manifest, listing, pruning, schedule,
   secrets, online copy).
+- PSF Studio pictures: `src/backup/studio.rs`. The backup takes no lock. It
+  copies a picture's revisions and history before its record, then writes
+  the record cut down to the revisions it copied.
+  `FileUse::is_project_data` in `src/studio_documents.rs` is the one place
+  that decides which of a revision's files are project data: the history
+  file is, and every other role is an image file.
 - Server job and routes: `src/server/backup_job.rs`, under `/api/backups`.
   One run at a time, server-wide, on one `CatalogJobs` runner under the
   fixed key `backups`; the handler only queues it. Stop requests the

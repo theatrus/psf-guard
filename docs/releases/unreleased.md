@@ -6,6 +6,14 @@
 
 ## Changes
 
+- A full backup now holds each catalog's PSF Studio pictures: every
+  picture's record, its revisions and its history, under
+  `catalogs/<slug>/studio/` in the archive. It leaves out a picture's image
+  files (exports, previews, files saved from an editor and files that layers
+  show), as it leaves out FITS and XISF frames, and `manifest.json` lists
+  each one with its size and SHA-256 so you can copy them yourself. The
+  archive's `README.txt` explains how to put the pictures back.
+
 - PSF Studio can show an image file as a layer. **Add › Layer › From a
   file…** adds a TIFF, PNG, FITS or XISF file on top of every layer; set
   its opacity and blend, mask it, adjust it, hide it or remove it like any

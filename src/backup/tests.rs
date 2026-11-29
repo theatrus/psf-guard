@@ -774,3 +774,408 @@ fn an_archive_holding_a_catalog_the_new_one_lacks_is_kept() {
     assert!(complete.path.exists());
     assert!(later.path.exists());
 }
+
+mod studio_data {
+    use super::*;
+    use crate::studio_documents::{
+        FileUse, NewDocument, NewExport, Save, Saved, StudioDocuments, HISTORY_ROLE,
+    };
+
+    fn document(name: &str) -> serde_json::Value {
+        serde_json::from_str(&crate::studio::Document::new(name).to_json()).unwrap()
+    }
+
+    fn put(store: &StudioDocuments, bytes: &[u8]) -> String {
+        let sha = sha(bytes);
+        let incoming = store.incoming_file().unwrap();
+        std::fs::write(&incoming, bytes).unwrap();
+        store.keep_file(&incoming, &sha).unwrap();
+        sha
+    }
+
+    fn uses(role: &str, sha: &str, name: &str) -> FileUse {
+        FileUse {
+            role: role.to_string(),
+            sha256: sha.to_string(),
+            name: Some(name.to_string()),
+        }
+    }
+
+    fn save(store: &StudioDocuments, id: &str, base: u32, name: &str, files: Vec<FileUse>) {
+        let saved = store
+            .save(
+                id,
+                Save {
+                    base_revision: base,
+                    document: document(name),
+                    files,
+                    preview: None,
+                    name: None,
+                    stacks: None,
+                    saved_from: None,
+                },
+                "ana",
+                200,
+            )
+            .unwrap();
+        assert!(matches!(saved, Some(Saved::Saved(_))));
+    }
+
+    struct Pictures {
+        store: StudioDocuments,
+        iris: String,
+        veil: String,
+        history: String,
+        later_history: String,
+        layer: String,
+        export: String,
+        preview: String,
+    }
+
+    /// The imaging rig's Studio folder with two pictures. Iris has two
+    /// revisions, each with a history file, a file a layer shows, a preview
+    /// and an export. Veil has one revision and no files.
+    fn pictures(setup: &Setup) -> Pictures {
+        let folder =
+            crate::studio_home::default_folder(&setup.locations.registry, "imaging-rig").unwrap();
+        let store = StudioDocuments::at(folder);
+        let history = put(&store, b"history: one step");
+        let later_history = put(&store, b"history: two steps");
+        let layer = put(&store, &[7u8; 4096]);
+        let export = put(&store, &[9u8; 8192]);
+        let preview = put(&store, b"a small image");
+        let create = |name: &str, files: Vec<FileUse>, preview: Option<String>| {
+            let Saved::Saved(record) = store
+                .create(
+                    NewDocument {
+                        id: None,
+                        name: name.to_string(),
+                        project_id: 1,
+                        target_id: Some(1),
+                        stacks: Vec::new(),
+                        card: None,
+                        document: document(name),
+                        files,
+                        preview,
+                        saved_from: None,
+                    },
+                    "ana",
+                    100,
+                )
+                .unwrap()
+            else {
+                panic!("created");
+            };
+            record.id
+        };
+        let iris = create(
+            "Iris",
+            vec![
+                uses(HISTORY_ROLE, &history, "history.json"),
+                uses("layer:7f3a/image", &layer, "nebula.tif"),
+            ],
+            Some(preview.clone()),
+        );
+        save(
+            &store,
+            &iris,
+            1,
+            "Iris, second",
+            vec![
+                uses(HISTORY_ROLE, &later_history, "history.json"),
+                uses("layer:7f3a/image", &layer, "nebula.tif"),
+            ],
+        );
+        store
+            .add_export(
+                &iris,
+                NewExport {
+                    sha256: export.clone(),
+                    revision: 2,
+                    name: "Iris.tif".to_string(),
+                    format: "tif".to_string(),
+                    preview: None,
+                },
+                "ana",
+                300,
+            )
+            .unwrap();
+        let veil = create("Veil", Vec::new(), None);
+        Pictures {
+            store,
+            iris,
+            veil,
+            history,
+            later_history,
+            layer,
+            export,
+            preview,
+        }
+    }
+
+    fn back_up(setup: &Setup, plan: &BackupPlan, folder: &str) -> Written {
+        write(
+            plan,
+            &setup.root.join(folder),
+            Trigger::Manual,
+            moment(0),
+            &Hooks::quiet(),
+        )
+        .unwrap()
+    }
+
+    /// Unpacks a catalog's Studio folder from the archive, as a restore by
+    /// hand does.
+    fn restored(setup: &Setup, written: &Written, into: &str) -> StudioDocuments {
+        let folder = setup.root.join(into);
+        for (name, bytes) in entries(&written.path) {
+            if let Some(relative) = name.strip_prefix("catalogs/imaging-rig/studio/") {
+                let path = relative
+                    .split('/')
+                    .fold(folder.clone(), |path, part| path.join(part));
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, bytes).unwrap();
+            }
+        }
+        StudioDocuments::at(folder)
+    }
+
+    #[test]
+    fn a_full_backup_holds_studio_pictures_and_lists_their_image_files_as_left_out() {
+        let setup = setup();
+        let pictures = pictures(&setup);
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        let studio_bytes: u64 = plan
+            .items
+            .iter()
+            .filter(|item| item.role.is_studio())
+            .map(|item| item.bytes)
+            .sum();
+        assert!(studio_bytes > 0, "the size estimate counts the Studio data");
+        let written = back_up(&setup, &plan, "backups");
+        assert!(
+            written.manifest.problems.len() == 1,
+            "only the unreachable catalog: {:?}",
+            written.manifest.problems
+        );
+        assert!(!written.settings_incomplete);
+
+        // Records, revisions and both history files, laid out as the
+        // Studio folder is.
+        let files = entries(&written.path);
+        let studio: Vec<&str> = files
+            .keys()
+            .filter_map(|name| name.strip_prefix("catalogs/imaging-rig/studio/"))
+            .collect();
+        let mut expected = vec![
+            format!("{}/record.json", pictures.iris),
+            format!("{}/revisions/1.json", pictures.iris),
+            format!("{}/revisions/2.json", pictures.iris),
+            format!("{}/record.json", pictures.veil),
+            format!("{}/revisions/1.json", pictures.veil),
+            format!("files/{}", pictures.history),
+            format!("files/{}", pictures.later_history),
+        ];
+        expected.sort();
+        assert_eq!(studio, expected);
+        assert_eq!(
+            files[&format!("catalogs/imaging-rig/studio/files/{}", pictures.history)],
+            b"history: one step"
+        );
+        // Each is in the manifest with its hash, size and source.
+        for name in &expected {
+            let path = format!("catalogs/imaging-rig/studio/{name}");
+            let listed = written
+                .manifest
+                .files
+                .iter()
+                .find(|file| file.path == path)
+                .unwrap_or_else(|| panic!("{path} in the manifest"));
+            assert_eq!(listed.sha256, sha(&files[&path]));
+            assert_eq!(listed.bytes, files[&path].len() as u64);
+            assert_eq!(listed.catalog_id.as_deref(), Some("imaging-rig"));
+            assert!(
+                listed
+                    .source
+                    .starts_with(&pictures.store.folder().display().to_string()),
+                "{}",
+                listed.source
+            );
+        }
+        let rig = &written.manifest.catalogs[0];
+        assert_eq!(
+            rig.studio_folder.as_deref(),
+            Some(pictures.store.folder().display().to_string().as_str())
+        );
+        assert_eq!(written.manifest.catalogs[1].studio_folder, None);
+
+        // The image files are left out and listed once each.
+        let mut left_out: Vec<(&str, &str, Option<u64>)> = written
+            .manifest
+            .studio_left_out
+            .iter()
+            .map(|file| (file.what.as_str(), file.sha256.as_str(), file.bytes))
+            .collect();
+        left_out.sort();
+        let mut expected_left_out = vec![
+            ("export", pictures.export.as_str(), Some(8192)),
+            ("layer:7f3a/image", pictures.layer.as_str(), Some(4096)),
+            ("preview", pictures.preview.as_str(), Some(13)),
+        ];
+        expected_left_out.sort();
+        assert_eq!(left_out, expected_left_out);
+        let export = written
+            .manifest
+            .studio_left_out
+            .iter()
+            .find(|file| file.what == "export")
+            .unwrap();
+        assert_eq!(export.name.as_deref(), Some("Iris.tif"));
+        assert_eq!(export.document_name, "Iris");
+        assert_eq!(
+            export.source,
+            pictures
+                .store
+                .file_path(&pictures.export)
+                .unwrap()
+                .display()
+                .to_string()
+        );
+        for sha in [&pictures.layer, &pictures.export, &pictures.preview] {
+            assert!(!files.contains_key(&format!("catalogs/imaging-rig/studio/files/{sha}")));
+        }
+
+        // A restore by hand lists both pictures and reads their latest
+        // revisions and the history.
+        let restored = restored(&setup, &written, "restored-studio");
+        let listed = restored.list(None, None).unwrap();
+        let mut names: Vec<(&str, u32)> = listed
+            .iter()
+            .map(|summary| (summary.name.as_str(), summary.revision))
+            .collect();
+        names.sort();
+        assert_eq!(names, vec![("Iris", 2), ("Veil", 1)]);
+        let latest = restored.revision(&pictures.iris, 2).unwrap().unwrap();
+        assert_eq!(
+            crate::studio::Document::from_json(&latest).unwrap().name,
+            "Iris, second"
+        );
+        assert!(restored.revision(&pictures.veil, 1).unwrap().is_some());
+        assert!(restored.has_file(&pictures.later_history).unwrap());
+        assert!(!restored.has_file(&pictures.export).unwrap());
+        let record = restored.record(&pictures.iris).unwrap().unwrap();
+        assert_eq!(
+            record.exports[0].name, "Iris.tif",
+            "the record still names the export"
+        );
+        // The restored folder takes the next save.
+        save(&restored, &pictures.veil, 1, "Veil, second", Vec::new());
+    }
+
+    #[test]
+    fn a_settings_only_backup_holds_no_studio_data() {
+        let setup = setup();
+        pictures(&setup);
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Meta, false);
+        assert!(!plan.items.iter().any(|item| item.role.is_studio()));
+        let written = back_up(&setup, &plan, "backups");
+        assert!(entries(&written.path)
+            .keys()
+            .all(|name| !name.contains("/studio/")));
+        assert!(written.manifest.studio_left_out.is_empty());
+        assert!(written
+            .manifest
+            .catalogs
+            .iter()
+            .all(|catalog| catalog.studio_folder.is_none()));
+    }
+
+    #[test]
+    fn a_catalog_with_no_studio_pictures_adds_nothing() {
+        let setup = setup();
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        assert!(!plan.items.iter().any(|item| item.role.is_studio()));
+        let written = back_up(&setup, &plan, "backups");
+        assert!(entries(&written.path)
+            .keys()
+            .all(|name| !name.contains("/studio")));
+        let manifest = serde_json::to_value(&written.manifest).unwrap();
+        assert!(manifest.get("studio_left_out").is_none());
+        assert!(manifest["catalogs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|catalog| catalog.get("studio_folder").is_none()));
+    }
+
+    #[test]
+    fn a_record_in_the_archive_names_only_revisions_the_archive_holds() {
+        let setup = setup();
+        let pictures = pictures(&setup);
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        // Between the plan and the copy, PSF Studio saves Iris again, the
+        // server drops Iris's first revision, and a person deletes Veil.
+        save(
+            &pictures.store,
+            &pictures.iris,
+            2,
+            "Iris, third",
+            Vec::new(),
+        );
+        let iris = pictures.store.folder().join(&pictures.iris);
+        let mut record = pictures.store.record(&pictures.iris).unwrap().unwrap();
+        record.revisions.remove(0);
+        std::fs::write(
+            iris.join("record.json"),
+            serde_json::to_vec_pretty(&record).unwrap(),
+        )
+        .unwrap();
+        std::fs::remove_file(iris.join("revisions").join("1.json")).unwrap();
+        assert!(pictures.store.delete(&pictures.veil, 400).unwrap());
+
+        let written = back_up(&setup, &plan, "backups");
+        assert_eq!(
+            written.manifest.problems.len(),
+            1,
+            "a picture that changed is not a problem: {:?}",
+            written.manifest.problems
+        );
+        let restored = restored(&setup, &written, "restored-studio");
+        let listed = restored.list(None, None).unwrap();
+        assert_eq!(listed.len(), 1, "Veil was deleted");
+        let record = restored.record(&pictures.iris).unwrap().unwrap();
+        let revisions: Vec<u32> = record
+            .revisions
+            .iter()
+            .map(|revision| revision.revision)
+            .collect();
+        assert_eq!(
+            revisions,
+            vec![2],
+            "not the dropped revision, nor the one saved after the plan"
+        );
+        for revision in &record.revisions {
+            assert!(restored
+                .revision(&pictures.iris, revision.revision)
+                .unwrap()
+                .is_some());
+            for file in revision.files.iter().filter(|file| file.is_project_data()) {
+                assert!(restored.has_file(&file.sha256).unwrap());
+            }
+        }
+        assert_eq!(record.exports.len(), 1, "the export of revision 2 stays");
+        assert!(!restored
+            .folder()
+            .join(&pictures.veil)
+            .join("record.json")
+            .exists());
+    }
+
+    #[test]
+    fn only_the_history_role_is_project_data() {
+        assert!(uses(HISTORY_ROLE, "a", "history.json").is_project_data());
+        for role in ["edited", "layer:7f3a/image", "a role added later"] {
+            assert!(!uses(role, "a", "x").is_project_data(), "{role}");
+        }
+    }
+}

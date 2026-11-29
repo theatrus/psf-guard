@@ -79,6 +79,23 @@ pub struct FileUse {
     pub name: Option<String>,
 }
 
+/// The role of a picture's history file: the steps a person can undo.
+pub const HISTORY_ROLE: &str = "history";
+
+impl FileUse {
+    /// Whether the file is part of the picture's project data, which a
+    /// backup holds, and not one of its image files, which a backup leaves
+    /// out as it leaves out FITS and XISF frames.
+    ///
+    /// The history file is project data. Every other file a revision uses
+    /// is taken as an image file: the file an editor saved, a file a layer
+    /// shows, and any role added later. A new kind of project data is named
+    /// here and nowhere else.
+    pub fn is_project_data(&self) -> bool {
+        self.role == HISTORY_ROLE
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RevisionEntry {
     pub revision: u32,
@@ -471,6 +488,11 @@ impl StudioDocuments {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
         }
+    }
+
+    /// Every document's record, in no order.
+    pub fn all_records(&self) -> Result<Vec<DocumentRecord>> {
+        self.records()
     }
 
     fn records(&self) -> Result<Vec<DocumentRecord>> {

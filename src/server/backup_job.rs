@@ -917,7 +917,8 @@ fn overview(state: &AppState, registry_path: &Path) -> Result<BackupsOverview, A
     let locations = locations(state, registry_path.to_path_buf());
     let plan = backup::plan(&locations, &registry, BackupScope::Full, false);
     let (catalog_bytes, meta_bytes) = plan.items.iter().fold((0, 0), |(c, m), item| {
-        if item.role == backup::FileRole::Catalog {
+        // A catalog and its PSF Studio project data.
+        if item.catalog_id.is_some() {
             (c + item.bytes, m)
         } else {
             (c, m + item.bytes)
