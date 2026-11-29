@@ -74,4 +74,33 @@ pub trait TileSource: Send + Sync {
     /// One tile: `bands` layers of `TILE` by `TILE` half-float samples, layer
     /// after layer. Samples outside the document are zero.
     fn tile(&self, key: TileKey) -> Vec<u16>;
+
+    /// The same tile as 32-bit floats, for a canvas that holds its tiles
+    /// at that precision. A source that has only half floats gives them
+    /// widened, which adds no precision.
+    fn tile_float(&self, key: TileKey) -> Vec<f32> {
+        self.tile(key)
+            .iter()
+            .map(|bits| half::f16::from_bits(*bits).to_f32())
+            .collect()
+    }
+}
+
+/// One tile's samples, at the precision the canvas holds its tiles in.
+pub enum TileSamples {
+    /// Half floats: about three significant digits.
+    Half(Vec<u16>),
+    /// 32-bit floats: twice the memory, and every sample as it was read.
+    Float(Vec<f32>),
+}
+
+impl TileSamples {
+    /// The tile `key` of `source`, as floats when `float`.
+    pub fn read(source: &dyn TileSource, key: TileKey, float: bool) -> Self {
+        if float {
+            Self::Float(source.tile_float(key))
+        } else {
+            Self::Half(source.tile(key))
+        }
+    }
 }

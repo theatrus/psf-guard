@@ -1063,6 +1063,7 @@ impl Studio {
                 "clipped_white": histogram.white,
                 "above_sdr_white": histogram.above,
                 "gray": histogram.gray,
+                "smoothed": histogram.smoothed,
                 "median": histogram.median(),
                 "mean": histogram.mean,
                 "pixels": histogram.pixels,

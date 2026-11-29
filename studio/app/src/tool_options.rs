@@ -521,10 +521,15 @@ impl Studio {
                 )
                 .child(Self::note(counted.join(" · ")))
                 .child(Self::note(format!(
-                    "{} pixels counted, from patches across the picture at full resolution{}.",
+                    "{} pixels counted, from patches across the picture at full resolution{}.{}",
                     histogram.pixels,
                     if histogram.masked {
                         ", inside the mask"
+                    } else {
+                        ""
+                    },
+                    if histogram.smoothed {
+                        " Smoothed, because the canvas holds 16-bit samples; Settings can make them 32-bit."
                     } else {
                         ""
                     }

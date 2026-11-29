@@ -1,5 +1,6 @@
 //! Tile production on worker threads and the GPU tile cache.
 
+use crate::source::TileSamples;
 use crate::synth::{TileKey, TILE};
 use crate::TileSource;
 use std::collections::{HashMap, HashSet};
@@ -21,26 +22,27 @@ struct Requests {
 /// frame, so a tile the view has left is never started.
 pub struct TileProducer {
     requests: Arc<(Mutex<Requests>, Condvar)>,
-    finished: Receiver<(TileKey, Vec<u16>)>,
+    finished: Receiver<(TileKey, TileSamples)>,
     workers: Vec<std::thread::JoinHandle<()>>,
     /// Microseconds spent computing tiles, and how many were computed.
     spent: Arc<(AtomicU64, AtomicU64)>,
 }
 
 impl TileProducer {
-    pub fn new(worker_count: usize, source: Arc<dyn TileSource>) -> Self {
+    /// `float` is whether the tiles are read as 32-bit floats.
+    pub fn new(worker_count: usize, source: Arc<dyn TileSource>, float: bool) -> Self {
         let requests = Arc::new((Mutex::new(Requests::default()), Condvar::new()));
         let (sender, finished) = channel();
         let spent = Arc::new((AtomicU64::new(0), AtomicU64::new(0)));
         let workers = (0..worker_count)
             .map(|index| {
                 let requests = requests.clone();
-                let sender: Sender<(TileKey, Vec<u16>)> = sender.clone();
+                let sender: Sender<(TileKey, TileSamples)> = sender.clone();
                 let spent = spent.clone();
                 let source = source.clone();
                 std::thread::Builder::new()
                     .name(format!("tile-{index}"))
-                    .spawn(move || worker(&requests, &sender, &spent, source.as_ref()))
+                    .spawn(move || worker(&requests, &sender, &spent, source.as_ref(), float))
                     .expect("spawning a tile worker")
             })
             .collect();
@@ -60,7 +62,7 @@ impl TileProducer {
 
     /// Takes one finished tile. The caller uploads it and then calls
     /// [`Self::uploaded`].
-    pub fn take_finished(&self) -> Option<(TileKey, Vec<u16>)> {
+    pub fn take_finished(&self) -> Option<(TileKey, TileSamples)> {
         self.finished.try_recv().ok()
     }
 
@@ -97,9 +99,10 @@ impl Drop for TileProducer {
 
 fn worker(
     requests: &(Mutex<Requests>, Condvar),
-    sender: &Sender<(TileKey, Vec<u16>)>,
+    sender: &Sender<(TileKey, TileSamples)>,
     spent: &(AtomicU64, AtomicU64),
     source: &dyn TileSource,
+    float: bool,
 ) {
     let (lock, wake) = requests;
     loop {
@@ -122,7 +125,7 @@ fn worker(
             }
         };
         let started = Instant::now();
-        let samples = source.tile(key);
+        let samples = TileSamples::read(source, key, float);
         spent
             .0
             .fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
@@ -147,21 +150,34 @@ pub struct TileCache {
     budget_bytes: u64,
     /// The layers in every tile.
     bands: usize,
+    /// Whether the tiles are 32-bit floats on the GPU, and half floats
+    /// otherwise.
+    float: bool,
 }
 
 impl TileCache {
-    pub fn new(budget_bytes: u64, bands: usize) -> Self {
+    pub fn new(budget_bytes: u64, bands: usize, float: bool) -> Self {
         Self {
             tiles: HashMap::new(),
             pinned: HashSet::new(),
             budget_bytes,
             bands,
+            float,
+        }
+    }
+
+    /// The bytes one sample takes on the GPU.
+    fn sample_bytes(&self) -> u32 {
+        if self.float {
+            4
+        } else {
+            2
         }
     }
 
     /// The bytes one tile takes on the GPU.
     pub fn tile_bytes(&self) -> u64 {
-        TILE as u64 * TILE as u64 * self.bands as u64 * 2
+        TILE as u64 * TILE as u64 * self.bands as u64 * u64::from(self.sample_bytes())
     }
 
     pub fn contains(&self, key: TileKey) -> bool {
@@ -197,9 +213,32 @@ impl TileCache {
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         key: TileKey,
-        samples: &[u16],
+        samples: &TileSamples,
         frame: u64,
     ) {
+        // The samples at the precision this cache holds: a tile read at
+        // the other one is converted.
+        let converted;
+        let bytes: &[u8] = match (samples, self.float) {
+            (TileSamples::Float(values), true) => bytemuck::cast_slice(values),
+            (TileSamples::Half(bits), false) => bytemuck::cast_slice(bits),
+            (TileSamples::Half(bits), true) => {
+                let widened: Vec<f32> = bits
+                    .iter()
+                    .map(|bits| half::f16::from_bits(*bits).to_f32())
+                    .collect();
+                converted = bytemuck::cast_slice::<f32, u8>(&widened).to_vec();
+                &converted
+            }
+            (TileSamples::Float(values), false) => {
+                let narrowed: Vec<u16> = values
+                    .iter()
+                    .map(|value| half::f16::from_f32(*value).to_bits())
+                    .collect();
+                converted = bytemuck::cast_slice::<u16, u8>(&narrowed).to_vec();
+                &converted
+            }
+        };
         let size = wgpu::Extent3d {
             width: TILE,
             height: TILE,
@@ -211,16 +250,20 @@ impl TileCache {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R16Float,
+            format: if self.float {
+                wgpu::TextureFormat::R32Float
+            } else {
+                wgpu::TextureFormat::R16Float
+            },
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
             texture.as_image_copy(),
-            bytemuck::cast_slice(samples),
+            bytes,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(TILE * 2),
+                bytes_per_row: Some(TILE * self.sample_bytes()),
                 rows_per_image: Some(TILE),
             },
             size,

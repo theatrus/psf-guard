@@ -177,6 +177,10 @@ pub struct Output {
     pub display: WorkingSpace,
     /// Whether presenting waits for the display's refresh.
     pub vsync: bool,
+    /// Whether the canvas holds its tiles as 32-bit floats where the GPU
+    /// can filter them: twice the memory of half floats, and every sample
+    /// as the store has it.
+    pub float_tiles: bool,
 }
 
 impl Default for Output {
@@ -187,6 +191,7 @@ impl Default for Output {
             working: WorkingSpace::Srgb,
             display: WorkingSpace::Srgb,
             vsync: true,
+            float_tiles: false,
         }
     }
 }
@@ -255,6 +260,8 @@ pub struct Renderer {
     /// The most bytes of tiles kept on the GPU.
     cache_budget_bytes: u64,
     producer: TileProducer,
+    /// Whether the tiles are 32-bit floats on the GPU.
+    float_tiles: bool,
     /// The threads that compute tiles.
     workers: usize,
     /// The document's size and levels.
@@ -711,7 +718,13 @@ impl Renderer {
 
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
-        let mut cache = TileCache::new(cache_budget_bytes, bands);
+        // 32-bit tiles are sampled with a linear filter, which not every
+        // GPU does for that format.
+        let float_tiles = output.float_tiles
+            && device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
+        let mut cache = TileCache::new(cache_budget_bytes, bands, float_tiles);
         load_coarsest(
             &mut cache,
             &device,
@@ -719,6 +732,7 @@ impl Renderer {
             compositor.tile_layout(),
             source.as_ref(),
             0,
+            float_tiles,
         );
         Ok(Self {
             device,
@@ -736,7 +750,8 @@ impl Renderer {
             surface_offers,
             cache,
             cache_budget_bytes,
-            producer: TileProducer::new(workers, source),
+            producer: TileProducer::new(workers, source, float_tiles),
+            float_tiles,
             workers,
             pyramid,
             frame: 0,
@@ -761,7 +776,7 @@ impl Renderer {
         self.stop_sampling(ProbeSlot::Third);
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
-        let mut cache = TileCache::new(self.cache_budget_bytes, bands);
+        let mut cache = TileCache::new(self.cache_budget_bytes, bands, self.float_tiles);
         load_coarsest(
             &mut cache,
             &self.device,
@@ -769,9 +784,10 @@ impl Renderer {
             self.compositor.tile_layout(),
             source.as_ref(),
             self.frame,
+            self.float_tiles,
         );
         self.cache = cache;
-        self.producer = TileProducer::new(self.workers, source);
+        self.producer = TileProducer::new(self.workers, source, self.float_tiles);
         self.pyramid = pyramid;
         self.last = LastFrame::default();
     }
@@ -788,6 +804,11 @@ impl Renderer {
     }
 
     /// The formats and color spaces the surface offered.
+    /// Whether the canvas holds its tiles as 32-bit floats.
+    pub fn float_tiles(&self) -> bool {
+        self.float_tiles
+    }
+
     pub fn surface_offers(&self) -> &str {
         &self.surface_offers
     }
@@ -1558,6 +1579,7 @@ fn load_coarsest(
     layout: &wgpu::BindGroupLayout,
     source: &dyn TileSource,
     frame: u64,
+    float: bool,
 ) {
     let pyramid = source.pyramid();
     let (across, down) = pyramid.tiles_across(pyramid.max_level());
@@ -1568,7 +1590,8 @@ fn load_coarsest(
                 x,
                 y,
             };
-            cache.insert(device, queue, layout, key, &source.tile(key), frame);
+            let samples = crate::source::TileSamples::read(source, key, float);
+            cache.insert(device, queue, layout, key, &samples, frame);
             cache.pin(key);
         }
     }

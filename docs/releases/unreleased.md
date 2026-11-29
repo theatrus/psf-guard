@@ -160,6 +160,12 @@
   **Remove**. While a layer is dragged, a line marks the gap it will go
   to; a row lights only when the layer would go into it, as a group's
   member or as a layer's own adjustment.
+- PSF Studio's histogram no longer shows spikes in a regular pattern. They
+  came from the canvas holding 16-bit samples, which a steep stretch
+  spreads apart; the counts are now smoothed. **Settings › Canvas ›
+  Samples** can make the canvas hold 32-bit samples from the next start,
+  at twice the graphics memory, and the histogram is then drawn as
+  counted. Exports always used the picture's full precision.
 - The histogram of one input in PSF Studio is drawn in gray. It showed
   red, green and blue bars that did not line up.
 - While a PSF Studio eyedropper is waiting for a click, the pointer over

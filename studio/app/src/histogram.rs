@@ -50,6 +50,8 @@ pub struct Histogram {
     pub black: f32,
     /// Whether the histogram is of a masked step's area alone.
     pub masked: bool,
+    /// Whether the counts were smoothed along the scale ([`Self::smooth`]).
+    pub smoothed: bool,
     /// Whether the picture counted is gray: one input, or one input's
     /// layer on its own. Its chart draws the luminance alone, with no
     /// colors: such a picture goes through three channels whose values
@@ -109,8 +111,46 @@ impl Histogram {
             black: share(black),
             masked: false,
             gray: false,
+            smoothed: false,
             above: share(above),
         }
+    }
+
+    /// Smooths the counts along the scale, for a canvas that holds 16-bit
+    /// samples: a steep stretch leaves steps between their levels, and a
+    /// bin that catches one level more than its neighbors stands up as a
+    /// spike in a regular pattern. Each fine bin takes a weighted mean of
+    /// itself and its neighbors, several times over. The two end bins are left as they
+    /// are, since they hold what is clipped, and the totals stay the same
+    /// within rounding.
+    pub fn smooth(&mut self) {
+        const WEIGHTS: [u64; 7] = [1, 6, 15, 20, 15, 6, 1];
+        // The comb's teeth are up to eight bins apart, so one pass leaves
+        // lumps; six passes spread a count over about three bins either
+        // side, under a hundredth of the scale.
+        const PASSES: usize = 6;
+        for pass in 0..PASSES * self.fine.len() {
+            let channel = &mut self.fine[pass / PASSES];
+            let counts = *channel;
+            for (bin, smoothed) in channel.iter_mut().enumerate().take(FINE_BINS - 1).skip(1) {
+                let (mut sum, mut weight) = (0_u64, 0_u64);
+                for (offset, share) in WEIGHTS.iter().enumerate() {
+                    let at = bin as i64 + offset as i64 - 3;
+                    // Only bins inside the two end bins take part.
+                    if at >= 1 && at < FINE_BINS as i64 - 1 {
+                        sum += u64::from(counts[at as usize]) * share;
+                        weight += share;
+                    }
+                }
+                *smoothed = ((sum + weight / 2) / weight.max(1)) as u32;
+            }
+        }
+        for (coarse, fine) in self.bins.iter_mut().zip(self.fine.iter()) {
+            for (bin, group) in coarse.iter_mut().zip(fine.as_chunks::<4>().0) {
+                *bin = group.iter().sum();
+            }
+        }
+        self.smoothed = true;
     }
 
     /// The channels a chart draws, in order, each with its color: the
@@ -244,6 +284,42 @@ mod tests {
         histogram.gray = true;
         assert_eq!(histogram.drawn().len(), 1);
         assert_eq!(histogram.drawn()[0].0, 3);
+    }
+
+    #[test]
+    fn smoothing_levels_a_comb_and_keeps_the_clipped_ends() {
+        let mut histogram = Histogram::of(&[], 1, 1.0);
+        // Every third bin holds a level more: a comb.
+        for channel in histogram.fine.iter_mut() {
+            for (bin, count) in channel.iter_mut().enumerate() {
+                *count = if bin % 3 == 0 { 2000 } else { 1000 };
+            }
+            channel[0] = 50_000;
+            channel[FINE_BINS - 1] = 70_000;
+        }
+        let before: u64 = histogram.fine[0][1..FINE_BINS - 1]
+            .iter()
+            .map(|count| u64::from(*count))
+            .sum();
+        histogram.smooth();
+        assert!(histogram.smoothed);
+        let middle = &histogram.fine[0][8..FINE_BINS - 8];
+        let (low, high) = (middle.iter().min().unwrap(), middle.iter().max().unwrap());
+        // The comb was 1,000 against 2,000; what is left is within 3%.
+        assert!(*high as f32 / *low as f32 <= 1.03, "{low} to {high}");
+        // The clipped ends are as they were, and the total is kept.
+        assert_eq!(histogram.fine[0][0], 50_000);
+        assert_eq!(histogram.fine[0][FINE_BINS - 1], 70_000);
+        let after: u64 = histogram.fine[0][1..FINE_BINS - 1]
+            .iter()
+            .map(|count| u64::from(*count))
+            .sum();
+        assert!((after as f64 / before as f64 - 1.0).abs() < 0.005);
+        // The small chart's bins follow the smoothed ones.
+        assert_eq!(
+            histogram.bins[0][5],
+            histogram.fine[0][20..24].iter().sum::<u32>()
+        );
     }
 
     #[test]

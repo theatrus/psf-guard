@@ -116,8 +116,8 @@ impl DerivedPlane {
         out
     }
 
-    /// One canvas tile of the plane, as half floats over its scale.
-    fn tile(&self, key: TileKey, out: &mut [u16]) {
+    /// One canvas tile of the plane, as floats over its scale.
+    fn tile(&self, key: TileKey, out: &mut [f32]) {
         let Some((width, height, samples)) = self.levels.get(key.level as usize) else {
             return;
         };
@@ -135,7 +135,7 @@ impl DerivedPlane {
                 } else {
                     0.0
                 };
-                out[y * tile + x] = half::f16::from_f32(value).to_bits();
+                out[y * tile + x] = value;
             }
         }
     }
@@ -158,9 +158,16 @@ impl TileSource for DerivedSource {
     }
 
     fn tile(&self, key: TileKey) -> Vec<u16> {
+        self.tile_float(key)
+            .into_iter()
+            .map(|value| half::f16::from_f32(value).to_bits())
+            .collect()
+    }
+
+    fn tile_float(&self, key: TileKey) -> Vec<f32> {
         let plane = TILE as usize * TILE as usize;
-        let mut out = self.store.tile(key);
-        out.resize(plane * self.bands(), 0);
+        let mut out = self.store.tile_float(key);
+        out.resize(plane * self.bands(), 0.0);
         let first = self.store.bands();
         for (index, derived) in self.planes.iter().enumerate() {
             let at = (first + index) * plane;

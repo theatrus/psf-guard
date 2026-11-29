@@ -1378,6 +1378,7 @@ impl Studio {
                             ))
                             .children(rows),
                     )
+                    .child(self.canvas_settings_block(cx))
                     .child(
                         block()
                             .child(Self::heading("PSF Guard servers"))

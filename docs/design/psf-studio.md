@@ -2490,6 +2490,19 @@ has `pick` for the same. While a pick is armed the pointer over the canvas
 is a crosshair and the loupe is on, and goes back as it was afterwards. A
 Tone curve's eyedropper adds a control point at the brightness clicked.
 
+The canvas holds its tiles as half floats (`R16Float`), about three
+significant digits. A steep stretch of faint sky spreads those levels
+apart, and a histogram bin that catches one level more than its neighbors
+stands up as a spike in a regular pattern, so on such a canvas the counts
+are smoothed along the scale (`Histogram::smooth`). **Settings › Canvas ›
+Samples** keeps a choice of 32-bit samples in `canvas.json`
+(`canvas_settings.rs`), read at the next start: the tiles are then
+`R32Float` where the GPU filters that format (`Output::float_tiles`,
+`TileSource::tile_float`), at twice the memory, and the histogram is drawn
+as counted. On M 27 at one pixel the canvas then read 0.5493, 0.6655,
+0.4875 against the CPU renderer's 0.5494, 0.6658, 0.4877. Exports read the
+store, which is 32-bit either way.
+
 The histogram of one input, or of one input's layer on its own, draws the
 luminance alone (`Histogram::gray`): such a picture goes through three
 channels whose values differ in the last bit, so their bars do not

@@ -687,6 +687,8 @@ struct Readout {
     error: Option<String>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
+    /// Whether the canvas holds its tiles as 32-bit floats.
+    float_tiles: bool,
     /// Whether that layer takes values brighter than SDR white. Read on
     /// macOS, where the canvas may be HDR.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -1203,6 +1205,7 @@ fn render_thread(
         let readout = &mut shared.readout;
         readout.error = None;
         readout.stats = stats;
+        readout.float_tiles = renderer.float_tiles();
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {
             push(&mut readout.intervals, interval);
@@ -1407,6 +1410,8 @@ pub struct Studio {
     /// The setting the next click on the picture sets, while its
     /// eyedropper is armed.
     picking: Option<SliderId>,
+    /// The canvas's settings, as chosen: they apply from the next start.
+    canvas_settings: canvas_settings::CanvasSettings,
     /// Whether the loupe was on before the eyedropper was armed, to put it
     /// back when the pick ends.
     loupe_before_pick: Option<bool>,
@@ -1813,6 +1818,7 @@ impl Studio {
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
+            canvas_settings: canvas_settings::CanvasSettings::load(),
             loupe_before_pick: None,
             view_stretch_button: Rc::default(),
             parity_report,
@@ -2307,6 +2313,14 @@ impl Studio {
             if let Some(layer) = &readout.layer {
                 lines.push(format!("Layer: {layer}"));
             }
+            lines.push(format!(
+                "Samples: {}",
+                if readout.float_tiles {
+                    "32-bit floats"
+                } else {
+                    "16-bit floats"
+                }
+            ));
             if let Some(bench) = &readout.bench {
                 lines.push(format!("Bench: {bench}"));
             }
@@ -2513,6 +2527,7 @@ fn output(options: &Options) -> Result<Output, String> {
         working: crate::canvas::WORKING_SPACE,
         display,
         vsync: options.vsync,
+        float_tiles: canvas_settings::CanvasSettings::load().float_tiles,
     })
 }
 
@@ -2613,6 +2628,8 @@ mod auto_run;
 mod brush;
 #[path = "calibrate.rs"]
 mod calibrate;
+#[path = "canvas_settings.rs"]
+mod canvas_settings;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;

@@ -3356,6 +3356,11 @@ impl Studio {
         };
         let mut histogram = crate::histogram::Histogram::of(&chosen, 1, self.final_peak);
         histogram.masked = covers.is_some();
+        // A canvas of 16-bit samples leaves a comb in the counts, which
+        // is smoothed away; 32-bit samples are counted as they are.
+        if !self.canvas_is_float() {
+            histogram.smooth();
+        }
         // One input, or one input's layer on its own, is a gray picture.
         histogram.gray = self.histogram_place().is_some_and(|place| {
             matches!(place, Place::Input { .. })

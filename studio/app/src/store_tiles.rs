@@ -1322,9 +1322,13 @@ impl TileSource for StoreTiles {
     }
 
     fn tile(&self, key: TileKey) -> Vec<u16> {
+        self.tile_float(key).into_iter().map(half_bits).collect()
+    }
+
+    fn tile_float(&self, key: TileKey) -> Vec<f32> {
         let tile = TILE as usize;
         let plane = tile * tile;
-        let mut out = vec![0u16; plane * self.bands];
+        let mut out = vec![0.0_f32; plane * self.bands];
         let Some(level) = self.levels.get(key.level as usize) else {
             return out;
         };
@@ -1353,7 +1357,7 @@ impl TileSource for StoreTiles {
             } else {
                 0.0
             };
-            out[band * plane + y * tile + x] = half_bits(value);
+            out[band * plane + y * tile + x] = value;
         }
         out
     }
