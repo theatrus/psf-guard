@@ -1398,6 +1398,9 @@ pub struct Studio {
     renaming: Option<String>,
     /// Whether Setup covers the canvas.
     setup_open: bool,
+    /// The one-shot-color stack files the open picture was split from, as
+    /// read when Setup was last shown.
+    osc_sources: Vec<psf_studio_core::prepare::OscOrigin>,
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
@@ -1847,6 +1850,7 @@ impl Studio {
             export_line: String::new(),
             renaming: None,
             setup_open: false,
+            osc_sources: Vec::new(),
             settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,

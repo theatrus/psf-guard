@@ -73,7 +73,8 @@ Open a picture in any of four ways:
   Studio** over the color stacks.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
-  its name.
+  its name. A color camera's stack is one file with three planes; see
+  [Open a color camera's stack](#open-a-color-cameras-stack).
 - In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
   workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
@@ -84,6 +85,39 @@ NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
+
+## Open a color camera's stack
+
+Click **Open** and choose the stack file of a one-shot-color camera: a FITS
+or XISF file with three planes. PSF Studio splits it into channel stacks
+and opens them as the picture's inputs:
+
+- **Red, green and blue**, when the stack's `FILTER` header is a broadband
+  filter's or it has none. The recipes are **RGB** and **RGB with RGB
+  stars**. Colors are calibrated against Gaia when the star catalog is
+  installed and the stack can be plate solved.
+- **H-alpha and OIII**, when the `FILTER` header is a dual-band filter's,
+  such as `L-eXtreme`, `L-eNhance`, `L-Ultimate`, `ALP-T` or `NBZ`. A file
+  with no `FILTER` header is judged by its name. The recipe is
+  **Narrowband**, with the HOO and Foraxx-HOO palettes. PSF Studio
+  separates the two lines by how a Sony IMX571 color sensor records each.
+- **SII and OIII**, when the name is a filter's that passes those two
+  lines, such as `C2` or `SII-OIII`.
+
+To choose another mode, open **Setup**. **One-shot-color stacks** lists the
+stack with its filter and three modes. Click a mode. PSF Studio opens the
+same files as another picture with that mode's inputs, and keeps the
+picture you were in as it was.
+
+Open a broadband stack and a dual-band stack of one target together to get
+red, green, blue, H-alpha and OIII in one picture, for **Narrowband with
+RGB stars**. The stacks are registered to the first file.
+
+A picture opened from a PSF Guard server has no mode control in Setup: the
+server splits the stack. Choose the mode with **Split into** on the stack's
+card in PSF Guard.
+[One-shot-color processing](../docs/design/osc-processing.md) explains the
+split and what its defaults assume.
 
 ## Add a layer from an image file
 

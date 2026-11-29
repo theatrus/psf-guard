@@ -863,7 +863,12 @@ impl Studio {
                 } else {
                     self.setup_open = false;
                 }
-                Ok(json!({ "setup_open": self.setup_open }))
+                // The one-shot-color stacks the picture was split from,
+                // read now: Setup lists them with their modes.
+                Ok(json!({
+                    "setup_open": self.setup_open,
+                    "osc_sources": self.read_osc_sources(),
+                }))
             }
             "servers" => Ok(self.control_servers()),
             // The Settings page: each catalog and model with where it is,
@@ -903,13 +908,38 @@ impl Studio {
             }
             "open_files" => match serde_json::from_value::<Vec<PathBuf>>(params["files"].clone()) {
                 Ok(files) if !files.is_empty() => {
-                    if self.open_files(files) {
+                    // `modes` gives, by file, what a one-shot-color stack
+                    // is split into: `rgb`, `ha_oiii` or `sii_oiii`.
+                    let modes = match &params["modes"] {
+                        Value::Null => Ok(Default::default()),
+                        modes => serde_json::from_value(modes.clone()).map_err(|error| {
+                            format!("`modes` maps a file to rgb, ha_oiii or sii_oiii: {error}")
+                        }),
+                    };
+                    match modes {
+                        Ok(modes) if self.open_files_as(files, &modes) => {
+                            Ok(json!({ "started": true, "running": self.is_running() }))
+                        }
+                        Ok(_) => Err(self.run_status().to_string()),
+                        Err(error) => Err(error),
+                    }
+                }
+                _ => Err("`files` (a list of stack files) is needed".to_string()),
+            },
+            // Opens the open picture's stack files with one of its
+            // one-shot-color stacks split in another mode, as Setup does.
+            "open_in_osc_mode" => match (
+                params["file"].as_str(),
+                serde_json::from_value::<psf_studio_core::osc::OscMode>(params["mode"].clone()),
+            ) {
+                (Some(file), Ok(mode)) => {
+                    if self.open_in_osc_mode(std::path::Path::new(file), mode) {
                         Ok(json!({ "started": true, "running": self.is_running() }))
                     } else {
                         Err(self.run_status().to_string())
                     }
                 }
-                _ => Err("`files` (a list of stack files) is needed".to_string()),
+                _ => Err("`file` and `mode` (rgb, ha_oiii or sii_oiii) are needed".to_string()),
             },
             // A trackpad pinch at `x`, `y` in window points, `delta` the
             // change in scale (0.1 zooms in 10%).

@@ -14,6 +14,9 @@
 
 use super::Studio;
 use gpui::{Context, PathPromptOptions};
+use psf_studio_core::osc::{OscMode, OscSplit};
+use psf_studio_core::prepare::default_split_of_file;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -159,21 +162,45 @@ impl Studio {
         })
     }
 
-    /// Opens stack files, one per channel, each file's channel read from
-    /// its FILTER header or its name. Returns whether the run that prepares
-    /// them started.
-    pub(super) fn open_files(&mut self, mut files: Vec<PathBuf>) -> bool {
+    /// Opens stack files, each file's channel read from its FILTER header
+    /// or its name. A file is one channel's stack, or a one-shot-color
+    /// stack, which is split into channels the way its filter suggests.
+    /// Returns whether the run that prepares them started.
+    pub(super) fn open_files(&mut self, files: Vec<PathBuf>) -> bool {
+        self.open_files_as(files, &BTreeMap::new())
+    }
+
+    /// [`Self::open_files`], with the one-shot-color stacks among `files`
+    /// that `modes` lists split in the mode it gives.
+    ///
+    /// The same files are the same picture, and a one-shot-color stack in
+    /// another mode than its filter suggests is another picture: its inputs
+    /// differ, so it has a document and a store of its own.
+    pub(super) fn open_files_as(
+        &mut self,
+        mut files: Vec<PathBuf>,
+        modes: &BTreeMap<PathBuf, OscMode>,
+    ) -> bool {
         if files.is_empty() {
             return false;
         }
         files.sort();
-        // The same files are the same picture.
+        let splits: Vec<Option<OscSplit>> = files
+            .iter()
+            .map(|file| split_of_file(file, modes))
+            .collect();
         let identity = {
             use sha2::{Digest, Sha256};
             let mut hash = Sha256::new();
-            for file in &files {
+            for (file, split) in files.iter().zip(&splits) {
                 hash.update(file.to_string_lossy().as_bytes());
                 hash.update([0]);
+                if let Some(split) = split
+                    && default_split_of_file(file).map_or(true, |(usual, _)| usual != *split)
+                {
+                    hash.update(split.key().as_bytes());
+                    hash.update([0]);
+                }
             }
             hash.finalize()
                 .iter()
@@ -186,13 +213,42 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        self.prepare_files_here(&name, files)
+        self.prepare_files_here(&name, files, splits)
+    }
+
+    /// Opens the open picture's stack files with the one-shot-color stack
+    /// `file` split in `mode`: another picture, which this one stays beside.
+    /// Returns whether the run that prepares it started.
+    pub(super) fn open_in_osc_mode(&mut self, file: &std::path::Path, mode: OscMode) -> bool {
+        let Some(folder) = self
+            .store_path()
+            .map(psf_studio_core::tools::host::sources_folder)
+        else {
+            return false;
+        };
+        let Some(files) = psf_studio_core::prepare::picture_files(&folder) else {
+            self.say("Not opened: this picture's stacks are not files on this computer");
+            return false;
+        };
+        // The other one-shot-color stacks of the picture keep their modes.
+        let mut modes: BTreeMap<PathBuf, OscMode> = psf_studio_core::prepare::osc_origins(&folder)
+            .into_iter()
+            .map(|origin| (origin.file, origin.split.mode))
+            .collect();
+        modes.insert(file.to_path_buf(), mode);
+        self.open_files_as(files, &modes)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
-    /// thread of its own, and opens it when it is ready. Returns whether
-    /// the job started.
-    fn prepare_files_here(&mut self, name: &str, files: Vec<PathBuf>) -> bool {
+    /// thread of its own, and opens it when it is ready. `splits` gives,
+    /// for each file that is a one-shot-color stack, how it is split.
+    /// Returns whether the job started.
+    fn prepare_files_here(
+        &mut self,
+        name: &str,
+        files: Vec<PathBuf>,
+        splits: Vec<Option<OscSplit>>,
+    ) -> bool {
         let folder = pictures_folder();
         let name = file_name(name);
         let store = folder.join(format!("{name}.pgtiles"));
@@ -200,7 +256,7 @@ impl Studio {
         let opens = Some((store.clone(), document.clone()));
         let host = self.tool_host();
         self.start_job(opens, move |run| {
-            prepare_files(&host, &files, &store, &document, run)
+            prepare_files(&host, &files, &splits, &store, &document, run)
                 .map_err(|error| format!("{error:#}"))
         })
     }
@@ -249,6 +305,24 @@ impl Studio {
     }
 }
 
+/// How the stack file `file` is split, when it is a one-shot-color stack:
+/// in the mode `modes` gives for it, or as its filter suggests. `None` for
+/// one channel's stack, and for a file that cannot be read, which preparing
+/// the picture reports.
+fn split_of_file(file: &std::path::Path, modes: &BTreeMap<PathBuf, OscMode>) -> Option<OscSplit> {
+    if psf_studio_core::osc::planes(file).ok()? != 3 {
+        return None;
+    }
+    let whole = std::fs::canonicalize(file).ok();
+    let asked = modes
+        .get(file)
+        .or_else(|| whole.as_ref().and_then(|whole| modes.get(whole)));
+    match asked {
+        Some(mode) => Some(OscSplit::of(*mode)),
+        None => default_split_of_file(file).ok().map(|(split, _)| split),
+    }
+}
+
 /// Whether a document asks for its colors to be calibrated: it has red,
 /// green and blue, and its Color calibration step is on. A step that is
 /// off, or whose settings turn it off, asks for nothing.
@@ -276,52 +350,79 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 
 /// Prepares a picture from stack files: its store at `store`, and its
 /// document at `document`, which is kept when it is there already. Each
-/// file's channel comes from its FILTER header or its name. The document's
-/// tools run on `host`. `run` shows what is being done, and stops the work
-/// when a person asks. The files are listed in the store's sources folder,
-/// so Run tools can prepare the picture again.
+/// file's channel comes from its FILTER header or its name; a
+/// one-shot-color stack, a file `splits` has a split for, gives the
+/// channels of its mode, each written as a stack file in the store's
+/// sources folder. The document's tools run on `host`. `run` shows what is
+/// being done, and stops the work when a person asks. The files are listed
+/// in the sources folder, so Run tools can prepare the picture again.
 fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
+    splits: &[Option<OscSplit>],
     store: &std::path::Path,
     document: &std::path::Path,
     run: &std::sync::Arc<Mutex<super::tools::Run>>,
 ) -> anyhow::Result<()> {
     use psf_studio_core::prepare::{
-        channel_of_file, picture_document, picture_title, write_atomically, write_file_sources,
-        StackFile,
+        channel_of_file, osc_stack_files, picture_document, picture_title, write_atomically,
+        write_file_sources, StackFile,
     };
     if let Some(folder) = store.parent() {
         std::fs::create_dir_all(folder)?;
     }
+    let folder = psf_studio_core::tools::host::sources_folder(store);
     super::tools::set_line(run, "Reading the stack files");
     let mut stacks: Vec<StackFile> = Vec::new();
-    for file in files {
-        let role = channel_of_file(file).map_err(|error| {
-            error.context(
-                "Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header",
-            )
-        })?;
-        if let Some(other) = stacks.iter().find(|stack| stack.role == role) {
-            anyhow::bail!(
-                "{} and {} are both {}: open one file per channel",
-                other.path.display(),
-                file.display(),
-                role.label()
-            );
+    for (at, file) in files.iter().enumerate() {
+        let of_file = match splits.get(at).and_then(Option::as_ref) {
+            Some(split) => {
+                super::tools::set_line(
+                    run,
+                    &format!(
+                        "Splitting the one-shot-color stack {} into channels: {}",
+                        file.display(),
+                        split.mode.label()
+                    ),
+                );
+                osc_stack_files(file, split, &folder)?
+            }
+            None => {
+                let role = channel_of_file(file).map_err(|error| {
+                    error.context(
+                        "Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header",
+                    )
+                })?;
+                vec![StackFile::new(role, file)?]
+            }
+        };
+        for stack in of_file {
+            if let Some(other) = stacks.iter().find(|other| other.role == stack.role) {
+                anyhow::bail!(
+                    "{} and {} are both {}: a picture takes one stack per channel",
+                    other.label,
+                    stack.label,
+                    stack.role.label()
+                );
+            }
+            stacks.push(stack);
         }
-        stacks.push(StackFile::new(role, file)?);
     }
     let Some(first) = stacks.first() else {
         anyhow::bail!("no stack files were given");
     };
-    let header = seiza_image_io::read_header(&first.path)?;
-    let title = picture_title(&header.cards, &first.path);
+    // A channel split from a one-shot-color stack is named after the stack
+    // it came from.
+    let named = first
+        .osc
+        .as_ref()
+        .map_or(&first.path, |origin| &origin.file);
+    let header = seiza_image_io::read_header(named)?;
+    let title = picture_title(&header.cards, named);
     let roles: Vec<_> = stacks.iter().map(|stack| stack.role).collect();
     let saved = document.is_file().then_some(document);
     let picture = picture_document(&title, &roles, saved)?;
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
-    let folder = psf_studio_core::tools::host::sources_folder(store);
     // The list of the files goes in first: color calibration reads the
     // first stack from it, and its plate solve is kept beside it.
     let size = {
@@ -405,19 +506,111 @@ mod tests {
         // A computer with no tools prepares a picture that has none.
         let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
         let run = super::super::tools::Run::for_test();
-        prepare_files(&host, &files, &store, &document, &run).unwrap();
+        prepare_files(&host, &files, &[None], &store, &document, &run).unwrap();
         let saved = std::fs::read_to_string(&document).unwrap();
         let mut picture = crate::studio_model::Document::from_json(&saved).unwrap();
         assert_eq!(picture.name, "M 42");
         picture.name = "Edited M 42".into();
         std::fs::write(&document, picture.to_json()).unwrap();
 
-        prepare_files(&host, &files, &store, &document, &run).unwrap();
+        prepare_files(&host, &files, &[None], &store, &document, &run).unwrap();
         assert_eq!(
             std::fs::read_to_string(document).unwrap(),
             picture.to_json()
         );
         assert!(crate::store_tiles::open_store(&store).is_ok());
+    }
+
+    /// A one-shot-color stack file opens as the channels of its mode: a
+    /// dual-band filter's stack as H-alpha and OIII, named after the stack,
+    /// with the stack and its mode listed for Setup.
+    #[test]
+    fn a_one_shot_color_stack_file_opens_as_the_channels_of_its_mode() {
+        use psf_studio_core::prepare::{osc_origins, picture_files};
+        use seiza_compose::LineResponse;
+        use seiza_fits::{write_f32_image, F32ImageData, HeaderValue, WriteHeaderCard};
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Rosette stack.fits");
+        let (width, height) = (192, 128);
+        let stars: Vec<(f32, f32)> = (0..24)
+            .map(|at| ((12 + at * 37 % 168) as f32, (10 + at * 23 % 108) as f32))
+            .collect();
+        let (ha, oiii) = (LineResponse::IMX571_HA, LineResponse::IMX571_OIII);
+        let mut seed = 7_u32;
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for at in 0..width * height {
+            let (x, y) = ((at % width) as f32, (at / width) as f32);
+            let starlight: f32 = stars
+                .iter()
+                .map(|(cx, cy)| 0.6 * (-((x - cx).powi(2) + (y - cy).powi(2)) / 4.0).exp())
+                .sum();
+            let h = 0.02 * x / width as f32 + starlight;
+            let o = 0.01 * y / height as f32 + 0.5 * starlight;
+            for (of_ha, of_oiii) in [
+                (ha.red, oiii.red),
+                (ha.green, oiii.green),
+                (ha.blue, oiii.blue),
+            ] {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (seed >> 8) as f32 / (1 << 24) as f32 - 0.5;
+                pixels
+                    .push(65535.0 * (0.05 + h * of_ha as f32 + o * of_oiii as f32 + 0.002 * noise));
+            }
+        }
+        write_f32_image(
+            &path,
+            width,
+            height,
+            F32ImageData::RgbInterleaved(&pixels),
+            &[
+                WriteHeaderCard::new("OBJECT", HeaderValue::String("NGC 2238".into())),
+                WriteHeaderCard::new("FILTER", HeaderValue::String("L-eXtreme".into())),
+            ],
+        )
+        .unwrap();
+
+        // The filter suggests the mode, and a person's choice replaces it.
+        let mut modes = BTreeMap::new();
+        let split = split_of_file(&path, &modes);
+        assert_eq!(split, Some(OscSplit::of(OscMode::HaOiii)));
+        modes.insert(path.clone(), OscMode::Rgb);
+        assert_eq!(
+            split_of_file(&path, &modes),
+            Some(OscSplit::of(OscMode::Rgb))
+        );
+        // A file that cannot be read is left for preparing to report.
+        assert_eq!(
+            split_of_file(&folder.path().join("missing.fits"), &modes),
+            None
+        );
+
+        let workspace = folder.path().join("Studio pictures");
+        let store = workspace.join("rosette.pgtiles");
+        let document = workspace.join("rosette.json");
+        let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
+        let run = super::super::tools::Run::for_test();
+        let files = [path.clone()];
+        prepare_files(&host, &files, &[split], &store, &document, &run).unwrap();
+
+        let picture =
+            crate::studio_model::Document::from_json(&std::fs::read_to_string(&document).unwrap())
+                .unwrap();
+        assert_eq!(picture.name, "NGC 2238");
+        let mut channels = picture.channels();
+        channels.retain(|channel| !channel.contains('@'));
+        channels.sort();
+        assert_eq!(channels, ["ha", "oiii"]);
+        assert!(crate::store_tiles::open_store(&store).is_ok());
+
+        let sources = psf_studio_core::tools::host::sources_folder(&store);
+        let whole = std::fs::canonicalize(&path).unwrap();
+        let origins = osc_origins(&sources);
+        assert_eq!(origins.len(), 1);
+        assert_eq!(origins[0].file, whole);
+        assert_eq!(origins[0].filter.as_deref(), Some("L-eXtreme"));
+        assert_eq!(origins[0].split.mode, OscMode::HaOiii);
+        assert_eq!(picture_files(&sources), Some(vec![whole]));
     }
 
     #[test]

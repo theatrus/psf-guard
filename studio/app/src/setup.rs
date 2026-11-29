@@ -13,6 +13,8 @@ use crate::studio_model::{
     channel_label, color_word, recipes_for, LayerRecord, LayerSource, PartKind, Row,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
+use psf_studio_core::osc::OscMode;
+use psf_studio_core::prepare::{osc_origins, OscOrigin};
 use uuid::Uuid;
 
 fn id(text: String) -> SharedString {
@@ -24,6 +26,87 @@ impl Studio {
     pub(super) fn open_setup(&mut self) {
         self.open_menu = None;
         self.setup_open = true;
+        self.osc_sources = self.read_osc_sources();
+    }
+
+    /// The one-shot-color stack files the open picture was split from, as
+    /// its sources folder lists them. Empty for a picture from mono stacks
+    /// or from a server, whose stacks the server splits.
+    pub(super) fn read_osc_sources(&self) -> Vec<OscOrigin> {
+        self.store_path()
+            .map(|store| osc_origins(&psf_studio_core::tools::host::sources_folder(store)))
+            .unwrap_or_default()
+    }
+
+    /// The one-shot-color stacks of the picture, each with its mode and the
+    /// other modes to open it in.
+    fn osc_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.osc_sources.is_empty() {
+            return None;
+        }
+        let rows: Vec<AnyElement> = self
+            .osc_sources
+            .iter()
+            .enumerate()
+            .map(|(index, origin)| {
+                let name = origin.file.file_name().map_or_else(
+                    || origin.file.display().to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                );
+                let filter = match &origin.filter {
+                    Some(filter) => format!("Filter {filter}"),
+                    None => "No FILTER header".to_string(),
+                };
+                let modes: Vec<AnyElement> = OscMode::ALL
+                    .into_iter()
+                    .enumerate()
+                    .map(|(at, mode)| {
+                        let chosen = mode == origin.split.mode;
+                        let file = origin.file.clone();
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w(px(250.0))
+                            .child(Self::act(
+                                mode.label(),
+                                id(format!("setup-osc-{index}-{at}")),
+                                chosen,
+                                cx,
+                                move |this| {
+                                    if !chosen {
+                                        this.open_in_osc_mode(&file, mode);
+                                    }
+                                },
+                            ))
+                            .child(Self::note(mode.help()))
+                            .into_any_element()
+                    })
+                    .collect();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(rgb(CONTROL))
+                    .child(div().child(name))
+                    .child(Self::note(filter))
+                    .child(div().flex().flex_wrap().gap_2().children(modes))
+                    .into_any_element()
+            })
+            .collect();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .child(Self::heading("One-shot-color stacks: what each is split into"))
+                .children(rows)
+                .child(Self::note(
+                    "Choosing another mode opens the same stack files as another picture, with that mode's inputs. This picture stays as it is.",
+                ))
+                .into_any_element(),
+        )
     }
 
     /// The Setup row at the top of the tree.
@@ -209,6 +292,7 @@ impl Studio {
                 ),
                 None => "Choosing a recipe replaces the layers that show inputs, and the parts; adjustment layers stay, and Undo puts the old layers back.".to_string(),
             }))
+            .children(self.osc_block(cx))
             .child(Self::heading("Inputs: their tools, and where each goes"))
             .child(div().flex().flex_col().children(input_rows))
             .child(Self::heading("Parts, top first"))
