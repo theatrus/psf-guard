@@ -18,6 +18,9 @@ mod bench;
 /// What the canvas draws, and the Seiza picture it becomes.
 #[cfg(any(target_os = "macos", windows))]
 mod canvas;
+/// The Color mixer and Color grading steps' settings.
+#[cfg(any(target_os = "macos", windows))]
+mod color_steps;
 /// Planes worked out from the whole image while a person edits.
 #[cfg(any(target_os = "macos", windows))]
 mod derived;

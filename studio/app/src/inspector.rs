@@ -19,9 +19,11 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 4] = [
+const FINISH_STEPS: [(&str, Accepts); 6] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
+    (crate::color_steps::MIXER, Accepts::Display),
+    (crate::color_steps::GRADING, Accepts::Display),
     ("Curves", Accepts::Display),
     ("Saturation", Accepts::Display),
 ];
@@ -125,9 +127,9 @@ impl Studio {
     }
 
     /// The layers list's menu that adds an adjustment layer: exposure,
-    /// curves, saturation and green reduction, an output stretch, or Tone
-    /// and color. It goes right above the selected layer, or on top of
-    /// every layer when no layer is selected.
+    /// curves, saturation and green reduction, an output stretch, Tone and
+    /// color, a color mixer or a color grading. It goes right above the
+    /// selected layer, or on top of every layer when no layer is selected.
     pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
         let mut picks: Vec<_> = ADJUSTMENTS
             .iter()
@@ -159,6 +161,12 @@ impl Studio {
                             operation: name.to_string(),
                             accepts,
                             settings: crate::tone_step::new_settings(),
+                        })
+                    } else if crate::color_steps::is_color_step(name) {
+                        StepRecord::new(StepKind::Operation {
+                            operation: name.to_string(),
+                            accepts,
+                            settings: crate::color_steps::new_settings(name),
                         })
                     } else {
                         operation(name, accepts)
@@ -269,6 +277,13 @@ impl Studio {
                 settings,
                 ..
             } if operation == crate::tone_step::OPERATION => Some(self.tone_controls(settings, cx)),
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if crate::color_steps::is_color_step(operation) => {
+                Some(self.color_controls(operation, settings, cx))
+            }
             StepKind::Operation {
                 operation,
                 settings,
@@ -631,6 +646,79 @@ impl Studio {
         }
         block.children(Self::help(
             "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (set under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
+        ))
+    }
+
+    /// A Color mixer or Color grading step's controls: three sliders for
+    /// each color or tonal range, a section each, and a grading's Blending
+    /// and Balance. A color mixer's sections start collapsed, with the
+    /// values that are not 0 in each section's title.
+    fn color_controls(
+        &self,
+        operation: &str,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::color_steps::{controls, GRADING, GRADING_GROUPS, MIXER_GROUPS};
+        let grading = operation == GRADING;
+        let all = controls(operation);
+        let values: Vec<f32> = all.iter().map(|control| control.value(settings)).collect();
+        let groups: &[crate::color_steps::Group] = if grading {
+            &GRADING_GROUPS
+        } else {
+            &MIXER_GROUPS
+        };
+        let mut block = column();
+        for (at, group) in groups.iter().enumerate() {
+            let first = at * 3;
+            let own: Vec<(usize, crate::color_steps::Control, f32)> = (first..first + 3)
+                .map(|index| (index, all[index].clone(), values[index]))
+                .collect();
+            // What the group changes, for a section that is collapsed. A
+            // grading's hue changes nothing while its saturation is 0.
+            let set: Vec<String> = own
+                .iter()
+                .filter(|(_, control, value)| {
+                    *value != control.default && !(grading && control.is_hue())
+                })
+                .map(|(_, control, value)| control.labelled(*value).to_lowercase())
+                .collect();
+            let title = if set.is_empty() {
+                group.label.to_string()
+            } else {
+                format!("{}: {}", group.label, set.join(", "))
+            };
+            block =
+                block.child(
+                    self.section(group.section, title, grading, cx, move |this, cx| {
+                        let mut sliders = column();
+                        for (index, control, value) in own {
+                            sliders = sliders.child(this.labelled_slider(
+                                control.labelled(value),
+                                SliderId::FinishParam(index),
+                                control.position(value),
+                                cx,
+                            ));
+                        }
+                        sliders
+                    }),
+                );
+        }
+        if grading {
+            for index in [12, 13] {
+                block = block.child(self.labelled_slider(
+                    all[index].labelled(values[index]),
+                    SliderId::FinishParam(index),
+                    all[index].position(values[index]),
+                    cx,
+                ));
+            }
+            return block.children(Self::help(
+                "Shadows, Midtones and Highlights each tint one part of the brightness range; Whole picture tints every pixel. Hue is the tint's color on the color wheel: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta. Saturation is the tint's strength: at 0 there is no tint, whatever the hue. Luminance brightens or darkens that part by up to half a stop. Blending sets how far the three parts overlap: low keeps each tint to its own tones, high spreads all three across most of the picture. Balance moves the boundary between them: above 0 more of the picture counts as highlights, below 0 as shadows. A tint keeps each pixel's brightness. In an HDR picture, areas above SDR white count as highlights and are not clipped.",
+            ));
+        }
+        block.children(Self::help(
+            "Each color has three controls, which change the colors near it. A color between two of them takes some of both, so no edge shows in a gradient. Hue turns the color toward the next one in the list at 1 (red toward orange) and toward the one before at -1 (red toward magenta). Saturation below 0 makes the color grayer, gray at -1; above 0, more vivid. Luminance brightens or darkens the color by up to one stop, and leaves grays as they are. A change of hue or saturation keeps each pixel's brightness. In an HDR picture, areas above SDR white change the same way and are not clipped.",
         ))
     }
 

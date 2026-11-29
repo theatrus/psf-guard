@@ -6,6 +6,17 @@
 
 ## Changes
 
+- PSF Studio has two new adjustment layers under **Add › Adjustment**,
+  modeled on Lightroom's color panels. **Color mixer** changes the hue,
+  saturation and luminance of red, orange, yellow, green, aqua, blue,
+  purple and magenta separately: turn a narrowband picture's green toward
+  gold, or mute one color, without changing the others. **Color grading**
+  tints the shadows, the midtones, the highlights and the whole picture,
+  each with a hue, a strength and a luminance; **Blending** sets how far
+  the three overlap and **Balance** where the shadows end and the
+  highlights begin. Both keep each pixel's brightness when they change its
+  color, keep an HDR picture's highlights, and take a mask and an opacity
+  like any adjustment layer.
 - PSF Studio has a **Settings** page, opened from the top bar or the start
   page. **Catalogs and models** shows whether Gaia photometry, the star
   catalog, the blind index, the Seiza noise model and ONNX Runtime are on

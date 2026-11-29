@@ -24,7 +24,7 @@ use crate::studio_model::{
     LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, Row, SharedMask, Split, StackEntry,
     StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{output_stretch, tone_step};
+use crate::{color_steps, output_stretch, tone_step};
 use gpui::{
     canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
     Rgba, SharedString, Window,
@@ -524,6 +524,7 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
             operation == "Curves"
                 || operation == "Saturation"
                 || operation == tone_step::OPERATION
+                || color_steps::is_color_step(operation)
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
                     && output_stretch::config_of(settings)
@@ -854,7 +855,12 @@ fn finish_kind(
         StepKind::Operation { operation, .. } if operation == "Saturation" => {
             FinishKind::Saturation(amount(step))
         }
-        StepKind::Operation { .. } => FinishKind::Curves(amount(step).clamp(-1.0, 1.0)),
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } => color_steps::finish_kind(operation, settings)
+            .unwrap_or_else(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0))),
     })
 }
 
@@ -3815,17 +3821,33 @@ impl Studio {
                 let Some((_, step)) = self.document.step(id) else {
                     return;
                 };
-                let StepKind::Operation { settings, .. } = &step.kind else {
-                    return;
-                };
-                let Some((key, _, low, high)) = tone_step::control(index) else {
+                let StepKind::Operation {
+                    operation,
+                    settings,
+                    ..
+                } = &step.kind
+                else {
                     return;
                 };
                 let mut settings = settings.clone();
-                if !settings.is_object() {
-                    settings = tone_step::new_settings();
+                if color_steps::is_color_step(operation) {
+                    let Some(control) = color_steps::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = color_steps::new_settings(operation);
+                    }
+                    settings[control.key.as_str()] = control.at(position).into();
+                } else {
+                    let Some((key, _, low, high)) = tone_step::control(index) else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = tone_step::new_settings();
+                    }
+                    settings[key] = f64::from(low + (high - low) * position).into();
                 }
-                settings[key] = f64::from(low + (high - low) * position).into();
                 self.document.set_step_settings(id, settings);
             }
             SliderId::BalanceParam(index) => {

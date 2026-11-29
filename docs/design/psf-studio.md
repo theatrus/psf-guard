@@ -1946,6 +1946,32 @@ gains a subject for one layer and for the stack up to a layer, beside one
 channel and Combined. Finish steps become adjustment layers at the top of
 the stack, so there is one way to adjust and not two.
 
+**Color mixer** and **Color grading** (2026-11-28) are adjustment layers
+of this kind, modeled on Lightroom's color panels. Seiza's
+`seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
+each control as one number in the step's settings, keyed by group and
+name (`green_hue`, `shadows_saturation`, `blending`), in
+`studio/app/src/color_steps.rs`.
+
+- **Color mixer:** Hue, Saturation and Luminance, each from -1 to 1, for
+  red, orange, yellow, green, aqua, blue, purple and magenta. A color
+  between two of them takes a smooth mix of both, so a gradient shows no
+  edge. Hue at 1 turns a color to the next one in the list and at -1 to
+  the one before; Luminance changes the light by up to one stop and leaves
+  grays as they are.
+- **Color grading:** Hue (0 to 360 on the color wheel), Saturation (0 to
+  1, the tint's strength) and Luminance (-1 to 1, up to half a stop) for
+  Shadows, Midtones, Highlights and Whole picture; **Blending** (0 to 1,
+  how far the three tonal ranges overlap) and **Balance** (-1 to 1, where
+  the shadows end and the highlights begin).
+
+Both work in OKLCh, so a change of hue or saturation keeps a pixel's
+brightness, which HSV does not. Above SDR white no control clips: a
+change of color keeps a pixel's lightness, and a luminance change
+multiplies its light. Each maps a pixel alone, so the canvas draws it in
+the layer pass like Curves, and an export renders the same step on the
+CPU.
+
 On the canvas the layer pass becomes a loop over pixel layers and
 adjustment layers in order, each adjustment reading the image so far and
 a mask layer. The spike's Finish pass already does this for curves,

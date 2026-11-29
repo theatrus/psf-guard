@@ -120,7 +120,9 @@ enum SliderId {
     /// list of its settings.
     DeconvolutionParam(usize),
     /// One control of the selected Tone and color step, by its place in
-    /// [`seiza_compose::tone::CONTROLS`].
+    /// [`seiza_compose::tone::CONTROLS`], or of the selected Color mixer
+    /// or Color grading step, by its place in
+    /// [`crate::color_steps::controls`].
     FinishParam(usize),
     /// One setting of the narrowband balance, by its place in
     /// [`panes::BALANCE_CONTROLS`].
