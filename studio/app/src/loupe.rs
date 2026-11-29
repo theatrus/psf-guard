@@ -1,0 +1,353 @@
+//! The pixel loupe: the picture's own pixels around the pointer, enlarged,
+//! with the values of the pixel under it, so clipping is found pixel by
+//! pixel.
+//!
+//! The render thread reads the pixels from the scene of the pane the
+//! pointer is over, at full resolution, so the values are the picture's
+//! and not the screen's, at any zoom.
+
+use super::panes::{PANE, QUIET, TEXT};
+use super::Studio;
+use crate::histogram::{clipping, Clipping};
+use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
+
+/// The pixels across and down the loupe. Odd, so one is in the middle.
+pub(super) const LOUPE_PIXELS: u32 = 11;
+/// The width and height each pixel is drawn at.
+const CELL: f32 = 12.0;
+/// How far from the pointer the loupe is drawn.
+const AWAY: f32 = 18.0;
+/// The width of the values beside the pixels.
+const VALUES: f32 = 112.0;
+/// The color of a pixel clipped to white, as the Clipping view marks it.
+pub(super) const CLIPPED_WHITE: u32 = 0xff1414;
+/// The color of a pixel clipped to black, as the Clipping view marks it.
+pub(super) const CLIPPED_BLACK: u32 = 0x0d59ff;
+
+/// What the loupe asks the render thread to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LoupeRequest {
+    /// The pane the pointer is over.
+    pub pane: usize,
+    /// The document pixel under the pointer.
+    pub pixel: [u32; 2],
+}
+
+/// The pixels read for a [`LoupeRequest`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoupePixels {
+    pub request: LoupeRequest,
+    /// The top-left corner of the square read, in document pixels.
+    pub origin: [u32; 2],
+    /// The square's width and height, in pixels.
+    pub size: u32,
+    /// Each pixel's red, green and blue, row after row, in the working
+    /// space, as the pane draws them.
+    pub rgb: Vec<f32>,
+    /// The brightest value the pane's picture shows: 1 for SDR.
+    pub peak: f32,
+    /// The part of the document the picture keeps, as left, top, right and
+    /// bottom in document pixels, or `None` for all of it.
+    pub crop: Option<[f32; 4]>,
+}
+
+/// The square of the document read around `pixel`: its top-left corner and
+/// its side. [`LOUPE_PIXELS`] across with `pixel` in the middle, moved to
+/// stay inside a `document` of this width and height, and smaller when the
+/// document is.
+pub(super) fn square(pixel: [u32; 2], document: (u32, u32)) -> ([u32; 2], u32) {
+    let size = LOUPE_PIXELS.min(document.0).min(document.1).max(1);
+    let corner =
+        |at: u32, length: u32| at.saturating_sub(size / 2).min(length.saturating_sub(size));
+    (
+        [corner(pixel[0], document.0), corner(pixel[1], document.1)],
+        size,
+    )
+}
+
+impl LoupePixels {
+    /// The red, green and blue of the document pixel at `x`, `y`, when the
+    /// square read holds it and the picture keeps it.
+    pub(super) fn at(&self, x: u32, y: u32) -> Option<[f32; 3]> {
+        let (column, row) = (
+            x.checked_sub(self.origin[0])?,
+            y.checked_sub(self.origin[1])?,
+        );
+        if column >= self.size || row >= self.size {
+            return None;
+        }
+        if let Some([left, top, right, bottom]) = self.crop
+            && !(x as f32 >= left.floor()
+                && (x as f32) < right.ceil()
+                && y as f32 >= top.floor()
+                && (y as f32) < bottom.ceil())
+        {
+            return None;
+        }
+        let start = ((row * self.size + column) * 3) as usize;
+        let pixel = self.rgb.get(start..start + 3)?;
+        Some([pixel[0], pixel[1], pixel[2]])
+    }
+
+    /// The pixel under the pointer.
+    pub(super) fn pointed(&self) -> Option<[f32; 3]> {
+        self.at(self.request.pixel[0], self.request.pixel[1])
+    }
+
+    /// How many of the pixels read are clipped to white and to black.
+    pub(super) fn clipped(&self) -> (usize, usize) {
+        let (mut white, mut black) = (0, 0);
+        for row in 0..self.size {
+            for column in 0..self.size {
+                let pixel = self.at(self.origin[0] + column, self.origin[1] + row);
+                match pixel.and_then(|pixel| clipping(pixel, self.peak)) {
+                    Some(Clipping::White) => white += 1,
+                    Some(Clipping::Black) => black += 1,
+                    None => {}
+                }
+            }
+        }
+        (white, black)
+    }
+}
+
+/// A working-space pixel as an sRGB color for a swatch, with what is above
+/// SDR white drawn as white.
+fn swatch(pixel: [f32; 3]) -> u32 {
+    let shown = crate::canvas::WORKING_SPACE
+        .map_to_display(pixel, seiza_compose::space::WorkingSpace::Srgb)
+        .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u32);
+    shown[0] << 16 | shown[1] << 8 | shown[2]
+}
+
+impl Studio {
+    /// Turns the loupe on or off. Off stops the reading.
+    pub(super) fn set_loupe(&mut self, on: bool) {
+        self.loupe_on = on;
+        if !on {
+            self.loupe_at = None;
+            self.ask_loupe(None);
+        }
+    }
+
+    /// Asks the render thread for the pixels of `request`, when it is not
+    /// what is asked for already.
+    pub(super) fn ask_loupe(&mut self, request: Option<LoupeRequest>) {
+        if self.canvas.read(|shared| shared.canvas.loupe) != request {
+            self.canvas.edit(|canvas| canvas.loupe = request);
+        }
+    }
+
+    /// Follows the pointer with the loupe: the pixels around `position`
+    /// are read when it is over a pane's picture, and none when it is not.
+    pub(super) fn point_loupe(&mut self, position: Point<Pixels>) {
+        let bounds = self.canvas_bounds.get();
+        let request =
+            bounds
+                .contains(&position)
+                .then(|| self.pane_and_document(position))
+                .and_then(|(pane, at)| {
+                    let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+                    let crop = self.canvas.read(|shared| shared.canvas.crop);
+                    let [left, top, right, bottom] = crop
+                        .map(|crop| crop.map(f64::from))
+                        .unwrap_or([0.0, 0.0, f64::from(width), f64::from(height)]);
+                    (at[0] >= left && at[0] < right && at[1] >= top && at[1] < bottom).then(|| {
+                        LoupeRequest {
+                            pane,
+                            pixel: [at[0].floor() as u32, at[1].floor() as u32],
+                        }
+                    })
+                });
+        self.loupe_at = request.is_some().then_some(position);
+        self.ask_loupe(request);
+    }
+
+    /// The loupe, beside the pointer: the pixels last read, each a square
+    /// with a red edge when it is clipped to white and a blue one when it
+    /// is clipped to black, and the values of the pixel under the pointer.
+    pub(super) fn loupe_panel(&self) -> Option<AnyElement> {
+        if !self.loupe_on {
+            return None;
+        }
+        let asked = self.canvas.read(|shared| shared.canvas.loupe)?;
+        let pixels = self
+            .canvas
+            .read(|shared| shared.loupe.clone())
+            .filter(|pixels| pixels.request.pane == asked.pane)?;
+        let bounds = self.canvas_bounds.get();
+        let side = CELL * pixels.size as f32;
+        let (width, height) = (side + VALUES + 20.0, side.max(108.0) + 10.0);
+        // Below and right of the pointer, or on its other side where the
+        // canvas ends. A loupe set by the control socket has no pointer and
+        // is drawn in the canvas's bottom left corner.
+        let (left, top) = match self.loupe_at {
+            Some(at) => {
+                let x = f32::from(at.x - bounds.origin.x);
+                let y = f32::from(at.y - bounds.origin.y);
+                let fits = |from: f32, length: f32, room: f32| {
+                    if from + AWAY + length <= room {
+                        from + AWAY
+                    } else {
+                        (from - AWAY - length).max(0.0)
+                    }
+                };
+                (
+                    fits(x, width, f32::from(bounds.size.width)),
+                    fits(y, height, f32::from(bounds.size.height)),
+                )
+            }
+            None => (6.0, (f32::from(bounds.size.height) - height - 6.0).max(0.0)),
+        };
+        let [x, y] = pixels.request.pixel;
+        let rows = (0..pixels.size).map(|row| {
+            div().flex().children((0..pixels.size).map(|column| {
+                let (cell_x, cell_y) = (pixels.origin[0] + column, pixels.origin[1] + row);
+                let value = pixels.at(cell_x, cell_y);
+                let pointed = (cell_x, cell_y) == (x, y);
+                let edge = match value.and_then(|value| clipping(value, pixels.peak)) {
+                    Some(Clipping::White) => Some(CLIPPED_WHITE),
+                    Some(Clipping::Black) => Some(CLIPPED_BLACK),
+                    None => pointed.then_some(TEXT),
+                };
+                div()
+                    .w(px(CELL))
+                    .h(px(CELL))
+                    .bg(rgb(value.map_or(PANE, swatch)))
+                    .when_some(edge, |cell, edge| {
+                        cell.border_color(rgb(edge))
+                            .when(pointed, |cell| cell.border_2())
+                            .when(!pointed, |cell| cell.border_1())
+                    })
+            }))
+        });
+        let pointed = pixels.pointed();
+        let values = pointed.into_iter().flat_map(|value| {
+            ["R", "G", "B"].into_iter().zip(value).map(|(name, value)| {
+                let color = if value >= pixels.peak * (1.0 - crate::histogram::CLIPPED) {
+                    CLIPPED_WHITE
+                } else if value <= crate::histogram::CLIPPED {
+                    CLIPPED_BLACK
+                } else {
+                    TEXT
+                };
+                div()
+                    .text_color(rgb(color))
+                    .child(format!("{name} {value:.4}"))
+            })
+        });
+        let verdict = match pointed.and_then(|value| clipping(value, pixels.peak)) {
+            Some(Clipping::White) => Some(("Clipped to white", CLIPPED_WHITE)),
+            Some(Clipping::Black) => Some(("Clipped to black", CLIPPED_BLACK)),
+            None => pointed
+                .filter(|value| value.iter().any(|channel| *channel > 1.0))
+                .map(|_| ("Above SDR white", QUIET)),
+        };
+        let (white, black) = pixels.clipped();
+        Some(
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .flex()
+                .gap_2()
+                .p(px(4.0))
+                .rounded_sm()
+                .border_1()
+                .border_color(rgb(QUIET))
+                .bg(gpui::rgba(0x16181cf0))
+                .text_xs()
+                .child(div().flex_none().flex().flex_col().children(rows))
+                .child(
+                    div()
+                        .w(px(VALUES))
+                        .flex()
+                        .flex_col()
+                        .child(format!("x {x}  y {y}"))
+                        .children(values)
+                        .children(
+                            verdict.map(|(words, color)| div().text_color(rgb(color)).child(words)),
+                        )
+                        .child(Self::note(format!(
+                            "Clipped here: {white} white, {black} black"
+                        ))),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_square_read_keeps_the_pixel_in_the_middle_and_stays_in_the_document() {
+        assert_eq!(square([100, 50], (1000, 800)), ([95, 45], 11));
+        // At a corner the square stays inside, and the pixel is off its
+        // middle.
+        assert_eq!(square([2, 799], (1000, 800)), ([0, 789], 11));
+        assert_eq!(square([999, 0], (1000, 800)), ([989, 0], 11));
+        // A document smaller than the loupe is read in a square of its
+        // shorter side.
+        assert_eq!(square([3, 3], (8, 5)), ([1, 0], 5));
+    }
+
+    fn pixels(crop: Option<[f32; 4]>) -> LoupePixels {
+        // Three by three from (10, 20): black, mid gray and white in the
+        // first row, then gray.
+        let mut rgb = vec![0.5_f32; 27];
+        rgb[..3].fill(0.0);
+        rgb[6..9].copy_from_slice(&[1.0, 0.4, 0.2]);
+        LoupePixels {
+            request: LoupeRequest {
+                pane: 0,
+                pixel: [12, 20],
+            },
+            origin: [10, 20],
+            size: 3,
+            rgb,
+            peak: 1.0,
+            crop,
+        }
+    }
+
+    #[test]
+    fn a_pixel_is_read_by_its_place_in_the_document() {
+        let read = pixels(None);
+        assert_eq!(read.at(10, 20), Some([0.0, 0.0, 0.0]));
+        assert_eq!(read.pointed(), Some([1.0, 0.4, 0.2]));
+        assert_eq!(read.at(11, 22), Some([0.5, 0.5, 0.5]));
+        assert_eq!(read.at(13, 20), None);
+        assert_eq!(read.at(9, 20), None);
+        // One channel at the peak clips a pixel to white; every channel at
+        // 0 clips it to black.
+        assert_eq!(read.clipped(), (1, 1));
+    }
+
+    #[test]
+    fn a_pixel_the_crop_leaves_out_has_no_value() {
+        let read = pixels(Some([11.0, 20.0, 40.0, 40.0]));
+        assert_eq!(read.at(10, 20), None);
+        assert_eq!(read.pointed(), Some([1.0, 0.4, 0.2]));
+        assert_eq!(read.clipped(), (1, 0));
+    }
+
+    #[test]
+    fn an_hdr_pixel_is_clipped_at_its_pane_s_peak() {
+        let mut read = pixels(None);
+        read.peak = 4.0;
+        assert_eq!(read.clipped(), (0, 1));
+        read.rgb[6] = 4.0;
+        assert_eq!(read.clipped(), (1, 1));
+    }
+
+    #[test]
+    fn a_swatch_is_the_pixel_s_color_on_an_srgb_display() {
+        assert_eq!(swatch([0.0, 0.0, 0.0]), 0x000000);
+        assert_eq!(swatch([1.0, 1.0, 1.0]), 0xffffff);
+        // Above SDR white is drawn as white.
+        assert_eq!(swatch([4.0, 4.0, 4.0]), 0xffffff);
+    }
+}

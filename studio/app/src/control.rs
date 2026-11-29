@@ -277,6 +277,37 @@ impl Studio {
                 self.canvas.edit(|canvas| canvas.show_clipping = on);
                 Ok(json!({ "show_clipping": on }))
             }
+            "set_view" => {
+                let fit = params["fit"].as_bool().unwrap_or(false);
+                let center = serde_json::from_value::<[f64; 2]>(params["center"].clone()).ok();
+                let zoom = params["zoom"].as_f64();
+                let view = self.canvas.edit(|canvas| {
+                    if fit {
+                        canvas.fit();
+                    }
+                    if let Some(center) = center {
+                        canvas.view.center = center;
+                    }
+                    if let Some(zoom) = zoom {
+                        canvas.view.zoom = zoom.clamp(canvas.fit_zoom() * 0.5, 8.0);
+                    }
+                    canvas.view
+                });
+                Ok(json!({ "center": view.center, "zoom": view.zoom }))
+            }
+            "loupe" => {
+                let on = params["on"].as_bool().unwrap_or(true);
+                self.set_loupe(on);
+                let pixel = (params["x"].as_u64(), params["y"].as_u64());
+                if let (true, (Some(x), Some(y))) = (on, pixel) {
+                    self.loupe_at = None;
+                    self.ask_loupe(Some(super::loupe::LoupeRequest {
+                        pane: params["pane"].as_u64().unwrap_or(0) as usize,
+                        pixel: [x as u32, y as u32],
+                    }));
+                }
+                Ok(json!({ "loupe": on }))
+            }
             "export" => match params["path"].as_str() {
                 Some(path) => {
                     let format = params["format"]
@@ -692,8 +723,29 @@ impl Studio {
                 "masked": histogram.masked,
             })
         });
+        // The loupe's last reading, when it answers what is asked for.
+        let loupe = self.canvas.read(|shared| {
+            let asked = shared.canvas.loupe?;
+            let pixels = shared
+                .loupe
+                .clone()
+                .filter(|pixels| pixels.request == asked)?;
+            let (white, black) = pixels.clipped();
+            Some(json!({
+                "pane": asked.pane,
+                "pixel": asked.pixel,
+                "rgb": pixels.pointed(),
+                "peak": pixels.peak,
+                "origin": pixels.origin,
+                "size": pixels.size,
+                "clipped_white": white,
+                "clipped_black": black,
+            }))
+        });
         json!({
             "info": self.control_info(),
+            "loupe_on": self.loupe_on,
+            "loupe": loupe,
             "selected": self.selected,
             "split": self.split,
             "headroom": document.headroom,

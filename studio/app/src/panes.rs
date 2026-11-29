@@ -567,12 +567,49 @@ fn tool_plane(bands: &Bands, step: Uuid, channel: u8, stars: bool) -> Option<usi
         .map(|(_, plane)| plane)
 }
 
-/// The words for a tool step whose result the canvas does not have.
-fn not_run(step: &StepRecord, on: &str) -> String {
-    format!(
-        "{} on {on}, which has not run for these edits",
-        step.kind.name()
-    )
+/// How an entry of a scene's left-out list ends when it is a tool step
+/// whose result the canvas does not have. A pane's label lists those apart,
+/// as tools to run.
+pub(super) const NOT_RUN: &str = " (not run)";
+
+/// How the left-out entry of an output stretch ends while it waits for the
+/// layers beneath it to be sampled.
+pub(super) const SAMPLING_BENEATH: &str = "(sampling the layers beneath)";
+
+/// The words for a tool step whose result the canvas does not have: the
+/// tool, and the layer it runs on when it is one layer's own step.
+fn not_run(step: &StepRecord, on: Option<&str>) -> String {
+    match on {
+        Some(on) => format!("{} on {on}{NOT_RUN}", step.kind.name()),
+        None => format!("{}{NOT_RUN}", step.kind.name()),
+    }
+}
+
+/// A pane label's lines for what its scene leaves out: the tools to run,
+/// what else is not drawn, and what only an export draws. `omitted` is the
+/// scene's list, and `gpu_left_out` how many parts the GPU could not draw.
+fn left_out_lines(omitted: &[String], gpu_left_out: usize) -> Vec<String> {
+    let (to_run, not_drawn): (Vec<&str>, Vec<&str>) = omitted
+        .iter()
+        .map(String::as_str)
+        .partition(|words| words.ends_with(NOT_RUN));
+    let to_run: Vec<&str> = to_run
+        .into_iter()
+        .map(|words| words.trim_end_matches(NOT_RUN))
+        .collect();
+    let mut lines = Vec::new();
+    if !to_run.is_empty() {
+        lines.push(format!("To run: {}", to_run.join(", ")));
+    }
+    if !not_drawn.is_empty() {
+        lines.push(format!("Not drawn: {}", not_drawn.join(", ")));
+    }
+    match gpu_left_out {
+        0 => {}
+        1 => lines.push("1 part only in exports".to_string()),
+        parts => lines.push(format!("{parts} parts only in exports")),
+    }
+    lines
 }
 
 /// What a scene's narrowband balance is resolved from: the balance's
@@ -732,17 +769,16 @@ fn finish_kind(
             Err(why) => {
                 omitted.push(match why {
                     output_stretch::NotDrawn::NeedsSamples => {
-                        "an output stretch, until the picture has been sampled".to_string()
+                        "output stretch (sampling the picture)".to_string()
                     }
                     output_stretch::NotDrawn::NeedsSamplesBeneath => {
-                        "an output stretch, until the layers beneath it have been sampled"
-                            .to_string()
+                        format!("output stretch {SAMPLING_BENEATH}")
                     }
                     output_stretch::NotDrawn::Refused(reason) => {
-                        format!("an output stretch Seiza could not resolve: {reason}")
+                        format!("output stretch ({reason})")
                     }
                     output_stretch::NotDrawn::NeedsImage => {
-                        "an output stretch that needs the engine".to_string()
+                        "output stretch (exports only)".to_string()
                     }
                 });
                 None
@@ -815,7 +851,7 @@ fn push_step_layer(
     let bands = context.bands;
     if crate::studio_model::is_tool_step(step) {
         if tool_plane(bands, step.id, 0, false).is_none() {
-            omitted.push(not_run(step, "the layers beneath it"));
+            omitted.push(not_run(step, None));
             return Pushed::Nothing;
         }
         let mask = mask_for(layer_strokes(layer));
@@ -1225,7 +1261,7 @@ fn push_own_adjustments(
         };
         if !draws_step_mask(&step.mask) && behind.is_none() {
             omitted.push(format!(
-                "{operation} of {}, whose {} the canvas does not draw",
+                "{operation} of {} ({})",
                 owner.name,
                 mask_kind(&step.mask)
             ));
@@ -1290,7 +1326,7 @@ fn band_source(
     for id in missing {
         if let Some((_, step)) = document.step(id) {
             omitted.push(format!(
-                "the {} of {label}, which the store was not prepared with in this order",
+                "{} of {label} (step order changed)",
                 step.kind.name().to_lowercase()
             ));
         }
@@ -1318,7 +1354,7 @@ fn band_source(
             .filter_map(|id| document.step(*id))
             .flat_map(|(_, step)| match stretch_model(step) {
                 None => {
-                    omitted.push(format!("a stretch of {label} the canvas does not know"));
+                    omitted.push(format!("stretch of {label} (unknown kind)"));
                     Vec::new()
                 }
                 // A stretch with no sky floor of its own takes one after it,
@@ -1713,7 +1749,7 @@ fn scene_sampled_at(
         if tool_plane(bands, step.id, 0, false).is_some() {
             baked_finish = Some(at);
         } else {
-            omitted.push(not_run(step, "the picture"));
+            omitted.push(not_run(step, None));
         }
     }
     let drawn_finish: Vec<&StepRecord> = finish_steps
@@ -2046,7 +2082,7 @@ fn scene_sampled_at(
             (blended, None) => blended,
             (Some(blended), Some(_)) => {
                 omitted.push(format!(
-                    "the star reduction of {} with its background corrected",
+                    "star reduction of {} (background corrected)",
                     channel_label(&channel.channel)
                 ));
                 Some(blended)
@@ -2142,7 +2178,7 @@ fn scene_sampled_at(
                 if tool_plane(bands, step.id, 0, false).is_some() {
                     baked = Some((at, step.id));
                 } else {
-                    omitted.push(not_run(step, &owner.name));
+                    omitted.push(not_run(step, Some(&owner.name)));
                 }
             }
         }
@@ -2339,11 +2375,7 @@ fn scene_sampled_at(
             continue;
         };
         if !draws_step_mask(&step.mask) {
-            omitted.push(format!(
-                "{}, whose {} the canvas does not draw",
-                step.kind.name(),
-                mask_kind(&step.mask)
-            ));
+            omitted.push(format!("{} ({})", step.kind.name(), mask_kind(&step.mask)));
             continue;
         }
         let mask = mask_for(step_strokes(step));
@@ -2378,7 +2410,7 @@ fn scene_sampled_at(
             })
             .collect();
         if channels.is_empty() {
-            omitted.push("the edited file, until it is read".to_string());
+            omitted.push("edited file (reading)".to_string());
         } else {
             layers.clear();
             layer_bands.clear();
@@ -2425,7 +2457,7 @@ fn scene_sampled_at(
                 } else {
                     entry.opacity = 0.0;
                     omitted.push(format!(
-                        "{}, clipped and in {}, whose layers pass through with a mask",
+                        "{} (clipped, in masked pass-through {})",
                         layer.name, group.name
                     ));
                 }
@@ -2439,10 +2471,7 @@ fn scene_sampled_at(
                     .iter()
                     .any(|words| words.starts_with(&format!("the adjustments of {}", group.name)))
             {
-                omitted.push(format!(
-                    "the adjustments of {}, whose layers pass through",
-                    group.name
-                ));
+                omitted.push(format!("adjustments of {} (pass-through)", group.name));
             }
         }
     }
@@ -2555,18 +2584,18 @@ fn scene_sampled_at(
         let Some(shared) = shared else {
             // A layer is never drawn without its mask.
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, for its mask"));
+            omitted.push(format!("{name} (its mask)"));
             continue;
         };
         if found != inputs.len() || inputs.is_empty() || inputs.len() > 2 {
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, for its mask"));
+            omitted.push(format!("{name} (its mask)"));
             continue;
         }
         // An entry has one computed mask; one behind two is not drawn.
         if layers[at].computed.is_some() {
             layers[at].opacity = 0.0;
-            omitted.push(format!("{name}, behind two shared masks"));
+            omitted.push(format!("{name} (two shared masks)"));
             continue;
         }
         // Made only for a mask that is drawn, so an entry left out uploads
@@ -4006,6 +4035,13 @@ impl Studio {
             )))
             .child(
                 div()
+                    .pl_1()
+                    .child(Self::act("Loupe", "loupe", self.loupe_on, cx, |this| {
+                        this.set_loupe(!this.loupe_on)
+                    })),
+            )
+            .child(
+                div()
                     .flex_1()
                     .pl_3()
                     .overflow_hidden()
@@ -4144,26 +4180,9 @@ impl Studio {
                 let (shown, coming) = pane_caption(wanted, drawn);
                 let coming = coming.map(|next| format!("Drawing {}…", next.label(&self.document)));
                 // Seiza names what the GPU leaves out by its own layer
-                // numbers, which a person does not see; the control socket
-                // lists them.
-                let gpu_note = match gpu_left_out {
-                    0 => None,
-                    1 => Some(
-                        "The canvas leaves out one part of the picture; an export draws it."
-                            .to_string(),
-                    ),
-                    parts => Some(format!(
-                        "The canvas leaves out {parts} parts of the picture; an export draws them."
-                    )),
-                };
-                let left_out = [
-                    (!omitted.is_empty())
-                        .then(|| format!("Not drawn here: {}.", omitted.join(", "))),
-                    gpu_note,
-                ]
-                .into_iter()
-                .flatten()
-                .reduce(|first, second| format!("{first} {second}"));
+                // numbers, which a person does not see, so the label counts
+                // them; the control socket lists them.
+                let left_out = left_out_lines(&omitted, gpu_left_out);
                 div()
                     .absolute()
                     .left(px(rect[0] as f32 / scale + 6.0))
@@ -4202,7 +4221,7 @@ impl Studio {
                             )),
                     )
                     .children(coming.map(Self::note))
-                    .children(left_out.map(Self::note))
+                    .children(left_out.into_iter().map(Self::note))
                     .into_any_element()
             })
             .collect()
@@ -4303,7 +4322,8 @@ impl Render for Studio {
                                             )
                                             .size_full(),
                                         )
-                                        .children(self.pane_labels(cx)),
+                                        .children(self.pane_labels(cx))
+                                        .children(self.loupe_panel()),
                                 )
                                 .when(self.setup_open, |area| area.child(self.setup_view(cx))),
                         ),
@@ -4954,7 +4974,7 @@ mod tests {
         assert!(drawn
             .omitted
             .iter()
-            .any(|words| words.ends_with("for its mask")));
+            .any(|words| words.ends_with("(its mask)")));
         assert!(drawn.masks.is_empty(), "{} masks", drawn.masks.len());
     }
 
@@ -5162,7 +5182,7 @@ mod tests {
         assert!(waiting
             .omitted
             .iter()
-            .any(|words| words.contains("until the layers beneath it have been sampled")));
+            .any(|words| words.ends_with(super::SAMPLING_BENEATH)));
         let mut chains = crate::output_stretch::ResolvedChains::default();
         let samples: Vec<f32> = (0..3000).map(|at| (at % 97) as f32 / 400.0).collect();
         chains
@@ -5286,5 +5306,24 @@ mod tests {
             (tools.clone(), None)
         );
         assert_eq!(pane_caption(&tools, None), (tools, None));
+    }
+
+    #[test]
+    fn a_pane_label_lists_tools_to_run_apart_from_what_is_not_drawn() {
+        let omitted = vec![
+            format!("Noise reduction{}", super::NOT_RUN),
+            "edited file (reading)".to_string(),
+            format!("Sharpening on Ha{}", super::NOT_RUN),
+        ];
+        assert_eq!(
+            super::left_out_lines(&omitted, 2),
+            [
+                "To run: Noise reduction, Sharpening on Ha",
+                "Not drawn: edited file (reading)",
+                "2 parts only in exports",
+            ]
+        );
+        assert_eq!(super::left_out_lines(&[], 1), ["1 part only in exports"]);
+        assert!(super::left_out_lines(&[], 0).is_empty());
     }
 }

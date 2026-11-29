@@ -241,8 +241,18 @@ fn tools() -> Value {
         },
         {
             "name": "studio_show_clipping",
-            "description": "Marks pixels at their pane's peak with magenta and black stripes, as the Clipping toggle does, so clipped areas such as an HDR core show in a capture; `on` false turns it off.",
+            "description": "Marks clipped pixels, as the Clipping toggle does, so they show in a capture: the picture is drawn gray and dim, a pixel with a channel at its pane's peak red, one pixel wider than it is, and a pixel with every channel at black blue. `on` false turns it off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_set_view",
+            "description": "Moves the canvas's view, as panning and zooming do: `center` is the document pixel at the middle of each pane, `zoom` the screen pixels per document pixel (kept between half the fit and 8), and `fit` true shows the whole picture first. Answers with the view.",
+            "inputSchema": object(json!({ "instance": instance, "center": { "type": "array", "items": { "type": "number" } }, "zoom": { "type": "number" }, "fit": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_loupe",
+            "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
+            "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
         },
         {
             "name": "studio_move_layer",
@@ -437,6 +447,8 @@ impl Server {
                 "show_clipping",
                 json!({ "on": arguments["on"].as_bool().unwrap_or(true) }),
             ),
+            "studio_set_view" => forward(self.instance(arguments)?, "set_view", arguments.clone()),
+            "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_move_layer" => {
                 forward(self.instance(arguments)?, "move_layer", arguments.clone())
             }

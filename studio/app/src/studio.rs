@@ -205,8 +205,11 @@ pub struct CanvasState {
     #[cfg(target_os = "macos")]
     /// A capture the control socket asked for, by its number.
     pub control_capture: Option<u64>,
-    /// Whether pixels at the peak are marked with stripes.
+    /// Whether clipped pixels are marked: red at the peak, blue at black,
+    /// over the picture in gray.
     pub show_clipping: bool,
+    /// The pixels the loupe wants read, while it follows the pointer.
+    pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
     pub measure_gpu: bool,
     pub gpu_frame_ms: Option<f32>,
@@ -301,6 +304,7 @@ impl CanvasState {
             #[cfg(target_os = "macos")]
             control_capture: None,
             show_clipping: false,
+            loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
             probe: None,
@@ -646,6 +650,11 @@ struct Shared {
     picture: Option<Arc<PictureSamples>>,
     /// The samples of the final picture last read, likewise.
     final_picture: Option<(u64, Arc<Vec<f32>>)>,
+    /// The pixels last read for the loupe: set by the render thread, read
+    /// by the UI.
+    loupe: Option<Arc<loupe::LoupePixels>>,
+    /// Counts the loupe's readings, so the UI draws again after each.
+    loupe_readings: u64,
     /// The preview last drawn, with the id of the request it answers.
     preview_image: Option<(u64, PreviewImage)>,
     #[cfg(target_os = "macos")]
@@ -754,6 +763,8 @@ fn render_thread(
     let mut final_sampled: Option<u64> = None;
     let mut preview_scene: Option<(u64, GpuScene)> = None;
     let mut previewed: Option<u64> = None;
+    // The loupe's reading last delivered, by its sampling's id.
+    let mut loupe_read: Option<u64> = None;
     loop {
         let input_at = {
             let mut shared = lock.lock().expect("canvas state");
@@ -776,6 +787,7 @@ fn render_thread(
             canvas.wipe = shared.canvas.wipe;
             canvas.crop = shared.canvas.crop;
             canvas.show_clipping = shared.canvas.show_clipping;
+            canvas.loupe = shared.canvas.loupe;
             #[cfg(target_os = "macos")]
             {
                 canvas.control_capture = shared.canvas.control_capture.take();
@@ -1003,6 +1015,61 @@ fn render_thread(
                 Sampled::Pending { .. } => animate = true,
             }
         }
+        // The pixels under the pointer, for the loupe: a square of the
+        // pane's own scene at full resolution, read again when the pointer,
+        // the scene or a slider moves.
+        match canvas
+            .loupe
+            .and_then(|request| Some((request, gpu_scenes.get(request.pane)?)))
+        {
+            None => {
+                if loupe_read.take().is_some() {
+                    renderer.stop_sampling(ProbeSlot::Third);
+                }
+                let mut shared = lock.lock().expect("canvas state");
+                if shared.loupe.take().is_some() {
+                    shared.loupe_readings += 1;
+                }
+            }
+            Some((request, (scene, peak))) => {
+                let (origin, size) = loupe::square(request.pixel, canvas.document_size);
+                let id = {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                    (request, stretches_version).hash(&mut hasher);
+                    canvas
+                        .crop
+                        .map(|crop| crop.map(f32::to_bits))
+                        .hash(&mut hasher);
+                    hasher.finish()
+                };
+                if loupe_read != Some(id) {
+                    match renderer.sample_picture(
+                        ProbeSlot::Third,
+                        id,
+                        scene,
+                        canvas.crop,
+                        &[origin],
+                        size,
+                    ) {
+                        Sampled::Ready(rgb) => {
+                            loupe_read = Some(id);
+                            let mut shared = lock.lock().expect("canvas state");
+                            shared.loupe = Some(Arc::new(loupe::LoupePixels {
+                                request,
+                                origin,
+                                size,
+                                rgb,
+                                peak: *peak,
+                                crop: canvas.crop,
+                            }));
+                            shared.loupe_readings += 1;
+                        }
+                        Sampled::Pending { .. } => animate = true,
+                    }
+                }
+            }
+        }
         // The combined picture is sampled between frames, a few patches at
         // a time, until every patch is read.
         if let Some(request) = canvas.probe.clone()
@@ -1091,6 +1158,11 @@ pub struct Studio {
     /// Where each slider was last drawn, made as a slider is first drawn.
     slider_bounds: RefCell<HashMap<SliderId, Rc<Cell<Bounds<Pixels>>>>>,
     tool: Tool,
+    /// Whether the loupe follows the pointer over the canvas.
+    loupe_on: bool,
+    /// Where the pointer is while it is over a pane's picture and the
+    /// loupe is on.
+    loupe_at: Option<Point<Pixels>>,
     drag: Option<Drag>,
     scale_factor: f32,
     /// The document the panes show and edit.
@@ -1271,6 +1343,8 @@ impl Studio {
                 readout: Readout::default(),
                 picture: None,
                 final_picture: None,
+                loupe: None,
+                loupe_readings: 0,
                 preview_image: None,
                 #[cfg(target_os = "macos")]
                 control_captured: None,
@@ -1421,6 +1495,31 @@ impl Studio {
         })
         .detach();
 
+        // The loupe is drawn again as soon as the render thread has read
+        // its pixels, not at the panel's pace.
+        cx.spawn(async move |this, cx| {
+            let mut drawn = 0;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+                let updated = this.update(cx, |this, cx| {
+                    if !this.loupe_on {
+                        return;
+                    }
+                    let readings = this.canvas.read(|shared| shared.loupe_readings);
+                    if readings != drawn {
+                        drawn = readings;
+                        cx.notify();
+                    }
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
         // The render thread draws on its own; the panel's numbers follow it.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor()
@@ -1471,6 +1570,8 @@ impl Studio {
             canvas_bounds: Rc::default(),
             slider_bounds: RefCell::default(),
             tool: Tool::Pan,
+            loupe_on: false,
+            loupe_at: None,
             drag: None,
             scale_factor: window.scale_factor(),
             document,
@@ -1565,6 +1666,12 @@ impl Studio {
     /// Converts a window position to document pixels, in the pane the
     /// position is over.
     fn to_document(&self, position: Point<Pixels>) -> [f64; 2] {
+        self.pane_and_document(position).1
+    }
+
+    /// The pane a window position is over, and the document point there. A
+    /// wipe's two scenes share a pane, each on its own side of the divider.
+    fn pane_and_document(&self, position: Point<Pixels>) -> (usize, [f64; 2]) {
         let bounds = self.canvas_bounds.get();
         let scale = self.scale_factor as f64;
         let x = f64::from(position.x - bounds.origin.x) * scale;
@@ -1577,12 +1684,24 @@ impl Studio {
                 .map(|index| canvas.pane(index))
                 .find(|pane| x >= pane[0] as f64 && y >= pane[1] as f64)
                 .unwrap_or_else(|| canvas.pane(0));
-            [
-                canvas.view.center[0]
-                    + (x - pane[0] as f64 - pane[2] as f64 / 2.0) / canvas.view.zoom,
-                canvas.view.center[1]
-                    + (y - pane[1] as f64 - pane[3] as f64 / 2.0) / canvas.view.zoom,
-            ]
+            let over = (0..count)
+                .find(|index| {
+                    let part = canvas.pane_rects(*index).1;
+                    x >= part[0] as f64
+                        && x < (part[0] + part[2]) as f64
+                        && y >= part[1] as f64
+                        && y < (part[1] + part[3]) as f64
+                })
+                .unwrap_or(0);
+            (
+                over,
+                [
+                    canvas.view.center[0]
+                        + (x - pane[0] as f64 - pane[2] as f64 / 2.0) / canvas.view.zoom,
+                    canvas.view.center[1]
+                        + (y - pane[1] as f64 - pane[3] as f64 / 2.0) / canvas.view.zoom,
+                ],
+            )
         })
     }
 
@@ -1616,6 +1735,9 @@ impl Studio {
     }
 
     fn canvas_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.loupe_on {
+            self.point_loupe(event.position);
+        }
         // A press on a wipe's divider moves the divider.
         let on_divider = self.split == Split::Wipe && {
             let reach = 8.0 / f32::from(self.canvas_bounds.get().size.width).max(1.0);
@@ -1666,6 +1788,10 @@ impl Studio {
     }
 
     fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.loupe_on {
+            self.point_loupe(event.position);
+            cx.notify();
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
             return;
@@ -1814,6 +1940,10 @@ impl Studio {
                 canvas.view.zoom = zoom;
             }
         });
+        // The picture moved under the pointer.
+        if self.loupe_on {
+            self.point_loupe(event.position);
+        }
     }
 
     fn readout(&self) -> Vec<String> {
@@ -2093,6 +2223,8 @@ mod history;
 mod inspector;
 #[path = "late_tools.rs"]
 mod late_tools;
+#[path = "loupe.rs"]
+mod loupe;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]

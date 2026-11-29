@@ -6,7 +6,31 @@ pub const BINS: usize = 128;
 
 /// A value at or past this is clipped to white; at or below its distance
 /// from 0, to black.
-const CLIPPED: f32 = 1.0 / 1024.0;
+pub const CLIPPED: f32 = 1.0 / 1024.0;
+
+/// How a pixel is clipped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clipping {
+    /// A channel is at the picture's peak.
+    White,
+    /// Every channel is at black.
+    Black,
+}
+
+/// Whether `pixel`, red, green and blue in the working space, is clipped
+/// in a picture whose brightest value is `peak`: 1 for SDR, more for HDR.
+/// The histogram, the Clipping view and the loupe count a pixel the same
+/// way.
+pub fn clipping(pixel: [f32; 3], peak: f32) -> Option<Clipping> {
+    let peak = peak.max(1.0);
+    if pixel.iter().any(|value| *value >= peak * (1.0 - CLIPPED)) {
+        Some(Clipping::White)
+    } else if pixel.iter().all(|value| *value <= CLIPPED) {
+        Some(Clipping::Black)
+    } else {
+        None
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Histogram {
@@ -46,13 +70,11 @@ impl Histogram {
             // is weighed as Seiza weighs it there.
             let luminance = crate::canvas::WORKING_SPACE.luma(*pixel);
             bins[3][bin(luminance)] += 1;
-            if pixel.iter().any(|value| *value >= peak * (1.0 - CLIPPED)) {
-                white += 1;
-            } else if pixel.iter().any(|value| *value > 1.0) {
-                above += 1;
-            }
-            if pixel.iter().all(|value| *value <= CLIPPED) {
-                black += 1;
+            match clipping(*pixel, peak) {
+                Some(Clipping::White) => white += 1,
+                Some(Clipping::Black) => black += 1,
+                None if pixel.iter().any(|value| *value > 1.0) => above += 1,
+                None => {}
             }
         }
         let share = |count: u32| count as f32 / pixels.max(1) as f32;

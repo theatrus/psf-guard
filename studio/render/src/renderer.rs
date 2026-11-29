@@ -72,8 +72,9 @@ pub struct Frame<'a> {
     /// bottom in document pixels. Nothing outside it is drawn. `None` keeps
     /// the whole document.
     pub crop: Option<[f32; 4]>,
-    /// Whether pixels at their pane's peak are marked with stripes, so
-    /// clipped areas show however small they are.
+    /// Whether clipped pixels are marked: the picture is drawn gray and
+    /// dim, a pixel with a channel at its pane's peak red, and a pixel with
+    /// every channel at black blue.
     pub show_clipping: bool,
 }
 
@@ -106,6 +107,42 @@ fn within_surface(rect: [u32; 4], surface: (u32, u32)) -> [u32; 4] {
         rect[2].clamp(1, surface.0 - x),
         rect[3].clamp(1, surface.1 - y),
     ]
+}
+
+/// The part of `scissor` a pane's picture covers: left, top, right and
+/// bottom in surface pixels, all 0 when the picture is outside it. The
+/// picture is `crop` (left, top, right and bottom in document pixels), or
+/// the whole `document` (its width and height), laid out by `view` about
+/// the middle of `viewport`.
+fn picture_on_surface(
+    document: [u32; 2],
+    crop: Option<[f32; 4]>,
+    view: View,
+    viewport: [u32; 4],
+    scissor: [u32; 4],
+) -> [f32; 4] {
+    let [left, top, right, bottom] = crop.map(|crop| crop.map(f64::from)).unwrap_or([
+        0.0,
+        0.0,
+        f64::from(document[0]),
+        f64::from(document[1]),
+    ]);
+    let middle = [
+        f64::from(viewport[0]) + f64::from(viewport[2]) / 2.0,
+        f64::from(viewport[1]) + f64::from(viewport[3]) / 2.0,
+    ];
+    let across = |x: f64| middle[0] + (x - view.center[0]) * view.zoom;
+    let down = |y: f64| middle[1] + (y - view.center[1]) * view.zoom;
+    let kept = [
+        across(left).max(f64::from(scissor[0])),
+        down(top).max(f64::from(scissor[1])),
+        across(right).min(f64::from(scissor[0] + scissor[2])),
+        down(bottom).min(f64::from(scissor[1] + scissor[3])),
+    ];
+    if kept[0] >= kept[2] || kept[1] >= kept[3] {
+        return [0.0; 4];
+    }
+    kept.map(|value| value as f32)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -161,7 +198,7 @@ struct PresentUniform {
     /// Linear working-space RGB to linear target RGB, as a std140
     /// `mat3x3f`.
     to_display: DisplayMapping,
-    /// x: 1 when pixels at their pane's peak are marked.
+    /// x: 1 when clipped pixels are marked.
     /// y: 1 when the surface takes values above SDR white (EDR).
     /// z: how many of `panes` are in use. w: the peak outside them.
     display: [f32; 4],
@@ -169,6 +206,10 @@ struct PresentUniform {
     panes: [[f32; 4]; PRESENT_PANES],
     /// Each pane's peak, four to an entry.
     peaks: [[f32; 4]; PRESENT_PANES / 4],
+    /// The part of each pane's scissor the picture covers: left, top,
+    /// right and bottom in surface pixels. Only a pixel inside it can be
+    /// clipped to black; the surface around the picture is not.
+    pictures: [[f32; 4]; PRESENT_PANES],
 }
 
 /// One input tile chosen for a draw: the tile whose textures are read, and
@@ -227,9 +268,9 @@ pub struct Renderer {
     /// The last captured frame.
     pub captured: Option<Captured>,
     /// The samplings of the picture under way, one per [`ProbeSlot`].
-    probes: [Option<PictureProbe>; 2],
+    probes: [Option<PictureProbe>; 3],
     /// The tiles each sampling still needs, asked for after the view's.
-    probe_wanted: [Vec<TileKey>; 2],
+    probe_wanted: [Vec<TileKey>; 3],
     /// A small picture of the whole document under way.
     preview: Option<PreviewRender>,
     /// The tiles the preview still needs, asked for after the view's.
@@ -239,12 +280,14 @@ pub struct Renderer {
     last_wanted: Vec<TileKey>,
 }
 
-/// Which of two samplings of the picture a call is about, so a host can
-/// sample two scenes at once: the combined picture and the final one.
+/// Which of three samplings of the picture a call is about, so a host can
+/// sample three scenes at once: the combined picture, the final one, and
+/// the pixels under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProbeSlot {
     First,
     Second,
+    Third,
 }
 
 impl ProbeSlot {
@@ -252,6 +295,7 @@ impl ProbeSlot {
         match self {
             Self::First => 0,
             Self::Second => 1,
+            Self::Third => 2,
         }
     }
 }
@@ -700,11 +744,11 @@ impl Renderer {
             last: LastFrame::default(),
             capture_next: false,
             captured: None,
-            probes: [None, None],
+            probes: [None, None, None],
             preview: None,
             preview_wanted: Vec::new(),
             last_wanted: Vec::new(),
-            probe_wanted: [Vec::new(), Vec::new()],
+            probe_wanted: [Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
@@ -714,6 +758,7 @@ impl Renderer {
         // A sampling of the old document's picture is of no use now.
         self.stop_sampling(ProbeSlot::First);
         self.stop_sampling(ProbeSlot::Second);
+        self.stop_sampling(ProbeSlot::Third);
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
         let mut cache = TileCache::new(self.cache_budget_bytes, bands);
@@ -921,6 +966,13 @@ impl Renderer {
         for (index, pane) in frame.panes.iter().take(kept).enumerate() {
             uniform.panes[index] = within_surface(pane.scissor, surface).map(|value| value as f32);
             uniform.peaks[index / 4][index % 4] = pane.peak.max(1.0);
+            uniform.pictures[index] = picture_on_surface(
+                [self.pyramid.width, self.pyramid.height],
+                frame.crop,
+                frame.view,
+                within_surface(pane.viewport, surface),
+                within_surface(pane.scissor, surface),
+            );
         }
         uniform.display[0] = if frame.show_clipping { 1.0 } else { 0.0 };
         uniform.display[2] = kept as f32;
@@ -1639,7 +1691,53 @@ fn center_distance(pyramid: &Pyramid, key: TileKey, center: [f64; 2]) -> f64 {
 
 #[cfg(test)]
 mod shader_tests {
-    use super::{present_source, preview_fit};
+    use super::{picture_on_surface, present_source, preview_fit, View};
+
+    #[test]
+    fn a_picture_covers_the_part_of_its_pane_the_view_puts_it_on() {
+        let view = View {
+            center: [500.0, 250.0],
+            zoom: 0.5,
+        };
+        // A 1000 by 500 picture at half size, in the middle of an 800 by
+        // 600 pane that starts 10 pixels across.
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                None,
+                view,
+                [10, 0, 800, 600],
+                [10, 0, 800, 600]
+            ),
+            [160.0, 175.0, 660.0, 425.0]
+        );
+        // A crop keeps its own part, and one side of a wipe cuts it off.
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                Some([200.0, 100.0, 800.0, 400.0]),
+                view,
+                [10, 0, 800, 600],
+                [10, 0, 400, 600]
+            ),
+            [260.0, 225.0, 410.0, 375.0]
+        );
+        // A picture panned out of the pane covers none of it.
+        let away = View {
+            center: [9000.0, 250.0],
+            zoom: 0.5,
+        };
+        assert_eq!(
+            picture_on_surface(
+                [1000, 500],
+                None,
+                away,
+                [10, 0, 800, 600],
+                [10, 0, 800, 600]
+            ),
+            [0.0; 4]
+        );
+    }
 
     /// The present shader parses and validates, so a mistake in it is found
     /// by the tests rather than when the canvas starts. Seiza tests its

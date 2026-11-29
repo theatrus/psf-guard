@@ -402,7 +402,7 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         if beneath
             .omitted
             .iter()
-            .any(|words| words.contains("until the layers beneath it have been sampled"))
+            .any(|words| words.ends_with(super::panes::SAMPLING_BENEATH))
         {
             return;
         }

@@ -24,6 +24,18 @@
   again the next time they are viewed. For a color-calibrated preview with
   RGB star removal, that runs star removal on its RGB again.
 
+- PSF Studio has a **Loupe** toggle in the toolbar. While it is on, a
+  panel beside the pointer shows the picture's own pixels around it,
+  enlarged, with the red, green and blue values of the pixel under the
+  pointer, at any zoom. Pixels clipped to white have a red edge and pixels
+  clipped to black a blue one.
+- PSF Studio's **Clipping** view now draws the picture gray and dim, with
+  pixels clipped to white in red and pixels clipped to black in blue.
+  Before, it drew magenta and black stripes over the picture in color, and
+  did not mark black.
+- The notes in the corner of a PSF Studio pane are shorter: “To run: Noise
+  reduction” for tools that have not run, and “Not drawn: …” for the rest.
+
 - PSF Guard now uses Seiza 0.58. Seiza's stacking output changed, so stacks
   and color previews made before this update are stacked again the next
   time they are needed. When an expanded mosaic is reintegrated, its panel

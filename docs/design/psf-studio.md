@@ -2248,7 +2248,10 @@ that did not follow the selection.
 The panes are one size and share one pan and zoom: up to three in a row,
 more in two rows. Each pane has a label in its corner and a Pin button that
 keeps its place while the selection moves. The label also lists what the
-pane leaves out when one frame has no room for more.
+pane leaves out, in a few words: the tools that have not run for the
+current edits as “To run: …”, what else the pane does not draw as “Not
+drawn: …” with the reason in brackets, and how many parts only an export
+draws.
 
 On the canvas, the panes share the uniform buffer, the stretch table and
 the mask textures, so the renderer writes and submits each pane in turn
@@ -2435,7 +2438,8 @@ its median to its 99th percentile grew from 0.57 to 0.66. While HDR is on,
 each Stretch step but Layered, HDR shows the Knee too. A stretch after an HDR one shapes the range up to white and
 keeps what is above it (`TransferStage::BelowWhite`). Tone and color keeps
 the headroom, and Exposure and Whites put more there; the **Clipping**
-toggle in the View toolbar marks what reaches the peak. A document from when HDR was a switch of the Tone and color step
+toggle in the View toolbar marks what reaches the peak (see
+[Finding clipped pixels](#finding-clipped-pixels)). A document from when HDR was a switch of the Tone and color step
 opens with that step's headroom as the picture's.
 
 Above SDR white a value continues on the extended sRGB curve that macOS's
@@ -3382,6 +3386,34 @@ are when Studio opens the store.
 
 ## Driving Studio from an assistant (2026-11-26)
 
+### Finding clipped pixels
+
+Two toggles in the toolbar show where the picture is clipped. Both count a
+pixel as the histogram does: clipped to white when one of its channels is
+within 1/1024 of the pane's peak, and clipped to black when every channel
+is within 1/1024 of 0.
+
+- **Clipping** draws each pane's picture gray and dim, with pixels clipped
+  to white in red and pixels clipped to black in blue, so the two colors
+  are the only ones on the canvas. A red mark is one screen pixel wider
+  than what is clipped, so a single clipped pixel shows as three by three.
+  The area around the picture is not marked. The marks are of the screen's
+  pixels: zoomed out, several of the picture's pixels share one, and a
+  small clipped core can average below the peak. Zoom in, or use the
+  loupe, to check one.
+- **Loupe** follows the pointer over a pane with a panel of the picture's
+  own pixels: an 11 by 11 square around the pixel under the pointer, each
+  drawn 12 points wide in its color, with a red edge when it is clipped to
+  white and a blue edge when it is clipped to black. Beside it are the
+  pixel's place in the document, its red, green and blue in the working
+  space (a clipped channel in red or blue), whether it is clipped, and how
+  many pixels of the square are. A click places the loupe as well. The
+  render thread reads the square from the scene of the pane the pointer is
+  over, at full resolution (`Renderer::sample_picture`, as the histogram's
+  samples are read), so the values are the picture's at any zoom and
+  follow a slider as it moves. They are what the canvas draws; an export
+  draws on the CPU and can differ from the GPU in the third decimal place.
+
 An assistant working on Studio needs to see what Studio shows, not what a
 screenshot of a covered window or an SDR capture leaves of it. Each window
 listens on a control socket, `$TMPDIR/psf-studio/<pid>.sock`, made by
@@ -3395,7 +3427,11 @@ standard input and output that forwards its tools to these sockets.
   the selection; each pane's label, the place wanted, the place drawn and
   what the pane leaves out;
   the status line; the inputs whose tools changed since the store was
-  prepared; the histogram's clipping; and what Studio is still busy with.
+  prepared; the histogram's clipping; the loupe's last reading; and what
+  Studio is still busy with.
+- **View.** Move the view to a document pixel and a zoom, turn the
+  Clipping view on or off, and read the pixels around a document pixel
+  with the loupe.
 - **Edits.** Select a row, divide the canvas, merge settings into a step
   or a layer, run the tools. In a merge a `null` removes its key, and a
   stretch switched to another kind starts from that kind's settings. Edits go through the document as a person's

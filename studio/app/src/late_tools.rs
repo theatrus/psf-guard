@@ -40,8 +40,9 @@ pub(super) struct LateStep {
     /// What the result depends on, as a name for its files: the store, the
     /// document up to the step, and the tool.
     pub identity: String,
-    /// The step in a few words, for messages: "Noise reduction on the
-    /// picture".
+    /// The step in a few words, for messages: the tool, with the layer or
+    /// the group it runs in when it is not the whole picture's, as in
+    /// "Noise reduction on Ha".
     pub words: String,
 }
 
@@ -223,10 +224,12 @@ pub(super) fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
         if let Some(step) = layer.source.adjustment_step()
             && is_tool_step(step)
         {
-            let words = if layer.group.is_some() {
-                format!("{} on the members beneath it", step.kind.name())
-            } else {
-                format!("{} on the layers beneath it", step.kind.name())
+            let group = layer
+                .group
+                .and_then(|group| document.layers().iter().find(|other| other.id == group));
+            let words = match group {
+                Some(group) => format!("{} in {}", step.kind.name(), group.name),
+                None => step.kind.name().to_string(),
             };
             let mut late = make(step, LateOn::Beneath(layer.id), words);
             if let Some(late) = &mut late {
@@ -237,8 +240,7 @@ pub(super) fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
     }
     for step in &document.stage(StageKind::Finish).steps {
         if is_tool_step(step) {
-            let words = format!("{} on the picture", step.kind.name());
-            steps.extend(make(step, LateOn::Picture, words));
+            steps.extend(make(step, LateOn::Picture, step.kind.name().to_string()));
         }
     }
     steps
@@ -845,11 +847,13 @@ mod tests {
         document.insert_layer(at, layer).unwrap();
         let late = late_steps(&document, Path::new("/nonexistent/picture.pgtiles"));
         let found = late.iter().find(|late| late.id == tool_id).unwrap();
-        assert!(
-            found.words.contains("members beneath it"),
-            "{}",
-            found.words
-        );
+        let group_name = &document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == group_id)
+            .unwrap()
+            .name;
+        assert_eq!(found.words, format!("Noise reduction in {group_name}"));
         let first = identity(&document, tool_id);
         // A layer outside the group does not change what it runs on.
         document.layer_mut(outside).unwrap().opacity = 0.3;
