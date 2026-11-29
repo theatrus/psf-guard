@@ -3808,6 +3808,7 @@ impl Studio {
                 };
                 self.document.set_step_settings(id, settings);
             }
+            SliderId::BackgroundParam(index) => self.background_slider_moved(index, position),
             // Only the eyedropper sets a curve point; it has no slider.
             SliderId::CurvePoint => {}
             SliderId::ViewStretchParam(index) => {

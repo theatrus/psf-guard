@@ -259,6 +259,9 @@ where
                 format!("polynomial of degree {degree}")
             }
             seiza_background::FittedModel::RadialBasis { .. } => "radial basis".to_string(),
+            seiza_background::FittedModel::Grid { columns, rows, .. } => {
+                format!("multiscale, {columns} by {rows} nodes")
+            }
             _ => "another model".to_string(),
         };
         report(&format!("  {role:?} background: {model}"));
@@ -1574,6 +1577,61 @@ mod tests {
                     sample.y
                 );
             }
+        }
+    }
+
+    /// A Background extraction step with the multiscale method runs as any
+    /// other: the store's record of the fit is Seiza's grid model, and a
+    /// region a person drew is kept out of the cells it is made from.
+    #[test]
+    fn a_multiscale_background_is_fitted_outside_a_protected_region() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let drawn = seiza_background::ProtectedRegion::Ellipse {
+            center: [0.5, 0.5],
+            radii: [0.2, 0.28],
+            rotation_degrees: 0.0,
+        };
+        let mut settings = serde_json::to_value(background(1.0, vec![drawn])).unwrap();
+        crate::background_method::set_method(
+            &mut settings,
+            crate::background_method::Method::Multiscale,
+        );
+        let extraction: StackBackgroundExtraction = serde_json::from_value(settings).unwrap();
+        let roles = [StackColorRole::Ha];
+        let steps = vec![LinearStep::Background {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            extraction,
+        }];
+        let prepared = RegisteredChannels::prepare(
+            &[(roles[0], ha.as_path())],
+            Some(&program(None::<&NoTools>, &roles, steps)),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let (_, fit) = &prepared.backgrounds[0];
+        assert!(
+            matches!(fit.model, seiza_background::FittedModel::Grid { .. }),
+            "{:?}",
+            fit.model
+        );
+        assert_eq!(fit.diagnostics.protected_regions, 1);
+        assert!(!fit.samples.is_empty());
+        for sample in &fit.samples {
+            let (dx, dy) = (sample.x as f64 / 191.0 - 0.5, sample.y as f64 / 127.0 - 0.5);
+            assert!(
+                (dx / 0.2).powi(2) + (dy / 0.28).powi(2) > 1.0,
+                "a cell at ({}, {}) is inside the region",
+                sample.x,
+                sample.y
+            );
         }
     }
 

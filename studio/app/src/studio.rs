@@ -119,6 +119,10 @@ enum SliderId {
     /// One setting of the selected Deconvolution step, by its place in the
     /// list of its settings.
     DeconvolutionParam(usize),
+    /// One setting of the selected Background extraction step's multiscale
+    /// model, by its place in
+    /// [`psf_studio_core::background_method::SETTINGS`].
+    BackgroundParam(usize),
     /// One control of the selected Tone and color step, by its place in
     /// [`seiza_compose::tone::CONTROLS`]; of the selected Color mixer or
     /// Color grading step, by its place in
@@ -2677,6 +2681,8 @@ fn adopt(document: &mut Document) {
 mod activity;
 #[path = "auto_run.rs"]
 mod auto_run;
+#[path = "background.rs"]
+mod background;
 #[path = "brush.rs"]
 mod brush;
 #[path = "calibrate.rs"]

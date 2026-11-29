@@ -1274,7 +1274,8 @@ impl Studio {
             })
             .children(self.linear_order_block(step, &channel, cx))
             .when(step.kind.name() == flow_operations::BACKGROUND, |pane| {
-                pane.child(self.protect_block(id, cx))
+                pane.child(self.background_method_block(id, cx))
+                    .child(self.protect_block(id, cx))
             })
             .children(own)
             .child(Self::act(

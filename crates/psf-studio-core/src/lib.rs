@@ -31,6 +31,7 @@
 //!   Settings and PSF Studio's Settings both do with this code.
 
 #[cfg(feature = "calibration")]
+pub mod background_method;
 pub mod calibration;
 #[cfg(feature = "downloads")]
 pub mod catalog_install;
