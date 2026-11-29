@@ -28,6 +28,9 @@ psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-mo
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"
+# The history file beside a document is the document many times over, which
+# compresses to a small part of its size.
+flate2 = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 anyhow = "1.0"

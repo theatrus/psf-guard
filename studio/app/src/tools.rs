@@ -1741,6 +1741,8 @@ impl Studio {
         // the inputs the store brings, which `show_source` takes in.
         self.history.reset(self.document.to_json());
         self.show_source(source, bands, None);
+        // The edits of earlier sessions, kept beside the document.
+        self.restore_history();
         self.fit_new_picture();
     }
 

@@ -50,6 +50,8 @@ pub fn quit_after_saving(cx: &mut gpui::App) {
     })
     .detach();
 }
+/// The role of a revision's file that holds the picture's history.
+const HISTORY_ROLE: &str = "history";
 /// How long to wait before trying an unreachable server again.
 const RETRY: Duration = Duration::from_secs(30);
 /// How often a save also sends a new preview for the document list. The
@@ -308,6 +310,30 @@ fn send(
         None => None,
     };
     let mut files = Vec::new();
+    // The picture's history goes with it, so Undo and the History panel
+    // reach back through the same edits on another computer.
+    let history = super::history::history_file(document_path);
+    if let Ok(bytes) = std::fs::read(&history) {
+        use sha2::{Digest, Sha256};
+        let sha: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        // Sent from a copy, so the file being written again meanwhile
+        // does not send bytes that are not the ones named. A history that
+        // cannot be sent does not hold up the picture's save.
+        let sending = history.with_extension("gz.sending");
+        let sent = std::fs::write(&sending, &bytes).is_ok()
+            && client.upload_file(&link.database, &sha, &sending).is_ok();
+        let _ = std::fs::remove_file(&sending);
+        if sent {
+            files.push(FileUse {
+                role: HISTORY_ROLE.to_string(),
+                sha256: sha,
+                name: Some("history.gz".to_string()),
+            });
+        }
+    }
     if let Ok(parsed) = Document::from_json(text)
         && let Some((path, sha)) = edited_file(&parsed)
         && path.is_file()
@@ -468,6 +494,15 @@ pub fn localize(
     text: &str,
     document_path: &Path,
 ) -> Result<String, Failure> {
+    // The history saved with this revision replaces the one here. A
+    // revision saved without one leaves this computer's history, which
+    // then leads to the document as it was here.
+    if let Some(file) = uses.iter().find(|file| file.role == HISTORY_ROLE) {
+        let local = super::history::history_file(document_path);
+        // A history that cannot be fetched costs Undo its reach, not the
+        // picture.
+        let _ = client.download_file(database, &file.sha256, &local);
+    }
     let mut document =
         Document::from_json(text).map_err(|error| Failure::Failed(error.to_string()))?;
     let junction = document.junction_mut(StageKind::Finish);
@@ -553,8 +588,10 @@ impl Studio {
             return;
         }
         self.stop_work_for_quit();
-        // The last edit is saved here first, however soon the quit came.
+        // The last edit is saved here first, however soon the quit came,
+        // and the history with it.
         self.save_document();
+        self.keep_history_now();
         let asked = *self
             .server_save
             .quit_asked_at

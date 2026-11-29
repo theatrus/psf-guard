@@ -22,9 +22,34 @@ struct Edit {
     continuing: Option<u64>,
 }
 
+/// One edit as the history's file keeps it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptEdit {
+    text: String,
+    words: String,
+}
+
+/// The history as a file keeps it beside the document: the edits to undo,
+/// the edits to redo, and the document they lead to.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Kept {
+    version: u32,
+    current: String,
+    undo: Vec<KeptEdit>,
+    redo: Vec<KeptEdit>,
+}
+
+/// What an edit made while the history was not kept is called: the
+/// document changed on another computer, or in a Studio that kept no
+/// history.
+const CHANGED_ELSEWHERE: &str = "Changed outside this history";
+
 /// The document's edits, kept as the document's text before each.
 #[derive(Default)]
 pub(super) struct History {
+    /// How many times the edits changed: what tells the history's file is
+    /// behind.
+    changes: u64,
     /// The document before each edit, the last edit last.
     undo: Vec<Edit>,
     /// The document after each edit undone, the last undone last.
@@ -77,6 +102,7 @@ impl History {
                 .undo
                 .last()
                 .is_some_and(|last| last.continuing == continuing);
+        self.changes += 1;
         let before = std::mem::replace(&mut self.current, now);
         if joins {
             let last = self.undo.last_mut().expect("an edit to join");
@@ -114,6 +140,7 @@ impl History {
             words,
             continuing,
         } = self.undo.pop()?;
+        self.changes += 1;
         let after = std::mem::replace(&mut self.current, text);
         self.redo.push(Edit {
             text: after,
@@ -132,6 +159,7 @@ impl History {
             words,
             continuing,
         } = self.redo.pop()?;
+        self.changes += 1;
         let before = std::mem::replace(&mut self.current, text);
         self.undo.push(Edit {
             text: before,
@@ -161,6 +189,85 @@ impl History {
         self.note(now, at, |_, after| format!("to {after}"))
     }
 
+    /// How many times the edits changed since Studio started.
+    pub(super) fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// The history as its file holds it: the edits and the document they
+    /// lead to, compressed, since each edit is the whole document.
+    pub(super) fn to_file(&self) -> Vec<u8> {
+        use std::io::Write;
+        let keep = |edits: &[Edit]| -> Vec<KeptEdit> {
+            edits
+                .iter()
+                .map(|edit| KeptEdit {
+                    text: edit.text.clone(),
+                    words: edit.words.clone(),
+                })
+                .collect()
+        };
+        let kept = Kept {
+            version: 1,
+            current: self.current.clone(),
+            undo: keep(&self.undo),
+            redo: keep(&self.redo),
+        };
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = packed.write_all(&serde_json::to_vec(&kept).unwrap_or_default());
+        packed.finish().unwrap_or_default()
+    }
+
+    /// Takes in the edits a history file holds, for the document as it is
+    /// now, which this history was reset to. When the file's edits lead to
+    /// another document, because the document changed on another computer
+    /// or in a Studio that kept no history, the document they lead to is
+    /// one more edit to undo, and nothing is left to redo. Returns whether
+    /// the file was read.
+    pub(super) fn restore_file(&mut self, file: &[u8]) -> bool {
+        use std::io::Read;
+        let mut text = Vec::new();
+        if flate2::read::GzDecoder::new(file)
+            .read_to_end(&mut text)
+            .is_err()
+        {
+            return false;
+        }
+        let Ok(kept) = serde_json::from_slice::<Kept>(&text) else {
+            return false;
+        };
+        if kept.version != 1 {
+            return false;
+        }
+        let edits = |kept: Vec<KeptEdit>| -> Vec<Edit> {
+            kept.into_iter()
+                .map(|edit| Edit {
+                    text: edit.text,
+                    words: edit.words,
+                    continuing: None,
+                })
+                .collect()
+        };
+        self.undo = edits(kept.undo);
+        if kept.current == self.current {
+            self.redo = edits(kept.redo);
+        } else {
+            self.redo = Vec::new();
+            self.undo.push(Edit {
+                text: kept.current,
+                words: CHANGED_ELSEWHERE.to_string(),
+                continuing: None,
+            });
+        }
+        if self.undo.len() > DEPTH {
+            let extra = self.undo.len() - DEPTH;
+            self.undo.drain(..extra);
+        }
+        self.changed_at = None;
+        self.next_continues = None;
+        true
+    }
+
     pub(super) fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -171,6 +278,61 @@ impl History {
 }
 
 impl Studio {
+    /// The file the open picture's history is kept in, beside its
+    /// document.
+    pub(super) fn history_path(&self) -> Option<std::path::PathBuf> {
+        self.document_path().map(history_file)
+    }
+
+    /// Takes in the history kept beside the picture just opened, so Undo
+    /// and the History panel go back through the edits of earlier
+    /// sessions. Called once the document is as it opened.
+    pub(super) fn restore_history(&mut self) {
+        let Some(path) = self.history_path() else {
+            return;
+        };
+        if let Ok(file) = std::fs::read(&path) {
+            self.history.restore_file(&file);
+        }
+        // The file holds what was just read.
+        self.history_kept = self.history.changes();
+    }
+
+    /// Writes the history beside the document when it has changed, a
+    /// moment after the last edit, so a slider's drag is written once.
+    pub(super) fn keep_history(&mut self) {
+        if self
+            .history
+            .changed_at
+            .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.keep_history_now();
+    }
+
+    /// Writes the history beside the document now, when it has changed:
+    /// as Studio quits, however soon after the last edit.
+    pub(super) fn keep_history_now(&mut self) {
+        // The edit under way is part of what is kept.
+        self.note_edit();
+        if self.history.changes() == self.history_kept {
+            return;
+        }
+        let Some(path) = self.history_path() else {
+            return;
+        };
+        let temporary = path.with_extension("gz.saving");
+        let written = std::fs::write(&temporary, self.history.to_file())
+            .and_then(|()| std::fs::rename(&temporary, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        // A file that could not be written is tried again after the next
+        // edit, not four times a second.
+        self.history_kept = self.history.changes();
+    }
+
     /// Whether Redo, or else Undo, has an edit to act on.
     pub(super) fn history_can(&self, redo: bool) -> bool {
         if redo {
@@ -290,6 +452,12 @@ impl Studio {
     }
 }
 
+/// The file a document's history is kept in: beside the document, named
+/// after it.
+pub(super) fn history_file(document: &std::path::Path) -> std::path::PathBuf {
+    document.with_extension("history.gz")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,5 +567,72 @@ mod tests {
         assert_eq!(history.words(), (vec!["to b"], vec!["to c", "to d"]));
         history.redo();
         assert_eq!(history.words(), (vec!["to b", "to c"], vec!["to d"]));
+    }
+
+    #[test]
+    fn the_history_is_kept_in_a_file_and_read_back() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        for (at, text) in ["b", "c", "d"].into_iter().enumerate() {
+            history.note_plain(text.to_string(), start + MERGE * (at as u32 + 1) * 2);
+        }
+        history.undo();
+        let file = history.to_file();
+
+        // Opened again with the document as the history left it: Undo and
+        // Redo go on from there.
+        let mut opened = History::default();
+        opened.reset("c".to_string());
+        assert!(opened.restore_file(&file));
+        assert_eq!(opened.words(), (vec!["to b", "to c"], vec!["to d"]));
+        assert_eq!(opened.undo(), Some("b"));
+        assert_eq!(opened.redo(), Some("c"));
+        assert_eq!(opened.redo(), Some("d"));
+
+        // The document changed where no history was kept: the document
+        // the history led to is one more edit to undo, and nothing is
+        // left to redo.
+        let mut elsewhere = History::default();
+        elsewhere.reset("z".to_string());
+        assert!(elsewhere.restore_file(&file));
+        assert_eq!(
+            elsewhere.words(),
+            (vec!["to b", "to c", CHANGED_ELSEWHERE], vec![])
+        );
+        assert_eq!(elsewhere.undo(), Some("c"));
+        assert_eq!(elsewhere.undo(), Some("b"));
+
+        // A file that is not a history leaves the history as it is.
+        let mut kept = History::default();
+        kept.reset("a".to_string());
+        assert!(!kept.restore_file(b"not a history"));
+        assert!(!kept.can_undo());
+        assert_eq!(
+            history_file(std::path::Path::new("/pictures/m27.json")),
+            std::path::Path::new("/pictures/m27.history.gz")
+        );
+    }
+
+    #[test]
+    fn the_history_counts_its_changes() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        assert_eq!(history.changes(), 0);
+        history.note_plain("a".to_string(), start);
+        assert_eq!(history.changes(), 0);
+        history.note_plain("b".to_string(), start);
+        history.undo();
+        history.redo();
+        assert_eq!(history.changes(), 3);
+        // A long history is cut to its depth when it is read back.
+        for at in 0..DEPTH + 20 {
+            history.note_plain(format!("{at}"), start + MERGE * (at as u32 + 2) * 2);
+        }
+        let mut opened = History::default();
+        opened.reset(history.current.clone());
+        assert!(opened.restore_file(&history.to_file()));
+        assert_eq!(opened.words().0.len(), DEPTH);
     }
 }

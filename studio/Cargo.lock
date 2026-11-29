@@ -3925,6 +3925,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "dirs 6.0.0",
+ "flate2",
  "gpui",
  "gpui_platform",
  "half",

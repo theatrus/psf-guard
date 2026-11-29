@@ -41,6 +41,12 @@
   you have open. Click a recent picture to switch to it, or **Back to the
   picture** to carry on. Before, **Open** went straight to a file dialog
   with no explanation of which files to choose.
+- PSF Studio keeps a picture's history. **Undo**, **Redo** and the
+  History list reach back through the edits of earlier sessions when you
+  open the picture again; before, they started empty each time. The
+  history is saved beside the picture, and with it when the picture is
+  saved to a PSF Guard server, so it follows the picture to another
+  computer.
 - PSF Studio runs the processing tools on its own. A moment after a
   change that needs them, such as a tool's setting, a deconvolution or how
   the stars are stretched, the tools run and the picture follows; before,

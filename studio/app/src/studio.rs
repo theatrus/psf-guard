@@ -1384,6 +1384,8 @@ pub struct Studio {
     tools: tools::Tools,
     /// The document before each edit, for Undo and Redo.
     history: history::History,
+    /// The history's changes the file beside the document holds.
+    history_kept: u64,
     /// While a layer is dragged: the layer row under the pointer, and
     /// whether the pointer is over its lower half, where a drop places the
     /// dragged layer below it.
@@ -1651,6 +1653,7 @@ impl Studio {
                 // Every change is kept: the document is saved as soon as it
                 // differs from the file.
                 this.save_document();
+                this.keep_history();
                 #[cfg(target_os = "macos")]
                 {
                     // SAFETY: the view is alive and this runs on the main thread.
@@ -1752,6 +1755,7 @@ impl Studio {
             levels,
             tools,
             history: history::History::default(),
+            history_kept: 0,
             drop_lower: None,
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
@@ -1778,6 +1782,7 @@ impl Studio {
         studio.tools_are_prepared(None);
         // Undo goes back no further than the document as it opened.
         studio.history.reset(studio.document.to_json());
+        studio.restore_history();
         window.focus(&studio.focus, cx);
         studio.refresh_canvas();
         if let Some((store, document_path)) = deferred {

@@ -196,6 +196,24 @@ a person, or an MCP client.
 Stepping back is immediate while the cached files exist, and costs a
 recomputation after the janitor has removed them.
 
+**As built (2026-11-28).** The history is the document's text before each
+edit, up to 200 edits, with each edit in a few words (`studio/app/src/
+history.rs`). Until 2026-11-28 it lived only in memory, so a picture
+opened again had nothing to undo. It is now kept in a file beside the
+document, `NAME.history.gz`: the edits to undo, the edits to redo and the
+document they lead to, compressed (a dozen edits of a 12 kB document are
+about 2.5 kB). Studio writes it a second after the last edit and as it
+quits, and reads it when the picture opens. When the document has changed
+where no history was kept, such as on another computer, the document the
+history led to becomes one more edit to undo, "Changed outside this
+history", and nothing is left to redo.
+
+A save to a server sends the history file with the revision, as a file
+with the role `history`; opening a revision that has one puts it beside
+the document before the picture opens, in place of this computer's. A
+history that cannot be sent or fetched does not hold up the save or the
+open. Named snapshots and who made each edit are not built.
+
 ### Painted masks and manual tweaks
 
 - A stroke is stored as a vector: points, radius, hardness, and whether it
