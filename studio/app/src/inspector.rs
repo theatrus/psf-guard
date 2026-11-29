@@ -232,26 +232,7 @@ impl Studio {
             }),
             StepKind::Heal { .. } => None,
         };
-        // Where a heal copies from, from the healed pixels.
-        let copies = match &step.kind {
-            StepKind::Heal { offset: [x, y], .. } => {
-                let part = |amount: i64, positive: &str, negative: &str| match amount {
-                    0 => None,
-                    amount if amount > 0 => Some(format!("{amount} px {positive}")),
-                    amount => Some(format!("{} px {negative}", -amount)),
-                };
-                let parts: Vec<String> = [part(*x, "right", "left"), part(*y, "down", "up")]
-                    .into_iter()
-                    .flatten()
-                    .collect();
-                Some(if parts.is_empty() {
-                    "Copies from the healed pixels themselves.".to_string()
-                } else {
-                    format!("Copies from {}.", parts.join(" and "))
-                })
-            }
-            StepKind::Operation { .. } => None,
-        };
+        let heal = self.heal_step_options(step, cx);
         column()
             .child(Self::act(
                 if enabled { "On" } else { "Off" },
@@ -263,7 +244,7 @@ impl Studio {
                 },
             ))
             .children(slider)
-            .children(copies.map(Self::note))
+            .children(heal)
             .when(name == flow_operations::NARROWBAND, |pane| {
                 pane.child(self.balance_block(step, cx))
             })
@@ -2359,6 +2340,173 @@ impl Studio {
         }
     }
 
+    /// The Heal tool's choices: where strokes copy from, and whether the
+    /// copy is matched to the place healed.
+    fn heal_options(&self, cx: &mut Context<Self>) -> gpui::Div {
+        use super::heal::{offset_words, HealPick};
+        let picking = self.heal_pick == Some(HealPick::Next);
+        let set = self.heal_source.is_some() || self.heal_offset.is_some();
+        let automatic = !set && !picking;
+        let matches = self.heal_matches;
+        let key = if cfg!(windows) { "Alt" } else { "Option" };
+        let source = if picking {
+            "Click the picture where the next stroke should copy from.".to_string()
+        } else if self.heal_source.is_some() {
+            "The next stroke copies from the cross on the picture. Later strokes copy from the same distance and direction.".to_string()
+        } else if let Some(offset) = self.heal_offset {
+            match offset_words(offset) {
+                Some(words) => format!(
+                    "Strokes copy from {words} of the brush. The second circle at the pointer shows where."
+                ),
+                None => "Strokes copy from the healed pixels themselves.".to_string(),
+            }
+        } else {
+            format!(
+                "Studio chooses where each stroke copies from: a nearby area like the stroke's surroundings, with no star in it. To choose the source yourself, click Pick a point and then the picture, or {key}-click the picture."
+            )
+        };
+        column()
+            .child(Self::field(
+                "Source",
+                Self::segmented()
+                    .child(Self::act(
+                        "Automatic",
+                        "heal-source-automatic",
+                        automatic,
+                        cx,
+                        |this| {
+                            this.heal_source = None;
+                            this.heal_offset = None;
+                            this.heal_pick = None;
+                        },
+                    ))
+                    .child(Self::act(
+                        "Pick a point",
+                        "heal-source-pick",
+                        !automatic,
+                        cx,
+                        |this| this.heal_pick = Some(HealPick::Next),
+                    )),
+            ))
+            .children(Self::help(source))
+            .child(Self::field(
+                "Copy",
+                Self::segmented()
+                    .child(Self::act(
+                        "Matched",
+                        "heal-copy-matched",
+                        matches,
+                        cx,
+                        |this| this.heal_matches = true,
+                    ))
+                    .child(Self::act("Exact", "heal-copy-exact", !matches, cx, |this| {
+                        this.heal_matches = false
+                    })),
+            ))
+            .children(Self::help(if matches {
+                "Matched: the copy keeps the source's grain and takes the brightness and color around the stroke, all along it."
+            } else {
+                "Exact: the copy is the source as it is, as a clone brush copies."
+            }))
+    }
+
+    /// A selected heal's choices: its source, and whether its copy is
+    /// matched to the place healed.
+    fn heal_step_options(&self, step: &StepRecord, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        use super::heal::{offset_words, HealPick};
+        let StepKind::Heal {
+            offset,
+            shift,
+            matched,
+            ..
+        } = &step.kind
+        else {
+            return None;
+        };
+        let id = step.id;
+        let picking = self.heal_pick == Some(HealPick::Step(id));
+        let is_matched = matched.is_some() || shift.iter().any(|value| *value != 0.0);
+        // A heal of an input copies the stacked samples, which Studio does
+        // not measure.
+        let measured = self.heal_beneath(id).is_some();
+        let copies = if picking {
+            "Click the picture where the start of this heal's stroke should copy from.".to_string()
+        } else {
+            match offset_words(*offset) {
+                Some(words) => {
+                    format!("Copies from {words}. The source is marked in red on the picture.")
+                }
+                None => "Copies from the healed pixels themselves.".to_string(),
+            }
+        };
+        let copies = if measured && !picking {
+            format!("{copies} Choose again has Studio choose a source for this stroke.")
+        } else {
+            copies
+        };
+        let how = if !measured {
+            "A heal of an input copies its source as it is."
+        } else if matched.is_some() {
+            "Matched: the copy takes the brightness and color around the stroke, all along it."
+        } else if is_matched {
+            "Matched by one brightness for the whole stroke, as documents saved before this version did. Click Matched to match it along the stroke."
+        } else {
+            "Exact: the copy is the source as it is."
+        };
+        Some(
+            column()
+                .child(Self::field(
+                    "Source",
+                    Self::segmented()
+                        .when(measured, |row| {
+                            row.child(Self::act(
+                                "Choose again",
+                                "heal-step-automatic",
+                                false,
+                                cx,
+                                move |this| {
+                                    this.heal_pick = None;
+                                    this.change_heal(id, Some(None), None);
+                                },
+                            ))
+                        })
+                        .child(Self::act(
+                            "Pick a point",
+                            "heal-step-pick",
+                            picking,
+                            cx,
+                            move |this| this.heal_pick = Some(HealPick::Step(id)),
+                        )),
+                ))
+                .child(Self::note(copies))
+                .when(measured, |pane| {
+                    pane.child(Self::field(
+                        "Copy",
+                        Self::segmented()
+                            .child(Self::act(
+                                "Matched",
+                                "heal-step-matched",
+                                matched.is_some(),
+                                cx,
+                                move |this| {
+                                    this.change_heal(id, None, Some(true));
+                                },
+                            ))
+                            .child(Self::act(
+                                "Exact",
+                                "heal-step-exact",
+                                !is_matched,
+                                cx,
+                                move |this| {
+                                    this.change_heal(id, None, Some(false));
+                                },
+                            )),
+                    ))
+                })
+                .child(Self::note(how.to_string())),
+        )
+    }
+
     fn tools(&self, cx: &mut Context<Self>) -> gpui::Div {
         let tool = |tool: Tool, label: &'static str, cx: &mut Context<Self>| {
             Self::act(label, label, self.tool == tool, cx, move |this| {
@@ -2377,8 +2525,7 @@ impl Studio {
                     .to_string()
             }
             Tool::Heal => format!(
-                "{}-click where the heal copies from, then drag over a blemish. Later strokes copy from the same distance. Each stroke becomes a Heal step of {}.",
-                if cfg!(windows) { "Alt" } else { "Option" },
+                "Drag over a blemish. Each stroke becomes a Heal step of {}.",
                 self.heal_target()
             ),
             Tool::Crop => {
@@ -2427,6 +2574,7 @@ impl Studio {
                     "Size is the brush's radius on screen, so the brush covers more of the picture when the view is zoomed out. Feather is the share of that radius over which a stroke's edge fades; the inner circle at the pointer marks where the fade starts. Press [ or ] to change Size, and Shift with [ or ] to change Feather.",
                 ))
             })
+            .when(self.tool == Tool::Heal, |pane| pane.child(self.heal_options(cx)))
             .when(painting, |pane| {
                 pane.child(Self::field(
                     "Brush",

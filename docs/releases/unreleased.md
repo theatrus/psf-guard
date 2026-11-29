@@ -26,6 +26,21 @@
   again the next time they are viewed. For a color-calibrated preview with
   RGB star removal, that runs star removal on its RGB again.
 
+- PSF Studio's **Heal** tool chooses where each stroke copies from: a
+  nearby area like the stroke's surroundings, with no star in it. Before,
+  a stroke with no source set copied from three brush widths to the right,
+  whatever was there. To choose the source yourself, click **Pick a
+  point** and then the picture, or Option-click the picture.
+- A heal in PSF Studio is matched to its surroundings along the whole
+  stroke. Before, one brightness was added to the whole copy, so a long
+  stroke, or one across a gradient, met the picture in one place and
+  showed as a band elsewhere. A star beside the stroke or beside its
+  source no longer shifts the match. Choose **Exact** beside **Copy** for
+  a plain copy, as a clone brush makes.
+- Select a heal in PSF Studio to change it: **Choose again** picks a new
+  source for it, **Pick a point** lets you click the source on the
+  picture, and **Matched** or **Exact** changes how it copies. Heals in
+  documents you already have look the same until you change them.
 - In PSF Studio the mask brush and the Heal tool show the brush as a
   circle at the pointer, so you can see how much a stroke will cover
   before you paint. With a heal source set, a second circle marks where

@@ -1,4 +1,4 @@
-use super::{Junction, PaintedMask, Stroke, StrokeMode, StudioError};
+use super::{HealSurface, Junction, PaintedMask, Stroke, StrokeMode, StudioError};
 use crate::image_steps::{Accepts, Domain};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -108,6 +108,13 @@ pub enum StepKind {
         /// The brightness added to each channel of the copied samples,
         /// measured when the stroke was made.
         shift: Vec<f32>,
+        /// What the heal adds beside `shift`, which varies along the
+        /// stroke so the copy meets the place healed all along it:
+        /// measured when the stroke was made. `None` for a heal that
+        /// copies its source as it is, and in a document saved before
+        /// heals were matched along the stroke.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        matched: Option<HealSurface>,
     },
 }
 
@@ -1457,6 +1464,34 @@ impl Document {
                 },
             )) => {
                 *settings = new;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Changes where a heal copies from and what it adds to its copy:
+    /// `offset`, relative to each healed pixel, and `matched`, which
+    /// replaces the heal's shift and its match. `None` has the heal copy
+    /// its source as it is. Returns whether `id` is a heal.
+    pub fn set_heal(&mut self, id: Uuid, offset: [i64; 2], matched: Option<HealSurface>) -> bool {
+        match self.step_mut(id) {
+            Some((
+                _,
+                StepRecord {
+                    kind:
+                        StepKind::Heal {
+                            offset: from,
+                            shift,
+                            matched: surface,
+                            ..
+                        },
+                    ..
+                },
+            )) => {
+                *from = offset;
+                shift.clear();
+                *surface = matched;
                 true
             }
             _ => false,

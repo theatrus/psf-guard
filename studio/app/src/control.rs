@@ -336,6 +336,17 @@ impl Studio {
                         if let Some(at) = params.get("at") {
                             self.brush_at = serde_json::from_value(at.clone()).ok();
                         }
+                        // Where heal strokes copy from: [dx, dy], or "auto".
+                        match &params["heal_offset"] {
+                            serde_json::Value::Null => {}
+                            other => {
+                                self.heal_offset = serde_json::from_value(other.clone()).ok();
+                                self.heal_source = None;
+                            }
+                        }
+                        if let Some(matched) = params["heal_matched"].as_bool() {
+                            self.heal_matches = matched;
+                        }
                         self.refresh_canvas();
                         Ok(self.control_brush())
                     }
@@ -495,8 +506,10 @@ impl Studio {
                 match points.filter(|points| !points.is_empty()) {
                     Some(points) => {
                         let radius = params["radius"].as_f64().unwrap_or(20.0) as f32;
-                        let offset = serde_json::from_value(params["offset"].clone())
-                            .unwrap_or([(radius * 3.0) as i64, 0]);
+                        // With no `offset`, Seiza chooses the source.
+                        let offset: Option<[i64; 2]> =
+                            serde_json::from_value(params["offset"].clone()).ok();
+                        let matched = params["matched"].as_bool().unwrap_or(true);
                         let hardness = params["hardness"].as_f64().map_or_else(
                             || super::brush::hardness(super::brush::DEFAULT_FEATHER),
                             |hardness| (hardness as f32).clamp(0.0, 1.0),
@@ -507,7 +520,7 @@ impl Studio {
                             hardness,
                             mode: crate::studio_model::StrokeMode::Add,
                         };
-                        match self.add_heal(stroke, offset) {
+                        match self.add_heal(stroke, offset, matched) {
                             Some(row) => {
                                 self.selected = row.clone();
                                 self.refresh_canvas();
@@ -519,6 +532,29 @@ impl Studio {
                     None => Err("`points` (a list of [x, y]) is needed".to_string()),
                 }
             }
+            // Changes a heal the document has: `offset` [dx, dy] sets where
+            // it copies from, "auto" has Seiza choose, and `matched` says
+            // whether its copy is matched to the place healed.
+            "set_heal" => match params["step"]
+                .as_str()
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+            {
+                Some(step) => {
+                    let offset = match &params["offset"] {
+                        serde_json::Value::Null => None,
+                        serde_json::Value::String(word) if word == "auto" => Some(None),
+                        other => serde_json::from_value::<[i64; 2]>(other.clone())
+                            .ok()
+                            .map(Some),
+                    };
+                    if self.change_heal(step, offset, params["matched"].as_bool()) {
+                        Ok(json!({ "step": self.document.step(step).map(|(_, step)| step) }))
+                    } else {
+                        Err("that step is not a heal".to_string())
+                    }
+                }
+                None => Err("`step` (a heal's id) is needed".to_string()),
+            },
             "remove_step" => match params["step"]
                 .as_str()
                 .and_then(|id| id.parse::<uuid::Uuid>().ok())
@@ -685,6 +721,10 @@ impl Studio {
             "radius_in_document": self.brush_radius(),
             "mask_blur": self.brush_blur(),
             "at": self.brush_at,
+            // Where heal strokes copy from: an offset a person set, or
+            // null when Studio chooses for each stroke.
+            "heal_offset": self.heal_offset,
+            "heal_matched": self.heal_matches,
         })
     }
 

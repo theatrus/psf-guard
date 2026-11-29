@@ -1421,9 +1421,10 @@ drawn again at any zoom.
   subtract from it, in order.
 - **The heal brush** copies from a nearby source area into the stroke and
   matches the brightness around the two areas, so the patch does not show as
-  a step in the background. The brightness difference is measured once, when
-  the stroke is made, and stored with the stroke. A crop and the whole image
-  then heal alike.
+  a step in the background. The difference is measured once, when the
+  stroke is made, and stored with the stroke: since 2026-11-28 as a surface
+  along the stroke (see "Healing blemishes"), before that as one brightness.
+  A crop and the whole image then heal alike.
 
 ### Junctions and external editors
 
@@ -2800,16 +2801,48 @@ beneath it and can be dragged anywhere in the stack:
   and the layers above start from what the step made. Inside a group the
   step works on the group's members alone. A heal with a mask of its layer
   is listed as not drawn.
-- **Healing blemishes.** With the Heal tool, Option-click sets where the
-  next stroke copies from; later strokes keep that distance until the next
-  Option-click, and a heal's inspector says how far it copies from. A heal
-  goes where the selection is: on an input, on a layer alone (a stars
+- **Healing blemishes.** The Heal tool has two choices beside the brush's
+  Size and Feather.
+  - **Source** is where a stroke copies from. With **Automatic**, Seiza's
+    `heal::find_source` chooses for each stroke: among places near the
+    stroke and clear of it, the one whose surroundings are most like the
+    stroke's and whose own area holds nothing that stands out, such as a
+    star. **Pick a point**, or an Option-click, sets the source on the
+    picture; later strokes copy from the same distance and direction, and
+    a second outline at the pointer shows where.
+  - **Copy** is **Matched** or **Exact**. Matched adds what Seiza's
+    `heal::fit_match` measures between the ring around the stroke and the
+    ring around its source: a surface along the stroke, so the copy keeps
+    the source's grain and takes the brightness and color of the place it
+    heals all along it. Pixels far from the fit, such as a star in either
+    ring, are left out of it. Exact copies the source as it is, as a clone
+    brush does.
+
+  The source and the match are found on the picture the heal reads,
+  rendered on the CPU around the stroke when the stroke is made, and are
+  stored with the step (`offset` and `matched`). A selected heal's
+  inspector has the same choices: **Choose again** has Seiza choose its
+  source, **Pick a point** sets it by a click on the picture (the place
+  the start of the stroke copies from), and **Matched** or **Exact**
+  changes its copy; each measures the match again on the picture beneath
+  that heal. A heal saved before this has one brightness for its whole
+  stroke and is drawn as before. A heal of an input copies the stacked
+  samples, which Studio does not measure: its source is three radii to
+  the side unless one is picked, and its copy is exact.
+
+  A heal goes where the selection is: on an input, on a layer alone (a stars
   layer's heals fix its stars inside its group, before they are screened
   over the picture), right above a selected adjustment layer as a Heal
   layer on the picture as that layer leaves it (above Star removal, it
   heals the starless picture beneath the stars), or on top of the picture.
   The control server's `heal` method and `studio_heal` paint the same
-  stroke. Tried on the Iris copy: a heal on the stars layer took a star
+  stroke, and `set_heal` and `studio_set_heal` change a heal's source and
+  copy. Tried on the Iris copy, a stroke 800 pixels long across the
+  nebula: copied exactly from 90 pixels down it showed as a dark band;
+  matched, the band's brightness followed the picture along the stroke;
+  with the automatic source (50 pixels down) the stroke was hard to find.
+  At eight pixels on matched heals the canvas and Seiza's CPU render
+  agreed within 0.0015. Also tried on the Iris copy: a heal on the stars layer took a star
   out (the square's brightest red from 0.91 to the next star's 0.86), and
   a heal above Star removal changed the starless picture only; the parity
   check gave the same figures with both heals as with none.

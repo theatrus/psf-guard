@@ -165,6 +165,70 @@ impl MaskSource for PaintedMask {
     }
 }
 
+/// What a heal adds to the pixels it copies so they meet the place healed:
+/// a surface over the stroke, as `seiza_compose::heal::HealMatch` holds
+/// it, in a form a document stores.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HealSurface {
+    /// Where the surface's long axis starts, in document pixels.
+    pub origin: [f32; 2],
+    /// The axis's direction, of length 1.
+    pub axis: [f32; 2],
+    /// The axis's length, in document pixels.
+    pub length: f32,
+    /// How far each side is from the axis, in document pixels.
+    pub half_width: f32,
+    /// The red, green and blue added at places evenly along the axis, on
+    /// its left side.
+    pub left: Vec<[f32; 3]>,
+    /// The same on its right side.
+    pub right: Vec<[f32; 3]>,
+}
+
+impl HealSurface {
+    /// The surface as the compositor reads it. A side with fewer or more
+    /// values than the compositor holds is read at the compositor's places
+    /// along it, so a surface from another version still applies.
+    pub fn to_match(&self) -> seiza_compose::heal::HealMatch {
+        use seiza_compose::heal::{HealMatch, KNOTS};
+        let side = |values: &[[f32; 3]]| -> [[f32; 3]; KNOTS] {
+            std::array::from_fn(|knot| match values {
+                [] => [0.0; 3],
+                [only] => *only,
+                values => {
+                    let place = knot as f32 / (KNOTS - 1) as f32 * (values.len() - 1) as f32;
+                    let first = (place.floor() as usize).min(values.len() - 2);
+                    let part = place - first as f32;
+                    std::array::from_fn(|channel| {
+                        values[first][channel]
+                            + (values[first + 1][channel] - values[first][channel]) * part
+                    })
+                }
+            })
+        };
+        HealMatch {
+            origin: self.origin,
+            axis: self.axis,
+            length: self.length,
+            half_width: self.half_width,
+            sides: Box::new([side(&self.left), side(&self.right)]),
+        }
+    }
+}
+
+impl From<&seiza_compose::heal::HealMatch> for HealSurface {
+    fn from(matched: &seiza_compose::heal::HealMatch) -> Self {
+        Self {
+            origin: matched.origin,
+            axis: matched.axis,
+            length: matched.length,
+            half_width: matched.half_width,
+            left: matched.sides[0].to_vec(),
+            right: matched.sides[1].to_vec(),
+        }
+    }
+}
+
 /// One stroke of the heal brush: the stroke's area is replaced by the area
 /// `offset` away, shifted in brightness so the patch meets its surroundings.
 pub struct Heal {

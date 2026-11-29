@@ -1,7 +1,7 @@
 use crate::bench::Bench;
 use crate::canvas::{ComputedMask, Layer, SceneParts};
 use crate::store_tiles::{BandState, BandStretch, Bands};
-use crate::studio_model::{CropRecord, Document, Place, Row, Split, Stroke, StrokeMode};
+use crate::studio_model::{CropRecord, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
 use gpui::{
     actions, prelude::*, px, size, App, Bounds, Context, KeyBinding, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window, WindowBounds,
@@ -1232,6 +1232,12 @@ pub struct Studio {
     /// less the first stroke's start, kept for later strokes as a clone
     /// brush keeps it.
     heal_offset: Option<[i64; 2]>,
+    /// Whether a heal's copy is matched to the place healed, in place of
+    /// copying the source as it is.
+    heal_matches: bool,
+    /// The heal whose source the next click on the picture sets, when a
+    /// person asked to pick one.
+    heal_pick: Option<heal::HealPick>,
     /// The brush's radius on screen, in points.
     brush_size: f32,
     /// The share of the brush's radius over which a stroke's edge fades,
@@ -1644,6 +1650,8 @@ impl Studio {
             gray_hues: HashMap::new(),
             heal_source: None,
             heal_offset: None,
+            heal_matches: true,
+            heal_pick: None,
             brush_size: brush::DEFAULT_SIZE,
             brush_feather: brush::DEFAULT_FEATHER,
             brush_at: None,
@@ -1825,8 +1833,32 @@ impl Studio {
             }
             return;
         }
-        if self.tool == Tool::Heal && event.modifiers.alt {
-            // Option-click: where the next heal copies from.
+        // A click after "Pick on the picture": the source of a heal the
+        // document has, as the place the start of its stroke copies from.
+        if let Some(heal::HealPick::Step(step)) = self.heal_pick.take() {
+            let at = self.to_document(event.position);
+            let start = self
+                .document
+                .step(step)
+                .and_then(|(_, step)| match &step.kind {
+                    StepKind::Heal { stroke, .. } => stroke.points.first().copied(),
+                    StepKind::Operation { .. } => None,
+                });
+            if let Some(start) = start {
+                let offset = [
+                    (at[0] - f64::from(start[0])).round() as i64,
+                    (at[1] - f64::from(start[1])).round() as i64,
+                ];
+                self.change_heal(step, Some(Some(offset)), None);
+            }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
+        let picks = self.heal_pick.take().is_some();
+        if self.tool == Tool::Heal && (event.modifiers.alt || picks) {
+            // Option-click, or a click after "Pick on the picture": where
+            // the next heal copies from.
             self.heal_source = Some(self.to_document(event.position));
             self.heal_offset = None;
             self.drag = None;

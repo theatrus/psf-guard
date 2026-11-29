@@ -474,6 +474,7 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
             StageKind::Finish,
             0,
             StepRecord::new(StepKind::Heal {
+                matched: None,
                 stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
                 offset: [12, -3],
                 shift: vec![0.01, 0.0, -0.02],
@@ -511,6 +512,67 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
 }
 
 #[test]
+fn a_heal_keeps_what_it_adds_along_its_stroke() {
+    use seiza_compose::heal::{HealMatch, KNOTS};
+    let mut fitted = HealMatch::level([0.0; 3]);
+    fitted.origin = [10.0, 20.0];
+    fitted.axis = [0.6, 0.8];
+    fitted.length = 126.0;
+    fitted.half_width = 9.0;
+    for (knot, value) in fitted.sides[1].iter_mut().enumerate() {
+        *value = [knot as f32 * 0.01, 0.5, -0.25];
+    }
+    let surface = HealSurface::from(&fitted);
+    assert_eq!(surface.left.len(), KNOTS);
+    assert_eq!(surface.to_match(), fitted);
+    // A surface with fewer values per side is read along the same line.
+    let coarse = HealSurface {
+        left: vec![[0.0; 3], [1.0; 3]],
+        right: vec![[2.0; 3]],
+        ..surface.clone()
+    };
+    let read = coarse.to_match();
+    assert!((read.sides[0][21][0] - 21.0 / 63.0).abs() < 1e-6);
+    assert_eq!(read.sides[1][40], [2.0; 3]);
+
+    // The document stores it, and a heal saved without one still opens.
+    let mut document = Document::new("test");
+    let heal = StepRecord::new(StepKind::Heal {
+        matched: Some(surface.clone()),
+        stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
+        offset: [12, -3],
+        shift: Vec::new(),
+    });
+    let id = heal.id;
+    document.insert_step(StageKind::Linear, 0, heal).unwrap();
+    let saved = document.to_json();
+    assert_eq!(Document::from_json(&saved).unwrap(), document);
+    let mut older: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    fn strip(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                fields.remove("matched");
+                fields.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    strip(&mut older);
+    let opened = Document::from_json(&older.to_string()).unwrap();
+    assert!(matches!(
+        opened.step(id).unwrap().1.kind,
+        StepKind::Heal { matched: None, .. }
+    ));
+    // Setting a heal's source replaces its shift and its match.
+    assert!(document.set_heal(id, [-5, 7], None));
+    assert!(matches!(
+        &document.step(id).unwrap().1.kind,
+        StepKind::Heal { offset: [-5, 7], matched: None, shift, .. } if shift.is_empty()
+    ));
+}
+
+#[test]
 fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
     let mut document = Document::new("test");
     let refused = document.insert_step(
@@ -523,6 +585,7 @@ fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
     assert!(matches!(refused, Err(StudioError::Domain(_))));
 
     let heal = StepRecord::new(StepKind::Heal {
+        matched: None,
         stroke: dab(1.0, 1.0, 2.0, StrokeMode::Add),
         offset: [4, 0],
         shift: vec![0.0],

@@ -827,9 +827,15 @@ fn finish_kind(
             }
             FinishKind::Tone(tone)
         }
-        StepKind::Heal { offset, shift, .. } => FinishKind::Heal {
+        StepKind::Heal {
+            offset,
+            shift,
+            matched,
+            ..
+        } => FinishKind::Heal {
             offset: *offset,
             shift: std::array::from_fn(|channel| shift.get(channel).copied().unwrap_or(0.0)),
+            matched: heal_match(matched),
         },
         StepKind::Operation { operation, .. } if operation == "Saturation" => {
             FinishKind::Saturation(amount(step))
@@ -1534,7 +1540,13 @@ fn push_heal(
     step: &StepRecord,
     mask: Option<usize>,
 ) {
-    let StepKind::Heal { offset, shift, .. } = &step.kind else {
+    let StepKind::Heal {
+        offset,
+        shift,
+        matched,
+        ..
+    } = &step.kind
+    else {
         return;
     };
     // A heal with no stroke heals nothing.
@@ -1544,9 +1556,19 @@ fn push_heal(
             before_transfer: before_stretch,
             offset: *offset,
             shift: shift.first().copied().unwrap_or(0.0),
+            matched: heal_match(matched),
             mask,
         });
     }
+}
+
+/// What a heal adds along its stroke, as the compositor reads it.
+fn heal_match(
+    matched: &Option<crate::studio_model::HealSurface>,
+) -> Option<std::sync::Arc<seiza_compose::heal::HealMatch>> {
+    matched
+        .as_ref()
+        .map(|surface| std::sync::Arc::new(surface.to_match()))
 }
 
 /// The offset a heal of `stroke` copies from, with its whole source inside
@@ -2021,7 +2043,13 @@ fn scene_sampled_at(
                     true,
                 );
                 for own in own_heals {
-                    let StepKind::Heal { offset, shift, .. } = &own.kind else {
+                    let StepKind::Heal {
+                        offset,
+                        shift,
+                        matched,
+                        ..
+                    } = &own.kind
+                    else {
                         continue;
                     };
                     // A heal with no stroke heals nothing.
@@ -2036,6 +2064,7 @@ fn scene_sampled_at(
                             shift: std::array::from_fn(|channel| {
                                 shift.get(channel).copied().unwrap_or(0.0)
                             }),
+                            matched: heal_match(matched),
                         });
                     }
                 }
@@ -3497,12 +3526,10 @@ impl Studio {
                 self.stroke_refused = painted.err().map(|error| format!("Not painted: {error}."));
             }
             Tool::Heal => {
-                // Copy from where an Option-click set, or from three radii
-                // away, to the right where the image has room. The source
-                // is kept inside the image.
-                let size = self.canvas.read(|shared| shared.canvas.document_size);
-                let offset = heal_offset_inside(&stroke, self.heal_offset, size);
-                if let Some(row) = self.add_heal(stroke, offset) {
+                // Copy from where a person set, or from the source Seiza
+                // chooses for the stroke.
+                let (wanted, matched) = (self.heal_offset, self.heal_matches);
+                if let Some(row) = self.add_heal(stroke, wanted, matched) {
                     self.selected = row;
                 }
             }
@@ -3510,19 +3537,29 @@ impl Studio {
         self.refresh_canvas();
     }
 
-    /// Adds a heal of `stroke`, copying from `offset` away, where the
-    /// selection is: to the selected input, to the selected layer, above the
-    /// selected adjustment, or on top of the picture. Returns the row it
-    /// added, or `None` when the selection has nothing to heal.
-    pub(super) fn add_heal(&mut self, stroke: Stroke, offset: [i64; 2]) -> Option<Row> {
-        // Matched to its surroundings: the difference between the ring
-        // around the stroke and the ring around its source, measured on the
-        // picture the heal reads before it is added.
-        let shift = self.measure_heal_shift(&stroke, offset);
+    /// Adds a heal of `stroke` where the selection is: to the selected
+    /// input, to the selected layer, above the selected adjustment, or on
+    /// top of the picture. It copies from `wanted` away, kept inside the
+    /// picture, or from the source Seiza chooses for the stroke. With
+    /// `matched`, its copy is matched to the place healed along the stroke,
+    /// measured on the picture the heal reads before it is added. Returns
+    /// the row it added, or `None` when the selection has nothing to heal.
+    pub(super) fn add_heal(
+        &mut self,
+        stroke: Stroke,
+        wanted: Option<[i64; 2]>,
+        matched: bool,
+    ) -> Option<Row> {
+        let place = self.heal_reads();
+        let offset = self.heal_source_for(place.as_ref(), &stroke, wanted);
+        let surface = matched
+            .then(|| self.heal_match_for(place.as_ref(), &stroke, offset))
+            .flatten();
         let step = StepRecord::new(StepKind::Heal {
             stroke,
             offset,
-            shift,
+            shift: Vec::new(),
+            matched: surface,
         });
         let id = step.id;
         match self.selected.clone() {
@@ -4902,6 +4939,7 @@ mod tests {
         }
         for at in 0..=MAX_HEALS {
             document.add_picture_step(StepRecord::new(StepKind::Heal {
+                matched: None,
                 stroke: stroke(at as f32 + 40.0),
                 offset: [8, 0],
                 shift: vec![0.0; 3],
@@ -4998,6 +5036,7 @@ mod tests {
         // A heal on top is a Finish step; beneath another layer it is a step
         // layer, which Seiza draws in stages.
         let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: Stroke {
                 points: vec![[10.0, 10.0]],
                 radius: 4.0,
@@ -5439,6 +5478,7 @@ mod tests {
         document.add_picture_step(removal);
         let stars = document.layers().last().unwrap().id;
         let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: Stroke {
                 points: vec![[10.0, 10.0]],
                 radius: 4.0,
@@ -5860,6 +5900,7 @@ mod tests {
         // A heal of the layer after the tool heals both members of the
         // group, the layer before the tool and the tool's result.
         let heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: crate::studio_model::Stroke {
                 points: vec![[10.0, 10.0]],
                 radius: 4.0,
@@ -5869,12 +5910,28 @@ mod tests {
             offset: [12, 0],
             shift: Vec::new(),
         });
+        let heal_id = heal.id;
         document.insert_layer_step(layer, heal).expect("a step");
         let healed = draw(&document);
         assert_eq!(healed.omitted, full.omitted);
         let mut healed_layers: Vec<usize> = healed.heals.iter().map(|heal| heal.layer).collect();
         healed_layers.sort_unstable();
         assert_eq!(healed_layers, [over - 1, over]);
+        assert!(healed.heals.iter().all(|heal| heal.matched.is_none()));
+        // What the heal adds along its stroke reaches the compositor, with
+        // its new source.
+        let surface =
+            crate::studio_model::HealSurface::from(&seiza_compose::heal::HealMatch::level([
+                0.25, 0.0, 0.0,
+            ]));
+        assert!(document.set_heal(heal_id, [-9, 3], Some(surface)));
+        let matched = draw(&document);
+        assert_eq!(matched.heals.len(), 2);
+        for heal in &matched.heals {
+            assert_eq!(heal.offset, [-9, 3]);
+            assert!((heal.added(10, 10) - 0.25).abs() < 1e-6);
+        }
+        assert!(!document.set_heal(tool_id, [0, 0], None));
     }
 
     #[test]
@@ -5931,6 +5988,7 @@ mod tests {
         use super::{heal_strokes, step_strokes};
         use crate::studio_model::{StepKind, StepRecord, Stroke, StrokeMode};
         let mut heal = StepRecord::new(StepKind::Heal {
+            matched: None,
             stroke: Stroke {
                 points: vec![[10.0, 10.0], [20.0, 12.0]],
                 radius: 4.0,

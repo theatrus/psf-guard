@@ -75,7 +75,7 @@ pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
-pub use stroke::{Heal, PaintedMask, Stroke, StrokeMode};
+pub use stroke::{Heal, HealSurface, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,
     PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,

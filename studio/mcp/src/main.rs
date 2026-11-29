@@ -171,14 +171,25 @@ fn tools() -> Value {
         },
         {
             "name": "studio_heal",
-            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius, from 0 to 1 (0.6 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (three radii to the right when not given). Select the row first with studio_select. Returns the row the heal added.",
+            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius, from 0 to 1 (0.6 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (when not given, Studio chooses a nearby area like the stroke's surroundings, with no star in it), `matched` whether the copy is matched to the place healed along the stroke (true when not given; false copies the source as it is). Select the row first with studio_select. Returns the row the heal added.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
                 "radius": { "type": "number" },
                 "hardness": { "type": "number" },
-                "offset": { "type": "array", "items": { "type": "integer" } }
+                "offset": { "type": "array", "items": { "type": "integer" } },
+                "matched": { "type": "boolean" }
             }), &["points"]),
+        },
+        {
+            "name": "studio_set_heal",
+            "description": "Changes a heal the document has, by its step id: `offset` [dx, dy] sets where it copies from relative to each healed pixel, the string \"auto\" has Studio choose a source, and `matched` says whether its copy is matched to the place healed (false copies the source as it is). What the heal adds to its copy is measured again. Returns the step.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "offset": {},
+                "matched": { "type": "boolean" }
+            }), &["step"]),
         },
         {
             "name": "studio_remove_step",
@@ -396,6 +407,16 @@ impl Server {
                     "radius": arguments["radius"],
                     "hardness": arguments["hardness"],
                     "offset": arguments["offset"],
+                    "matched": arguments["matched"],
+                }),
+            ),
+            "studio_set_heal" => forward(
+                self.instance(arguments)?,
+                "set_heal",
+                json!({
+                    "step": arguments["step"],
+                    "offset": arguments["offset"],
+                    "matched": arguments["matched"],
                 }),
             ),
             "studio_add_step" => forward(
