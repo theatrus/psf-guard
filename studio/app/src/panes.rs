@@ -242,9 +242,10 @@ fn with_amount(operation: &str, settings: &serde_json::Value, amount: f32) -> se
     serde_json::Value::Object(settings)
 }
 
-/// The stretches Seiza has that work on samples alone, as a person
-/// chooses between them: Seiza's name for the stretch, and a label. The
-/// layered stretch is not here: it needs the image, so the engine draws it.
+/// Seiza's stretches, as a person chooses between them: Seiza's name for
+/// the stretch, and a label. The two layered stretches need the whole
+/// image, so they are offered for an input, which PSF Guard stretches when
+/// it prepares the store, and not for an output stretch.
 pub(super) const STRETCHES: [(&str, &str); 11] = [
     ("auto-mtf", "Automatic midtones"),
     ("median-anchor", "Median anchor"),
@@ -476,7 +477,7 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
         ) if operation == flow_operations::NARROWBAND => settings["balance"].is_object(),
         (StepKind::Operation { operation, .. }, StageKind::Stretch) => {
             operation == flow_operations::STRETCH
-                || (operation == flow_operations::STAR_STRETCH && bands.has_star_layer())
+                || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
         }
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
             adjustment_kind(operation).is_some()
@@ -1419,14 +1420,18 @@ fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<
     Some((group.star_reduction.min(1.0), inputs))
 }
 
-/// The input whose stretch a band is drawn with: its own, or, for the
-/// stars a tool took out of an input, that input's.
-fn stretch_source<'a>(
+/// The band a band's stretch is resolved from, and the plan it is drawn
+/// with: its own, or, for the stars a tool took out of an input, that
+/// input's band and steps. The stretch stays the band's own plan's, which
+/// is the input's unless the stars have a Stretch step of their own, so
+/// that step is drawn, resolved from the input as the copy it started as
+/// was.
+fn stretch_source(
     bands: &Bands,
-    inputs: &'a [ChannelPlan],
+    inputs: &[ChannelPlan],
     band: usize,
-    plan: &'a ChannelPlan,
-) -> (usize, &'a ChannelPlan) {
+    plan: &ChannelPlan,
+) -> (usize, ChannelPlan) {
     plan.channel
         .strip_suffix("@stars")
         .or_else(|| plan.channel.strip_suffix("@line"))
@@ -1434,12 +1439,16 @@ fn stretch_source<'a>(
         // are, not through their input's stretch.
         .filter(|_| !bands.is_display(band))
         .and_then(|input| {
+            let like = inputs.iter().find(|other| other.channel == input)?;
             Some((
                 bands.band_of(input)?,
-                inputs.iter().find(|other| other.channel == input)?,
+                ChannelPlan {
+                    stretch: plan.stretch.clone(),
+                    ..like.clone()
+                },
             ))
         })
-        .unwrap_or((band, plan))
+        .unwrap_or_else(|| (band, plan.clone()))
 }
 
 /// Adds a heal of one layer to a scene.
@@ -2146,7 +2155,7 @@ fn scene_sampled_at(
                 document,
                 bands,
                 stretched_as,
-                like,
+                &like,
                 view_stretch,
                 &mut omitted,
             );
@@ -2531,7 +2540,7 @@ fn scene_sampled_at(
                     document,
                     bands,
                     stretched_as,
-                    like,
+                    &like,
                     view_stretch,
                     &mut omitted,
                 );
@@ -3162,18 +3171,20 @@ impl Studio {
                     StrokeMode::Add
                 };
                 let stroke = Stroke { mode, ..stroke };
-                match &self.selected {
-                    Row::Layer(id) => {
-                        let _ = self.document.paint_layer_mask(*id, stroke);
-                    }
+                let painted = match &self.selected {
+                    Row::Layer(id) => self.document.paint_layer_mask(*id, stroke),
                     Row::LayerStep { step, .. } | Row::Finish(step) => {
-                        let _ = self.document.paint_step_mask(*step, stroke);
+                        self.document.paint_step_mask(*step, stroke)
                     }
                     Row::Mask(mask) => {
                         self.document.touch_up_mask(*mask, stroke);
+                        Ok(())
                     }
-                    _ => {}
-                }
+                    _ => Ok(()),
+                };
+                // A stroke the document refuses is explained beside the
+                // brush's own line, until the next stroke.
+                self.stroke_refused = painted.err().map(|error| format!("Not painted: {error}."));
             }
             Tool::Heal => {
                 // Copy from where an Option-click set, or from three radii
@@ -3727,6 +3738,12 @@ impl Studio {
             )
             .child(what)
             .children(tool.map(|tool| div().text_xs().child(tool)))
+            .children(
+                self.stroke_refused
+                    .clone()
+                    .filter(|_| self.tool == Tool::Brush)
+                    .map(|why| div().text_xs().child(why)),
+            )
     }
 
     // ---- the bar over the canvas ----------------------------------------
@@ -5325,5 +5342,70 @@ mod tests {
         );
         assert_eq!(super::left_out_lines(&[], 1), ["1 part only in exports"]);
         assert!(super::left_out_lines(&[], 0).is_empty());
+    }
+
+    #[test]
+    fn stars_with_a_stretch_of_their_own_are_drawn_with_it() {
+        use super::{flow_document, new_stretch, scene, Bands};
+        use crate::studio_model::{LayerSource, Place, StageKind, StepRecord};
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = flow_document(&inputs);
+        // The stars a tool took out of Ha, on a layer of their own.
+        let mut stars = document
+            .layers()
+            .iter()
+            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
+            .cloned()
+            .expect("Ha's layer");
+        stars.id = uuid::Uuid::new_v4();
+        stars.name = "Ha stars".to_string();
+        stars.source = LayerSource::Band {
+            band: "ha@stars".to_string(),
+        };
+        document.insert_layer(0, stars).expect("a layer");
+        let mut bands = Bands::default();
+        bands.names = vec!["ha".to_string(), "oiii".to_string(), "ha@stars".to_string()];
+        bands.tile_band = vec![0, 1, 2];
+        bands.steps = vec![Vec::new(), Vec::new(), Vec::new()];
+        let stretches = |document: &crate::studio_model::Document| {
+            let (drawn, _) = scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut crate::output_stretch::ResolvedChains::default(),
+                &[],
+            );
+            format!("{:?}", drawn.layer_stretches)
+        };
+        let following = stretches(&document);
+        assert!(!following.contains("Asinh"), "{following}");
+        // A Stretch step of the stars alone, a copy of Ha's set to another
+        // kind, as "Stretch on their own" adds.
+        let at = document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .rposition(|step| step.band.as_deref() == Some("ha"))
+            .expect("Ha's stretch");
+        let like = &document.stage(StageKind::Stretch).steps[at];
+        let mut settings = match &like.kind {
+            crate::studio_model::StepKind::Operation { settings, .. } => settings.clone(),
+            _ => serde_json::json!({}),
+        };
+        if !settings.is_object() {
+            settings = serde_json::json!({ "color_strategy": "linked" });
+        }
+        settings["model"] = new_stretch("asinh");
+        let mut own = StepRecord::new(like.kind.clone());
+        own.band = Some("ha@stars".to_string());
+        let id = own.id;
+        document
+            .insert_step(StageKind::Stretch, at + 1, own)
+            .expect("a step");
+        document.set_step_settings(id, settings);
+        let own = stretches(&document);
+        assert!(own.contains("Asinh"), "{own}");
     }
 }

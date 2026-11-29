@@ -1176,6 +1176,8 @@ pub struct Studio {
     mask_shown: bool,
     /// Whether the brush takes away from a mask, in place of adding to it.
     brush_removes: bool,
+    /// Why the last stroke of the mask brush was not kept, when it was not.
+    stroke_refused: Option<String>,
     /// Where the next heal stroke copies from, in document pixels: set by
     /// an Option-click with the Heal tool.
     heal_source: Option<[f64; 2]>,
@@ -1579,6 +1581,7 @@ impl Studio {
             alone: false,
             mask_shown: false,
             brush_removes: false,
+            stroke_refused: None,
             heal_source: None,
             heal_offset: None,
             brush_size: 24.0,

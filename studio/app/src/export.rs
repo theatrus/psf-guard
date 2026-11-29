@@ -114,6 +114,25 @@ impl Studio {
                     .to_string(),
             );
         }
+        // A plane worked out from the whole image, such as reduced or
+        // stretched stars, stands in as it was for the last setting until
+        // the one for this setting is done. An export would write that.
+        let waiting = self.canvas.read(|shared| {
+            shared
+                .canvas
+                .scenes
+                .iter()
+                .flat_map(|scene| scene.missing_planes())
+                .any(|key| {
+                    self.derived.iter().all(|plane| plane.key != key) && !self.derive_failed(&key)
+                })
+        });
+        if waiting || !self.derive_tasks.is_empty() {
+            return Err(
+                "Part of the picture is still being worked out for the last change. Export when the canvas shows it."
+                    .to_string(),
+            );
+        }
         Ok(())
     }
 

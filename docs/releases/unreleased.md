@@ -33,6 +33,22 @@
   pixels clipped to white in red and pixels clipped to black in blue.
   Before, it drew magenta and black stripes over the picture in color, and
   did not mark black.
+- In PSF Studio, stars given a stretch of their own (**Stretch on their
+  own**) are now drawn and exported with it. Before, they kept their
+  input's stretch and the step's sliders did nothing.
+- PSF Studio's **Export** now waits while reduced or stretched stars are
+  being worked out for the last change, and explains why. Before, an export
+  started straight after moving **Star reduction** or **Star stretch** could
+  write the stars as they were for the earlier setting.
+- An output stretch in PSF Studio no longer offers **Layered** and
+  **Layered, HDR**, which were never drawn or exported there; a step that
+  already uses one explains this. **Add step** no longer lists **Local
+  contrast**, which did nothing; **Tone and color** has Texture and
+  Clarity.
+- When the mask brush cannot paint, such as on a layer with a range mask,
+  the bar above the canvas explains why. Before, the stroke disappeared.
+- A **Star stretch** step is no longer marked “recorded, not drawn yet”
+  while the canvas draws it.
 - The notes in the corner of a PSF Studio pane are shorter: “To run: Noise
   reduction” for tools that have not run, and “Not drawn: …” for the rest.
 

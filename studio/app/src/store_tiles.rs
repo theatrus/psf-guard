@@ -717,9 +717,9 @@ impl Bands {
         self.display.contains(&band)
     }
 
-    /// Whether the store holds stars already stretched for display.
-    pub fn has_star_layer(&self) -> bool {
-        !self.display.is_empty()
+    /// Whether the store holds the stars a tool took out of an input.
+    pub fn has_stars(&self) -> bool {
+        self.names.iter().any(|name| name.ends_with("@stars"))
     }
 
     /// Whether red, green and blue were calibrated and share one stretch.

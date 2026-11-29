@@ -19,12 +19,11 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 5] = [
+const FINISH_STEPS: [(&str, Accepts); 4] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
     ("Curves", Accepts::Display),
     ("Saturation", Accepts::Display),
-    ("Local contrast", Accepts::Display),
 ];
 
 fn column() -> gpui::Div {
@@ -331,9 +330,13 @@ impl Studio {
             .as_str()
             .unwrap_or_default()
             .to_string();
+        // An output stretch is drawn from samples of the picture, which
+        // the layered stretches cannot be.
+        let layered = |name: &str| matches!(name, "layered" | "layered-hdr");
         let kinds = STRETCHES
             .iter()
             .enumerate()
+            .filter(|(_, (name, _))| !(output && layered(name)))
             .map(|(index, (name, label))| {
                 let (name, settings) = (*name, settings.clone());
                 Self::pick(
@@ -362,6 +365,11 @@ impl Studio {
                 block.child(Self::note(format!(
                     "This step uses the stretch “{kind}”, which the canvas does not draw."
                 )))
+            })
+            .when(output && layered(&kind), |block| {
+                block.child(Self::note(
+                    "A layered stretch of the whole picture is not drawn or exported. Choose another kind, or use the layered stretch on the inputs.",
+                ))
             });
         if output {
             block = block.child(self.channels_field(id, settings, cx));
@@ -2197,9 +2205,6 @@ impl Studio {
             )
             .children(Self::help(
                 "Opens the final picture as a 16-bit TIFF in its default app, such as Photoshop. The file is kept beside the document.",
-            ))
-            .children(Self::help(
-                "Disabled: Studio cannot write the file for an editor yet.",
             ))
     }
 
