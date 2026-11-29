@@ -4131,6 +4131,7 @@ impl Studio {
     }
 
     pub(super) fn slider(&self, id: SliderId, value: f32, cx: &mut Context<Self>) -> AnyElement {
+        self.slider_positions.borrow_mut().insert(id, value);
         let bounds = self
             .slider_bounds
             .borrow_mut()
@@ -4168,7 +4169,7 @@ impl Studio {
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                     this.drag = Some(Drag::Slider(id));
-                    this.set_slider(id, event.position.x);
+                    this.grab_slider(id, event.position.x, event.modifiers.shift);
                     cx.notify();
                 }),
             )

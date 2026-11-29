@@ -236,10 +236,14 @@ impl Studio {
             .filter(|_| on)
             .map(|(index, (key, label, low, high))| {
                 let value = balance[*key].as_f64().unwrap_or(1.0);
-                self.labelled_slider(
-                    format!("{label} {value:.2}"),
+                self.value_slider(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    false,
                     SliderId::BalanceParam(index),
-                    ((value - low) / (high - low)) as f32,
+                    600 + index,
                     cx,
                 )
             })
@@ -307,10 +311,14 @@ impl Studio {
             }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
-                self.labelled_slider(
-                    format!("{name} {value:.2}"),
+                self.value_slider(
+                    name.to_string(),
+                    value,
+                    low,
+                    high,
+                    false,
                     SliderId::Amount,
-                    (value - low) / (high - low),
+                    300,
                     cx,
                 )
             }),
@@ -489,10 +497,14 @@ impl Studio {
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
             let value = settings["model"][*key].as_f64().unwrap_or(*low);
             block = block.child(
-                self.labelled_slider(
-                    format!("{label} {value:.2}"),
+                self.value_slider(
+                    label.to_string(),
+                    value,
+                    *low,
+                    *high,
+                    false,
                     SliderId::StretchParam(index),
-                    ((value - low) / (high - low)) as f32,
+                    400 + index,
                     cx,
                 )
                 .children(self.pick_button(
@@ -651,10 +663,14 @@ impl Studio {
             if index == 6 {
                 block = block.child(Self::heading("Presence"));
             }
-            block = block.child(self.labelled_slider(
-                format!("{label} {value:+.2}"),
+            block = block.child(self.value_slider(
+                label.to_string(),
+                value,
+                *low,
+                *high,
+                true,
                 SliderId::FinishParam(index),
-                (value - low) / (high - low),
+                700 + index,
                 cx,
             ));
         }
@@ -1977,10 +1993,14 @@ impl Studio {
         };
         let value = amount_in(operation, settings);
         let slider = amount_range(operation).map(|(low, high)| {
-            self.labelled_slider(
-                format!("{operation} {value:.2}"),
+            self.value_slider(
+                operation.to_string(),
+                value,
+                low,
+                high,
+                false,
                 SliderId::LayerAmount,
-                (value - low) / (high - low),
+                301,
                 cx,
             )
         });
@@ -2411,10 +2431,14 @@ impl Studio {
             .document
             .hdr_knee
             .unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE);
-        self.labelled_slider(
-            format!("{label} {knee:.2}"),
+        self.value_slider(
+            label.to_string(),
+            (knee) as f64,
+            low,
+            high,
+            false,
             SliderId::HdrKnee,
-            (knee - low) / (high - low),
+            302,
             cx,
         )
     }

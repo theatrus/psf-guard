@@ -195,6 +195,13 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
+- PSF Studio's sliders can be set finely. Hold Shift while dragging any
+  slider to move it a tenth as far as the pointer. On the sliders shown
+  with two decimals (stretch settings, Tone and color, the narrowband
+  balance, an adjustment's amount, the HDR knee and the view stretch),
+  click the number to type a value with as many digits as you want; a
+  value with more than two decimals is shown with them. A plain drag still
+  lands on two decimals.
 - With **HDR** on, PSF Studio's histogram runs to the picture's peak
   instead of ending at white, with a line at SDR white, so the highlights
   above white show.

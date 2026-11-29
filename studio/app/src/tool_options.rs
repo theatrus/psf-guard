@@ -655,10 +655,14 @@ impl Studio {
             ));
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
             let value = self.view_stretch[*key].as_f64().unwrap_or(*low);
-            panel = panel.child(self.labelled_slider(
-                format!("{label} {value:.2}"),
+            panel = panel.child(self.value_slider(
+                label.to_string(),
+                value,
+                *low,
+                *high,
+                false,
                 SliderId::ViewStretchParam(index),
-                ((value - low) / (high - low)) as f32,
+                500 + index,
                 cx,
             ));
         }

@@ -1417,6 +1417,18 @@ pub struct Studio {
     /// The setting the next click on the picture sets, while its
     /// eyedropper is armed.
     picking: Option<SliderId>,
+    /// Where each slider is, as last drawn or set: a fine drag moves from
+    /// there.
+    slider_positions: RefCell<HashMap<SliderId, f32>>,
+    /// The range of each slider whose value is a number over a straight
+    /// scale, as last drawn: a drag lands on its two decimals, and a typed
+    /// value is placed in it.
+    slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
+    /// Where the drag of a slider under way was last anchored.
+    slider_grab: Option<sliders::Grab>,
+    /// The slider whose value is being typed, with the text so far.
+    slider_entry: Option<(SliderId, String)>,
+    entry_focus: Option<gpui::FocusHandle>,
     /// Whether a picture has just opened and the canvas has not yet shown
     /// it as the document has it.
     opening: bool,
@@ -1829,6 +1841,11 @@ impl Studio {
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
+            slider_positions: RefCell::default(),
+            slider_ranges: RefCell::default(),
+            slider_grab: None,
+            slider_entry: None,
+            entry_focus: None,
             opening: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
             loupe_before_pick: None,
@@ -1916,23 +1933,6 @@ impl Studio {
                 ],
             )
         })
-    }
-
-    fn set_slider(&mut self, id: SliderId, x: Pixels) {
-        let Some(bounds) = self
-            .slider_bounds
-            .borrow()
-            .get(&id)
-            .map(|bounds| bounds.get())
-        else {
-            return;
-        };
-        let value = (f32::from(x - bounds.origin.x) / f32::from(bounds.size.width).max(1.0))
-            .clamp(0.0, 1.0);
-        // A drag of one slider is one edit to undo.
-        self.edit_continues(id);
-        self.slider_moved(id, value);
-        self.refresh_canvas();
     }
 
     /// The brush's radius in document pixels at the current zoom.
@@ -2056,7 +2056,7 @@ impl Studio {
         self.point_brush(event.position);
         match self.drag {
             Some(Drag::Slider(id)) => {
-                self.set_slider(id, event.position.x);
+                self.drag_slider(id, event.position.x, event.modifiers.shift);
                 cx.notify();
             }
             Some(Drag::CurvePoint(index)) => {
@@ -2155,6 +2155,7 @@ impl Studio {
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         self.drag = None;
+        self.slider_grab = None;
         if let Some(center) = self.protect_from.take() {
             let edge = self.to_document(event.position);
             self.add_protected_ellipse(center, edge);
@@ -2691,6 +2692,8 @@ pub(crate) mod servers;
 mod settings;
 #[path = "setup.rs"]
 mod setup;
+#[path = "sliders.rs"]
+mod sliders;
 #[path = "start.rs"]
 mod start;
 #[path = "target_open.rs"]

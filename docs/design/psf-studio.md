@@ -2483,6 +2483,18 @@ tools), and its tooltip lists what. While a picture that has just opened
 is still being built, a line at the foot of the canvas says so, until
 Studio is first idle.
 
+#### Sliders
+
+A drag moves a slider with the pointer; with Shift held it moves a tenth
+as far and carries on from where the slider is (`sliders.rs`). A slider of
+a number over a straight scale (`value_slider`: stretch settings, Tone and
+color, the narrowband balance, an adjustment's amount, the HDR knee, the
+view stretch) lands on two decimals in a plain drag and on any value in a
+fine one, shows a value's decimals beyond two up to four, and turns its
+number into a field on a click, where a typed value is placed as typed.
+The other sliders (percentages, sizes in pixels, logarithmic scales) have
+the fine drag only.
+
 #### The eyedropper
 
 A setting that is a brightness of the picture has an eyedropper button at
