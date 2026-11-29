@@ -16,7 +16,7 @@
 //! run are in `psf_studio_core::noise_model`, which PSF Studio runs too;
 //! this module re-exports them at the paths PSF Guard has always used.
 
-pub mod install;
+pub use psf_studio_core::noise_model::install;
 
 use std::path::Path;
 

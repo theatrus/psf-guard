@@ -82,7 +82,54 @@ NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
-PSF Studio does not calibrate colors against Gaia yet.
+
+## Install catalogs and models
+
+PSF Studio calibrates colors against Gaia, plate solves a picture made
+from stack files, and runs the Seiza noise model. Each needs files on your
+computer:
+
+| Item | Needed for |
+|---|---|
+| Gaia photometry | Color calibration |
+| Star catalog | Plate solving a picture made from stack files |
+| Blind index | Plate solving a stack file whose header does not record where it points |
+| Seiza noise model | The Seiza noise model tool |
+| ONNX Runtime | Running the Seiza noise model |
+
+Click the **Settings** button at the right of the top bar, or
+**Settings…** on the start page. **Catalogs and models** shows each item,
+whether it is installed, its path and its size.
+
+- If PSF Studio is connected to a PSF Guard server on the same computer
+  and the server has an item, Studio reads the server's file where it is.
+  The row shows **Read from the PSF Guard server on this computer**. Studio
+  keeps no copy, and you do not need to click anything.
+- If a connected server on another computer has the item, click
+  **Download from *server***. The row shows the size of the download.
+- Otherwise click **Install**. Studio downloads the item from Seiza's
+  public downloads, or for ONNX Runtime from its release, and verifies it.
+
+A row shows the download's progress and a **Stop** button. Stop removes
+the partial download. If an install fails, the row shows the reason and
+the buttons again. A download from a server that lost its connection
+continues from the bytes it already has.
+
+Studio installs catalogs in Seiza's catalog folder
+(`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on macOS, or
+`SEIZA_CATALOG_DIR`) and the noise model and ONNX Runtime in PSF Guard's
+noise model folder (`~/Library/Application Support/psf-guard/noise-model`
+on macOS, or `PSF_GUARD_NOISE_MODEL_DIR`). PSF Guard on the same computer
+reads both folders.
+
+Studio calibrates a picture when it prepares the picture's store. After
+you install a catalog, select an input and click **Run tools** to
+calibrate the open picture. When a picture was not calibrated because a
+catalog is missing, the Color calibration step shows an **Open Settings**
+button.
+After you install the noise model or ONNX Runtime, the Tools controls list
+the Seiza noise model. If Studio had already opened another copy of ONNX
+Runtime, restart Studio to use the new one.
 
 Studio saves your edits automatically. Open the same target or files again
 to resume editing. Studio stores pictures under
@@ -197,7 +244,9 @@ of the mask brush or the Heal tool (`studio_paint`, `studio_heal`), wait until t
 canvas has caught up (`studio_wait_idle`), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
 (`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
-what a canvas pane shows, such as a mask in gray). A window it opens runs `psf-studio`
+what a canvas pane shows, such as a mask in gray). `studio_settings`
+returns the rows of Settings, `studio_install` installs one row, and
+`studio_stop_install` stops an install. A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 

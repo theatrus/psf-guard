@@ -982,6 +982,14 @@ impl Studio {
         })
     }
 
+    /// Reads this computer's tools again, after Settings installed the
+    /// noise model or ONNX Runtime, or began to read them in another
+    /// folder. A run under way keeps the tools it started with.
+    pub(super) fn read_tools_again(&mut self) {
+        self.tools.host = super::local_tools::host();
+        start_listing(self.tools.host.clone(), self.tools.listing.clone());
+    }
+
     /// Shows a message in the top bar.
     pub(super) fn say(&mut self, message: &str) {
         self.tools.status = message.to_string();
@@ -1000,8 +1008,9 @@ impl Studio {
     }
 
     /// Stops the work Studio has under way when it quits: the run and the
-    /// tool it started, the export, and the tasks that work out planes.
-    /// Waits up to [`QUIT_STOP_WAIT`] for the run and the export to end.
+    /// tool it started, the export, the installs, and the tasks that work
+    /// out planes. Waits up to [`QUIT_STOP_WAIT`] for the run, the export
+    /// and the installs to end.
     /// Removes the partial files the run left beside the store it was
     /// writing, the control socket and its captures. Only the first call
     /// does anything.
@@ -1013,6 +1022,8 @@ impl Studio {
         self.tools.queued = false;
         self.tools.late_after = false;
         self.stop_run();
+        // An install that is stopped removes its partial files.
+        self.stop_install(None);
         if let Some(export) = &self.export {
             export.stop();
         }
@@ -1032,7 +1043,7 @@ impl Studio {
         let deadline = std::time::Instant::now() + QUIT_STOP_WAIT;
         while std::time::Instant::now() < deadline {
             let exporting = self.export.as_ref().is_some_and(|export| !export.ended());
-            if run_ended(&self.tools) && !exporting {
+            if run_ended(&self.tools) && !exporting && !self.installs_running() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1749,7 +1760,26 @@ impl Studio {
                     *title,
                     self.menu(format!("tool-{channel}-{category}"), "None", picks, cx),
                 ))
-                .children(problems.into_iter().filter_map(Self::help));
+                // Why a tool is not in the menu is help, except a tool that
+                // Settings installs: that is said outright, with the way
+                // there.
+                .children(problems.iter().filter_map(|problem| {
+                    if super::settings::settings_installs(problem) {
+                        Some(Self::note(problem.clone()))
+                    } else {
+                        Self::help(problem.clone())
+                    }
+                }));
+            if problems
+                .iter()
+                .any(|problem| super::settings::settings_installs(problem))
+            {
+                block = block.child(
+                    div()
+                        .flex()
+                        .child(Self::open_settings_button(("tool-settings", at), cx)),
+                );
+            }
             // Star removal runs on this input alone or on its color group.
             if *category == STARS
                 && !none_chosen

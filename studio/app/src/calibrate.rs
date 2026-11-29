@@ -16,20 +16,27 @@ use std::path::Path;
 /// is calibrated against Gaia's photometry from the plate solve the
 /// sources folder keeps for the first stack: the server's solve of its
 /// reference frame, or Studio's own solve of a stack file. The catalog is
-/// read from Seiza's standard places, where PSF Guard installs it. A
-/// picture that cannot be calibrated keeps its colors as stacked, and the
-/// record beside the store says why.
+/// read from Seiza's standard places, where PSF Guard and Studio's
+/// Settings install it, or from the folder of a PSF Guard server on this
+/// computer. A picture that cannot be calibrated keeps its colors as
+/// stacked, and the record beside the store says why.
 pub(super) fn calibrate(
     picture: &Document,
     channels: &mut RegisteredChannels,
     folder: &Path,
 ) -> Calibration {
-    use psf_studio_core::calibration::{calibrate_colors, FirstStack, GaiaSource};
+    use psf_studio_core::calibration::{calibrate_colors, FirstStack};
     if !super::open::wants_calibration(picture) {
         return Calibration::NotAsked;
     }
     match FirstStack::read(folder) {
-        Ok(first) => calibrate_colors(channels, &first, folder, picture, &GaiaSource::Standard),
+        Ok(first) => calibrate_colors(
+            channels,
+            &first,
+            folder,
+            picture,
+            &super::settings::photometry_source(),
+        ),
         Err(why) => Calibration::Skipped { why },
     }
 }
@@ -54,7 +61,8 @@ pub(super) fn solve_first_file(
     if read_solve::<KeptSolve>(folder, &first.identity).is_some() {
         return Ok(None);
     }
-    let solved = solve_stack_file(file, PointingHint::default(), None)?;
+    let catalogs = super::settings::solve_folder();
+    let solved = solve_stack_file(file, PointingHint::default(), catalogs.as_deref())?;
     let said = format!(
         "Plate solved the first stack: {} stars, {:.2} arcsec RMS",
         solved.matched_stars, solved.rms_arcsec

@@ -154,6 +154,21 @@ pub fn sends_in_the_clear(address: &str) -> bool {
     !(host == "localhost" || host == "127.0.0.1" || host == "[::1]")
 }
 
+/// Whether a server's address is this computer's own: `localhost`,
+/// `127.0.0.1` or `[::1]`, with any port.
+pub fn on_this_computer(address: &str) -> bool {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let host = match rest.rsplit_once(':') {
+        Some((host, port))
+            if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            host
+        }
+        _ => rest,
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
 /// This computer's name, for the label of the token a server mints.
 #[cfg(target_os = "macos")]
 pub fn computer_name() -> String {
@@ -1022,6 +1037,188 @@ impl Client {
     }
 }
 
+/// One catalog or model file a server has, as
+/// `/api/astrometry/catalogs/files` lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ServedFile {
+    /// What the file is asked for by: `gaia_photometry`, or
+    /// `noise_model/` and the file's path under the server's models folder.
+    pub key: String,
+    /// `catalog` or `noise_model`.
+    pub kind: String,
+    /// The file's name on the server's disk. A noise model's file keeps
+    /// its path under the models folder, with `/` between its parts.
+    pub name: String,
+    pub bytes: u64,
+    /// When the file last changed, in Unix seconds.
+    #[serde(default)]
+    pub modified: u64,
+}
+
+/// The catalog and model files a server has, and where they are on the
+/// server's own disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct ServedFiles {
+    /// The folder the catalogs are in, when one folder holds them all.
+    #[serde(default)]
+    pub catalog_folder: Option<PathBuf>,
+    /// The folder of the noise model and ONNX Runtime.
+    #[serde(default)]
+    pub noise_model_folder: Option<PathBuf>,
+    #[serde(default)]
+    pub files: Vec<ServedFile>,
+}
+
+/// The first byte a `Content-Range` header says a reply begins at:
+/// `bytes 400-999/1000` begins at 400.
+fn content_range_start(header: &str) -> Option<u64> {
+    header
+        .trim()
+        .strip_prefix("bytes ")?
+        .split('-')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+impl Client {
+    /// The catalog and model files the server has. A server from before
+    /// this list existed answers with a failure.
+    pub fn served_files(&self) -> Result<ServedFiles, Failure> {
+        self.get("/astrometry/catalogs/files")
+    }
+
+    /// Downloads one listed file to `path`, through `partial`.
+    ///
+    /// When `partial` already holds the start of the file, from a download
+    /// that broke off, the server is asked for the rest, and the download
+    /// goes on from there if the server answers with that range. A server
+    /// that answers with the whole file starts the download again.
+    /// `progress` is given the bytes of the file on disk and answers
+    /// whether to go on. Returns whether the file was downloaded: `false`
+    /// when `progress` stopped it, which leaves `partial` as it is for the
+    /// caller to remove or keep. A failure keeps `partial`, so the next
+    /// call goes on from it.
+    pub fn download_served_file(
+        &self,
+        file: &ServedFile,
+        partial: &Path,
+        path: &Path,
+        progress: &dyn Fn(u64) -> bool,
+    ) -> Result<bool, Failure> {
+        use std::io::{Read, Write};
+        let key: Vec<String> = file.key.split('/').map(path_part).collect();
+        let url = self.url(&format!("/astrometry/catalogs/files/{}", key.join("/")));
+        let have = std::fs::metadata(partial)
+            .map(|partial| partial.len())
+            .ok()
+            .filter(|have| *have > 0 && *have < file.bytes)
+            .unwrap_or(0);
+        let mut request = self.with_token(self.transfer.get(url));
+        if have > 0 {
+            request = request.header("Range", format!("bytes={have}-"));
+        }
+        let mut response = request
+            .call()
+            .map_err(|error| Failure::Unreachable(error.to_string()))?;
+        let start = match response.status().as_u16() {
+            200 => 0,
+            206 => {
+                let start = response
+                    .headers()
+                    .get("content-range")
+                    .and_then(|range| range.to_str().ok())
+                    .and_then(content_range_start);
+                if start != Some(have) {
+                    return Err(Failure::Failed(format!(
+                        "The server sent a part of {} that was not asked for",
+                        file.name
+                    )));
+                }
+                have
+            }
+            401 => return Err(Failure::SignedOut),
+            403 => {
+                return Err(Failure::Refused(format!(
+                    "The server refused to send {}",
+                    file.name
+                )))
+            }
+            404 => {
+                return Err(Failure::Failed(format!(
+                    "The server no longer has {}",
+                    file.name
+                )))
+            }
+            status => {
+                // A range the server cannot serve means the partial file is
+                // of another file: the next download starts again.
+                let _ = std::fs::remove_file(partial);
+                return Err(Failure::Failed(format!(
+                    "The server answered {status} for {}",
+                    file.name
+                )));
+            }
+        };
+        let not_written = |error: std::io::Error| {
+            Failure::Failed(format!(
+                "{} could not be written: {error}",
+                partial.display()
+            ))
+        };
+        if let Some(folder) = partial.parent() {
+            std::fs::create_dir_all(folder).map_err(not_written)?;
+        }
+        let mut output = if start == 0 {
+            std::fs::File::create(partial)
+        } else {
+            std::fs::File::options().append(true).open(partial)
+        }
+        .map_err(not_written)?;
+        let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
+        let mut buffer = vec![0_u8; 1 << 20];
+        let mut bytes = start;
+        loop {
+            let read = reader
+                .read(&mut buffer)
+                .map_err(|error| Failure::Unreachable(error.to_string()))?;
+            if read == 0 {
+                break;
+            }
+            output.write_all(&buffer[..read]).map_err(not_written)?;
+            bytes += read as u64;
+            if !progress(bytes) {
+                return Ok(false);
+            }
+        }
+        output.sync_all().map_err(not_written)?;
+        drop(output);
+        if bytes < file.bytes {
+            // The connection closed early: the next call asks for the rest.
+            return Err(Failure::Unreachable(format!(
+                "the server sent {bytes} of the {} bytes of {}",
+                file.bytes, file.name
+            )));
+        }
+        if bytes > file.bytes {
+            // The file changed on the server since it was listed.
+            let _ = std::fs::remove_file(partial);
+            return Err(Failure::Failed(format!(
+                "{} changed on the server while it was downloaded",
+                file.name
+            )));
+        }
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(not_written)?;
+        }
+        std::fs::rename(partial, path).map_err(|error| {
+            Failure::Failed(format!("{} could not be written: {error}", path.display()))
+        })?;
+        Ok(true)
+    }
+}
+
 /// The Stacks page in PSF Guard for one target, where **Build stacks**
 /// makes its channel stacks.
 pub fn stacks_page_url(server: &str, database: &str, project: i32, target: i32) -> String {
@@ -1254,6 +1451,149 @@ mod tests {
             .download_file("main", &"a".repeat(64), &path)
             .is_err());
         assert!(!path.exists());
+    }
+
+    /// A server that serves `body`, and the rest of it from N to a request
+    /// with `Range: bytes=N-`. Its first reply stops after `cut` bytes, as
+    /// a connection that breaks off does. Returns its address and the
+    /// start each request asked for.
+    fn ranged_server(
+        body: &'static [u8],
+        cut: usize,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Option<u64>>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = asked.clone();
+        std::thread::spawn(move || {
+            for (request, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                let mut start = None;
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    if let Some(range) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                        start = range.trim().trim_end_matches('-').parse::<u64>().ok();
+                    }
+                    line.clear();
+                }
+                heard.lock().unwrap().push(start);
+                let from = start.unwrap_or(0) as usize;
+                let rest = &body[from..];
+                let head = match start {
+                    Some(_) => format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {from}-{}/{}\r\n",
+                        body.len() - 1,
+                        body.len()
+                    ),
+                    None => "HTTP/1.1 200 OK\r\n".to_string(),
+                };
+                let _ = write!(
+                    stream,
+                    "{head}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                    rest.len()
+                );
+                let sent = if request == 0 {
+                    cut.min(rest.len())
+                } else {
+                    rest.len()
+                };
+                let _ = stream.write_all(&rest[..sent]);
+                let _ = stream.flush();
+            }
+        });
+        (address, asked)
+    }
+
+    #[test]
+    fn a_download_that_broke_off_goes_on_from_the_bytes_it_has() {
+        static BODY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let body: &'static [u8] =
+            BODY.get_or_init(|| (0..5000_u32).map(|at| (at % 251) as u8).collect());
+        let (address, asked) = ranged_server(body, 2000);
+        let client = Client::new(&address, None);
+        let folder = tempfile::tempdir().unwrap();
+        let (partial, path) = (
+            folder.path().join(".stars.bin.part"),
+            folder.path().join("stars.bin"),
+        );
+        let file = ServedFile {
+            key: "star_catalog".into(),
+            kind: "catalog".into(),
+            name: "stars.bin".into(),
+            bytes: body.len() as u64,
+            modified: 0,
+        };
+        // The first reply stops part way: the download fails and keeps
+        // what it has.
+        let first = client.download_served_file(&file, &partial, &path, &|_| true);
+        assert!(matches!(first, Err(Failure::Unreachable(_))), "{first:?}");
+        assert!(!path.exists());
+        let have = std::fs::metadata(&partial).unwrap().len();
+        assert!(have > 0 && have <= 2000, "{have}");
+        // The second asks for the rest and ends with the whole file.
+        let second = client.download_served_file(&file, &partial, &path, &|_| true);
+        assert_eq!(second, Ok(true));
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert!(!partial.exists());
+        assert_eq!(*asked.lock().unwrap(), [None, Some(have)]);
+    }
+
+    #[test]
+    fn a_stopped_download_writes_no_file() {
+        static BODY: [u8; 4000] = [9; 4000];
+        let (address, _) = ranged_server(&BODY, usize::MAX);
+        let client = Client::new(&address, None);
+        let folder = tempfile::tempdir().unwrap();
+        let (partial, path) = (
+            folder.path().join(".gaia.bin.part"),
+            folder.path().join("gaia.bin"),
+        );
+        let file = ServedFile {
+            key: "gaia_photometry".into(),
+            kind: "catalog".into(),
+            name: "gaia.bin".into(),
+            bytes: 4000,
+            modified: 0,
+        };
+        // `progress` answers no: the download stops, and the caller is
+        // left to remove the partial file.
+        assert_eq!(
+            client.download_served_file(&file, &partial, &path, &|_| false),
+            Ok(false)
+        );
+        assert!(!path.exists());
+        // A listing that gives another size than the file has is refused,
+        // and nothing is left for a later download to go on from.
+        let (address, _) = ranged_server(&BODY, usize::MAX);
+        let client = Client::new(&address, None);
+        let other = folder.path().join(".other.part");
+        let smaller = ServedFile { bytes: 100, ..file };
+        let refused = client.download_served_file(&smaller, &other, &path, &|_| true);
+        assert!(matches!(refused, Err(Failure::Failed(_))), "{refused:?}");
+        assert!(!other.exists() && !path.exists());
+    }
+
+    #[test]
+    fn a_server_on_this_computer_is_told_by_its_address() {
+        for address in [
+            "http://localhost:3000",
+            "http://127.0.0.1:13178",
+            "https://localhost",
+            "http://[::1]:3000",
+            "http://[::1]",
+        ] {
+            assert!(on_this_computer(address), "{address}");
+        }
+        for address in [
+            "https://guard.example.com",
+            "http://192.168.1.5:3000",
+            "http://localhost.example.com:3000",
+            "http://observatory.local",
+        ] {
+            assert!(!on_this_computer(address), "{address}");
+        }
     }
 
     #[test]

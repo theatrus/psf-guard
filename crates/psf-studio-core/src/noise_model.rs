@@ -18,6 +18,9 @@
 //!   job system of its own: its schema, or why it cannot run here, and a
 //!   run on a pool of its own threads.
 
+#[cfg(feature = "downloads")]
+pub mod install;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -702,14 +705,22 @@ impl NoiseModel {
     }
 
     /// Why the model cannot run here, for a person at this computer: what
-    /// the engine found missing, and that PSF Guard's download installs it
-    /// where this program looks.
+    /// the engine found missing, and where it is installed. PSF Guard
+    /// downloads both into the folder this program reads; another program,
+    /// PSF Studio, installs them from its own Settings.
     pub fn unavailable(&self, problem: &str) -> String {
         let missing = match problem {
             RUNTIME_MISSING => "ONNX Runtime, which runs the model, is not on this computer",
             MODEL_MISSING => "the model's files are not on this computer",
             other => return format!("The Seiza noise model cannot run here: {other}"),
         };
+        if self.program != PSF_GUARD {
+            return format!(
+                "The Seiza noise model cannot run here: {missing}. Install it in {}'s Settings, \
+                 under Catalogs and models",
+                self.program
+            );
+        }
         format!(
             "The Seiza noise model cannot run here: {missing}. PSF Guard downloads both in \
              Settings › Processing › Processing tools, into {}, where {} looks for them",

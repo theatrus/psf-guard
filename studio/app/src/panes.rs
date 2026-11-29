@@ -4503,6 +4503,7 @@ impl Studio {
                     ))
                 },
             )
+            .child(self.settings_button(cx))
             .child(Self::help_button(cx))
     }
 
@@ -4639,7 +4640,9 @@ impl Render for Studio {
             .child(self.top_bar(window, cx))
             // The strip says which row is being edited; the start page
             // covers the rows.
-            .when(!self.start_shown(), |page| page.child(self.context_strip()))
+            .when(!self.start_shown() && !self.settings_shown(), |page| {
+                page.child(self.context_strip())
+            })
             .child(
                 div()
                     .flex_1()
@@ -4738,7 +4741,11 @@ impl Render for Studio {
                             ),
                     )
                     .child(self.inspector(cx))
-                    .when(self.start_shown(), |area| area.child(self.start_page(cx))),
+                    .when(self.start_shown(), |area| area.child(self.start_page(cx)))
+                    // Settings covers the start page too.
+                    .when(self.settings_shown(), |area| {
+                        area.child(self.settings_page(cx))
+                    }),
             )
             .children(view_stretch)
             .children(server_panel)

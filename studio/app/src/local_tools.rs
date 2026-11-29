@@ -21,9 +21,10 @@ use std::sync::{Arc, Mutex};
 /// starts.
 pub(super) fn host() -> Arc<LocalHost> {
     // Seiza's noise model runs in this program, from the model and the
-    // ONNX Runtime library PSF Guard downloads into the folder both read.
-    let mut model = psf_studio_core::noise_model::Config::new(None, true);
-    model.program = "PSF Studio".to_string();
+    // ONNX Runtime library in the folder PSF Guard and Studio's Settings
+    // both install into, or in the folder of a PSF Guard server on this
+    // computer.
+    let model = super::settings::noise_config();
     Arc::new(
         LocalHost::new(&format!("psf-studio-{}", env!("CARGO_PKG_VERSION"))).with_engine(Box::new(
             psf_studio_core::noise_model::NoiseModel::new(model, 0),
@@ -131,6 +132,17 @@ pub(super) fn prepare_again(
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
     let picture = picture_document(&title, &roles, Some(document)).map_err(said)?;
+    // A picture made from stack files while the star catalog was missing
+    // has no plate solve of its first stack. With the catalog installed
+    // since, the stack is solved now, so this run calibrates the colors.
+    if folder.join(psf_studio_core::prepare::PATHS_FILE).is_file() {
+        set_line(run, "Plate solving the first stack");
+        match super::calibrate::solve_first_file(&picture, &stacks[0].path, &folder) {
+            Ok(Some(solved)) => set_line(run, &solved),
+            Ok(None) => {}
+            Err(why) => set_line(run, &format!("Not plate solved: {why}")),
+        }
+    }
     prepare(
         host,
         &stacks,

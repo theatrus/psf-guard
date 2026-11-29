@@ -117,8 +117,8 @@ pub struct RuntimeInstall {
 /// The file that says which folder holds the ONNX Runtime in use, the
 /// start of each install folder's name, and the readers of both: shared
 /// with PSF Studio, which finds the same download.
-pub use psf_studio_core::noise_model::installed_version;
-pub(super) use psf_studio_core::noise_model::{current_folder, CURRENT, INSTALL_PREFIX};
+pub use super::installed_version;
+pub(crate) use super::{current_folder, CURRENT, INSTALL_PREFIX};
 /// Starts the name of a folder a download is unpacking into.
 const STAGING_PREFIX: &str = ".unpack-";
 /// Ends the name of an archive being downloaded.
@@ -961,7 +961,7 @@ mod tests {
     async fn the_archive_comes_from_the_first_source_that_serves_the_file_on_record() {
         use sha2::Digest;
         let body = b"the archive".to_vec();
-        let hash = crate::remote_work::hex(&sha2::Sha256::digest(&body));
+        let hash = crate::verified_download::hex(&sha2::Sha256::digest(&body));
         let release = Release {
             asset: "ort.tgz",
             sha256: Box::leak(hash.into_boxed_str()),

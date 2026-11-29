@@ -328,6 +328,26 @@ fn tools() -> Value {
             }), &["input", "category"]),
         },
         {
+            "name": "studio_settings",
+            "description": "The Settings page's Catalogs and models: one row each for Gaia photometry, the star catalog, the blind index, the Seiza noise model and ONNX Runtime, with its state (installed, read_from_server, installing, not_installed or failed), where it is, its size, the install under way, how the last install ended, and the sources it can be installed from, the preferred one first. Also the connected servers that were asked and the folders Studio installs into. `show` true shows the page and asks the connected servers again; false takes the page away.",
+            "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" } }), &[]),
+        },
+        {
+            "name": "studio_install",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, star_catalog, blind_index, noise_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "key": { "type": "string", "enum": ["gaia_photometry", "star_catalog", "blind_index", "noise_model", "onnx_runtime"] },
+                "source": { "type": "string", "enum": ["server", "public"] },
+                "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
+            }), &["key"]),
+        },
+        {
+            "name": "studio_stop_install",
+            "description": "Stops the install of the Settings row `key`, or every install when `key` is left out, as the row's Stop does. A stopped install removes its partial files.",
+            "inputSchema": object(json!({ "instance": instance, "key": { "type": "string" } }), &[]),
+        },
+        {
             "name": "studio_stop_run",
             "description": "Stops the run in hand, as Stop in the top bar does: the tool running is ended, the store and the picture stay as they were, and what finished is kept for the next run.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
@@ -566,6 +586,25 @@ impl Server {
                 json!({ "kind": arguments["kind"] }),
             ),
             "studio_set_tool" => forward(self.instance(arguments)?, "set_tool", arguments.clone()),
+            "studio_settings" => forward(
+                self.instance(arguments)?,
+                "settings",
+                json!({ "show": arguments["show"] }),
+            ),
+            "studio_install" => forward(
+                self.instance(arguments)?,
+                "install",
+                json!({
+                    "key": arguments["key"],
+                    "source": arguments["source"],
+                    "address": arguments["address"],
+                }),
+            ),
+            "studio_stop_install" => forward(
+                self.instance(arguments)?,
+                "stop_install",
+                json!({ "key": arguments["key"] }),
+            ),
             "studio_stop_run" => forward(self.instance(arguments)?, "stop_run", json!({})),
             "studio_tools" => forward(self.instance(arguments)?, "tools", json!({})),
             "studio_run_tools" => forward(self.instance(arguments)?, "run_tools", json!({})),

@@ -335,6 +335,11 @@ fn prepare_files(
     match super::calibrate::solve_first_file(&picture, &first.path, &folder) {
         Ok(Some(said)) => super::tools::set_line(run, &said),
         Ok(None) => {}
+        // A missing catalog is installed from Settings.
+        Err(why) if super::settings::settings_installs(&why) => super::tools::set_line(
+            run,
+            &format!("Not plate solved: {why}. Install it in Settings, under Catalogs and models."),
+        ),
         Err(why) => super::tools::set_line(run, &format!("Not plate solved: {why}")),
     }
     let shape = super::local_tools::prepare(

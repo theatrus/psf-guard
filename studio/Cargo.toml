@@ -43,6 +43,8 @@ seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "706d1e694846
 seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "706d1e69484695fe83390fc19de8d0da46ea928a" }
 # The noise model, which PSF Studio runs in its own process.
 seiza-model = { git = "https://github.com/theatrus/seiza", rev = "706d1e69484695fe83390fc19de8d0da46ea928a" }
+# Seiza's catalog and model downloads, which Settings installs with.
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "706d1e69484695fe83390fc19de8d0da46ea928a" }
 
 [profile.release]
 debug = 1

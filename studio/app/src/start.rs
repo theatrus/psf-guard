@@ -303,6 +303,8 @@ impl Studio {
     pub(super) fn show_start(&mut self, shown: bool) {
         self.start.shown = shown;
         self.open_menu = None;
+        // Open and Back to the picture both leave Settings.
+        self.show_settings(false);
         if shown {
             self.setup_open = false;
             self.list_recent();
@@ -536,6 +538,23 @@ impl Studio {
                             )
                             .child(Self::note(
                                 "Connect to a PSF Guard server and choose a target. Studio downloads the target's channel stacks and opens them as a picture; pictures saved on the server open with their edits. The PSF Guard button in the top bar opens the same panel.",
+                            )),
+                    )
+                    .child(
+                        block()
+                            .child(Self::heading("Catalogs and models"))
+                            .child(
+                                div().flex().child(
+                                    button("Settings…", "start-settings").on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.show_settings(true);
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(Self::note(
+                                "Color calibration reads Gaia's photometry, a picture made from stack files is plate solved with the star catalog, and the Seiza noise model needs its model and ONNX Runtime. Settings shows which are on this computer and installs the ones that are missing. The Settings button in the top bar opens the same page.",
                             )),
                     ),
             )

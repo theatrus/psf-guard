@@ -600,6 +600,14 @@ impl GaiaSource {
 /// The Gaia photometry catalog's file name.
 pub const GAIA_PHOTOMETRY_FILE: &str = "stars-gaia-photometry.bin";
 
+/// The folder Seiza's catalogs are installed into on this computer: the
+/// one `SEIZA_CATALOG_DIR` gives, or Seiza's own data folder. PSF Guard's
+/// Settings and PSF Studio's both install there, and
+/// [`GaiaSource::Standard`] reads it.
+pub fn standard_catalog_folder() -> PathBuf {
+    seiza::data_paths::default_catalog_dir()
+}
+
 /// One catalog Studio reads, and whether it is on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogFile {

@@ -61,6 +61,11 @@ pub(super) const HELP: &str = icon!(
     r#"<circle cx="10" cy="10" r="7.5"/><path d="M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.2.9-1.2 1.8"/><path d="M10 14.3h0"/>"#
 );
 
+/// Three sliders, each with its knob at a different place: Settings.
+pub(super) const SETTINGS: &str = icon!(
+    r#"<path d="M3 5.5h7M14 5.5h3M3 10h2M9 10h8M3 14.5h8.5M15.5 14.5H17"/><circle cx="12" cy="5.5" r="2"/><circle cx="7" cy="10" r="2"/><circle cx="13.5" cy="14.5" r="2"/>"#
+);
+
 /// A hand: the tool that moves the view.
 pub(super) const TOOL_PAN: &str = icon!(
     r#"<path d="M6.6 10.5V5.3a1.1 1.1 0 0 1 2.2 0v4.2M8.8 9.5V3.9a1.1 1.1 0 0 1 2.2 0v5.6M11 9.5V4.8a1.1 1.1 0 0 1 2.2 0V10M13.2 10V6.8a1.1 1.1 0 0 1 2.2 0v5.4c0 3.2-2.1 5.3-5 5.3-2.3 0-3.5-1-4.7-3l-2.1-3.2a1.1 1.1 0 0 1 1.9-1.1l1.1 1.800"/>"#
@@ -104,6 +109,7 @@ mod tests {
             super::CLIPPING,
             super::LOUPE,
             super::HELP,
+            super::SETTINGS,
             super::TOOL_PAN,
             super::TOOL_BRUSH,
             super::TOOL_HEAL,

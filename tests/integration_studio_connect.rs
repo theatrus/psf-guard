@@ -297,6 +297,63 @@ async fn an_editor_connects_studio_which_reads_and_saves_documents_only() {
 }
 
 #[tokio::test]
+async fn studio_lists_the_server_s_catalog_files_only_when_signed_in() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = app(&directory);
+    let list = "/api/astrometry/catalogs/files";
+    let one = "/api/astrometry/catalogs/files/gaia_photometry";
+
+    // With no sign-in, neither the list nor a file is given.
+    for uri in [list, one] {
+        let (status, _, _) = send(&app, Method::GET, uri, Value::Null, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let (status, _, _) = send(
+        &app,
+        Method::GET,
+        list,
+        Value::Null,
+        None,
+        Some("not-a-token"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A Studio token of a read-only account reads the list.
+    let (token, _) = connected(&app, "viewer").await;
+    let (status, listed, _) = send(&app, Method::GET, list, Value::Null, None, Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let files = listed["data"]["files"].as_array().expect("a list of files");
+    for file in files {
+        assert!(file["key"].is_string() && file["bytes"].is_u64(), "{file}");
+        assert!(
+            matches!(file["kind"].as_str(), Some("catalog" | "noise_model")),
+            "{file}"
+        );
+    }
+
+    // A file is given by a key in the list and by nothing else: a path is
+    // not a key, however it is spelled.
+    for key in [
+        "nothing",
+        "noise_model/..%2F..%2Fonnxruntime.current",
+        "..%2F..%2F..%2Fetc%2Fpasswd",
+        "%2Fetc%2Fpasswd",
+    ] {
+        let (status, _, _) = send(
+            &app,
+            Method::GET,
+            &format!("{list}/{key}"),
+            Value::Null,
+            None,
+            Some(&token),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{key}");
+    }
+}
+
+#[tokio::test]
 async fn a_viewer_connects_studio_which_cannot_save_documents() {
     let directory = tempfile::tempdir().unwrap();
     let app = app(&directory);

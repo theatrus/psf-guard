@@ -1,0 +1,2003 @@
+//! Settings: the catalogs and models Studio reads, and installing them.
+//!
+//! Color calibration reads Gaia's photometry, a plate solve of a stack file
+//! reads the star catalog and the blind index, and the Seiza noise model
+//! tool runs a model through ONNX Runtime. The page lists the five, says
+//! where each is on this computer, and installs the ones that are missing.
+//!
+//! A file can come from three places, in this order of preference:
+//!
+//! 1. **A PSF Guard server on this computer** that Studio is connected to.
+//!    Studio asks the server which folders it reads and reads the files
+//!    there. Nothing is copied. Studio keeps the folders in
+//!    `catalogs.json` in its settings folder, so the files are found again
+//!    when the server is not running.
+//! 2. **A PSF Guard server on another computer.** Studio downloads the
+//!    server's copy, a file at a time, through a partial file that is
+//!    renamed once it is whole. A download that broke off goes on from the
+//!    bytes it has when the server answers with the range asked for.
+//! 3. **Seiza's public downloads**, checked against Seiza's manifest, and
+//!    for ONNX Runtime its release archive, checked against its SHA-256:
+//!    the code PSF Guard's own installer runs, in `psf_studio_core`.
+//!
+//! Catalogs are installed into Seiza's standard folder, and the model and
+//! ONNX Runtime into the noise model folder PSF Guard uses, so a PSF Guard
+//! on this computer reads what Studio installed.
+
+use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED};
+use super::servers::{self, Client, Failure, ServedFile, ServedFiles};
+use super::Studio;
+use gpui::{div, prelude::*, px, relative, rgb, AnyElement, Context, SharedString};
+use psf_studio_core::calibration::{catalog_files, standard_catalog_folder, GaiaSource};
+use psf_studio_core::catalog_install::Dataset;
+use psf_studio_core::noise_model as model;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Set to treat every connected server as one on another computer, so a
+/// download from a server on this computer can be tested: Studio then
+/// reads no server's folder in place.
+pub const TREAT_AS_REMOTE: &str = "PSF_STUDIO_SERVERS_ARE_REMOTE";
+
+/// How often the page reads the disk again while it shows.
+const READ_AGAIN: Duration = Duration::from_secs(2);
+/// How often Studio reads the disk again while the page does not show.
+const READ_AGAIN_HIDDEN: Duration = Duration::from_secs(60);
+/// How many times a download from a server goes on after its connection
+/// broke off, before the install fails.
+const MOST_RESUMES: usize = 4;
+
+/// One thing the page lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    GaiaPhotometry,
+    StarCatalog,
+    BlindIndex,
+    NoiseModel,
+    OnnxRuntime,
+}
+
+impl Item {
+    pub const ALL: [Item; 5] = [
+        Item::GaiaPhotometry,
+        Item::StarCatalog,
+        Item::BlindIndex,
+        Item::NoiseModel,
+        Item::OnnxRuntime,
+    ];
+
+    /// The item's key: in the control commands, and for a catalog the key
+    /// a PSF Guard server lists it by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Item::GaiaPhotometry => "gaia_photometry",
+            Item::StarCatalog => "star_catalog",
+            Item::BlindIndex => "blind_index",
+            Item::NoiseModel => "noise_model",
+            Item::OnnxRuntime => "onnx_runtime",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|item| item.key() == key)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Item::GaiaPhotometry => "Gaia photometry",
+            Item::StarCatalog => "Star catalog",
+            Item::BlindIndex => "Blind index",
+            Item::NoiseModel => "Seiza noise model",
+            Item::OnnxRuntime => "ONNX Runtime",
+        }
+    }
+
+    /// What Studio does with the item.
+    pub fn used_for(self) -> &'static str {
+        match self {
+            Item::GaiaPhotometry => {
+                "Star colors from Gaia DR3. Color calibration measures the picture's stars against them."
+            }
+            Item::StarCatalog => {
+                "Star positions. Studio plate solves a picture made from stack files with them, which color calibration needs."
+            }
+            Item::BlindIndex => {
+                "Lets Studio plate solve a stack file whose header does not record where it points."
+            }
+            Item::NoiseModel => "The model the Seiza noise model tool runs to reduce noise.",
+            Item::OnnxRuntime => "The library that runs the Seiza noise model.",
+        }
+    }
+
+    /// The catalog's place in [`catalog_files`]' list.
+    fn catalog(self) -> Option<usize> {
+        match self {
+            Item::GaiaPhotometry => Some(0),
+            Item::StarCatalog => Some(1),
+            Item::BlindIndex => Some(2),
+            Item::NoiseModel | Item::OnnxRuntime => None,
+        }
+    }
+
+    /// What Seiza's public downloads install for a catalog: the files
+    /// PSF Guard's recommended package installs for the same purpose.
+    fn datasets(self) -> &'static [Dataset] {
+        match self {
+            Item::GaiaPhotometry => &[Dataset::GaiaPhotometry],
+            Item::StarCatalog => &[Dataset::StarsDeepGaia17],
+            Item::BlindIndex => &[Dataset::BlindGaia16],
+            Item::NoiseModel | Item::OnnxRuntime => &[],
+        }
+    }
+
+    /// About how much Seiza's public download is. ONNX Runtime's archive
+    /// differs by computer, so its row gives no size until the download
+    /// starts.
+    fn public_size(self) -> &'static str {
+        match self {
+            Item::GaiaPhotometry => "480 MB",
+            Item::StarCatalog => "1.5 GB",
+            Item::BlindIndex => "1.6 GB",
+            Item::NoiseModel => "560 MB",
+            Item::OnnxRuntime => "",
+        }
+    }
+}
+
+/// A size in words, in the decimal units a file listing uses.
+pub fn size_words(bytes: u64) -> String {
+    match bytes {
+        0..1_000 => format!("{bytes} bytes"),
+        1_000..1_000_000 => format!("{:.0} KB", bytes as f64 / 1e3),
+        1_000_000..1_000_000_000 => format!("{:.0} MB", bytes as f64 / 1e6),
+        _ => format!("{:.2} GB", bytes as f64 / 1e9),
+    }
+}
+
+/// What Studio remembers, in `catalogs.json` in its settings folder: the
+/// folders of a PSF Guard server on this computer, which Studio reads in
+/// place.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The folder the server keeps its catalogs in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog_folder: Option<PathBuf>,
+    /// The folder the server keeps its noise model and ONNX Runtime in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noise_model_folder: Option<PathBuf>,
+    /// The server the folders came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+impl Kept {
+    pub fn path() -> PathBuf {
+        servers::settings_folder().join("catalogs.json")
+    }
+
+    /// What `path` holds; nothing when there is no file or it cannot be
+    /// read.
+    pub fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes the file beside `path` and renames it over.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        }
+        let temporary = path.with_extension("json.saving");
+        let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
+        std::fs::write(&temporary, text)
+            .and_then(|()| std::fs::rename(&temporary, path))
+            .map_err(|error| error.to_string())
+    }
+
+    /// The folders Studio reads now: the ones the file holds, or none
+    /// while [`TREAT_AS_REMOTE`] is set.
+    pub fn in_use() -> Self {
+        if treats_servers_as_remote() {
+            Self::default()
+        } else {
+            Self::load(&Self::path())
+        }
+    }
+}
+
+fn treats_servers_as_remote() -> bool {
+    std::env::var_os(TREAT_AS_REMOTE).is_some_and(|value| !value.is_empty())
+}
+
+/// Where the catalog at `index` of [`catalog_files`]' list is read from:
+/// `standard` when it has the catalog, else the folder of the server on
+/// this computer when that has it. With the catalog in neither, the answer
+/// is `standard`, so the reason a person reads names the folder an install
+/// goes to.
+pub fn catalog_source(index: usize, standard: &GaiaSource, kept: &Kept) -> GaiaSource {
+    let has = |source: &GaiaSource| {
+        catalog_files(source)
+            .get(index)
+            .is_some_and(|catalog| catalog.path.is_some())
+    };
+    if has(standard) {
+        return standard.clone();
+    }
+    match &kept.catalog_folder {
+        Some(folder) if has(&GaiaSource::At(folder.clone())) => GaiaSource::At(folder.clone()),
+        _ => standard.clone(),
+    }
+}
+
+/// Where color calibration reads Gaia's photometry.
+pub(super) fn photometry_source() -> GaiaSource {
+    catalog_source(0, &GaiaSource::Standard, &Kept::in_use())
+}
+
+/// The folder a plate solve reads the star catalog and the blind index
+/// from, or `None` for Seiza's standard places.
+pub(super) fn solve_folder() -> Option<PathBuf> {
+    match catalog_source(1, &GaiaSource::Standard, &Kept::in_use()) {
+        GaiaSource::At(folder) => Some(folder),
+        GaiaSource::Standard => None,
+    }
+}
+
+/// Studio's own noise model folders: where it installs the model and ONNX
+/// Runtime, which is the folder PSF Guard on this computer uses.
+fn own_noise_config() -> model::Config {
+    let mut config = model::Config::new(None, true);
+    config.program = "PSF Studio".to_string();
+    config
+}
+
+/// The noise model's folders as Studio reads them: `own`, with the model
+/// or the ONNX Runtime of the server on this computer where `own` has
+/// none.
+pub fn noise_config_from(own: model::Config, server: Option<&Path>) -> model::Config {
+    let mut config = own;
+    let Some(server) = server.filter(|folder| *folder != config.folder && folder.is_dir()) else {
+        return config;
+    };
+    let has_model = |folder: &Path| {
+        let mut at = config.clone();
+        at.folder = folder.to_path_buf();
+        at.bundle().is_ok()
+    };
+    let runtime_in = |folder: &Path| model::current_folder(folder).filter(|found| found.is_dir());
+    let own_runtime = runtime_in(&config.folder);
+    if !has_model(&config.folder) && has_model(server) {
+        // The server's model, with Studio's own ONNX Runtime when it has
+        // one; the server's is found in the server's folder otherwise.
+        if config.onnxruntime.is_none() {
+            config.onnxruntime = own_runtime;
+        }
+        config.folder = server.to_path_buf();
+    } else if own_runtime.is_none() && config.onnxruntime.is_none() {
+        config.onnxruntime = runtime_in(server);
+    }
+    config
+}
+
+/// The noise model's folders as Studio reads them now.
+pub(super) fn noise_config() -> model::Config {
+    noise_config_from(
+        own_noise_config(),
+        Kept::in_use().noise_model_folder.as_deref(),
+    )
+}
+
+/// The bytes of every file under `folder`.
+fn folder_bytes(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(file) if file.is_dir() => folder_bytes(&entry.path()),
+            Ok(file) => file.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// An item that is on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub path: PathBuf,
+    pub bytes: Option<u64>,
+    /// Whether it is read in the folder of a PSF Guard server on this
+    /// computer, in place of a copy of Studio's own.
+    pub from_server: bool,
+    /// The model's name, or ONNX Runtime's version.
+    pub detail: Option<String>,
+}
+
+/// Where `item` is on this computer, if it is. `standard` is where
+/// catalogs are installed and `own` where the model and ONNX Runtime are.
+pub fn found_in(
+    item: Item,
+    standard: &GaiaSource,
+    own: &model::Config,
+    kept: &Kept,
+) -> Option<Found> {
+    if let Some(index) = item.catalog() {
+        let source = catalog_source(index, standard, kept);
+        let catalog = catalog_files(&source).into_iter().nth(index)?;
+        return Some(Found {
+            path: catalog.path?,
+            bytes: catalog.bytes,
+            from_server: source != *standard,
+            detail: None,
+        });
+    }
+    let config = noise_config_from(own.clone(), kept.noise_model_folder.as_deref());
+    let in_server = |path: &Path| {
+        kept.noise_model_folder
+            .as_deref()
+            .is_some_and(|server| server != own.folder && path.starts_with(server))
+    };
+    if item == Item::NoiseModel {
+        let name = config.bundle().ok()?.card().name.clone();
+        let path = config.models().join(&name);
+        return Some(Found {
+            bytes: Some(folder_bytes(&path)),
+            from_server: in_server(&path),
+            path,
+            detail: Some(name),
+        });
+    }
+    let library = config.library().ok()?;
+    let folder = library.parent()?.to_path_buf();
+    let version = folder
+        .parent()
+        .and_then(model::installed_version)
+        .map(|version| format!("ONNX Runtime {version}"));
+    Some(Found {
+        bytes: Some(folder_bytes(&folder)),
+        from_server: in_server(&library),
+        path: library,
+        detail: version,
+    })
+}
+
+/// What one connected server has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerFiles {
+    pub address: String,
+    /// Whether the server's folders are on this computer and read in
+    /// place.
+    pub local: bool,
+    pub files: ServedFiles,
+}
+
+/// Whether a server at `address` that lists `files` keeps them in folders
+/// this computer reads: its address is this computer's, and a file it
+/// lists is on this disk where the server says, with the size it says. An
+/// address of this computer that forwards to another one fails the second
+/// test.
+pub fn reads_in_place(address: &str, files: &ServedFiles) -> bool {
+    if treats_servers_as_remote() || !servers::on_this_computer(address) {
+        return false;
+    }
+    let same = |path: PathBuf, bytes: u64| {
+        std::fs::metadata(path).is_ok_and(|file| file.is_file() && file.len() == bytes)
+    };
+    files.files.iter().any(|file| match file.kind.as_str() {
+        "catalog" => files
+            .catalog_folder
+            .as_ref()
+            .is_some_and(|folder| same(folder.join(&file.name), file.bytes)),
+        "noise_model" => files.noise_model_folder.as_ref().is_some_and(|folder| {
+            plain_parts(&file.name).is_some_and(|parts| {
+                same(
+                    parts
+                        .iter()
+                        .fold(folder.join("models"), |at, part| at.join(part)),
+                    file.bytes,
+                )
+            })
+        }),
+        _ => false,
+    })
+}
+
+/// What `kept` becomes once `servers` have answered: the folders of the
+/// first server on this computer, when it has any. With no such server,
+/// `kept` stays as it is, so the folders are read while the server is not
+/// running.
+pub fn adopted(kept: &Kept, servers: &[ServerFiles]) -> Kept {
+    let Some(server) = servers.iter().find(|server| server.local) else {
+        return kept.clone();
+    };
+    let there = |folder: &Option<PathBuf>| folder.clone().filter(|folder| folder.is_dir());
+    Kept {
+        catalog_folder: there(&server.files.catalog_folder),
+        noise_model_folder: there(&server.files.noise_model_folder),
+        server: Some(server.address.clone()),
+    }
+}
+
+/// The parts of a name a server gave, when each is a plain file or folder
+/// name: none empty, hidden, `..`, or with a separator in it. Studio
+/// writes a downloaded file under a name only when this passes.
+fn plain_parts(name: &str) -> Option<Vec<&str>> {
+    let parts: Vec<&str> = name.split('/').collect();
+    parts
+        .iter()
+        .all(|part| !part.is_empty() && !part.starts_with('.') && !part.contains(['\\', ':', '\0']))
+        .then_some(parts)
+}
+
+/// Where an install's files come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A connected PSF Guard server's copy, downloaded.
+    Server {
+        address: String,
+        files: Vec<ServedFile>,
+    },
+    /// Seiza's public downloads; for ONNX Runtime, its release archive.
+    Public,
+}
+
+/// One way to install an item: a button, and what it would download.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub source: Source,
+    /// The button's label.
+    pub label: String,
+    /// What the button downloads, from where.
+    pub note: String,
+    /// The bytes it downloads, when they are known exactly.
+    pub bytes: Option<u64>,
+}
+
+/// A server's address without its scheme, for a button.
+fn host_of(address: &str) -> &str {
+    address.split_once("://").map_or(address, |(_, host)| host)
+}
+
+/// The ways to install `item`, the preferred one first: each connected
+/// server that has it, then the public download. `runtime_release` is
+/// whether ONNX Runtime publishes an archive for this computer.
+pub fn offers(item: Item, servers: &[ServerFiles], runtime_release: bool) -> Vec<Offer> {
+    let mut offers: Vec<Offer> = servers
+        .iter()
+        .filter_map(|server| {
+            let files: Vec<ServedFile> = server
+                .files
+                .files
+                .iter()
+                .filter(|file| match item {
+                    Item::NoiseModel => file.kind == "noise_model",
+                    // ONNX Runtime is built for one kind of computer, so a
+                    // server's copy is not offered.
+                    Item::OnnxRuntime => false,
+                    _ => file.kind == "catalog" && file.key == item.key(),
+                })
+                .filter(|file| plain_parts(&file.name).is_some())
+                .cloned()
+                .collect();
+            if files.is_empty() {
+                return None;
+            }
+            let bytes = files.iter().map(|file| file.bytes).sum();
+            Some(Offer {
+                label: format!("Download from {}", host_of(&server.address)),
+                note: format!(
+                    "{} from the PSF Guard server {}",
+                    size_words(bytes),
+                    server.address
+                ),
+                bytes: Some(bytes),
+                source: Source::Server {
+                    address: server.address.clone(),
+                    files,
+                },
+            })
+        })
+        .collect();
+    let public = match item {
+        Item::OnnxRuntime if !runtime_release => None,
+        Item::OnnxRuntime => Some(format!(
+            "ONNX Runtime {} for this computer, from its release, checked against its SHA-256",
+            model::install::ONNXRUNTIME_VERSION
+        )),
+        Item::NoiseModel => Some(format!(
+            "The latest noise model Seiza publishes, about {}, checked against Seiza's manifest",
+            item.public_size()
+        )),
+        _ => Some(format!(
+            "About {} from Seiza's downloads, checked against Seiza's manifest",
+            item.public_size()
+        )),
+    };
+    if let Some(note) = public {
+        offers.push(Offer {
+            source: Source::Public,
+            label: "Install".to_string(),
+            note,
+            bytes: None,
+        });
+    }
+    offers
+}
+
+/// How an install ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Installed, with what to tell the person.
+    Done(String),
+    /// A person stopped it.
+    Stopped,
+    Failed(String),
+}
+
+/// An install under way, as its thread reports it.
+#[derive(Debug, Default)]
+pub struct Progress {
+    line: String,
+    /// The bytes downloaded and the bytes in all, when they are known.
+    bytes: Option<(u64, u64)>,
+    stopped: bool,
+    end: Option<End>,
+}
+
+type Shared = Arc<Mutex<Progress>>;
+
+fn report(shared: &Shared, line: &str, bytes: Option<(u64, u64)>) {
+    let mut progress = shared.lock().expect("install progress");
+    progress.line = line.to_string();
+    progress.bytes = bytes;
+}
+
+fn is_stopped(shared: &Shared) -> bool {
+    shared.lock().map_or(true, |progress| progress.stopped)
+}
+
+/// The partial file of a download of `file` into `folder` under `name`.
+/// The size and the time the server gave are in its name, so a partial
+/// file of an older copy is never gone on from.
+fn partial_path(folder: &Path, name: &str, file: &ServedFile) -> PathBuf {
+    folder.join(format!(".{name}.{}-{}.part", file.bytes, file.modified))
+}
+
+/// Removes the partial files of other copies of `name` in `folder`.
+fn remove_other_partials(folder: &Path, name: &str, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let start = format!(".{name}.");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let other = entry.file_name().to_string_lossy().into_owned();
+        if other.starts_with(&start) && other.ends_with(".part") && path != keep {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Downloads one of a server's files to `path`, going on after a broken
+/// connection up to [`MOST_RESUMES`] times. `before` is the bytes of the
+/// install's earlier files and `total` the bytes of all of them, for the
+/// progress line. `Ok(false)` when a person stopped it; the partial file
+/// is removed then, and kept after a failure for the next try.
+fn download_one(
+    client: &Client,
+    file: &ServedFile,
+    partial: &Path,
+    path: &Path,
+    (before, total): (u64, u64),
+    shared: &Shared,
+) -> Result<bool, String> {
+    let line = format!("Downloading {}…", file.name);
+    let mut resumes = 0;
+    loop {
+        let at = std::cell::Cell::new(0_u64);
+        let outcome = client.download_served_file(file, partial, path, &|bytes| {
+            at.set(bytes);
+            report(shared, &line, Some((before + bytes, total)));
+            !is_stopped(shared)
+        });
+        match outcome {
+            Ok(true) => return Ok(true),
+            Ok(false) => {
+                let _ = std::fs::remove_file(partial);
+                return Ok(false);
+            }
+            Err(Failure::Unreachable(_)) if is_stopped(shared) => {
+                let _ = std::fs::remove_file(partial);
+                return Ok(false);
+            }
+            // A connection that broke off after sending something is gone
+            // on from where it stopped.
+            Err(Failure::Unreachable(_)) if at.get() > 0 && resumes < MOST_RESUMES => {
+                resumes += 1;
+                report(
+                    shared,
+                    &format!("The connection broke off. Going on with {}…", file.name),
+                    Some((before + at.get(), total)),
+                );
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            Err(failure) => return Err(failure.to_string()),
+        }
+    }
+}
+
+/// Downloads a catalog from a server into `folder`.
+fn catalog_from_server(
+    client: &Client,
+    file: &ServedFile,
+    folder: &Path,
+    shared: &Shared,
+) -> Result<End, String> {
+    let name = plain_parts(&file.name)
+        .filter(|parts| parts.len() == 1)
+        .map(|parts| parts[0])
+        .ok_or_else(|| {
+            format!(
+                "The server gave a file name Studio does not write: {}",
+                file.name
+            )
+        })?;
+    std::fs::create_dir_all(folder)
+        .map_err(|error| format!("{} could not be made: {error}", folder.display()))?;
+    let partial = partial_path(folder, name, file);
+    remove_other_partials(folder, name, &partial);
+    let path = folder.join(name);
+    if !download_one(client, file, &partial, &path, (0, file.bytes), shared)? {
+        return Ok(End::Stopped);
+    }
+    Ok(End::Done(format!(
+        "Installed in {} ({}).",
+        path.display(),
+        size_words(file.bytes)
+    )))
+}
+
+/// Downloads a server's noise model into `models`, Studio's own models
+/// folder. The files are gathered in a folder beside the models and moved
+/// into place once every one is whole, so a model is never half there.
+fn model_from_server(
+    client: &Client,
+    files: &[ServedFile],
+    models: &Path,
+    shared: &Shared,
+) -> Result<End, String> {
+    let staging = models.join(".incoming");
+    let total: u64 = files.iter().map(|file| file.bytes).sum();
+    let mut before = 0;
+    let mut names: Vec<String> = Vec::new();
+    for file in files {
+        let parts = plain_parts(&file.name)
+            .filter(|parts| parts.len() >= 2)
+            .ok_or_else(|| {
+                format!(
+                    "The server gave a file name Studio does not write: {}",
+                    file.name
+                )
+            })?;
+        if !names.iter().any(|name| name == parts[0]) {
+            names.push(parts[0].to_string());
+        }
+        let path = parts.iter().fold(staging.clone(), |at, part| at.join(part));
+        let folder = path.parent().unwrap_or(&staging).to_path_buf();
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| format!("{} could not be made: {error}", folder.display()))?;
+        let whole = std::fs::metadata(&path).is_ok_and(|kept| kept.len() == file.bytes);
+        if !whole {
+            let name = parts[parts.len() - 1];
+            let partial = partial_path(&folder, name, file);
+            remove_other_partials(&folder, name, &partial);
+            if !download_one(client, file, &partial, &path, (before, total), shared)? {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Ok(End::Stopped);
+            }
+        }
+        before += file.bytes;
+    }
+    report(shared, "Installing the noise model…", None);
+    for name in &names {
+        let (from, to) = (staging.join(name), models.join(name));
+        if to.exists() {
+            std::fs::remove_dir_all(&to)
+                .map_err(|error| format!("{} could not be replaced: {error}", to.display()))?;
+        }
+        std::fs::rename(&from, &to)
+            .map_err(|error| format!("{} could not be written: {error}", to.display()))?;
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(End::Done(format!(
+        "Installed {} in {} ({}).",
+        names.join(" and "),
+        models.display(),
+        size_words(total)
+    )))
+}
+
+/// Installs `item` from Seiza's public downloads, with the code PSF
+/// Guard's installer runs.
+fn public_install(item: Item, shared: &Shared) -> Result<End, String> {
+    use psf_studio_core::run_download::until_stopped;
+    let stopped = || is_stopped(shared);
+    let step = |step: model::install::Step| {
+        report(shared, &step.message, step.bytes_done.zip(step.bytes_total))
+    };
+    let config = own_noise_config();
+    match item {
+        Item::OnnxRuntime => {
+            let done = until_stopped(
+                model::install::download_runtime(&config, false, &step),
+                stopped,
+            )?;
+            let Some(done) = done else {
+                return Ok(End::Stopped);
+            };
+            let installed = done?;
+            Ok(End::Done(format!(
+                "Installed ONNX Runtime {} at {}.",
+                model::install::ONNXRUNTIME_VERSION,
+                installed.library.display()
+            )))
+        }
+        Item::NoiseModel => {
+            let done = until_stopped(model::install::download_model(&config, &step), stopped)?;
+            let Some(done) = done else {
+                return Ok(End::Stopped);
+            };
+            Ok(End::Done(format!(
+                "Installed {} in {}.",
+                done?,
+                config.models().display()
+            )))
+        }
+        _ => {
+            let folder = standard_catalog_folder();
+            let heard = |shared: &Shared| {
+                let shared = shared.clone();
+                move |event| {
+                    if let Some((line, bytes)) =
+                        psf_studio_core::catalog_install::progress_of(&event)
+                    {
+                        report(&shared, &line, bytes);
+                    }
+                }
+            };
+            let done = until_stopped(
+                psf_studio_core::catalog_install::install(
+                    item.datasets(),
+                    &folder,
+                    heard(shared),
+                    heard(shared),
+                ),
+                stopped,
+            )?;
+            let Some(done) = done else {
+                return Ok(End::Stopped);
+            };
+            Ok(End::Done(format!(
+                "Installed in {} from Seiza's catalogs {}.",
+                folder.display(),
+                done?
+            )))
+        }
+    }
+}
+
+/// One row of the page, as it is drawn and as the control socket gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowView {
+    pub item: Item,
+    pub found: Option<Found>,
+    /// The ways to install it, when it is missing.
+    pub offers: Vec<Offer>,
+    /// Why there is no way to install it here, when there is none.
+    pub no_offer: Option<String>,
+}
+
+/// An install under way.
+struct Running {
+    item: Item,
+    shared: Shared,
+}
+
+/// What asking the connected servers returned.
+type Asked = Vec<(String, Result<ServedFiles, Failure>)>;
+
+/// The Settings page's state.
+#[derive(Default)]
+pub struct Settings {
+    shown: bool,
+    kept: Kept,
+    /// What each connected server has, as it last answered.
+    servers: Vec<ServerFiles>,
+    /// The connected servers that could not be asked, each with why.
+    unasked: Vec<(String, String)>,
+    asking: Option<Arc<Mutex<Option<Asked>>>>,
+    /// The servers in the list when they were last asked.
+    asked_of: Option<Vec<String>>,
+    rows: Vec<RowView>,
+    read: Option<Instant>,
+    running: Vec<Running>,
+    /// How the last install of each item ended.
+    ended: Vec<(Item, End)>,
+}
+
+impl Settings {
+    pub fn new() -> Self {
+        Self {
+            kept: Kept::in_use(),
+            ..Self::default()
+        }
+    }
+}
+
+impl Studio {
+    /// Whether the Settings page shows.
+    pub(super) fn settings_shown(&self) -> bool {
+        self.settings.shown
+    }
+
+    /// Shows the Settings page over the picture or the start page, or
+    /// takes it away.
+    pub(super) fn show_settings(&mut self, shown: bool) {
+        self.settings.shown = shown;
+        self.open_menu = None;
+        if shown {
+            self.setup_open = false;
+            // The PSF Guard panel would cover the page.
+            self.servers.open = false;
+            self.read_settings();
+            self.ask_servers(true);
+        }
+    }
+
+    /// Reads from disk where each item is.
+    fn read_settings(&mut self) {
+        let kept = if treats_servers_as_remote() {
+            Kept::default()
+        } else {
+            self.settings.kept.clone()
+        };
+        let own = own_noise_config();
+        let release = model::install::release().is_some();
+        self.settings.rows = Item::ALL
+            .into_iter()
+            .map(|item| {
+                let found = found_in(item, &GaiaSource::Standard, &own, &kept);
+                let offers = if found.is_some() {
+                    Vec::new()
+                } else {
+                    offers(item, &self.settings.servers, release)
+                };
+                let no_offer = (found.is_none() && offers.is_empty()).then(|| {
+                    "There is no ONNX Runtime download for this computer. Install ONNX Runtime 1.17 or later and set SEIZA_ONNXRUNTIME to the path of its library before starting PSF Studio.".to_string()
+                });
+                RowView {
+                    item,
+                    found,
+                    offers,
+                    no_offer,
+                }
+            })
+            .collect();
+        self.settings.read = Some(Instant::now());
+    }
+
+    /// Asks the connected servers which catalog and model files they have,
+    /// on a thread. With `every` false, only the servers that need no
+    /// token are asked, so that starting Studio reads no token.
+    fn ask_servers(&mut self, every: bool) {
+        if self.settings.asking.is_some() {
+            return;
+        }
+        let records = self.servers.records().to_vec();
+        self.settings.asked_of = Some(
+            records
+                .iter()
+                .map(|record| record.address.clone())
+                .collect(),
+        );
+        let mut unasked = Vec::new();
+        let clients: Vec<Client> = records
+            .iter()
+            .filter(|record| every || !record.signs_in)
+            .filter_map(|record| {
+                let client = self.servers.client(&record.address);
+                if client.is_none() {
+                    unasked.push((record.address.clone(), Failure::SignedOut.to_string()));
+                }
+                client
+            })
+            .collect();
+        self.settings.unasked = unasked;
+        if clients.is_empty() {
+            self.settings.servers.clear();
+            return;
+        }
+        let slot = Arc::new(Mutex::new(None));
+        let filled = slot.clone();
+        std::thread::spawn(move || {
+            let asked: Asked = clients
+                .iter()
+                .map(|client| (client.address.clone(), client.served_files()))
+                .collect();
+            *filled.lock().expect("asked servers") = Some(asked);
+        });
+        self.settings.asking = Some(slot);
+    }
+
+    /// Takes in what the servers answered, and remembers the folders of
+    /// one on this computer.
+    fn take_asked(&mut self) {
+        let Some(asked) = self
+            .settings
+            .asking
+            .as_ref()
+            .and_then(|slot| slot.lock().expect("asked servers").take())
+        else {
+            return;
+        };
+        self.settings.asking = None;
+        self.settings.servers.clear();
+        for (address, answer) in asked {
+            match answer {
+                Ok(files) => {
+                    let local = reads_in_place(&address, &files);
+                    self.settings.servers.push(ServerFiles {
+                        address,
+                        local,
+                        files,
+                    });
+                }
+                // A server from before the list existed has no such route.
+                Err(Failure::Failed(why)) => self.settings.unasked.push((
+                    address,
+                    format!(
+                        "The server did not list its catalog files ({why}). PSF Guard 0.15 and later list them."
+                    ),
+                )),
+                Err(failure) => self.settings.unasked.push((address, failure.to_string())),
+            }
+        }
+        let adopted = adopted(&self.settings.kept, &self.settings.servers);
+        if adopted != self.settings.kept {
+            let models_moved = adopted.noise_model_folder != self.settings.kept.noise_model_folder;
+            self.settings.kept = adopted;
+            if let Err(error) = self.settings.kept.save(&Kept::path()) {
+                self.say(&format!("Settings were not saved: {error}"));
+            }
+            if models_moved {
+                self.read_tools_again();
+            }
+        }
+        self.read_settings();
+    }
+
+    /// Keeps the page in step with the servers, the installs and the disk:
+    /// called a few times a second.
+    pub(super) fn follow_settings(&mut self) {
+        self.take_asked();
+        // A server connected or removed since the servers were asked.
+        let listed: Vec<String> = self
+            .servers
+            .records()
+            .iter()
+            .map(|record| record.address.clone())
+            .collect();
+        match &self.settings.asked_of {
+            // As Studio starts, the servers that need no token are asked.
+            None => self.ask_servers(false),
+            Some(asked) if *asked != listed => self.ask_servers(true),
+            Some(_) => {}
+        }
+        // Installs that ended.
+        let mut ended = Vec::new();
+        self.settings.running.retain(|running| {
+            let end = running.shared.lock().expect("install progress").end.clone();
+            match end {
+                Some(end) => {
+                    ended.push((running.item, end));
+                    false
+                }
+                None => true,
+            }
+        });
+        let any_ended = !ended.is_empty();
+        for (item, end) in ended {
+            match &end {
+                End::Done(_) => {
+                    self.say(&format!("{} is installed.", item.name()));
+                    if matches!(item, Item::NoiseModel | Item::OnnxRuntime) {
+                        self.read_tools_again();
+                    }
+                }
+                End::Stopped => self.say(&format!("Stopped installing {}.", item.name())),
+                End::Failed(why) => self.say(&format!("{} was not installed: {why}", item.name())),
+            }
+            self.settings.ended.retain(|(other, _)| *other != item);
+            self.settings.ended.push((item, end));
+        }
+        // The disk is read again every moment while the page shows, and now
+        // and then while it does not, for the notes that lead to it.
+        let again = if self.settings.shown {
+            READ_AGAIN
+        } else {
+            READ_AGAIN_HIDDEN
+        };
+        if any_ended
+            || self
+                .settings
+                .read
+                .is_none_or(|read| read.elapsed() >= again)
+        {
+            self.read_settings();
+        }
+    }
+
+    /// Starts installing `item` from `source` on a thread of its own.
+    pub(super) fn start_install(&mut self, item: Item, source: Source) -> Result<(), String> {
+        if self
+            .settings
+            .running
+            .iter()
+            .any(|running| running.item == item)
+        {
+            return Err(format!("{} is being installed already", item.name()));
+        }
+        let client = match &source {
+            Source::Server { address, .. } => Some(
+                self.servers
+                    .client(address)
+                    .ok_or_else(|| format!("Studio is signed out of {address}"))?,
+            ),
+            Source::Public => None,
+        };
+        let shared: Shared = Arc::new(Mutex::new(Progress {
+            line: "Starting…".to_string(),
+            ..Progress::default()
+        }));
+        self.settings.ended.retain(|(other, _)| *other != item);
+        self.settings.running.push(Running {
+            item,
+            shared: shared.clone(),
+        });
+        std::thread::spawn(move || {
+            let job = || match (&source, &client) {
+                (Source::Server { files, .. }, Some(client)) if item == Item::NoiseModel => {
+                    model_from_server(client, files, &own_noise_config().models(), &shared)
+                }
+                (Source::Server { files, .. }, Some(client)) => match files.first() {
+                    Some(file) => {
+                        catalog_from_server(client, file, &standard_catalog_folder(), &shared)
+                    }
+                    None => Err("The server lists no such file".to_string()),
+                },
+                _ => public_install(item, &shared),
+            };
+            // An install that panics ends with an error, so the row can be
+            // tried again.
+            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+                .unwrap_or_else(|_| Err("the install stopped unexpectedly".to_string()))
+                .unwrap_or_else(End::Failed);
+            // A person's Stop is the reason, whatever the download said as
+            // it was dropped.
+            let end = match end {
+                End::Failed(_) if is_stopped(&shared) => End::Stopped,
+                end => end,
+            };
+            shared.lock().expect("install progress").end = Some(end);
+        });
+        Ok(())
+    }
+
+    /// Stops the install of `item`, or every install with `None`. Returns
+    /// the items whose installs were told to stop.
+    pub(super) fn stop_install(&mut self, item: Option<Item>) -> Vec<Item> {
+        self.settings
+            .running
+            .iter()
+            .filter(|running| item.is_none_or(|item| item == running.item))
+            .map(|running| {
+                running.shared.lock().expect("install progress").stopped = true;
+                running.item
+            })
+            .collect()
+    }
+
+    /// Whether an install's thread is still at work: Studio waits a moment
+    /// for it as it quits, so a stopped install removes its partial file.
+    pub(super) fn installs_running(&self) -> bool {
+        self.settings.running.iter().any(|running| {
+            running
+                .shared
+                .lock()
+                .is_ok_and(|progress| progress.end.is_none())
+        })
+    }
+
+    /// The install of `item` under way: its line, and the bytes done of
+    /// the bytes in all.
+    fn install_progress(&self, item: Item) -> Option<(String, Option<(u64, u64)>)> {
+        let running = self
+            .settings
+            .running
+            .iter()
+            .find(|running| running.item == item)?;
+        let progress = running.shared.lock().expect("install progress");
+        Some((progress.line.clone(), progress.bytes))
+    }
+
+    /// The page, for the control socket: each row with where it is, the
+    /// install under way, how the last one ended, and the ways to install
+    /// it.
+    pub(super) fn control_settings(&mut self) -> Value {
+        self.read_settings();
+        let rows: Vec<Value> = self
+            .settings
+            .rows
+            .iter()
+            .map(|row| {
+                let progress = self.install_progress(row.item);
+                let ended = self
+                    .settings
+                    .ended
+                    .iter()
+                    .find(|(item, _)| *item == row.item)
+                    .map(|(_, end)| end);
+                let state = match (&progress, &row.found, ended) {
+                    (Some(_), _, _) => "installing",
+                    (None, Some(found), _) if found.from_server => "read_from_server",
+                    (None, Some(_), _) => "installed",
+                    (None, None, Some(End::Failed(_))) => "failed",
+                    (None, None, _) => "not_installed",
+                };
+                json!({
+                    "key": row.item.key(),
+                    "name": row.item.name(),
+                    "used_for": row.item.used_for(),
+                    "state": state,
+                    "path": row.found.as_ref().map(|found| found.path.clone()),
+                    "bytes": row.found.as_ref().and_then(|found| found.bytes),
+                    "detail": row.found.as_ref().and_then(|found| found.detail.clone()),
+                    "progress": progress.map(|(line, bytes)| json!({
+                        "line": line,
+                        "bytes_done": bytes.map(|bytes| bytes.0),
+                        "bytes_total": bytes.map(|bytes| bytes.1),
+                    })),
+                    "last_install": ended.map(|end| match end {
+                        End::Done(said) => json!({ "ended": "done", "message": said }),
+                        End::Stopped => json!({ "ended": "stopped" }),
+                        End::Failed(why) => json!({ "ended": "failed", "message": why }),
+                    }),
+                    "sources": row.offers.iter().map(|offer| json!({
+                        "source": match &offer.source {
+                            Source::Server { .. } => "server",
+                            Source::Public => "public",
+                        },
+                        "address": match &offer.source {
+                            Source::Server { address, .. } => Some(address.clone()),
+                            Source::Public => None,
+                        },
+                        "label": offer.label,
+                        "note": offer.note,
+                        "bytes": offer.bytes,
+                    })).collect::<Vec<_>>(),
+                    "no_source": row.no_offer,
+                })
+            })
+            .collect();
+        json!({
+            "shown": self.settings.shown,
+            "asking_servers": self.settings.asking.is_some(),
+            "catalogs_install_into": standard_catalog_folder(),
+            "models_install_into": own_noise_config().folder,
+            "read_in_place": {
+                "catalog_folder": self.settings.kept.catalog_folder,
+                "noise_model_folder": self.settings.kept.noise_model_folder,
+                "server": self.settings.kept.server,
+            },
+            "treats_servers_as_remote": treats_servers_as_remote(),
+            "servers": self.settings.servers.iter().map(|server| json!({
+                "address": server.address,
+                "on_this_computer": server.local,
+                "files": server.files.files.len(),
+            })).collect::<Vec<_>>(),
+            "servers_not_asked": self.settings.unasked.iter().map(|(address, why)| json!({
+                "address": address,
+                "why": why,
+            })).collect::<Vec<_>>(),
+            "rows": rows,
+        })
+    }
+
+    /// Starts an install for the control socket: of the row `key`, from
+    /// the preferred source, or from `source` (`server` or `public`) and a
+    /// server's `address` when they are given.
+    pub(super) fn control_install(&mut self, params: &Value) -> Result<Value, String> {
+        let key = params["key"].as_str().ok_or("install needs a key")?;
+        let item = Item::from_key(key).ok_or_else(|| format!("{key} is not a row of Settings"))?;
+        self.read_settings();
+        let row = self
+            .settings
+            .rows
+            .iter()
+            .find(|row| row.item == item)
+            .ok_or("Settings has no such row")?;
+        if let Some(found) = &row.found {
+            return Err(format!(
+                "{} is installed already, at {}",
+                item.name(),
+                found.path.display()
+            ));
+        }
+        let wanted = params["source"].as_str();
+        let address = params["address"].as_str();
+        let offer = row
+            .offers
+            .iter()
+            .find(|offer| match (&offer.source, wanted) {
+                (_, None) => true,
+                (Source::Public, Some("public")) => true,
+                (Source::Server { address: at, .. }, Some("server")) => {
+                    address.is_none_or(|address| address == at)
+                }
+                _ => false,
+            })
+            .cloned()
+            .ok_or_else(|| {
+                row.no_offer.clone().unwrap_or_else(|| {
+                    format!("{} has no such source; see the row's sources", item.name())
+                })
+            })?;
+        self.start_install(item, offer.source.clone())?;
+        Ok(json!({ "started": true, "label": offer.label, "note": offer.note }))
+    }
+
+    /// The top bar's Settings button and the start page's lead to this.
+    pub(super) fn settings_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let block = || {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .p_4()
+                .rounded_md()
+                .bg(rgb(PANE))
+        };
+        let rows: Vec<AnyElement> = self
+            .settings
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| self.settings_row(index, row, cx))
+            .collect();
+        let mut servers: Vec<String> = self
+            .settings
+            .servers
+            .iter()
+            .map(|server| {
+                if server.local {
+                    format!(
+                        "{} is on this computer. Studio reads its files where they are and keeps no copy.",
+                        server.address
+                    )
+                } else if server.files.files.is_empty() {
+                    format!("{} has none of these files.", server.address)
+                } else {
+                    format!(
+                        "{} has {} that Studio can download.",
+                        server.address,
+                        super::panes::counted(server.files.files.len(), "file")
+                    )
+                }
+            })
+            .collect();
+        servers.extend(
+            self.settings
+                .unasked
+                .iter()
+                .map(|(address, why)| format!("{address}: {why}")),
+        );
+        if self.settings.asking.is_some() {
+            servers.push("Asking the connected servers what they have…".to_string());
+        } else if servers.is_empty() {
+            servers.push(
+                "No PSF Guard server is connected. A connected server that has these files can supply them: connect one with the PSF Guard button in the top bar."
+                    .to_string(),
+            );
+        }
+        let has_picture = self.has_picture();
+        div()
+            .id("settings")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .overflow_y_scroll()
+            .bg(rgb(BACKGROUND))
+            // The page covers the picture: the mouse goes no further.
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(760.0))
+                    .max_w_full()
+                    .py_6()
+                    .px_4()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Settings"),
+                            )
+                            .child(Self::act(
+                                if has_picture {
+                                    "Back to the picture"
+                                } else {
+                                    "Back"
+                                },
+                                "settings-back",
+                                false,
+                                cx,
+                                |this| this.show_settings(false),
+                            )),
+                    )
+                    .child(
+                        block()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child("Catalogs and models"),
+                            )
+                            .child(Self::note(
+                                "Color calibration, plate solving and the Seiza noise model read these files on this computer. Studio downloads nothing until you click Install or Download.",
+                            ))
+                            .children(rows),
+                    )
+                    .child(
+                        block()
+                            .child(Self::heading("PSF Guard servers"))
+                            .children(servers.into_iter().map(Self::note)),
+                    )
+                    .child(
+                        block()
+                            .child(Self::heading("Where Studio installs"))
+                            .child(Self::note(format!(
+                                "Catalogs: {}. The noise model and ONNX Runtime: {}. PSF Guard on this computer reads the same folders.",
+                                standard_catalog_folder().display(),
+                                own_noise_config().folder.display()
+                            )))
+                            .child(Self::note(
+                                "Studio calibrates a picture's colors when it prepares the picture's store. After installing a catalog, click Run tools in the Tools controls of an input to calibrate the open picture.",
+                            )),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// One row of Catalogs and models.
+    fn settings_row(&self, index: usize, row: &RowView, cx: &mut Context<Self>) -> AnyElement {
+        let item = row.item;
+        let progress = self.install_progress(item);
+        let ended = self
+            .settings
+            .ended
+            .iter()
+            .find(|(other, _)| *other == item)
+            .map(|(_, end)| end.clone());
+        let state = match (&progress, &row.found) {
+            (Some(_), _) => "Installing…",
+            (None, Some(found)) if found.from_server => {
+                "Read from the PSF Guard server on this computer"
+            }
+            (None, Some(_)) => "Installed",
+            (None, None) => "Not installed",
+        };
+        let mut lines: Vec<AnyElement> = Vec::new();
+        if let Some(found) = &row.found {
+            let mut where_it_is = found.path.display().to_string();
+            if let Some(bytes) = found.bytes {
+                where_it_is.push_str(&format!(" · {}", size_words(bytes)));
+            }
+            if let Some(detail) = &found.detail {
+                where_it_is = format!("{detail} · {where_it_is}");
+            }
+            lines.push(div().text_xs().child(where_it_is).into_any_element());
+            if found.from_server {
+                lines.push(
+                    Self::note("Studio reads the server's file where it is and keeps no copy.")
+                        .into_any_element(),
+                );
+            }
+        }
+        if let Some((line, bytes)) = &progress {
+            let share = bytes.map(|(done, total)| done as f32 / total.max(1) as f32);
+            let mut words = line.clone();
+            if let Some((done, total)) = bytes {
+                words.push_str(&format!(" {} of {}", size_words(*done), size_words(*total)));
+            }
+            lines.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(160.0))
+                            .h(px(6.0))
+                            .rounded_sm()
+                            .bg(rgb(CONTROL))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_sm()
+                                    .bg(rgb(SELECTED))
+                                    .w(relative(share.unwrap_or(1.0).clamp(0.0, 1.0))),
+                            ),
+                    )
+                    .child(div().flex_1().text_xs().child(words))
+                    .child(
+                        Self::act("Stop", ("settings-stop", index), false, cx, move |this| {
+                            this.stop_install(Some(item));
+                        })
+                        .flex_none(),
+                    )
+                    .into_any_element(),
+            );
+        } else if row.found.is_none() {
+            match &ended {
+                Some(End::Failed(why)) => lines.push(
+                    div()
+                        .text_xs()
+                        .child(format!("The last install failed: {why}"))
+                        .into_any_element(),
+                ),
+                Some(End::Stopped) => lines.push(
+                    Self::note("The last install was stopped. Nothing was installed.")
+                        .into_any_element(),
+                ),
+                _ => {}
+            }
+            for (at, offer) in row.offers.iter().enumerate() {
+                let source = offer.source.clone();
+                lines.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Self::act(
+                                offer.label.clone(),
+                                ("settings-install", index * 10 + at),
+                                // The source Studio prefers is the lit one.
+                                at == 0,
+                                cx,
+                                move |this| {
+                                    if let Err(error) = this.start_install(item, source.clone()) {
+                                        this.say(&error);
+                                    }
+                                },
+                            )
+                            .flex_none(),
+                        )
+                        .child(Self::note(offer.note.clone()))
+                        .into_any_element(),
+                );
+            }
+            if let Some(why) = &row.no_offer {
+                lines.push(Self::note(why.clone()).into_any_element());
+            }
+        }
+        div()
+            .py_2()
+            .border_t_1()
+            .border_color(rgb(CONTROL))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(item.name()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(if row.found.is_some() { QUIET } else { 0xd8dee6 }))
+                            .child(SharedString::from(state)),
+                    ),
+            )
+            .child(Self::note(item.used_for()))
+            .children(lines)
+            .into_any_element()
+    }
+
+    /// Whether the inspector's calibration note is about something
+    /// Settings installs: the note says a catalog is not installed, or the
+    /// picture has no plate solve and the star catalog that a solve needs
+    /// is missing.
+    pub(super) fn calibration_needs_settings(&self, note: &str) -> bool {
+        if !note.starts_with("Not calibrated") {
+            return false;
+        }
+        let missing = |item: Item| {
+            self.settings
+                .rows
+                .iter()
+                .any(|row| row.item == item && row.found.is_none())
+        };
+        settings_installs(note) || (note.contains("no plate solve") && missing(Item::StarCatalog))
+    }
+
+    /// A button that opens Settings, for a note that says a catalog or a
+    /// model is missing.
+    pub(super) fn open_settings_button(
+        id: impl Into<gpui::ElementId>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        Self::act("Open Settings", id, false, cx, |this| {
+            this.show_settings(true)
+        })
+    }
+}
+
+/// Whether a reason Studio shows is about a catalog or a model that
+/// Settings installs: the Gaia photometry, the star catalog, or the noise
+/// model and ONNX Runtime.
+pub fn settings_installs(reason: &str) -> bool {
+    reason.contains("is not installed")
+        || (reason.contains("noise model cannot run here")
+            && reason.contains("not on this computer"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn served(key: &str, kind: &str, name: &str, bytes: u64) -> ServedFile {
+        ServedFile {
+            key: key.to_string(),
+            kind: kind.to_string(),
+            name: name.to_string(),
+            bytes,
+            modified: 1,
+        }
+    }
+
+    fn own_at(folder: &Path) -> model::Config {
+        let mut config = model::Config::new(None, true);
+        config.folder = folder.to_path_buf();
+        config
+    }
+
+    #[test]
+    fn a_catalog_is_read_from_studio_s_folder_before_a_server_s() {
+        let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let standard = GaiaSource::At(own.path().to_path_buf());
+        let file = psf_studio_core::calibration::GAIA_PHOTOMETRY_FILE;
+        let kept = Kept {
+            catalog_folder: Some(server.path().to_path_buf()),
+            ..Kept::default()
+        };
+        let config = own_at(own.path());
+        // In neither: missing, and the source is Studio's own folder.
+        assert_eq!(catalog_source(0, &standard, &kept), standard);
+        assert_eq!(
+            found_in(Item::GaiaPhotometry, &standard, &config, &kept),
+            None
+        );
+        // In the server's folder: read there, with no copy.
+        std::fs::write(server.path().join(file), b"gaia").unwrap();
+        assert_eq!(
+            catalog_source(0, &standard, &kept),
+            GaiaSource::At(server.path().to_path_buf())
+        );
+        let found = found_in(Item::GaiaPhotometry, &standard, &config, &kept).unwrap();
+        assert!(found.from_server);
+        assert_eq!(found.bytes, Some(4));
+        assert!(!own.path().join(file).exists());
+        // The star catalog is not there, so it is still missing.
+        assert_eq!(found_in(Item::StarCatalog, &standard, &config, &kept), None);
+        // With no folder remembered, the server's copy is not read.
+        assert_eq!(
+            found_in(Item::GaiaPhotometry, &standard, &config, &Kept::default()),
+            None
+        );
+        // Studio's own copy comes first.
+        std::fs::write(own.path().join(file), b"studio").unwrap();
+        let found = found_in(Item::GaiaPhotometry, &standard, &config, &kept).unwrap();
+        assert!(!found.from_server);
+        assert_eq!(found.path, own.path().join(file));
+    }
+
+    #[test]
+    fn the_folders_studio_remembers_are_written_and_read_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("settings").join("catalogs.json");
+        assert_eq!(Kept::load(&path), Kept::default());
+        let kept = Kept {
+            catalog_folder: Some("/guard/catalogs".into()),
+            noise_model_folder: None,
+            server: Some("http://localhost:3000".into()),
+        };
+        kept.save(&path).unwrap();
+        assert_eq!(Kept::load(&path), kept);
+        assert_eq!(
+            std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+            1
+        );
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(Kept::load(&path), Kept::default());
+    }
+
+    #[test]
+    fn a_server_on_this_computer_is_read_in_place_when_its_files_are_on_this_disk() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("stars-gaia-photometry.bin"), b"gaia").unwrap();
+        let files = ServedFiles {
+            catalog_folder: Some(folder.path().to_path_buf()),
+            noise_model_folder: None,
+            files: vec![served(
+                "gaia_photometry",
+                "catalog",
+                "stars-gaia-photometry.bin",
+                4,
+            )],
+        };
+        assert!(reads_in_place("http://localhost:3000", &files));
+        assert!(reads_in_place("http://127.0.0.1:3000", &files));
+        // Another computer's files are downloaded, wherever it says they are.
+        assert!(!reads_in_place("https://guard.example.com", &files));
+        // An address of this computer that forwards to another one lists
+        // files this disk does not have, or has in another size.
+        let elsewhere = ServedFiles {
+            catalog_folder: Some("/srv/guard/catalogs".into()),
+            ..files.clone()
+        };
+        assert!(!reads_in_place("http://localhost:3000", &elsewhere));
+        let other_size = ServedFiles {
+            files: vec![served(
+                "gaia_photometry",
+                "catalog",
+                "stars-gaia-photometry.bin",
+                400,
+            )],
+            ..files.clone()
+        };
+        assert!(!reads_in_place("http://localhost:3000", &other_size));
+
+        // The folders of the server on this computer are remembered, and
+        // kept when no such server answers.
+        let local = ServerFiles {
+            address: "http://localhost:3000".into(),
+            local: true,
+            files: files.clone(),
+        };
+        let remote = ServerFiles {
+            address: "https://guard.example.com".into(),
+            local: false,
+            files,
+        };
+        let kept = adopted(&Kept::default(), &[remote.clone(), local]);
+        assert_eq!(kept.catalog_folder.as_deref(), Some(folder.path()));
+        assert_eq!(kept.server.as_deref(), Some("http://localhost:3000"));
+        assert_eq!(adopted(&kept, &[remote]), kept);
+        assert_eq!(adopted(&kept, &[]), kept);
+    }
+
+    #[test]
+    fn a_missing_item_is_offered_from_each_server_that_has_it_then_from_seiza() {
+        let remote = ServerFiles {
+            address: "https://guard.example.com".into(),
+            local: false,
+            files: ServedFiles {
+                catalog_folder: None,
+                noise_model_folder: None,
+                files: vec![
+                    served(
+                        "gaia_photometry",
+                        "catalog",
+                        "stars-gaia-photometry.bin",
+                        476_281_780,
+                    ),
+                    served(
+                        "noise_model/v1/card.json",
+                        "noise_model",
+                        "v1/card.json",
+                        995,
+                    ),
+                    served(
+                        "noise_model/v1/model.onnx",
+                        "noise_model",
+                        "v1/model.onnx",
+                        5_000_000,
+                    ),
+                    // A name Studio would not write is not offered.
+                    served("star_catalog", "catalog", "../stars.bin", 9),
+                ],
+            },
+        };
+        let all = std::slice::from_ref(&remote);
+        let gaia = offers(Item::GaiaPhotometry, all, true);
+        assert_eq!(gaia.len(), 2);
+        assert_eq!(gaia[0].label, "Download from guard.example.com");
+        assert_eq!(
+            gaia[0].note,
+            "476 MB from the PSF Guard server https://guard.example.com"
+        );
+        assert_eq!(gaia[0].bytes, Some(476_281_780));
+        assert_eq!(gaia[1].source, Source::Public);
+        assert_eq!(gaia[1].label, "Install");
+        // The model is every one of its files.
+        let noise = offers(Item::NoiseModel, all, true);
+        assert_eq!(noise[0].bytes, Some(5_000_995));
+        // The star catalog's name was refused, and the blind index is not
+        // on the server: Seiza's download alone.
+        assert_eq!(offers(Item::StarCatalog, all, true).len(), 1);
+        assert_eq!(offers(Item::BlindIndex, all, true).len(), 1);
+        // ONNX Runtime comes from its release, where there is one.
+        let runtime = offers(Item::OnnxRuntime, all, true);
+        assert_eq!(runtime.len(), 1);
+        assert_eq!(runtime[0].source, Source::Public);
+        assert!(offers(Item::OnnxRuntime, all, false).is_empty());
+    }
+
+    #[test]
+    fn a_server_s_file_name_is_written_only_when_it_is_plain() {
+        assert_eq!(plain_parts("stars.bin"), Some(vec!["stars.bin"]));
+        assert_eq!(plain_parts("v1/model.onnx"), Some(vec!["v1", "model.onnx"]));
+        for name in [
+            "",
+            "../stars.bin",
+            "v1/../x",
+            "/etc/passwd",
+            ".hidden",
+            "a//b",
+            "c:\\x",
+            "a\\b",
+        ] {
+            assert_eq!(plain_parts(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_noise_model_is_read_from_a_server_s_folder_where_studio_has_none() {
+        let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        // With neither a model nor a runtime anywhere, Studio's folder.
+        let config = noise_config_from(own_at(own.path()), Some(server.path()));
+        assert_eq!(config.folder, own.path());
+        assert_eq!(config.onnxruntime, None);
+        // The server's ONNX Runtime is used where Studio has none.
+        let runtime = server.path().join("onnxruntime-1.31.1-test");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(
+            server.path().join(model::CURRENT),
+            "onnxruntime-1.31.1-test",
+        )
+        .unwrap();
+        let config = noise_config_from(own_at(own.path()), Some(server.path()));
+        assert_eq!(config.folder, own.path());
+        assert_eq!(config.onnxruntime.as_deref(), Some(runtime.as_path()));
+        // No folder remembered, or the same folder: Studio's own.
+        assert_eq!(
+            noise_config_from(own_at(own.path()), None).onnxruntime,
+            None
+        );
+        assert_eq!(
+            noise_config_from(own_at(own.path()), Some(own.path())).onnxruntime,
+            None
+        );
+    }
+
+    /// A server that serves each of `files` by its key, as PSF Guard's
+    /// `/api/astrometry/catalogs/files/KEY` does, and 404 for any other.
+    fn file_server(files: Vec<(&'static str, &'static [u8])>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                let mut asked = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    if let Some(path) = line.strip_prefix("GET /api/astrometry/catalogs/files/") {
+                        asked = path.split(' ').next().unwrap_or_default().to_string();
+                    }
+                    line.clear();
+                }
+                let reply = match files.iter().find(|(key, _)| *key == asked) {
+                    Some((_, body)) => {
+                        let mut reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .into_bytes();
+                        reply.extend_from_slice(body);
+                        reply
+                    }
+                    None => {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    }
+                };
+                let _ = stream.write_all(&reply);
+                let _ = stream.flush();
+            }
+        });
+        address
+    }
+
+    fn shared() -> Shared {
+        Arc::new(Mutex::new(Progress::default()))
+    }
+
+    fn names_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_catalog_is_downloaded_from_a_server_into_the_catalog_folder() {
+        let client = Client::new(
+            &file_server(vec![("gaia_photometry", b"gaia colors")]),
+            None,
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let catalogs = folder.path().join("catalogs");
+        let file = served(
+            "gaia_photometry",
+            "catalog",
+            "stars-gaia-photometry.bin",
+            11,
+        );
+        // The partial file of an older copy is in the folder.
+        std::fs::create_dir_all(&catalogs).unwrap();
+        std::fs::write(catalogs.join(".stars-gaia-photometry.bin.9-0.part"), b"old").unwrap();
+
+        // A person's Stop leaves nothing behind for the next install.
+        let stopped = shared();
+        stopped.lock().unwrap().stopped = true;
+        assert_eq!(
+            catalog_from_server(&client, &file, &catalogs, &stopped),
+            Ok(End::Stopped)
+        );
+        assert_eq!(names_in(&catalogs), Vec::<String>::new());
+
+        let progress = shared();
+        let end = catalog_from_server(&client, &file, &catalogs, &progress).unwrap();
+        assert!(
+            matches!(&end, End::Done(said) if said.contains("11 bytes")),
+            "{end:?}"
+        );
+        assert_eq!(names_in(&catalogs), ["stars-gaia-photometry.bin"]);
+        assert_eq!(
+            std::fs::read(catalogs.join("stars-gaia-photometry.bin")).unwrap(),
+            b"gaia colors"
+        );
+        assert_eq!(progress.lock().unwrap().bytes, Some((11, 11)));
+
+        // A file the server no longer has fails with the server's reason,
+        // and a name Studio would not write is refused before any request.
+        let gone = served("blind_index", "catalog", "blind-gaia16.idx", 5);
+        let why = catalog_from_server(&client, &gone, &catalogs, &shared()).unwrap_err();
+        assert!(why.contains("no longer has blind-gaia16.idx"), "{why}");
+        let unsafe_name = served("gaia_photometry", "catalog", "../escape.bin", 11);
+        assert!(catalog_from_server(&client, &unsafe_name, &catalogs, &shared()).is_err());
+        assert!(!folder.path().join("escape.bin").exists());
+    }
+
+    #[test]
+    fn a_server_s_noise_model_is_moved_into_place_once_every_file_is_whole() {
+        let client = Client::new(
+            &file_server(vec![
+                ("noise_model/v1/card.json", b"{}"),
+                ("noise_model/v1/model.onnx", b"weights"),
+            ]),
+            None,
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let models = folder.path().join("models");
+        let files = [
+            served("noise_model/v1/card.json", "noise_model", "v1/card.json", 2),
+            served(
+                "noise_model/v1/model.onnx",
+                "noise_model",
+                "v1/model.onnx",
+                7,
+            ),
+        ];
+        // Stopped: no model, and nothing gathered for one.
+        let stopped = shared();
+        stopped.lock().unwrap().stopped = true;
+        assert_eq!(
+            model_from_server(&client, &files, &models, &stopped),
+            Ok(End::Stopped)
+        );
+        assert_eq!(names_in(&models), Vec::<String>::new());
+
+        // An older copy of the model is replaced whole.
+        std::fs::create_dir_all(models.join("v1")).unwrap();
+        std::fs::write(models.join("v1").join("old.onnx"), b"old").unwrap();
+        let end = model_from_server(&client, &files, &models, &shared()).unwrap();
+        assert!(
+            matches!(&end, End::Done(said) if said.contains("v1")),
+            "{end:?}"
+        );
+        assert_eq!(names_in(&models), ["v1"]);
+        assert_eq!(names_in(&models.join("v1")), ["card.json", "model.onnx"]);
+        assert_eq!(
+            std::fs::read(models.join("v1/model.onnx")).unwrap(),
+            b"weights"
+        );
+
+        // A model one of whose files the server lacks is not installed.
+        let more = [
+            served("noise_model/v2/card.json", "noise_model", "v2/card.json", 2),
+            served(
+                "noise_model/v2/absent.onnx",
+                "noise_model",
+                "v2/absent.onnx",
+                7,
+            ),
+        ];
+        let client = Client::new(
+            &file_server(vec![("noise_model/v2/card.json", b"{}")]),
+            None,
+        );
+        assert!(model_from_server(&client, &more, &models, &shared()).is_err());
+        assert!(!models.join("v2").exists());
+    }
+
+    #[test]
+    fn sizes_and_reasons_read_as_a_person_expects() {
+        assert_eq!(size_words(995), "995 bytes");
+        assert_eq!(size_words(476_281_780), "476 MB");
+        assert_eq!(size_words(1_541_288_228), "1.54 GB");
+        assert!(settings_installs(
+            "the Gaia photometry catalog (stars-gaia-photometry.bin) is not installed; looked in /x"
+        ));
+        assert!(settings_installs(
+            "The Seiza noise model cannot run here: the model's files are not on this computer. Install it in PSF Studio's Settings, under Catalogs and models"
+        ));
+        assert!(!settings_installs("too few stars matched the catalog"));
+        for item in Item::ALL {
+            assert_eq!(Item::from_key(item.key()), Some(item));
+        }
+    }
+}

@@ -3452,12 +3452,72 @@ or `SEIZA_CATALOG_DIR`). Calibration reads `stars-gaia-photometry.bin`;
 solving a stack file reads a star catalog such as
 `stars-deep-gaia17.bin`, and `blind-gaia16.idx` when the file records no
 pointing. A PSF Guard that installed its catalogs with default settings on
-the same computer is therefore found with nothing to set up; one with its
-own catalog folder is not, until Studio is told the folder
-(`calibration::GaiaSource::At`). When a catalog is missing, the reason
-names the file and the folders that were searched, and
-`calibration::catalog_files` lists each catalog with whether it is
-installed, for a settings page that is not built yet.
+the same computer is therefore found with nothing to set up. When a
+catalog is missing, the reason names the file and the folders that were
+searched, and the note that shows the reason has an **Open Settings**
+button.
+
+**Catalogs and models (Settings).** Studio's **Settings** page, opened
+from the top bar or the start page, lists Gaia photometry, the star
+catalog, the blind index, the Seiza noise model and ONNX Runtime. Each
+row shows what Studio uses the item for, whether it is on this computer,
+its path and its size. A missing item has one button per source, with the
+source Studio prefers first:
+
+1. *A connected PSF Guard server on this computer* (`localhost`,
+   `127.0.0.1` or `::1`). Studio asks the server which folders it reads
+   (`GET /api/astrometry/catalogs/files`) and reads the files there. No
+   file is copied, and there is no button to click. Studio checks that a
+   listed file is on this disk at the listed size, so an address of this
+   computer that forwards to another one is treated as a remote server.
+   Studio keeps the two folders in `catalogs.json` in its settings folder,
+   so the files are found while the server is not running. `calibrate.rs`
+   and the plate solve read a catalog from Seiza's standard places when it
+   is there and from the remembered folder otherwise
+   (`settings::catalog_source`, `calibration::GaiaSource::At`); the noise
+   model's folders are resolved the same way
+   (`settings::noise_config_from`).
+2. *A connected PSF Guard server on another computer.* **Download from
+   *server*** downloads the server's copy
+   (`GET /api/astrometry/catalogs/files/{key}`) into Seiza's standard
+   catalog folder, or for the noise model into the noise model folder,
+   through a partial file that is renamed once it is whole. A download
+   whose connection broke off asks for the rest with a `Range` header, up
+   to four times, and a later install goes on from the partial file. The
+   partial file's name includes the size and the time the server listed,
+   so a partial file of an older copy is never continued. **Stop** removes
+   the partial file. The download is checked against the listed size; the
+   server sends no hash.
+3. *Seiza's public downloads.* **Install** runs the code PSF Guard's own
+   installer runs, from `psf-studio-core`'s `downloads` feature:
+   `catalog_install::install` for a catalog (verified against Seiza's
+   manifest), `noise_model::install::download_model` for the model, and
+   `noise_model::install::download_runtime` for ONNX Runtime (verified
+   against its SHA-256). Studio has no async runtime, so
+   `run_download::until_stopped` starts one for the download and drops the
+   download when a person clicks **Stop**.
+
+ONNX Runtime is built for one kind of computer, so Studio never downloads
+a server's copy: it reads the copy of a server on this computer, or
+installs the public release. After the model or ONNX Runtime is installed,
+Studio reads its list of tools again. A process opens ONNX Runtime once;
+when Studio already opened another copy, the Tools controls explain that
+Studio must be restarted to use the new one.
+
+The server lists and sends only the files in its fixed list: the three
+catalogs it resolves, and the regular files under its noise model's
+`models` folder. A request names a key from the list, never a path. Both
+routes sit behind the API's sign-in; a Studio token may read them, as it
+may read any other `GET`.
+
+`PSF_STUDIO_SERVERS_ARE_REMOTE=1` makes Studio treat every server as a
+remote one and read no server's folder in place, to test a download from
+a server on this computer.
+
+The control socket has `settings` (the rows and their states), `install`
+(one row by key, with an optional source) and `stop_install`, and
+`psf-studio-mcp` has the same three as `studio_settings`, `studio_install`
+and `studio_stop_install`.
 
 **The star stretch** is the step “Star stretch” in the Stretch stage, with
 an amount from 0 to 8. The RGB stars part adds it. The preparation runs

@@ -1363,6 +1363,9 @@ pub struct Studio {
     renaming: Option<String>,
     /// Whether Setup covers the canvas.
     setup_open: bool,
+    /// The Settings page: the catalogs and models Studio reads, and the
+    /// installs under way.
+    settings: settings::Settings,
     rename_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
@@ -1661,6 +1664,7 @@ impl Studio {
                 this.follow_derived();
                 this.follow_store_opening();
                 this.follow_start();
+                this.follow_settings();
                 this.follow_late();
                 this.follow_auto_run();
                 // Every change is kept: the document is saved as soon as it
@@ -1759,6 +1763,7 @@ impl Studio {
             export_line: String::new(),
             renaming: None,
             setup_open: false,
+            settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
             export_format: None,
@@ -2140,7 +2145,10 @@ impl Studio {
     /// nothing after a key press until the pointer moves, since a pinch
     /// does not move it.
     fn pinch(&mut self, event: &PinchEvent, _: &mut Window, _: &mut Context<Self>) {
-        if self.setup_open || !self.canvas_bounds.get().contains(&event.position) {
+        if self.setup_open
+            || self.settings_shown()
+            || !self.canvas_bounds.get().contains(&event.position)
+        {
             return;
         }
         let anchor = self.to_document(event.position);
@@ -2521,6 +2529,8 @@ mod server_documents;
 mod server_panel;
 #[path = "servers.rs"]
 pub(crate) mod servers;
+#[path = "settings.rs"]
+mod settings;
 #[path = "setup.rs"]
 mod setup;
 #[path = "start.rs"]

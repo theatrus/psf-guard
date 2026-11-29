@@ -688,6 +688,25 @@ impl Studio {
                 Ok(json!({ "setup_open": self.setup_open }))
             }
             "servers" => Ok(self.control_servers()),
+            // The Settings page: each catalog and model with where it is,
+            // the install under way and the ways to install it. `show`
+            // shows the page or takes it away.
+            "settings" => {
+                if let Some(show) = params["show"].as_bool() {
+                    self.show_settings(show);
+                }
+                Ok(self.control_settings())
+            }
+            // Installs one row of Settings, as its button does.
+            "install" => self.control_install(params),
+            // Stops the install of the row `key`, or every install.
+            "stop_install" => match params["key"].as_str() {
+                Some(key) => match super::settings::Item::from_key(key) {
+                    Some(item) => Ok(json!({ "stopped": self.stop_install(Some(item)).len() })),
+                    None => Err(format!("{key} is not a row of Settings")),
+                },
+                None => Ok(json!({ "stopped": self.stop_install(None).len() })),
+            },
             // Stack files to open as a picture, one per channel, as Open
             // opens them.
             // The start page: `show` shows it over the picture or shows

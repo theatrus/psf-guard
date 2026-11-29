@@ -321,7 +321,22 @@ impl Studio {
             .when(
                 name == flow_operations::COLOR_CALIBRATION
                     && !self.band_info.calibration.is_empty(),
-                |pane| pane.child(Self::note(self.band_info.calibration.clone())),
+                |pane| {
+                    pane.child(Self::note(self.band_info.calibration.clone()))
+                        // A picture left uncalibrated for want of a
+                        // catalog: Settings installs it.
+                        .when(
+                            self.calibration_needs_settings(&self.band_info.calibration),
+                            |pane| {
+                                pane.child(
+                                    div().flex().child(Self::open_settings_button(
+                                        "calibration-settings",
+                                        cx,
+                                    )),
+                                )
+                            },
+                        )
+                },
             )
             .when(
                 !is_drawn(stage, step, &self.band_info)

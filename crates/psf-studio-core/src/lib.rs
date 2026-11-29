@@ -22,9 +22,15 @@
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
 //! - [`tools`]: the processing tools on linear images, the cache of their
 //!   results, and what runs them.
+//! - `catalog_install`, `noise_model::install`, `verified_download` and
+//!   `run_download` (with the `downloads` feature): installing Seiza's
+//!   catalogs, the noise model and ONNX Runtime, which PSF Guard's
+//!   Settings and PSF Studio's Settings both do with this code.
 
 #[cfg(feature = "calibration")]
 pub mod calibration;
+#[cfg(feature = "downloads")]
+pub mod catalog_install;
 pub mod channels;
 pub mod color;
 pub mod image_io;
@@ -32,9 +38,13 @@ pub mod image_steps;
 #[cfg(feature = "noise-model")]
 pub mod noise_model;
 pub mod prepare;
+#[cfg(feature = "downloads")]
+pub mod run_download;
 pub mod studio;
 pub mod studio_frames;
 pub mod tools;
+#[cfg(feature = "downloads")]
+pub mod verified_download;
 
 /// The built-in color pipeline, which PSF Guard's seeded "Default" setup
 /// starts with and a new Studio picture starts from: background extraction,

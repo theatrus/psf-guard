@@ -6,6 +6,22 @@
 
 ## Changes
 
+- PSF Studio has a **Settings** page, opened from the top bar or the start
+  page. **Catalogs and models** shows whether Gaia photometry, the star
+  catalog, the blind index, the Seiza noise model and ONNX Runtime are on
+  your computer, and installs the ones that are missing. When Studio is
+  connected to a PSF Guard server on the same computer, it reads the
+  server's files where they are and copies nothing. From a server on
+  another computer, click **Download from *server***. Otherwise click
+  **Install** to download from Seiza. Each install shows its progress and
+  can be stopped.
+- When PSF Studio could not calibrate a picture's colors because a catalog
+  is missing, the Color calibration step shows an **Open Settings** button.
+  After you install the catalog, **Run tools** calibrates the picture.
+- PSF Guard lists its catalog and noise model files for a connected PSF
+  Studio at `/api/astrometry/catalogs/files` and sends each file from
+  `/api/astrometry/catalogs/files/{key}`, with `Range` support. Both need
+  the same sign-in as the rest of the API.
 - PSF Studio runs the processing tools and prepares pictures itself. You
   no longer need PSF Guard installed on the same computer to open a
   target from a server, to use **Run tools**, or to run BlurXTerminator,

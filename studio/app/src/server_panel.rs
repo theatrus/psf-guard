@@ -422,6 +422,11 @@ impl ServerPanel {
         Some(Client::new(address, token))
     }
 
+    /// Every server in the list.
+    pub(super) fn records(&self) -> &[ServerRecord] {
+        &self.list.servers
+    }
+
     pub(super) fn record(&self, address: &str) -> Option<ServerRecord> {
         self.list.find(address).cloned()
     }

@@ -356,6 +356,20 @@ impl Studio {
         )
     }
 
+    /// The Settings toggle at the bar's right end, before Help.
+    pub(super) fn settings_button(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let shown = self.settings_shown();
+        Self::icon_act(
+            "settings",
+            icons::SETTINGS,
+            Look::Toggle(shown),
+            "Settings",
+            "Shows the catalogs and models Studio reads for color calibration, plate solving and the Seiza noise model: where each is, and how to install one that is missing. A second click shows the picture again.",
+            cx,
+            move |this| this.show_settings(!shown),
+        )
+    }
+
     /// The bar's groups, left to right, up to the run's progress.
     pub(super) fn bar_controls(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let has_picture = self.has_picture();
@@ -414,14 +428,21 @@ impl Studio {
             );
         }
         bar.push(
-            Self::button("Open", "open-files", self.start_shown())
-                .flex_none()
+            // Settings covers the start page, so Open is lit only while the
+            // start page is the one in front.
+            Self::button(
+                "Open",
+                "open-files",
+                self.start_shown() && !self.settings_shown(),
+            )
+            .flex_none()
                 .tooltip(tip(
                     "Open",
                     "Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again.",
                 ))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    let shown = this.start_shown();
+                    // From Settings, Open goes to the start page.
+                    let shown = this.start_shown() && !this.settings_shown();
                     this.show_start(!shown);
                     cx.notify();
                 }))

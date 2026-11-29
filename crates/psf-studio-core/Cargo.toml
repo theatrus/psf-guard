@@ -21,6 +21,22 @@ noise-model = ["dep:seiza-model", "dep:dirs", "dep:rayon"]
 # (`calibration`): they read Seiza's catalogs through the `seiza` crate,
 # which seiza-compose already builds.
 calibration = ["dep:seiza", "dep:tracing"]
+# Installing what the two programs read: Seiza's catalogs from its hosted
+# downloads (`catalog_install`), ONNX Runtime from its release archive and
+# the noise model from Seiza's manifest (`noise_model::install`), each
+# checked against the hash on record (`verified_download`). It brings an
+# HTTP client and tokio, so a caller without a runtime starts one.
+downloads = [
+    "noise-model",
+    "seiza-model/download",
+    "dep:seiza-download",
+    "dep:reqwest",
+    "dep:tokio",
+    "dep:tar",
+    "dep:zip",
+    "dep:flate2",
+    "dep:tracing",
+]
 
 [dependencies]
 anyhow = "1.0"
@@ -48,6 +64,17 @@ seiza-stretch = "0.5.0"
 # runs it.
 seiza-model = { version = "0.9.0", default-features = false, optional = true }
 dirs = { version = "7.0", optional = true }
+seiza-download = { version = "0.12.1", optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["stream", "rustls"], optional = true }
+tokio = { version = "1", features = ["fs", "io-util", "rt", "time", "macros"], optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+zip = { version = "9", default-features = false, features = ["deflate"], optional = true }
+flate2 = { version = "1", optional = true }
 rayon = { version = "1", optional = true }
 seiza-xisf = "0.11.0"
 tempfile = "3"
+
+[dev-dependencies]
+# The download tests serve their files from a local server.
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }

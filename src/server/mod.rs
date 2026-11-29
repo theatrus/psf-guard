@@ -11,6 +11,7 @@ pub mod calibration_health;
 pub mod calibration_quality;
 pub mod calibration_scope;
 pub mod calibration_settings;
+pub mod catalog_files;
 pub mod catalog_install;
 pub mod catalog_jobs;
 pub mod catalog_refresh;
@@ -1029,6 +1030,13 @@ pub fn api_router(state: Arc<AppState>) -> Router {
         .route(
             "/astrometry/catalogs/install/stop",
             post(handlers::stop_astrometry_catalog_install),
+        )
+        // The catalog and model files, for a linked PSF Studio: read in
+        // place on this computer, downloaded on another.
+        .route("/astrometry/catalogs/files", get(catalog_files::list))
+        .route(
+            "/astrometry/catalogs/files/{*key}",
+            get(catalog_files::download),
         )
         .route(
             "/databases",
