@@ -228,6 +228,39 @@ impl Workers {
     }
 }
 
+/// PSF Guard's workers as a host of the tools: this server's own, and any
+/// connected to it. A step run through this is one a person waits for.
+impl psf_studio_core::tools::host::ToolHost for Workers {
+    fn schema(&self, provider: &str) -> Result<ExternalToolSchema, String> {
+        self.step_schema(provider)
+    }
+
+    fn reads_holes(&self, provider: &str) -> bool {
+        steps::provider(provider)
+            .is_some_and(|provider| steps::runner(provider.engine).reads_holes())
+    }
+
+    fn version(&self, _provider: &str, schema: &ExternalToolSchema) -> String {
+        crate::remote_work::noise_model::display_version(&schema.cli_version).to_string()
+    }
+
+    fn run(
+        &self,
+        schema: &ExternalToolSchema,
+        request: &ExternalToolRequest,
+        image: &LinearImage,
+        headers: &[(String, seiza_fits::HeaderValue)],
+        cancel: Option<&seiza_stacking::CancelSignal>,
+        progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<ProcessedStackImage, String> {
+        RcAstroRunner {
+            workers: self,
+            person: true,
+        }
+        .run(schema, request, image, headers, cancel, progress)
+    }
+}
+
 impl RcAstroRunner<'_> {
     /// Run one step over `image` on the first worker that offers its
     /// provider at `schema`'s version. `cancel` takes the task off the board, and the

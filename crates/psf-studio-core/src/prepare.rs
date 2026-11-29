@@ -501,15 +501,94 @@ pub fn read_clipping_map(path: &Path) -> std::result::Result<Option<LinearImage>
 }
 
 /// The file in a sources folder that lists the picture's stacks, which
-/// `psf-guard studio-prepare` reads to prepare the picture again.
+/// [`stacks_of_sources`] reads to prepare the picture again.
 pub const SOURCES_FILE: &str = "sources.json";
 /// The file in a sources folder that says where each stack file is, by its
 /// identity, for stacks read in place rather than downloaded.
 pub const PATHS_FILE: &str = "paths.json";
 
+/// The name of a channel stack in a picture's sources folder. One stack
+/// job can hold several channels, one per group.
+pub fn stack_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}.fits")
+}
+
+/// The name of a stack's clipping map in a picture's sources folder.
+pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}-clipped.fits")
+}
+
+/// One stack a sources folder lists, as [`prepare_store`] takes it: where
+/// its file is, and what its tools' results and the store are keyed by.
+/// The file is the one [`PATHS_FILE`] gives for the stack, for a stack
+/// read in place, or the one downloaded to the folder.
+pub fn listed_stack(
+    folder: &Path,
+    role: StackColorRole,
+    job_id: &str,
+    group_index: u64,
+    revision: &str,
+) -> PrepareStack {
+    let path = std::fs::read_to_string(folder.join(PATHS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<BTreeMap<String, PathBuf>>(&text).ok())
+        .and_then(|paths| paths.get(job_id).cloned())
+        .unwrap_or_else(|| {
+            let path = folder.join(stack_file_name(job_id, group_index));
+            // A folder downloaded before the group was in the name.
+            let before = folder.join(format!("{job_id}.fits"));
+            if !path.exists() && before.exists() {
+                before
+            } else {
+                path
+            }
+        });
+    PrepareStack {
+        role,
+        path,
+        source: format!("mono:{job_id}:{group_index}"),
+        revision: revision.to_string(),
+        key: format!("{job_id}:{group_index}:{revision}"),
+        clipping: Some(folder.join(clipped_file_name(job_id, group_index))),
+    }
+}
+
+/// The stacks a picture's sources folder lists in [`SOURCES_FILE`], in its
+/// order, the reference first: what a picture is prepared from again when
+/// its tools run.
+pub fn stacks_of_sources(folder: &Path) -> Result<Vec<PrepareStack>> {
+    let listing = folder.join(SOURCES_FILE);
+    let text = std::fs::read_to_string(&listing)
+        .with_context(|| format!("reading {}", listing.display()))?;
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", listing.display()))?;
+    records
+        .iter()
+        .map(|record| {
+            let text = |key: &str| {
+                record[key]
+                    .as_str()
+                    .with_context(|| format!("{} lists a stack with no {key}", listing.display()))
+            };
+            let role: StackColorRole = serde_json::from_value(record["role"].clone())
+                .with_context(|| {
+                    format!("{} lists a stack of {}", listing.display(), record["role"])
+                })?;
+            let group = record["group_index"].as_u64().unwrap_or(0);
+            Ok(listed_stack(
+                folder,
+                role,
+                text("job_id")?,
+                group,
+                text("artifact_revision")?,
+            ))
+        })
+        .collect()
+}
+
 /// Writes the list of a picture's stack files into its sources folder, as
-/// `psf-guard studio-prepare` reads it, so Run tools can prepare the
-/// picture again with PSF Guard: each file's channel, identity and
+/// [`stacks_of_sources`] and `psf-guard studio-prepare` read it, so Run
+/// tools can prepare the picture again: each file's channel, identity and
 /// revision, and where it is. The first file's grid, `first_size` wide and
 /// high, is the picture's.
 pub fn write_file_sources(
@@ -716,9 +795,9 @@ pub fn picture_document(
     Ok(document)
 }
 
-/// No processing tools: what PSF Studio prepares with when PSF Guard is not
-/// on the computer. Tool and deconvolution steps are left for later, and
-/// the picture's record leaves them out.
+/// No processing tools: a preparation that leaves the tool and
+/// deconvolution steps for later, as PSF Studio opens a picture whose
+/// tools this computer cannot run. The picture's record leaves them out.
 pub struct NoTools;
 
 impl LinearTools for NoTools {
@@ -745,7 +824,7 @@ impl LinearTools for NoTools {
         _run: &crate::channels::ChainRun<'_, serde_json::Value>,
         _progress: &dyn Fn(&str, f32),
     ) -> Result<crate::channels::ChainResult> {
-        bail!("processing tools run through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no processing tools")
     }
 
     fn deconvolve(
@@ -755,7 +834,7 @@ impl LinearTools for NoTools {
         _revision: &str,
         _frame: &seiza_stacking::FitsFrame,
     ) -> Result<(LinearImage, String)> {
-        bail!("deconvolution runs through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no deconvolution")
     }
 }
 
@@ -1148,6 +1227,53 @@ fn remove_abandoned_writes(path: &Path) {
 mod tests {
     use super::*;
     use seiza_fits::{HeaderValue, WriteHeaderCard};
+
+    #[test]
+    fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let job = "a".repeat(64);
+        let placed = "b".repeat(64);
+        let listed = serde_json::json!([
+            { "role": "red", "job_id": job, "group_index": 2, "artifact_revision": "r7" },
+            { "role": "ha", "job_id": placed, "group_index": 0, "artifact_revision": "f1" },
+        ]);
+        std::fs::write(folder.path().join(SOURCES_FILE), listed.to_string()).unwrap();
+        // The second stack is read where a person keeps it.
+        std::fs::write(
+            folder.path().join(PATHS_FILE),
+            serde_json::json!({ &placed: "/stacks/M42_Ha.fits" }).to_string(),
+        )
+        .unwrap();
+        let stacks = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].role, StackColorRole::Red);
+        assert_eq!(stacks[0].path, folder.path().join(format!("{job}-2.fits")));
+        assert_eq!(stacks[0].source, format!("mono:{job}:2"));
+        assert_eq!(stacks[0].revision, "r7");
+        assert_eq!(stacks[0].key, format!("{job}:2:r7"));
+        assert_eq!(
+            stacks[0].clipping.as_deref(),
+            Some(
+                folder
+                    .path()
+                    .join(format!("{job}-2-clipped.fits"))
+                    .as_path()
+            )
+        );
+        assert_eq!(stacks[1].path, PathBuf::from("/stacks/M42_Ha.fits"));
+        // A file downloaded before the group was part of its name.
+        std::fs::write(folder.path().join(format!("{job}.fits")), b"").unwrap();
+        let older = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(older[0].path, folder.path().join(format!("{job}.fits")));
+        // A folder with no list, and a list with a stack that names no job.
+        assert!(stacks_of_sources(&folder.path().join("none")).is_err());
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::json!([{ "role": "red" }]).to_string(),
+        )
+        .unwrap();
+        assert!(stacks_of_sources(folder.path()).is_err());
+    }
 
     /// A 192 x 128 Ha stack: a sky with a gradient, noise and a few stars,
     /// as PixInsight writes one, its samples within 0 to 1.

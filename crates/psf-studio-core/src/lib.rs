@@ -20,6 +20,8 @@
 //! - `noise_model` (with the `noise-model` feature): Seiza's learned noise
 //!   model as a processing tool, through ONNX Runtime.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
+//! - [`tools`]: the processing tools on linear images, the cache of their
+//!   results, and what runs them.
 
 #[cfg(feature = "calibration")]
 pub mod calibration;
@@ -32,6 +34,7 @@ pub mod noise_model;
 pub mod prepare;
 pub mod studio;
 pub mod studio_frames;
+pub mod tools;
 
 /// The built-in color pipeline, which PSF Guard's seeded "Default" setup
 /// starts with and a new Studio picture starts from: background extraction,

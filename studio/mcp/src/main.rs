@@ -10,7 +10,7 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -303,6 +303,16 @@ fn tools() -> Value {
             }), &["input", "category"]),
         },
         {
+            "name": "studio_stop_run",
+            "description": "Stops the run in hand, as Stop in the top bar does: the tool running is ended, the store and the picture stay as they were, and what finished is kept for the next run.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_tools",
+            "description": "Lists the processing tools this computer has, as Studio's Tools controls list them: each provider with its kind, how many settings it has, and why it cannot run when it cannot; and where the rc-astro program was found.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
             "name": "studio_run_tools",
             "description": "Runs every input's processing tools and prepares the store again, as Run tools does.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
@@ -509,6 +519,8 @@ impl Server {
                 json!({ "kind": arguments["kind"] }),
             ),
             "studio_set_tool" => forward(self.instance(arguments)?, "set_tool", arguments.clone()),
+            "studio_stop_run" => forward(self.instance(arguments)?, "stop_run", json!({})),
+            "studio_tools" => forward(self.instance(arguments)?, "tools", json!({})),
             "studio_run_tools" => forward(self.instance(arguments)?, "run_tools", json!({})),
             "studio_wait_idle" => {
                 let pid = self.instance(arguments)?;
@@ -602,9 +614,6 @@ impl Server {
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|error| error.to_string())?)
             .stderr(log);
-        if let Some(psf_guard) = psf_guard_program() {
-            command.arg("--psf-guard").arg(psf_guard);
-        }
         let child = command
             .spawn()
             .map_err(|error| format!("could not start {}: {error}", program.display()))?;
@@ -780,19 +789,6 @@ fn studio_program() -> Result<PathBuf, String> {
     } else {
         Err("no psf-studio beside psf-studio-mcp; build it or set PSF_STUDIO_BIN".to_string())
     }
-}
-
-/// The `psf-guard` program Studio runs tools with: `PSF_GUARD`, or the
-/// release build of the repository this program was built in.
-fn psf_guard_program() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("PSF_GUARD") {
-        return Some(PathBuf::from(path));
-    }
-    let exe = std::env::current_exe().ok()?;
-    // studio/target/release/psf-studio-mcp → target/release/psf-guard
-    let repository: &Path = exe.parent()?.parent()?.parent()?.parent()?;
-    let guard = repository.join("target/release/psf-guard");
-    guard.is_file().then_some(guard)
 }
 
 /// Standard base64, with padding.

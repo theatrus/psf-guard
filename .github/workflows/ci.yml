@@ -371,9 +371,6 @@ jobs:
           if (!$studio -or (Get-FileHash -LiteralPath $studio.FullName).Hash -ne $expected) {
             throw "Expected the staged PSF Studio executable in $folder."
           }
-          if (!(Test-Path -LiteralPath (Join-Path $studio.DirectoryName 'psf-guard.exe'))) {
-            throw "Expected PSF Studio to install beside PSF Guard in $folder."
-          }
         }
 
     - name: Build Tauri desktop app (macOS, unsigned PR)

@@ -7,20 +7,19 @@
 //! download and no preparation. A stack another picture on this computer
 //! already holds, such as another document of the same target, is taken
 //! from that picture. Otherwise the changed stacks are downloaded, with their clipping maps and the plate solve of the first
-//! stack's reference frame, and the store is prepared: by `psf-guard` when
-//! it is on this computer, which also runs the document's tools and the
-//! color calibration, and in this program when it is not.
+//! stack's reference frame, and the store is prepared in this program, with
+//! the document's tools run on this computer.
 
 use super::servers::{Client, Failure};
-use super::tools::{is_stopped, run_program, set_line, Run};
+use super::tools::{is_stopped, set_line, Run};
 use psf_studio_core::color::StackColorRole;
 use psf_studio_core::prepare::{
-    picture_document, prepare_store, write_atomically, Calibration, NoTools, Prepare, PrepareStack,
-    SOURCES_FILE,
+    clipped_file_name, listed_stack, picture_document, stack_file_name, write_atomically,
+    PrepareStack, SOURCES_FILE,
 };
+use psf_studio_core::tools::host::LocalHost;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 /// The file in a sources folder that holds the plate solve of the first
@@ -81,12 +80,12 @@ impl ListedStack {
 
     /// The stack's file in the sources folder.
     fn file(&self) -> String {
-        format!("{}-{}.fits", self.job, self.group)
+        stack_file_name(&self.job, self.group)
     }
 
     /// The stack's clipping map in the sources folder.
     fn clipped_file(&self) -> String {
-        format!("{}-{}-clipped.fits", self.job, self.group)
+        clipped_file_name(&self.job, self.group)
     }
 }
 
@@ -193,8 +192,8 @@ pub(super) struct TargetOpen {
     pub token: Option<String>,
     pub store: PathBuf,
     pub document: PathBuf,
-    /// The `psf-guard` program, when it is on this computer.
-    pub psf_guard: Option<PathBuf>,
+    /// The tools on this computer, which run the document's tools.
+    pub host: Arc<LocalHost>,
 }
 
 fn megabytes(bytes: u64) -> f64 {
@@ -324,40 +323,13 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         ),
     );
 
-    match &open.psf_guard {
-        // PSF Guard prepares the store, runs the document's tools and
-        // calibrates the colors.
-        Some(program) => {
-            // A new picture's document is named after the target, which
-            // PSF Guard cannot tell from the sources folder.
-            if !open.document.is_file() {
-                let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-                let picture =
-                    picture_document(&title, &roles, None).map_err(|error| format!("{error:#}"))?;
-                write_atomically(&open.document, picture.to_json())
-                    .map_err(|error| format!("{error:#}"))?;
-            }
-            let mut command = Command::new(program);
-            command
-                .arg("studio-prepare")
-                .arg("--sources")
-                .arg(&folder)
-                .arg("--apply")
-                .arg(&open.document)
-                .arg("--output")
-                .arg(&open.store);
-            command.env_remove("PSF_GUARD_TOKEN");
-            run_program(run, command)
-        }
-        None => {
-            prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))
-        }
-    }
+    prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))
 }
 
-/// Prepares the store in this program: the stacks registered, their
-/// backgrounds fitted and the document's stretches applied. The
-/// document's tools do not run, and Studio lists them as still to run.
+/// Prepares the store in this program: the stacks registered, the
+/// document's tools run on this computer, the backgrounds fitted and the
+/// document's stretches applied. A new picture's document is named after
+/// the target.
 fn prepare_here(
     title: &str,
     stacks: &[ListedStack],
@@ -368,43 +340,19 @@ fn prepare_here(
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     let saved = open.document.is_file().then_some(open.document.as_path());
     let picture = picture_document(title, &roles, saved)?;
-    let wants_calibration = super::open::wants_calibration(&picture);
     let prepare_stacks: Vec<PrepareStack> = stacks
         .iter()
-        .map(|stack| PrepareStack {
-            role: stack.role,
-            path: folder.join(stack.file()),
-            source: format!("mono:{}:{}", stack.job, stack.group),
-            revision: stack.revision.clone(),
-            key: stack.identity(),
-            clipping: Some(folder.join(stack.clipped_file())),
-        })
+        .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
         .collect();
-    prepare_store(Prepare {
-        stacks: &prepare_stacks,
-        document: &picture,
-        tools: None::<&NoTools>,
+    super::local_tools::prepare(
+        &open.host,
+        &prepare_stacks,
+        &picture,
         folder,
-        output: &open.store,
-        calibrate: &|_| {
-            if wants_calibration {
-                Calibration::Skipped {
-                    why: "Gaia color calibration needs PSF Guard, which is not on this computer"
-                        .into(),
-                }
-            } else {
-                Calibration::NotAsked
-            }
-        },
-        report: &|text| set_line(run, text.trim()),
-        progress: &|channel, tool, fraction| {
-            set_line(
-                run,
-                &format!("{channel}: {tool} ({:.0}%)", fraction * 100.0),
-            )
-        },
-        stopped: &|| is_stopped(run),
-    })?;
+        &open.store,
+        super::local_tools::MissingTool::LeavesTools,
+        run,
+    )?;
     if saved.is_none() {
         write_atomically(&open.document, picture.to_json())?;
     }

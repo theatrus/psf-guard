@@ -19,10 +19,10 @@ cargo build --release -p psf-studio
 
 ### macOS
 
-On macOS, build the application, with `psf-guard` inside it:
+On macOS, build the application:
 
 ```bash
-./bundle-macos.sh ../target/release/psf-guard
+./bundle-macos.sh
 ```
 
 The script prints where it wrote `PSF Studio.app`. The application answers
@@ -54,8 +54,6 @@ cargo build --locked --release -p psf-studio
 .\target\release\psf-studio.exe
 ```
 
-To open stacks from PSF Guard and use its processing tools, put
-`psf-guard-cli.exe` beside Studio or add the CLI's folder to your PATH.
 To open Studio from PSF Guard's `psf-studio://` links, register the executable
 for your Windows account. Run the script again if you move the executable.
 
@@ -78,12 +76,13 @@ Open a picture in any of three ways:
   its name.
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
 
-PSF Studio can prepare local FITS and XISF stacks on its own. Opening a
-target from a PSF Guard server, running processing tools, and calibrating
-color require the PSF Guard CLI. Studio looks for the CLI in
-`--psf-guard`, the `PSF_GUARD` environment variable, beside Studio, and
-on your PATH. If you use the macOS copy bundled with PSF Guard, Studio
-also looks inside the app bundle.
+PSF Studio prepares pictures and runs the processing tools itself; it
+needs no PSF Guard program on the computer. RC-Astro's BlurXTerminator,
+NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
+command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
+environment variable, on your PATH and in RC-Astro's own install folders.
+The Tools controls say why a tool cannot run, such as a missing license.
+PSF Studio does not calibrate colors against Gaia yet.
 
 Studio saves your edits automatically. Open the same target or files again
 to resume editing. Studio stores pictures under
@@ -191,8 +190,7 @@ read what it shows (`studio_state`), select rows and change settings
 canvas has caught up (`studio_wait_idle`), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
 (`studio_capture`, `studio_sample`). A window it opens runs `psf-studio`
-from beside the server, or `PSF_STUDIO_BIN`, with `psf-guard` from this
-repository's release build, or `PSF_GUARD`. It closes only windows it
+from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 
 ## Run the measurements

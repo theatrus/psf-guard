@@ -1,13 +1,13 @@
 //! Processing tools in the app: which tools this computer has, choosing
 //! them for an input, their settings, and running them.
 //!
-//! The tools are PSF Guard's: sharpening, noise reduction and star removal,
-//! each by a provider, such as an RC-Astro tool or Seiza's noise model. The
-//! app does not run a tool itself. It asks the `psf-guard` program which
-//! tools there are (`studio-tools`), keeps a person's choice in the
-//! document as PSF Guard's own settings, and has `psf-guard` prepare the
-//! store again (`studio-prepare`) when a person runs them. The canvas then
-//! draws the new store.
+//! The tools are the ones PSF Guard has: sharpening, noise reduction and
+//! star removal, each by a provider, such as an RC-Astro tool or Seiza's
+//! noise model. The app runs them itself, through `psf_studio_core::tools`:
+//! it reads which tools this computer has, keeps a person's choice in the
+//! document as PSF Guard's own settings, and prepares the store again on a
+//! thread of its own when a person runs them. The canvas then draws the new
+//! store.
 
 use super::panes::operation;
 use super::{Options, SliderId, Studio};
@@ -17,10 +17,9 @@ use crate::studio_model::{
     StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, Context};
+use psf_studio_core::tools::host::LocalHost;
 use serde::Deserialize;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 /// The most tool settings one input shows sliders for.
@@ -37,7 +36,7 @@ const CATEGORIES: [(&str, &str); 3] = [
 /// The kind of tool that removes stars.
 const STARS: &str = "star_removal";
 
-/// One tool `psf-guard studio-tools` lists.
+/// One tool this computer's tools list.
 #[derive(Clone, Debug, Deserialize)]
 struct ToolInfo {
     key: String,
@@ -86,13 +85,13 @@ enum SettingKind {
     Other,
 }
 
-/// The program's list of tools once it has answered, or why it could not.
+/// The list of tools once it has been read, or why it could not be.
 type Listed = Option<Result<Vec<ToolInfo>, String>>;
 
-/// A run of `psf-guard studio-prepare`, as the thread that reads it
-/// reports it.
+/// A run of the tools or a picture's preparation, as the thread that does
+/// it reports it.
 pub(super) struct Run {
-    /// The last line the program printed.
+    /// What the run is doing.
     line: String,
     /// How it ended, once it has.
     done: Option<Result<(), String>>,
@@ -101,8 +100,6 @@ pub(super) struct Run {
     /// For a run of the tools: each input's tools as the run was given
     /// them, which the store holds once it ends.
     chains: Option<serde_json::Value>,
-    /// The program's process, while it runs, so a person can stop it.
-    process: Option<u32>,
     /// When the run started.
     started: std::time::Instant,
     /// Whether a person stopped the run.
@@ -113,6 +110,24 @@ pub(super) struct Run {
     /// The store the picture open when the run started draws: the one a
     /// run of the tools prepares again.
     store: Option<PathBuf>,
+}
+
+impl Run {
+    /// A run with nothing done yet and no picture to open, for a test of
+    /// what a job does.
+    #[cfg(test)]
+    pub(super) fn for_test() -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self {
+            line: String::new(),
+            done: None,
+            opens: None,
+            chains: None,
+            started: std::time::Instant::now(),
+            stopped: false,
+            late: false,
+            store: None,
+        }))
+    }
 }
 
 /// Which picture a piece of work was started for: its store and the file
@@ -134,18 +149,14 @@ const DERIVE_SLOTS: usize = 2;
 
 /// The processing tools of the app.
 pub(super) struct Tools {
-    /// The `psf-guard` program. Without it tools can be neither listed nor
-    /// run.
-    binary: Option<PathBuf>,
+    /// The tools on this computer: what lists them and runs them.
+    host: Arc<LocalHost>,
     /// The store the canvas draws, which a run prepares again.
     store: Option<PathBuf>,
     /// Where the document is saved for a run to read.
     document: Option<PathBuf>,
-    /// The tools, once the program has listed them, or why it could not.
+    /// The tools, once they have been listed, or why they could not be.
     listing: Arc<Mutex<Listed>>,
-    /// Whether the program was asked for the tools: at launch, or once the
-    /// program is installed.
-    listing_started: bool,
     tools: Vec<ToolInfo>,
     /// The run in hand.
     run: Option<Arc<Mutex<Run>>>,
@@ -176,148 +187,33 @@ pub(super) struct Tools {
     quitting: bool,
 }
 
-/// The program of the PSF Guard app this Studio ships inside: from
-/// `PSF Guard.app/Contents/Helpers/PSF Studio.app/Contents/MacOS/psf-studio`,
-/// `PSF Guard.app/Contents/MacOS/psf-guard`. `None` for a Studio on its own.
-#[cfg(any(target_os = "macos", test))]
-fn enclosing_psf_guard(executable: &std::path::Path) -> Option<PathBuf> {
-    let studio_app = executable.parent()?.parent()?.parent()?;
-    let helpers = studio_app.parent()?;
-    if helpers.file_name()? != "Helpers" {
-        return None;
-    }
-    let program = helpers.parent()?.join("MacOS").join("psf-guard");
-    program.is_file().then_some(program)
-}
-
-#[cfg(windows)]
-fn windows_psf_guard(folder: &std::path::Path) -> Option<PathBuf> {
-    ["psf-guard-cli.exe", "psf-guard.exe"]
-        .into_iter()
-        .map(|name| folder.join(name))
-        .find(|path| path.is_file())
-}
-
-fn nearby_psf_guard(executable: &std::path::Path) -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        windows_psf_guard(executable.parent()?)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let beside = executable.with_file_name("psf-guard");
-        beside
-            .is_file()
-            .then_some(beside)
-            .or_else(|| enclosing_psf_guard(executable))
-    }
-}
-
-fn psf_guard_on_path() -> PathBuf {
-    #[cfg(windows)]
-    {
-        std::env::var_os("PATH")
-            .as_ref()
-            .and_then(|path| {
-                std::env::split_paths(path).find_map(|folder| windows_psf_guard(&folder))
-            })
-            .unwrap_or_else(|| PathBuf::from("psf-guard-cli.exe"))
-    }
-    #[cfg(target_os = "macos")]
-    {
-        PathBuf::from("psf-guard")
-    }
-}
-
-#[cfg(windows)]
-fn hide_console(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-fn stop_process_tree(process: u32) {
-    #[cfg(unix)]
-    let _ = Command::new("kill")
-        .arg("-TERM")
-        .arg(format!("-{process}"))
-        .status();
-    #[cfg(windows)]
-    {
-        let mut command = Command::new("taskkill.exe");
-        hide_console(&mut command);
-        let _ = command
-            .args(["/F", "/T", "/PID", &process.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-}
-
-/// Ends a run's process group at once, for a program that did not stop
-/// when asked. Windows' `taskkill /F` already ends it at once.
-fn end_process_tree(process: u32) {
-    #[cfg(unix)]
-    let _ = Command::new("kill")
-        .arg("-KILL")
-        .arg(format!("-{process}"))
-        .status();
-    #[cfg(windows)]
-    stop_process_tree(process);
-}
-
-/// Asks `binary` for its tools on a thread of its own, and leaves the
-/// answer in `listing`.
-fn start_listing(binary: PathBuf, listing: Arc<Mutex<Listed>>) {
+/// Reads the tools `host` has on a thread of its own, and leaves the
+/// answer in `listing`. Reading them starts rc-astro once per tool, which
+/// takes a moment.
+fn start_listing(host: Arc<LocalHost>, listing: Arc<Mutex<Listed>>) {
     std::thread::spawn(move || {
-        let mut command = Command::new(&binary);
-        #[cfg(windows)]
-        hide_console(&mut command);
-        let listed = command
-            .arg("studio-tools")
-            .output()
-            .map_err(|error| format!("{} did not start: {error}", binary.display()))
-            .and_then(|output| {
-                if output.status.success() {
-                    serde_json::from_slice(&output.stdout)
-                        .map_err(|error| format!("its list of tools was not read: {error}"))
-                } else {
-                    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-                }
-            });
+        let listed = psf_studio_core::tools::host::list_tools(&*host);
+        let listed = serde_json::from_value(serde_json::Value::Array(listed))
+            .map_err(|error| format!("the list of tools was not read: {error}"));
         *listing.lock().expect("tool listing") = Some(listed);
     });
 }
 
 impl Tools {
-    /// Asks the program for the tools, without waiting for the answer.
+    /// Starts reading this computer's tools, without waiting for the
+    /// answer.
     pub(super) fn new(options: &Options) -> Self {
         let listing = Arc::new(Mutex::new(None));
-        // The program given, or the one named by PSF_GUARD, or the one
-        // beside this program, or that of the PSF Guard app this one ships
-        // inside, or the one on the PATH.
-        let binary_path = options
-            .psf_guard
-            .clone()
-            .or_else(|| std::env::var_os("PSF_GUARD").map(PathBuf::from))
-            .or_else(|| nearby_psf_guard(&std::env::current_exe().ok()?))
-            .unwrap_or_else(psf_guard_on_path);
-        // Without the program there is nothing to list: the Tools block
-        // says PSF Guard is not on this computer, and the tools are listed
-        // once it is installed.
-        let listing_started = installed(&binary_path);
-        if listing_started {
-            start_listing(binary_path.clone(), listing.clone());
-        }
+        let host = super::local_tools::host();
+        start_listing(host.clone(), listing.clone());
         Self {
-            binary: Some(binary_path),
+            host,
             store: options.open.clone(),
             document: options
                 .document
                 .clone()
                 .or_else(|| Some(options.open.as_ref()?.with_extension("json"))),
             listing,
-            listing_started,
             tools: Vec::new(),
             run: None,
             status: String::new(),
@@ -600,7 +496,7 @@ impl Studio {
     /// When the picture shows stars apart from its other layers, as the
     /// RGB stars and Stars parts do, removes the stars of every input it
     /// shows, with the first star removal tool this computer has, and has
-    /// `psf-guard` prepare the store again: the other layers then show the
+    /// the store prepared again: the other layers then show the
     /// inputs without their stars, and the stars layers show the stars.
     /// The inputs of a color group, such as red, green and blue, lose their
     /// stars together, so the stars keep their colors.
@@ -851,7 +747,7 @@ impl Studio {
                 return listed;
             };
             // A star removal always keeps its stars, linear, for the stars
-            // layers; `psf-guard` sets those two settings itself.
+            // layers; the run sets those two settings itself.
             let removes_stars = self.is_of(&provider, STARS);
             for setting in &schema.parameters {
                 if setting.flag.is_none()
@@ -930,9 +826,7 @@ impl Studio {
     /// Whether the tools can be run from here, and why not when they
     /// cannot.
     pub(super) fn cannot_run(&self) -> Option<&'static str> {
-        if !self.psf_guard_installed() {
-            Some("Processing tools run through PSF Guard, which is not on this computer. Install PSF Guard to run them.")
-        } else if self.tools.store.is_none() || self.tools.document.is_none() {
+        if self.tools.store.is_none() || self.tools.document.is_none() {
             Some("Tools run on a store of channel stacks. This document has none.")
         } else if self.other_picture_opening() {
             // The store and document a run would read are those of the
@@ -956,14 +850,12 @@ impl Studio {
         })
     }
 
-    /// Saves the document and has `psf-guard` prepare the store again for
-    /// it. The canvas takes the new store when the run ends.
+    /// Saves the document and prepares the store again for it, with its
+    /// tools run on this computer. The canvas takes the new store when the
+    /// run ends.
     pub(super) fn run_tools(&mut self) {
-        let (Some(binary), Some(store), Some(document)) = (
-            self.tools.binary.clone(),
-            self.tools.store.clone(),
-            self.tools.document.clone(),
-        ) else {
+        let (Some(store), Some(document)) = (self.tools.store.clone(), self.tools.document.clone())
+        else {
             return;
         };
         if self.tools.quitting {
@@ -996,17 +888,12 @@ impl Studio {
             return;
         }
         self.tools.late_after = true;
-        let mut command = Command::new(&binary);
-        command
-            .arg("studio-prepare")
-            .arg("--sources")
-            .arg(store.with_extension("sources"))
-            .arg("--apply")
-            .arg(&document)
-            .arg("--output")
-            .arg(&store);
+        let host = self.tools.host.clone();
         let chains = self.all_chains();
-        if !self.start_run(command, None) {
+        let started = self.start_run_of(None, false, move |run| {
+            super::local_tools::prepare_again(&host, &store, &document, run)
+        });
+        if !started {
             self.tools.late_after = false;
             return;
         }
@@ -1107,22 +994,17 @@ impl Studio {
         let Some(run) = &self.tools.run else {
             return;
         };
-        let mut run = run.lock().expect("tool run");
-        run.stopped = true;
-        if let Some(process) = run.process {
-            // The program runs in a process group of its own, with the
-            // tools it starts, so the whole group is stopped.
-            stop_process_tree(process);
-        }
+        // The job on the run's thread sees this between steps, and the
+        // tool in hand is ended through the signal made from it.
+        run.lock().expect("tool run").stopped = true;
     }
 
-    /// Stops the work Studio has under way when it quits: the run of
-    /// `psf-guard` and the tools it started, the export, and the tasks that
-    /// work out planes. Waits up to [`QUIT_STOP_WAIT`] for the run, whether
-    /// a program or a job on a thread of Studio's, and the export to end,
-    /// then ends the program's process group at once. Removes the partial
-    /// files the run left beside the store it was writing, the control
-    /// socket and its captures. Only the first call does anything.
+    /// Stops the work Studio has under way when it quits: the run and the
+    /// tool it started, the export, and the tasks that work out planes.
+    /// Waits up to [`QUIT_STOP_WAIT`] for the run and the export to end.
+    /// Removes the partial files the run left beside the store it was
+    /// writing, the control socket and its captures. Only the first call
+    /// does anything.
     pub(super) fn stop_work_for_quit(&mut self) {
         if self.tools.quitting {
             return;
@@ -1140,14 +1022,7 @@ impl Studio {
         if let Some(task) = &self.whole_samples {
             task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let program = |tools: &Tools| {
-            tools
-                .run
-                .as_ref()
-                .and_then(|run| run.lock().ok().and_then(|run| run.process))
-        };
-        // A job on a thread of Studio's has no program to wait for: the
-        // run has ended once its outcome is set.
+        // The run has ended once its outcome is set.
         let run_ended = |tools: &Tools| {
             tools
                 .run
@@ -1161,9 +1036,6 @@ impl Studio {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        if let Some(process) = program(&self.tools) {
-            end_process_tree(process);
         }
         let written = self.tools.run.as_ref().and_then(|run| {
             let run = run.lock().ok()?;
@@ -1381,14 +1253,14 @@ impl Studio {
         self.refresh_canvas();
     }
 
-    /// Whether a run of `psf-guard` is in hand.
+    /// Whether a run is in hand.
     pub(super) fn is_running(&self) -> bool {
         self.tools.run.is_some()
     }
 
     /// How far the run in hand has got: what it is doing, the share of
-    /// that done when the program reports one, and the time since it
-    /// started. `psf-guard` reports a tool's progress as a line such as
+    /// that done when the run reports one, and the time since it started.
+    /// A tool's progress is a line such as
     /// `ha: RC-Astro StarXTerminator (40%)`.
     pub(super) fn run_progress(&self) -> Option<(String, Option<f32>, std::time::Duration)> {
         let Some(run) = self.tools.run.as_ref() else {
@@ -1432,15 +1304,37 @@ impl Studio {
         &self.tools.status
     }
 
-    /// The `psf-guard` program.
-    pub(super) fn psf_guard(&self) -> Option<PathBuf> {
-        self.tools.binary.clone()
+    /// The tools on this computer.
+    pub(super) fn tool_host(&self) -> Arc<LocalHost> {
+        self.tools.host.clone()
     }
 
-    /// Whether the `psf-guard` program is on this computer: the path given,
-    /// or a bare name found on the PATH.
-    pub(super) fn psf_guard_installed(&self) -> bool {
-        self.psf_guard().is_some_and(|program| installed(&program))
+    /// What the control socket's `tools` answers: each tool as the Tools
+    /// controls list it, with why it cannot run when it cannot, whether
+    /// the list has been read yet, and where rc-astro was found.
+    pub(super) fn control_tools(&self) -> serde_json::Value {
+        let tools: Vec<serde_json::Value> = self
+            .tools
+            .tools
+            .iter()
+            .map(|tool| {
+                serde_json::json!({
+                    "key": tool.key,
+                    "category": tool.category,
+                    "name": tool.name,
+                    "settings": tool
+                        .schema
+                        .as_ref()
+                        .map(|schema| schema.parameters.len()),
+                    "unavailable": tool.unavailable,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "listed": !tools.is_empty(),
+            "rc_astro": self.tools.host.rc_astro(),
+            "tools": tools,
+        })
     }
 
     /// Whether a new run may start; when it may not, the top bar says why.
@@ -1456,45 +1350,28 @@ impl Studio {
         true
     }
 
-    /// Starts a run of `psf-guard` and follows what it prints. With
-    /// `opens`, the run prepares a picture, and its store and document are
-    /// opened when it ends. Returns whether the run started: none starts
-    /// while another is under way.
-    pub(super) fn start_run(
-        &mut self,
-        command: Command,
-        opens: Option<(PathBuf, PathBuf)>,
-    ) -> bool {
-        if !self.may_start_run() {
-            return false;
-        }
-        let run = Arc::new(Mutex::new(Run {
-            line: "Starting…".to_string(),
-            done: None,
-            opens,
-            chains: None,
-            process: None,
-            stopped: false,
-            started: std::time::Instant::now(),
-            late: false,
-            store: self.tools.store.clone(),
-        }));
-        self.tools.run = Some(run.clone());
-        std::thread::spawn(move || {
-            let outcome = run_program(&run, command);
-            run.lock().expect("tool run").done = Some(outcome);
-        });
-        true
-    }
-
     /// Starts `job` on a thread of its own as the run in hand: it shows on
-    /// the progress line, and Stop stops the program it is running. With
-    /// `opens`, the job prepares a picture, and its store and document are
-    /// opened when it ends; without, the store is not opened again. Returns
-    /// whether the job started: none starts while a run is under way.
+    /// the progress line, and Stop stops it. With `opens`, the job prepares
+    /// a picture, and its store and document are opened when it ends;
+    /// without, the store is not opened again. Returns whether the job
+    /// started: none starts while a run is under way.
     pub(super) fn start_job(
         &mut self,
         opens: Option<(PathBuf, PathBuf)>,
+        job: impl FnOnce(&Arc<Mutex<Run>>) -> Result<(), String> + Send + 'static,
+    ) -> bool {
+        let late = opens.is_none();
+        self.start_run_of(opens, late, job)
+    }
+
+    /// [`Self::start_job`], saying whether the job leaves the store as it
+    /// is (`late`), as tool steps on a layer or the picture do. A job that
+    /// prepares the open picture's store again opens nothing and is not
+    /// late: the store is drawn again when it ends.
+    fn start_run_of(
+        &mut self,
+        opens: Option<(PathBuf, PathBuf)>,
+        late: bool,
         job: impl FnOnce(&Arc<Mutex<Run>>) -> Result<(), String> + Send + 'static,
     ) -> bool {
         if !self.may_start_run() {
@@ -1503,10 +1380,9 @@ impl Studio {
         let run = Arc::new(Mutex::new(Run {
             line: "Starting…".to_string(),
             done: None,
-            late: opens.is_none(),
+            late,
             opens,
             chains: None,
-            process: None,
             stopped: false,
             started: std::time::Instant::now(),
             store: self.tools.store.clone(),
@@ -1535,13 +1411,6 @@ impl Studio {
     }
 
     pub(super) fn follow_tools(&mut self) {
-        // PSF Guard installed since Studio started: its tools are listed now.
-        if !self.tools.listing_started
-            && let Some(binary) = self.psf_guard().filter(|binary| installed(binary))
-        {
-            self.tools.listing_started = true;
-            start_listing(binary, self.tools.listing.clone());
-        }
         if let Some(listed) = self.tools.listing.lock().expect("tool listing").take() {
             match listed {
                 Ok(tools) => self.tools.tools = tools,
@@ -2081,71 +1950,6 @@ pub(super) fn is_stopped(run: &Arc<Mutex<Run>>) -> bool {
 
 pub(super) fn set_line(run: &Arc<Mutex<Run>>, line: &str) {
     run.lock().expect("tool run").line = line.to_string();
-}
-
-/// Runs `command` for `run`, in a process group of its own so a stop
-/// reaches the tools it starts, with each line it prints as the run's
-/// line. A run stopped before is not started.
-pub(super) fn run_program(run: &Arc<Mutex<Run>>, mut command: Command) -> Result<(), String> {
-    if run.lock().expect("tool run").stopped {
-        return Err("stopped".to_string());
-    }
-    let program = command.get_program().to_string_lossy().into_owned();
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    hide_console(&mut command);
-    let child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    match child {
-        Err(error) => Err(format!("{program} did not start: {error}")),
-        Ok(mut child) => {
-            {
-                let mut state = run.lock().expect("tool run");
-                state.process = Some(child.id());
-                // A stop asked for before the program started.
-                if state.stopped {
-                    stop_process_tree(child.id());
-                }
-            }
-            // Both pipes are read at once: a program that fills one while
-            // the other is read would wait forever.
-            let errors = child.stderr.take().map(|stderr| {
-                std::thread::spawn(move || {
-                    BufReader::new(stderr)
-                        .lines()
-                        .map_while(Result::ok)
-                        .filter(|line| !line.trim().is_empty())
-                        .last()
-                })
-            });
-            if let Some(stdout) = child.stdout.take() {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    run.lock().expect("tool run").line = line.trim().to_string();
-                }
-            }
-            let last_error = errors.and_then(|reader| reader.join().ok()).flatten();
-            let waited = child.wait();
-            // The process is gone, so a later stop must not reach a group
-            // that has taken its number.
-            let stopped = {
-                let mut state = run.lock().expect("tool run");
-                state.process = None;
-                state.stopped
-            };
-            match waited {
-                _ if stopped => Err("stopped".to_string()),
-                Ok(status) if status.success() => Ok(()),
-                Ok(_) => Err(last_error.unwrap_or_else(|| "it failed".to_string())),
-                Err(error) => Err(error.to_string()),
-            }
-        }
-    }
 }
 
 impl Studio {
@@ -2738,40 +2542,6 @@ mod tests {
         assert_eq!(left, ["other.partial-1a2b", "picture.pgtiles"]);
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_studio_prefers_the_cli_next_to_it() {
-        let folder = tempfile::tempdir().unwrap();
-        let studio = folder.path().join("psf-studio.exe");
-        let app = folder.path().join("psf-guard.exe");
-        let cli = folder.path().join("psf-guard-cli.exe");
-        assert_eq!(nearby_psf_guard(&studio), None);
-        std::fs::write(&app, []).unwrap();
-        assert_eq!(nearby_psf_guard(&studio), Some(app));
-        std::fs::write(&cli, []).unwrap();
-        assert_eq!(nearby_psf_guard(&studio), Some(cli));
-    }
-
-    #[test]
-    fn a_studio_inside_psf_guard_runs_psf_guard_s_program() {
-        let folder = tempfile::tempdir().unwrap();
-        let contents = folder.path().join("PSF Guard.app/Contents");
-        let studio = contents.join("Helpers/PSF Studio.app/Contents/MacOS");
-        std::fs::create_dir_all(&studio).unwrap();
-        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
-        let program = contents.join("MacOS/psf-guard");
-        std::fs::write(&program, b"").unwrap();
-        assert_eq!(
-            super::enclosing_psf_guard(&studio.join("psf-studio")),
-            Some(program)
-        );
-        // A Studio on its own has no enclosing app.
-        let alone = folder
-            .path()
-            .join("PSF Studio.app/Contents/MacOS/psf-studio");
-        assert_eq!(super::enclosing_psf_guard(&alone), None);
-    }
-
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| name.to_string()).collect()
     }
@@ -3093,15 +2863,4 @@ mod prepared_record {
             assert_eq!(read(&store), None);
         }
     }
-}
-
-/// Whether `program` can be started: a file at a path, or a bare name found
-/// in one of the PATH's folders.
-fn installed(program: &std::path::Path) -> bool {
-    if program.components().count() > 1 {
-        return program.is_file();
-    }
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|folder| folder.join(program).is_file())
-    })
 }

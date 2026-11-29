@@ -16,11 +16,8 @@ use axum::{
     response::Response,
     Json,
 };
-use seiza_deconvolution::{
-    deconvolve_masked, ChannelDiagnostics, DeconvolutionConfig, ALGORITHM_VERSION,
-};
-use seiza_fits::{HeaderValue, WriteHeaderCard};
-use seiza_stacking::{write_processed_image_fits_f32, FitsFrame, LinearImage};
+use seiza_deconvolution::{DeconvolutionConfig, ALGORITHM_VERSION};
+use seiza_stacking::LinearImage;
 use seiza_stretch::{
     ColorStrategy, ImageShape, RobustStatistics, StretchAnalysis, StretchConfig, StretchModel,
     StretchParams, StretchPlan,
@@ -28,7 +25,6 @@ use seiza_stretch::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -40,7 +36,6 @@ use crate::server::state::AppState;
 pub use psf_studio_core::color::{StackStretchRequest, STRETCH_ANALYSIS_SAMPLES};
 
 const STRETCH_CACHE_VERSION: u32 = 2;
-const DECONVOLUTION_CACHE_VERSION: u32 = 1;
 
 const STRETCH_BYTES_PER_SAMPLE: u64 = 16;
 const DECONVOLUTION_BYTES_PER_SAMPLE: u64 = 40;
@@ -50,11 +45,15 @@ const LINEAR_WHITE_PERCENTILE: f64 = 0.999;
 /// previews and stretch runs key on it rather than on the crate version.
 pub(super) const SEIZA_STRETCH_OUTPUT_VERSION: &str = seiza_stretch::OUTPUT_VERSION;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct StackDeconvolutionResult {
-    pub config: DeconvolutionConfig,
-    pub channels: Vec<ChannelDiagnostics>,
-}
+// Deconvolution and the cache of its results are shared with PSF Studio.
+use psf_studio_core::tools::deconvolution::deconvolution_fits_path;
+pub use psf_studio_core::tools::deconvolution::StackDeconvolutionResult;
+pub(crate) use psf_studio_core::tools::deconvolution::{
+    apply_deconvolution, cached_deconvolution, store_deconvolution,
+};
+pub(super) use psf_studio_core::tools::deconvolution::{
+    deconvolution_cached, deconvolution_result,
+};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct StackViewProcessingRequest {
@@ -141,15 +140,6 @@ pub struct StackStretchInputRange {
     pub white: f32,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-struct CachedDeconvolution {
-    schema_version: u32,
-    deconvolution_id: String,
-    algorithm_version: u32,
-    config: DeconvolutionConfig,
-    channels: Vec<ChannelDiagnostics>,
-}
-
 pub(super) fn deconvolution_version() -> String {
     format!("algorithm-{ALGORITHM_VERSION}")
 }
@@ -160,21 +150,13 @@ pub(crate) fn deconvolution_cache_id(
     source_revision: &str,
     config: &DeconvolutionConfig,
 ) -> Result<String, AppError> {
-    let encoded = crate::remote_work::steps::identity_json(config).map_err(|error| {
-        AppError::InternalError(format!("Failed to encode deconvolution request: {error}"))
-    })?;
-    let mut hasher = Sha256::new();
-    hasher.update(database_id.as_bytes());
-    hasher.update(source_key.as_bytes());
-    hasher.update(source_revision.as_bytes());
-    hasher.update(DECONVOLUTION_CACHE_VERSION.to_le_bytes());
-    hasher.update(ALGORITHM_VERSION.to_le_bytes());
-    hasher.update(encoded);
-    let mut id = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(&mut id, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    Ok(id)
+    psf_studio_core::tools::deconvolution::deconvolution_cache_id(
+        database_id,
+        source_key,
+        source_revision,
+        config,
+    )
+    .map_err(AppError::InternalError)
 }
 
 pub(crate) fn default_linear_config() -> StretchConfig {
@@ -2588,150 +2570,6 @@ fn render_fits_variant(
     })
 }
 
-/// A stack's deconvolution from the cache a channel card and a color build
-/// share, when it is there: the restored image and what deconvolution did.
-/// Marks the entry as used now: the janitor keeps a deconvolution a week
-/// past its last use, and the result that will name it may not be written
-/// yet.
-pub(crate) fn cached_deconvolution(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> Result<Option<(FitsFrame, StackDeconvolutionResult)>, String> {
-    touch_dir(&deconvolution_dir(stack_root, deconvolution_id));
-    let fits = deconvolution_fits_path(stack_root, deconvolution_id);
-    let Some(result) =
-        deconvolution_result(stack_root, deconvolution_id, request).filter(|_| fits.is_file())
-    else {
-        return Ok(None);
-    };
-    let frame = crate::image_io::open_linear_frame(&fits).map_err(|error| error.to_string())?;
-    Ok(Some((frame, result)))
-}
-
-/// What a cached deconvolution did, read from its manifest alone. The
-/// restored FITS may be gone.
-pub(super) fn deconvolution_result(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> Option<StackDeconvolutionResult> {
-    std::fs::read(deconvolution_manifest_path(stack_root, deconvolution_id))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<CachedDeconvolution>(&bytes).ok())
-        .filter(|cached| {
-            cached.schema_version == DECONVOLUTION_CACHE_VERSION
-                && cached.algorithm_version == ALGORITHM_VERSION
-                && cached.deconvolution_id == deconvolution_id
-                && cached.config == request
-        })
-        .map(|cached| StackDeconvolutionResult {
-            config: cached.config,
-            channels: cached.channels,
-        })
-}
-
-/// Whether a stack's deconvolution is in the shared cache, without reading
-/// its pixels.
-pub(super) fn deconvolution_cached(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    request: DeconvolutionConfig,
-) -> bool {
-    deconvolution_fits_path(stack_root, deconvolution_id).is_file()
-        && deconvolution_result(stack_root, deconvolution_id, request).is_some()
-}
-
-/// File a stack's deconvolution in the cache a channel card and a color
-/// build share, so the next one that asks for it reads it.
-pub(crate) fn store_deconvolution(
-    stack_root: &FsPath,
-    deconvolution_id: &str,
-    restored: &LinearImage,
-    source_headers: &[(String, HeaderValue)],
-    result: &StackDeconvolutionResult,
-) -> Result<(), String> {
-    let fits = deconvolution_fits_path(stack_root, deconvolution_id);
-    let parent = fits
-        .parent()
-        .ok_or_else(|| "Processed stack FITS path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let temporary = fits.with_extension(format!("{}.tmp.fits", super::temporary_tag()));
-    write_processed_image_fits_f32(
-        &temporary,
-        restored,
-        source_headers,
-        &deconvolution_cards(result.config),
-    )
-    .map_err(|error| error.to_string())?;
-    std::fs::rename(&temporary, &fits).map_err(|error| error.to_string())?;
-    write_json_atomic(
-        &deconvolution_manifest_path(stack_root, deconvolution_id),
-        &CachedDeconvolution {
-            schema_version: DECONVOLUTION_CACHE_VERSION,
-            deconvolution_id: deconvolution_id.into(),
-            algorithm_version: ALGORITHM_VERSION,
-            config: result.config,
-            channels: result.channels.clone(),
-        },
-    )
-}
-
-pub(crate) fn apply_deconvolution(
-    image: &LinearImage,
-    request: DeconvolutionConfig,
-) -> Result<(LinearImage, StackDeconvolutionResult), String> {
-    let result = deconvolve_masked(
-        &image.data,
-        image.width,
-        image.height,
-        image.channels,
-        &request,
-    )
-    .map_err(|error| error.to_string())?;
-    let diagnostics = result.channels;
-    let restored = LinearImage::new(image.width, image.height, image.channels, result.data)
-        .map_err(|error| error.to_string())?;
-    Ok((
-        restored,
-        StackDeconvolutionResult {
-            config: request,
-            channels: diagnostics,
-        },
-    ))
-}
-
-fn deconvolution_cards(request: DeconvolutionConfig) -> Vec<WriteHeaderCard> {
-    vec![
-        WriteHeaderCard::new("SEIZADC", HeaderValue::String("RL-GAUSS".into()))
-            .with_comment("Seiza deconvolution method"),
-        WriteHeaderCard::new("SEIZATRF", HeaderValue::String("LINEAR".into()))
-            .with_comment("linear sample transfer"),
-        WriteHeaderCard::new(
-            "DCFWHM",
-            HeaderValue::Float(f64::from(request.psf_fwhm_pixels)),
-        )
-        .with_comment("Gaussian PSF FWHM in pixels"),
-        WriteHeaderCard::new(
-            "DCITER",
-            HeaderValue::Integer(i64::try_from(request.iterations).unwrap_or(i64::MAX)),
-        )
-        .with_comment("Richardson-Lucy iterations"),
-        WriteHeaderCard::new("DCAMT", HeaderValue::Float(f64::from(request.amount)))
-            .with_comment("restored estimate blend"),
-        WriteHeaderCard::new(
-            "DCNOISE",
-            HeaderValue::Float(f64::from(request.noise_fraction)),
-        )
-        .with_comment("channel-relative damping floor"),
-        WriteHeaderCard::new(
-            "DCMAXCOR",
-            HeaderValue::Float(f64::from(request.max_correction)),
-        )
-        .with_comment("per-iteration correction limit"),
-    ]
-}
-
 pub async fn get_stack_stretch_image(
     ctx: DbContext,
     Path((_db_id, stretch_id)): Path<(String, String)>,
@@ -2927,22 +2765,6 @@ fn stretch_stars_original_preview_path(stack_root: &FsPath, stretch_id: &str) ->
     stretch_dir(stack_root, stretch_id).join("stars-original.png")
 }
 
-fn deconvolution_dir(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    crate::server::storage::stack_folder(
-        stack_root,
-        crate::server::storage::stack_kind::DECONVOLUTION,
-    )
-    .join(deconvolution_id)
-}
-
-fn deconvolution_manifest_path(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    deconvolution_dir(stack_root, deconvolution_id).join("manifest.json")
-}
-
-fn deconvolution_fits_path(stack_root: &FsPath, deconvolution_id: &str) -> PathBuf {
-    deconvolution_dir(stack_root, deconvolution_id).join("deconvolved.fits")
-}
-
 fn stretch_artifacts_exist(
     stack_root: &FsPath,
     stretch_id: &str,
@@ -2964,24 +2786,7 @@ fn stretch_artifacts_exist(
 }
 
 pub(super) fn write_json_atomic(path: &FsPath, value: &impl Serialize) -> Result<(), String> {
-    // Windows cannot replace a just-persisted file while another writer still
-    // holds its returned handle. Keep publication and handle close together.
-    static PUBLICATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = PUBLICATION_LOCK.lock().map_err(|error| error.to_string())?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| "Stretch manifest path has no parent".to_string())?;
-    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
-    let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
-    temporary
-        .write_all(&bytes)
-        .map_err(|error| error.to_string())?;
-    temporary
-        .persist(path)
-        .map(|_| ())
-        .map_err(|error| error.to_string())
+    psf_studio_core::tools::write_json_atomic(path, value)
 }
 
 /// What a 202 poll answer carries: where the run stands. While it waits for

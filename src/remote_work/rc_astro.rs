@@ -6,7 +6,7 @@
 //! stars. The server picks the schema, so every worker that claims the task
 //! runs the same tool version, which is part of the result's cache identity.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use seiza_stacking::{ExternalToolRequest, ExternalToolSchema, LinearImage, RcAstroCli};
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,7 @@ pub const INPUT: &str = "input.fits";
 pub const PROCESSED: &str = "processed.fits";
 pub const STARS: &str = "stars.fits";
 
-/// The tools PSF Guard runs, in the order a chain runs them.
-pub const TOOLS: [&str; 3] = ["bxt", "nxt", "sxt"];
+pub use psf_studio_core::tools::rc_astro_program::TOOLS;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepSpec {
@@ -35,113 +34,17 @@ pub struct StepResult {
     pub warnings: Vec<String>,
 }
 
+// Finding rc-astro and reading its tools is shared with PSF Studio.
+pub use psf_studio_core::tools::rc_astro_program::{
+    probe, searched_places, standard_installs, turned_off,
+};
+
 /// The installed rc-astro: the one `executable` gives, else the one
 /// `PSF_GUARD_RC_ASTRO` gives, else the first on `PATH`, else the first
 /// standard install (see [`standard_installs`]).
 /// `PSF_GUARD_RC_ASTRO=off` leaves rc-astro to the connected workers.
 pub fn locate(executable: Option<&Path>) -> Option<RcAstroCli> {
-    let variable = std::env::var_os("PSF_GUARD_RC_ASTRO").filter(|path| !path.is_empty());
-    if executable.is_none() && turned_off() {
-        return None;
-    }
-    // A service unit often runs with a minimal PATH; PSF_GUARD_RC_ASTRO
-    // gives the executable directly.
-    let configured = executable
-        .map(Path::to_path_buf)
-        .or_else(|| variable.map(PathBuf::from));
-    let located = match configured {
-        Some(path) => Some(RcAstroCli::with_executable(path)),
-        // An app opened from the Finder, the Dock or the Start menu, and a
-        // service, get a PATH without the folders a terminal adds, so the
-        // installers' own folders are tried too.
-        None => RcAstroCli::locate().or_else(|| {
-            standard_installs(std::env::consts::OS, &|name| std::env::var_os(name))
-                .into_iter()
-                .find(|candidate| candidate.is_file())
-                .map(RcAstroCli::with_executable)
-        }),
-    };
-    located.map(|cli| cli.with_host(host_identity()))
-}
-
-/// Whether `PSF_GUARD_RC_ASTRO=off` leaves rc-astro to the connected
-/// workers.
-pub fn turned_off() -> bool {
-    std::env::var_os("PSF_GUARD_RC_ASTRO").is_some_and(|value| value.eq_ignore_ascii_case("off"))
-}
-
-/// Where rc-astro is on `os` when it is not on `PATH`, in the order tried:
-/// the folders a terminal's `PATH` usually has, in that order, then the
-/// installer's own folder, which a link in one of them usually points to.
-/// `variable` reads an environment variable.
-pub fn standard_installs(
-    os: &str,
-    variable: &dyn Fn(&str) -> Option<std::ffi::OsString>,
-) -> Vec<PathBuf> {
-    let home = || {
-        variable("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from)
-    };
-    match os {
-        "macos" => [
-            Some(PathBuf::from("/opt/homebrew/bin/rc-astro")),
-            Some(PathBuf::from("/usr/local/bin/rc-astro")),
-            Some(PathBuf::from("/Applications/RC-Astro/CLI/rc-astro")),
-            home().map(|home| home.join("Applications/RC-Astro/CLI/rc-astro")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-        "windows" => {
-            let mut found: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432"]
-                .into_iter()
-                .filter_map(|name| variable(name).filter(|folder| !folder.is_empty()))
-                .map(|folder| {
-                    PathBuf::from(folder)
-                        .join("RC-Astro")
-                        .join("CLI")
-                        .join("rc-astro.exe")
-                })
-                .collect();
-            found.dedup();
-            found
-        }
-        // install.sh links /usr/local/bin/rc-astro to /opt/rc-astro.
-        _ => [
-            home().map(|home| home.join(".local/bin/rc-astro")),
-            Some(PathBuf::from("/usr/local/bin/rc-astro")),
-            Some(PathBuf::from("/opt/rc-astro/rc-astro")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-    }
-}
-
-/// Where [`locate`] looks when nothing names the executable, for a message
-/// that says rc-astro was not found.
-pub fn searched_places() -> String {
-    let installs = standard_installs(std::env::consts::OS, &|name| std::env::var_os(name));
-    let installs: Vec<String> = installs
-        .iter()
-        .map(|path| path.display().to_string())
-        .collect();
-    format!("PATH, {}", installs.join(", "))
-}
-
-/// Every tool's live schema, and the last problem reading one. Spawns
-/// short-lived processes.
-pub fn probe(cli: &RcAstroCli) -> (Vec<ExternalToolSchema>, Option<String>) {
-    let mut tools = Vec::new();
-    let mut problem = None;
-    for tool in TOOLS {
-        match cli.tool_schema(tool) {
-            Ok(schema) => tools.push(schema),
-            Err(error) => problem = Some(error.to_string()),
-        }
-    }
-    (tools, problem)
+    psf_studio_core::tools::rc_astro_program::locate(executable, &host_identity())
 }
 
 /// Write an image for a task, through a temporary file.
@@ -886,6 +789,7 @@ exit 77"#,
 mod tests {
     use super::*;
     use std::ffi::OsString;
+    use std::path::PathBuf;
 
     fn environment(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let pairs: Vec<(String, String)> = pairs

@@ -259,8 +259,8 @@ fn edited_file(document: &Document) -> Option<(PathBuf, String)> {
     }
 }
 
-/// The stacks a picture was made from, from the sources `psf-guard studio`
-/// wrote beside it.
+/// The stacks a picture was made from, from the sources folder written
+/// beside it when it was prepared.
 fn stacks_of(document: &Path) -> Value {
     let Some(stem) = document.file_stem() else {
         return json!([]);

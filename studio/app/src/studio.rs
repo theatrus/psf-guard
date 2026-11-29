@@ -51,9 +51,6 @@ pub struct Options {
     /// A PSF-Studio document to open with the store, in place of PSF
     /// Guard's default flow over the store's inputs.
     pub document: Option<PathBuf>,
-    /// The `psf-guard` program, which lists the processing tools and
-    /// prepares a store again when a person runs them.
-    pub psf_guard: Option<PathBuf>,
     /// Where the benchmark writes PNG captures of selected frames.
     pub capture_prefix: Option<PathBuf>,
     /// Where to write how far the CPU render of the picture's sampled
@@ -76,7 +73,6 @@ impl Default for Options {
             open: None,
             example: false,
             document: None,
-            psf_guard: None,
             output: String::new(),
             parity_report: None,
         }
@@ -2408,6 +2404,8 @@ fn adopt(document: &mut Document) {
 mod auto_run;
 #[path = "brush.rs"]
 mod brush;
+#[path = "calibrate.rs"]
+mod calibrate;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;
@@ -2423,6 +2421,8 @@ mod history;
 mod inspector;
 #[path = "late_tools.rs"]
 mod late_tools;
+#[path = "local_tools.rs"]
+mod local_tools;
 #[path = "loupe.rs"]
 mod loupe;
 #[path = "open.rs"]

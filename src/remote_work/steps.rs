@@ -10,119 +10,12 @@
 
 use serde::{Deserialize, Serialize};
 
-/// What a step does. The order here is the order a chain runs them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Category {
-    Sharpen,
-    Denoise,
-    StarRemoval,
-}
-
-impl Category {
-    pub const ALL: [Category; 3] = [Self::Sharpen, Self::Denoise, Self::StarRemoval];
-
-    /// The category as a person reads it.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Sharpen => "Sharpening",
-            Self::Denoise => "Noise reduction",
-            Self::StarRemoval => "Star removal",
-        }
-    }
-}
-
-/// What runs a provider's steps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    /// RC-Astro's standalone `rc-astro` CLI; the provider's key is the
-    /// subcommand.
-    RcAstro,
-    /// Seiza's noise model, through ONNX Runtime.
-    SeizaNoiseModel,
-}
-
-/// One provider of one category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Provider {
-    /// The provider's key in a stored step, an offer and a task. The
-    /// RC-Astro keys are the tool names stored steps have always used.
-    pub key: &'static str,
-    pub category: Category,
-    /// The provider's name, for a message before any machine has reported
-    /// its own.
-    pub name: &'static str,
-    pub engine: Engine,
-}
-
-/// Every provider, in the order a chain runs their categories and a picker
-/// lists them.
-pub const PROVIDERS: [Provider; 4] = [
-    Provider {
-        key: "bxt",
-        category: Category::Sharpen,
-        name: "RC-Astro BlurXTerminator",
-        engine: Engine::RcAstro,
-    },
-    Provider {
-        key: "nxt",
-        category: Category::Denoise,
-        name: "RC-Astro NoiseXTerminator",
-        engine: Engine::RcAstro,
-    },
-    Provider {
-        key: super::noise_model::TOOL,
-        category: Category::Denoise,
-        name: super::noise_model::NAME,
-        engine: Engine::SeizaNoiseModel,
-    },
-    Provider {
-        key: "sxt",
-        category: Category::StarRemoval,
-        name: "RC-Astro StarXTerminator",
-        engine: Engine::RcAstro,
-    },
-];
-
-/// The provider with this key.
-pub fn provider(key: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|provider| provider.key == key)
-}
-
-/// The category a provider key belongs to.
-pub fn category_of(key: &str) -> Option<Category> {
-    provider(key).map(|provider| provider.category)
-}
-
-/// Whether a provider is one of RC-Astro's tools.
-pub fn is_rc_astro(key: &str) -> bool {
-    provider(key).is_some_and(|found| found.engine == Engine::RcAstro)
-}
-
-thread_local! {
-    /// Whether this thread is encoding a value for an identity.
-    static FOR_IDENTITY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether a step being serialized on this thread is part of an identity.
-pub fn encoding_identity() -> bool {
-    FOR_IDENTITY.with(std::cell::Cell::get)
-}
-
-/// `value` as JSON for a cache or job identity. A step in it is encoded as
-/// it was before providers, `{"tool", "parameters"}`, so every identity
-/// made then is the one made now: a color job, a stretch, an emission
-/// input. Use this, not `serde_json::to_vec`, wherever the bytes are hashed.
-pub fn identity_json<T: Serialize + ?Sized>(value: &T) -> serde_json::Result<Vec<u8>> {
-    struct Reset(bool);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            FOR_IDENTITY.with(|flag| flag.set(self.0));
-        }
-    }
-    let _reset = Reset(FOR_IDENTITY.with(|flag| flag.replace(true)));
-    serde_json::to_vec(value)
-}
+// The categories, the providers and the encoding of a step for an identity
+// are shared with PSF Studio.
+pub use psf_studio_core::tools::steps::{
+    category_of, encoding_identity, identity_json, is_rc_astro, provider, Category, Engine,
+    Provider, PROVIDERS,
+};
 
 /// One provider a worker can run: its schema gives the name, the version
 /// that identifies its output, whether it is licensed, and its parameters.
@@ -290,18 +183,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn providers_list_one_category_after_another_in_run_order() {
-        let categories: Vec<Category> = PROVIDERS.iter().map(|found| found.category).collect();
-        let mut sorted = categories.clone();
-        sorted.sort();
-        assert_eq!(categories, sorted);
+    fn the_noise_model_is_the_provider_the_shared_list_names() {
+        use psf_studio_core::tools::steps::{NOISE_MODEL, NOISE_MODEL_NAME};
+        assert_eq!(super::super::noise_model::TOOL, NOISE_MODEL);
+        assert_eq!(super::super::noise_model::NAME, NOISE_MODEL_NAME);
+        let listed = provider(NOISE_MODEL).unwrap();
+        assert_eq!(listed.engine, Engine::SeizaNoiseModel);
         assert_eq!(category_of("nxt"), Some(Category::Denoise));
-        assert_eq!(category_of("noise-model"), Some(Category::Denoise));
-        assert_eq!(category_of("gxt"), None);
-        // The stored spelling of a category.
-        assert_eq!(
-            serde_json::to_string(&Category::StarRemoval).unwrap(),
-            "\"star_removal\""
-        );
     }
 }
