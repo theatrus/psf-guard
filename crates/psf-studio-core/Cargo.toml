@@ -17,6 +17,10 @@ description = "What PSF Guard and PSF Studio share: the Studio document model, i
 # so the feature links nothing native. PSF Guard turns it on; PSF Studio
 # does once it runs the model itself.
 noise-model = ["dep:seiza-model", "dep:dirs", "dep:rayon"]
+# Color calibration against Gaia and the plate solve of a stack file
+# (`calibration`): they read Seiza's catalogs through the `seiza` crate,
+# which seiza-compose already builds.
+calibration = ["dep:seiza", "dep:tracing"]
 
 [dependencies]
 anyhow = "1.0"
@@ -26,6 +30,11 @@ thiserror = "2"
 half = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 sha2 = "0.11"
+# Catalogs, plate solving and the WCS, for `calibration`. In PSF Studio's
+# workspace it is patched to the commit seiza-compose is pinned to, so the
+# two agree on their types.
+seiza = { version = "0.58.0", optional = true }
+tracing = { version = "0.1", optional = true }
 seiza-background = "0.4.0"
 # Pinned to the Seiza commit on main that added it, as PSF Guard and PSF
 # Studio pin it, until a release has it.

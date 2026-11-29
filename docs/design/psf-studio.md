@@ -3215,9 +3215,14 @@ channels the store did not have. A document whose stars layers show no
 stars says so under the Recipe menu. Without a star removal tool the
 status line says what is missing.
 
-**Gaia calibration of R, G and B** runs in the store preparation
-(`calibrate_colors` in `src/commands/studio_sources.rs`, on the shared step
-`color_steps::measure_color_gains`):
+**Gaia calibration of R, G and B** runs in the store preparation. Since
+2026-11-28 the code is in the crate both programs build,
+`psf_studio_core::calibration` (behind the crate's `calibration` feature,
+which adds the `seiza` crate that seiza-compose already builds), so PSF
+Studio can calibrate without the `psf-guard` program:
+`calibration::calibrate_colors` is the hook `prepare_store` takes, on the
+shared step `calibration::measure_color_gains`, and
+`calibrate_colors` in `src/commands/studio_sources.rs` calls it.
 
 - `studio-sources` fetches the plate solve of the first stack's reference
   frame, asking the server to solve it when it has none, and keeps it in
@@ -3236,6 +3241,29 @@ status line says what is missing.
 
 On the Sh2-157 stacks: the reference frame solved with 278 stars at
 0.31 arcsec RMS, and 523 Gaia stars gave red x1.027 and blue x1.303.
+
+A picture from stack files has no server to solve its first stack, so
+`calibration::solve_stack_file` solves the file with Seiza
+(`seiza::image_solve::solve_image`): around a pointing a person gives,
+else with what the file's header says, else blind. On M 27's red stack it
+found 492 stars at 0.57 arcsec RMS in under a second, and the preparation
+then calibrated red, green and blue from 44 Gaia stars (red x1.628, blue
+x0.927).
+
+The catalogs are files on this computer, found in Seiza's standard places
+(`seiza::data_paths`): the catalog's environment variable, beside the
+program, then the folder `seiza setup` and PSF Guard's Settings install
+into (`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on a Mac,
+or `SEIZA_CATALOG_DIR`). Calibration reads `stars-gaia-photometry.bin`;
+solving a stack file reads a star catalog such as
+`stars-deep-gaia17.bin`, and `blind-gaia16.idx` when the file records no
+pointing. A PSF Guard that installed its catalogs with default settings on
+the same computer is therefore found with nothing to set up; one with its
+own catalog folder is not, until Studio is told the folder
+(`calibration::GaiaSource::At`). When a catalog is missing, the reason
+names the file and the folders that were searched, and
+`calibration::catalog_files` lists each catalog with whether it is
+installed, for a settings page that is not built yet.
 
 **The star stretch** is the step “Star stretch” in the Stretch stage, with
 an amount from 0 to 8. The RGB stars part adds it. The preparation runs

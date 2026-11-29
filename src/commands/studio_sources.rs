@@ -123,16 +123,17 @@ fn title_of_sources(folder: &Path) -> String {
         .unwrap_or_else(|| crate::studio::UNTITLED_PICTURE.to_string())
 }
 
-/// The file in a sources folder that holds the plate solve of the first
-/// stack's reference frame, with the stack it solves.
-const SOLVE_FILE: &str = "reference-solve.json";
+/// A sources folder's plate solve of its first stack, which the crate PSF
+/// Studio shares reads and writes.
+use psf_studio_core::calibration::SOLVE_FILE;
 
 /// The identity of a stack as a solve records it: a solve is used only for
 /// the stack it was made for.
 fn stack_identity(stack: &StackColorSource) -> String {
-    format!(
-        "{}:{}:{}",
-        stack.job_id, stack.group_index, stack.artifact_revision
+    psf_studio_core::calibration::stack_identity(
+        &stack.job_id,
+        stack.group_index as u64,
+        &stack.artifact_revision,
     )
 }
 
@@ -141,23 +142,9 @@ fn stack_identity(stack: &StackColorSource) -> String {
 fn write_solve(
     folder: &Path,
     stack: &StackColorSource,
-    solution: &crate::astrometry::AstrometrySolutionResponse,
+    solution: &impl serde::Serialize,
 ) -> Result<()> {
-    let record = serde_json::json!({ "stack": stack_identity(stack), "solution": solution });
-    write_atomically(&folder.join(SOLVE_FILE), serde_json::to_string(&record)?)
-}
-
-/// The plate solve kept for `stack`, if one was made for it.
-fn read_solve(
-    folder: &Path,
-    stack: &StackColorSource,
-) -> Option<crate::astrometry::AstrometrySolutionResponse> {
-    let text = std::fs::read_to_string(folder.join(SOLVE_FILE)).ok()?;
-    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if record["stack"].as_str() != Some(stack_identity(stack).as_str()) {
-        return None;
-    }
-    serde_json::from_value(record["solution"].clone()).ok()
+    psf_studio_core::calibration::write_solve(folder, &stack_identity(stack), solution)
 }
 
 /// The files in a sources folder that list its channel stacks and where
@@ -245,34 +232,30 @@ pub fn studio_files(options: StudioFilesOptions) -> Result<()> {
             .with_context(|| format!("reading {}", listing.display()))?,
     )
     .with_context(|| format!("reading {}", listing.display()))?;
-    let solver = crate::astrometry::AstrometryContext::new(Default::default());
+    // Seiza solves around the pointing a person gave, and otherwise with
+    // what the file's header says of where it points, or blind.
     let hint = options
         .pointing
-        .map(|(ra, dec, scale)| crate::astrometry::PixelSolveHint {
-            center: (ra, dec),
-            scale_arcsec_per_pixel: scale,
-            source: "command_line",
+        .map_or_else(Default::default, |(ra, dec, scale)| {
+            psf_studio_core::calibration::PointingHint {
+                center: Some((ra, dec)),
+                scale_arcsec_per_pixel: Some(scale),
+            }
         });
     let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
-    match solver.solve_stack(0, &first, None, hint) {
-        Ok(analysis) => match analysis.solution {
-            Some(solution) => {
-                write_solve(&folder, &stacks[0], &solution)?;
-                println!(
-                    "Plate solve of {}: {} stars, {:.2} arcsec RMS",
-                    stacks[0].label, solution.matched_stars, solution.rms_arcsec
-                );
-            }
-            None => println!(
-                "{} could not be plate solved{}; colors stay uncalibrated. \
-                 Give --pointing when the file records no pointing",
-                stacks[0].label,
-                analysis
-                    .error
-                    .map_or_else(String::new, |error| format!(" ({error})"))
-            ),
-        },
-        Err(error) => println!("No plate solve of {}: {error}", stacks[0].label),
+    match psf_studio_core::calibration::solve_stack_file(&first, hint, None) {
+        Ok(solution) => {
+            write_solve(&folder, &stacks[0], &solution)?;
+            println!(
+                "Plate solve of {}: {} stars, {:.2} arcsec RMS",
+                stacks[0].label, solution.matched_stars, solution.rms_arcsec
+            );
+        }
+        Err(error) => println!(
+            "{} could not be plate solved ({error}); colors stay uncalibrated. \
+             Give --pointing when the file records no pointing",
+            stacks[0].label
+        ),
     }
 
     prepare_store(
@@ -569,92 +552,26 @@ fn calibrate_colors(
     folder: &Path,
     document: &Document,
 ) -> Calibration {
-    use crate::server::stack_preview::color_calibration::StackColorCalibrationOutcome as Outcome;
-    use crate::studio::{flow_operations, StageKind};
-
-    const RGB: [StackColorRole; 3] = [
-        StackColorRole::Red,
-        StackColorRole::Green,
-        StackColorRole::Blue,
-    ];
-    let step = document
-        .stage(StageKind::Linear)
-        .steps
-        .iter()
-        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
-    if step.is_some_and(|step| !step.enabled) {
-        return Calibration::NotAsked;
-    }
-    let [Some(red), Some(green), Some(blue)] = RGB.map(|role| prepared.stacked(role)) else {
-        return Calibration::NotAsked;
+    use psf_studio_core::calibration::{FirstStack, GaiaSource, SkyLayout};
+    let first = FirstStack {
+        identity: stack_identity(&stacks[0]),
+        layout: stacks[0]
+            .sky_orientation
+            .as_ref()
+            .map(|orientation| SkyLayout {
+                source: orientation.source.clone(),
+                output_width: orientation.output_width,
+                output_height: orientation.output_height,
+                source_to_output: orientation.source_to_output,
+            }),
     };
-    let settings: crate::server::stack_preview::color_calibration::StackColorCalibration =
-        match step.map(|step| &step.kind) {
-            Some(crate::studio::StepKind::Operation { settings, .. }) if !settings.is_null() => {
-                match serde_json::from_value(settings.clone()) {
-                    Ok(settings) => settings,
-                    Err(error) => {
-                        return Calibration::Skipped {
-                            why: format!("the Color calibration step's settings: {error}"),
-                        }
-                    }
-                }
-            }
-            _ => Default::default(),
-        };
-    if !settings.enabled {
-        return Calibration::NotAsked;
-    }
-    let Some(orientation) = stacks[0].sky_orientation.as_ref() else {
-        return Calibration::Skipped {
-            why: "the first stack records no sky layout".into(),
-        };
-    };
-    // A mosaic's grid is the canvas, which its reference frame's solve
-    // does not cover; PSF Guard calibrates a mosaic with the canvas's own
-    // solve, which Studio does not make yet.
-    if crate::server::stack_preview::canvas_astrometry::is_mosaic(Some(orientation)) {
-        return Calibration::Skipped {
-            why: "a mosaic needs a solve of its canvas, which Studio does not make yet".into(),
-        };
-    }
-    let Some(solution) = read_solve(folder, &stacks[0]) else {
-        return Calibration::Skipped {
-            why: "the sources have no plate solve of the first stack".into(),
-        };
-    };
-    let service = crate::astrometry::AstrometryContext::new(Default::default());
-    let catalog = match service.gaia_photometry_catalog() {
-        Ok((catalog, _)) => catalog,
-        Err(error) => {
-            return Calibration::Skipped {
-                why: format!("Gaia colors: {error}"),
-            }
-        }
-    };
-    let measured = crate::color_steps::measure_color_gains(
-        [&red, &green, &blue],
-        &solution,
-        orientation,
-        &catalog,
-        &settings,
-    );
-    match (measured.outcome, measured.gains) {
-        (Outcome::Calibrated(report), Some(gains)) => {
-            for (role, gain) in RGB.into_iter().zip(gains) {
-                prepared.scale_channel(role, gain);
-            }
-            Calibration::Done {
-                neutral_sky: settings.neutralize_background,
-                gains,
-                stars: report.stars_used,
-            }
-        }
-        (Outcome::Skipped(skip), _) => Calibration::Skipped { why: skip.detail },
-        (Outcome::Calibrated(_), None) => Calibration::Skipped {
-            why: "no gains were measured".into(),
-        },
-    }
+    psf_studio_core::calibration::calibrate_colors(
+        prepared,
+        &first,
+        folder,
+        document,
+        &GaiaSource::Standard,
+    )
 }
 
 /// Where a picture's channel stacks come from.

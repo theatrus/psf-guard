@@ -29,6 +29,7 @@ seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09
 # The Seiza crates PSF Guard's source and the app use from crates.io, taken
 # from the same commit as seiza-compose so the two agree on their types.
 [patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 seiza-core = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }

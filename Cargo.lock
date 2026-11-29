@@ -4675,6 +4675,7 @@ dependencies = [
  "dirs",
  "half",
  "rayon",
+ "seiza",
  "seiza-background",
  "seiza-compose",
  "seiza-deconvolution",
@@ -4689,6 +4690,7 @@ dependencies = [
  "sha2 0.11.1",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
  "uuid",
 ]
 

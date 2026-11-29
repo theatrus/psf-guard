@@ -1515,6 +1515,39 @@ impl RegionReader for RegisteredChannels {
     }
 }
 
+#[cfg(all(test, feature = "calibration"))]
+impl RegisteredChannels {
+    /// Channels of one level each, as stacked, for the calibration tests.
+    pub(crate) fn flat_for_tests(
+        width: usize,
+        height: usize,
+        channels: &[(StackColorRole, f32)],
+    ) -> Self {
+        Self {
+            shape: ImageShape {
+                width,
+                height,
+                channels: channels.len(),
+            },
+            planes: channels
+                .iter()
+                .map(|(_, level)| vec![*level; width * height])
+                .collect(),
+            names: channels
+                .iter()
+                .map(|(role, _)| role_name(*role).expect("a role with a name"))
+                .collect(),
+            placements: Vec::new(),
+            backgrounds: Vec::new(),
+            tools: Vec::new(),
+            continuum: Vec::new(),
+            states: BTreeMap::new(),
+            starless: BTreeMap::new(),
+            strengths: BTreeMap::new(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

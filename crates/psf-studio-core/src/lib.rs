@@ -10,6 +10,9 @@
 //!   background extraction, display stretches.
 //! - [`prepare`]: preparing a picture: a tile store from channel stacks and
 //!   a document.
+//! - `calibration` (with the `calibration` feature): color calibration of
+//!   red, green and blue against Gaia, the plate solve it rests on, and
+//!   where the catalogs are.
 //! - [`studio`]: the Studio document model, its tile store and flows.
 //! - [`image_steps`]: the contract of a step on an image: shapes, regions
 //!   and sample domains.
@@ -18,6 +21,8 @@
 //!   model as a processing tool, through ONNX Runtime.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
 
+#[cfg(feature = "calibration")]
+pub mod calibration;
 pub mod channels;
 pub mod color;
 pub mod image_io;
