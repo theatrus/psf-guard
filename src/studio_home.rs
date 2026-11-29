@@ -414,7 +414,11 @@ fn copy_file(source: &Path, target: &Path) -> Result<()> {
     let copy = || -> Result<()> {
         std::fs::copy(source, &temporary)
             .with_context(|| format!("copying {} to {}", source.display(), folder.display()))?;
-        std::fs::File::open(&temporary)?.sync_all()?;
+        // Windows flushes a file only through a handle opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)?
+            .sync_all()?;
         std::fs::rename(&temporary, target).with_context(|| format!("writing {}", target.display()))
     };
     copy().inspect_err(|_| {
