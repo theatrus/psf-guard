@@ -15,6 +15,8 @@
 //!   and sample domains.
 //! - [`image_io`]: reading a FITS or XISF frame, on one physical scale.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
+//! - [`tools`]: the processing tools on linear images, the cache of their
+//!   results, and what runs them.
 
 pub mod channels;
 pub mod color;
@@ -23,6 +25,7 @@ pub mod image_steps;
 pub mod prepare;
 pub mod studio;
 pub mod studio_frames;
+pub mod tools;
 
 /// The built-in color pipeline, which PSF Guard's seeded "Default" setup
 /// starts with and a new Studio picture starts from: background extraction,

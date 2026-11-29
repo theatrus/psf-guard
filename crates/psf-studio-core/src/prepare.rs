@@ -507,6 +507,85 @@ pub const SOURCES_FILE: &str = "sources.json";
 /// identity, for stacks read in place rather than downloaded.
 pub const PATHS_FILE: &str = "paths.json";
 
+/// The name of a channel stack in a picture's sources folder. One stack
+/// job can hold several channels, one per group.
+pub fn stack_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}.fits")
+}
+
+/// The name of a stack's clipping map in a picture's sources folder.
+pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}-clipped.fits")
+}
+
+/// One stack a sources folder lists, as [`prepare_store`] takes it: where
+/// its file is, and what its tools' results and the store are keyed by.
+/// The file is the one [`PATHS_FILE`] gives for the stack, for a stack
+/// read in place, or the one downloaded to the folder.
+pub fn listed_stack(
+    folder: &Path,
+    role: StackColorRole,
+    job_id: &str,
+    group_index: u64,
+    revision: &str,
+) -> PrepareStack {
+    let path = std::fs::read_to_string(folder.join(PATHS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<BTreeMap<String, PathBuf>>(&text).ok())
+        .and_then(|paths| paths.get(job_id).cloned())
+        .unwrap_or_else(|| {
+            let path = folder.join(stack_file_name(job_id, group_index));
+            // A folder downloaded before the group was in the name.
+            let before = folder.join(format!("{job_id}.fits"));
+            if !path.exists() && before.exists() {
+                before
+            } else {
+                path
+            }
+        });
+    PrepareStack {
+        role,
+        path,
+        source: format!("mono:{job_id}:{group_index}"),
+        revision: revision.to_string(),
+        key: format!("{job_id}:{group_index}:{revision}"),
+        clipping: Some(folder.join(clipped_file_name(job_id, group_index))),
+    }
+}
+
+/// The stacks a picture's sources folder lists in [`SOURCES_FILE`], in its
+/// order, the reference first: what a picture is prepared from again when
+/// its tools run.
+pub fn stacks_of_sources(folder: &Path) -> Result<Vec<PrepareStack>> {
+    let listing = folder.join(SOURCES_FILE);
+    let text = std::fs::read_to_string(&listing)
+        .with_context(|| format!("reading {}", listing.display()))?;
+    let records: Vec<serde_json::Value> =
+        serde_json::from_str(&text).with_context(|| format!("reading {}", listing.display()))?;
+    records
+        .iter()
+        .map(|record| {
+            let text = |key: &str| {
+                record[key]
+                    .as_str()
+                    .with_context(|| format!("{} lists a stack with no {key}", listing.display()))
+            };
+            let role: StackColorRole = serde_json::from_value(record["role"].clone())
+                .with_context(|| {
+                    format!("{} lists a stack of {}", listing.display(), record["role"])
+                })?;
+            let group = record["group_index"].as_u64().unwrap_or(0);
+            Ok(listed_stack(
+                folder,
+                role,
+                text("job_id")?,
+                group,
+                text("artifact_revision")?,
+            ))
+        })
+        .collect()
+}
+
 /// Writes the list of a picture's stack files into its sources folder, as
 /// `psf-guard studio-prepare` reads it, so Run tools can prepare the
 /// picture again with PSF Guard: each file's channel, identity and
