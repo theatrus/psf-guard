@@ -146,6 +146,8 @@ pub enum Origin {
     Server(String),
     /// Stack files on this computer.
     Files,
+    /// A workspace file that was imported.
+    Workspace,
     /// Not recorded beside the picture.
     Unknown,
 }
@@ -225,14 +227,20 @@ fn title_of(document: &Path) -> String {
     }
 }
 
-/// Where a picture's inputs came from: the server its link names, or
-/// stack files when its sources folder lists their paths.
+/// Where a picture's inputs came from: the server its link names, a
+/// workspace file when it was imported from one, or stack files when its
+/// sources folder lists their paths.
 fn origin_of(store: &Path, document: &Path) -> Origin {
     if let Some(link) = super::server_documents::ServerLink::load(document) {
         return Origin::Server(link.server);
     }
     let sources = store.with_extension("sources");
-    if sources.join(psf_studio_core::prepare::PATHS_FILE).is_file() {
+    if sources
+        .join(psf_studio_core::workspace::IMPORTED_FILE)
+        .is_file()
+    {
+        Origin::Workspace
+    } else if sources.join(psf_studio_core::prepare::PATHS_FILE).is_file() {
         Origin::Files
     } else if sources.join("sources.json").is_file() {
         // Stacks a server sent are kept in the folder itself.
@@ -259,6 +267,7 @@ pub fn recent_line(picture: &RecentPicture, now: SystemTime) -> String {
         }
         Origin::Server(address) => format!("{changed} · from the PSF Guard server {address}"),
         Origin::Files => format!("{changed} · from stack files"),
+        Origin::Workspace => format!("{changed} · from a workspace file"),
         Origin::Unknown => changed,
     }
 }
@@ -520,6 +529,23 @@ impl Studio {
                             )
                             .child(Self::note(
                                 "Choose one stacked FITS or XISF file for each filter, all at once. Studio reads each file's filter from its FILTER header, or from its name (such as M42_Ha.fits), registers the files to the first one and opens them as a new picture. The files are read where they are and are not changed.",
+                            )),
+                    )
+                    .child(
+                        block()
+                            .child(Self::heading("Open a workspace file"))
+                            .child(
+                                div().flex().child(
+                                    button("Import workspace…", "start-workspace").on_click(
+                                        cx.listener(|this, _, _, cx| {
+                                            this.pick_import_workspace(cx);
+                                            cx.notify();
+                                        }),
+                                    ),
+                                ),
+                            )
+                            .child(Self::note(
+                                "A workspace file (.psfstudio) holds a whole picture: its edits, its history, the files its layers show and its channel stacks. Studio opens it as a new picture and prepares it from the stacks, with no PSF Guard server. Export workspace, under Final picture, writes one.",
                             )),
                     )
                     .child(

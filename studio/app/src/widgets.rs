@@ -56,6 +56,27 @@ impl Studio {
         }
     }
 
+    /// A menu's choice that opens a panel of the system, such as the one
+    /// that asks for a file: its action is given the context a panel needs.
+    pub(super) fn pick_that_asks(
+        label: impl Into<SharedString>,
+        id: impl Into<gpui::ElementId>,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Pick {
+        let label = label.into();
+        Pick {
+            label: label.clone(),
+            on: false,
+            element: Self::button(label, id, false).on_click(cx.listener(move |this, _, _, cx| {
+                this.open_menu = None;
+                action(this, cx);
+                cx.stop_propagation();
+                cx.notify();
+            })),
+        }
+    }
+
     /// A menu: the choice in force, or `placeholder` when there is none,
     /// and the other choices while it is open. One menu is open at a time,
     /// and choosing closes it.

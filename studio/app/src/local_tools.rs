@@ -120,6 +120,20 @@ pub(super) fn prepare_again(
     document: &Path,
     run: &Arc<Mutex<Run>>,
 ) -> Result<(), String> {
+    prepare_from_sources(host, store, document, MissingTool::Fails, run)
+}
+
+/// Prepares a picture's store for its document as saved at `document`,
+/// from the stacks its sources folder lists. `missing` says what a tool
+/// this computer lacks does: a run of the tools fails, and a picture
+/// imported from a workspace opens with its tools still to run.
+pub(super) fn prepare_from_sources(
+    host: &LocalHost,
+    store: &Path,
+    document: &Path,
+    missing: MissingTool,
+    run: &Arc<Mutex<Run>>,
+) -> Result<(), String> {
     let said = |error: anyhow::Error| format!("{error:#}");
     let folder = psf_studio_core::tools::host::sources_folder(store);
     let stacks = stacks_of_sources(&folder).map_err(said)?;
@@ -142,17 +156,9 @@ pub(super) fn prepare_again(
         Ok(None) => {}
         Err(why) => set_line(run, &format!("Not plate solved: {why}")),
     }
-    prepare(
-        host,
-        &stacks,
-        &picture,
-        &folder,
-        store,
-        MissingTool::Fails,
-        run,
-    )
-    .map(|_| ())
-    .map_err(said)
+    prepare(host, &stacks, &picture, &folder, store, missing, run)
+        .map(|_| ())
+        .map_err(said)
 }
 
 #[cfg(test)]

@@ -62,6 +62,12 @@ impl Studio {
         if self.late_reading() {
             busy.push("reading a tool's result".to_string());
         }
+        if self.file_layers_working() {
+            busy.push("reading a layer's file".to_string());
+        }
+        if let Some(task) = self.workspace_task() {
+            busy.push(task.describe());
+        }
         if self.run_is_queued() {
             busy.push("a run of the tools to start".to_string());
         }

@@ -226,6 +226,35 @@ fn tools() -> Value {
             }), &["path"]),
         },
         {
+            "name": "studio_add_file_layer",
+            "description": "Adds a layer on top of every layer that shows the image file at `path`, as Add › Layer › From a file… does: a TIFF, PNG, FITS or XISF file of the picture's size, or of its crop's, as an export is. `name` names the layer; left out, the layer takes the file's name. The picture keeps its own copy of the file, and the layer follows the file while it is there: a new save shows in the layer. Follow it with studio_wait_idle, then studio_state: `file_layers` lists the layer, and `status` says why a file was refused.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "path": { "type": "string" },
+                "name": { "type": "string" }
+            }), &["path"]),
+        },
+        {
+            "name": "studio_open_in_editor",
+            "description": "Exports the final picture as a 16-bit TIFF of the whole frame beside the document and adds a layer on top of every layer that shows the file, as Open in external editor does; with `row` true, what the selected row's pane shows. With `layer`, a file layer's id, there is no export: the answer is the file that layer follows. The file opens in its default app only with `launch` true; without it, write the file yourself and the layer shows the new content. Answers with the file's path. Follow it with studio_wait_idle.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "row": { "type": "boolean" },
+                "layer": { "type": "string" },
+                "launch": { "type": "boolean" }
+            }), &[]),
+        },
+        {
+            "name": "studio_export_workspace",
+            "description": "Writes the open picture as one stand-alone workspace file at `path` (.psfstudio is added when missing), as Export workspace… does: its document, history, the files its file layers show and its channel stacks. Follow it with studio_wait_idle, then studio_state's `status`.",
+            "inputSchema": object(json!({ "instance": instance, "path": { "type": "string" } }), &["path"]),
+        },
+        {
+            "name": "studio_import_workspace",
+            "description": "Opens the workspace file at `path` as a new picture, as Import workspace… does: its files are checked and copied into the pictures folder, then its store is prepared from its stacks. Follow it with studio_wait_idle, then studio_state.",
+            "inputSchema": object(json!({ "instance": instance, "path": { "type": "string" } }), &["path"]),
+        },
+        {
             "name": "studio_servers",
             "description": "The PSF Guard panel: the servers Studio is connected to, a connect under way (its code and approval page while it waits), and the databases, projects and targets listed for the chosen server, with each target's channel stacks.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
@@ -514,6 +543,30 @@ impl Server {
                 json!({ "stops": arguments["stops"], "knee": arguments["knee"] }),
             ),
             "studio_export" => forward(self.instance(arguments)?, "export", arguments.clone()),
+            "studio_add_file_layer" => forward(
+                self.instance(arguments)?,
+                "add_file_layer",
+                json!({ "path": arguments["path"], "name": arguments["name"] }),
+            ),
+            "studio_open_in_editor" => forward(
+                self.instance(arguments)?,
+                "open_in_editor",
+                json!({
+                    "row": arguments["row"],
+                    "layer": arguments["layer"],
+                    "launch": arguments["launch"],
+                }),
+            ),
+            "studio_export_workspace" => forward(
+                self.instance(arguments)?,
+                "export_workspace",
+                json!({ "path": arguments["path"] }),
+            ),
+            "studio_import_workspace" => forward(
+                self.instance(arguments)?,
+                "import_workspace",
+                json!({ "path": arguments["path"] }),
+            ),
             "studio_servers" => forward(self.instance(arguments)?, "servers", json!({})),
             "studio_connect_server" => forward(
                 self.instance(arguments)?,

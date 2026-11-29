@@ -424,6 +424,7 @@ fn a_file_layer_is_kept_in_the_document_and_drawn_as_a_layer_of_its_own() {
         name: "Iris.Edit.TIF".to_string(),
         stamp: stamp.clone(),
         follows: Some(path.clone()),
+        origin: None,
     };
     // The picture's own copy is named by its content, with the extension
     // that says how to read it.
@@ -481,6 +482,21 @@ fn a_file_layer_is_kept_in_the_document_and_drawn_as_a_layer_of_its_own() {
         written["stages"][StageKind::Combine as usize]["layers"][1]["source"]["file"]
             .get("follows")
             .is_none()
+    );
+    // A file of the whole frame has no place of its own to record.
+    assert!(
+        written["stages"][StageKind::Combine as usize]["layers"][1]["source"]["file"]
+            .get("origin")
+            .is_none()
+    );
+    // A file that is the picture's crop keeps where it was placed.
+    assert!(document.set_layer_file_origin(id, Some([42, 45])));
+    assert!(!document.set_layer_file_origin(id, Some([42, 45])));
+    assert!(!document.set_layer_file_origin(band, Some([42, 45])));
+    let loaded = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(
+        loaded.file_layers().next().unwrap().1.origin,
+        Some([42, 45])
     );
 }
 

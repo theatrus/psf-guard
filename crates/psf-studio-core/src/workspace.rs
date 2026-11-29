@@ -48,6 +48,10 @@ pub const FORMAT: &str = "psf-studio-workspace";
 pub const VERSION: u32 = 1;
 /// The manifest's entry.
 pub const MANIFEST: &str = "manifest.json";
+/// The file an import writes in the new picture's sources folder, which says
+/// the picture came from a workspace: `{"workspace": NAME}`. It is not an
+/// entry of a workspace.
+pub const IMPORTED_FILE: &str = "imported.json";
 
 const DOCUMENT: &str = "document.json";
 const HISTORY: &str = "history.gz";
@@ -290,7 +294,10 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
                     .extension()
                     .is_some_and(|extension| extension == "json")
                 && path.file_name().is_some_and(|name| {
-                    name != SOURCES_FILE && name != PATHS_FILE && name.to_str().is_some()
+                    name != SOURCES_FILE
+                        && name != PATHS_FILE
+                        && name != IMPORTED_FILE
+                        && name.to_str().is_some()
                 })
         })
         .collect();
@@ -702,6 +709,12 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
     rename(staging.join(FILES), layer_files_folder(&document_path))?;
     rename(staging.join(HISTORY), history_path(&document_path))?;
     rename(staging.join(SERVER_LINK), server_link_path(&document_path))?;
+    // The picture came from a workspace: its stacks are in its own folder,
+    // as a server's are, and no server sent them.
+    write_atomically(
+        &crate::tools::host::sources_folder(&store).join(IMPORTED_FILE),
+        serde_json::json!({ "workspace": manifest.name }).to_string(),
+    )?;
     // The document last: a picture is listed once its document is there.
     write_atomically(&document_path, document.to_json())?;
     Ok(Imported {
@@ -731,6 +744,7 @@ mod tests {
             name: "retouched.tif".to_string(),
             stamp,
             follows: Some(edit.clone()),
+            origin: None,
         };
         std::fs::copy(&edit, files.join(file.stored_name())).unwrap();
         let mut document = Document::new("Iris nebula");
@@ -821,6 +835,20 @@ mod tests {
         let sources = crate::tools::host::sources_folder(&imported.store);
         assert!(!sources.join(PATHS_FILE).exists());
         assert!(sources.join("solve.json").is_file());
+        // The folder says the picture came from a workspace.
+        let marker: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(sources.join(IMPORTED_FILE)).unwrap()).unwrap();
+        assert_eq!(marker["workspace"], "Iris nebula");
+        // Exported again, the picture's workspace does not carry that note.
+        let second = pictures.join("again.psfstudio");
+        let again =
+            export_picture(&imported.document, &imported.store, &second, &Watch::none()).unwrap();
+        assert!(again
+            .entries
+            .iter()
+            .all(|entry| !entry.path.ends_with(IMPORTED_FILE)));
+        assert_eq!(again.entries.len(), manifest.entries.len());
+        std::fs::remove_file(&second).unwrap();
         let stacks = stacks_of_sources(&sources).unwrap();
         assert_eq!(stacks[0].path, sources.join("abc123-0.fits"));
         assert_eq!(std::fs::read(&stacks[0].path).unwrap(), vec![7_u8; 5000]);

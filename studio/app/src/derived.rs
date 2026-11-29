@@ -44,9 +44,9 @@ pub enum DerivedKind {
         amount_milli: u32,
         reduced_milli: u32,
     },
-    /// One channel of the picture as an external editor saved it, read
-    /// from the file.
-    Edited { channel: u8 },
+    /// One channel of the file a file layer shows, read from the
+    /// picture's copy of it.
+    File { layer: uuid::Uuid, channel: u8 },
     /// One channel of what a processing tool step in the Combine or Finish
     /// stage made, read from the file it wrote: its result, or the stars a
     /// star removal took out.
@@ -218,7 +218,7 @@ impl DeriveTask {
             DerivedKind::Fine => "Measuring star cores",
             DerivedKind::ReducedStars { .. } => "Reducing stars",
             DerivedKind::StretchedStars { .. } => "Stretching stars",
-            DerivedKind::Edited { .. } => "Reading the edited file",
+            DerivedKind::File { .. } => "Reading a layer's file",
             DerivedKind::Tool { .. } => "Reading a tool's result",
         }
     }
@@ -269,7 +269,7 @@ fn work_out(
             Some((pick, amount_milli))
         }
         DerivedKind::ReducedStars { .. } => return Err("no such band to reduce".to_string()),
-        DerivedKind::Tool { .. } | DerivedKind::Edited { .. } => {
+        DerivedKind::Tool { .. } | DerivedKind::File { .. } => {
             return Err("it is read from its file".to_string());
         }
         DerivedKind::StretchedStars { .. } => unreachable!("worked out above"),

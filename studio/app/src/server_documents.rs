@@ -8,7 +8,7 @@
 //!
 //! Studio saves the document on this computer as it does without a server.
 //! A few seconds after edits stop, it also saves a new revision to the
-//! server, with the file an external editor saved at the Finish junction.
+//! server, with the files its file layers show.
 //! When the server cannot be reached, it keeps saving here and tries again
 //! later; it sends only the newest text. When another computer saved first,
 //! Studio keeps this computer's edits and offers **Save as a copy** or
@@ -22,7 +22,7 @@ use super::servers::{
     ServerRecord, StacksChanged,
 };
 use super::Studio;
-use crate::studio_model::{Document, JunctionState, StageKind};
+use crate::studio_model::Document;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -251,12 +251,28 @@ impl ServerSave {
     }
 }
 
-/// The edited file at the Finish junction, by hash, when there is one.
-fn edited_file(document: &Document) -> Option<(PathBuf, String)> {
-    match &document.stage(StageKind::Finish).junction.state {
-        JunctionState::Edited { path, edited, .. } => Some((path.clone(), edited.sha256.clone())),
-        _ => None,
+/// The role of a revision's file that a file layer shows. A revision has
+/// one such file for each content its file layers show.
+const LAYER_FILE_ROLE: &str = "layer-file";
+/// The role revisions saved before file layers gave the file an external
+/// editor saved. Opening such a revision fetches it as a layer's file.
+const EDITED_ROLE: &str = "edited";
+
+/// The files a document's file layers show: each content once, as its
+/// SHA-256, its name, and the name of the picture's copy in its files
+/// folder.
+fn layer_files(document: &Document) -> Vec<(String, String, String)> {
+    let mut files: Vec<(String, String, String)> = Vec::new();
+    for (_, file) in document.file_layers() {
+        if files.iter().all(|(sha, _, _)| *sha != file.stamp.sha256) {
+            files.push((
+                file.stamp.sha256.clone(),
+                file.name.clone(),
+                file.stored_name(),
+            ));
+        }
     }
+    files
 }
 
 /// The stacks a picture was made from, from the sources folder written
@@ -291,8 +307,8 @@ fn stacks_of(document: &Path) -> Value {
     )
 }
 
-/// Saves `text` to the server: the edited file first, then a new document
-/// or a revision of the linked one.
+/// Saves `text` to the server: the files its layers show first, then a
+/// new document or a revision of the linked one.
 fn send(
     client: &Client,
     link: &ServerLink,
@@ -334,20 +350,26 @@ fn send(
             });
         }
     }
-    if let Ok(parsed) = Document::from_json(text)
-        && let Some((path, sha)) = edited_file(&parsed)
-        && path.is_file()
-    {
-        client
-            .upload_file(&link.database, &sha, &path)
-            .map_err(SaveFailure::Failed)?;
-        files.push(FileUse {
-            role: "edited".to_string(),
-            sha256: sha,
-            name: path
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string()),
-        });
+    // Each file a file layer shows goes with the revision that uses it,
+    // from the picture's own copy, which is named by its content. A copy
+    // that is gone, as when its layer has moved on to a newer save since
+    // this text was written, is left out: the next revision has the new.
+    if let Ok(parsed) = Document::from_json(text) {
+        let folder = crate::studio_model::layer_files_folder(document_path);
+        for (sha, name, stored) in layer_files(&parsed) {
+            let path = folder.join(stored);
+            if !path.is_file() {
+                continue;
+            }
+            client
+                .upload_file(&link.database, &sha, &path)
+                .map_err(SaveFailure::Failed)?;
+            files.push(FileUse {
+                role: LAYER_FILE_ROLE.to_string(),
+                sha256: sha,
+                name: Some(name),
+            });
+        }
     }
     // A link without a revision has a document not made on the server yet.
     // Its id goes with the create, so a create sent again after its reply
@@ -484,9 +506,9 @@ fn send_export(
     )
 }
 
-/// Prepares a document from a server for this computer: the edited file it
-/// uses downloaded beside it, and its junction pointed there. A junction
-/// whose file stayed on another computer reads Studio's own result.
+/// Prepares a document from a server for this computer: the files its file
+/// layers show are downloaded into the picture's files folder, each under
+/// the name its content gives it.
 pub fn localize(
     client: &Client,
     database: &str,
@@ -503,24 +525,27 @@ pub fn localize(
         // picture.
         let _ = client.download_file(database, &file.sha256, &local);
     }
-    let mut document =
-        Document::from_json(text).map_err(|error| Failure::Failed(error.to_string()))?;
-    let junction = document.junction_mut(StageKind::Finish);
-    match &mut junction.state {
-        JunctionState::Edited { path, edited, .. } => {
-            match uses.iter().find(|file| file.role == "edited") {
-                Some(file) if file.sha256 == edited.sha256 => {
-                    let local = document_path.with_extension("edit.tif");
-                    client.download_file(database, &file.sha256, &local)?;
-                    *edited = crate::studio_model::FileStamp::of(&local)
-                        .map_err(|error| Failure::Failed(error.to_string()))?;
-                    *path = local;
-                }
-                _ => junction.use_computed(),
-            }
+    // A revision saved before file layers kept an edited picture at the
+    // Finish junction; reading it makes that a file layer.
+    let document = Document::from_json(text).map_err(|error| Failure::Failed(error.to_string()))?;
+    let folder = crate::studio_model::layer_files_folder(document_path);
+    for (sha, _, stored) in layer_files(&document) {
+        let local = folder.join(stored);
+        if local.is_file() {
+            continue;
         }
-        JunctionState::Exported { .. } => junction.use_computed(),
-        JunctionState::Computed => {}
+        // A file the revision does not hold stayed on the computer that
+        // saved it. The layer is kept, and shows nothing here until its
+        // file is there.
+        let held = uses.iter().any(|file| {
+            file.sha256 == sha && (file.role == LAYER_FILE_ROLE || file.role == EDITED_ROLE)
+        });
+        if !held {
+            continue;
+        }
+        std::fs::create_dir_all(&folder).map_err(|error| Failure::Failed(error.to_string()))?;
+        // Written under a temporary name and renamed into place.
+        client.download_file(database, &sha, &local)?;
     }
     Ok(document.to_json())
 }
@@ -1553,29 +1578,64 @@ mod tests {
     }
 
     #[test]
-    fn an_exported_junction_reads_studios_result_on_another_computer() {
+    fn a_layer_s_file_is_fetched_only_when_this_computer_lacks_it() {
+        use crate::studio_model::{layer_files_folder, FileStamp, LayerFile};
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("out.tif");
         std::fs::write(&file, b"pixels").unwrap();
+        let stamp = FileStamp::of(&file).unwrap();
         let mut document = Document::new("Iris");
-        document
-            .junction_mut(StageKind::Finish)
-            .exported(&file, "upstream")
-            .unwrap();
-        // No request is made for an exported junction.
+        let layer_file = LayerFile {
+            name: "out.tif".to_string(),
+            stamp: stamp.clone(),
+            follows: Some(file.clone()),
+            origin: None,
+        };
+        // Two layers that show the same content name one file.
+        document.add_file_layer("Retouched", layer_file.clone());
+        document.add_file_layer("Retouched again", layer_file.clone());
+        assert_eq!(
+            layer_files(&document),
+            [(
+                stamp.sha256.clone(),
+                "out.tif".to_string(),
+                format!("{}.tif", stamp.sha256)
+            )]
+        );
+        let document_path = folder.path().join("Iris.json");
+        // No server answers at this address.
         let client = Client::new("http://127.0.0.1:9", None);
-        let text = localize(
+        // A file the revision does not hold stayed on another computer: no
+        // request is made, and the layer is kept.
+        let text = localize(&client, "main", &[], &document.to_json(), &document_path).unwrap();
+        assert_eq!(Document::from_json(&text).unwrap(), document);
+        // The picture's own copy is there: no request is made either.
+        let files = layer_files_folder(&document_path);
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join(layer_file.stored_name()), b"pixels").unwrap();
+        let uses = [FileUse {
+            role: LAYER_FILE_ROLE.to_string(),
+            sha256: stamp.sha256.clone(),
+            name: Some("out.tif".to_string()),
+        }];
+        assert!(localize(&client, "main", &uses, &document.to_json(), &document_path).is_ok());
+        // Without the copy, the file is asked of the server, which fails
+        // here; a revision from before file layers names it as edited.
+        std::fs::remove_file(files.join(layer_file.stored_name())).unwrap();
+        assert!(localize(&client, "main", &uses, &document.to_json(), &document_path).is_err());
+        let before = [FileUse {
+            role: EDITED_ROLE.to_string(),
+            ..uses[0].clone()
+        }];
+        assert!(localize(
             &client,
             "main",
-            &[],
+            &before,
             &document.to_json(),
-            &folder.path().join("Iris.json"),
+            &document_path
         )
-        .unwrap();
-        let localized = Document::from_json(&text).unwrap();
-        assert_eq!(
-            localized.stage(StageKind::Finish).junction.state,
-            JunctionState::Computed
-        );
+        .is_err());
+        // Nothing half-fetched is left in the folder.
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
     }
 }

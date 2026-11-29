@@ -12,8 +12,8 @@ use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
     balance_colors, channel_label, flow_operations, hue_of, layer_name, level_for_zoom,
-    own_step_for_channel, BlendMode, CropRecord, JunctionStatus, LayerRecord, LayerSource,
-    MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
+    own_step_for_channel, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape,
+    Row, SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
@@ -2592,9 +2592,10 @@ impl Studio {
             false,
             cx,
             move |this, cx| {
-                this.export_block_of(place, cx).children(Self::help(
+                this.export_block_of(place.clone(), cx).children(Self::help(
                     "Saves what this row's pane shows as a file, at full resolution. What the document does not stretch at this row is written as its samples are, so an input before its Stretch step is linear. One input, or a mask, is written with one channel in FITS, XISF and TIFF.",
                 ))
+                .child(this.editor_block(place.clone(), cx))
             },
         ))
     }
@@ -2683,7 +2684,8 @@ impl Studio {
             .child(self.hdr_block(cx))
             .child(self.export_block(cx))
             .child(self.crop_block(cx))
-            .child(self.junction_block(cx))
+            .child(self.editor_block(crate::studio_model::Place::Final, cx))
+            .child(self.workspace_block(cx))
             .into_any_element()
     }
 
@@ -2753,49 +2755,140 @@ impl Studio {
         )
     }
 
-    /// The round trip to another editor: what the canvas shows, and the
-    /// buttons that open the picture there and come back.
-    fn junction_block(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let status = self.editor_status();
-        let out = !matches!(status, JunctionStatus::Computed);
-        let words = match status {
-            JunctionStatus::Computed => "The canvas and Export show Studio's picture.",
-            JunctionStatus::WaitingForEdit => {
-                "The picture is open in another app. Save it there and Studio brings the edit back."
-            }
-            JunctionStatus::Edited => "The canvas and Export show the file the other app saved.",
-            JunctionStatus::EditedFromOlderResult => {
-                "The canvas and Export show the file the other app saved, which does not include the changes made in Studio since it was opened there."
-            }
-            JunctionStatus::WaitingOnOlderResult => {
-                "The picture is open in another app, and has changed in Studio since. Open it again to edit the current picture."
-            }
-        };
+    /// The round trip to another editor for the picture at `place`: the
+    /// button that writes it to a file, adds a layer that shows the file,
+    /// and opens the file in its default app.
+    fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("External editor"))
-            .child(div().text_xs().child(words))
+            .child(Self::act(
+                "Open in external editor",
+                "editor-open",
+                false,
+                cx,
+                move |this| {
+                    if let Err(reason) = this.open_in_editor(place.clone(), true) {
+                        this.tell_export(&reason);
+                    }
+                },
+            ))
+            .children(Self::help(
+                "Writes this picture as a 16-bit TIFF beside the document, adds a layer on top of every layer that shows the file, and opens the file in its default app, such as Photoshop. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture.",
+            ))
+    }
+
+    /// A picture as one file: the buttons that write the open picture's
+    /// workspace and open one as a new picture.
+    fn workspace_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        // While a workspace is written or read, the one button stops it.
+        if let Some(task) = self.workspace_task() {
+            return column()
+                .child(Self::heading("Workspace"))
+                .child(Self::note(task.describe()))
+                .child(Self::act("Stop", "workspace-stop", false, cx, |this| {
+                    this.stop_workspace()
+                }));
+        }
+        column()
+            .child(Self::heading("Workspace"))
             .child(
                 wrap()
-                    .child(Self::act(
-                        if out { "Open again" } else { "Open in external editor" },
-                        "editor-open",
-                        false,
-                        cx,
-                        |this| this.open_in_editor(),
-                    ))
-                    .when(out, |row| {
-                        row.child(Self::act(
-                            "Use Studio's result",
-                            "editor-back",
-                            false,
-                            cx,
-                            |this| this.use_studio_result(),
-                        ))
-                    }),
+                    .child(
+                        Self::button("Export workspace…", "workspace-export", false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.pick_export_workspace(cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        Self::button("Import workspace…", "workspace-import", false).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_menu = None;
+                                this.pick_import_workspace(cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        ),
+                    ),
             )
             .children(Self::help(
-                "Opens the final picture as a 16-bit TIFF in its default app, such as Photoshop. The file is kept beside the document.",
+                "Export workspace writes one .psfstudio file that holds this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",
             ))
+    }
+
+    /// A layer that shows an image file: its file, and the controls every
+    /// layer has.
+    fn inspect_file_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+        let id = layer.id;
+        let Some(file) = layer.source.file() else {
+            return div().into_any_element();
+        };
+        let follows = file
+            .follows
+            .as_ref()
+            .filter(|path| path.is_file())
+            .map(|path| format!("Follows {}", path.display()));
+        column()
+            .child(Self::title(
+                layer.name.clone(),
+                "A layer that shows an image file.",
+            ))
+            .child(self.shows_block(
+                "Only shows this layer's file, without its opacity or blend, and without the layers beneath.",
+                cx,
+            ))
+            .child(Self::heading("File"))
+            .child(Self::note(file.name.clone()))
+            .children(follows.map(Self::note))
+            .children(self.file_layer_state(id).map(Self::note))
+            .child(Self::act(
+                "Open in external editor",
+                "layer-editor-open",
+                false,
+                cx,
+                move |this| {
+                    if let Err(reason) = this.open_layer_in_editor(id, true) {
+                        this.say(&reason);
+                    }
+                },
+            ))
+            .children(Self::help(
+                "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in its default app. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
+            ))
+            .child(self.labelled_slider(
+                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                SliderId::Opacity,
+                layer.opacity,
+                cx,
+            ))
+            .child(self.blend_block(layer, cx))
+            .child(self.mask_block(layer, cx))
+            .child(self.shared_mask_block(layer, cx))
+            .child(Self::field("Adjust", self.adjustment_menu(
+                "adjust-own",
+                "Add to this",
+                cx,
+                move |this, name| {
+                    let step = operation(name, Accepts::Display);
+                    let step_id = step.id;
+                    if this.document.insert_layer_step(id, step).is_ok() {
+                        this.selected = Row::LayerStep {
+                            layer: id,
+                            step: step_id,
+                        };
+                    }
+                },
+            )))
+            .child(Self::heading("Layer"))
+            .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
+                this.document.remove_layer(id);
+                this.selected = Row::Combined;
+            }))
+            .child(self.order_block(id, cx))
+            .into_any_element()
     }
 
     /// Where a heal stroke goes, for the selected row.
@@ -2933,6 +3026,7 @@ impl Studio {
                     self.inspect_adjustment_layer(layer, cx)
                 }
                 Some(layer) if layer.source == LayerSource::Group => self.inspect_group(layer, cx),
+                Some(layer) if layer.source.file().is_some() => self.inspect_file_layer(layer, cx),
                 Some(layer) => self.inspect_band_layer(layer, cx),
                 None => Self::note("This layer is gone.").into_any_element(),
             },

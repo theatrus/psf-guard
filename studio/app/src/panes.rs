@@ -1050,10 +1050,43 @@ fn push_tool_image(
     step: Uuid,
     stars: bool,
 ) {
-    let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let channels: Vec<usize> = (0..3)
+    let channels = tool_planes(bands, step, stars);
+    push_channels(layers, layer_bands, layer_stretches, &channels, stars);
+}
+
+/// The tile channels of what a late tool step made, when the canvas has
+/// them: its result, or the stars it took out.
+fn tool_planes(bands: &Bands, step: Uuid, stars: bool) -> Vec<usize> {
+    (0..3)
         .map_while(|channel| tool_plane(bands, step, channel, stars))
-        .collect();
+        .collect()
+}
+
+/// The tile channels of the file a file layer shows, when the canvas has
+/// them: red, green and blue, or one gray channel.
+fn file_planes(bands: &Bands, layer: Uuid) -> Vec<usize> {
+    let planes = bands.derived_planes();
+    (0..3)
+        .map_while(|channel| {
+            planes
+                .iter()
+                .find(|(key, _)| key.kind == DerivedKind::File { layer, channel })
+                .map(|(_, plane)| *plane)
+        })
+        .collect()
+}
+
+/// Adds an image held as tile channels, channel by channel over black in
+/// the working space: three channels in their primaries, or one in white.
+/// With `stars`, each is screened over what is beneath it.
+fn push_channels(
+    layers: &mut Vec<Layer>,
+    layer_bands: &mut Vec<usize>,
+    layer_stretches: &mut Vec<Vec<Stretch>>,
+    channels: &[usize],
+    stars: bool,
+) {
+    let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for (index, channel) in channels.iter().enumerate() {
         let color = if channels.len() == 3 {
             primaries[index]
@@ -2091,12 +2124,21 @@ fn scene_sampled_at(
                 continue;
             }
             StackEntry::Made { layer, .. } => {
-                // The stars a star removal took out, screened back.
                 let Some(made) = find(&layer) else { continue };
-                let LayerSource::Step { step, .. } = &made.source else {
-                    continue;
+                // The channels the layer shows: the stars a star removal
+                // took out, screened back, or the channels of a file.
+                let (channels, stars) = match &made.source {
+                    LayerSource::Step { step, .. } => (tool_planes(bands, *step, true), true),
+                    LayerSource::File { file } => {
+                        let channels = file_planes(bands, made.id);
+                        if made.visible && channels.is_empty() {
+                            omitted.push(format!("{} ({})", made.name, file.name));
+                        }
+                        (channels, false)
+                    }
+                    _ => continue,
                 };
-                if !made.visible || tool_plane(bands, *step, 0, true).is_none() {
+                if !made.visible || channels.is_empty() {
                     continue;
                 }
                 let mask = mask_for(layer_strokes(made));
@@ -2111,13 +2153,12 @@ fn scene_sampled_at(
                     mark: Mark::GroupBegin,
                     ..plain_layer()
                 });
-                push_tool_image(
+                push_channels(
                     &mut layers,
                     &mut layer_bands,
                     &mut layer_stretches,
-                    bands,
-                    *step,
-                    true,
+                    &channels,
+                    stars,
                 );
                 for own in own_heals {
                     let StepKind::Heal {
@@ -2153,6 +2194,18 @@ fn scene_sampled_at(
                     ..plain_layer()
                 });
                 masked.push((layers.len() - 1, made));
+                // A file layer's own adjustments change the file's picture
+                // alone, as a group's change the group.
+                if !stars {
+                    push_own_adjustments(
+                        &mut layers,
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut shared_wanted,
+                        made,
+                        &planned.own_steps,
+                    );
+                }
                 continue;
             }
             StackEntry::Adjustment { layer } => (None, find(&layer), None),
@@ -2705,55 +2758,6 @@ fn scene_sampled_at(
     }
     // The shared masks the entries are behind: the entry's place in
     // `layers`, the mask, whether it is inverted, and a name to report.
-    // The picture an external editor saved, once it is read: it stands for
-    // every layer and step Studio drew, as the editor saw them.
-    if document
-        .stage(StageKind::Finish)
-        .junction
-        .edited_file()
-        .is_some()
-    {
-        let channels: Vec<usize> = (0..3)
-            .map_while(|channel| {
-                bands
-                    .derived_planes()
-                    .into_iter()
-                    .find(|(key, _)| key.kind == DerivedKind::Edited { channel })
-                    .map(|(_, plane)| plane)
-            })
-            .collect();
-        if channels.is_empty() {
-            omitted.push("edited file (reading)".to_string());
-        } else {
-            layers.clear();
-            layer_bands.clear();
-            layer_stretches.clear();
-            heals.clear();
-            masked.clear();
-            shared_wanted.clear();
-            finish.clear();
-            let primaries = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-            for (index, plane) in channels.iter().enumerate() {
-                layers.push(Layer {
-                    band: *plane,
-                    color: if channels.len() == 3 {
-                        primaries[index]
-                    } else {
-                        [1.0; 3]
-                    },
-                    working: true,
-                    blend: if index == 0 {
-                        Blend::Normal
-                    } else {
-                        Blend::Add
-                    },
-                    ..plain_layer()
-                });
-                layer_bands.push(DISPLAY_ROW);
-                layer_stretches.push(Vec::new());
-            }
-        }
-    }
     // The layers of a group whose layers pass through blend straight onto
     // what is beneath them, each limited by the group's opacity and masks.
     for (at, layer) in masked.clone() {
@@ -5516,7 +5520,10 @@ mod tests {
         assert_ne!(first, balanced);
         scene.planes = std::sync::Arc::new(vec![(
             crate::derived::DerivedKey {
-                kind: crate::derived::DerivedKind::Edited { channel: 0 },
+                kind: crate::derived::DerivedKind::File {
+                    layer: uuid::Uuid::nil(),
+                    channel: 0,
+                },
                 bands: Vec::new(),
                 states: Vec::new(),
                 range: (0.0, 1.0),
@@ -6218,5 +6225,150 @@ mod tests {
         let strokes = heal_strokes(&heal);
         assert_eq!(strokes.len(), step_strokes(&heal).len());
         assert!(strokes.iter().all(|stroke| stroke.value == 0.25));
+    }
+
+    /// A document with one band layer and a file layer on top, the bands
+    /// with the file's three planes when `read`, and the file layer's id.
+    fn with_file_layer(read: bool) -> (crate::studio_model::Document, super::Bands, uuid::Uuid) {
+        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+        use crate::studio_model::{FileStamp, LayerFile};
+        let (mut document, bands) = bare_document();
+        let layer = document.add_file_layer(
+            "Retouched",
+            LayerFile {
+                name: "Iris.edit.tif".to_string(),
+                stamp: FileStamp {
+                    bytes: 1,
+                    modified_nanos: 1,
+                    sha256: "ab".repeat(32),
+                },
+                follows: None,
+                origin: None,
+            },
+        );
+        if !read {
+            return (document, bands, layer);
+        }
+        let planes: Vec<std::sync::Arc<DerivedPlane>> = (0..3)
+            .map(|channel| {
+                std::sync::Arc::new(DerivedPlane::of_samples(
+                    DerivedKey {
+                        kind: DerivedKind::File { layer, channel },
+                        bands: Vec::new(),
+                        states: Vec::new(),
+                        range: (0.0, 1.0),
+                    },
+                    16,
+                    16,
+                    vec![0.5; 256],
+                    1,
+                ))
+            })
+            .collect();
+        (document, bands.with_derived(&planes), layer)
+    }
+
+    fn final_scene(document: &crate::studio_model::Document, bands: &super::Bands) -> super::Scene {
+        super::scene(
+            document,
+            bands,
+            &crate::studio_model::Place::Final.view(),
+            0,
+            None,
+            &mut crate::output_stretch::ResolvedChains::default(),
+            &[],
+        )
+        .0
+    }
+
+    #[test]
+    fn a_file_layer_is_drawn_as_a_group_of_its_channels_over_the_layers_beneath() {
+        use crate::canvas::Mark;
+        use crate::studio_model::{BlendMode, Stroke, StrokeMode};
+        use seiza_compose::picture::Blend;
+        let (mut document, bands, layer) = with_file_layer(true);
+        let before = final_scene(&document, &bands).layers.len();
+        document.remove_layer(layer);
+        let beneath = final_scene(&document, &bands).layers.len();
+        // A group of red, green and blue, each in its primary, over what
+        // is beneath: begin, three channels, end.
+        assert_eq!(before, beneath + 5);
+        let (mut document, bands, layer) = with_file_layer(true);
+        let drawn = final_scene(&document, &bands);
+        let group = &drawn.layers[beneath..];
+        assert_eq!(group[0].mark, Mark::GroupBegin);
+        assert_eq!(group[4].mark, Mark::GroupEnd);
+        let colors: Vec<[f32; 3]> = group[1..4].iter().map(|channel| channel.color).collect();
+        assert_eq!(colors, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert!(group[1..4].iter().all(|channel| channel.working));
+        let blends: Vec<Blend> = group[1..4].iter().map(|channel| channel.blend).collect();
+        assert_eq!(blends, [Blend::Normal, Blend::Add, Blend::Add]);
+        assert_eq!((group[4].opacity, group[4].blend), (1.0, Blend::Normal));
+        assert_eq!(group[4].mask, None);
+        assert!(
+            drawn
+                .omitted
+                .iter()
+                .all(|left| !left.starts_with("Retouched")),
+            "{:?}",
+            drawn.omitted
+        );
+        // The layer's opacity, blend and painted mask are the group's.
+        {
+            let record = document.layer_mut(layer).unwrap();
+            record.opacity = 0.4;
+            record.blend = BlendMode::Screen;
+        }
+        document
+            .paint_layer_mask(
+                layer,
+                Stroke {
+                    points: vec![[4.0, 4.0], [9.0, 6.0]],
+                    radius: 3.0,
+                    hardness: 0.5,
+                    mode: StrokeMode::Add,
+                    opacity: None,
+                },
+            )
+            .unwrap();
+        let drawn = final_scene(&document, &bands);
+        let end = drawn.layers.last().unwrap();
+        assert_eq!((end.opacity, end.blend), (0.4, Blend::Screen));
+        assert!(end.mask.is_some());
+        // Hidden, it is not drawn at all.
+        document.layer_mut(layer).unwrap().visible = false;
+        assert_eq!(final_scene(&document, &bands).layers.len(), beneath);
+    }
+
+    #[test]
+    fn a_file_layer_whose_file_is_not_read_is_left_out_by_name() {
+        let (document, bands, layer) = with_file_layer(false);
+        let drawn = final_scene(&document, &bands);
+        let file = "Retouched (Iris.edit.tif)".to_string();
+        assert!(drawn.omitted.contains(&file), "{:?}", drawn.omitted);
+        // The layers beneath are drawn as they are without it.
+        let mut without = document.clone();
+        without.remove_layer(layer);
+        assert_eq!(
+            drawn.layers.len(),
+            final_scene(&without, &bands).layers.len()
+        );
+        // One input alone is its own picture: the file layer is not in it.
+        let channel = super::scene(
+            &document,
+            &bands,
+            &crate::studio_model::Place::Input {
+                channel: "ha".to_string(),
+                after: None,
+            }
+            .view(),
+            0,
+            None,
+            &mut crate::output_stretch::ResolvedChains::default(),
+            &[],
+        )
+        .0;
+        assert!(!channel.omitted.contains(&file), "{:?}", channel.omitted);
+        assert_eq!(channel.layers.len(), 1);
     }
 }

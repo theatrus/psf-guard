@@ -437,8 +437,8 @@ pub enum LayerSource {
     /// one layer.
     Group,
     /// An image file: a picture retouched in another editor, or any TIFF,
-    /// PNG, FITS or XISF file of the picture's size. The file's samples
-    /// are read as display values in the working space.
+    /// PNG, FITS or XISF file of the picture's size or of its crop's. The
+    /// file's samples are read as display values in the working space.
     File {
         /// The file the layer shows.
         file: LayerFile,
@@ -466,6 +466,13 @@ pub struct LayerFile {
     /// own copy, as on another computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follows: Option<PathBuf>,
+    /// For a file smaller than the picture: where its first pixel is in
+    /// the picture, as x and y. A file that is the picture's crop, such
+    /// as an export, is placed at the crop's corner, and keeps that place
+    /// when the crop changes later. `None` is a file of the picture's
+    /// whole frame, or one not placed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<[u32; 2]>,
 }
 
 impl LayerFile {
@@ -1962,6 +1969,18 @@ impl Document {
         }
     }
 
+    /// Records where a file layer's file is placed in the picture. Returns
+    /// whether the layer is a file layer whose place changed.
+    pub fn set_layer_file_origin(&mut self, id: Uuid, origin: Option<[u32; 2]>) -> bool {
+        match self.layer_mut(id).map(|layer| &mut layer.source) {
+            Some(LayerSource::File { file }) if file.origin != origin => {
+                file.origin = origin;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Makes every file layer show only the picture's own copy of its
     /// file: for a picture brought to another computer, where the files
     /// the layers followed are not.
@@ -2008,6 +2027,7 @@ impl Document {
                     name,
                     stamp: edited,
                     follows: Some(path),
+                    origin: None,
                 },
             },
         );

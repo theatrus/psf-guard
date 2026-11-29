@@ -474,15 +474,67 @@ impl Studio {
                     let path = super::export::with_format(PathBuf::from(path), format);
                     // With `row`, what the selected row's pane shows; the
                     // final picture otherwise.
-                    if params["row"].as_bool().unwrap_or(false) {
-                        let place = self.selected_place();
-                        self.start_export_of(path.clone(), None, place);
+                    let place = if params["row"].as_bool().unwrap_or(false) {
+                        self.selected_place()
                     } else {
-                        self.start_export_for(path.clone(), None);
+                        Place::Final
+                    };
+                    if let Err(reason) = self.start_export_of(path.clone(), None, place) {
+                        self.tell_export(&reason);
                     }
                     Ok(json!({ "path": path, "status": self.export_line }))
                 }
                 None => Err("`path` is needed".to_string()),
+            },
+            // Adds a layer on top of every layer that shows the image file
+            // at `path`, named `name` when given. The file is copied and
+            // read on a thread of its own: `busy` is empty once the layer
+            // is there, and `status` says why a file was refused.
+            "add_file_layer" => match params["path"].as_str() {
+                Some(path) => self
+                    .add_file_layer(
+                        PathBuf::from(path),
+                        params["name"].as_str().map(str::to_string),
+                        super::file_layers::Then::Nothing,
+                    )
+                    .map(|()| json!({ "started": true })),
+                None => Err("`path` (an image file) is needed".to_string()),
+            },
+            // Exports a picture for an external editor and adds the layer
+            // that shows the file: the final picture, or with `row` what
+            // the selected row's pane shows. With `layer`, the file that
+            // file layer follows, with no export. The file opens in its
+            // default app only with `launch`, so a test can write the file
+            // itself. Answers with the file.
+            "open_in_editor" => {
+                let launch = params["launch"].as_bool().unwrap_or(false);
+                let opened = if params.get("layer").is_some_and(|layer| !layer.is_null()) {
+                    uuid_param(params, "layer")
+                        .and_then(|layer| self.open_layer_in_editor(layer, launch))
+                } else {
+                    let place = if params["row"].as_bool().unwrap_or(false) {
+                        self.selected_place()
+                    } else {
+                        Place::Final
+                    };
+                    self.open_in_editor(place, launch)
+                };
+                opened.map(|path| json!({ "path": path, "launched": launch }))
+            }
+            // Writes the open picture's workspace to `path`, on a thread
+            // of its own: `status` says how it ended.
+            "export_workspace" => match params["path"].as_str() {
+                Some(path) => self
+                    .export_workspace(PathBuf::from(path))
+                    .map(|path| json!({ "path": path })),
+                None => Err("`path` is needed".to_string()),
+            },
+            // Opens the workspace at `path` as a new picture.
+            "import_workspace" => match params["path"].as_str() {
+                Some(path) => self
+                    .import_workspace(PathBuf::from(path))
+                    .map(|()| json!({ "started": true })),
+                None => Err("`path` (a workspace file) is needed".to_string()),
             },
             "undo" | "redo" => {
                 if method == "undo" {
@@ -1136,6 +1188,25 @@ impl Studio {
             "panes": panes,
             "inputs": inputs,
             "layers": layers,
+            // The layers that show a file: the file, the content the layer
+            // shows, whether the canvas has it, and why not when it has not.
+            "file_layers": document
+                .file_layers()
+                .map(|(layer, file)| {
+                    let state = self.file_layer_state(layer.id);
+                    json!({
+                        "layer": layer.id,
+                        "name": layer.name,
+                        "file": file.name,
+                        "sha256": file.stamp.sha256,
+                        "follows": file.follows,
+                        "shown": state.is_none(),
+                        "state": state,
+                    })
+                })
+                .collect::<Vec<Value>>(),
+            // The workspace being written or read, when one is.
+            "workspace": self.workspace_task().map(|task| task.describe()),
             // The Masks list: the masks layers share, then each layer or
             // group a mask limits, with the row that shows the mask.
             "masks": document

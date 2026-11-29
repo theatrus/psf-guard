@@ -912,7 +912,7 @@ impl Studio {
     }
 
     /// [`Self::save_document`], with why the document could not be saved.
-    fn save_document_now(&mut self) -> Result<(), String> {
+    pub(super) fn save_document_now(&mut self) -> Result<(), String> {
         let Some(path) = self.tools.document.clone() else {
             return Ok(());
         };
@@ -1352,7 +1352,7 @@ impl Studio {
     }
 
     /// Whether a new run may start; when it may not, the top bar says why.
-    fn may_start_run(&mut self) -> bool {
+    pub(super) fn may_start_run(&mut self) -> bool {
         if self.tools.quitting {
             return false;
         }
@@ -1647,7 +1647,7 @@ impl Studio {
     fn forget_picture_work(&mut self) {
         self.tools.queued = false;
         self.tools.late_after = false;
-        self.forget_editor_work();
+        self.forget_file_layer_work();
     }
 
     /// Draws a store's tiles from now on.
@@ -1670,6 +1670,7 @@ impl Studio {
             self.tools.derive_stopping.push(task);
         }
         self.derived.clear();
+        self.file_layer_planes_dropped();
         self.tools.derive_failed.clear();
         self.analysed.clear();
         self.bands_generation += 1;
@@ -2354,7 +2355,7 @@ impl StoreOpening {
 fn worked_out_here(key: &crate::derived::DerivedKey) -> bool {
     !matches!(
         key.kind,
-        crate::derived::DerivedKind::Edited { .. } | crate::derived::DerivedKind::Tool { .. }
+        crate::derived::DerivedKind::File { .. } | crate::derived::DerivedKind::Tool { .. }
     )
 }
 
@@ -2631,7 +2632,10 @@ mod tests {
     #[test]
     fn planes_no_scene_reads_go_and_their_tasks_stop() {
         let edited = crate::derived::DerivedKey {
-            kind: crate::derived::DerivedKind::Edited { channel: 0 },
+            kind: crate::derived::DerivedKind::File {
+                layer: uuid::Uuid::nil(),
+                channel: 0,
+            },
             bands: Vec::new(),
             states: Vec::new(),
             range: (0.0, 1.0),

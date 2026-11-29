@@ -1377,14 +1377,11 @@ pub struct Studio {
     final_peak: f32,
     /// The export of the final picture under way, if any.
     export: Option<Arc<export::ExportRun>>,
-    /// The file an editor saved, while it is read.
-    editor_reading: Option<editor::EditorReading>,
-    /// The files Studio wrote for an editor, each with its stamp as
-    /// written. One whose size and time are unchanged was never edited, so
-    /// the next export for an editor may write over it.
-    editor_written: Vec<(std::path::PathBuf, crate::studio_model::FileStamp)>,
-    /// When the file out with an editor was last looked at.
-    editor_looked: Option<Instant>,
+    /// The file layers' planes the canvas has, and the files being added,
+    /// copied and read for them.
+    file_layers: file_layers::FileLayers,
+    /// The workspace being written or read, if any.
+    workspace_task: Option<workspace::WorkspaceTask>,
     /// The PSF Guard panel: servers Studio is connected to, and browsing
     /// them.
     servers: server_panel::ServerPanel,
@@ -1735,7 +1732,8 @@ impl Studio {
                 this.follow_picture();
                 this.follow_scenes();
                 this.follow_export();
-                this.follow_editor();
+                this.follow_file_layers();
+                this.follow_workspace();
                 this.follow_servers();
                 this.follow_server_save();
                 this.follow_quit(cx);
@@ -1838,9 +1836,8 @@ impl Studio {
             final_wanted: None,
             final_peak: 1.0,
             export: None,
-            editor_reading: None,
-            editor_written: Vec::new(),
-            editor_looked: None,
+            file_layers: Default::default(),
+            workspace_task: None,
             servers: Default::default(),
             server_save: server_documents::ServerSave::new(),
             export_line: String::new(),
@@ -2697,6 +2694,8 @@ mod editor;
 mod export;
 #[path = "eyedropper.rs"]
 mod eyedropper;
+#[path = "file_layers.rs"]
+mod file_layers;
 #[path = "heal.rs"]
 mod heal;
 #[path = "history.rs"]
@@ -2752,6 +2751,8 @@ mod widgets;
 #[cfg(windows)]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
+#[path = "workspace.rs"]
+mod workspace;
 
 #[cfg(all(test, target_os = "macos"))]
 mod output_tests {

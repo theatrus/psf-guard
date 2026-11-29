@@ -143,6 +143,13 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> Vec<super::widgets::Pick> {
         let key = part.map_or("top".to_string(), |part| part.to_string());
+        // A layer that shows an image file goes on top of every layer.
+        let from_file = Self::pick_that_asks(
+            "From a file…",
+            id(format!("add-layer-{key}-file")),
+            cx,
+            |this, cx| this.pick_layer_file(cx),
+        );
         self.showable()
             .into_iter()
             .enumerate()
@@ -161,6 +168,7 @@ impl Studio {
                     },
                 )
             })
+            .chain([from_file])
             .collect()
     }
 
@@ -386,7 +394,7 @@ impl Studio {
                         "add-layer",
                         "Layer",
                         "Add layer",
-                        "Adds a layer that shows an input to the selected part, or on top of every layer when no part is selected.",
+                        "Adds a layer that shows an input to the selected part, or on top of every layer when no part is selected. From a file… adds a layer on top of every layer that shows a TIFF, PNG, FITS or XISF file of the picture's size, or of its crop's, as an export is.",
                         false,
                         cx,
                     ))

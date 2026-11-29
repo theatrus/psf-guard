@@ -8,9 +8,8 @@
 use super::panes::scene;
 use super::Studio;
 use crate::canvas::WORKING_SPACE;
-use crate::derived::DerivedKind;
 use crate::store_tiles::StoreSource;
-use crate::studio_model::{FileStamp, Place, StageKind};
+use crate::studio_model::Place;
 use gpui::Context;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
@@ -20,18 +19,25 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// An export made for an external editor: a 16-bit TIFF of the whole
+/// frame, which a new layer on top of every layer then shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ForEditor {
+    /// Whether the file opens in its default app once its layer is added.
+    /// A test that writes the file itself asks for no app.
+    pub launch: bool,
+}
+
 /// An export under way.
 pub(super) struct ExportRun {
     pub path: PathBuf,
     /// The share of the picture rendered, in thousandths.
     progress: AtomicU32,
     stop: AtomicBool,
-    /// Set when the export has ended: the file written, with its stamp for
-    /// an editor, or why it was not.
-    done: Mutex<Option<Result<Option<FileStamp>, String>>>,
-    /// For an editor: the key for everything before the junction when the
-    /// file was written. The file then opens in its default app.
-    for_editor: Option<String>,
+    /// Set when the export has ended: the file written, or why it was not.
+    done: Mutex<Option<Result<(), String>>>,
+    /// Set for an export made for an external editor.
+    for_editor: Option<ForEditor>,
     /// Where a small image of the picture is written, for a picture on a
     /// server: the preview its document's list shows.
     pub preview: Option<PathBuf>,
@@ -100,7 +106,9 @@ impl Studio {
             };
             let path = with_format(path, format);
             let _ = this.update(cx, |this, cx| {
-                this.start_export_of(path, None, place);
+                if let Err(reason) = this.start_export_of(path, None, place) {
+                    this.tell_export(&reason);
+                }
                 cx.notify();
             });
         })
@@ -158,43 +166,34 @@ impl Studio {
         Ok(())
     }
 
-    /// Exports the final picture to `path`; with `for_editor`, a 16-bit
-    /// TIFF for an editor, which opens in its default app once written.
-    pub(super) fn start_export_for(&mut self, path: PathBuf, for_editor: Option<String>) {
-        self.start_export_of(path, for_editor, Place::Final);
-    }
-
     /// Exports the picture at `place` to `path`. What the document does
     /// not stretch at that place is written as its samples are, since the
     /// view stretch is for looking only: an input before its Stretch step
-    /// is linear.
+    /// is linear. With `for_editor`, the file is a 16-bit TIFF of the
+    /// whole frame, and a layer that shows it is added once it is written.
+    /// Returns why the export did not start, if it did not.
     pub(super) fn start_export_of(
         &mut self,
         path: PathBuf,
-        for_editor: Option<String>,
+        for_editor: Option<ForEditor>,
         place: Place,
-    ) {
-        if let Err(reason) = self.export_ready() {
-            self.tell_export(&reason);
-            return;
-        }
+    ) -> Result<(), String> {
+        self.export_ready()?;
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
-            return;
+            return Err("Only a picture opened from a store can be exported.".to_string());
         };
         // The scene is built on the export's thread, from the document as
-        // it is now. An editor gets Studio's own picture, never a file an
-        // editor saved before, so its edit is not exported as the result.
-        let mut document = self.document.clone();
-        let mut planes = self.derived.clone();
-        if for_editor.is_some() {
-            document.junction_mut(StageKind::Finish).use_computed();
-            planes.retain(|plane| !matches!(plane.key.kind, DerivedKind::Edited { .. }));
-        }
+        // it is now.
+        let document = self.document.clone();
+        let planes = self.derived.clone();
         let band_info = self.band_info.clone();
         let picture_samples = self.picture_samples.clone();
         let scene_version = self.scene_version;
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
-        let rect = match self.crop_rect() {
+        // A file for an editor is the whole frame: the layer that shows it
+        // lines up with the picture pixel for pixel, and a crop changed
+        // later still fits.
+        let rect = match self.crop_rect().filter(|_| for_editor.is_none()) {
             Some([left, top, right, bottom]) => [
                 left.max(0.0) as u32,
                 top.max(0.0) as u32,
@@ -248,17 +247,10 @@ impl Studio {
             );
             final_scene.stretches = Arc::new(band_info.stretches(&states).unwrap_or_default());
             let picture = final_scene.picture(&[]);
-            let result =
-                export(&picture, &store, &planes, region, tiff_float, &run).and_then(|()| {
-                    // An editor's file is stamped here, off the UI thread:
-                    // hashing a large file takes time.
-                    run.for_editor
-                        .as_ref()
-                        .map(|_| FileStamp::of(&run.path).map_err(|error| error.to_string()))
-                        .transpose()
-                });
+            let result = export(&picture, &store, &planes, region, tiff_float, &run);
             *run.done.lock().expect("export result") = Some(result);
         });
+        Ok(())
     }
 
     /// Shows how far the export has got, and its result when it ends.
@@ -284,18 +276,14 @@ impl Studio {
                     "Exported {name} from the picture open before this one."
                 ));
             }
-            Ok(stamp) => match (&run.for_editor, stamp) {
-                (Some(upstream), Some(stamp)) => {
-                    match self.exported_for_editor(&run.path, upstream, stamp) {
-                        Ok(()) => self.tell_export(&format!(
-                            "Opened {name} in its default app. Save it there to bring the edit back."
-                        )),
-                        Err(reason) => {
-                            self.tell_export(&format!("{name} was written, but {reason}"))
-                        }
-                    }
-                }
-                _ => {
+            Ok(()) => match run.for_editor {
+                Some(editor) => match self.exported_for_editor(&run.path, editor.launch) {
+                    Ok(()) => self.tell_export(&format!("{name} is written. Adding its layer…")),
+                    Err(reason) => self.tell_export(&format!(
+                        "{name} was written, but its layer was not added: {reason}"
+                    )),
+                },
+                None => {
                     self.tell_export(&format!("Exported {name}."));
                     // Only the final picture's export is the picture's on
                     // its server.

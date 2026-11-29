@@ -26,7 +26,7 @@ png = "0.17"
 # The document model, image steps and frame reading, shared with PSF Guard.
 # `downloads` is what Settings installs catalogs and models with: the code
 # PSF Guard's own installer runs.
-psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
+psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "workspace"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"
