@@ -593,6 +593,7 @@ fn build(
             // The stretch is applied to the corrected samples, so each
             // band's analysis follows its background strength.
             scene.stretches = caches.analysis(&job.band_info, &states);
+            scene.note_refused_stretches(&job.band_info.names);
             scene.place = Some(place.clone());
             scene
         })

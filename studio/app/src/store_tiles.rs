@@ -389,6 +389,21 @@ impl BandStretch {
         planes: &dyn Fn(&DerivedKey) -> Option<usize>,
         missing: &mut Vec<DerivedKey>,
     ) -> Transfer {
+        self.transfer_noting(stages, nudge, hdr, planes, missing, &mut Vec::new())
+    }
+
+    /// [`Self::transfer`], with Seiza's reason for each stage it refuses
+    /// added to `refused`. A refused stage is left out of the transfer, so
+    /// the band is drawn without it.
+    pub fn transfer_noting<S: Clone + Into<Stretch>>(
+        &self,
+        stages: &[S],
+        nudge: f64,
+        hdr: (f64, f64),
+        planes: &dyn Fn(&DerivedKey) -> Option<usize>,
+        missing: &mut Vec<DerivedKey>,
+        refused: &mut Vec<String>,
+    ) -> Transfer {
         let (headroom, knee) = hdr;
         let unit = TransferStage::Clamp {
             low: 0.0,
@@ -472,7 +487,13 @@ impl BandStretch {
                 None => config.resolve(&self.analysis),
                 Some(seen) => config.resolve_for(seen, 1),
             };
-            let Ok(plan) = plan else { continue };
+            let plan = match plan {
+                Ok(plan) => plan,
+                Err(error) => {
+                    refused.push(error.to_string());
+                    continue;
+                }
+            };
             let mut curve = plan.curves()[0];
             // Red, green and blue stretched together with a layered stretch
             // read their luminance, once the plane of it is done.

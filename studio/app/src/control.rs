@@ -875,9 +875,17 @@ impl Studio {
         if let Some(enabled) = params["enabled"].as_bool() {
             self.document.set_step_enabled(id, enabled);
         }
+        if let Some(opacity) = params["opacity"].as_f64() {
+            self.document
+                .set_step_opacity(id, (opacity as f32).clamp(0.0, 1.0));
+        }
         self.refresh_canvas();
         let (_, step) = self.document.step(id).ok_or("the step is gone")?;
-        Ok(json!({ "enabled": step.enabled, "settings": settings_of(step) }))
+        Ok(json!({
+            "enabled": step.enabled,
+            "opacity": step.opacity,
+            "settings": settings_of(step),
+        }))
     }
 
     /// Merges `patch` into a layer, as the document stores it: opacity,

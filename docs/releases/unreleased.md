@@ -45,6 +45,30 @@
   already uses one explains this. **Add step** no longer lists **Local
   contrast**, which did nothing; **Tone and color** has Texture and
   Clarity.
+- In PSF Studio, selecting the **Star stretch** step now shows the stars
+  alone with the star stretch applied, so the amount changes the pane.
+  Selecting the **Narrowband** step shows the combined picture, where its
+  balance is drawn. Before, both showed an input where they changed
+  nothing.
+- A tool that runs on one layer in PSF Studio now follows its **Opacity**,
+  its painted mask and its **Mask by brightness**: the tool's result is
+  mixed with the layer as it was before the tool, with no new run. Before,
+  the three controls did nothing. They are no longer shown where they
+  cannot apply: on a heal of one layer, and on a tool in the Finish stage
+  of an older document.
+- PSF Studio can add **Deconvolution** to an input (**Add deconvolution**
+  on the input) and change its settings: star width, passes, amount, noise
+  floor and largest change. It runs when the tools run.
+- **Core compression** and the layered stretches are offered only on an
+  input's first Stretch step in PSF Studio, where they are applied. Before,
+  core compression set on a later Stretch step was applied before the
+  first one.
+- In PSF Studio, **Hue** on a layer with no saturation keeps its place
+  until Saturation is raised. Choosing a third input for a shared mask
+  replaces the one chosen first. The HDR **Headroom** slider stops at half
+  a stop, as the toolbar's buttons do. A pane lists a stretch whose
+  settings Seiza refuses, in place of drawing the input unstretched without
+  a word.
 - When the mask brush cannot paint, such as on a layer with a range mask,
   the bar above the canvas explains why. Before, the stroke disappeared.
 - A **Star stretch** step is no longer marked “recorded, not drawn yet”

@@ -108,12 +108,13 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_step",
-            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off. The document is saved as Studio saves every edit.",
+            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off, and `opacity` (0 to 1) sets how much of a layer's or the picture's step shows. The document is saved as Studio saves every edit.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },
                 "settings": { "type": "object" },
-                "enabled": { "type": "boolean" }
+                "enabled": { "type": "boolean" },
+                "opacity": { "type": "number" }
             }), &["step"]),
         },
         {

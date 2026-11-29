@@ -2725,6 +2725,19 @@ Such a step runs on what Studio draws there:
   working space, and the Finish steps after it. A step that has not run
   for the document as it is, is left out and listed in the pane, and the
   toolbar lists it under “Tools to run”.
+- **Opacity and masks.** A layer's own tool with an Opacity below 100%, a
+  painted mask or a **Mask by brightness** is mixed with the layer as it
+  was before the tool. The scene draws the two as a group in the layer's
+  place: the layer before the tool with its earlier own steps, then the
+  tool's result over it with a normal blend at the step's opacity and
+  behind the step's mask, and the group ends with the layer's opacity,
+  blend and masks. Moving the opacity or painting the mask needs no new
+  run, since the result's name does not include them. Two cases are drawn
+  in full and listed in the pane: a layer four groups deep, since groups
+  nest no deeper, and a tool followed by a heal of the same layer, since
+  a group is not healed. A tool in the Finish stage of an older document
+  replaces the picture in full and shows no opacity or mask; **Add tool**
+  puts a new one on a layer of its own, which has both.
 - **New images.** A star removal's stars are a new image. In the Linear
   stage they become an input, “Ha stars”, with a layer of their own. On a
   layer or the picture they are kept beside the result and screened back
@@ -3511,7 +3524,10 @@ Gaps to fix, roughly in the order they got in the way:
   Stretch step that is not layered has **Core compression** (Amount,
   Threshold in sigmas, Size in pixels), kept beside its model as
   `core_compression`; with HDR the tail reaches the peak at the brightest
-  value after the compression. Found on the way: Seiza's GPU stretch-row
+  value after the compression. The compression reads the input as stacked,
+  so only an input's first Stretch step has it and applies it; the layered
+  stretches, which read maps of the input too, are offered only there as
+  well. Found on the way: Seiza's GPU stretch-row
   cache returned a key's place in its list as the row, which went wrong
   once a layered stretch had a row after itself; each key keeps its row
   now. The knee is the picture's, not each stretch's.

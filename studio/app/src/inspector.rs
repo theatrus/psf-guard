@@ -195,6 +195,13 @@ impl Studio {
         let enabled = step.enabled;
         let name = step.kind.name().to_string();
         let masked = step.mask.is_some();
+        // Two kinds of step are drawn whole, with no opacity and no mask
+        // of their own: a heal of one layer, whose stroke is where it
+        // applies, and a tool in the Finish stage of an older document,
+        // whose result replaces the picture.
+        let whole = (matches!(step.kind, StepKind::Heal { .. })
+            && matches!(self.selected, Row::LayerStep { .. }))
+            || (stage == StageKind::Finish && crate::studio_model::is_tool_step(step));
         let slider = match &step.kind {
             StepKind::Operation {
                 operation,
@@ -210,6 +217,13 @@ impl Studio {
                 settings,
                 ..
             } if operation == crate::tone_step::OPERATION => Some(self.tone_controls(settings, cx)),
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::DECONVOLUTION => {
+                Some(self.deconvolution_controls(settings, cx))
+            }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.labelled_slider(
@@ -257,9 +271,10 @@ impl Studio {
                 pane.child(self.balance_block(step, cx))
             })
             // A step of a layer or of the picture has an opacity. A step of
-            // an input is applied in full.
+            // an input is applied in full, and so are the two kinds of step
+            // that are drawn whole.
             .when(
-                matches!(stage, StageKind::Combine | StageKind::Finish),
+                matches!(stage, StageKind::Combine | StageKind::Finish) && !whole,
                 |pane| {
                     pane.child(self.labelled_slider(
                         format!("Opacity {:.0}%", step.opacity * 100.0),
@@ -290,7 +305,7 @@ impl Studio {
             // A step on layers or on the picture can be limited by
             // brightness; an input's steps are baked into the input.
             .when(
-                stage != StageKind::Linear && stage != StageKind::Stretch,
+                stage != StageKind::Linear && stage != StageKind::Stretch && !whole,
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| {
                         pane.child(Self::heading("Mask"))
@@ -298,6 +313,11 @@ impl Studio {
                     .child(self.range_block(&step.mask, cx))
                 },
             )
+            .when(whole && crate::studio_model::is_tool_step(step), |pane| {
+                pane.child(Self::note(
+                    "This tool replaces the picture in full. To fade or mask it, remove it and add it again with Add tool, which puts it on a layer of its own.",
+                ))
+            })
             .when(masked, |pane| {
                 pane.child(Self::act(
                     "Remove mask",
@@ -330,13 +350,29 @@ impl Studio {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        // An output stretch is drawn from samples of the picture, which
-        // the layered stretches cannot be.
+        // Whether this is the first Stretch step of its input: the one
+        // that reads the input as stacked.
+        let band = self
+            .document
+            .step(id)
+            .and_then(|(_, step)| step.band.clone());
+        let first = self
+            .document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|other| {
+                other.enabled && other.kind.name() == flow_operations::STRETCH && other.band == band
+            })
+            .is_none_or(|first| first.id == id);
+        // A layered stretch reads maps of the input as stacked. An output
+        // stretch is drawn from samples of the picture, and a later Stretch
+        // step from what the one before it left, so neither offers one.
         let layered = |name: &str| matches!(name, "layered" | "layered-hdr");
         let kinds = STRETCHES
             .iter()
             .enumerate()
-            .filter(|(_, (name, _))| !(output && layered(name)))
+            .filter(|(_, (name, _))| !((output || !first) && layered(name)))
             .map(|(index, (name, label))| {
                 let (name, settings) = (*name, settings.clone());
                 Self::pick(
@@ -370,6 +406,11 @@ impl Studio {
                 block.child(Self::note(
                     "A layered stretch of the whole picture is not drawn or exported. Choose another kind, or use the layered stretch on the inputs.",
                 ))
+            })
+            .when(!output && !first && layered(&kind), |block| {
+                block.child(Self::note(
+                    "A layered stretch after another stretch is drawn as a plain curve, without its local contrast. Choose another kind, or make this the input's first Stretch step.",
+                ))
             });
         if output {
             block = block.child(self.channels_field(id, settings, cx));
@@ -397,9 +438,16 @@ impl Studio {
                     "Takes the stretched sky up to this level to black, and stretches the range above it so white stays white, as the layered stretches' Sky floor does. Use it for what background extraction leaves. 0 leaves the stretch as it is.",
                 ));
         }
-        // Core compression before any stretch but the layered ones, which
-        // read maps of their own (Layered, HDR has its own compression).
-        if !output && !kind.starts_with("layered") {
+        // Core compression before an input's first stretch, unless that is
+        // a layered one, which reads maps of its own (Layered, HDR has its
+        // own compression). It works on the input as stacked, so a later
+        // Stretch step has none.
+        if !output && !kind.starts_with("layered") && !first {
+            block = block.child(Self::note(
+                "Core compression is set on this input's first Stretch step: it works on the input before any stretch.",
+            ));
+        }
+        if !output && !kind.starts_with("layered") && first {
             let core: seiza_stretch::CoreCompression = settings
                 .get(super::panes::CORE_COMPRESSION)
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
@@ -591,9 +639,80 @@ impl Studio {
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
+            .children(self.deconvolution_block(channel, cx))
             .child(self.tools_block(channel, cx))
             .child(self.zoom_notes(channel))
             .into_any_element()
+    }
+
+    /// For an input as stacked: its Deconvolution step, or a button that
+    /// adds one. The stars and the line taken out of an input have none.
+    fn deconvolution_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if channel.contains('@') {
+            return None;
+        }
+        let own: Option<Uuid> = self
+            .document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| {
+                step.band.as_deref() == Some(channel)
+                    && step.kind.name() == flow_operations::DECONVOLUTION
+            })
+            .map(|step| step.id);
+        let channel = channel.to_string();
+        Some(
+            column()
+                .child(Self::heading("Deconvolution"))
+                .child(match own {
+                    None => Self::act("Add deconvolution", "add-deconvolution", false, cx, move |this| {
+                        this.add_deconvolution(&channel)
+                    }),
+                    Some(step) => Self::act("Show its settings", "show-deconvolution", false, cx, move |this| {
+                        this.selected = Row::InputStep {
+                            channel: channel.clone(),
+                            step,
+                        };
+                    }),
+                })
+                .children(Self::help(
+                    "Sharpens this input before its tools and its stretch, with Seiza's damped Richardson–Lucy deconvolution. It runs when the tools run; the toolbar lists the input until then.",
+                )),
+        )
+    }
+
+    /// A Deconvolution step's settings, each a slider.
+    fn deconvolution_controls(
+        &self,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let defaults = super::panes::new_deconvolution();
+        let mut block = column();
+        for (index, (key, label, low, high)) in
+            super::panes::DECONVOLUTION_SETTINGS.iter().enumerate()
+        {
+            let value = settings[*key]
+                .as_f64()
+                .or_else(|| defaults[*key].as_f64())
+                .unwrap_or(*low);
+            let words = match *key {
+                "psf_fwhm_pixels" => format!("{label} {value:.1} px"),
+                "iterations" => format!("{label} {value:.0}"),
+                "noise_fraction" => format!("{label} {value:.4}"),
+                _ => format!("{label} {value:.2}"),
+            };
+            block = block.child(self.labelled_slider(
+                words,
+                SliderId::DeconvolutionParam(index),
+                ((value - low) / (high - low)).clamp(0.0, 1.0) as f32,
+                cx,
+            ));
+        }
+        block.children(Self::help(
+            "Star width is the full width at half maximum of the stars in this stack, in pixels: measure a few unsaturated stars. Passes and Amount set how far the picture is sharpened; Amount blends the sharpened picture into the stack. Noise floor damps changes smaller than that share of the range, and Largest change limits each pass. Check bright stars for dark rings, and lower Amount or Passes if they show. A change runs when the tools run.",
+        ))
     }
 
     /// For the stars a tool took out of an input: whether they follow the
@@ -1225,7 +1344,7 @@ impl Studio {
                 },
             )))
             .children(Self::help(
-                "A shared mask follows the signal of one or two inputs. Several layers can be behind the same mask, or its inverse.",
+                "A shared mask follows the signal of one or two inputs. Choosing a third replaces the one chosen first. Several layers can be behind the same mask, or its inverse.",
             ))
             .when(painted || layer.painted_too.is_some(), |pane| {
                 pane.children(Self::help(
@@ -1294,7 +1413,12 @@ impl Studio {
                         let mut inputs = chosen.clone();
                         if on && inputs.len() > 1 {
                             inputs.retain(|input| *input != channel);
-                        } else if !on && inputs.len() < 2 {
+                        } else if !on {
+                            // A mask follows two inputs at most: a third
+                            // takes the place of the one chosen first.
+                            if inputs.len() >= 2 {
+                                inputs.remove(0);
+                            }
                             inputs.push(channel.clone());
                         }
                         if let Some(mask) = this.document.mask_mut(id) {
@@ -1448,6 +1572,12 @@ impl Studio {
                 continue;
             }
             let (hue, saturation, _) = hue_of(color);
+            // A gray shows the hue last set for it.
+            let hue = if saturation > 0.0 {
+                hue
+            } else {
+                self.gray_hues.get(&layer.id).copied().unwrap_or(hue)
+            };
             block = block
                 .child(
                     div()

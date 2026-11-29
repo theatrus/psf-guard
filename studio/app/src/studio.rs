@@ -113,6 +113,9 @@ enum SliderId {
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),
+    /// One setting of the selected Deconvolution step, by its place in the
+    /// list of its settings.
+    DeconvolutionParam(usize),
     /// One control of the selected Tone and color step, by its place in
     /// [`seiza_compose::tone::CONTROLS`].
     FinishParam(usize),
@@ -471,6 +474,37 @@ impl Scene {
             .collect();
         read.extend(self.missing_planes());
         read
+    }
+
+    /// Adds to what the scene leaves out each stretch Seiza refuses with
+    /// the scene's analysis, such as one whose settings contradict each
+    /// other: the band is drawn without that stretch, and the pane's label
+    /// says so. `names` is each band's channel.
+    pub(super) fn note_refused_stretches(&mut self, names: &[String]) {
+        let hdr = (f64::from(self.headroom), f64::from(self.knee));
+        let mut notes: Vec<String> = Vec::new();
+        for (row, stages) in self.layer_bands.iter().zip(&self.layer_stretches) {
+            let Some(stretch) = self
+                .stretches
+                .get(*row)
+                .filter(|_| *row < panes::DISPLAY_FLOOR)
+            else {
+                continue;
+            };
+            let mut refused = Vec::new();
+            stretch.transfer_noting(stages, 0.0, hdr, &|_| None, &mut Vec::new(), &mut refused);
+            let label = names.get(*row).map_or_else(
+                || "a band".to_string(),
+                |name| crate::studio_model::channel_label(name),
+            );
+            for reason in refused {
+                let note = format!("stretch of {label} ({reason})");
+                if !notes.contains(&note) && !self.omitted.contains(&note) {
+                    notes.push(note);
+                }
+            }
+        }
+        self.omitted.extend(notes);
     }
 
     fn transfers_missing(
@@ -1178,6 +1212,10 @@ pub struct Studio {
     brush_removes: bool,
     /// Why the last stroke of the mask brush was not kept, when it was not.
     stroke_refused: Option<String>,
+    /// The hue last set on a layer whose color is gray. A gray has no hue
+    /// of its own, so the Hue slider keeps its place here until Saturation
+    /// is raised.
+    gray_hues: HashMap<uuid::Uuid, f32>,
     /// Where the next heal stroke copies from, in document pixels: set by
     /// an Option-click with the Heal tool.
     heal_source: Option<[f64; 2]>,
@@ -1582,6 +1620,7 @@ impl Studio {
             mask_shown: false,
             brush_removes: false,
             stroke_refused: None,
+            gray_hues: HashMap::new(),
             heal_source: None,
             heal_offset: None,
             brush_size: 24.0,

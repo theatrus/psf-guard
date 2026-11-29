@@ -22,7 +22,7 @@ use crate::studio_model::{
     band_layer, channel_label, color_from_hue, document_from_color_setup, flow_operations, hue_of,
     layer_name, panes, plan, BlendMode, ChannelPlan, CropRecord, Document, LayerRecord,
     LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, Row, SharedMask, Split, StackEntry,
-    StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, View,
+    StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
 use crate::{output_stretch, tone_step};
 use gpui::{
@@ -181,6 +181,29 @@ pub(super) fn swatch(color: [f32; 3], alpha: f32) -> Rgba {
         b: color[2] / brightest,
         a: alpha,
     }
+}
+
+/// The settings of a Deconvolution step, as Seiza reads them: the setting,
+/// its label, and the ends of its slider. Seiza takes wider values than
+/// the sliders reach; these are the ones worth trying.
+pub(super) const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
+    ("psf_fwhm_pixels", "Star width", 0.5, 12.0),
+    ("iterations", "Passes", 1.0, 30.0),
+    ("amount", "Amount", 0.0, 1.0),
+    ("noise_fraction", "Noise floor", 0.0, 0.02),
+    ("max_correction", "Largest change", 1.0, 5.0),
+];
+
+/// A new Deconvolution step's settings: the ones PSF Guard starts a
+/// stack's deconvolution with.
+pub(super) fn new_deconvolution() -> serde_json::Value {
+    serde_json::json!({
+        "psf_fwhm_pixels": 3.1,
+        "iterations": 4,
+        "amount": 0.35,
+        "noise_fraction": 0.001,
+        "max_correction": 2.0,
+    })
 }
 
 /// The range of an operation's amount, for the operations the canvas draws.
@@ -1326,10 +1349,9 @@ fn band_source(
     let (mut state, missing) = bands.state_after(band, &reached);
     for id in missing {
         if let Some((_, step)) = document.step(id) {
-            omitted.push(format!(
-                "{} of {label} (step order changed)",
-                step.kind.name().to_lowercase()
-            ));
+            // The store does not hold the input after this step: the step
+            // is new, or was moved, since the tools ran.
+            omitted.push(format!("{} of {label}{NOT_RUN}", step.kind.name()));
         }
     }
     let (plane, corrected) = bands.planes(band, state);
@@ -1353,13 +1375,16 @@ fn band_source(
         PlannedStretch::Document(steps) => steps
             .iter()
             .filter_map(|id| document.step(*id))
-            .flat_map(|(_, step)| match stretch_model(step) {
+            .enumerate()
+            .flat_map(|(at, (_, step))| match stretch_model(step) {
                 None => {
                     omitted.push(format!("stretch of {label} (unknown kind)"));
                     Vec::new()
                 }
-                // A stretch with no sky floor of its own takes one after it,
-                // and core compression before it.
+                // A stretch with no sky floor of its own takes one after it.
+                // The first takes core compression before it: the
+                // compression reads maps of the input as stacked, so it
+                // has no place after a stretch.
                 Some(model) => {
                     let layered = matches!(
                         model,
@@ -1372,7 +1397,7 @@ fn band_source(
                     let floor = settings
                         .and_then(|settings| settings[SKY_FLOOR].as_f64())
                         .and_then(sky_floor_stage);
-                    let core = settings.and_then(core_compression);
+                    let core = settings.filter(|_| at == 0).and_then(core_compression);
                     core.map(Stretch::Core)
                         .into_iter()
                         .chain(std::iter::once(Stretch::Model(model)))
@@ -1418,6 +1443,49 @@ fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<
         .filter_map(is_stars)
         .collect();
     Some((group.star_reduction.min(1.0), inputs))
+}
+
+/// Whether a layer's own tool can be mixed with the layer before it: the
+/// two are drawn as a group, so the layer must not be as deep in groups as
+/// groups go, and no heal of the layer may follow the tool, since a group
+/// is not healed. `layers` is the scene up to the layer, and `after` the
+/// layer's own steps the view applies after the tool.
+fn can_mix_tool(layers: &[Layer], layer: &LayerRecord, after: &[Uuid]) -> bool {
+    let open = layers.iter().fold(0_usize, |open, entry| match entry.mark {
+        Mark::GroupBegin => open + 1,
+        Mark::GroupEnd => open.saturating_sub(1),
+        _ => open,
+    });
+    let healed_after = layer
+        .steps
+        .iter()
+        .any(|step| after.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. }));
+    open < seiza_compose::picture::MAX_GROUP_DEPTH && !healed_after
+}
+
+/// Whether a view of `channel` alone, up to `up_to`, applies the document's
+/// Star stretch step: the step is among the channel's steps, at or before
+/// the last one the view applies.
+fn reaches_star_stretch(document: &Document, up_to: UpTo, channel: &str) -> bool {
+    let after = |stage: StageKind, reached: StageKind| {
+        let at = |kind| StageKind::ALL.iter().position(|other| *other == kind);
+        at(reached) > at(stage)
+    };
+    match up_to {
+        UpTo::Final => true,
+        UpTo::EndOf(stage) => stage == StageKind::Stretch || after(StageKind::Stretch, stage),
+        UpTo::StartOf(stage) => after(StageKind::Stretch, stage),
+        UpTo::Step(last) => {
+            let steps = crate::studio_model::input_steps(document, channel);
+            let star_stretch = steps.iter().position(|listed| {
+                document
+                    .step(listed.id)
+                    .is_some_and(|(_, step)| step.kind.name() == flow_operations::STAR_STRETCH)
+            });
+            let last = steps.iter().position(|listed| listed.id == last);
+            matches!((star_stretch, last), (Some(star_stretch), Some(last)) if star_stretch <= last)
+        }
+    }
 }
 
 /// The band a band's stretch is resolved from, and the plan it is drawn
@@ -2069,15 +2137,24 @@ fn scene_sampled_at(
         // The stars of red, green and blue under the star stretch are drawn
         // from the planes of them stretched, worked out from the whole
         // image at the amount set, or from them reduced.
-        let stretched = layer.filter(|_| !display).and_then(|layer| {
-            stretched_stars_planes(
-                document,
-                bands,
-                &channel.channel,
-                star_reduction(document, layer).map(|(amount, _)| amount),
-                &mut wanted_planes,
-            )
-        });
+        // A pane of the stars alone draws them so too, once the view has
+        // reached the Star stretch step, so the step shows in its own pane.
+        let alone_after_star_stretch = layer.is_none()
+            && matches!(view.subject, Subject::Channel(_))
+            && reaches_star_stretch(document, view.up_to, &channel.channel);
+        let stretched = (!display && (layer.is_some() || alone_after_star_stretch))
+            .then(|| {
+                stretched_stars_planes(
+                    document,
+                    bands,
+                    &channel.channel,
+                    layer
+                        .and_then(|layer| star_reduction(document, layer))
+                        .map(|(amount, _)| amount),
+                    &mut wanted_planes,
+                )
+            })
+            .flatten();
         // Stars a layer reduces are read from the plane of them reduced,
         // which is worked out from the whole image.
         // A background correction blended in by nothing leaves the slot free.
@@ -2191,6 +2268,16 @@ fn scene_sampled_at(
                 }
             }
         }
+        // The layer as it is before a tool of its own.
+        let before_tool = (
+            Layer {
+                band: plane,
+                blended,
+                ..plain_layer()
+            },
+            stretched_as,
+            stages,
+        );
         let (shown, stretched_as, stages) = match baked {
             Some((_, step)) => (
                 Layer {
@@ -2200,15 +2287,7 @@ fn scene_sampled_at(
                 DISPLAY_ROW,
                 Vec::new(),
             ),
-            None => (
-                Layer {
-                    band: plane,
-                    blended,
-                    ..plain_layer()
-                },
-                stretched_as,
-                stages,
-            ),
+            None => before_tool.clone(),
         };
         // The own steps after the tool's: those before it are in its result.
         let after_baked: Vec<Uuid> = match (baked, layer) {
@@ -2221,13 +2300,18 @@ fn scene_sampled_at(
         };
         // The heals of the input alone change its samples before the
         // stretch, wherever the input is shown.
-        let input_heals: Vec<&StepRecord> = channel
+        let every_input_heal: Vec<&StepRecord> = channel
             .heals
             .iter()
-            .filter(|_| baked.is_none())
             .filter_map(|id| document.step(*id))
             .map(|(_, step)| step)
             .collect();
+        // A tool's result holds them already.
+        let input_heals: Vec<&StepRecord> = if baked.is_none() {
+            every_input_heal.clone()
+        } else {
+            Vec::new()
+        };
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
             layers.push(shown);
@@ -2259,28 +2343,119 @@ fn scene_sampled_at(
         let hidden = !layer.visible || base.is_some_and(|base| !base.visible);
         // One input's layer on its own is drawn in gray at full strength.
         let gray = planned.gray;
-        layers.push(Layer {
-            color: if gray {
-                [1.0; 3]
-            } else {
-                layer.color.unwrap_or([1.0; 3])
-            },
-            opacity: match (gray, hidden) {
-                (true, _) => 1.0,
-                (false, true) => 0.0,
-                (false, false) => layer.opacity,
-            },
-            blend: if gray {
-                Blend::Normal
-            } else {
-                blend_of(layer.blend)
-            },
-            mask,
-            clip: clip_mask,
-            ..shown
-        });
-        layer_bands.push(stretched_as);
-        layer_stretches.push(stages.clone());
+        let color = if gray {
+            [1.0; 3]
+        } else {
+            layer.color.unwrap_or([1.0; 3])
+        };
+        let opacity = match (gray, hidden) {
+            (true, _) => 1.0,
+            (false, true) => 0.0,
+            (false, false) => layer.opacity,
+        };
+        let blend = if gray {
+            Blend::Normal
+        } else {
+            blend_of(layer.blend)
+        };
+        // A tool of the layer's own with an opacity below 1 or a mask is
+        // mixed with the layer as it was before the tool: the two are a
+        // group, the tool's result over the layer, and the group takes the
+        // layer's place in the stack.
+        let mixed = baked
+            .map(|(at, _)| (at, &layer.steps[at]))
+            .filter(|(_, tool)| tool.opacity < 1.0 || tool.mask.is_some());
+        let mixed = match mixed {
+            None => None,
+            Some((_, tool)) if !can_mix_tool(&layers, layer, &after_baked) => {
+                omitted.push(format!(
+                    "opacity and mask of {} on {}",
+                    tool.kind.name(),
+                    layer.name
+                ));
+                None
+            }
+            mixed => mixed,
+        };
+        match mixed {
+            None => {
+                layers.push(Layer {
+                    color,
+                    opacity,
+                    blend,
+                    mask,
+                    clip: clip_mask,
+                    ..shown
+                });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+            }
+            Some((at, tool)) => {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+                // The layer before the tool, with its heals and its own
+                // steps up to the tool.
+                layers.push(Layer {
+                    color,
+                    ..before_tool.0
+                });
+                layer_bands.push(before_tool.1);
+                layer_stretches.push(before_tool.2.clone());
+                let before_at = layers.len() - 1;
+                for step in &every_input_heal {
+                    let mask = mask_for(step_strokes(step));
+                    push_heal(&mut heals, before_at, true, step, mask);
+                }
+                let earlier: Vec<Uuid> = layer.steps[..at]
+                    .iter()
+                    .map(|step| step.id)
+                    .filter(|id| planned.own_steps.contains(id))
+                    .collect();
+                for step in layer.steps[..at].iter().filter(|step| {
+                    earlier.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. })
+                }) {
+                    let mask = mask_for(step_strokes(step));
+                    push_heal(&mut heals, before_at, false, step, mask);
+                }
+                push_own_adjustments(
+                    &mut layers,
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut shared_wanted,
+                    layer,
+                    &earlier,
+                );
+                // The tool's result over it, as much as the step's opacity
+                // and mask let through.
+                layers.push(Layer {
+                    color,
+                    opacity: tool.opacity,
+                    mask: mask_for(mask_strokes(&tool.mask)),
+                    range: range_of(&tool.mask),
+                    ..shown
+                });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+                if let Some(MaskRecord::Shared { mask, inverted }) = &tool.mask {
+                    shared_wanted.push((
+                        layers.len() - 1,
+                        *mask,
+                        *inverted,
+                        format!("{} of {}", tool.kind.name(), layer.name),
+                    ));
+                }
+                layers.push(Layer {
+                    mark: Mark::GroupEnd,
+                    opacity,
+                    blend,
+                    mask,
+                    clip: clip_mask,
+                    ..plain_layer()
+                });
+            }
+        }
         let shown_at = layers.len() - 1;
         masked.push((shown_at, layer));
         // Clipped to a layer behind a shared mask, it is behind that mask
@@ -2325,8 +2500,10 @@ fn scene_sampled_at(
             layers.push(Layer {
                 band: stars,
                 blend: Blend::Screen,
-                color: shown.color,
-                opacity: shown.opacity,
+                color,
+                // Stars a mixed star removal took out go back as far as the
+                // removal shows.
+                opacity: shown.opacity * mixed.map_or(1.0, |(_, tool)| tool.opacity),
                 mask: shown.mask,
                 clip: shown.clip,
                 ..plain_layer()
@@ -2662,6 +2839,10 @@ fn scene_sampled_at(
                 .map(|(_, list)| list.clone())
         })
         .unwrap_or_default();
+    // A step two rows read, such as an input's and its stars', is listed
+    // once.
+    let mut listed = std::collections::HashSet::new();
+    omitted.retain(|words| listed.insert(words.clone()));
     let scene = Scene {
         computed,
         layers,
@@ -2754,7 +2935,13 @@ impl Studio {
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
             Row::Layer(id) => self.layer(*id).is_some(),
-            Row::Finish(_) | Row::Mask(_) => true,
+            Row::Mask(_) => true,
+            // A tool in the Finish stage of an older document replaces the
+            // picture in full.
+            Row::Finish(step) => self
+                .document
+                .step(*step)
+                .is_some_and(|(_, step)| !crate::studio_model::is_tool_step(step)),
             Row::LayerStep { step, .. } => self
                 .document
                 .step(*step)
@@ -2886,17 +3073,19 @@ impl Studio {
             .unwrap_or(StretchModel::AutoMtf(Default::default()))]
     }
 
-    /// Makes the whole picture HDR, at the headroom it had or two stops, or
-    /// SDR.
-    /// Moves an HDR picture's headroom by `stops`, within 0.5 and 4.
+    /// Moves an HDR picture's headroom by `stops`, within the headroom's
+    /// range.
     pub(super) fn step_headroom(&mut self, stops: f32) {
         if let Some(headroom) = self.document.headroom {
-            let headroom = (headroom + stops).clamp(0.5, 4.0);
+            let (_, _, low, high) = tone_step::HEADROOM;
+            let headroom = (headroom + stops).clamp(low, high);
             self.document.headroom = Some(headroom);
             self.last_headroom = headroom;
         }
     }
 
+    /// Makes the whole picture HDR, at the headroom it had or two stops, or
+    /// SDR.
     pub(super) fn set_hdr(&mut self, on: bool) {
         self.last_headroom = self.document.headroom.unwrap_or(self.last_headroom);
         self.document.headroom = on.then_some(self.last_headroom);
@@ -3030,13 +3219,83 @@ impl Studio {
         stretches
     }
 
+    /// Gives the input `channel` a Deconvolution step, before its tools and
+    /// the background extraction, so it runs on the stack as it came, and
+    /// selects it.
+    pub(super) fn add_deconvolution(&mut self, channel: &str) {
+        let steps = &self.document.stage(StageKind::Linear).steps;
+        let at = steps
+            .iter()
+            .position(|step| {
+                crate::studio_model::is_tool_step(step)
+                    || step.kind.name() == flow_operations::BACKGROUND
+            })
+            .unwrap_or(steps.len());
+        let step = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::DECONVOLUTION.to_string(),
+            accepts: Accepts::Linear,
+            settings: new_deconvolution(),
+        })
+        .for_band(channel);
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Linear, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// What a pane shows for the selected row: the row's own place, or,
+    /// for a step that changes nothing in a pane of its input alone, a
+    /// place where its change shows. The Star stretch step shows the stars
+    /// of its input alone, and the Narrowband step the combined picture,
+    /// where its balance is drawn.
+    pub(super) fn selected_place(&self) -> Place {
+        let place = self.selected.place(self.alone);
+        let Row::InputStep { channel, step } = &self.selected else {
+            return place;
+        };
+        let Some((_, record)) = self.document.step(*step) else {
+            return place;
+        };
+        let name = record.kind.name();
+        if name == flow_operations::NARROWBAND {
+            return Place::Combined;
+        }
+        if name != flow_operations::STAR_STRETCH {
+            return place;
+        }
+        // The stars of this input when they follow the Star stretch, and
+        // red's otherwise.
+        let input = channel.strip_suffix("@stars").unwrap_or(channel);
+        let stars = ["red", "green", "blue"]
+            .contains(&input)
+            .then_some(input)
+            .into_iter()
+            .chain(["red"])
+            .map(crate::studio_model::stars_channel)
+            .find(|stars| self.band_info.band_of(stars).is_some());
+        match stars {
+            Some(channel) => Place::Input {
+                channel,
+                after: Some(*step),
+            },
+            None => place,
+        }
+    }
+
     /// Sends the canvas what the document now asks it to draw: one scene
     /// per pane.
     pub(super) fn refresh_canvas(&mut self) {
         let started = std::time::Instant::now();
         self.note_edit();
         self.scene_version += 1;
-        let selected = self.selected.place(self.alone);
+        let selected = self.selected_place();
         let mut places = panes(self.split, &selected, &self.document);
         // While a mask is edited a person may watch the final picture in
         // place of the mask, to judge a change by its result.
@@ -3267,12 +3526,40 @@ impl Studio {
     pub(super) fn slider_moved(&mut self, slider: SliderId, position: f32) {
         match slider {
             SliderId::ToolParam(index) => self.tool_slider_moved(index, position),
+            SliderId::DeconvolutionParam(index) => {
+                let Some(id) = self.selected_step() else {
+                    return;
+                };
+                let Some((_, step)) = self.document.step(id) else {
+                    return;
+                };
+                let StepKind::Operation { settings, .. } = &step.kind else {
+                    return;
+                };
+                let Some((key, _, low, high)) = DECONVOLUTION_SETTINGS.get(index) else {
+                    return;
+                };
+                let mut settings = if settings.is_object() {
+                    settings.clone()
+                } else {
+                    new_deconvolution()
+                };
+                let value = low + (high - low) * f64::from(position);
+                // The number of passes is whole.
+                settings[*key] = if *key == "iterations" {
+                    (value.round() as u64).into()
+                } else {
+                    value.into()
+                };
+                self.document.set_step_settings(id, settings);
+            }
             SliderId::ViewStretchParam(index) => {
                 let kind = self.view_stretch["type"].as_str().unwrap_or_default();
                 let Some((key, _, low, high)) = stretch_settings(kind).get(index) else {
                     return;
                 };
                 self.view_stretch[*key] = (low + (high - low) * f64::from(position)).into();
+                keep_stretch_valid(&mut self.view_stretch, key);
             }
             SliderId::Headroom => {
                 let (_, _, low, high) = tone_step::HEADROOM;
@@ -3528,11 +3815,22 @@ impl Studio {
             return;
         };
         let (hue, saturation, value) = hue_of(layer.color.unwrap_or([1.0; 3]));
+        // A gray keeps the hue last set for it, which its color cannot.
+        let hue = if saturation > 0.0 {
+            hue
+        } else {
+            self.gray_hues.get(&id).copied().unwrap_or(hue)
+        };
         let (hue, saturation) = if hue_moved {
             (position * 359.9, saturation)
         } else {
             (hue, position)
         };
+        if saturation > 0.0 {
+            self.gray_hues.remove(&id);
+        } else {
+            self.gray_hues.insert(id, hue);
+        }
         let color = color_from_hue(hue, saturation, value);
         layer.color = Some(color);
         if let LayerSource::Band { band } = &layer.source {
@@ -5407,5 +5705,139 @@ mod tests {
         document.set_step_settings(id, settings);
         let own = stretches(&document);
         assert!(own.contains("Asinh"), "{own}");
+    }
+
+    #[test]
+    fn a_layers_own_tool_with_an_opacity_is_mixed_with_the_layer_before_it() {
+        use super::{flow_document, scene, Bands};
+        use crate::canvas::Mark;
+        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+        use crate::studio_model::{LayerSource, Place, StepKind, StepRecord};
+        use seiza_compose::picture::Blend;
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = flow_document(&inputs);
+        let layer = document
+            .layers()
+            .iter()
+            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
+            .map(|layer| layer.id)
+            .expect("Ha's layer");
+        let tool = StepRecord::new(StepKind::Operation {
+            operation: crate::studio_model::flow_operations::NOISE_REDUCTION.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: serde_json::json!({ "provider": "nxt", "parameters": {} }),
+        });
+        let tool_id = tool.id;
+        document.insert_layer_step(layer, tool).expect("a step");
+        let mut bands = Bands::default();
+        bands.names = inputs.to_vec();
+        bands.tile_band = vec![0, 1];
+        bands.steps = vec![Vec::new(), Vec::new()];
+        let result = std::sync::Arc::new(DerivedPlane::of_samples(
+            DerivedKey {
+                kind: DerivedKind::Tool {
+                    step: tool_id,
+                    channel: 0,
+                    stars: false,
+                },
+                bands: Vec::new(),
+                states: Vec::new(),
+                range: (0.0, 1.0),
+            },
+            16,
+            16,
+            vec![0.5; 256],
+            1,
+        ));
+        let bands = bands.with_derived(&[result]);
+        let draw = |document: &crate::studio_model::Document| {
+            scene(
+                document,
+                &bands,
+                &Place::Final.view(),
+                0,
+                None,
+                &mut crate::output_stretch::ResolvedChains::default(),
+                &[],
+            )
+            .0
+        };
+        // In full, the tool's result is the layer.
+        let full = draw(&document);
+        let groups = |drawn: &super::Scene| {
+            drawn
+                .layers
+                .iter()
+                .filter(|layer| layer.mark == Mark::GroupBegin)
+                .count()
+        };
+        let before = groups(&full);
+        // At 40%, the result is over the layer as it was, in a group that
+        // has the layer's opacity and blend.
+        assert!(document.set_step_opacity(tool_id, 0.4));
+        let mixed = draw(&document);
+        assert_eq!(mixed.omitted, full.omitted);
+        assert_eq!(groups(&mixed), before + 1);
+        assert_eq!(mixed.layers.len(), full.layers.len() + 3);
+        let over = mixed
+            .layers
+            .iter()
+            .position(|layer| layer.mark == Mark::Layer && (layer.opacity - 0.4).abs() < 1e-6)
+            .expect("the tool's result at its opacity");
+        assert_eq!(mixed.layers[over].blend, Blend::Normal);
+        assert_eq!(mixed.layers[over + 1].mark, Mark::GroupEnd);
+        assert_eq!(mixed.layers[over - 1].mark, Mark::Layer);
+        assert_eq!(mixed.layers[over - 2].mark, Mark::GroupBegin);
+        // One stretch row more: the layer before the tool has its own.
+        assert_eq!(mixed.layer_bands.len(), full.layer_bands.len() + 1);
+    }
+
+    #[test]
+    fn a_view_of_the_stars_alone_applies_the_star_stretch_once_it_reaches_it() {
+        use super::{flow_document, reaches_star_stretch};
+        use crate::studio_model::{
+            flow_operations, input_steps, StageKind, StepKind, StepRecord, UpTo,
+        };
+        let mut document = flow_document(&["red".to_string(), "red@stars".to_string()]);
+        let star_stretch = StepRecord::new(StepKind::Operation {
+            operation: flow_operations::STAR_STRETCH.to_string(),
+            accepts: crate::image_steps::Accepts::Either,
+            settings: serde_json::json!({ "amount": 5.0 }),
+        });
+        let id = star_stretch.id;
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
+            .expect("a step");
+        let steps = input_steps(&document, "red@stars");
+        let at = steps.iter().position(|step| step.id == id).expect("listed");
+        assert!(at > 0, "a step before the star stretch");
+        // Up to the step before it, the stars keep their input's stretch.
+        assert!(!reaches_star_stretch(
+            &document,
+            UpTo::Step(steps[at - 1].id),
+            "red@stars"
+        ));
+        assert!(reaches_star_stretch(&document, UpTo::Step(id), "red@stars"));
+        assert!(reaches_star_stretch(&document, UpTo::Final, "red@stars"));
+        assert!(reaches_star_stretch(
+            &document,
+            UpTo::EndOf(StageKind::Stretch),
+            "red@stars"
+        ));
+        assert!(!reaches_star_stretch(
+            &document,
+            UpTo::StartOf(StageKind::Stretch),
+            "red@stars"
+        ));
+    }
+
+    #[test]
+    fn a_new_deconvolution_has_every_setting_within_its_slider() {
+        let settings = super::new_deconvolution();
+        for (key, _, low, high) in super::DECONVOLUTION_SETTINGS {
+            let value = settings[key].as_f64().expect(key);
+            assert!((low..=high).contains(&value), "{key} {value}");
+        }
+        assert!(settings["iterations"].is_u64());
     }
 }

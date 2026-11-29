@@ -7,7 +7,9 @@ use seiza_compose::tone::{Tone, CONTROLS, MAX_HEADROOM};
 /// The picture's HDR headroom control: how far above SDR white an HDR
 /// picture reaches, in stops. The document holds it for the whole picture;
 /// every Tone and color step takes it from there.
-pub const HEADROOM: (&str, &str, f32, f32) = ("headroom", "Headroom", 0.0, MAX_HEADROOM);
+/// The least is half a stop: with none, an HDR picture is an SDR one, which
+/// the HDR switch turned off says.
+pub const HEADROOM: (&str, &str, f32, f32) = ("headroom", "Headroom", 0.5, MAX_HEADROOM);
 
 /// The picture's HDR knee control: where each stretch's continuation into
 /// the headroom starts, as the stretch's output.
