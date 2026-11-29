@@ -687,18 +687,15 @@ impl Studio {
         ))
     }
 
-    /// For the stars a tool took out of an input: whether they follow the
-    /// input's stretch or have one of their own, and a button for each.
+    /// For the stars a tool took out of an input, how they are stretched:
+    /// by the Star stretch (the stars of red, green and blue), as their
+    /// input, or with a Stretch step of their own.
     fn stars_stretch_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let input = channel.strip_suffix("@stars")?.to_string();
-        // Under the Star stretch, the stars are stretched by that step, and
-        // a stretch of their own would not be drawn.
-        if crate::studio_model::stars_follow_star_stretch(&self.document, &input) {
-            return Some(column().child(Self::field(
-                "Stretch",
-                Self::note("By the Star stretch step"),
-            )));
-        }
+        let colored = ["red", "green", "blue"].contains(&input.as_str());
+        let star_stretch = self.star_stretch().filter(|_| colored);
+        let by_star_stretch =
+            crate::studio_model::stars_follow_star_stretch(&self.document, &input);
         let own: Option<Uuid> = self
             .document
             .stage(StageKind::Stretch)
@@ -709,24 +706,147 @@ impl Studio {
                     && step.kind.name() == flow_operations::STRETCH
             })
             .map(|step| step.id);
-        let channel = channel.to_string();
-        let words = match own {
-            Some(_) => "Their own".to_string(),
-            None => format!("Follows {}'s", channel_label(&input)),
+        let as_input = !by_star_stretch && own.is_none();
+        let (follows, owns) = (channel.to_string(), channel.to_string());
+        let source = input.clone();
+        let choices = Self::segmented()
+            .when(colored, |row| {
+                row.child(Self::act(
+                    "Star stretch",
+                    "stars-star-stretch",
+                    by_star_stretch,
+                    cx,
+                    |this| this.use_star_stretch(true),
+                ))
+            })
+            .child(Self::act(
+                "As the input",
+                "stars-follow",
+                as_input,
+                cx,
+                move |this| {
+                    this.use_star_stretch(false);
+                    if let Some(id) = this.own_stars_stretch(&follows) {
+                        this.document.remove_step(id);
+                    }
+                },
+            ))
+            .child(Self::act(
+                "Own",
+                "stars-own-stretch",
+                !by_star_stretch && own.is_some(),
+                cx,
+                move |this| {
+                    this.use_star_stretch(false);
+                    if this.own_stars_stretch(&owns).is_none() {
+                        this.give_stars_a_stretch(&owns, &source);
+                    }
+                },
+            ));
+        let label = channel_label(&input);
+        let help = if by_star_stretch {
+            "Star stretch brightens the stars by Amount and keeps each star's color. It stretches the stars of red, green and blue together, so the choice is the same for all three.".to_string()
+        } else if own.is_some() {
+            "These stars have a Stretch step of their own, which changes without changing the nebula. Select it under the stars' input to set it.".to_string()
+        } else {
+            format!(
+                "These stars are stretched as {label} is, so they go back as they were taken out."
+            )
         };
+        // The store keeps the stars one way for the Star stretch and
+        // another without it.
+        let rerun = colored.then_some(
+            "A change to or from Star stretch needs Run tools, which prepares the stars again.",
+        );
         Some(
             column()
-                .child(Self::field("Stretch", Self::note(words)))
-                .child(match own {
-                    None => Self::act("Stretch on their own", "stars-own-stretch", false, cx, move |this| {
-                        this.give_stars_a_stretch(&channel, &input)
-                    }),
-                    Some(id) => Self::act("Follow the input's stretch", "stars-follow", false, cx, move |this| {
-                        this.document.remove_step(id);
-                    }),
-                })
+                .child(Self::field("Stretch", choices))
+                .children(
+                    star_stretch
+                        .filter(|_| by_star_stretch)
+                        .map(|(_, _, amount)| {
+                            self.labelled_slider(
+                                format!("Amount {amount:.1}"),
+                                SliderId::StarStretch,
+                                amount / 8.0,
+                                cx,
+                            )
+                        }),
+                )
+                .children(Self::help(help))
+                .children(rerun.and_then(Self::help)),
+        )
+    }
+
+    /// The Stretch step of the stars `channel` alone, when they have one.
+    fn own_stars_stretch(&self, channel: &str) -> Option<Uuid> {
+        self.document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| {
+                step.band.as_deref() == Some(channel)
+                    && step.kind.name() == flow_operations::STRETCH
+            })
+            .map(|step| step.id)
+    }
+
+    /// For a group that shows the stars of red, green and blue: whether
+    /// the Star stretch stretches them, with its amount.
+    fn group_star_stretch_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if layer.source != LayerSource::Group {
+            return None;
+        }
+        let colored = self.document.group_members(layer.id).any(|member| {
+            matches!(&member.source, LayerSource::Band { band }
+                if ["red@stars", "green@stars", "blue@stars"].contains(&band.as_str()))
+        });
+        if !colored {
+            return None;
+        }
+        let on = crate::studio_model::stars_follow_star_stretch(&self.document, "red")
+            || crate::studio_model::stars_follow_star_stretch(&self.document, "green")
+            || crate::studio_model::stars_follow_star_stretch(&self.document, "blue");
+        let amount = self.star_stretch().map(|(_, _, amount)| amount);
+        Some(
+            column()
+                .child(Self::field(
+                    "Stretch",
+                    Self::segmented()
+                        .child(Self::act(
+                            "Star stretch",
+                            "group-star-stretch",
+                            on,
+                            cx,
+                            |this| this.use_star_stretch(true),
+                        ))
+                        .child(Self::act(
+                            "Each input's",
+                            "group-stars-inputs",
+                            !on,
+                            cx,
+                            |this| this.use_star_stretch(false),
+                        )),
+                ))
+                .children(amount.filter(|_| on).map(|amount| {
+                    self.labelled_slider(
+                        format!("Amount {amount:.1}"),
+                        SliderId::StarStretch,
+                        amount / 8.0,
+                        cx,
+                    )
+                }))
+                .children(Self::help(if on {
+                    "Star stretch brightens the stars of red, green and blue together by Amount and keeps each star's color."
+                } else {
+                    "Each input's stars are stretched as that input is, or by a Stretch step of their own: select the stars' input, under Stars and lines, to choose."
+                }))
                 .children(Self::help(
-                    "Stars follow their input's stretch, so they go back as they were taken out. Stretched on their own, they start from a copy of it, a Stretch step of the stars that changes without changing the nebula; select it to set it.",
+                    "A change to or from Star stretch needs Run tools, which prepares the stars again.",
                 )),
         )
     }
@@ -914,6 +1034,7 @@ impl Studio {
                 layer.opacity,
                 cx,
             ))
+            .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.mask_block(layer, cx))
@@ -1190,6 +1311,7 @@ impl Studio {
                 layer.opacity,
                 cx,
             ))
+            .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.palette_block(Some(id), cx))

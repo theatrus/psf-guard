@@ -110,6 +110,8 @@ enum SliderId {
     LayerAmount,
     /// How much the selected layer's or group's stars are reduced.
     StarReduction,
+    /// The Star stretch's amount, set from the stars it stretches.
+    StarStretch,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),

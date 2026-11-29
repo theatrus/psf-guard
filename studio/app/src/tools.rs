@@ -1711,7 +1711,7 @@ impl Studio {
         if task.shown && opened == self.picture_id() {
             self.tools.status = String::new();
             self.show_source(source, bands, None);
-            self.canvas.edit(|canvas| canvas.fit());
+            self.fit_new_picture();
             return;
         }
         // Work started for the picture before does not carry over to this
@@ -1735,7 +1735,18 @@ impl Studio {
         // the inputs the store brings, which `show_source` takes in.
         self.history.reset(self.document.to_json());
         self.show_source(source, bands, None);
-        self.canvas.edit(|canvas| canvas.fit());
+        self.fit_new_picture();
+    }
+
+    /// Fits the picture just opened to its pane, now and again once the
+    /// canvas has drawn with the picture's size and the pane's: a picture
+    /// opened while Setup or another page covers the canvas would
+    /// otherwise keep the place of the picture before it.
+    fn fit_new_picture(&mut self) {
+        self.canvas.edit(|canvas| {
+            canvas.fit();
+            canvas.fitted = false;
+        });
     }
 
     /// Forgets the work started for the picture open before another: a

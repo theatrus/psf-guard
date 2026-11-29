@@ -2947,6 +2947,51 @@ impl Studio {
         }
     }
 
+    /// The document's Star stretch step: its id, whether it is on, and its
+    /// amount. `None` when the document has none.
+    pub(super) fn star_stretch(&self) -> Option<(Uuid, bool, f32)> {
+        self.document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+            .map(|step| (step.id, step.enabled, amount(step).clamp(0.0, 8.0)))
+    }
+
+    /// Sets the Star stretch step's amount, from 0 to 8.
+    fn set_star_stretch_amount(&mut self, step: Uuid, amount: f32) {
+        let settings = self
+            .document
+            .step(step)
+            .and_then(|(_, step)| match &step.kind {
+                StepKind::Operation { settings, .. } => Some(with_amount(
+                    flow_operations::STAR_STRETCH,
+                    settings,
+                    amount.clamp(0.0, 8.0),
+                )),
+                StepKind::Heal { .. } => None,
+            });
+        if let Some(settings) = settings {
+            self.document.set_step_settings(step, settings);
+        }
+    }
+
+    /// Chooses how the stars of red, green and blue are stretched: by the
+    /// Star stretch, which the document gets when it has none, or without
+    /// it, each input's stars as their input or with a stretch of their
+    /// own. The store keeps the stars differently for the two, so the
+    /// tools need to run again after a change.
+    pub(super) fn use_star_stretch(&mut self, on: bool) {
+        match (self.star_stretch(), on) {
+            (Some((id, enabled, _)), _) if enabled != on => {
+                self.document.set_step_enabled(id, on);
+            }
+            (None, true) => self.document.add_star_stretch(),
+            _ => {}
+        }
+        self.refresh_canvas();
+    }
+
     /// The selected adjustment layer that changes the picture as a Finish
     /// step does, with its step.
     pub(super) fn selected_step_layer(&self) -> Option<(&LayerRecord, &StepRecord)> {
@@ -3868,6 +3913,11 @@ impl Studio {
                     && let Some(mask) = self.document.mask_mut(*id)
                 {
                     mask.smoothing = position * 32.0;
+                }
+            }
+            SliderId::StarStretch => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    self.set_star_stretch_amount(id, position * 8.0);
                 }
             }
             SliderId::StarReduction => {
