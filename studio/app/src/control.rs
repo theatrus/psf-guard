@@ -281,6 +281,13 @@ impl Studio {
                 }
                 Err(error) => Err(error),
             },
+            // The histogram's scale: `log` for a logarithmic one.
+            "histogram" => {
+                if let Some(log) = params["log"].as_bool() {
+                    self.histogram_log = log;
+                }
+                Ok(json!({ "log": self.histogram_log }))
+            }
             // Opens or closes the View stretch panel: `open`.
             "view_stretch" => {
                 self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
@@ -1110,7 +1117,7 @@ impl Studio {
         if self.final_wanted.is_some()
             && self.final_samples.as_ref().map(|(id, _)| *id) != self.final_wanted
         {
-            busy.push("sampling the final picture for the histogram".to_string());
+            busy.push("sampling the picture for the histogram".to_string());
         }
         busy
     }
@@ -1122,7 +1129,12 @@ impl Studio {
         if !params["settings"].is_null() {
             let mut settings = settings_of(step);
             if settings.is_null() {
-                return Err("that step has no settings".to_string());
+                // An adjustment just added has none yet: its slider's first
+                // move makes them, and so does this.
+                if !matches!(step.kind, StepKind::Operation { .. }) {
+                    return Err("that step has no settings".to_string());
+                }
+                settings = json!({});
             }
             // A stretch switched to another kind starts from that kind's
             // settings, as the inspector's choice does.

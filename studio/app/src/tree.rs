@@ -680,10 +680,14 @@ impl Studio {
                     )
                 },
             )
-            .child(Self::heading(format!("Combine · {palette}")))
-            .child(self.parts_bar(cx))
+            .child(self.parts_bar(format!("Combine · {palette}"), cx))
             .children(self.layer_rows(cx))
             .children(self.mask_rows(cx))
+            // The picture's own rows are set apart from the layers and the
+            // masks over them by a rule and a heading: a mask's row and
+            // these look alike otherwise.
+            .child(div().mt_2().h(px(1.0)).bg(rgb(CONTROL)))
+            .child(Self::heading("Picture"))
             .child(
                 self.tree_row("combined", Row::Combined, 0.0, cx)
                     .child(Self::named(

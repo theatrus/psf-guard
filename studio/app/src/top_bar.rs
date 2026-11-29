@@ -552,20 +552,42 @@ impl Studio {
         // in the bar, wherever the work is.
         bar.push(separator().into_any_element());
         bar.push(
-            Self::icon_act(
-                "toolbar-hdr",
-                icons::HDR,
-                Look::Toggle(self.document.headroom.is_some()),
+            Self::act(
                 "HDR",
-                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white.",
+                "toolbar-hdr",
+                self.document.headroom.is_some(),
                 cx,
                 |this| {
                     let on = this.document.headroom.is_none();
                     this.set_hdr(on);
                 },
             )
+            .flex_none()
+            .whitespace_nowrap()
+            .tooltip(tip(
+                "HDR",
+                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white.",
+            ))
             .into_any_element(),
         );
+        // An HDR picture on a canvas that cannot show it brighter than
+        // white: say so beside the switch.
+        if let Some(warning) = self.hdr_warning() {
+            bar.push(
+                div()
+                    .id("hdr-not-shown")
+                    .flex_none()
+                    .px_2()
+                    .py(px(2.0))
+                    .rounded_sm()
+                    .bg(rgb(super::panes::WARNING))
+                    .text_xs()
+                    .whitespace_nowrap()
+                    .child("Shown in SDR")
+                    .tooltip(tip("Shown in SDR", warning))
+                    .into_any_element(),
+            );
+        }
         if let Some(headroom) = self.document.headroom {
             bar.push(
                 div()

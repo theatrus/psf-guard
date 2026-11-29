@@ -42,11 +42,6 @@ pub(super) const PANES_WIPE: &str = icon!(
     r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 2v16"/><path d="M7.5 8.5 6 10l1.5 1.5M12.5 8.5 14 10l-1.5 1.5"/>"#
 );
 
-/// A sun rising over a line: brighter than white.
-pub(super) const HDR: &str = icon!(
-    r#"<path d="M2.5 14.5h15"/><path d="M6 14.5a4 4 0 0 1 8 0"/><path d="M10 5.5v2M4.3 8.8l1.4 1.4M15.7 8.8l-1.4 1.4"/>"#
-);
-
 /// A histogram whose last bar is filled and reaches the top.
 pub(super) const CLIPPING: &str = icon!(
     r#"<path d="M3 16.5v-5h3.5v5M8.25 16.5V8h3.5v8.5"/><rect x="13.5" y="3.5" width="3.5" height="13" fill="black"/><path d="M12 3.5h6.5"/>"#
@@ -105,7 +100,6 @@ mod tests {
             super::PANES_WITH_FINAL,
             super::PANES_BEFORE_AFTER,
             super::PANES_WIPE,
-            super::HDR,
             super::CLIPPING,
             super::LOUPE,
             super::HELP,

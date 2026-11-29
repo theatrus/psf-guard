@@ -43,6 +43,8 @@ pub(super) const TEXT: u32 = 0xd8dee6;
 pub(super) const QUIET: u32 = 0x8a93a0;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
+/// The ground of a warning: something is not shown as the document has it.
+pub(super) const WARNING: u32 = 0x7a4a12;
 /// The ground of a pane's marker while the view stretch draws the pane:
 /// what is shown is not what the document keeps.
 pub(super) const VIEW_ONLY: u32 = 0x5b4b8a;
@@ -3256,6 +3258,11 @@ impl Studio {
     pub(super) fn set_hdr(&mut self, on: bool) {
         self.last_headroom = self.document.headroom.unwrap_or(self.last_headroom);
         self.document.headroom = on.then_some(self.last_headroom);
+        // A canvas that cannot show brighter than white would show no
+        // change, so say why.
+        if let Some(warning) = self.hdr_warning() {
+            self.say(&format!("HDR is on. {warning}"));
+        }
     }
 
     /// How much the selected Finish step's mask covers each of the
@@ -3302,15 +3309,17 @@ impl Studio {
         (covers.len() == samples).then_some(covers)
     }
 
-    /// Whether the inspector shows the histogram of the final picture: for
-    /// the Final picture, a Finish step, and an adjustment layer that
-    /// changes the picture as a Finish step does.
-    pub(super) fn histogram_wanted(&self) -> bool {
-        matches!(self.selected, Row::Final | Row::Finish(_)) || self.selected_step_layer().is_some()
+    /// The place the histogram counts: what the selected row's pane shows,
+    /// whatever the panes are pinned to. `None` for a mask, which has no
+    /// picture to count.
+    pub(super) fn histogram_place(&self) -> Option<Place> {
+        let place = self.selected_place();
+        (!matches!(place, Place::Mask(_) | Place::LayerMask(_))).then_some(place)
     }
 
-    /// The histogram of the final picture's samples, once the GPU has read
-    /// the ones the picture now asks for. Until then the last one stays.
+    /// The histogram of the samples of the selected row's place, once the
+    /// GPU has read the ones the picture now asks for. Until then the last
+    /// one stays.
     pub(super) fn update_histogram(&mut self) {
         let Some((id, samples)) = self.final_samples.clone() else {
             return;
@@ -3491,7 +3500,7 @@ impl Studio {
             view_stretch: self.view_stretch_stages(),
             picture_samples: self.picture_samples.clone(),
             scene_version: self.scene_version,
-            histogram_wanted: self.histogram_wanted(),
+            histogram_place: self.histogram_place(),
             parity_wanted: self.parity_report.is_some() && self.band_info.store.is_some(),
             source_generation: self.source_generation,
             crop: self.crop_rect(),

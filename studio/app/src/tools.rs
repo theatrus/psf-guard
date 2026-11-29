@@ -2015,7 +2015,18 @@ impl Studio {
         cx: &mut Context<Self>,
         add: impl Fn(&mut Self, StepRecord) + Clone + 'static,
     ) -> gpui::Div {
-        let picks = [
+        let picks = Self::tool_picks(id, cx, add);
+        self.menu(id, label, picks, cx)
+    }
+
+    /// The three kinds of tool as a menu's choices; each adds one with
+    /// `add`.
+    pub(super) fn tool_picks(
+        id: &'static str,
+        cx: &mut Context<Self>,
+        add: impl Fn(&mut Self, StepRecord) + Clone + 'static,
+    ) -> Vec<super::widgets::Pick> {
+        [
             flow_operations::SHARPENING,
             flow_operations::NOISE_REDUCTION,
             flow_operations::STAR_REMOVAL,
@@ -2029,8 +2040,7 @@ impl Studio {
                 add(this, step);
             })
         })
-        .collect();
-        self.menu(id, label, picks, cx)
+        .collect()
     }
 
     /// The controls of a tool step on a layer or the picture: its tool and

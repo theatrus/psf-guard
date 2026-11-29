@@ -54,7 +54,7 @@ tracing = { version = "0.1", optional = true }
 seiza-background = "0.4.0"
 # Pinned to the Seiza commit on main that added it, as PSF Guard and PSF
 # Studio pin it, until a release has it.
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "706d1e69484695fe83390fc19de8d0da46ea928a", default-features = false }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "b9f9dc1e3cb3cc8e2b696e4869ca0ea26aa32b22", default-features = false }
 seiza-deconvolution = "0.3.0"
 seiza-fits = "0.10.0"
 seiza-image-io = "0.15.0"

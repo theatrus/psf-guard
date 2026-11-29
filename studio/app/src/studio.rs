@@ -678,6 +678,8 @@ struct Readout {
     error: Option<String>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
+    /// Whether that layer takes values brighter than SDR white.
+    layer_extended: bool,
 }
 
 struct Shared {
@@ -1380,6 +1382,9 @@ pub struct Studio {
     view_stretch: serde_json::Value,
     /// Whether the inspector shows the view stretch's settings.
     view_stretch_open: bool,
+    /// Whether the histogram's bars are on a logarithmic scale, which
+    /// shows the few bright pixels of a mostly dark picture.
+    histogram_log: bool,
     /// Where the View stretch button is in the window, so its panel opens
     /// under it.
     view_stretch_button: Rc<Cell<Bounds<Pixels>>>,
@@ -1675,7 +1680,10 @@ impl Studio {
                 {
                     // SAFETY: the view is alive and this runs on the main thread.
                     let layer = unsafe { layer_description(&this._ns_view) };
-                    this.canvas.0 .0.lock().expect("canvas state").readout.layer = layer;
+                    let mut shared = this.canvas.0 .0.lock().expect("canvas state");
+                    shared.readout.layer_extended =
+                        layer.as_ref().is_some_and(|(_, extended)| *extended);
+                    shared.readout.layer = layer.map(|(described, _)| described);
                 }
                 cx.notify();
             });
@@ -1770,6 +1778,7 @@ impl Studio {
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
             view_stretch_open: false,
+            histogram_log: false,
             view_stretch_button: Rc::default(),
             parity_report,
             levels,
@@ -2159,6 +2168,39 @@ impl Studio {
         self.brush_view_changed(event.position);
     }
 
+    /// Why the canvas cannot show an HDR picture's highlights brighter than
+    /// white, when it cannot: it then draws them clipped at white. `None`
+    /// when the canvas shows them.
+    pub(super) fn hdr_not_shown(&self) -> Option<&'static str> {
+        #[cfg(target_os = "macos")]
+        {
+            if !self.canvas.read(|shared| shared.readout.layer_extended) {
+                return Some("The canvas is drawing in SDR.");
+            }
+            // SAFETY: the view is alive, and the panes are drawn on the
+            // main thread.
+            if !unsafe { screen_shows_hdr(&self._ns_view) } {
+                return Some("This display does not show HDR.");
+            }
+            None
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Some("The Windows canvas draws in SDR.")
+        }
+    }
+
+    /// The warning for an HDR picture on a canvas that cannot show it
+    /// brighter than white: why, what the canvas does, and that the picture
+    /// keeps its highlights.
+    pub(super) fn hdr_warning(&self) -> Option<String> {
+        self.document.headroom?;
+        let why = self.hdr_not_shown()?;
+        Some(format!(
+            "{why} On screen, this picture's highlights are clipped at white. The picture keeps them: export it as AVIF, a 32-bit float TIFF, FITS or XISF."
+        ))
+    }
+
     fn readout(&self) -> Vec<String> {
         self.canvas.read(|shared| {
             let (canvas, readout) = (&shared.canvas, &shared.readout);
@@ -2244,14 +2286,40 @@ unsafe extern "C" {
     fn CGColorSpaceCopyName(space: *const CGColorSpace) -> *mut AnyObject;
 }
 
-/// Describes the Metal layer wgpu draws the canvas into: its pixel format,
-/// its color space, and whether it asks for extended range.
+/// Whether the display the view's window is on can show brighter than SDR
+/// white.
 ///
 /// # Safety
 ///
 /// `view` must be a live `NSView`, and the call must be on the main thread.
 #[cfg(target_os = "macos")]
-unsafe fn layer_description(view: &AnyObject) -> Option<String> {
+unsafe fn screen_shows_hdr(view: &AnyObject) -> bool {
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        if window.is_null() {
+            return false;
+        }
+        let screen: *mut AnyObject = msg_send![window, screen];
+        if screen.is_null() {
+            return false;
+        }
+        let peak: f64 = msg_send![
+            screen,
+            maximumPotentialExtendedDynamicRangeColorComponentValue
+        ];
+        peak > 1.0
+    }
+}
+
+/// Describes the Metal layer wgpu draws the canvas into: its pixel format,
+/// its color space, and whether it asks for extended range. The flag is
+/// that last answer.
+///
+/// # Safety
+///
+/// `view` must be a live `NSView`, and the call must be on the main thread.
+#[cfg(target_os = "macos")]
+unsafe fn layer_description(view: &AnyObject) -> Option<(String, bool)> {
     unsafe {
         let root: *mut AnyObject = msg_send![view, layer];
         let mut layers = vec![root];
@@ -2290,8 +2358,11 @@ unsafe fn layer_description(view: &AnyObject) -> Option<String> {
                     text
                 }
             };
-            return Some(format!(
-                "MTLPixelFormat {pixel_format}, color space {name}, extended range {extended}"
+            return Some((
+                format!(
+                    "MTLPixelFormat {pixel_format}, color space {name}, extended range {extended}"
+                ),
+                extended,
             ));
         }
         None

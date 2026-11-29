@@ -100,6 +100,21 @@ impl Histogram {
     }
 }
 
+/// How tall a bar of `count` is, from 0 to 1, when the tallest bar counts
+/// `peak`. With `log`, by the logarithm of the count, so a bar of a few
+/// pixels shows beside one of thousands.
+pub fn bar_height(count: f32, peak: f32, log: bool) -> f32 {
+    if !(count > 0.0 && peak > 0.0) {
+        return 0.0;
+    }
+    let share = if log {
+        (1.0 + count).ln() / (1.0 + peak).ln()
+    } else {
+        count / peak
+    };
+    share.min(1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +135,22 @@ mod tests {
         assert_eq!(histogram.bins[1][BINS / 4], 2);
         assert_eq!(histogram.bins[1][BINS / 2], 1);
         assert_eq!(histogram.peak(), 2);
+    }
+
+    #[test]
+    fn a_log_bar_shows_a_few_pixels_beside_thousands() {
+        // Linear: a bar of 10 beside one of 100,000 is not a pixel tall.
+        assert!(bar_height(10.0, 100_000.0, false) < 0.001);
+        // Log: it is a fifth of the chart.
+        let log = bar_height(10.0, 100_000.0, true);
+        assert!(log > 0.2 && log < 0.25, "{log}");
+        // The tallest bar fills the chart either way, a bar above it is
+        // held there, and an empty bar draws nothing.
+        assert_eq!(bar_height(100_000.0, 100_000.0, true), 1.0);
+        assert_eq!(bar_height(100_000.0, 100_000.0, false), 1.0);
+        assert_eq!(bar_height(200_000.0, 100_000.0, true), 1.0);
+        assert_eq!(bar_height(0.0, 100_000.0, true), 0.0);
+        assert_eq!(bar_height(5.0, 0.0, false), 0.0);
     }
 
     #[test]

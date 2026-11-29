@@ -104,12 +104,26 @@
   what is selected, then says in a few words what it is and what it
   changes: "Local contrast · adjustment of the layers beneath it" in place
   of "the adjustment Local contrast, of every layer beneath it".
-- In PSF Studio, layers are added from the layers list. **Add layer**,
-  **Add adjustment** and **Add tool** sit under **Recipe** and **Add
-  part**: a layer goes into the selected part, and an adjustment or a tool
-  goes right above the selected layer, or on top of every layer when no
-  layer is selected. Before, these were menus in the right pane named
-  "Add above" and "Add on top".
+- In PSF Studio, layers are added from the layers list, in one row after
+  **Add**: **Part**, **Layer**, **Adjustment** and **Tool**. A layer goes
+  into the selected part, and an adjustment or a tool goes right above the
+  selected layer, or on top of every layer when no layer is selected.
+  **Recipe** is at the end of the heading over the layers. Before, these
+  were menus in the right pane named "Add above" and "Add on top".
+- PSF Studio's histogram is always at the top of the right pane and shows
+  what the selected row's pane shows: an input, the layers up to a layer,
+  the combined picture or the final picture. **Scale** switches it to
+  **Log**, which shows the few bright pixels of a mostly dark picture.
+  Before, only the Final picture and a few steps had a histogram.
+- Curves in PSF Studio keeps an HDR picture's highlights. Before, a
+  Curves step or adjustment flattened everything brighter than white to
+  white.
+- With **HDR** on, PSF Studio shows **Shown in SDR** beside the button
+  when the display or the canvas cannot show brighter than white, and
+  explains that the highlights are clipped on screen and kept in the
+  picture and its HDR exports. The HDR button is the word **HDR**.
+- In PSF Studio's layers list, **Combined** and **Final picture** are
+  under a **Picture** heading, apart from the masks.
 - PSF Studio has a recipe **RGB with RGB stars**: red, green and blue
   without their stars, and the stars over them with a stretch of their
   own. Choosing it removes the stars with your star removal tool and adds

@@ -128,7 +128,7 @@ impl Studio {
     /// curves, saturation and green reduction, an output stretch, or Tone
     /// and color. It goes right above the selected layer, or on top of
     /// every layer when no layer is selected.
-    pub(super) fn add_adjustment_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
         let mut picks: Vec<_> = ADJUSTMENTS
             .iter()
             .enumerate()
@@ -167,15 +167,13 @@ impl Studio {
                 },
             ));
         }
-        self.menu("add-adjustment", "Add adjustment", picks, cx)
+        picks
     }
 
     /// The layers list's menu that adds a processing tool as an adjustment
     /// layer, right above the selected layer or on top of every layer.
-    pub(super) fn add_tool_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
-        self.tool_menu("add-tool-layer", "Add tool", cx, |this, step| {
-            this.add_step_layer(step)
-        })
+    pub(super) fn add_tool_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
+        Self::tool_picks("add-tool-layer", cx, |this, step| this.add_step_layer(step))
     }
 
     /// The narrowband balance: on or off, and its settings, which the canvas
@@ -1951,7 +1949,6 @@ impl Studio {
                     "A step on the picture as the layers beneath it make it."
                 },
             ))
-            .child(self.histogram_block())
             .child(self.step_controls(StageKind::Finish, &shown, cx))
             .when(tool, |pane| {
                 pane.child(self.late_tool_block(
@@ -2121,7 +2118,6 @@ impl Studio {
                 step.kind.name().to_string(),
                 "A step on the whole picture, after the layers are combined.",
             ))
-            .child(self.histogram_block())
             .child(self.step_controls(stage, step, cx))
             .when(crate::studio_model::is_tool_step(step), |pane| {
                 pane.child(self.late_tool_block(step, "the picture", cx))
@@ -2138,33 +2134,61 @@ impl Studio {
             .into_any_element()
     }
 
-    /// The histogram of the final picture: red, green and blue over the
+    /// The histogram, always at the top of the inspector: of what the
+    /// selected row's pane shows, named in its title. It folds. `None` for
+    /// a row with no histogram, such as a mask.
+    fn histogram_section(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let place = self.histogram_place()?;
+        let masked = self
+            .histogram
+            .as_ref()
+            .is_some_and(|histogram| histogram.masked);
+        let title = format!(
+            "Histogram · {}{}",
+            place.name(&self.document),
+            if masked { " · masked area" } else { "" }
+        );
+        Some(self.section("histogram", title, true, cx, |this, cx| {
+            let log = this.histogram_log;
+            this.histogram_block()
+                .child(Self::field(
+                    "Scale",
+                    Self::segmented()
+                        .child(Self::act("Linear", "histogram-linear", !log, cx, |this| {
+                            this.histogram_log = false
+                        }))
+                        .child(Self::act("Log", "histogram-log", log, cx, |this| {
+                            this.histogram_log = true
+                        })),
+                ))
+                .children(Self::help(
+                    "Log draws each bar by the logarithm of its count, so the few bright pixels of a mostly dark picture show beside the sky.",
+                ))
+        }))
+    }
+
+    /// The histogram's chart and counts: red, green and blue over the
     /// luminance, with the share of pixels clipped to black and to white.
     fn histogram_block(&self) -> gpui::Div {
         let Some(histogram) = self.histogram.clone() else {
-            return column()
-                .child(Self::heading("Histogram"))
-                .child(Self::note("Reading the picture…"));
+            return column().child(Self::note("Reading the picture…"));
         };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
         let empty = histogram.masked && histogram.pixels == 0;
-        let title = if histogram.masked {
-            "Histogram of the masked area"
-        } else {
-            "Histogram"
-        };
+        let log = self.histogram_log;
         let chart = gpui::canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
                 let peak = histogram.peak() as f32;
+                let bar = |count: f32| crate::histogram::bar_height(count, peak, log);
                 let width = f32::from(bounds.size.width) / crate::histogram::BINS as f32;
                 let height = f32::from(bounds.size.height);
                 // Luminance first, in gray, then each channel over it.
                 let colors = [0x9a9a9aff, 0xe0505080, 0x50d05080, 0x5080f080];
                 for (channel, color) in [3, 0, 1, 2].into_iter().zip(colors) {
                     for (index, count) in histogram.bins[channel].iter().enumerate() {
-                        let tall = (*count as f32 / peak).min(1.0) * height;
+                        let tall = bar(*count as f32) * height;
                         if tall <= 0.0 {
                             continue;
                         }
@@ -2183,7 +2207,6 @@ impl Studio {
         .w_full()
         .h(gpui::px(80.0));
         column()
-            .child(Self::heading(title))
             .when(empty, |block| {
                 block.child(Self::note(
                     "The mask covers none of the sampled picture. Paint it larger, or move it, to see its area here.",
@@ -2223,6 +2246,17 @@ impl Studio {
                     cx,
                 ))
                 .child(self.knee_slider(cx));
+        }
+        if let Some(warning) = self.hdr_warning() {
+            block = block.child(
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgb(super::panes::WARNING))
+                    .text_xs()
+                    .child(warning),
+            );
         }
         block.children(Self::help(
             "With HDR on, the whole picture may be brighter than SDR white, up to the headroom (each stop doubles the light): the stretches, the combined picture and every Finish step. Every stretch continues above its knee into the headroom, so the band's brightest sample reaches the top; Layered, HDR also compresses the core. A lower knee gives the bright core more of the headroom and more contrast there. Every view of the picture shows it brighter than white on an HDR display. Export it as AVIF, a 32-bit float TIFF, FITS or XISF to keep it.",
@@ -2320,7 +2354,6 @@ impl Studio {
     fn inspect_final(&self, cx: &mut Context<Self>) -> AnyElement {
         column()
             .child(Self::title("Final picture", "Every step of the document."))
-            .child(self.histogram_block())
             .child(self.hdr_block(cx))
             .child(self.export_block(cx))
             .child(self.crop_block(cx))
@@ -2600,6 +2633,7 @@ impl Studio {
             // The row's painted mask is the row's, so it is here: first
             // while the mask brush is in hand, where a person looks while
             // painting, and after the row's other controls otherwise.
+            .children(self.histogram_section(cx))
             .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
             .child(controls)
             .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))

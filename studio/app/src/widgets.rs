@@ -11,7 +11,7 @@
 //! - **Help** is hidden until a person turns it on in the top bar. A label
 //!   is a word or two; the sentence that explains it is help.
 
-use super::panes::{CONTROL, QUIET};
+use super::panes::{CONTROL, QUIET, SELECTED};
 use super::Studio;
 use gpui::{div, prelude::*, px, rgb, Context, SharedString};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -113,6 +113,72 @@ impl Studio {
             );
         }
         menu
+    }
+
+    /// A small button that opens the menu `key`, whose choices
+    /// [`Self::menu_picks`] lists elsewhere: several fit in one row, where a
+    /// [`Self::menu`] takes a row of its own. `what` is its tooltip, and
+    /// `arrow` whether it carries a menu's arrow: a row of heads after one
+    /// label, such as the layers list's Add row, leaves it out for room.
+    pub(super) fn menu_head(
+        &self,
+        key: &str,
+        label: &'static str,
+        name: &'static str,
+        what: &'static str,
+        arrow: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let open = self.open_menu.as_deref() == Some(key);
+        let toggled = key.to_string();
+        div()
+            .id(SharedString::from(format!("menu-{key}")))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py(px(2.0))
+            .rounded_sm()
+            .text_xs()
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(name)
+            .bg(rgb(if open { SELECTED } else { CONTROL }))
+            .child(label)
+            .when(arrow, |head| {
+                head.child(
+                    div()
+                        .text_color(rgb(QUIET))
+                        .child(if open { "▴" } else { "▾" }),
+                )
+            })
+            .tooltip(super::top_bar::tip(name, what))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_menu = if this.open_menu.as_deref() == Some(toggled.as_str()) {
+                    None
+                } else {
+                    Some(toggled.clone())
+                };
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    /// The choices of the menu `key` while its [`Self::menu_head`] has it
+    /// open; `None` while it is closed.
+    pub(super) fn menu_picks(&self, key: &str, picks: Vec<Pick>) -> Option<gpui::Div> {
+        (self.open_menu.as_deref() == Some(key)).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_px()
+                .pl_2()
+                .border_l_2()
+                .border_color(rgb(CONTROL))
+                .children(picks.into_iter().map(|pick| pick.element))
+        })
     }
 
     /// One row: a label on the left, its control on the right.

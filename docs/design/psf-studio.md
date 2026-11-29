@@ -2629,9 +2629,15 @@ extended color spaces use, so two stops of headroom peaks at the value
 whose light is four times SDR white's, about 1.82. Seiza's `Picture::peak`
 gives the picture's peak. The canvas, the histogram and every export clip
 values at the peak, so an SDR picture never shows above white, whatever
-its blends or Saturation give. On an EDR
+its blends or Saturation give. Curves shapes the values up to SDR white
+and keeps what is above it (Seiza's `contrast_curve`); until 2026-11-28
+it clamped at white and flattened an HDR picture's highlights. On an EDR
 surface (`p3-extended`, as on a Pro Display XDR or a MacBook Pro's built-in
-display) the canvas shows values above 1 brighter than white.
+display) the canvas shows values above 1 brighter than white. Where the
+canvas cannot, because its surface is SDR or the window's display does not
+show HDR, an HDR picture has **Shown in SDR** beside the **HDR** button and
+a note under the HDR controls (`Studio::hdr_warning`): the highlights are
+clipped at white on screen and kept in the picture.
 Export to a name ending `.avif` writes an HDR AVIF: the picture in linear
 Rec. 2020 through the working space's ICC profile, PQ, 10 bits, with its
 content light levels. A 32-bit float TIFF keeps the values above 1 as
@@ -2666,10 +2672,17 @@ so Texture leaves noise alone and raises detail above it. On the Sh2-157
 stack, Texture +0.4 raises the sky's noise by 7%. A Finish step with a
 mask shows the histogram of its area.
 
-**Histogram.** The inspector of the Final picture, of a Tone step and of an
-output stretch shows the histogram of the final picture: red, green, blue
-and luminance, with the share of pixels clipped to black and to white.
-The render thread samples the final picture on the GPU, every Finish step
+**Histogram.** The top of the inspector always shows a histogram of what
+the selected row's pane shows (`Studio::histogram_place`), named in its
+title: an input as stacked or after a step, the layers up to a layer, the
+combined picture, the picture after a step, or the final picture. A mask
+has none. It is red, green, blue and luminance, with the share of pixels
+clipped to black and to white. **Scale** chooses Linear or Log; Log draws
+each bar by the logarithm of its count (`histogram::bar_height`), so the
+few bright pixels of a mostly dark picture show beside the sky. Until
+2026-11-28 the histogram was of the final picture only, and shown only
+for the Final picture, a Tone step and an output stretch.
+The render thread samples that place on the GPU, every step
 drawn as the canvas draws it, at the same full-resolution patches the
 combined picture is sampled at, and Studio only counts the samples. It
 used to work the Finish steps out again on the CPU, which took about a
@@ -3075,12 +3088,15 @@ beneath it and can be dragged anywhere in the stack:
   beneath; otherwise it is blended over them as a group with the layer's
   opacity and mask. A tool in a group is listed as not drawn.
 - **Editing.** Selecting such a layer shows the step's controls, the
-  histogram of the final picture (of the masked area when the layer has a
-  painted mask) and the layer's mask. **Add adjustment** and **Add
-  tool**, in the layers list under **Recipe** and **Add part** since
-  2026-11-28, add another such layer right above the selected layer, or
-  on top of every layer when no layer is selected; **Add layer** there
-  puts a layer that shows an input into the selected part. Dragging Exposure, Curves, Saturation
+  histogram of the picture as the layer leaves it (of the masked area when
+  the layer has a painted mask) and the layer's mask. The layers list has
+  one row of menus after **Add**: **Part**, **Layer**, **Adjustment** and
+  **Tool**, with **Recipe** at the end of the heading over them; the open
+  menu's choices are listed under the row. **Adjustment** and **Tool** add
+  another such layer right above the selected layer, or on top of every
+  layer when no layer is selected; **Layer** puts a layer that shows an
+  input into the selected part. The picture's own rows, Combined and Final
+  picture, follow the masks under a rule and the heading **Picture**. Dragging Exposure, Curves, Saturation
   or a tool onto a layer makes it that layer's own; any other step layer
   moves like a layer.
 

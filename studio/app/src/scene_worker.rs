@@ -28,7 +28,9 @@ pub(super) struct SceneJob {
     pub view_stretch: Vec<StretchModel>,
     pub picture_samples: Option<(u64, Arc<Vec<f32>>)>,
     pub scene_version: u64,
-    pub histogram_wanted: bool,
+    /// The place the histogram counts: what the selected row's pane shows.
+    /// `None` for a row with no histogram, such as a mask.
+    pub histogram_place: Option<Place>,
     pub parity_wanted: bool,
     pub source_generation: u64,
     pub crop: Option<[f32; 4]>,
@@ -598,24 +600,32 @@ fn build(
             scene
         })
         .collect();
-    // The histogram counts the final picture as the GPU draws it, at the
-    // patches the combined picture is sampled at.
-    let final_request = job.histogram_wanted.then_some(()).and_then(|()| {
+    // The histogram counts what the selected row's pane shows, as the GPU
+    // draws it, at the patches the combined picture is sampled at.
+    let final_request = job.histogram_place.as_ref().and_then(|place| {
         let picture = caches.picture_wanted?;
         let (mut scene, states) = scene(
             &job.document,
             &job.band_info,
-            &Place::Final.view(),
+            &place.view(),
             job.scene_version,
             samples,
             &mut chains,
             &job.view_stretch,
         );
         scene.stretches = caches.analysis(&job.band_info, &states);
+        // The place's own layers, stretches and steps decide what is
+        // counted, besides the combined picture its stretches may read.
+        let shown = scene.picture_id(
+            job.source_generation,
+            job.bands_generation,
+            &states,
+            job.crop,
+        );
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&picture, &mut hasher);
+        std::hash::Hash::hash(&(picture, shown), &mut hasher);
         std::hash::Hash::hash(
-            &format!("{:?}{:?}", scene.finish, scene.headroom),
+            &format!("{:?}{:?}{place:?}", scene.finish, scene.headroom),
             &mut hasher,
         );
         Some((std::hash::Hasher::finish(&hasher), scene))
@@ -681,7 +691,7 @@ fn patch_rect(job: &SceneJob) -> [f32; 4] {
 /// it asks for the one in hand, `Some(None)` when it asks for none.
 #[allow(clippy::option_option)]
 fn picture_request(job: &SceneJob, caches: &mut Caches) -> Option<Option<Arc<PictureRequest>>> {
-    let wanted = needs_picture(&job.document) || job.histogram_wanted || job.parity_wanted;
+    let wanted = needs_picture(&job.document) || job.histogram_place.is_some() || job.parity_wanted;
     if !wanted {
         return caches.picture_wanted.take().map(|_| None);
     }
