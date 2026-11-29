@@ -4116,71 +4116,78 @@ impl Studio {
     /// applies to, and what the tool in hand will change. Editing a mask is
     /// marked, because a stroke then changes where layers show and not the
     /// picture itself.
-    fn context_strip(&self) -> impl IntoElement {
-        let layer_words = |id: &Uuid| {
-            self.layer(*id)
-                .map_or("a layer that is gone".to_string(), |layer| {
-                    match &layer.source {
+    /// What is being edited, for the line above the canvas: its name, and
+    /// in a few words what it is and what it changes.
+    fn editing_words(&self) -> (String, String) {
+        let layer_words = |id: &Uuid| -> (String, String) {
+            match self.layer(*id) {
+                None => ("A layer that is gone".to_string(), String::new()),
+                Some(layer) => {
+                    let kind = match &layer.source {
                         LayerSource::Adjust { .. } | LayerSource::Adjustment { .. } => {
-                            format!("the adjustment {}, of every layer beneath it", layer.name)
+                            "adjustment of the layers beneath it"
                         }
-                        LayerSource::Group => format!("the group {}", layer.name),
-                        _ => format!("the layer {}", layer.name),
-                    }
-                })
+                        LayerSource::Group => "group",
+                        _ => "layer",
+                    };
+                    (layer.name.clone(), kind.to_string())
+                }
+            }
         };
         let step_name = |id: &Uuid| {
             self.document
                 .step(*id)
-                .map_or("a step that is gone", |(_, step)| step.kind.name())
+                .map_or("A step that is gone", |(_, step)| step.kind.name())
                 .to_string()
         };
-        let what = match &self.selected {
-            Row::Input(channel) => format!("the input {}", channel_label(channel)),
+        match &self.selected {
+            Row::Input(channel) => (channel_label(channel), "input".to_string()),
             Row::InputStep { channel, step } => {
                 let found = self.document.step(*step).map(|(_, step)| step);
                 let shared = found.is_some_and(|step| step.band.is_none());
-                if let Some(group) = found.and_then(|step| self.group_applies_to(step)) {
-                    format!("{}, of {group}", step_name(step))
+                let of = if let Some(group) = found.and_then(|step| self.group_applies_to(step)) {
+                    group
                 } else if shared {
-                    format!("{}, of every input", step_name(step))
+                    "every input".to_string()
                 } else {
-                    format!(
-                        "{}, of the input {} only",
-                        step_name(step),
-                        channel_label(channel)
-                    )
-                }
+                    format!("{} only", channel_label(channel))
+                };
+                (step_name(step), of)
             }
             Row::Layer(id) => layer_words(id),
             Row::LayerStep { layer, step } => {
-                format!("{}, of {} only", step_name(step), layer_words(layer))
+                (step_name(step), format!("{} only", layer_words(layer).0))
             }
-            Row::Mask(id) => format!(
-                "the mask {}, shared by {}",
+            Row::Mask(id) => (
                 self.document
                     .mask(*id)
-                    .map_or("that is gone", |mask| mask.name.as_str()),
-                counted(self.document.layers_using_mask(*id).count(), "layer")
+                    .map_or("A mask that is gone".to_string(), |mask| mask.name.clone()),
+                format!(
+                    "mask shared by {}",
+                    counted(self.document.layers_using_mask(*id).count(), "layer")
+                ),
             ),
-            Row::Combined => "the combined picture".to_string(),
-            Row::Finish(step) => format!("{}, of the whole picture", step_name(step)),
-            Row::Final => "the final picture".to_string(),
-        };
+            Row::Combined => ("Combined picture".to_string(), "every layer".to_string()),
+            Row::Finish(step) => (step_name(step), "whole picture".to_string()),
+            Row::Final => (
+                "Final picture".to_string(),
+                "every layer and step".to_string(),
+            ),
+        }
+    }
+
+    fn context_strip(&self) -> impl IntoElement {
+        let (what, of) = self.editing_words();
         let on_a_mask = matches!(self.selected, Row::Mask(_));
         let tool = match (self.tool, &self.selected) {
             (Tool::Pan, _) => None,
-            (Tool::Brush, _) if self.brush_removes => {
-                Some("The mask brush erases from this mask.".to_string())
-            }
-            (Tool::Brush, Row::Mask(_)) => Some("The mask brush adds to this mask.".to_string()),
-            (Tool::Brush, _) => Some("The mask brush paints where this applies.".to_string()),
-            (Tool::Heal, _) => Some("Heal adds a step here.".to_string()),
-            (Tool::Crop, _) => {
-                Some("Crop sets the rectangle the picture is cropped to.".to_string())
-            }
+            (Tool::Brush, _) if self.brush_removes => Some("Brush erases its mask".to_string()),
+            (Tool::Brush, Row::Mask(_)) => Some("Brush adds to this mask".to_string()),
+            (Tool::Brush, _) => Some("Brush paints where it applies".to_string()),
+            (Tool::Heal, _) => Some("Heal adds a step here".to_string()),
+            (Tool::Crop, _) => Some("Drag to set the crop".to_string()),
             (Tool::Protect, _) => {
-                Some("Protect draws a region the background extraction keeps out.".to_string())
+                Some("Drag a region for the background fit to leave out".to_string())
             }
         };
         let marked = on_a_mask || self.tool == Tool::Brush;
@@ -4199,7 +4206,19 @@ impl Studio {
                     .text_color(rgb(if marked { TEXT } else { QUIET }))
                     .child(if marked { "Editing a mask" } else { "Editing" }),
             )
-            .child(what)
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .child(what),
+            )
+            .children((!of.is_empty()).then(|| {
+                div()
+                    .text_xs()
+                    .whitespace_nowrap()
+                    .text_color(rgb(QUIET))
+                    .child(of)
+            }))
             .children(tool.map(|tool| div().text_xs().child(tool)))
             .children(
                 self.stroke_refused

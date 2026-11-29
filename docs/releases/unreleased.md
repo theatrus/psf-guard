@@ -64,6 +64,10 @@
   icons at the canvas's left edge. A tool that cannot be used with the
   selected row is dimmed, and its tooltip says why. The inspector shows
   the settings of the tool in hand, first when the tool has any.
+- The **Editing** line above PSF Studio's canvas starts with the name of
+  what is selected, then says in a few words what it is and what it
+  changes: "Local contrast · adjustment of the layers beneath it" in place
+  of "the adjustment Local contrast, of every layer beneath it".
 - In PSF Studio, layers are added from the layers list. **Add layer**,
   **Add adjustment** and **Add tool** sit under **Recipe** and **Add
   part**: a layer goes into the selected part, and an adjustment or a tool
