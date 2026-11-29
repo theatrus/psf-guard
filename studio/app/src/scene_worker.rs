@@ -232,7 +232,6 @@ impl SceneWorker {
     }
 
     /// Whether a request waits or is being built.
-    #[cfg(target_os = "macos")]
     pub fn busy(&self) -> bool {
         let pending = self.shared.0.lock().expect("scene worker");
         pending.job.is_some() || pending.building
