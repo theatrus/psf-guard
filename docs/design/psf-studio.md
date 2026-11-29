@@ -3251,7 +3251,26 @@ group's is **Star stretch** or **Each input's**. Before, the stars' inputs
 only said "By the Star stretch step", and giving the stars another stretch
 meant finding that step under Stars and lines and turning it off. The
 store keeps the stars one way for the Star stretch and another without it,
-so a change to or from it lists the tools to run. PSF Guard's star reduction and its saving of the amount in
+so a change to or from it needs the tools to run.
+
+**The tools run on their own** (`studio/app/src/auto_run.rs`, 2026-11-28).
+When the inputs to prepare, their tools or the tool steps on layers differ
+from what the store holds, Studio starts the run 1.2 s after the last
+change, and not while a slider is held, a run is under way or a store is
+opening. A run is started once for the same tools: one a person stopped,
+or one that failed, waits for **Run tools** or the next change. **Runs:
+Automatically / When I click**, under an input's tools, turns this off.
+
+**Star reduction without the Star stretch** read the reduced stars over
+the wrong scale on the canvas until 2026-11-28. The canvas blends the
+plane of reduced stars into its band before the band's stretch, reading
+both over the band's scale; the plane was kept over its own largest
+sample, so it read brighter than the stars it replaced, and stars grew as
+the slider rose while exports shrank them. The plane is now kept over the
+band's scale. Stars the store holds stretched for display are found as
+they are; stars kept as stacked are found on the band stretched as
+Seiza's star stretch does by default. On M 27 at one star, 0%, 50% and
+100% read 1.000, 0.872 and 0.744 on the canvas and in the CPU render. PSF Guard's star reduction and its saving of the amount in
 the `narrowband` settings are not carried over yet.
 
 **Tools not run yet.** Studio compares each input's tools, deconvolution,

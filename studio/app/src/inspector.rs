@@ -756,7 +756,7 @@ impl Studio {
         // The store keeps the stars one way for the Star stretch and
         // another without it.
         let rerun = colored.then_some(
-            "A change to or from Star stretch needs Run tools, which prepares the stars again.",
+            "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
         );
         Some(
             column()
@@ -846,7 +846,7 @@ impl Studio {
                     "Each input's stars are stretched as that input is, or by a Stretch step of their own: select the stars' input, under Stars and lines, to choose."
                 }))
                 .children(Self::help(
-                    "A change to or from Star stretch needs Run tools, which prepares the stars again.",
+                    "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
                 )),
         )
     }

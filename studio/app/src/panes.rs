@@ -2989,14 +2989,11 @@ impl Studio {
             (None, true) => self.document.add_star_stretch(),
             _ => return,
         }
-        self.refresh_canvas();
         // The store keeps the stars as stacked for the Star stretch and
-        // stretched without it, so the picture follows the choice only
-        // once the store is prepared again. The tools' results are kept,
-        // so this takes seconds.
-        if self.cannot_run().is_none() {
-            self.run_tools();
-        }
+        // stretched without it, so the picture follows the choice once
+        // the store is prepared again: the tools run on their own a
+        // moment later, unless automatic runs are off.
+        self.refresh_canvas();
     }
 
     /// The selected adjustment layer that changes the picture as a Finish
@@ -4606,12 +4603,20 @@ impl Studio {
                     })
                     .filter(|names| !names.is_empty()),
                 |bar, names| {
+                    // The tools run on their own a moment after a change.
+                    // A run that was stopped or failed, or with automatic
+                    // runs off, waits for the button.
+                    let automatic = self.auto_run.on && !self.auto_run.gave_up(self.run_needed());
                     bar.child(
                         div()
                             .pr_2()
                             .text_xs()
                             .whitespace_nowrap()
-                            .child(format!("Tools to run: {}", names.join(", "))),
+                            .child(if automatic {
+                                format!("About to run: {}", names.join(", "))
+                            } else {
+                                format!("Tools to run: {}", names.join(", "))
+                            }),
                     )
                     .child(Self::act(
                         "Run tools",

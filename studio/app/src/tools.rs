@@ -368,6 +368,12 @@ impl Studio {
     /// Every input's Linear steps that preparing a store runs, and the
     /// continuum subtraction, to tell whether the store was prepared for
     /// them. A record of this form says `"format": 2`.
+    /// Every input's tools as a run would be given them, as text: what
+    /// tells one run of the tools from another.
+    pub(super) fn tools_signature(&self) -> String {
+        self.all_chains().to_string()
+    }
+
     fn all_chains(&self) -> serde_json::Value {
         let mut chains = self
             .document
@@ -2010,10 +2016,36 @@ impl Studio {
                 .children(Self::help(
                     "Runs every input's tools and prepares the store again. A tool that ran with these settings before is not run again. During a run, it runs once more when the run ends, with the steps as they are then.",
                 ));
-            if changed && !running {
-                block = block.child(div().text_xs().child(
-                    "The store was prepared with other tools. Run tools to update the picture.",
+            let automatic = self.auto_run.on;
+            block = block
+                .child(Self::field(
+                    "Runs",
+                    Self::segmented()
+                        .child(Self::act(
+                            "Automatically",
+                            "tools-run-automatic",
+                            automatic,
+                            cx,
+                            |this| this.auto_run.on = true,
+                        ))
+                        .child(Self::act(
+                            "When I click",
+                            "tools-run-manual",
+                            !automatic,
+                            cx,
+                            |this| this.auto_run.on = false,
+                        )),
+                ))
+                .children(Self::help(
+                    "Automatically: the tools run a moment after a change that needs them, such as a tool's setting or how the stars are stretched. A run you stop, or one that fails, is not started again until the tools change; Run tools starts it.",
                 ));
+            if changed && !running {
+                let waits = !automatic || self.auto_run.gave_up(self.run_needed());
+                block = block.child(div().text_xs().child(if waits {
+                    "The store was prepared with other tools. Run tools to update the picture."
+                } else {
+                    "The store was prepared with other tools. They run in a moment."
+                }));
             }
         }
         if !self.tools.status.is_empty() {

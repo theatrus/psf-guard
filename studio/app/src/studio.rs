@@ -1252,6 +1252,8 @@ pub struct Studio {
     /// Whether a heal's copy is matched to the place healed, in place of
     /// copying the source as it is.
     heal_matches: bool,
+    /// When the tools run on their own after a change that needs them.
+    auto_run: auto_run::AutoRun,
     /// The heal whose source the next click on the picture sets, when a
     /// person asked to pick one.
     heal_pick: Option<heal::HealPick>,
@@ -1645,6 +1647,7 @@ impl Studio {
                 this.follow_store_opening();
                 this.follow_start();
                 this.follow_late();
+                this.follow_auto_run();
                 // Every change is kept: the document is saved as soon as it
                 // differs from the file.
                 this.save_document();
@@ -1691,6 +1694,7 @@ impl Studio {
             heal_source: None,
             heal_offset: None,
             heal_matches: true,
+            auto_run: auto_run::AutoRun::default(),
             heal_pick: None,
             brush_size: brush::DEFAULT_SIZE,
             brush_feather: brush::DEFAULT_FEATHER,
@@ -2376,6 +2380,8 @@ fn adopt(document: &mut Document) {
     document.list_palette_layers_top_down();
 }
 
+#[path = "auto_run.rs"]
+mod auto_run;
 #[path = "brush.rs"]
 mod brush;
 #[cfg(target_os = "macos")]

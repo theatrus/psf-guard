@@ -41,6 +41,17 @@
   you have open. Click a recent picture to switch to it, or **Back to the
   picture** to carry on. Before, **Open** went straight to a file dialog
   with no explanation of which files to choose.
+- PSF Studio runs the processing tools on its own. A moment after a
+  change that needs them, such as a tool's setting, a deconvolution or how
+  the stars are stretched, the tools run and the picture follows; before,
+  nothing changed until you clicked **Run tools**. A run you stop, or one
+  that fails, waits for **Run tools** or for the next change. To run only
+  when you click, choose **When I click** beside **Runs** under an
+  input's tools.
+- **Star reduction** in PSF Studio makes stars smaller whichever way they
+  are stretched. With the stars stretched as their inputs, raising it made
+  them larger on the canvas while exports made them smaller, and at 100%
+  every star faded out.
 - Opening a target from PSF Guard in PSF Studio no longer downloads its
   channel stacks every time. A picture whose stacks have not changed on
   the server opens at once; when some were rebuilt, only those are
@@ -50,8 +61,8 @@
   choice where the stars are. Select a stars input, under **Stars and
   lines**, and choose **Star stretch** (with its **Amount**), **As the
   input**, or **Own** for a stretch of those stars alone; the **RGB
-  stars** part has **Star stretch** or **Each input's**. After a change to
-  or from Star stretch, click **Run tools**.
+  stars** part has **Star stretch** or **Each input's**. A change to or
+  from Star stretch prepares the stars again, which takes a few seconds.
 - A picture opened in PSF Studio from files or from a server is fitted to
   its pane. Before, it could open at the place of the picture shown
   before it, partly out of view.
