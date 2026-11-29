@@ -22,7 +22,7 @@ sha2 = "0.11"
 seiza-background = "0.4.0"
 # Pinned to the Seiza commit on main that added it, as PSF Guard and PSF
 # Studio pin it, until a release has it.
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "c371190d1854f7fbb5285144baabbbb1597cec02", default-features = false }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3", default-features = false }
 seiza-deconvolution = "0.3.0"
 seiza-fits = "0.10.0"
 seiza-image-io = "0.15.0"
