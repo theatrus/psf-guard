@@ -48,8 +48,8 @@ pub(super) struct Grab {
 /// The range of a slider whose value is a number over a straight scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct ValueRange {
-    low: f64,
-    high: f64,
+    pub(super) low: f64,
+    pub(super) high: f64,
 }
 
 /// `value` as a slider shows it: two decimals, or as many as it has up to
@@ -644,7 +644,7 @@ impl Studio {
     }
 
     /// A key typed into a slider's value field.
-    fn type_in_slider(
+    pub(super) fn type_in_slider(
         &mut self,
         id: SliderId,
         range: Option<ValueRange>,

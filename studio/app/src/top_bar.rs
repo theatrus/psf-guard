@@ -253,7 +253,9 @@ impl Tool {
             Tool::Heal => {
                 "Drag over a blemish to replace it with a copy of the picture nearby. Each stroke becomes a Heal step. Source and Copy are in the bar above the canvas."
             }
-            Tool::Crop => "Drag a rectangle over the picture. Studio crops the picture to it.",
+            Tool::Crop => {
+                "Shows the whole picture with a frame over it. Drag a handle to resize the frame, inside it to move it, and outside it to rotate the picture. Studio crops the picture when you commit: press Return or click Commit crop. Escape cancels."
+            }
             Tool::Protect => {
                 "Press at a region's centre and drag out to set its width and height. The selected background extraction keeps the region out of the sky it measures."
             }

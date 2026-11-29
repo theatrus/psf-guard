@@ -392,7 +392,8 @@ impl Document {
         Some(group)
     }
 
-    /// Adds the Star stretch step, at Seiza's usual amount, unless the
+    /// Adds the Star stretch step, at the amount a new one starts with
+    /// ([`super::starting_settings`]), unless the
     /// document has one. With it the stars of red, green and blue are one
     /// linked display layer, as PSF Guard's RGB stars are.
     pub fn add_star_stretch(&mut self) {
@@ -407,7 +408,7 @@ impl Document {
         let step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Linear,
-            settings: serde_json::json!({ "amount": 5.0 }),
+            settings: super::starting_settings(flow_operations::STAR_STRETCH),
         });
         // A step the stage refuses leaves the stars with their inputs'
         // stretch, which is what they had.

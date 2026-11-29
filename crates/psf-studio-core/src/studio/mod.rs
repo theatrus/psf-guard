@@ -17,6 +17,9 @@
 //! reduced levels, and reads any region of any level.
 
 mod budget;
+mod crop;
+#[cfg(test)]
+mod crop_tests;
 mod describe;
 mod document;
 mod error;
@@ -29,6 +32,7 @@ mod place;
 mod recipe;
 mod source;
 mod step;
+mod step_defaults;
 mod store;
 mod stretch_defaults;
 mod stroke;
@@ -52,6 +56,7 @@ mod tests;
 mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
+pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub use document::{
     is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode, CropRecord,
@@ -78,6 +83,12 @@ pub use place::{input_steps, panes, InputStep, Place, Row, Split, StretchShown};
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
+pub use step_defaults::{
+    core_compression, filled_settings, shifted_pass, sky_floor, stars_shown, starting_balance,
+    starting_multiscale_background, starting_settings, starting_surface_background, step_amount,
+    step_operations, step_setting, Source, AMOUNT, BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION,
+    SKY_FLOOR, STEP_OPERATIONS,
+};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
 pub use stroke::{Heal, HealSurface, PaintedMask, Stroke, StrokeMode};

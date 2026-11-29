@@ -711,13 +711,30 @@ pub enum CropRecord {
     Automatic,
     /// The whole image, empty edges included.
     Whole,
-    /// A rectangle a person drew, in document pixels.
+    /// A rectangle a person set with the Crop tool, in document pixels.
+    ///
+    /// `x` and `y` are the rectangle's top-left corner before the picture
+    /// is turned. They can be negative for a rotated crop, whose rectangle
+    /// is inside the picture only once it is turned.
     Region {
-        x: u32,
-        y: u32,
+        x: i32,
+        y: i32,
         width: u32,
         height: u32,
+        /// How far the picture is turned under the rectangle, in degrees
+        /// clockwise as the canvas shows it. The rectangle keeps its
+        /// centre and its size, so the cropped picture is `width` by
+        /// `height` at any angle, and the part of the document it shows is
+        /// the rectangle turned the other way about its centre. A document
+        /// saved before the crop could be rotated has no angle, which is 0.
+        #[serde(default, skip_serializing_if = "is_no_angle")]
+        angle: f32,
     },
+}
+
+/// Whether a crop's angle is 0, which a document does not write.
+fn is_no_angle(angle: &f32) -> bool {
+    *angle == 0.0
 }
 
 impl CropRecord {
@@ -733,11 +750,20 @@ impl CropRecord {
         let (x0, x1) = (clamp(a[0].min(b[0]), size.0), clamp(a[0].max(b[0]), size.0));
         let (y0, y1) = (clamp(a[1].min(b[1]), size.1), clamp(a[1].max(b[1]), size.1));
         (x1 - x0 >= 8 && y1 - y0 >= 8).then_some(CropRecord::Region {
-            x: x0,
-            y: y0,
+            x: x0 as i32,
+            y: y0 as i32,
             width: x1 - x0,
             height: y1 - y0,
+            angle: 0.0,
         })
+    }
+
+    /// The crop's angle in degrees: 0 for any crop but a rotated rectangle.
+    pub fn angle(&self) -> f32 {
+        match self {
+            CropRecord::Region { angle, .. } => *angle,
+            CropRecord::Automatic | CropRecord::Whole => 0.0,
+        }
     }
 }
 
@@ -1916,9 +1942,7 @@ impl Document {
             );
             let stars =
                 (step.kind.name() == super::flow::flow_operations::STAR_REMOVAL).then(|| {
-                    let shown = super::flow::tool_of(&step)
-                        .and_then(|tool| tool[super::flow::STARS_SHOWN_KEY].as_bool())
-                        .unwrap_or(true);
+                    let shown = super::flow::tool_of(&step).is_none_or(super::stars_shown);
                     let mut stars = super::flow::stars_layer(step.id);
                     stars.id = derived_id(step.id, 3);
                     stars.visible = shown;

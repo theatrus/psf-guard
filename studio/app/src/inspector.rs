@@ -6,7 +6,7 @@
 
 use super::panes::{
     amount, amount_in, amount_range, is_drawn, mask_words, new_stretch, operation,
-    output_stretch_step, stretch_settings, ADJUSTMENTS, MAX_SKY_FLOOR, PANE, SKY_FLOOR, STRETCHES,
+    output_stretch_step, stretch_settings, ADJUSTMENTS, MAX_SKY_FLOOR, PANE, STRETCHES,
 };
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
@@ -19,7 +19,7 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 9] = [
+pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
     (crate::tone_curve_step::OPERATION, Accepts::Display),
@@ -158,35 +158,9 @@ impl Studio {
                 false,
                 cx,
                 move |this| {
-                    let step = if name == flow_operations::OUTPUT_STRETCH {
-                        output_stretch_step()
-                    } else if name == crate::tone_step::OPERATION {
-                        StepRecord::new(StepKind::Operation {
-                            operation: name.to_string(),
-                            accepts,
-                            settings: crate::tone_step::new_settings(),
-                        })
-                    } else if name == crate::tone_curve_step::OPERATION {
-                        StepRecord::new(StepKind::Operation {
-                            operation: name.to_string(),
-                            accepts,
-                            settings: crate::tone_curve_step::new_settings(),
-                        })
-                    } else if crate::color_steps::is_color_step(name) {
-                        StepRecord::new(StepKind::Operation {
-                            operation: name.to_string(),
-                            accepts,
-                            settings: crate::color_steps::new_settings(name),
-                        })
-                    } else if crate::multiscale_step::is_multiscale(name) {
-                        StepRecord::new(StepKind::Operation {
-                            operation: name.to_string(),
-                            accepts,
-                            settings: crate::multiscale_step::new_settings(name),
-                        })
-                    } else {
-                        operation(name, accepts)
-                    };
+                    // Every step starts with the core crate's settings for
+                    // its operation.
+                    let step = operation(name, accepts);
                     this.add_step_layer(step);
                 },
             ));
@@ -230,11 +204,7 @@ impl Studio {
                 settings["balance"] = if on {
                     serde_json::Value::Null
                 } else {
-                    serde_json::json!({
-                        "shadow_protection": 1.0,
-                        "oiii_boost": 1.0,
-                        "sii_boost": 1.0,
-                    })
+                    crate::studio_model::starting_balance()
                 };
                 this.document.set_step_settings(id, settings);
             },
@@ -244,7 +214,14 @@ impl Studio {
             .enumerate()
             .filter(|_| on)
             .map(|(index, (key, label, low, high))| {
-                let value = balance[*key].as_f64().unwrap_or(1.0);
+                // The step's own value, or the one Seiza balances with
+                // when the step leaves the setting out.
+                let value = crate::studio_model::step_setting(
+                    flow_operations::NARROWBAND,
+                    settings,
+                    &format!("{}/{key}", crate::studio_model::BALANCE),
+                )
+                .unwrap_or(*low);
                 self.value_slider(
                     label.to_string(),
                     value,
@@ -478,7 +455,12 @@ impl Studio {
                     move |this| {
                         let mut settings = settings.clone();
                         if !settings.is_object() {
-                            settings = serde_json::json!({ "color_strategy": "linked" });
+                            // A step with no settings starts as a new one.
+                            settings = crate::studio_model::starting_settings(if output {
+                                flow_operations::OUTPUT_STRETCH
+                            } else {
+                                flow_operations::STRETCH
+                            });
                         }
                         settings["model"] = new_stretch(name);
                         this.document.set_step_settings(id, settings);
@@ -536,7 +518,7 @@ impl Studio {
         }
         // A stretch with no sky floor of its own takes one after it.
         if !output && !kind.starts_with("layered") {
-            let floor = settings[SKY_FLOOR].as_f64().unwrap_or(0.0);
+            let floor = super::panes::sky_floor(settings);
             block = block
                 .child(self.labelled_slider(
                     format!("Sky floor {floor:.2}"),
@@ -558,13 +540,7 @@ impl Studio {
             ));
         }
         if !output && !kind.starts_with("layered") && first {
-            let core: seiza_stretch::CoreCompression = settings
-                .get(super::panes::CORE_COMPRESSION)
-                .and_then(|value| serde_json::from_value(value.clone()).ok())
-                .unwrap_or(seiza_stretch::CoreCompression {
-                    amount: 0.0,
-                    ..Default::default()
-                });
+            let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::panes::CORE_THRESHOLD;
             block = block
                 .child(Self::heading("Core compression"))
@@ -691,14 +667,7 @@ impl Studio {
                 let mut next = if output {
                     output_stretch_step()
                 } else {
-                    StepRecord::new(StepKind::Operation {
-                        operation: flow_operations::STRETCH.to_string(),
-                        accepts: Accepts::Linear,
-                        settings: serde_json::json!({
-                            "model": new_stretch("ghs"),
-                            "color_strategy": "linked",
-                        }),
-                    })
+                    operation(flow_operations::STRETCH, Accepts::Linear)
                 };
                 next.band = band.clone();
                 let new = next.id;
@@ -891,7 +860,10 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let current = settings["color_strategy"].as_str().unwrap_or("linked");
+        // The step's own treatment of color, or Seiza's when it has none.
+        let filled =
+            crate::studio_model::filled_settings(flow_operations::OUTPUT_STRETCH, settings);
+        let current = filled["color_strategy"].as_str().unwrap_or_default();
         let mut choices = Self::segmented();
         for (index, (strategy, label)) in [
             ("linked", "Linked"),
@@ -985,15 +957,11 @@ impl Studio {
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let defaults = super::panes::new_deconvolution();
         let mut block = column();
         for (index, (key, label, low, high)) in
             super::panes::DECONVOLUTION_SETTINGS.iter().enumerate()
         {
-            let value = settings[*key]
-                .as_f64()
-                .or_else(|| defaults[*key].as_f64())
-                .unwrap_or(*low);
+            let value = super::panes::deconvolution_value(settings, key, *low);
             let words = match *key {
                 "psf_fwhm_pixels" => format!("{label} {value:.1} px"),
                 "iterations" => format!("{label} {value:.0}"),
@@ -2690,8 +2658,8 @@ impl Studio {
             .into_any_element()
     }
 
-    /// What the picture keeps: the automatic crop, the whole image, or a
-    /// rectangle drawn with the Crop tool.
+    /// What the picture keeps: the automatic crop, the whole image, or the
+    /// frame committed with the Crop tool.
     fn crop_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let crop = self.document.crop;
         let drawn = matches!(crop, CropRecord::Region { .. });
@@ -2737,7 +2705,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn crops to a rectangle drawn with the Crop tool.",
+                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn takes the Crop tool in hand: set its frame, which can be rotated, and commit it.",
             ))
     }
 

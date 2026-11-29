@@ -2899,7 +2899,8 @@ mask to paint, and Protect a selected Background extraction step.
 **The settings of the tool in hand are in a bar above the canvas**, from
 the tool strip's edge (`tool_options.rs`): the tool's icon and name, then
 Size and Feather for both brushes, Paint or Erase and Opacity for the mask
-brush, and Source and Copy for the heal brush. A tool with no settings
+brush, Source and Copy for the heal brush, and Ratio, Guides, Angle,
+Commit crop and Cancel crop for the Crop tool. A tool with no settings
 shows what it does. Each setting's tooltip explains it. The bar is always
 there, so the canvas keeps its size when the tool changes. Before, these
 settings were in the inspector under **Tool in hand**, among the selected
@@ -3096,6 +3097,38 @@ by two GHS steps.
 Not built: the layered stretch, which needs the image and not samples of
 it, so only the engine can draw it; a row says so. A GHS slider covers
 stretch factors up to 10, where Seiza allows 20.
+
+### One source of starting values for every step (2026-11-29)
+
+Every step takes its starting values from one module of the core crate,
+`crates/psf-studio-core/src/studio/step_defaults.rs`. The module answers
+three questions for each operation:
+
+- `starting_settings(operation)`: the settings a new step is written
+  with, every setting written out.
+- `filled_settings(operation, settings)`: a stored step's settings, with
+  each setting the step leaves out given the value the step runs with.
+- `step_setting(operation, settings, path)`: the value a step runs with
+  for one setting. A slider shows this value.
+
+Where Seiza defines a default, the module reads it from Seiza: it builds
+Seiza's type, or reads the settings as Seiza's type, and writes the type
+back as JSON. The module holds a table only for a value Seiza has no
+default for, such as the amount of a Star stretch, and each table says why
+it exists. Stretch models keep their own module, `stretch_defaults.rs`,
+which the step module calls.
+
+`STEP_OPERATIONS` lists every operation with where its values come from.
+A test in the core crate and a test in PSF Studio fail when an operation
+PSF Studio adds is not listed.
+
+To add an operation, add it to `STEP_OPERATIONS` and to `fill_for`, and
+make new steps with `starting_settings`. Do not write a default in an
+inspector, in the canvas or in the code that runs the step.
+
+Filling never rewrites a stored document. A store's record of the steps
+it was prepared with is made from the settings as stored, so a document
+saved with settings left out keeps its records.
 
 ### Output stretches (2026-11-26)
 
@@ -4337,10 +4370,119 @@ button: the page only makes the link.
 (`Document.crop`): **Auto**, the largest rectangle every input covers,
 which the preparation measures with Seiza's `crop_report` (the crop PSF
 Guard's previews call "Inscribed") and records in `<store>.prepared.json`;
-**Whole**, the full grid with the empty edges registration leaves; or a
-rectangle drawn with the **Crop** tool, which stays inside the automatic
-one. The canvas draws only inside the crop (`Frame::crop`), and a fit fits
-the crop. Set it on the Final picture.
+**Whole**, the full grid with the empty edges registration leaves; or the
+frame committed with the **Crop** tool, which stays inside the automatic
+one. Set it on the Final picture, or with the tool.
+
+A committed frame is `CropRecord::Region`: `x`, `y`, `width`, `height`
+and an `angle` in degrees. The picture is turned clockwise by the angle
+under the frame, about the frame's centre, so the cropped picture is
+`width` by `height` at any angle and the part of the document it shows is
+the rectangle turned the other way. `x` and `y` are the rectangle's corner
+before the turn and can be negative: a tall picture turned a quarter turn
+has a wide frame whose corner before the turn is left of the document.
+An angle of 0 is not written, so a document saved before the crop could be
+rotated reads as it did and is written back unchanged, and no cache key
+changes for an upright crop.
+
+**The Crop tool** follows Photoshop and Affinity Photo. `crop_tool.rs`
+holds the tool's state and its settings in the tool options bar;
+`crates/psf-studio-core/src/studio/crop.rs` holds the frame's geometry
+(`CropFrame`), which has no window in it and is tested on its own.
+
+- **The crop is written on commit.** While the tool is in hand a
+  `CropSession` holds the frame and the crop the document had. The canvas
+  shows the whole picture, dimmed outside the frame, and a fit fits the
+  whole picture. **Commit crop** or Return writes the frame to the
+  document, as one edit; **Cancel crop** or Escape leaves the document as
+  it was. Both put the tool down, so the canvas shows the cropped picture.
+- **Taking another tool in hand commits.** Photoshop asks; Affinity Photo
+  commits. Studio commits, and the status line says the crop was committed
+  because another tool was taken in hand and that Undo restores the crop
+  the picture had. A change is then neither lost nor applied without a
+  trace, and no dialog interrupts the change of tool.
+- **A session follows the document.** `follow_crop_tool` runs before the
+  canvas is drawn again. It starts a session when the tool is taken in
+  hand, commits it when the tool is put down, and starts it again from the
+  document when Undo, Redo or the Final picture's Auto or Whole changed the
+  crop underneath.
+- **Ratio.** Free, Original (the shape of the part every input covers),
+  nine listed ratios and a custom one. A corner follows the pointer along
+  whichever of width and height it pulls further; a side resizes the frame
+  about the middle of the opposite side. Choosing a ratio keeps the frame's
+  area where the picture has room, so Swap and Swap again give the frame
+  back.
+- **The frame stays inside the picture.** The limit is the automatic crop,
+  or the whole document when the store has not measured it. A frame is
+  inside when its four corners are, as the document has them. A drag is
+  worked out as a straight path from the frame closed onto the side that
+  stays to the frame the pointer asks for; each side of the limit bounds
+  how far along that path the frame may go, so a turned frame stops
+  exactly where a corner reaches the picture's edge. An upright frame of
+  any shape follows the pointer along each axis on its own.
+- **Angle.** A drag outside the frame turns the picture by the angle the
+  pointer goes round the frame's centre. The Angle setting shows the part
+  of the angle within 45° of a quarter turn; 90° left and 90° right add
+  quarter turns. A turn keeps the frame's centre and shape and makes it
+  smaller where the turned picture has no room, worked out from the frame
+  as it was before the turn so that it grows back.
+- **Guides** are settings of the tool, not of the document: none, thirds,
+  a grid, diagonals, the golden ratio, a golden spiral in eight
+  orientations, or a centre cross. `guide_lines` gives them as line
+  segments in shares of the frame's width and height.
+
+**How a rotated crop is drawn.** Seiza's compositor draws a picture
+upright: `GpuView` has a centre and a zoom and no angle. Studio does not
+change that. The rotation is a view transform in Studio's own present
+pass, and one resampling by Seiza for an export:
+
+- **The canvas.** `Frame::turn` is the angle. For a turned picture the
+  renderer has the compositor draw each pane upright into a square cell as
+  wide as the pane's diagonal, which holds the pane at any angle
+  (`studio/render/src/turn.rs`). The present pass reads each surface pixel
+  from its pane's cell through the turn, with the GPU's bilinear filter,
+  and draws nothing outside the frame, which is upright on the surface. An
+  upright picture is drawn as before, pixel for pixel, with the compositor
+  cutting it off at the crop. The cells take about twice the memory of the
+  upright targets and exist only while a turned picture is shown. The
+  view's centre stays the document point at the middle of a pane, so
+  panning, zooming and every pointer position go through one function,
+  `CanvasState::document_at`.
+- **The crop frame, its handles and its guides** are drawn by the present
+  pass too (`Frame::marks`), from the frame's rectangle on the surface and
+  up to 64 line segments. They are on the surface only: a sampling of the
+  picture, a preview and an export do not have them. The control socket's
+  capture is of the surface, so it shows them.
+- **An export.** The picture is rendered by Seiza on the CPU, upright,
+  over the frame's bounds in the document plus one pixel
+  (`CropFrame::rendered_region`). `CropFrame::turned_out` then turns the
+  frame out of it with Seiza's `resample_to_reference_affine_with_gpu`,
+  bilinear and on the CPU. The canvas and the export therefore interpolate
+  the same way. A frame turned by quarter turns reads every sample from
+  one pixel: the record keeps its width and height both even or both odd
+  so that the turned rectangle starts on a whole pixel.
+- **What is stored in document pixels stays there.** Painted masks,
+  heals, protected regions and file layers are in the uncropped, upright
+  picture's pixels. They are composited upright with the picture and
+  turned with it at the end, so none of them moves. A stroke painted on a
+  turned canvas is placed through `document_at`. A file layer is the one
+  case that cannot follow: a file of the rotated crop's size, as an export
+  is, has no corner in the upright frame to be placed at, so Studio refuses
+  it and says that only a file of the picture's whole size lines up. **Open
+  in external editor** writes the whole frame upright, as before.
+- **What is measured from the picture.** The stretches Seiza resolves from
+  the picture, the histogram, the parity report and the server preview are
+  measured over an upright rectangle of the document
+  (`Studio::crop_rect`). For a rotated crop that is the largest upright
+  rectangle inside the turned frame, about the same centre, which holds
+  only pixels the picture keeps. The server preview of a rotated crop is
+  therefore that part, not rotated.
+
+Seiza needs no change for this. A rotation in the compositor itself
+(`GpuView` with an angle, and a CPU `render` of a turned region) would let
+the canvas draw a turned picture without the cells and let an export
+choose its interpolation, such as Lanczos; that is a choice for Seiza's
+owner, not a need.
 
 **Mask editing.** The brush paints or erases on any mask: a layer's, a
 step's, or a shared mask's touch-ups. A layer's mask can be painted with

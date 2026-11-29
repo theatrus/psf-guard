@@ -202,6 +202,17 @@ impl Studio {
             ],
             None => [0, 0, width, height],
         };
+        // A rotated crop is turned out of the upright part of the document
+        // that holds it, which is what Seiza renders.
+        let turned = self
+            .turned_crop()
+            .filter(|_| for_editor.is_none())
+            .map(|frame| {
+                let region = frame.rendered_region((width, height));
+                (frame, region)
+            });
+        let rect = turned.map_or(rect, |(_, region)| region);
+        let turned = turned.map(|(frame, region)| (frame, [region[0], region[1]]));
         let region = within(rect, (width, height));
         // An editor reads 16 bits.
         let tiff_float = self.tiff_float && for_editor.is_none();
@@ -260,7 +271,7 @@ impl Studio {
         self.tell_export(&format!("Exporting {}…", file_name(&path)));
         std::thread::spawn(move || {
             let picture = final_scene.picture(&[]);
-            let result = export(&picture, &store, &planes, region, tiff_float, &run);
+            let result = export(&picture, &store, &planes, region, turned, tiff_float, &run);
             *run.done.lock().expect("export result") = Some(result);
         });
         Ok(())
@@ -399,12 +410,15 @@ fn within(rect: [u32; 4], size: (u32, u32)) -> ReferenceRegion {
 }
 
 /// The export itself: the store read again in 32-bit floats, the picture
-/// rendered by Seiza on the CPU, and the file written.
+/// rendered by Seiza on the CPU, and the file written. With `turned`, a
+/// rotated crop's frame and the corner of `region` in the document, the
+/// frame is turned out of the rendered region before the file is written.
 fn export(
     picture: &Picture,
     store: &Path,
     planes: &[Arc<crate::derived::DerivedPlane>],
     region: ReferenceRegion,
+    turned: Option<(crate::studio_model::CropFrame, [u32; 2])>,
     tiff_float: bool,
     run: &ExportRun,
 ) -> Result<(), String> {
@@ -427,6 +441,12 @@ fn export(
         seiza_compose::Error::Cancelled => "it was stopped".to_string(),
         error => error.to_string(),
     })?;
+    let image = match turned {
+        Some((frame, origin)) => frame
+            .turned_out(&image, origin)
+            .map_err(|error| format!("the crop could not be rotated: {error}"))?,
+        None => image,
+    };
     // Values above the picture's peak, SDR white unless HDR Tone lifts it,
     // are clipped there, as the canvas shows them.
     let mut image = image;

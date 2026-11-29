@@ -236,7 +236,9 @@ impl Studio {
             if folded {
                 continue;
             }
-            for (at, listed) in steps.into_iter().enumerate() {
+            // The steps are listed as the layers are: the first to run at
+            // the bottom, each later step above the one it follows.
+            for (at, listed) in steps.into_iter().enumerate().rev() {
                 let Some((stage, step)) = self.document.step(listed.id) else {
                     continue;
                 };

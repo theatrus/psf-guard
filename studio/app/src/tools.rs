@@ -315,7 +315,9 @@ impl Studio {
                 let step = StepRecord::new(StepKind::Operation {
                     operation: flow_operations::EMISSION.to_string(),
                     accepts: Accepts::Linear,
-                    settings: serde_json::json!({}),
+                    // Every setting written out, as the run reads a step
+                    // with none.
+                    settings: crate::studio_model::starting_settings(flow_operations::EMISSION),
                 });
                 let _ = self
                     .document
@@ -1880,9 +1882,7 @@ impl Studio {
                 let seams = self.is_of(&provider, "sharpen")
                     && psf_studio_core::tools::steps::is_rc_astro(&provider);
                 if let Some(step) = step.filter(|_| seams) {
-                    let on = step[crate::studio_model::SHIFTED_PASS_KEY]
-                        .as_bool()
-                        .unwrap_or(false);
+                    let on = crate::studio_model::shifted_pass(step);
                     let (channel, key) = (channel.to_string(), provider.clone());
                     block = block
                         .child(Self::act(
@@ -2228,9 +2228,7 @@ impl Studio {
         };
         // BlurXTerminator's seams: Seiza's sharpen model has none.
         if category == "sharpen" && psf_studio_core::tools::steps::is_rc_astro(&provider) {
-            let on = tool[crate::studio_model::SHIFTED_PASS_KEY]
-                .as_bool()
-                .unwrap_or(false);
+            let on = crate::studio_model::shifted_pass(&tool);
             block = block
                 .child(Self::act(
                     format!("Second pass, shifted: {}", if on { "on" } else { "off" }),
@@ -2863,7 +2861,7 @@ mod tests {
                 let star_stretch = StepRecord::new(StepKind::Operation {
                     operation: flow_operations::STAR_STRETCH.to_string(),
                     accepts: crate::image_steps::Accepts::Either,
-                    settings: serde_json::json!({ "amount": 5.0 }),
+                    settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
                 });
                 document
                     .insert_step(StageKind::Stretch, usize::MAX, star_stretch)

@@ -16,6 +16,23 @@ struct Present {
     // The part of each pane's scissor its picture covers: left, top, right
     // and bottom in surface pixels.
     pictures: array<vec4f, 8>,
+    // The turn the picture is read through. x, y: the cosine and sine of
+    // the angle. z: cell pixels per surface pixel. w: 1 when the picture
+    // is turned, and `finished` holds one upright cell for each pane.
+    turn: vec4f,
+    // For a turned picture, per pane: x, y, the middle of the pane's
+    // layout in surface pixels; z, w, the middle of its cell in `finished`.
+    cells: array<vec4f, 8>,
+    // The crop frame in each pane: left, top, right and bottom in surface
+    // pixels, not cut off at the pane's edges.
+    frames: array<vec4f, 8>,
+    // x: 1 when the crop frame is drawn. y: how bright the picture outside
+    // the frame is. z: a line's width in surface pixels. w: how many of
+    // `guides` are in use.
+    frame: vec4f,
+    // Guide lines inside the frame, each from x, y to z, w as shares of the
+    // frame's width and height.
+    guides: array<vec4f, 64>,
 }
 
 @group(0) @binding(0) var<uniform> present: Present;
@@ -41,7 +58,14 @@ fn present_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     if pane >= 0 {
         peak = present.peaks[pane / 4][pane % 4];
     }
-    let picture = textureLoad(finished, vec2i(position.xy), 0).rgb;
+    var picture = picture_at(position.xy, pane);
+    // Outside the crop frame there is nothing of a turned picture, and a
+    // dimmed picture while a person sets the crop. An upright picture that
+    // is not being cropped was cut off at its crop when it was drawn.
+    let framed = pane >= 0 && (present.turn.w > 0.5 || present.frame.x > 0.5);
+    if framed && !inside(position.xy, present.frames[pane]) {
+        picture *= select(0.0, present.frame.y, present.frame.x > 0.5);
+    }
     let color = min(picture, vec3f(peak));
     var shown = to_display(color, present.to_display);
     // Only an EDR surface shows values above SDR white; the extended sRGB
@@ -62,7 +86,93 @@ fn present_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let gray = dot(min(shown, vec3f(1.0)), present.to_display.weights.xyz);
         return vec4f(vec3f(0.08 + 0.42 * gray), 1.0);
     }
+    if present.frame.x > 0.5 && pane >= 0 {
+        shown = with_frame_marks(shown, position.xy, present.frames[pane]);
+    }
     return vec4f(shown, 1.0);
+}
+
+// The finished picture at a surface position in `pane`. An upright picture
+// is read pixel for pixel. A turned one is read from the pane's cell, where
+// the compositor drew it upright: the position's offset from the middle of
+// the pane, turned back by the angle, is its offset from the middle of the
+// cell.
+fn picture_at(position: vec2f, pane: i32) -> vec3f {
+    if present.turn.w < 0.5 {
+        return textureLoad(finished, vec2i(position), 0).rgb;
+    }
+    if pane < 0 {
+        return vec3f(0.0);
+    }
+    let cell = present.cells[pane];
+    let offset = position - cell.xy;
+    let upright = vec2f(
+        offset.x * present.turn.x + offset.y * present.turn.y,
+        offset.y * present.turn.x - offset.x * present.turn.y,
+    );
+    let at = cell.zw + upright * present.turn.z;
+    let size = vec2f(textureDimensions(finished));
+    return textureSampleLevel(finished, linear_sampler, at / size, 0.0).rgb;
+}
+
+// How far `position` is from the line from `a` to `b`.
+fn line_distance(position: vec2f, a: vec2f, b: vec2f) -> f32 {
+    let along = b - a;
+    let share = clamp(dot(position - a, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
+    return distance(position, a + along * share);
+}
+
+// `shown` with the crop frame drawn over it: the frame's edge, a handle at
+// each corner and the middle of each side, and the guide lines inside it.
+// Each is white over a dark line a little wider, so it shows on a bright
+// picture and on a dark one.
+fn with_frame_marks(shown: vec3f, position: vec2f, rect: vec4f) -> vec3f {
+    let line = present.frame.z;
+    let middle = (rect.xy + rect.zw) / 2.0;
+    let half = (rect.zw - rect.xy) / 2.0;
+    // The distance to the frame's edge, negative inside.
+    let from_edge = abs(position - middle) - half;
+    let edge = abs(length(max(from_edge, vec2f(0.0))) + min(max(from_edge.x, from_edge.y), 0.0));
+    // The handles: squares on the edge.
+    var handle = 1e9;
+    for (var index = 0; index < 9; index++) {
+        if index == 4 {
+            continue;
+        }
+        let at = middle + half * vec2f(f32(index % 3) - 1.0, f32(index / 3) - 1.0);
+        let away = abs(position - at);
+        handle = min(handle, max(away.x, away.y));
+    }
+    // The guides, inside the frame only.
+    var guide = 1e9;
+    if all(from_edge < vec2f(0.0)) {
+        let count = i32(present.frame.w);
+        let size = rect.zw - rect.xy;
+        for (var index = 0; index < count; index++) {
+            let ends = present.guides[index];
+            guide = min(
+                guide,
+                line_distance(position, rect.xy + ends.xy * size, rect.xy + ends.zw * size),
+            );
+        }
+    }
+    let grip = 4.0 * line;
+    // Dark first, then white over it.
+    let dark = max(
+        max(coverage(edge, line * 1.5), coverage(guide, line * 1.25) * 0.6),
+        coverage(handle, grip + line),
+    );
+    let white = max(
+        max(coverage(edge, line * 0.5) * 0.95, coverage(guide, line * 0.5) * 0.6),
+        coverage(handle, grip),
+    );
+    return mix(mix(shown, vec3f(0.0), dark * 0.55), vec3f(1.0), white);
+}
+
+// How much of a pixel `away` from a line's middle the line covers, for a
+// line that reaches `reach` each side: 1 inside it, fading over one pixel.
+fn coverage(away: f32, reach: f32) -> f32 {
+    return clamp(reach + 0.5 - away, 0.0, 1.0);
 }
 
 // Whether `position` is inside `rect`: left, top, right and bottom.
@@ -80,7 +190,7 @@ fn white_near(position: vec2f, rect: vec4f, peak: f32) -> bool {
             if !inside(near, rect) {
                 continue;
             }
-            let value = textureLoad(finished, vec2i(near), 0).rgb;
+            let value = picture_at(near, pane_at(near));
             if max(value.r, max(value.g, value.b)) >= peak * (1.0 - CLIPPED) {
                 return true;
             }

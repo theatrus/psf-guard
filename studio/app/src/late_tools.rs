@@ -18,8 +18,7 @@
 use super::Studio;
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
 use crate::studio_model::{
-    flow_operations, is_tool_step, tool_of, Document, Place, StageKind, StepRecord,
-    SHIFTED_PASS_KEY, STARS_SHOWN_KEY,
+    flow_operations, is_tool_step, tool_of, Document, Place, StageKind, StepRecord, STARS_SHOWN_KEY,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -63,7 +62,7 @@ impl LateStep {
     }
 
     fn shifted(&self) -> bool {
-        self.tool[SHIFTED_PASS_KEY].as_bool().unwrap_or(false)
+        crate::studio_model::shifted_pass(&self.tool)
     }
 }
 
@@ -718,7 +717,7 @@ mod seiza_stacking_image {
 
 /// Whether a star removal step adds its stars back right after it.
 pub(super) fn stars_shown(step: &StepRecord) -> bool {
-    tool_of(step).is_none_or(|tool| tool[STARS_SHOWN_KEY].as_bool().unwrap_or(true))
+    tool_of(step).is_none_or(crate::studio_model::stars_shown)
 }
 
 #[cfg(test)]

@@ -12,12 +12,10 @@
 //! the regions give its input ([`ToneCurve::place_of`]), and a place on the
 //! graph becomes a point through the regions ([`ToneCurve::point_at`]).
 
-use seiza_compose::curve::{
-    ToneCurve, DEFAULT_SPLITS, MAX_POINTS, REGION_CONTROLS, SPLIT_GAP, SPLIT_RANGE,
-};
+use seiza_compose::curve::{ToneCurve, MAX_POINTS, REGION_CONTROLS, SPLIT_GAP, SPLIT_RANGE};
 
 /// The name of the step in a document.
-pub const OPERATION: &str = "Tone curve";
+pub const OPERATION: &str = crate::studio_model::step_operations::TONE_CURVE;
 
 /// The splits' labels, in order: where each region ends.
 pub const SPLIT_LABELS: [&str; 3] = ["Shadows end", "Darks end", "Lights end"];
@@ -30,18 +28,17 @@ const APART: f32 = 0.01;
 /// something else than it is, at its default, and all of it held to what
 /// the curve can draw.
 pub fn from_settings(settings: &serde_json::Value) -> ToneCurve {
-    let number = |key: &str| settings[key].as_f64().map_or(0.0, |value| value as f32);
-    let mut curve = ToneCurve {
-        shadows: number("shadows"),
-        darks: number("darks"),
-        lights: number("lights"),
-        highlights: number("highlights"),
-        ..ToneCurve::default()
-    };
+    // Seiza's curve, which each setting the step has is laid over.
+    let mut curve = ToneCurve::default();
+    let number = |key: &str, unset: f32| settings[key].as_f64().map_or(unset, |value| value as f32);
+    curve.shadows = number("shadows", curve.shadows);
+    curve.darks = number("darks", curve.darks);
+    curve.lights = number("lights", curve.lights);
+    curve.highlights = number("highlights", curve.highlights);
     for (at, split) in curve.splits.iter_mut().enumerate() {
         *split = settings["splits"][at]
             .as_f64()
-            .map_or(DEFAULT_SPLITS[at], |value| value as f32);
+            .map_or(*split, |value| value as f32);
     }
     if let Some(points) = settings["points"].as_array() {
         curve.points = points
@@ -70,11 +67,6 @@ pub fn to_settings(curve: &ToneCurve) -> serde_json::Value {
         "points": curve.points.iter().map(|point| point.map(number)).collect::<Vec<_>>(),
         "channels": curve.channels.to_string(),
     })
-}
-
-/// The settings a new step starts with: the identity.
-pub fn new_settings() -> serde_json::Value {
-    to_settings(&ToneCurve::default())
 }
 
 /// The curve's slider at `index`: the four regions, then the three splits.
@@ -260,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_new_step_leaves_the_picture_as_it_is() {
-        let curve = from_settings(&new_settings());
+        let curve = from_settings(&crate::studio_model::starting_settings(OPERATION));
         assert_eq!(curve, ToneCurve::default());
         assert!(curve.is_identity());
         assert_eq!(
@@ -268,7 +260,7 @@ mod tests {
             ToneCurve::default()
         );
         assert_eq!(
-            new_settings(),
+            crate::studio_model::starting_settings(OPERATION),
             json!({
                 "shadows": 0.0, "darks": 0.0, "lights": 0.0, "highlights": 0.0,
                 "splits": [0.25, 0.5, 0.75], "points": [], "channels": "luminance",

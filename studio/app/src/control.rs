@@ -376,6 +376,7 @@ impl Studio {
                 self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
                 Ok(json!({ "open": self.view_stretch_open }))
             }
+            "crop" => self.control_crop(params),
             "show_clipping" => {
                 let on = params["on"].as_bool().unwrap_or(true);
                 self.canvas.edit(|canvas| canvas.show_clipping = on);
@@ -397,7 +398,8 @@ impl Studio {
                     }
                     canvas.view
                 });
-                Ok(json!({ "center": view.center, "zoom": view.zoom }))
+                let turn = self.canvas.read(|shared| shared.canvas.turn);
+                Ok(json!({ "center": view.center, "zoom": view.zoom, "turn": turn }))
             }
             "loupe" => {
                 let on = params["on"].as_bool().unwrap_or(true);
@@ -625,7 +627,13 @@ impl Studio {
                         let mut step = StepRecord::new(StepKind::Operation {
                             operation: operation.to_string(),
                             accepts,
-                            settings: params.get("settings").cloned().unwrap_or(Value::Null),
+                            // The settings given, with the value the step
+                            // runs with for each one left out; with none
+                            // given, the settings a new step starts with.
+                            settings: crate::studio_model::filled_settings(
+                                operation,
+                                params.get("settings").unwrap_or(&Value::Null),
+                            ),
                         });
                         if let Some(band) = params["band"].as_str() {
                             step = step.for_band(band);
@@ -1223,6 +1231,7 @@ impl Studio {
             "loupe_on": self.loupe_on,
             "loupe": loupe,
             "brush": self.control_brush(),
+            "crop": self.crop_state(),
             "selected": self.selected,
             "split": self.split,
             "headroom": document.headroom,

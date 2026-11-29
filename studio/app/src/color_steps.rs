@@ -12,8 +12,8 @@ use seiza_compose::grade::{
 use seiza_compose::picture::FinishKind;
 
 /// The names of the steps in a document.
-pub const MIXER: &str = "Color mixer";
-pub const GRADING: &str = "Color grading";
+pub const MIXER: &str = crate::studio_model::step_operations::COLOR_MIXER;
+pub const GRADING: &str = crate::studio_model::step_operations::COLOR_GRADING;
 
 /// A group of three controls: the start of its keys in the settings, its
 /// label, and the key of its section in the inspector.
@@ -65,13 +65,24 @@ pub struct Control {
 }
 
 impl Control {
-    fn of(group: Option<&Group>, control: (&str, &'static str, f32, f32), default: f32) -> Self {
+    /// A control of a step. Its default is its value in `starting`, the
+    /// settings a new step starts with: the value the step is drawn with
+    /// when its settings leave the control out, which is Seiza's.
+    fn of(
+        starting: &serde_json::Value,
+        group: Option<&Group>,
+        control: (&str, &'static str, f32, f32),
+    ) -> Self {
         let (key, label, low, high) = control;
+        let key = match group {
+            Some(group) => format!("{}_{key}", group.key),
+            None => key.to_string(),
+        };
+        let default = starting[key.as_str()]
+            .as_f64()
+            .map_or(low, |value| value as f32);
         Self {
-            key: match group {
-                Some(group) => format!("{}_{key}", group.key),
-                None => key.to_string(),
-            },
+            key,
             label,
             low,
             high,
@@ -125,17 +136,22 @@ impl Control {
 /// inspector shows them: each group's three, then, for a grading, Blending
 /// and Balance. Empty for any other step.
 pub fn controls(operation: &str) -> Vec<Control> {
+    let starting = &new_settings(operation);
     match operation {
         MIXER => MIXER_GROUPS
             .iter()
-            .flat_map(|group| MIXER_CONTROLS.map(|control| Control::of(Some(group), control, 0.0)))
+            .flat_map(|group| {
+                MIXER_CONTROLS.map(|control| Control::of(starting, Some(group), control))
+            })
             .collect(),
         GRADING => GRADING_GROUPS
             .iter()
-            .flat_map(|group| GRADE_CONTROLS.map(|control| Control::of(Some(group), control, 0.0)))
+            .flat_map(|group| {
+                GRADE_CONTROLS.map(|control| Control::of(starting, Some(group), control))
+            })
             .chain([
-                Control::of(None, BLENDING, ColorGrading::DEFAULT_BLENDING),
-                Control::of(None, BALANCE, 0.0),
+                Control::of(starting, None, BLENDING),
+                Control::of(starting, None, BALANCE),
             ])
             .collect(),
         _ => Vec::new(),
@@ -147,14 +163,10 @@ pub fn is_color_step(operation: &str) -> bool {
     operation == MIXER || operation == GRADING
 }
 
-/// The settings a new step starts with: every control at its default,
-/// which leaves the picture as it is.
+/// The settings a new step starts with: every control at Seiza's value
+/// for it, which leaves the picture as it is.
 pub fn new_settings(operation: &str) -> serde_json::Value {
-    let settings: serde_json::Map<String, serde_json::Value> = controls(operation)
-        .into_iter()
-        .map(|control| (control.key, f64::from(control.default).into()))
-        .collect();
-    serde_json::Value::Object(settings)
+    crate::studio_model::starting_settings(operation)
 }
 
 /// What the compositor draws for a step, or `None` when it is neither a
@@ -213,6 +225,24 @@ mod tests {
         );
         assert_eq!(controls(MIXER).len(), 24);
         assert_eq!(controls(GRADING).len(), 14);
+        // A new step holds one number for each control, and nothing else.
+        for operation in [MIXER, GRADING] {
+            let settings = new_settings(operation);
+            let written = settings.as_object().unwrap();
+            assert_eq!(written.len(), controls(operation).len());
+            for control in controls(operation) {
+                assert_eq!(
+                    written[&control.key].as_f64(),
+                    Some(f64::from(control.default)),
+                    "{}",
+                    control.key
+                );
+            }
+        }
+        assert_eq!(
+            controls(GRADING)[12].default,
+            ColorGrading::DEFAULT_BLENDING
+        );
         assert!(controls("Curves").is_empty());
         assert_eq!(finish_kind("Curves", &json!({})), None);
         // Settings that are not an object are a new step's.

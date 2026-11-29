@@ -1,9 +1,10 @@
 //! The window's panes.
 //!
-//! - **Left: one tree** of the whole document (`tree.rs`), top to bottom in
-//!   the order the picture is made: each input with its steps, the layers of
-//!   the Combine stage, then the Finish steps. An edit that belongs to one
-//!   input or one layer is indented under it.
+//! - **Left: one tree** of the whole document (`tree.rs`): each input with
+//!   its steps, the layers of the Combine stage, then the Finish steps. An
+//!   edit that belongs to one input or one layer is indented under it.
+//!   Within an input and within the layers the order is a layer panel's:
+//!   the first to run or to be drawn is at the bottom.
 //! - **Middle: the canvas**, split into one or more panes. A pane shows the
 //!   result up to the selected row, unless it is pinned.
 //! - **Right: the selected row's controls** (`inspector.rs`).
@@ -70,11 +71,13 @@ pub(super) const BALANCE_CONTROLS: [(&str, &str, f64, f64); 3] = [
 /// blue, as a narrowband palette's green excess is taken out.
 pub(super) const GREEN_REDUCTION: &str = flow_operations::GREEN_REDUCTION;
 
+/// A new step of `name`, with the settings a step of that name starts
+/// with: the core crate's, the one place that has them.
 pub(super) fn operation(name: &str, accepts: Accepts) -> StepRecord {
     StepRecord::new(StepKind::Operation {
         operation: name.to_string(),
         accepts,
-        settings: serde_json::Value::Null,
+        settings: crate::studio_model::starting_settings(name),
     })
 }
 
@@ -82,14 +85,7 @@ pub(super) fn operation(name: &str, accepts: Accepts) -> StepRecord {
 /// combined picture, linked across the channels. It needs no samples of the
 /// picture, so the canvas draws it at once.
 pub(super) fn output_stretch_step() -> StepRecord {
-    StepRecord::new(StepKind::Operation {
-        operation: flow_operations::OUTPUT_STRETCH.to_string(),
-        accepts: Accepts::Display,
-        settings: serde_json::json!({
-            "model": new_stretch("ghs"),
-            "color_strategy": "linked",
-        }),
-    })
+    operation(flow_operations::OUTPUT_STRETCH, Accepts::Display)
 }
 
 /// PSF Guard's built-in default color setup.
@@ -199,16 +195,18 @@ pub(super) const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
     ("max_correction", "Max change", 1.0, 5.0),
 ];
 
-/// A new Deconvolution step's settings: the ones PSF Guard starts a
-/// stack's deconvolution with.
+/// A new Deconvolution step's settings: Seiza's conservative settings at
+/// the star width PSF Guard starts a stack's deconvolution with.
 pub(super) fn new_deconvolution() -> serde_json::Value {
-    serde_json::json!({
-        "psf_fwhm_pixels": 3.1,
-        "iterations": 4,
-        "amount": 0.35,
-        "noise_fraction": 0.001,
-        "max_correction": 2.0,
-    })
+    crate::studio_model::starting_settings(flow_operations::DECONVOLUTION)
+}
+
+/// The value a Deconvolution step has for `key`: the one it stores, or the
+/// one a new step starts with. Seiza refuses a step that leaves a setting
+/// out, so a slider that shows this value writes a whole step when it
+/// moves. `low` is for a setting with no number.
+pub(super) fn deconvolution_value(settings: &serde_json::Value, key: &str, low: f64) -> f64 {
+    crate::studio_model::step_setting(flow_operations::DECONVOLUTION, settings, key).unwrap_or(low)
 }
 
 /// The range of an operation's amount, for the operations the canvas draws.
@@ -234,19 +232,12 @@ fn amount_key(operation: &str) -> &'static str {
     }
 }
 
-/// An operation's amount from its settings, or the amount a new one starts
-/// with.
+/// An operation's amount from its settings, or the amount a step of the
+/// operation runs with when it stores none: the core crate's value. 0 for
+/// an operation with no amount.
 pub(super) fn amount_in(operation: &str, settings: &serde_json::Value) -> f32 {
-    let start = match operation {
-        "Saturation" => 1.4,
-        flow_operations::BACKGROUND => 1.0,
-        flow_operations::STAR_STRETCH => 5.0,
-        _ => 0.5,
-    };
-    settings
-        .get(amount_key(operation))
-        .and_then(serde_json::Value::as_f64)
-        .map_or(start, |amount| amount as f32)
+    crate::studio_model::step_setting(operation, settings, amount_key(operation))
+        .map_or(0.0, |amount| amount as f32)
 }
 
 pub(super) fn amount(step: &StepRecord) -> f32 {
@@ -291,21 +282,25 @@ pub(super) const STRETCHES: [(&str, &str); 11] = [
 /// The step setting that holds the sky floor of a stretch with none of its
 /// own: beside the stretch's model, which Seiza reads, and which PSF Guard's
 /// settings leave out.
-pub(super) const SKY_FLOOR: &str = "sky_floor";
+pub(super) const SKY_FLOOR: &str = crate::studio_model::SKY_FLOOR;
+
+/// The sky floor a Stretch step runs with: its own, or none.
+pub(super) fn sky_floor(settings: &serde_json::Value) -> f64 {
+    crate::studio_model::sky_floor(settings)
+}
 
 /// The core compression's threshold, from and to, in noise sigmas.
 pub(super) const CORE_THRESHOLD: (f64, f64) = (5.0, 1000.0);
 
 /// The key of a stretch step's core compression, kept beside its model.
-pub(super) const CORE_COMPRESSION: &str = "core_compression";
+pub(super) const CORE_COMPRESSION: &str = crate::studio_model::CORE_COMPRESSION;
 
 /// A stretch step's core compression, when it takes out any of the core's
 /// range.
 pub(super) fn core_compression(
     settings: &serde_json::Value,
 ) -> Option<seiza_stretch::CoreCompression> {
-    let core: seiza_stretch::CoreCompression =
-        serde_json::from_value(settings.get(CORE_COMPRESSION)?.clone()).ok()?;
+    let core = crate::studio_model::core_compression(settings);
     (core.amount > 0.0).then_some(core)
 }
 
@@ -1528,9 +1523,7 @@ fn band_source(
                         StepKind::Operation { settings, .. } if !layered => Some(settings),
                         _ => None,
                     };
-                    let floor = settings
-                        .and_then(|settings| settings[SKY_FLOOR].as_f64())
-                        .and_then(sky_floor_stage);
+                    let floor = settings.map(sky_floor).and_then(sky_floor_stage);
                     let core = settings.filter(|_| at == 0).and_then(core_compression);
                     core.map(Stretch::Core)
                         .into_iter()
@@ -3227,7 +3220,19 @@ impl Studio {
 
     /// The part of the document the picture keeps, as left, top, right and
     /// bottom: the person's rectangle, the store's automatic crop, or all.
+    ///
+    /// For a rotated crop it is the largest upright rectangle of the
+    /// document inside the turned frame, about the same centre. The
+    /// picture's stretches, its histogram and its server preview are
+    /// worked out from this rectangle, which holds only pixels the
+    /// picture keeps. The canvas and an export use the turned frame
+    /// itself, from [`Self::turned_crop`].
     pub(super) fn crop_rect(&self) -> Option<[f32; 4]> {
+        if let Some(frame) = self.turned_crop() {
+            let within =
+                crate::studio_model::CropFrame::largest(frame.rect(), frame.angle, None).rect();
+            return Some(within.map(|value| value as f32));
+        }
         let rect = |x: u32, y: u32, width: u32, height: u32| {
             [
                 x as f32,
@@ -3250,8 +3255,9 @@ impl Studio {
                 y,
                 width,
                 height,
+                ..
             } => {
-                let drawn = rect(x, y, width, height);
+                let drawn = rect(x.max(0) as u32, y.max(0) as u32, width, height);
                 let inside = automatic.unwrap_or([0.0, 0.0, f32::MAX, f32::MAX]);
                 let kept = [
                     drawn[0].max(inside[0]),
@@ -3557,6 +3563,9 @@ impl Studio {
     /// per pane.
     pub(super) fn refresh_canvas(&mut self) {
         let started = std::time::Instant::now();
+        // A crop being set starts, or is committed, with the tool in hand,
+        // before the edit is recorded and the scenes are built.
+        self.follow_crop_tool();
         self.note_edit();
         self.scene_version += 1;
         let selected = self.selected_place();
@@ -3636,7 +3645,8 @@ impl Studio {
             }));
         }
         let wipe = (self.split == Split::Wipe).then_some(self.wipe);
-        let crop = self.crop_rect();
+        let (crop, turn, crop_marks) = self.crop_shown();
+        let fit = std::mem::take(&mut self.crop_fit_wanted);
         // The brush's outline at the pointer is drawn over these; a pointer
         // move draws it again without building the scenes.
         self.overlay_base = overlay;
@@ -3645,7 +3655,11 @@ impl Studio {
             canvas.strokes = overlay;
             canvas.strokes_replaced += 1;
             canvas.wipe = wipe;
-            canvas.crop = crop;
+            canvas.show_crop(crop, turn, crop_marks);
+            // A crop that starts or ends changes what a fit shows.
+            if fit {
+                canvas.fit();
+            }
         });
         if super::timing() {
             eprintln!(
@@ -3818,11 +3832,10 @@ impl Studio {
                 let Some((key, _, low, high)) = DECONVOLUTION_SETTINGS.get(index) else {
                     return;
                 };
-                let mut settings = if settings.is_object() {
-                    settings.clone()
-                } else {
-                    new_deconvolution()
-                };
+                // Every setting written out: Seiza refuses a step that
+                // leaves one out.
+                let mut settings =
+                    crate::studio_model::filled_settings(flow_operations::DECONVOLUTION, settings);
                 let value = low + (high - low) * f64::from(position);
                 // The number of passes is whole.
                 settings[*key] = if *key == "iterations" {
@@ -3866,10 +3879,9 @@ impl Studio {
                     return;
                 };
                 let mut settings = settings.clone();
-                let mut core: seiza_stretch::CoreCompression = settings
-                    .get(CORE_COMPRESSION)
-                    .and_then(|value| serde_json::from_value(value.clone()).ok())
-                    .unwrap_or_default();
+                // The compression the sliders show, so moving one leaves
+                // the others where they are.
+                let mut core = crate::studio_model::core_compression(&settings);
                 let position = f64::from(position);
                 match slider {
                     SliderId::CoreAmount => core.amount = (position * 100.0).round() / 100.0,
@@ -3972,6 +3984,9 @@ impl Studio {
                 if !settings["balance"].is_object() {
                     return;
                 }
+                // The step holds every balance setting once one is set.
+                settings =
+                    crate::studio_model::filled_settings(flow_operations::NARROWBAND, &settings);
                 let value = low + (high - low) * f64::from(position);
                 settings["balance"][*key] = ((value * 100.0).round() / 100.0).into();
                 self.document.set_step_settings(id, settings);
@@ -4078,6 +4093,16 @@ impl Studio {
             SliderId::BrushOpacity => {
                 // Down to 1%: at none, a stroke would paint nothing.
                 self.brush_opacity = position.clamp(0.01, 1.0);
+            }
+            SliderId::CropAngle => {
+                // From 45 degrees one way to 45 the other.
+                self.set_crop_fine_angle(f64::from(position) * 90.0 - 45.0);
+            }
+            SliderId::CropRatioWidth => {
+                self.set_crop_custom(0, Self::crop_custom_at(position));
+            }
+            SliderId::CropRatioHeight => {
+                self.set_crop_custom(1, Self::crop_custom_at(position));
             }
             SliderId::MaskBlur => {
                 // From none to 64 document pixels. A row with no painted
@@ -4347,7 +4372,10 @@ impl Studio {
             (Tool::Brush, Row::Mask(_)) => Some("Brush adds to this mask".to_string()),
             (Tool::Brush, _) => Some("Brush paints where it applies".to_string()),
             (Tool::Heal, _) => Some("Heal adds a step here".to_string()),
-            (Tool::Crop, _) => Some("Drag to set the crop".to_string()),
+            (Tool::Crop, _) => Some(
+                "Drag a handle to resize the frame, inside it to move it, outside it to rotate"
+                    .to_string(),
+            ),
             (Tool::Protect, _) => {
                 Some("Drag a region for the background fit to leave out".to_string())
             }
@@ -4779,6 +4807,13 @@ impl Render for Studio {
             // The bracket keys size and feather the brush in hand. A text
             // field takes its keys first and stops them there.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                // With the Crop tool in hand, Return commits the crop and
+                // Escape cancels it.
+                if this.press_crop_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 // Escape gives up an armed eyedropper, or else closes the
                 // View stretch panel.
                 let escape = event.keystroke.key == "escape";
@@ -6193,7 +6228,7 @@ mod tests {
         let star_stretch = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Either,
-            settings: serde_json::json!({ "amount": 5.0 }),
+            settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
         });
         let id = star_stretch.id;
         document
@@ -6230,6 +6265,107 @@ mod tests {
             assert!((low..=high).contains(&value), "{key} {value}");
         }
         assert!(settings["iterations"].is_u64());
+        // A step that leaves settings out shows the values a slider's
+        // first move writes, which are the ones the step then runs with.
+        let partial = serde_json::json!({ "amount": 0.6 });
+        let filled = crate::studio_model::filled_settings(
+            crate::studio_model::flow_operations::DECONVOLUTION,
+            &partial,
+        );
+        for (key, _, low, _) in super::DECONVOLUTION_SETTINGS {
+            assert_eq!(
+                Some(super::deconvolution_value(&partial, key, low)),
+                filled[key].as_f64(),
+                "{key}"
+            );
+        }
+        assert_eq!(super::deconvolution_value(&partial, "amount", 0.0), 0.6);
+    }
+
+    /// Every operation PSF Studio adds a step of is listed in the core
+    /// crate with where its starting values come from, and a new step is
+    /// written with those values.
+    #[test]
+    fn every_step_studio_adds_starts_with_the_core_crates_settings() {
+        use crate::studio_model::{
+            flow_operations, starting_settings, Source, StepKind, STEP_OPERATIONS,
+        };
+        let added = super::ADJUSTMENTS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(
+                super::super::inspector::FINISH_STEPS
+                    .iter()
+                    .map(|(name, _)| *name),
+            )
+            .chain([
+                flow_operations::STRETCH,
+                flow_operations::OUTPUT_STRETCH,
+                flow_operations::STAR_STRETCH,
+                flow_operations::DECONVOLUTION,
+                flow_operations::BACKGROUND,
+                flow_operations::EMISSION,
+                flow_operations::SHARPENING,
+                flow_operations::NOISE_REDUCTION,
+                flow_operations::STAR_REMOVAL,
+            ]);
+        for name in added {
+            let Some((_, source)) = STEP_OPERATIONS.iter().find(|(listed, _)| *listed == name)
+            else {
+                panic!("{name} has no starting settings in the core crate");
+            };
+            let step = super::operation(name, crate::image_steps::Accepts::Either);
+            let StepKind::Operation { settings, .. } = &step.kind else {
+                panic!("{name} is not an operation");
+            };
+            assert_eq!(settings, &starting_settings(name), "{name}");
+            // A tool's settings start from its provider's schema.
+            assert_eq!(
+                settings.is_object(),
+                *source != Source::ProviderSchema,
+                "{name}"
+            );
+        }
+    }
+
+    /// The amount a slider shows for a step that stores none is the amount
+    /// the canvas draws the step with, and a new step is written with it.
+    #[test]
+    fn a_slider_shows_the_amount_a_step_is_drawn_with() {
+        use crate::studio_model::{flow_operations, starting_settings, step_amount};
+        for name in [
+            "Exposure",
+            "Curves",
+            "Saturation",
+            super::GREEN_REDUCTION,
+            flow_operations::STAR_STRETCH,
+        ] {
+            let (low, high) = super::amount_range(name).expect(name);
+            for stored in [serde_json::Value::Null, serde_json::json!({})] {
+                let shown = super::amount_in(name, &stored);
+                assert_eq!(
+                    Some(shown),
+                    step_amount(name, &stored).map(|amount| amount as f32),
+                    "{name}"
+                );
+                assert_eq!(shown, super::amount_in(name, &starting_settings(name)));
+                assert!((low..=high).contains(&shown), "{name} {shown}");
+            }
+            let set = serde_json::json!({ "amount": 0.25 });
+            assert_eq!(super::amount_in(name, &set), 0.25);
+        }
+        // A Background extraction's amount is its strength, in full unless
+        // the step says otherwise.
+        let background = starting_settings(flow_operations::BACKGROUND);
+        assert_eq!(
+            super::amount_in(flow_operations::BACKGROUND, &background),
+            1.0
+        );
+        let mut bare = background.clone();
+        bare.as_object_mut().unwrap().remove("strength");
+        assert_eq!(super::amount_in(flow_operations::BACKGROUND, &bare), 1.0);
+        // A step with no amount has none to show.
+        assert_eq!(super::amount_in(crate::tone_step::OPERATION, &bare), 0.0);
     }
 
     #[test]

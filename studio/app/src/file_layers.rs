@@ -94,8 +94,14 @@ struct Reading {
 struct Frame {
     /// The picture's whole frame, as width and height.
     size: (u32, u32),
-    /// The picture's crop, as x, y, width and height, when it has one.
+    /// The picture's crop, as x, y, width and height, when it has one
+    /// and it is upright.
     crop: Option<[u32; 4]>,
+    /// The width and height of the picture's crop when it is rotated. A
+    /// file of that size, as an export of the picture is, is the picture
+    /// turned, and a layer shows a file upright in the picture's frame, so
+    /// it is refused: placed at any corner it would show the wrong sky.
+    rotated_crop: Option<(u32, u32)>,
     /// Where the layer's file was placed before, for a file smaller than
     /// the frame.
     origin: Option<[u32; 2]>,
@@ -281,6 +287,17 @@ fn read_planes(
     let image = seiza_image_io::open(path).map_err(|error| format!("{name}: {error}"))?;
     let (frame_width, frame_height) = (frame.size.0 as usize, frame.size.1 as usize);
     let Some(origin) = frame.place(image.width, image.height) else {
+        if let Some((width, height)) = frame.rotated_crop {
+            let export = if (image.width, image.height) == (width as usize, height as usize) {
+                " The file is the size of the rotated crop, as an export of this picture is, and a rotated file cannot be placed."
+            } else {
+                ""
+            };
+            return Err(format!(
+                "{name} is {} × {} pixels and the picture is {} × {}, with a rotated crop of {width} × {height}.{export} While the crop is rotated, a layer shows only a file of the picture's whole size, which lines up with it before the crop.",
+                image.width, image.height, frame.size.0, frame.size.1
+            ));
+        }
         let crop = match frame.crop {
             Some([_, _, width, height]) if (width, height) != frame.size => {
                 format!(", cropped to {width} × {height}")
@@ -351,17 +368,26 @@ impl Studio {
     /// where a layer's file was placed before.
     fn file_frame(&self, origin: Option<[u32; 2]>) -> Frame {
         let size = self.canvas.read(|shared| shared.canvas.document_size);
-        let crop = self.crop_rect().map(|[left, top, right, bottom]| {
-            [
-                left.max(0.0) as u32,
-                top.max(0.0) as u32,
-                (right - left).max(1.0) as u32,
-                (bottom - top).max(1.0) as u32,
-            ]
-        });
+        // A rotated crop has no corner in the picture's upright frame to
+        // place a file of its size at.
+        let rotated_crop = self
+            .turned_crop()
+            .map(|frame| (frame.size[0].round() as u32, frame.size[1].round() as u32));
+        let crop =
+            self.crop_rect()
+                .filter(|_| rotated_crop.is_none())
+                .map(|[left, top, right, bottom]| {
+                    [
+                        left.max(0.0) as u32,
+                        top.max(0.0) as u32,
+                        (right - left).max(1.0) as u32,
+                        (bottom - top).max(1.0) as u32,
+                    ]
+                });
         Frame {
             size,
             crop,
+            rotated_crop,
             origin,
             levels: usize::from(self.levels).max(1),
         }
@@ -1078,6 +1104,7 @@ mod tests {
         let frame = |size, crop, origin| Frame {
             size,
             crop,
+            rotated_crop: None,
             origin,
             levels: 1,
         };
@@ -1125,6 +1152,22 @@ mod tests {
             refused,
             "small.tif is 4 × 2 pixels and the picture is 6248 × 4176, cropped to 6164 × 4086. A layer shows a file of the picture's size or of its crop's."
         );
+        // A rotated crop has no corner to place a file of its size at: the
+        // file is refused, and the message says which size does line up.
+        let rotated = Frame {
+            rotated_crop: Some((4, 2)),
+            ..frame((8, 5), None, None)
+        };
+        assert_eq!(
+            read(rotated).err().unwrap(),
+            "small.tif is 4 × 2 pixels and the picture is 8 × 5, with a rotated crop of 4 × 2. The file is the size of the rotated crop, as an export of this picture is, and a rotated file cannot be placed. While the crop is rotated, a layer shows only a file of the picture's whole size, which lines up with it before the crop."
+        );
+        // A file placed before the crop was rotated keeps its place.
+        let placed = Frame {
+            rotated_crop: Some((6, 3)),
+            ..frame((8, 5), None, Some([1, 1]))
+        };
+        assert_eq!(read(placed).ok().unwrap().1, Some([1, 1]));
         let uncropped = read(frame((6248, 4176), None, None)).err().unwrap();
         assert_eq!(
             uncropped,

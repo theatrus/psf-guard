@@ -56,6 +56,23 @@ pub struct LoupePixels {
     /// The part of the document the picture keeps, as left, top, right and
     /// bottom in document pixels, or `None` for all of it.
     pub crop: Option<[f32; 4]>,
+    /// How far the picture is turned under `crop`, in degrees clockwise:
+    /// a rotated crop's angle. `crop` is then the frame before the turn.
+    pub turn: f64,
+}
+
+/// Whether the picture keeps the document point `at`: whether `crop`, the
+/// frame before the picture is turned by `turn` degrees, holds it. A
+/// picture with no crop keeps every point.
+pub(super) fn kept(crop: Option<[f32; 4]>, turn: f64, at: [f64; 2]) -> bool {
+    let Some(crop) = crop else {
+        return true;
+    };
+    crate::studio_model::CropFrame {
+        angle: turn,
+        ..crate::studio_model::CropFrame::of_rect(crop.map(f64::from))
+    }
+    .holds(at)
 }
 
 /// The square of the document read around `pixel`: its top-left corner and
@@ -116,12 +133,21 @@ impl LoupePixels {
         if column >= self.size || row >= self.size {
             return None;
         }
-        if let Some([left, top, right, bottom]) = self.crop
-            && !(x as f32 >= left.floor()
-                && (x as f32) < right.ceil()
-                && y as f32 >= top.floor()
-                && (y as f32) < bottom.ceil())
-        {
+        if self.turn == 0.0 {
+            if let Some([left, top, right, bottom]) = self.crop
+                && !(x as f32 >= left.floor()
+                    && (x as f32) < right.ceil()
+                    && y as f32 >= top.floor()
+                    && (y as f32) < bottom.ceil())
+            {
+                return None;
+            }
+        } else if !kept(
+            self.crop,
+            self.turn,
+            [f64::from(x) + 0.5, f64::from(y) + 0.5],
+        ) {
+            // A turned picture keeps the pixels whose middle its frame holds.
             return None;
         }
         let start = ((row * self.size + column) * 3) as usize;
@@ -182,23 +208,23 @@ impl Studio {
     /// are read when it is over a pane's picture, and none when it is not.
     pub(super) fn point_loupe(&mut self, position: Point<Pixels>) {
         let bounds = self.canvas_bounds.get();
-        let request =
-            bounds
-                .contains(&position)
-                .then(|| self.pane_and_document(position))
-                .and_then(|(pane, at)| {
-                    let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
-                    let crop = self.canvas.read(|shared| shared.canvas.crop);
-                    let [left, top, right, bottom] = crop
-                        .map(|crop| crop.map(f64::from))
-                        .unwrap_or([0.0, 0.0, f64::from(width), f64::from(height)]);
-                    (at[0] >= left && at[0] < right && at[1] >= top && at[1] < bottom).then(|| {
-                        LoupeRequest {
-                            pane,
-                            pixel: [at[0].floor() as u32, at[1].floor() as u32],
-                        }
-                    })
-                });
+        let request = bounds
+            .contains(&position)
+            .then(|| self.pane_and_document(position))
+            .and_then(|(pane, at)| {
+                let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+                let (crop, turn) = self
+                    .canvas
+                    .read(|shared| (shared.canvas.crop, shared.canvas.turn));
+                let in_document = at[0] >= 0.0
+                    && at[0] < f64::from(width)
+                    && at[1] >= 0.0
+                    && at[1] < f64::from(height);
+                (in_document && kept(crop, turn, at)).then(|| LoupeRequest {
+                    pane,
+                    pixel: [at[0].floor() as u32, at[1].floor() as u32],
+                })
+            });
         self.loupe_at = request.is_some().then_some(position);
         self.ask_loupe(request);
     }
@@ -350,6 +376,7 @@ mod tests {
             rgb,
             peak: 1.0,
             crop,
+            turn: 0.0,
         }
     }
 
@@ -387,6 +414,26 @@ mod tests {
         assert_eq!(read.at(10, 20), None);
         assert_eq!(read.pointed(), Some([1.0, 0.4, 0.2]));
         assert_eq!(read.clipped(), (1, 0));
+    }
+
+    #[test]
+    fn a_turned_crop_keeps_the_pixels_its_turned_frame_holds() {
+        // A frame 1 wide and 20 high about (11.5, 21.5). Upright it holds
+        // the pixels of column 11.
+        let mut read = pixels(Some([11.0, 11.5, 12.0, 31.5]));
+        assert_eq!(read.at(11, 21), Some([0.5, 0.5, 0.5]));
+        assert_eq!(read.at(11, 22), Some([0.5, 0.5, 0.5]));
+        assert_eq!(read.at(12, 21), None);
+        // With the picture turned a quarter turn the frame lies along row
+        // 21 instead: 20 wide and 1 high in the document.
+        read.turn = 90.0;
+        assert_eq!(read.at(10, 21), Some([0.5, 0.5, 0.5]));
+        assert_eq!(read.at(12, 21), Some([0.5, 0.5, 0.5]));
+        assert_eq!(read.at(11, 20), None);
+        assert_eq!(read.at(11, 22), None);
+        assert!(kept(read.crop, 90.0, [2.0, 21.5]));
+        assert!(!kept(read.crop, 0.0, [2.0, 21.5]));
+        assert!(kept(None, 33.0, [-5.0, 1e6]));
     }
 
     #[test]

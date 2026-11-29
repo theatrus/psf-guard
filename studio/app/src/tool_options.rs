@@ -8,7 +8,8 @@
 //! - **The tool options bar** runs above the canvas from the tool strip's
 //!   edge. It starts with the icon and name of the tool in hand and lists
 //!   that tool's settings: the brushes' Size and Feather, the mask brush's
-//!   Paint or Erase and Opacity, the heal brush's Source and Copy. A tool
+//!   Paint or Erase and Opacity, the heal brush's Source and Copy, the
+//!   Crop tool's Ratio, Guides and Angle (see `crop_tool.rs`). A tool
 //!   with no settings shows what it does. Each setting's tooltip explains
 //!   it.
 //! - **The View stretch panel** floats under its button in the top bar. It
@@ -261,7 +262,8 @@ impl Studio {
                 "Select a layer, a layer's adjustment, a Finish step or a mask to paint.",
             )
             .into_any_element()],
-            Tool::Pan | Tool::Crop | Tool::Protect => {
+            Tool::Crop => self.crop_settings(cx),
+            Tool::Pan | Tool::Protect => {
                 vec![Self::note(tool.what()).into_any_element()]
             }
         };

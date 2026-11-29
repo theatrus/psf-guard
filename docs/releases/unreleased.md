@@ -73,6 +73,30 @@
   each one with its size and SHA-256 so you can copy them yourself. The
   archive's `README.txt` explains how to put the pictures back.
 
+- PSF Studio's **Crop** tool now shows the whole picture with a frame over
+  it, dimmed outside the frame, and crops only when you commit. Drag a
+  handle to resize the frame, inside it to move it, and outside it to
+  rotate the picture. Press Return or click **Commit crop** to crop, as one
+  edit that Undo takes back; press Escape or click **Cancel crop** to keep
+  the crop the picture had. Taking another tool in hand commits the frame.
+  - **Ratio** keeps the frame to Original, 1:1, 4:5, 5:4, 3:2, 2:3, 4:3,
+    3:4, 16:9, 9:16 or a custom ratio, and **Swap** changes its width and
+    height.
+  - **Guides** draws the rule of thirds, a grid, diagonals, the golden
+    ratio, a golden spiral or a centre cross inside the frame. Guides are
+    never exported.
+  - **Angle** rotates the picture from -45° to 45°, and **90° left** and
+    **90° right** turn it a quarter turn. The canvas and an export show
+    the rotated crop. Masks, heals and protected regions stay on the sky
+    they were painted on.
+  - Taking the tool in hand again shows the whole picture with the crop
+    you set, so you can widen it.
+  - While the crop is rotated, **Add › Layer › From a file…** takes only a
+    file of the picture's whole size, and the picture's preview on a PSF
+    Guard server shows the largest upright part of the crop.
+  - A picture you cropped before this change opens with the same crop. You
+    do not need to do anything.
+  See [Crop and rotate a picture](../../studio/README.md#crop-and-rotate-a-picture).
 - PSF Studio can show an image file as a layer. **Add › Layer › From a
   file…** adds a TIFF, PNG, FITS or XISF file on top of every layer; set
   its opacity and blend, mask it, adjust it, hide it or remove it like any

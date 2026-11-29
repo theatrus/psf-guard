@@ -1167,8 +1167,10 @@ pub fn linear_steps<T: DeserializeOwned>(
                 skipped.insert(step.id);
                 continue;
             }
+            // Seiza reads every setting or refuses the step. A setting the
+            // step leaves out takes the value its slider shows.
             let config: seiza_deconvolution::DeconvolutionConfig =
-                serde_json::from_value(settings.clone())
+                serde_json::from_value(crate::studio::filled_settings(name, settings))
                     .with_context(|| format!("the settings of {}", what()))?;
             for role in roles {
                 steps.push(LinearStep::Deconvolution {
@@ -1196,9 +1198,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                 roles,
                 label: band.to_string(),
                 tool,
-                shifted: settings[crate::studio::SHIFTED_PASS_KEY]
-                    .as_bool()
-                    .unwrap_or(false),
+                shifted: crate::studio::shifted_pass(settings),
             });
         }
     }
@@ -2131,6 +2131,47 @@ mod tests {
         let (steps, skipped) = linear_steps::<serde_json::Value>(&document, &roles, false).unwrap();
         assert!(steps.is_empty());
         assert_eq!(skipped, BTreeSet::from([id]));
+    }
+
+    /// A Deconvolution step that leaves a setting out runs with the value
+    /// its slider shows for the setting, and with its own for the rest.
+    #[test]
+    fn a_deconvolution_runs_with_the_values_its_sliders_show() {
+        let mut document = Document::new("Partial");
+        let partial = serde_json::json!({ "psf_fwhm_pixels": 2.5, "amount": 0.6 });
+        let step = StepRecord::new(StepKind::Operation {
+            operation: op::DECONVOLUTION.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: partial.clone(),
+        })
+        .for_band("ha");
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+        let (steps, _) =
+            linear_steps::<serde_json::Value>(&document, &[StackColorRole::Ha], true).unwrap();
+        let [LinearStep::Deconvolution { config, .. }] = steps.as_slice() else {
+            panic!("one deconvolution was asked for");
+        };
+        let ran = serde_json::to_value(config).unwrap();
+        for key in [
+            "psf_fwhm_pixels",
+            "iterations",
+            "amount",
+            "noise_fraction",
+            "max_correction",
+        ] {
+            let shown = crate::studio::step_setting(op::DECONVOLUTION, &partial, key).unwrap();
+            assert!((ran[key].as_f64().unwrap() - shown).abs() < 1e-6, "{key}");
+        }
+        assert_eq!((config.psf_fwhm_pixels, config.amount), (2.5, 0.6));
+        assert_eq!(
+            *config,
+            seiza_deconvolution::DeconvolutionConfig {
+                amount: 0.6,
+                ..seiza_deconvolution::DeconvolutionConfig::conservative(2.5)
+            }
+        );
     }
 
     /// The tools that run nothing, given as tools, leave the tool steps to

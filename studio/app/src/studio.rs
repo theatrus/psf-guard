@@ -1,7 +1,7 @@
 use crate::bench::Bench;
 use crate::canvas::{ComputedMask, Layer, SceneParts};
 use crate::store_tiles::{BandState, BandStretch, Bands};
-use crate::studio_model::{CropRecord, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
+use crate::studio_model::{turned, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
 use gpui::{
     actions, prelude::*, px, size, App, Bounds, Context, KeyBinding, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window,
@@ -18,7 +18,7 @@ use objc2::{
     runtime::AnyObject,
 };
 use psf_studio_render::{
-    pane_rect, Frame, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
+    pane_rect, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
 };
 #[cfg(target_os = "macos")]
 use raw_window_handle::{
@@ -171,6 +171,13 @@ enum SliderId {
     BrushFeather,
     /// How strongly the mask brush paints.
     BrushOpacity,
+    /// How far the picture is turned under the crop frame, apart from
+    /// quarter turns.
+    CropAngle,
+    /// The width of the Crop tool's custom ratio.
+    CropRatioWidth,
+    /// The height of the Crop tool's custom ratio.
+    CropRatioHeight,
     /// How far the selected painted mask's strokes are softened.
     MaskBlur,
     /// The hue of one layer, by its place in the stack, in the palette's
@@ -226,8 +233,18 @@ pub struct CanvasState {
     pub strokes_replaced: u64,
     pub surface_size: (u32, u32),
     /// The part of the document the picture keeps, as left, top, right and
-    /// bottom in document pixels, or `None` for all of it.
+    /// bottom in document pixels, or `None` for all of it. With a turn, it
+    /// is the crop's frame before the picture is turned.
     pub crop: Option<[f32; 4]>,
+    /// How far the picture is turned on the canvas, in degrees clockwise:
+    /// the angle of a rotated crop. The view's center is the document
+    /// point at the middle of a pane at any angle.
+    pub turn: f64,
+    /// While a crop is being set: the guide lines drawn inside the frame,
+    /// each as shares of its width and height, and how wide a line is
+    /// drawn in surface pixels. The canvas then draws the whole picture,
+    /// dimmed outside `crop`.
+    pub crop_marks: Option<(Arc<Vec<[f32; 4]>>, f32)>,
     fitted: bool,
     /// The name of a capture to take on the next frame.
     pub capture: Option<String>,
@@ -288,6 +305,9 @@ struct PictureSamples {
     nudges: [f64; MAX_LAYERS],
     values: Arc<Vec<f32>>,
 }
+
+/// How much of a pane the whole picture takes while a crop is being set.
+const CROPPING_FIT: f64 = 0.9;
 
 /// How many patches a sampling of the picture reads: an eight by eight grid.
 pub(super) const PICTURE_PATCHES: usize = 64;
@@ -350,6 +370,8 @@ impl CanvasState {
             strokes_replaced: 0,
             surface_size: (1, 1),
             crop: None,
+            turn: 0.0,
+            crop_marks: None,
             fitted: false,
             capture: None,
             #[cfg(target_os = "macos")]
@@ -397,31 +419,109 @@ impl CanvasState {
         self.pane_rects(index).0
     }
 
-    /// What a fit shows: the crop, or the whole document.
-    fn fitted_rect(&self) -> [f64; 4] {
+    /// What a fit shows: its centre in the document, and its width and
+    /// height as the canvas shows it. It is the crop, or the whole document
+    /// when there is none. While a crop is being set it is the whole
+    /// document as the turn shows it, so every part of the picture the
+    /// frame could take is in view.
+    fn fitted(&self) -> ([f64; 2], [f64; 2]) {
+        let (width, height) = (self.document_size.0 as f64, self.document_size.1 as f64);
+        if self.crop_marks.is_some() {
+            let across = turned([width, 0.0], self.turn);
+            let down = turned([0.0, height], self.turn);
+            return (
+                [width / 2.0, height / 2.0],
+                [
+                    across[0].abs() + down[0].abs(),
+                    across[1].abs() + down[1].abs(),
+                ],
+            );
+        }
         match self.crop {
-            Some(crop) => crop.map(f64::from),
-            None => [
-                0.0,
-                0.0,
-                self.document_size.0 as f64,
-                self.document_size.1 as f64,
-            ],
+            Some(crop) => {
+                let [left, top, right, bottom] = crop.map(f64::from);
+                (
+                    [(left + right) / 2.0, (top + bottom) / 2.0],
+                    [right - left, bottom - top],
+                )
+            }
+            None => ([width / 2.0, height / 2.0], [width, height]),
         }
     }
 
     pub fn fit_zoom(&self) -> f64 {
         let [_, _, width, height] = self.pane(0);
-        let [left, top, right, bottom] = self.fitted_rect();
-        (width as f64 / (right - left).max(1.0)).min(height as f64 / (bottom - top).max(1.0))
+        let (_, size) = self.fitted();
+        let zoom = (width as f64 / size[0].max(1.0)).min(height as f64 / size[1].max(1.0));
+        // A crop being set leaves room around the picture for the handles
+        // at its edge and for a drag outside it, which turns the picture.
+        if self.crop_marks.is_some() {
+            zoom * CROPPING_FIT
+        } else {
+            zoom
+        }
     }
 
     pub fn fit(&mut self) {
-        let [left, top, right, bottom] = self.fitted_rect();
+        let (center, _) = self.fitted();
         self.view = View {
-            center: [(left + right) / 2.0, (top + bottom) / 2.0],
+            center,
             zoom: self.fit_zoom(),
         };
+    }
+
+    /// Draws the crop as given: `crop`, the frame before the picture is
+    /// turned, the picture turned by `turn` degrees, and with `marks` the
+    /// frame being set (see [`Self::crop_marks`]). When the turn changes,
+    /// the frame's centre stays where it is on the canvas and the picture
+    /// turns about it.
+    pub fn show_crop(
+        &mut self,
+        crop: Option<[f32; 4]>,
+        turn: f64,
+        marks: Option<(Arc<Vec<[f32; 4]>>, f32)>,
+    ) {
+        if turn != self.turn {
+            let about = crop.map_or(self.view.center, |crop| {
+                [
+                    f64::from(crop[0] + crop[2]) / 2.0,
+                    f64::from(crop[1] + crop[3]) / 2.0,
+                ]
+            });
+            let shown = turned(
+                [
+                    about[0] - self.view.center[0],
+                    about[1] - self.view.center[1],
+                ],
+                self.turn,
+            );
+            let back = turned(shown, -turn);
+            self.view.center = [about[0] - back[0], about[1] - back[1]];
+            self.turn = turn;
+        }
+        self.crop = crop;
+        self.crop_marks = marks;
+    }
+
+    /// The document point a pane shows `offset` surface pixels across and
+    /// down from its middle.
+    pub fn document_at(&self, offset: [f64; 2]) -> [f64; 2] {
+        let across = turned(
+            [offset[0] / self.view.zoom, offset[1] / self.view.zoom],
+            -self.turn,
+        );
+        [
+            self.view.center[0] + across[0],
+            self.view.center[1] + across[1],
+        ]
+    }
+
+    /// Moves the view so the picture goes `by` surface pixels across and
+    /// down on the canvas.
+    pub fn pan_by(&mut self, by: [f64; 2]) {
+        let moved = turned([by[0] / self.view.zoom, by[1] / self.view.zoom], -self.turn);
+        self.view.center[0] -= moved[0];
+        self.view.center[1] -= moved[1];
     }
 
     /// `zoom` kept within the zooms this canvas allows: see
@@ -910,6 +1010,8 @@ fn render_thread(
             canvas.preview = shared.canvas.preview.clone();
             canvas.wipe = shared.canvas.wipe;
             canvas.crop = shared.canvas.crop;
+            canvas.turn = shared.canvas.turn;
+            canvas.crop_marks = shared.canvas.crop_marks.clone();
             canvas.show_clipping = shared.canvas.show_clipping;
             canvas.loupe = shared.canvas.loupe;
             #[cfg(target_os = "macos")]
@@ -996,6 +1098,11 @@ fn render_thread(
             overlay_strength: 1.0,
             crop: canvas.crop,
             show_clipping: canvas.show_clipping,
+            turn: canvas.turn as f32,
+            marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
+                guides: guides.as_slice(),
+                line: *line,
+            }),
         };
         let capture = canvas.capture.take();
         renderer.capture_next = capture.is_some() && options.capture_prefix.is_some();
@@ -1116,11 +1223,14 @@ fn render_thread(
             }
             let scene = &final_scene.as_ref().expect("the request's scene").1;
             let sampling = Instant::now();
+            // The patches are inside the request's own crop. The canvas's
+            // may be a turned frame or one being set, which is not a
+            // rectangle of the document to cut the patches off at.
             let result = renderer.sample_picture(
                 ProbeSlot::Second,
                 request.id,
                 scene,
-                canvas.crop,
+                request.crop,
                 &request.patches,
                 request.size,
             );
@@ -1171,12 +1281,19 @@ fn render_thread(
                         .hash(&mut hasher);
                     hasher.finish()
                 };
+                // An upright crop cuts the square read off at its edge. A
+                // turned frame, or one being set, is not a rectangle of
+                // the document: the whole square is read, and the loupe
+                // leaves out the pixels the frame does not hold.
+                let cut_off = canvas
+                    .crop
+                    .filter(|_| canvas.turn == 0.0 && canvas.crop_marks.is_none());
                 if loupe_read != Some(id) {
                     match renderer.sample_picture(
                         ProbeSlot::Third,
                         id,
                         scene,
-                        canvas.crop,
+                        cut_off,
                         &[drawn_origin],
                         drawn_size,
                     ) {
@@ -1192,6 +1309,7 @@ fn render_thread(
                                     rgb,
                                     peak: *peak,
                                     crop: canvas.crop,
+                                    turn: canvas.turn,
                                 })
                             });
                             shared.loupe_readings += 1;
@@ -1351,8 +1469,23 @@ pub struct Studio {
     /// The Blur chosen for a row that has no painted mask yet. The row's
     /// first stroke makes the mask with it.
     pending_mask_blur: f32,
-    /// Where a crop being drawn started, in document pixels.
-    crop_from: Option<[f64; 2]>,
+    /// The crop being set, while the Crop tool is in hand.
+    crop_session: Option<crop_tool::CropSession>,
+    /// The ratio the Crop tool keeps the frame to.
+    crop_ratio: crop_tool::Ratio,
+    /// The width and height of the Crop tool's custom ratio.
+    crop_custom: [f64; 2],
+    /// The guides the Crop tool draws inside the frame.
+    crop_overlay: crop_tool::Overlay,
+    /// The golden spiral's orientation, from 0 to 7.
+    crop_spiral: u8,
+    /// Set when a crop starts or ends, so the next drawing of the canvas
+    /// fits the view: to the whole picture when one starts, to the crop
+    /// when it ends.
+    crop_fit_wanted: bool,
+    /// The document's crop when the canvas was last drawn, to fit the view
+    /// again when Undo or another picture changes it.
+    crop_seen: Option<crate::studio_model::CropRecord>,
     /// Where a protected region being drawn is centred.
     protect_from: Option<[f64; 2]>,
     /// Whether the canvas shows the final picture while a mask is selected,
@@ -1860,7 +1993,13 @@ impl Studio {
             brush_at: None,
             overlay_base: Vec::new(),
             pending_mask_blur: 0.0,
-            crop_from: None,
+            crop_session: None,
+            crop_ratio: crop_tool::Ratio::Free,
+            crop_custom: [1.0, 1.0],
+            crop_overlay: crop_tool::Overlay::Thirds,
+            crop_spiral: 0,
+            crop_fit_wanted: false,
+            crop_seen: None,
             protect_from: None,
             mask_shows_picture: false,
             wipe: 0.5,
@@ -2007,12 +2146,10 @@ impl Studio {
                 .unwrap_or(0);
             (
                 over,
-                [
-                    canvas.view.center[0]
-                        + (x - pane[0] as f64 - pane[2] as f64 / 2.0) / canvas.view.zoom,
-                    canvas.view.center[1]
-                        + (y - pane[1] as f64 - pane[3] as f64 / 2.0) / canvas.view.zoom,
-                ],
+                canvas.document_at([
+                    x - pane[0] as f64 - pane[2] as f64 / 2.0,
+                    y - pane[1] as f64 - pane[3] as f64 / 2.0,
+                ]),
             )
         })
     }
@@ -2078,7 +2215,7 @@ impl Studio {
         }
         self.drag = Some(Drag::Canvas(event.position));
         if self.tool == Tool::Crop {
-            self.crop_from = Some(self.to_document(event.position));
+            self.crop_press(self.to_document(event.position));
             return;
         }
         if self.tool == Tool::Protect {
@@ -2198,25 +2335,9 @@ impl Studio {
                     cx.notify();
                     return;
                 }
-                // The crop being drawn shows as its outline.
-                if let (Tool::Crop, Some(start)) = (tool, self.crop_from) {
-                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
-                    let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
-                    let (a, b) = (start.map(|v| v as f32), to.map(|v| v as f32));
-                    let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
-                    self.canvas.edit(|canvas| {
-                        canvas.strokes_replaced += 1;
-                        canvas.strokes = (0..4)
-                            .map(|side| Segment {
-                                from: corners[side],
-                                to: corners[(side + 1) % 4],
-                                radius: line,
-                                hardness: 1.0,
-                                value: 1.0,
-                                blend: Default::default(),
-                            })
-                            .collect();
-                    });
+                // The crop frame is resized, moved or turned.
+                if tool == Tool::Crop {
+                    self.crop_drag(to);
                     self.drag = Some(Drag::Canvas(event.position));
                     cx.notify();
                     return;
@@ -2263,25 +2384,8 @@ impl Studio {
             cx.notify();
             return;
         }
-        if let Some(start) = self.crop_from.take() {
-            let end = self.to_document(event.position);
-            let size = self.canvas.read(|shared| shared.canvas.document_size);
-            // A drawn crop stays inside what every input covers, so it never
-            // brings back the empty edges registration leaves.
-            let (mut start, mut end) = (start, end);
-            if let Some([x, y, width, height]) = self.band_info.automatic_crop {
-                let (left, top) = (f64::from(x), f64::from(y));
-                let (right, bottom) = (left + f64::from(width), top + f64::from(height));
-                for corner in [&mut start, &mut end] {
-                    corner[0] = corner[0].clamp(left, right);
-                    corner[1] = corner[1].clamp(top, bottom);
-                }
-            }
-            if let Some(crop) = CropRecord::from_corners(start, end, size) {
-                self.document.crop = crop;
-            }
-            self.refresh_canvas();
-            self.canvas.edit(|canvas| canvas.fit());
+        if self.tool == Tool::Crop {
+            self.crop_release();
             cx.notify();
             return;
         }
@@ -2303,9 +2407,10 @@ impl Studio {
         self.canvas.edit(|canvas| match delta {
             // A trackpad scroll pans; with a modifier, or from a wheel, it zooms.
             ScrollDelta::Pixels(delta) if !zooms => {
-                let scale = scale_factor / canvas.view.zoom;
-                canvas.view.center[0] -= f64::from(delta.x) * scale;
-                canvas.view.center[1] -= f64::from(delta.y) * scale;
+                canvas.pan_by([
+                    f64::from(delta.x) * scale_factor,
+                    f64::from(delta.y) * scale_factor,
+                ]);
             }
             delta => {
                 let steps = match delta {
@@ -2756,6 +2861,8 @@ mod canvas_settings;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;
+#[path = "crop_tool.rs"]
+mod crop_tool;
 #[path = "curve_editor.rs"]
 mod curve_editor;
 #[path = "editor.rs"]

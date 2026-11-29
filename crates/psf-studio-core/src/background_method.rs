@@ -65,25 +65,24 @@ impl Method {
 }
 
 /// GraXpert's Smoothing, as a slider: its key in the tool's parameters, and
-/// GraXpert's own range and default.
+/// GraXpert's own range. Its default is [`graxpert::Settings`]'s.
 pub const GRAXPERT_SMOOTHING: Setting = Setting {
     key: graxpert::SMOOTHING,
     label: "Smoothing",
     low: 0.0,
     high: 1.0,
-    start: 0.0,
     by_ratio: false,
 };
 
 /// One setting of the multiscale model: its key in `config.model`, its
-/// label, the ends of its slider, and the value a new model starts with.
+/// label, and the ends of its slider. The value a new model starts with is
+/// Seiza's: see [`crate::studio::starting_multiscale_background`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Setting {
     pub key: &'static str,
     pub label: &'static str,
     pub low: f64,
     pub high: f64,
-    pub start: f64,
     /// Whether the slider moves the value by ratio, not by difference: a
     /// scale of a sixty-fourth and one of a half are both worth reaching.
     pub by_ratio: bool,
@@ -97,7 +96,6 @@ pub const SETTINGS: [Setting; 3] = [
         label: "Scale",
         low: 1.0 / 64.0,
         high: 0.5,
-        start: 0.125,
         by_ratio: true,
     },
     Setting {
@@ -105,7 +103,6 @@ pub const SETTINGS: [Setting; 3] = [
         label: "Smoothness",
         low: 0.0,
         high: 1.0,
-        start: 0.5,
         by_ratio: false,
     },
     Setting {
@@ -113,7 +110,6 @@ pub const SETTINGS: [Setting; 3] = [
         label: "Object protection",
         low: 0.0,
         high: 1.0,
-        start: 1.0,
         by_ratio: false,
     },
 ];
@@ -160,16 +156,6 @@ pub fn method(settings: &Value) -> Method {
     }
 }
 
-/// The surface model a step returns to: the one PSF Guard's default color
-/// settings start a background extraction with.
-fn surface_model() -> Value {
-    serde_json::from_str::<Value>(crate::DEFAULT_COLOR_SETTINGS)
-        .ok()
-        .map(|settings| settings["background_extraction"]["config"]["model"].clone())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({ "kind": "automatic" }))
-}
-
 /// Sets a step's method. A step that already has the method keeps its
 /// settings. A reference image belongs to the multiscale method, and goes
 /// when the step takes another.
@@ -205,22 +191,20 @@ pub fn set_method(settings: &mut Value, to: Method) {
     settings["config"]["model"] = match to {
         // Handled above.
         Method::GraXpert => return,
-        Method::Surface => surface_model(),
-        Method::Multiscale => {
-            let mut model = json!({ "kind": "multiscale" });
-            for setting in SETTINGS {
-                model[setting.key] = setting.start.into();
-            }
-            model
-        }
+        // The surface model PSF Guard's default color setup starts with.
+        Method::Surface => crate::studio::starting_surface_background(),
+        // Seiza's multiscale model, every setting written out.
+        Method::Multiscale => crate::studio::starting_multiscale_background(),
     };
 }
 
-/// One setting of a step's multiscale model, or the value it starts with.
+/// One setting of a step's multiscale model: the step's own, or the value
+/// Seiza fits the model with when the step leaves the setting out.
 pub fn value(settings: &Value, setting: &Setting) -> f64 {
     settings["config"]["model"][setting.key]
         .as_f64()
-        .unwrap_or(setting.start)
+        .or_else(|| crate::studio::starting_multiscale_background()[setting.key].as_f64())
+        .unwrap_or(setting.low)
 }
 
 /// Sets one setting of a step's multiscale model, within its range. Does
@@ -241,7 +225,7 @@ pub fn tool(settings: &Value) -> Option<&Value> {
 pub fn smoothing(settings: &Value) -> f64 {
     settings[TOOL_KEY]["parameters"][graxpert::SMOOTHING]
         .as_f64()
-        .unwrap_or(GRAXPERT_SMOOTHING.start)
+        .unwrap_or(graxpert::Settings::default().smoothing)
 }
 
 /// Sets GraXpert's Smoothing, from 0 to 1. Does nothing to a step with
@@ -257,7 +241,7 @@ pub fn set_smoothing(settings: &mut Value, value: f64) {
 pub fn division(settings: &Value) -> bool {
     settings[TOOL_KEY]["parameters"][graxpert::DIVISION]
         .as_bool()
-        .unwrap_or(false)
+        .unwrap_or(graxpert::Settings::default().division)
 }
 
 /// Sets whether GraXpert's background model is divided out. Does nothing
@@ -472,16 +456,19 @@ mod tests {
 
     #[test]
     fn a_slider_reaches_both_ends_of_every_setting() {
+        // What Seiza starts a multiscale model with.
+        let bare = json!({ "config": { "model": { "kind": "multiscale" } } });
+        let start = |setting: &Setting| value(&bare, setting);
         for (index, setting) in SETTINGS.iter().enumerate() {
             assert!((setting.at(0.0) - setting.low).abs() < 1e-12);
             assert!((setting.at(1.0) - setting.high).abs() < 1e-12);
-            for value in [setting.low, setting.start, setting.high] {
+            for value in [setting.low, start(setting), setting.high] {
                 let back = setting.at(setting.position(value));
                 assert!((back - value).abs() < 1e-9, "{} {value}", setting.key);
             }
             // Seiza takes each end of each range.
             for end in [setting.low, setting.high] {
-                let mut values = SETTINGS.map(|setting| setting.start);
+                let mut values = SETTINGS.map(|setting| start(&setting));
                 values[index] = end;
                 seiza_background::BackgroundConfig {
                     model: seiza_background::ModelConfig::Multiscale {
@@ -497,5 +484,34 @@ mod tests {
         }
         assert_eq!(SETTINGS[0].words(0.125), "Scale 12.5 %");
         assert_eq!(SETTINGS[1].words(0.5), "Smoothness 50 %");
+    }
+
+    /// A multiscale step that leaves a setting out shows on its slider the
+    /// value Seiza fits the model with.
+    #[test]
+    fn a_slider_shows_the_value_the_model_is_fitted_with() {
+        let partial = json!({ "config": { "model": { "kind": "multiscale", "scale": 0.25 } } });
+        let read: StackBackgroundExtraction = serde_json::from_value(partial.clone()).unwrap();
+        let seiza_background::ModelConfig::Multiscale {
+            scale,
+            smoothness,
+            protection,
+        } = read.config.model
+        else {
+            panic!("not a multiscale model");
+        };
+        let shown = SETTINGS.map(|setting| value(&partial, &setting));
+        assert_eq!(shown, [scale, smoothness, protection]);
+        assert_eq!(shown[0], 0.25);
+        // A step that changes to the method holds every value written out.
+        let mut settings = default_step();
+        set_method(&mut settings, Method::Multiscale);
+        for setting in SETTINGS {
+            assert!(
+                settings["config"]["model"][setting.key].is_number(),
+                "{}",
+                setting.key
+            );
+        }
     }
 }

@@ -11,8 +11,8 @@ use seiza_compose::multiscale::{Multiscale, MultiscaleMode, CONTROLS};
 use seiza_compose::picture::FinishKind;
 
 /// The names of the steps in a document.
-pub const HDR: &str = "Multiscale HDR";
-pub const TO_SDR: &str = "HDR to SDR";
+pub const HDR: &str = crate::studio_model::step_operations::MULTISCALE_HDR;
+pub const TO_SDR: &str = crate::studio_model::step_operations::HDR_TO_SDR;
 
 /// The key of the setting that is a brightness of the picture, which the
 /// eyedropper sets.
@@ -121,19 +121,10 @@ pub fn starts_at_index(operation: &str) -> Option<usize> {
         .position(|control| control.key == STARTS_AT)
 }
 
-/// The settings a new step starts with: every control at its default.
+/// The settings a new step starts with: every control at Seiza's value
+/// for it.
 pub fn new_settings(operation: &str) -> serde_json::Value {
-    let settings: serde_json::Map<String, serde_json::Value> = controls(operation)
-        .into_iter()
-        .map(|control| {
-            (
-                control.key.to_string(),
-                // Two decimals, as a slider gives.
-                ((f64::from(control.default) * 100.0).round() / 100.0).into(),
-            )
-        })
-        .collect();
-    serde_json::Value::Object(settings)
+    crate::studio_model::starting_settings(operation)
 }
 
 /// The step as Seiza applies it, or `None` when the step is neither. A
@@ -186,6 +177,25 @@ mod tests {
             ["amount", "starts_at", "scale", "detail", "into_headroom"]
         );
         assert_eq!(keys(TO_SDR), ["starts_at", "scale", "detail"]);
+        // A new step holds one number for each control, and nothing else:
+        // the value the control's slider shows for a step that leaves the
+        // control out, which is the value that step is drawn with.
+        for operation in [HDR, TO_SDR] {
+            let settings = new_settings(operation);
+            let written = settings.as_object().unwrap();
+            assert_eq!(written.len(), controls(operation).len());
+            for control in controls(operation) {
+                assert_eq!(control.value(&settings), control.default);
+                assert_eq!(control.value(&json!({})), control.default);
+                assert_eq!(
+                    crate::studio_model::step_setting(operation, &json!({}), control.key)
+                        .map(|value| value as f32),
+                    Some(control.default),
+                    "{}",
+                    control.key
+                );
+            }
+        }
         assert_eq!(starts_at_index(HDR), Some(1));
         assert_eq!(starts_at_index(TO_SDR), Some(0));
         assert!(controls("Curves").is_empty());

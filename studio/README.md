@@ -210,6 +210,74 @@ GraXpert runs once for each input, which takes about ten seconds for a
 version, its model's version and these settings, so running the tools
 again with the same settings does not start GraXpert.
 
+## Crop and rotate a picture
+
+The Crop tool shows the whole picture with a frame over it. The picture is
+cropped only when you commit the frame.
+
+1. Click **Crop** in the tool strip at the canvas's left edge. The canvas
+   shows the whole picture, dimmed outside the frame. The frame starts as
+   the picture's current crop, so you can also widen a crop you set before.
+2. Set the frame:
+   - Drag a corner or a side to resize it.
+   - Drag inside it to move it.
+   - Drag outside it to rotate the picture under it.
+3. Press Return or click **Commit crop**. Studio crops the picture, as one
+   edit that Undo takes back, and puts the tool down so the canvas shows the
+   cropped picture. Press Escape or click **Cancel crop** to leave the
+   picture's crop as it was.
+
+If you take another tool in hand before you commit, Studio commits the
+frame and the status line says so. Undo restores the crop the picture had.
+
+The bar above the canvas has the tool's settings:
+
+- **Ratio** keeps the frame to a shape while you resize it: **Free**,
+  **Original** (the picture's own shape), **1:1**, **4:5**, **5:4**,
+  **3:2**, **2:3**, **4:3**, **3:4**, **16:9**, **9:16** or **Custom**.
+  Choosing a ratio fits the frame to it about its centre. With **Custom**,
+  click either number beside the menu, type a value and press Return.
+- **Swap** changes the ratio's width and height, so 3:2 becomes 2:3. With
+  **Free**, the frame's own width and height change.
+- **Guides** draws lines inside the frame to compose the picture by:
+  **None**, **Rule of thirds**, **Grid**, **Diagonals**, **Golden ratio**,
+  **Golden spiral** or **Centre cross**. With **Golden spiral**, click
+  **Flip spiral** to turn the spiral to the next of its eight orientations.
+  Guides follow the frame. They are not part of the picture, and no export
+  has them.
+- **Angle** turns the picture under the frame, from -45° to 45° clockwise.
+  Drag the slider, or click the number, type an angle and press Return.
+  **90° left** and **90° right** turn the picture a quarter turn. **Reset
+  angle** straightens the picture and undoes any quarter turns.
+
+The frame always stays inside the part of the picture every input covers.
+When you rotate the picture, Studio makes the frame smaller where the
+turned picture would not fill it, and gives the size back when you rotate
+the other way.
+
+The canvas and an export show the rotated crop. A picture rotated by
+quarter turns keeps its pixels as they are. At any other angle, each pixel
+is interpolated from the four around it, so the picture is slightly softer
+than before the rotation.
+
+What a rotated crop does not change:
+
+- Masks, heals and protected regions stay on the sky they were painted on.
+  Studio keeps them in the uncropped picture's pixels and rotates them with
+  it. You can paint and heal on a rotated picture.
+- **Open in external editor** still writes the whole frame, upright and
+  without the crop, so the layer it adds lines up with the picture.
+
+What a rotated crop limits:
+
+- **Add › Layer › From a file…** takes only a file of the picture's whole
+  size while the crop is rotated. Studio refuses a file of the rotated
+  crop's size, such as an export of the picture, because it cannot place a
+  rotated file. The message shows the sizes.
+- The picture's preview on a PSF Guard server shows the largest upright
+  part of the rotated crop, not rotated. The histogram and the stretches
+  that Seiza resolves from the picture are measured from that same part.
+
 ## Add a layer from an image file
 
 A layer can show an image file: a picture you retouched in another app, or
@@ -390,7 +458,8 @@ cargo run --release -p psf-studio
 
 Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
 tools are icons at the canvas's left edge: choose the Mask brush there and
-drag to paint the selected row's mask. The bar above the canvas shows the
+drag to paint the selected row's mask, or choose Crop to
+[crop and rotate the picture](#crop-and-rotate-a-picture). The bar above the canvas shows the
 settings of the tool in hand, such as the brush's Size, Feather and
 Opacity. Hold the pointer over an icon in the
 tool strip or the top bar to read its name and what it does; the top bar's
@@ -445,6 +514,11 @@ Then register the server with Claude Code, from this directory:
 ```bash
 claude mcp add psf-studio -- "$PWD/target/release/psf-studio-mcp"
 ```
+
+`studio_crop` drives the Crop tool: it takes the tool in hand, sets the
+ratio, the guides, the angle and the frame, drags a handle, commits or
+cancels, and can send a drag of the pointer or a press of Return or Escape
+to the window.
 
 The server's tools open a window on a copy of a document (`studio_open`),
 read what it shows (`studio_state`), select rows and change settings

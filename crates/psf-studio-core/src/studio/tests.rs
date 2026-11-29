@@ -972,7 +972,8 @@ fn the_newest_stroke_of_a_mask_is_removed_and_an_empty_mask_goes() {
             x: 0,
             y: 10,
             width: 80,
-            height: 50
+            height: 50,
+            angle: 0.0,
         })
     );
     assert_eq!(
