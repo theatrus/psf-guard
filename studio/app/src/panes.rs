@@ -2987,9 +2987,16 @@ impl Studio {
                 self.document.set_step_enabled(id, on);
             }
             (None, true) => self.document.add_star_stretch(),
-            _ => {}
+            _ => return,
         }
         self.refresh_canvas();
+        // The store keeps the stars as stacked for the Star stretch and
+        // stretched without it, so the picture follows the choice only
+        // once the store is prepared again. The tools' results are kept,
+        // so this takes seconds.
+        if self.cannot_run().is_none() {
+            self.run_tools();
+        }
     }
 
     /// The selected adjustment layer that changes the picture as a Finish

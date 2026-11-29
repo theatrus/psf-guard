@@ -76,6 +76,12 @@ pub struct DerivedKey {
 pub struct BandRead {
     pub plane: usize,
     pub corrected: Option<(usize, f32)>,
+    /// What a canvas sample of 1 stands for in the band's tiles. A plane
+    /// the canvas blends into the band, such as its stars reduced, is
+    /// kept over the same scale.
+    pub scale: f32,
+    /// Whether the store holds the band stretched for display.
+    pub display: bool,
 }
 
 /// A plane worked out from the whole image, with its pyramid of means.
@@ -313,22 +319,34 @@ fn work_out(
         values = seiza_stretch::fine_luminance(&values, width, height);
     }
     if let Some((_, amount_milli)) = reduced {
-        // These stars are not stretched yet; they are found on the
-        // brightest band stretched as Seiza's star stretch does by
-        // default, where its floor is set.
-        let gain = 3.0_f32.powi(5);
-        for value in &mut brightest {
-            let x = value.clamp(0.0, 1.0);
-            *value = gain * x / (1.0 + (gain - 1.0) * x);
+        // Stars the store holds as stacked are not stretched yet; they
+        // are found on the brightest band stretched as Seiza's star
+        // stretch does by default, where its floor is set. Stars the
+        // store stretched for display are found as they are: stretched
+        // again, their background would pass for stars and none would be
+        // found.
+        if !reads.iter().any(|read| read.display) {
+            let gain = 3.0_f32.powi(5);
+            for value in &mut brightest {
+                let x = value.clamp(0.0, 1.0);
+                *value = gain * x / (1.0 + (gain - 1.0) * x);
+            }
         }
         values = reduce_stars(&values, &brightest, width, height, amount_milli);
     }
     progress.store(900, Ordering::Relaxed);
-    let scale = values
-        .iter()
-        .copied()
-        .filter(|value| value.is_finite())
-        .fold(f32::MIN_POSITIVE, f32::max);
+    let scale = match reduced {
+        // The canvas blends the reduced stars into their band before the
+        // band's stretch, reading both over one scale: the band's. Over a
+        // scale of their own, the reduced stars read brighter than the
+        // stars they replace.
+        Some((pick, _)) => reads[pick].scale.max(f32::MIN_POSITIVE),
+        None => values
+            .iter()
+            .copied()
+            .filter(|value| value.is_finite())
+            .fold(f32::MIN_POSITIVE, f32::max),
+    };
     let mut levels = vec![(width, height, values)];
     while levels.len() < store.pyramid().levels as usize {
         let (w, h, last) = levels.last().expect("a level");

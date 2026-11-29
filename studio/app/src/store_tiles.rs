@@ -803,6 +803,8 @@ impl Bands {
             corrected: corrected
                 .filter(|_| state.background > 0.0)
                 .map(|channel| (channel, state.background)),
+            scale: self.plane_scales.get(plane).copied().unwrap_or(1.0),
+            display: self.is_display(band),
         }
     }
 
