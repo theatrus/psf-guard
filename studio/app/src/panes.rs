@@ -26,8 +26,8 @@ use crate::studio_model::{
 };
 use crate::{output_stretch, tone_step};
 use gpui::{
-    canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
-    MouseDownEvent, Rgba, SharedString, Window,
+    canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
+    Rgba, SharedString, Window,
 };
 use seiza_compose::picture::{Blend, FinishKind, FinishStep, LayerHeal, Segment, SegmentBlend};
 use seiza_stretch::StretchModel;
@@ -4211,34 +4211,6 @@ impl Studio {
 
     // ---- the bar over the canvas ----------------------------------------
 
-    /// The document's name and how the canvas is divided.
-    /// Undo or Redo in the top bar, disabled while there is nothing to
-    /// undo or redo.
-    fn history_button(
-        label: &'static str,
-        id: &'static str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-        action: fn(&mut Self),
-    ) -> impl IntoElement {
-        div()
-            .id(id)
-            .px_2()
-            .py_1()
-            .rounded_sm()
-            .bg(rgb(CONTROL))
-            .child(label)
-            .when(!enabled, |button| button.text_color(rgb(QUIET)))
-            .when(enabled, |button| {
-                button
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        action(this);
-                        cx.notify();
-                    }))
-            })
-    }
-
     /// Starts renaming the picture: the name in the top bar becomes a field
     /// holding the current name.
     fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4281,7 +4253,7 @@ impl Studio {
     }
 
     /// The picture's name, which a click turns into a field to rename it.
-    fn name_field(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+    pub(super) fn name_field(&self, window: &Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(typed) = self.renaming.clone() else {
             return div()
                 .id("picture-name")
@@ -4363,20 +4335,6 @@ impl Studio {
     }
 
     fn top_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_picture = self.has_picture();
-        let splits = Split::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, split)| {
-                Self::act(
-                    split.name(),
-                    ("split", index),
-                    self.split == split,
-                    cx,
-                    move |this| this.set_split(split),
-                )
-            })
-            .collect::<Vec<_>>();
         div()
             .flex_none()
             .h(px(44.0))
@@ -4386,149 +4344,9 @@ impl Studio {
             .gap_2()
             .px_3()
             .bg(rgb(PANE))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pr_2()
-                    .child(img(brand_mark()).size(px(22.0)))
-                    .child(
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("PSF Studio"),
-                    ),
-            )
-            .child(div().w(px(1.0)).h(px(20.0)).bg(rgb(CONTROL)))
-            .when(has_picture, |bar| bar.child(self.name_field(window, cx)))
-            .when_some(self.server_save_line(), |bar, line| {
-                bar.child(div().max_w(px(360.0)).child(Self::note(line)))
-            })
-            .when(self.server_save.conflict(), |bar| {
-                bar.child(Self::act(
-                    "Save as a copy",
-                    "server-copy",
-                    false,
-                    cx,
-                    |this| this.save_as_copy(),
-                ))
-                .child(Self::act(
-                    "Open the newer version",
-                    "server-newer",
-                    false,
-                    cx,
-                    |this| this.open_newer_version(),
-                ))
-            })
-            .child(
-                div()
-                    .id("open-files")
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(if self.start_shown() {
-                        SELECTED
-                    } else {
-                        CONTROL
-                    }))
-                    .cursor_pointer()
-                    .child("Open")
-                    // The start page: the pictures Studio keeps, and the
-                    // ways to begin one. A second click shows the picture
-                    // again.
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let shown = this.start_shown();
-                        this.show_start(!shown);
-                        cx.notify();
-                    })),
-            )
-            .child(
-                div()
-                    .id("open-server")
-                    .px_2()
-                    .py_1()
-                    .rounded_sm()
-                    .bg(rgb(if self.servers.open { SELECTED } else { CONTROL }))
-                    .cursor_pointer()
-                    .child("PSF Guard")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_server_panel(window, cx);
-                        cx.notify();
-                    })),
-            )
-            // Undo, the view and the picture's own switches are for a
-            // picture: with none open, the start page is all there is.
-            .when(has_picture, |bar| {
-                bar.child(Self::history_button(
-                    "Undo",
-                    "undo",
-                    self.history_can(false),
-                    cx,
-                    Self::undo,
-                ))
-                .child(Self::history_button(
-                    "Redo",
-                    "redo",
-                    self.history_can(true),
-                    cx,
-                    Self::redo,
-                ))
-                .child(div().pl_3().child(Self::note("View")))
-                .child(Self::segmented().children(splits))
-                .child(div().pl_2().child(Self::act(
-                    "View stretch",
-                    "view-stretch",
-                    self.view_stretch_open,
-                    cx,
-                    |this| this.view_stretch_open = !this.view_stretch_open,
-                )))
-                // HDR belongs to the whole picture, so its switch and headroom
-                // sit with the view, wherever the work is.
-                .child(div().pl_3().child(Self::note("Picture")))
-                .child(div().pl_2().child(Self::act(
-                    "HDR",
-                    "toolbar-hdr",
-                    self.document.headroom.is_some(),
-                    cx,
-                    |this| {
-                        let on = this.document.headroom.is_none();
-                        this.set_hdr(on);
-                    },
-                )))
-                .when_some(self.document.headroom, |bar, headroom| {
-                    bar.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .pl_1()
-                            .child(Self::act("−", "headroom-less", false, cx, |this| {
-                                this.step_headroom(-0.5)
-                            }))
-                            .child(Self::note(format!("{headroom:.1} stops")))
-                            .child(Self::act("+", "headroom-more", false, cx, |this| {
-                                this.step_headroom(0.5)
-                            })),
-                    )
-                })
-                .child(div().pl_2().child(Self::act(
-                    "Clipping",
-                    "show-clipping",
-                    self.canvas.read(|shared| shared.canvas.show_clipping),
-                    cx,
-                    |this| {
-                        this.canvas
-                            .edit(|canvas| canvas.show_clipping = !canvas.show_clipping)
-                    },
-                )))
-                .child(div().pl_1().child(Self::act(
-                    "Loupe",
-                    "loupe",
-                    self.loupe_on,
-                    cx,
-                    |this| this.set_loupe(!this.loupe_on),
-                )))
-            })
+            // The picture, history, the view, HDR and inspection, in
+            // groups: see `top_bar.rs`.
+            .children(self.bar_controls(window, cx))
             .child(
                 div()
                     .flex_1()
@@ -4642,9 +4460,7 @@ impl Studio {
                     ))
                 },
             )
-            .child(Self::act("?", "help", Self::help_shown(), cx, |_| {
-                Self::toggle_help()
-            }))
+            .child(Self::help_button(cx))
     }
 
     /// One label per pane, drawn in the pane's top left corner: what the
@@ -4781,6 +4597,8 @@ impl Render for Studio {
                     .flex()
                     .overflow_hidden()
                     .child(self.tree(cx))
+                    // The tools, beside the canvas they act on.
+                    .child(self.tool_strip(cx))
                     .child(
                         div().flex_1().h_full().flex().flex_col().child(
                             div()

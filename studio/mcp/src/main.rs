@@ -273,8 +273,18 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
         },
         {
+            "name": "studio_resize",
+            "description": "Resizes the window's content to `width` by `height` points (at least 400 by 300), as dragging its corner does, to check a layout at another size.",
+            "inputSchema": object(json!({ "instance": instance, "width": { "type": "number" }, "height": { "type": "number" } }), &["width", "height"]),
+        },
+        {
+            "name": "studio_hover",
+            "description": "Moves the pointer to `x`, `y` in window points with no button held, as a hover does, so the control there shows its tooltip after the usual wait: its name and what it does. Follow it with studio_capture of the window to read the tooltip. The top bar is the window's first 44 points; the tool strip is the column at the canvas's left edge.",
+            "inputSchema": object(json!({ "instance": instance, "x": { "type": "number" }, "y": { "type": "number" } }), &["x", "y"]),
+        },
+        {
             "name": "studio_brush",
-            "description": "Sets the brush in hand, as the Tools controls and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask) or \"heal\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
+            "description": "Sets the tool in hand and its brush, as the tool strip, the inspector and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask) or \"heal\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
             "inputSchema": object(json!({ "instance": instance, "tool": { "type": "string" }, "size": { "type": "number" }, "feather": { "type": "number" }, "at": { "type": ["array", "null"], "items": { "type": "number" } } }), &[]),
         },
         {
@@ -498,6 +508,16 @@ impl Server {
                 json!({ "show": arguments["show"], "open": arguments["open"] }),
             ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
+            "studio_resize" => forward(
+                self.instance(arguments)?,
+                "resize",
+                json!({ "width": arguments["width"], "height": arguments["height"] }),
+            ),
+            "studio_hover" => forward(
+                self.instance(arguments)?,
+                "hover",
+                json!({ "x": arguments["x"], "y": arguments["y"] }),
+            ),
             "studio_brush" => {
                 let mut params = arguments.clone();
                 if let Some(params) = params.as_object_mut() {

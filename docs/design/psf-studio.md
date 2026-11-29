@@ -2274,18 +2274,80 @@ selection:
 
 | Split | Panes |
 |---|---|
-| With final (the default) | The selected row, and the final picture. |
-| Before, after, final | The row before the selected one, the selected row, and the final picture. |
-| Wipe | Before and after in one pane, with a divider a person drags: before on its left, after on its right. |
-| Single | The selected row. |
+| Selected row and final picture (the default) | The picture as the selected row leaves it, and the final picture. |
+| Before, selected row and final picture | The picture one row before the selected row, the picture as the selected row leaves it, and the final picture. |
+| Wipe between before and selected row | Both in one pane, with a divider a person drags: one row before the selected row on its left, the selected row on its right. |
+| Selected row only | The picture as the selected row leaves it. |
 
-Every split but Single ends with the final picture, so an edit's effect on
-the result is always in view; the panes before it follow the click. A pane
-is not repeated: with the final picture selected, With final is one pane.
-Pinning a pane keeps it on a place of the person's choice, such as a stage
-to compare against. “Input and picture” and “All inputs” are gone: the
-first is With final with an input selected, and the second showed panes
-that did not follow the selection.
+Until 2026-11-28 the four were named With final, Before, after, final,
+Wipe and Single, which did not say what "before" and "after" were
+relative to. The stored values and the control socket's names (`one`,
+`with_picture`, `before_and_after`, `wipe`) are unchanged.
+
+Every split but Selected row only ends with the final picture, so an
+edit's effect on the result is always in view; the panes before it follow
+the click. A pane is not repeated: with the final picture selected,
+Selected row and final picture is one pane. Pinning a pane keeps it on a
+place of the person's choice, such as a stage to compare against. “Input
+and picture” and “All inputs” are gone: the first is Selected row and
+final picture with an input selected, and the second showed panes that
+did not follow the selection.
+
+### The top bar and the tool strip (2026-11-28)
+
+The top bar had grown into a row of words with no sign of which were
+modes, which were switches and which did something once. It is now in
+groups, left to right, with a line between them
+(`studio/app/src/top_bar.rs`):
+
+| Group | Controls |
+|---|---|
+| Picture | The picture's name, **Open** (the start page) and **PSF Guard** (the servers panel) |
+| History | Undo and Redo |
+| View | The four pane layouts, and **View stretch** |
+| HDR | The HDR switch, and the stops of headroom while it is on |
+| Inspection | Clipping and the Loupe |
+| Run, at the right end | The run's progress, **Stop**, the tools to run with **Run tools**, and Help |
+
+A control's look says what kind it is:
+
+- **A mode** is one of a joined set on a dark ground, of which exactly one
+  is lit: the pane layouts, and the tools.
+- **A toggle** is a button of its own, lit while it is on: Open, PSF
+  Guard, View stretch, HDR, Clipping, the Loupe and Help.
+- **An action** has no ground until the pointer is over it: Undo, Redo,
+  and the plus and minus of the headroom. One that cannot be used now is
+  dimmed.
+
+Controls a person learns once are icons: Undo, Redo, the pane layouts,
+HDR, Clipping, the Loupe, Help and the tools. Each has a tooltip with its
+name and what it does; a pane layout's says what each pane shows. Words
+stay where an icon would not be understood: the picture's name, Open, PSF
+Guard, View stretch, Stop and Run tools. The icons are line drawings made
+for Studio on a 20 by 20 grid (`studio/app/src/icons.rs`), built into the
+program and drawn by GPUI's `svg()` from their text, so the application
+needs no asset files. Each icon button has an accessible name and the
+button role. In a window narrower than 1300 points the bar leaves out the
+words "PSF Studio" beside the mark, so the run's progress keeps its room.
+
+**The tools are a strip down the canvas's left edge**, as layer editors
+have them: Pan, Mask brush, Heal, Crop and Protect, one in hand at a time.
+A tool acts on the canvas, so it is chosen beside it, and the bar is short
+of room. Before, the tools were a row of words in the inspector's Tools
+section, below the selected row's controls, and Brush and Protect were
+missing unless the selection allowed them. Now a tool that cannot be used
+is dimmed, and its tooltip says why: the Mask brush needs a row with a
+mask to paint, and Protect a selected Background extraction step. The
+inspector keeps the settings of the tool in hand under **Tool in hand:**
+with the tool's name: Size, Feather, Source, Copy, Blur, Paint or Erase,
+Undo stroke and the mask overlay. With a tool other than Pan in hand that
+section is the inspector's first, above the selected row's controls.
+
+The control socket has `hover` (the pointer moves to a window point with
+no button held, so the control there shows its tooltip) and `resize` (the
+window's content takes a size), and the MCP server `studio_hover` and
+`studio_resize`, to check tooltips and narrow layouts without a person at
+the pointer.
 
 The panes are one size and share one pan and zoom: up to three in a row,
 more in two rows. Each pane has a label in its corner and a Pin button that
@@ -2306,7 +2368,7 @@ stretch different samples.
 ### The mask overlay
 
 The selected row's mask, or a heal's stroke, can be drawn over the image
-in red. **Mask overlay** in the Tools block switches it on and off;
+in red. The overlay button under **Tool in hand** in the inspector switches it on and off;
 picking the mask brush switches it on. Hiding the overlay does not change
 the mask. A stroke shows while it is being drawn either way.
 

@@ -379,17 +379,17 @@ impl Split {
     /// The split's name, as a person reads it.
     pub fn name(self) -> &'static str {
         match self {
-            Split::One => "Single",
-            Split::WithPicture => "With final",
-            Split::BeforeAndAfter => "Before, after, final",
-            Split::Wipe => "Wipe",
+            Split::One => "Selected row only",
+            Split::WithPicture => "Selected row and final picture",
+            Split::BeforeAndAfter => "Before, selected row and final picture",
+            Split::Wipe => "Wipe between before and selected row",
         }
     }
 }
 
 /// The places a split canvas shows, left to right, while `selected` is the
 /// place of the selected row. A pane is not repeated: with the final
-/// picture selected, "With final" is one pane.
+/// picture selected, "Selected row and final picture" is one pane.
 pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> {
     let mut panes = match split {
         Split::One => vec![selected.clone()],

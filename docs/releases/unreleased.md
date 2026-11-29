@@ -49,6 +49,21 @@
   you have open. Click a recent picture to switch to it, or **Back to the
   picture** to carry on. Before, **Open** went straight to a file dialog
   with no explanation of which files to choose.
+- PSF Studio's top bar is in groups, with icons where a word is not
+  needed: the picture (its name, **Open**, **PSF Guard**), Undo and Redo,
+  the pane layouts and **View stretch**, HDR, then Clipping and the Loupe.
+  Hold the pointer over an icon to read its name and what it does. The
+  pane layouts are one joined set with the layout in use lit; switches
+  such as HDR, Clipping and the Loupe are lit while they are on.
+- The pane layouts in PSF Studio say what they show. Their tooltips name
+  each pane: for example, **Before, selected row and final picture** shows
+  the picture one row before the selected row, the picture as the selected
+  row leaves it, and the final picture. They were With final, Before,
+  after, final, Wipe and Single.
+- PSF Studio's tools (Pan, Mask brush, Heal, Crop, Protect) are a strip of
+  icons at the canvas's left edge. A tool that cannot be used with the
+  selected row is dimmed, and its tooltip says why. The inspector shows
+  the settings of the tool in hand, first when the tool has any.
 - PSF Studio's mask brush has an **Opacity**. A stroke painted at 40%
   raises the mask to 40%, evenly along its whole length, so what is behind
   the mask applies at 40% there; with **Erase** it lowers the mask by that

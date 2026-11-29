@@ -55,9 +55,13 @@ pub(super) struct Control {
     /// client reads a file after its reply, so the files stay until
     /// [`KEPT_FILES`] newer ones are written, or Studio quits.
     files: VecDeque<PathBuf>,
-    /// Pinches a request asked for, sent to the window once this frame's
-    /// requests are answered, as the trackpad's would be.
-    pub pinches: Vec<gpui::PinchEvent>,
+    /// Pinches and pointer moves a request asked for, sent to the window
+    /// once this frame's requests are answered, as the trackpad's would
+    /// be.
+    pub inputs: Vec<gpui::PlatformInput>,
+    /// The size a request asked the window's content to take, in points,
+    /// until the window has taken it.
+    pub resize: Option<[f32; 2]>,
 }
 
 /// How many capture and sample files are kept for clients to read.
@@ -141,7 +145,8 @@ impl Control {
             next_capture: 1,
             path,
             files: VecDeque::new(),
-            pinches: Vec::new(),
+            inputs: Vec::new(),
+            resize: None,
         })
     }
 }
@@ -709,17 +714,50 @@ impl Studio {
             ) {
                 (Some(x), Some(y), Some(delta)) => {
                     if let Some(control) = self.control.as_mut() {
-                        control.pinches.push(gpui::PinchEvent {
-                            position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
-                            delta: delta as f32,
-                            phase: gpui::TouchPhase::Moved,
-                            ..Default::default()
-                        });
+                        control
+                            .inputs
+                            .push(gpui::PlatformInput::Pinch(gpui::PinchEvent {
+                                position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
+                                delta: delta as f32,
+                                phase: gpui::TouchPhase::Moved,
+                                ..Default::default()
+                            }));
                     }
                     let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
                     Ok(json!({ "zoom_before": zoom }))
                 }
                 _ => Err("`x`, `y` and `delta` are needed".to_string()),
+            },
+            // The window's content resized to `width` by `height` points,
+            // as dragging its corner does.
+            "resize" => match (params["width"].as_f64(), params["height"].as_f64()) {
+                (Some(width), Some(height)) if width >= 400.0 && height >= 300.0 => {
+                    if let Some(control) = self.control.as_mut() {
+                        control.resize = Some([width as f32, height as f32]);
+                    }
+                    Ok(json!({ "resizing_to": [width, height] }))
+                }
+                _ => {
+                    Err("`width` (at least 400) and `height` (at least 300) are needed".to_string())
+                }
+            },
+            // The pointer moved to `x`, `y` in window points with no
+            // button held, as a hover is: a control there shows its
+            // tooltip after the usual wait.
+            "hover" => match (params["x"].as_f64(), params["y"].as_f64()) {
+                (Some(x), Some(y)) => {
+                    if let Some(control) = self.control.as_mut() {
+                        control
+                            .inputs
+                            .push(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                position: gpui::point(gpui::px(x as f32), gpui::px(y as f32)),
+                                pressed_button: None,
+                                modifiers: gpui::Modifiers::default(),
+                            }));
+                    }
+                    Ok(json!({ "hovering": [x, y] }))
+                }
+                _ => Err("`x` and `y` are needed".to_string()),
             },
             "rename" => match params["name"].as_str() {
                 Some(name) => self.rename_picture(name).map(|()| {

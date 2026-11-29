@@ -1568,7 +1568,7 @@ impl Studio {
                     )),
             )
             .children(Self::help(
-                "The With final view shows the mask and the final picture side by side.",
+                "The Selected row and final picture layout shows the mask and the final picture side by side.",
             ))
             .child(Self::heading("Used by"))
             .child(div().text_xs().child(if users.is_empty() {
@@ -2629,16 +2629,9 @@ impl Studio {
         )
     }
 
+    /// The settings of the tool in hand. The tool itself is chosen in the
+    /// strip beside the canvas.
     fn tools(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let tool = |tool: Tool, label: &'static str, cx: &mut Context<Self>| {
-            Self::act(label, label, self.tool == tool, cx, move |this| {
-                this.tool = tool;
-                // A person who picks the mask brush wants to see the mask.
-                if tool == Tool::Brush {
-                    this.mask_shown = true;
-                }
-            })
-        };
         let can_mask = self.can_mask();
         let help = match self.tool {
             Tool::Pan => "Drag to move the view. Every pane moves together.".to_string(),
@@ -2665,19 +2658,8 @@ impl Studio {
         let has_mask = self.mask_blur().is_some();
         let feather = self.brush_feather;
         column()
-            .child(Self::heading("Tools"))
-            .child(
-                Self::segmented()
-                    .child(tool(Tool::Pan, "Pan", cx))
-                    .when(can_mask, |row| {
-                        row.child(tool(Tool::Brush, "Brush", cx))
-                    })
-                    .child(tool(Tool::Heal, "Heal", cx))
-                    .child(tool(Tool::Crop, "Crop", cx))
-                    .when(self.selected_background_step().is_some(), |row| {
-                        row.child(tool(Tool::Protect, "Protect", cx))
-                    }),
-            )
+            // The tool in hand, by its name in the strip beside the canvas.
+            .child(Self::heading(format!("Tool in hand: {}", self.tool.name())))
             .children(Self::help(help))
             .when(brushing, |pane| {
                 pane.child(self.labelled_slider(
@@ -2802,8 +2784,12 @@ impl Studio {
             .gap_2()
             .p_3()
             .bg(rgb(PANE))
+            // A tool with settings shows them first, where a person looks
+            // after taking it in hand; the selected row's controls follow.
+            // Pan has none, so its section stays below the row's.
+            .when(self.tool != Tool::Pan, |pane| pane.child(self.tools(cx)))
             .child(controls)
-            .child(self.tools(cx))
+            .when(self.tool == Tool::Pan, |pane| pane.child(self.tools(cx)))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {
                 column().children(

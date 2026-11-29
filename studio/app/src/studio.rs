@@ -1588,16 +1588,25 @@ impl Studio {
                 cx.notify();
                 this.control
                     .as_mut()
-                    .map(|control| std::mem::take(&mut control.pinches))
+                    .map(|control| (std::mem::take(&mut control.inputs), control.resize.take()))
             });
-            let Ok(pinches) = updated else {
+            let Ok(asked) = updated else {
                 break;
             };
+            let (inputs, resize) = asked.unwrap_or_default();
+            if let Some([width, height]) = resize {
+                let resized = cx.update(|window, _| {
+                    window.resize(gpui::size(gpui::px(width), gpui::px(height)));
+                });
+                if resized.is_err() {
+                    break;
+                }
+            }
             // Sent once Studio is no longer being updated, since the
             // window hands each one to Studio's own listener.
-            for pinch in pinches.unwrap_or_default() {
+            for input in inputs {
                 let sent = cx.update(|window, cx| {
-                    window.dispatch_event(gpui::PlatformInput::Pinch(pinch), cx);
+                    window.dispatch_event(input, cx);
                 });
                 if sent.is_err() {
                     break;
@@ -2417,6 +2426,8 @@ mod export;
 mod heal;
 #[path = "history.rs"]
 mod history;
+#[path = "icons.rs"]
+mod icons;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "late_tools.rs"]
@@ -2449,6 +2460,8 @@ mod start;
 mod target_open;
 #[path = "tools.rs"]
 mod tools;
+#[path = "top_bar.rs"]
+mod top_bar;
 #[path = "tree.rs"]
 mod tree;
 #[path = "widgets.rs"]

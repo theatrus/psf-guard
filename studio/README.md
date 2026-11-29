@@ -132,8 +132,12 @@ measure it. The external editor button is disabled.
 cargo run --release -p psf-studio
 ```
 
-Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. Choose **Brush** and drag to
-paint a mask. Drag a band's slider to change its midtone; click a band's name
+Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
+tools are icons at the canvas's left edge: choose the Mask brush there and
+drag to paint the selected row's mask. Hold the pointer over an icon in the
+tool strip or the top bar to read its name and what it does; the top bar's
+groups and the three kinds of control are described under "The top bar and
+the tool strip" in the design record. Drag a band's slider to change its midtone; click a band's name
 to turn the band off.
 
 ## Open a tile store

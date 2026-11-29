@@ -1,0 +1,123 @@
+//! The icons of the top bar and the tool strip: line drawings on a 20 by
+//! 20 grid, one stroke weight, drawn for PSF Studio and built into the
+//! program. GPUI draws each as a mask in the color of the text around it,
+//! so the color in the drawings does not matter.
+
+/// Wraps an icon's shapes in the SVG every icon shares.
+macro_rules! icon {
+    ($shapes:literal) => {
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">"#,
+            $shapes,
+            "</svg>"
+        )
+    };
+}
+
+/// An arrow that turns back to the left.
+pub(super) const UNDO: &str =
+    icon!(r#"<path d="M7 4.5 3.5 8 7 11.5"/><path d="M3.5 8h8a4.25 4.25 0 0 1 0 8.5H8.5"/>"#);
+
+/// An arrow that turns back to the right.
+pub(super) const REDO: &str =
+    icon!(r#"<path d="M13 4.5 16.5 8 13 11.5"/><path d="M16.5 8h-8a4.25 4.25 0 0 0 0 8.5h3"/>"#);
+
+/// One pane.
+pub(super) const PANES_ONE: &str =
+    icon!(r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/>"#);
+
+/// Two panes, the right one filled: the final picture.
+pub(super) const PANES_WITH_FINAL: &str = icon!(
+    r#"<rect x="10" y="4" width="7.5" height="12" fill="black" fill-opacity="0.45" stroke="none"/><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 4v12"/>"#
+);
+
+/// Three panes, the right one filled: the final picture.
+pub(super) const PANES_BEFORE_AFTER: &str = icon!(
+    r#"<rect x="12.5" y="4" width="5" height="12" fill="black" fill-opacity="0.45" stroke="none"/><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M7.5 4v12M12.5 4v12"/>"#
+);
+
+/// One pane with a divider that reaches past it, and an arrow to each
+/// side of the divider.
+pub(super) const PANES_WIPE: &str = icon!(
+    r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 2v16"/><path d="M7.5 8.5 6 10l1.5 1.5M12.5 8.5 14 10l-1.5 1.5"/>"#
+);
+
+/// A sun rising over a line: brighter than white.
+pub(super) const HDR: &str = icon!(
+    r#"<path d="M2.5 14.5h15"/><path d="M6 14.5a4 4 0 0 1 8 0"/><path d="M10 5.5v2M4.3 8.8l1.4 1.4M15.7 8.8l-1.4 1.4"/>"#
+);
+
+/// A histogram whose last bar is filled and reaches the top.
+pub(super) const CLIPPING: &str = icon!(
+    r#"<path d="M3 16.5v-5h3.5v5M8.25 16.5V8h3.5v8.5"/><rect x="13.5" y="3.5" width="3.5" height="13" fill="black"/><path d="M12 3.5h6.5"/>"#
+);
+
+/// A magnifying glass.
+pub(super) const LOUPE: &str =
+    icon!(r#"<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2 17 17"/>"#);
+
+/// A question mark in a circle.
+pub(super) const HELP: &str = icon!(
+    r#"<circle cx="10" cy="10" r="7.5"/><path d="M7.9 8a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.2.9-1.2 1.8"/><path d="M10 14.3h0"/>"#
+);
+
+/// A hand: the tool that moves the view.
+pub(super) const TOOL_PAN: &str = icon!(
+    r#"<path d="M6.6 10.5V5.3a1.1 1.1 0 0 1 2.2 0v4.2M8.8 9.5V3.9a1.1 1.1 0 0 1 2.2 0v5.6M11 9.5V4.8a1.1 1.1 0 0 1 2.2 0V10M13.2 10V6.8a1.1 1.1 0 0 1 2.2 0v5.4c0 3.2-2.1 5.3-5 5.3-2.3 0-3.5-1-4.7-3l-2.1-3.2a1.1 1.1 0 0 1 1.9-1.1l1.1 1.800"/>"#
+);
+
+/// A paint brush: the tool that paints a mask.
+pub(super) const TOOL_BRUSH: &str = icon!(
+    r#"<path d="M17 3 9.8 10.2M11.6 12 17 3M9.8 10.2l1.8 1.8"/><path d="M9.3 10.9c-2.7-.3-3.9 1.3-4.2 3-.2 1-1 1.700-2.1 1.900 2.900 1.500 7.200 1 7.900-2.800"/>"#
+);
+
+/// An adhesive bandage: the tool that heals a blemish.
+pub(super) const TOOL_HEAL: &str = icon!(
+    r#"<g transform="rotate(-45 10 10)"><rect x="2.5" y="6.75" width="15" height="6.5" rx="3.25"/><path d="M7.5 6.75v6.5M12.5 6.75v6.5"/><path d="M10 10h0"/></g>"#
+);
+
+/// Two crossed corners: the tool that crops the picture.
+pub(super) const TOOL_CROP: &str = icon!(r#"<path d="M6 2.5V14h11.5M2.5 6H14v11.5"/>"#);
+
+/// A dashed ellipse with a dot in it: the tool that draws a region the
+/// background extraction keeps out.
+pub(super) const TOOL_PROTECT: &str = icon!(
+    r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
+);
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_icon_is_one_svg_on_the_shared_grid() {
+        for icon in [
+            super::UNDO,
+            super::REDO,
+            super::PANES_ONE,
+            super::PANES_WITH_FINAL,
+            super::PANES_BEFORE_AFTER,
+            super::PANES_WIPE,
+            super::HDR,
+            super::CLIPPING,
+            super::LOUPE,
+            super::HELP,
+            super::TOOL_PAN,
+            super::TOOL_BRUSH,
+            super::TOOL_HEAL,
+            super::TOOL_CROP,
+            super::TOOL_PROTECT,
+        ] {
+            assert!(
+                icon.starts_with("<svg ") && icon.ends_with("</svg>"),
+                "{icon}"
+            );
+            assert!(icon.contains(r#"viewBox="0 0 20 20""#), "{icon}");
+            assert_eq!(icon.matches("<svg").count(), 1, "{icon}");
+            // Every tag is closed, so the drawing parses.
+            assert_eq!(
+                icon.matches('<').count(),
+                icon.matches('>').count(),
+                "{icon}"
+            );
+        }
+    }
+}
