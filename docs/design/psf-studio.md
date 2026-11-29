@@ -3130,6 +3130,29 @@ Filling never rewrites a stored document. A store's record of the steps
 it was prepared with is made from the settings as stored, so a document
 saved with settings left out keeps its records.
 
+PSF Guard's web UI reads the same values. It draws a control before it
+can ask the server, so it reads them from a file in the frontend,
+`static/src/generated/stepDefaults.json`, which `src/web_step_defaults.rs`
+writes from the core: each stretch kind's starting model, deconvolution,
+the Star stretch amount, continuum subtraction, background extraction and
+each background model, color calibration and the narrowband balance. The
+file holds no value of its own. The test
+`the_committed_step_defaults_match_the_core` fails when the committed file
+differs from the core, and its message gives the command that rewrites the
+file:
+
+```bash
+PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults
+```
+
+The frontend reads the file only through `static/src/api/stepDefaults.ts`.
+Its test fails when the web UI offers a stretch kind or a background model
+that the file lacks. To give the web UI a new step, add the step's
+starting settings to `web_step_defaults()`, rewrite the file, and read the
+value through that module. Do not write a starting value in a component.
+The server's stretch for a stack with none stored,
+`default_linear_config()`, also reads the core's Auto MTF model.
+
 ### Output stretches (2026-11-26)
 
 PSF Guard's output stretches stretch the combined picture, after the
@@ -4454,13 +4477,28 @@ pass, and one resampling by Seiza for an export:
   picture, a preview and an export do not have them. The control socket's
   capture is of the surface, so it shows them.
 - **An export.** The picture is rendered by Seiza on the CPU, upright,
-  over the frame's bounds in the document plus one pixel
-  (`CropFrame::rendered_region`). `CropFrame::turned_out` then turns the
-  frame out of it with Seiza's `resample_to_reference_affine_with_gpu`,
-  bilinear and on the CPU. The canvas and the export therefore interpolate
-  the same way. A frame turned by quarter turns reads every sample from
-  one pixel: the record keeps its width and height both even or both odd
-  so that the turned rectangle starts on a whole pixel.
+  over the frame's bounds in the document plus three pixels
+  (`CropFrame::rendered_region`, `TURN_MARGIN`). `CropFrame::turned_out`
+  then turns the frame out of it with Seiza's
+  `seiza_stacking::resample_affine`, with Lanczos-3 and on the CPU. The
+  three pixels are what the kernel reads on each side of a sample; where
+  the frame's edge is the document's, Seiza reads the edge's pixels again.
+  - **The export is sharper than the canvas.** The canvas is a preview: its
+    bilinear filter averages the four nearest pixels, and Lanczos-3 reads
+    the 6 × 6 nearest. Through one turn of 7.5°, stripes one pixel wide
+    keep 71% of their contrast in an export and 57% read bilinearly, and a
+    one-pixel star keeps 87% of its height above the sky against 65%
+    (`a_turned_export_is_sharper_than_bilinear_and_does_not_ring_beside_a_star`).
+  - **It does not ring.** Seiza limits each sample to the lowest and the
+    highest of the 36 pixels it was interpolated from, so a bright star
+    gets no dark ring and no sample is outside the range of the picture
+    around it. This limit takes no noise estimate and compares nothing
+    with zero, which is why it suits a stretched picture where
+    registration's Lanczos-3 clamp, built for a calibrated frame, does not.
+  - **Quarter turns are exact.** A frame turned by quarter turns reads
+    every sample from one pixel, which Seiza copies: the record keeps its
+    width and height both even or both odd so that the turned rectangle
+    starts on a whole pixel. An upright crop is not resampled at all.
 - **What is stored in document pixels stays there.** Painted masks,
   heals, protected regions and file layers are in the uncropped, upright
   picture's pixels. They are composited upright with the picture and

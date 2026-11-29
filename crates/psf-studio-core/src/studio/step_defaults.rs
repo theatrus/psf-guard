@@ -297,6 +297,31 @@ pub fn starting_surface_background() -> Value {
     }
 }
 
+/// The background model of `kind` a person starts with when they choose
+/// the kind: the default setup's surface model for `automatic`, and
+/// Seiza's defaults for the others. Seiza requires a polynomial's degree
+/// and ridge, so a polynomial starts at the highest degree and the ridge
+/// the `automatic` model tries. `Null` for a kind Seiza does not have.
+pub fn starting_background_model(kind: &str) -> Value {
+    let seiza = |model: Value| {
+        serde_json::from_value::<seiza_background::ModelConfig>(model)
+            .map(written)
+            .unwrap_or(Value::Null)
+    };
+    match kind {
+        "automatic" => starting_surface_background(),
+        "polynomial" => {
+            let automatic = starting_surface_background();
+            seiza(json!({
+                "kind": kind,
+                "degree": automatic["max_degree"],
+                "ridge": automatic["ridge"],
+            }))
+        }
+        _ => seiza(json!({ "kind": kind })),
+    }
+}
+
 /// The core compression a Stretch step runs with and its sliders show: the
 /// step's own, with Seiza's value for each setting it leaves out. A step
 /// with no core compression compresses nothing, so its Amount is 0, beside
@@ -681,6 +706,37 @@ mod tests {
             starting_surface_background(),
             starting["config"]["model"].clone()
         );
+    }
+
+    /// Each kind of background model starts as a model Seiza reads. The
+    /// radial basis and multiscale models start at Seiza's values.
+    #[test]
+    fn every_kind_of_background_model_starts_as_seiza_reads_it() {
+        let read = |model: &Value| {
+            serde_json::from_value::<seiza_background::ModelConfig>(model.clone()).unwrap()
+        };
+        for kind in ["automatic", "polynomial", "radial_basis", "multiscale"] {
+            let model = starting_background_model(kind);
+            assert_eq!(model["kind"], kind, "{model}");
+            assert_eq!(written(read(&model)), model);
+        }
+        // The default setup's automatic model is PSF Guard's own.
+        for kind in ["radial_basis", "multiscale"] {
+            assert_eq!(
+                read(&starting_background_model(kind)),
+                read(&json!({ "kind": kind })),
+                "{kind}"
+            );
+        }
+        let automatic = starting_background_model("automatic");
+        let polynomial = starting_background_model("polynomial");
+        assert_eq!(polynomial["degree"], automatic["max_degree"]);
+        assert_eq!(polynomial["ridge"], automatic["ridge"]);
+        assert_eq!(
+            starting_background_model("multiscale"),
+            starting_multiscale_background()
+        );
+        assert!(starting_background_model("no such kind").is_null());
     }
 
     #[test]

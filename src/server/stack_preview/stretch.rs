@@ -20,7 +20,7 @@ use seiza_deconvolution::{DeconvolutionConfig, ALGORITHM_VERSION};
 use seiza_stacking::LinearImage;
 use seiza_stretch::{
     ColorStrategy, ImageShape, RobustStatistics, StretchAnalysis, StretchConfig, StretchModel,
-    StretchParams, StretchPlan,
+    StretchPlan,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -159,14 +159,19 @@ pub(crate) fn deconvolution_cache_id(
     .map_err(AppError::InternalError)
 }
 
+/// The stretch a linear stack is shown with when it has none stored: the
+/// Auto MTF stretch at the values a new one starts with, which the core
+/// has. A stack with no stored stretch is drawn with this each time, so a
+/// change to the core's values changes how those stacks look; a test here
+/// fails when the values move.
 pub(crate) fn default_linear_config() -> StretchConfig {
-    StretchConfig::auto_mtf(
-        StretchParams {
-            target_median: 0.2,
-            shadows_clip: -2.8,
-        },
-        STRETCH_ANALYSIS_SAMPLES,
-    )
+    let model = serde_json::from_value(crate::studio::starting_stretch("auto-mtf"))
+        .expect("Seiza reads the Auto MTF stretch the core starts with");
+    StretchConfig {
+        model,
+        color_strategy: ColorStrategy::Linked,
+        max_analysis_samples: STRETCH_ANALYSIS_SAMPLES,
+    }
 }
 
 pub(super) fn display_identity_config() -> StretchConfig {
@@ -2860,6 +2865,24 @@ pub(super) fn apply_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use seiza_stretch::StretchParams;
+
+    /// Stacks with no stored stretch are drawn with this stretch each time
+    /// they are shown. Changing these values in the core changes how those
+    /// stacks look, so the change must be meant.
+    #[test]
+    fn a_stack_with_no_stored_stretch_is_shown_with_auto_mtf_at_its_starting_values() {
+        let config = default_linear_config();
+        assert_eq!(
+            config.model,
+            StretchModel::AutoMtf(StretchParams {
+                target_median: 0.2,
+                shadows_clip: -2.8,
+            })
+        );
+        assert_eq!(config.color_strategy, ColorStrategy::Linked);
+        assert_eq!(config.max_analysis_samples, STRETCH_ANALYSIS_SAMPLES);
+    }
 
     fn persisted_processing_fixture(cache: &FsPath, stretch_id: &str) -> StackStretchPreview {
         let request: StackViewProcessingRequest = serde_json::from_value(serde_json::json!({

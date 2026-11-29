@@ -472,6 +472,42 @@ fn turned_picture(
         .unwrap()
 }
 
+/// [`turned_picture`] read bilinearly, as an export was before it used
+/// Lanczos-3.
+fn turned_picture_bilinear(
+    frame: &CropFrame,
+    picture: &seiza_stacking::LinearImage,
+) -> seiza_stacking::LinearImage {
+    let region = frame.rendered_region((picture.width as u32, picture.height as u32));
+    frame
+        .turned_out_with(
+            &region_of(picture, region),
+            [region[0], region[1]],
+            seiza_stacking::Interpolation::Bilinear,
+        )
+        .unwrap()
+}
+
+/// A grey picture of `width` by `height` with every channel `at(x, y)`.
+fn grey(
+    width: usize,
+    height: usize,
+    at: impl Fn(usize, usize) -> f32,
+) -> seiza_stacking::LinearImage {
+    let mut data = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        for x in 0..width {
+            data.extend([at(x, y); 3]);
+        }
+    }
+    seiza_stacking::LinearImage {
+        width,
+        height,
+        channels: 3,
+        data,
+    }
+}
+
 #[test]
 fn a_crop_turned_by_quarter_turns_keeps_the_picture_s_pixels() {
     let picture = numbered(60, 40);
@@ -524,10 +560,12 @@ fn a_crop_turned_by_quarter_turns_keeps_the_picture_s_pixels() {
 
 #[test]
 fn a_crop_turned_by_any_angle_shows_each_pixel_from_where_the_frame_puts_it() {
-    // The numbered picture is a ramp across and a ramp down, which
-    // bilinear resampling keeps exactly: each sample is the document point
-    // it was read at, less the half pixel between a pixel's corner and its
-    // middle.
+    // The numbered picture is a ramp across and a ramp down. Each sample
+    // is the document point it was read at, less the half pixel between a
+    // pixel's corner and its middle. Bilinear resampling keeps a ramp
+    // exactly, so it shows that the frame is read from the right place.
+    // Lanczos-3, which an export uses, is within a fiftieth of a pixel of
+    // a ramp: its weights do not balance exactly about the sample.
     let picture = numbered(200, 150);
     for angle in [7.5, -20.0, 45.0, 133.0] {
         let frame = CropFrame {
@@ -536,18 +574,22 @@ fn a_crop_turned_by_any_angle_shows_each_pixel_from_where_the_frame_puts_it() {
             angle,
         };
         assert!(frame.fits([0.0, 0.0, 200.0, 150.0]));
-        let image = turned_picture(&frame, &picture);
-        assert_eq!((image.width, image.height), (60, 40));
-        for y in 0..40 {
-            for x in 0..60 {
-                let point = frame.in_document([x as f64 + 0.5 - 30.0, y as f64 + 0.5 - 20.0]);
-                let at = (y * 60 + x) * 3;
-                let read = [f64::from(image.data[at]), f64::from(image.data[at + 1])];
-                assert!(
-                    (read[0] - (point[0] - 0.5)).abs() < 1e-3
-                        && (read[1] - (point[1] - 0.5)).abs() < 1e-3,
-                    "at {x}, {y} turned {angle}: read {read:?}, expected {point:?}"
-                );
+        for (image, within) in [
+            (turned_picture_bilinear(&frame, &picture), 1e-3),
+            (turned_picture(&frame, &picture), 0.025),
+        ] {
+            assert_eq!((image.width, image.height), (60, 40));
+            for y in 0..40 {
+                for x in 0..60 {
+                    let point = frame.in_document([x as f64 + 0.5 - 30.0, y as f64 + 0.5 - 20.0]);
+                    let at = (y * 60 + x) * 3;
+                    let read = [f64::from(image.data[at]), f64::from(image.data[at + 1])];
+                    assert!(
+                        (read[0] - (point[0] - 0.5)).abs() < within
+                            && (read[1] - (point[1] - 0.5)).abs() < within,
+                        "at {x}, {y} turned {angle}: read {read:?}, expected {point:?}"
+                    );
+                }
             }
         }
     }
@@ -559,4 +601,52 @@ fn a_crop_turned_by_any_angle_shows_each_pixel_from_where_the_frame_puts_it() {
     let record = frame.record(limit).unwrap();
     let image = turned_picture(&CropFrame::of_record(record, limit), &picture);
     assert!(image.data.iter().all(|value| value.is_finite()));
+}
+
+#[test]
+fn a_turned_export_is_sharper_than_bilinear_and_does_not_ring_beside_a_star() {
+    let frame = CropFrame {
+        center: [100.0, 75.0],
+        size: [80.0, 60.0],
+        angle: 7.5,
+    };
+    assert!(frame.fits([0.0, 0.0, 200.0, 150.0]));
+    // Stripes one pixel wide, 0.8 and 0.2: the finest pattern a picture
+    // holds. How far the turned picture swings about their mean is how
+    // much of them is left.
+    let stripes = grey(200, 150, |x, _| if x % 2 == 0 { 0.8 } else { 0.2 });
+    let swing = |image: &seiza_stacking::LinearImage| {
+        let squares: f64 = image
+            .data
+            .iter()
+            .map(|&value| (f64::from(value) - 0.5).powi(2))
+            .sum();
+        (squares / image.data.len() as f64).sqrt() / 0.3
+    };
+    let sharp = swing(&turned_picture(&frame, &stripes));
+    let soft = swing(&turned_picture_bilinear(&frame, &stripes));
+    // Measured: 0.71 with Lanczos-3 and 0.57 read bilinearly.
+    assert!(sharp > 0.66, "an export keeps {sharp} of the stripes");
+    assert!(soft < 0.62, "bilinear keeps {soft} of the stripes");
+
+    // A star of one pixel, 1.0 on a sky of 0.1. Lanczos alone would dip
+    // below the sky in a ring around it; Seiza limits each sample to the
+    // pixels it was interpolated from.
+    let star = grey(200, 150, |x, y| if (x, y) == (101, 73) { 1.0 } else { 0.1 });
+    let turned = turned_picture(&frame, &star);
+    let (lowest, highest) = turned
+        .data
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), &value| {
+            (low.min(value), high.max(value))
+        });
+    let soft_peak = turned_picture_bilinear(&frame, &star)
+        .data
+        .iter()
+        .fold(f32::MIN, |high, &value| high.max(value));
+    assert_eq!(lowest, 0.1, "no sample is below the sky");
+    // Measured: the star is 0.88 at its brightest with Lanczos-3, and
+    // 0.68 read bilinearly.
+    assert!(highest <= 1.0 && highest > 0.82, "the star is {highest}");
+    assert!(soft_peak < 0.75, "bilinear leaves the star {soft_peak}");
 }

@@ -6,6 +6,15 @@
 
 ## Changes
 
+- A stretch you choose in the web UI now starts from the same values as in
+  PSF Studio. Four kinds start differently than before: **Asinh** at a
+  strength of 50, where it was 10; **Percentile asinh** at percentiles of
+  0.001 and 0.999 and a strength of 50, where they were 0.01, 0.995 and 10;
+  **MTF** at a midtone of 0.25, where it was 0.5; and **Generalized
+  hyperbolic** at a local intensity of 4 and a symmetry point of 0.2, where
+  both were 0. Stretches and processing setups you have saved keep their
+  values.
+
 - One-shot-color cameras now take the same path as mono setups. PSF Guard
   splits a color camera's stack into channel stacks after it is built:
   red, green and blue, or the H-alpha and OIII a dual-band filter passes.
@@ -87,8 +96,10 @@
     never exported.
   - **Angle** rotates the picture from -45° to 45°, and **90° left** and
     **90° right** turn it a quarter turn. The canvas and an export show
-    the rotated crop. Masks, heals and protected regions stay on the sky
-    they were painted on.
+    the rotated crop. An export resamples the rotated picture with
+    Lanczos-3, which keeps fine detail and small stars sharp; the canvas
+    shows a faster, slightly softer preview. Masks, heals and protected
+    regions stay on the sky they were painted on.
   - Taking the tool in hand again shows the whole picture with the crop
     you set, so you can widen it.
   - While the crop is rotated, **Add › Layer › From a file…** takes only a

@@ -257,8 +257,15 @@ the other way.
 
 The canvas and an export show the rotated crop. A picture rotated by
 quarter turns keeps its pixels as they are. At any other angle, each pixel
-is interpolated from the four around it, so the picture is slightly softer
-than before the rotation.
+is interpolated from the pixels around it:
+
+- **An export** is resampled with Lanczos-3, which keeps fine detail and
+  small stars close to how they were before the rotation. Studio limits
+  each pixel to the range of the pixels it was interpolated from, so a
+  bright star gets no dark ring.
+- **The canvas** is a preview. It interpolates each pixel from the four
+  around it, which is faster and slightly softer than the export. To judge
+  sharpness, look at an exported file.
 
 What a rotated crop does not change:
 

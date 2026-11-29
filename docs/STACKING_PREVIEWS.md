@@ -2041,6 +2041,13 @@ percentile-asinh, MTF, Generalized Hyperbolic Stretch (GHS), Auto-MTF, median
 anchor, and layered models. Auto-MTF with PSF Guard's established target median and
 shadow clipping is the default for linear mono-stack artifacts.
 
+When you choose a model, its settings start at the same values as a new
+stretch of that kind in PSF Studio: **Asinh** and **Percentile asinh** at a
+strength of 50, with the percentiles at 0.001 and 0.999; **MTF** at a
+midtone of 0.25; and **Generalized hyperbolic** at a local intensity of 4
+and a symmetry point of 0.2. A stretch you have already saved keeps its
+values.
+
 **Median anchor** places the background median exactly on **Target median**
 (0.25 by default) with one closed-form curve. Its black point sits
 **Black point σ** robust sigmas below the median, with the noise measured from

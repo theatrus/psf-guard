@@ -1385,6 +1385,9 @@ export type StackStretchModel =
       saturation_amount: number;
       saturation_boost: number;
       lightness_mask: boolean;
+      /** The stretched level, 0 through 0.5, that is drawn as black. 0 keeps
+       *  every level. The web UI has no control for it. */
+      sky_floor?: number;
     };
 
 export interface StackStretchRequest {

@@ -35,6 +35,7 @@ import {
   colorCalibrationApplies,
   defaultBackgroundModel,
   defaultBackgroundExtraction,
+  defaultStarStretchAmount,
   automaticNarrowbandProcessing,
   combinedColorProcessing,
 } from './stackColorProcessing';
@@ -1444,7 +1445,7 @@ export default function StackColorProcessingControls({
                     disabled={disabled || stars === 'none' || stars === 'narrowband'}
                     onChange={(event) => changeNarrowband({ ...draft.narrowband,
                       shared_stretch: draft.narrowband?.shared_stretch ?? false,
-                      rgb_star_stretch: event.target.value === 'star' ? 5 : null,
+                      rgb_star_stretch: event.target.value === 'star' ? defaultStarStretchAmount() : null,
                     })}>
                     <option value="star">Star Stretch</option><option value="legacy">Auto MTF (legacy)</option>
                   </select>

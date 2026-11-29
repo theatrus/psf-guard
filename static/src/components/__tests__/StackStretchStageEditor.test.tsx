@@ -18,6 +18,24 @@ function Editor({ seen, channels = 3 }: { seen: StackStretchRequest[]; channels?
 }
 
 describe('StackStretchStageEditor', () => {
+  it('starts each stretch a person chooses from the values PSF Studio starts it with', () => {
+    const seen: StackStretchRequest[] = [];
+    render(<Editor seen={seen} />);
+    const choose = (value: string) => {
+      fireEvent.change(screen.getByLabelText('Stack stretch model'), { target: { value } });
+      return seen.at(-1)!.model;
+    };
+    expect(choose('asinh')).toEqual({ type: 'asinh', black: 0, white: 1, strength: 50 });
+    expect(screen.getByLabelText('Stack Strength')).toHaveValue(50);
+    expect(choose('percentile-asinh')).toEqual({
+      type: 'percentile-asinh', black_percentile: 0.001, white_percentile: 0.999, strength: 50,
+    });
+    expect(choose('mtf')).toEqual({ type: 'mtf', shadows: 0, midtone: 0.25, highlights: 1 });
+    expect(choose('ghs')).toMatchObject({
+      type: 'ghs', stretch_factor: 1, local_intensity: 4, symmetry_point: 0.2,
+    });
+  });
+
   it('offers the median anchor stretch with its defaults and settings', () => {
     const seen: StackStretchRequest[] = [];
     render(<Editor seen={seen} />);
@@ -64,6 +82,8 @@ describe('StackStretchStageEditor', () => {
         saturation_amount: 0,
         saturation_boost: 0.5,
         lightness_mask: true,
+        // Seiza writes its sky floor out; 0 keeps every level.
+        sky_floor: 0,
       },
       color_strategy: 'linked',
     });

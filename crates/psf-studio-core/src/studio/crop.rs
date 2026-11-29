@@ -18,6 +18,11 @@ use super::document::CropRecord;
 /// smaller than this is too small to be meant.
 pub const MIN_CROP: f64 = 8.0;
 
+/// How many pixels beyond a turned frame's bounds an export renders, where
+/// the document has them: what Seiza's Lanczos-3 reads on each side of a
+/// sample.
+pub const TURN_MARGIN: f64 = 3.0;
+
 /// How far past the limit a corner may be and still count as inside it, in
 /// document pixels: the error of the arithmetic, not a distance a person
 /// can see.
@@ -603,13 +608,14 @@ impl CropFrame {
 
     /// The part of the document an export of this frame renders before it
     /// turns the frame out of it: the frame's bounds as whole pixels with
-    /// one more on each side, inside a document of `size`. X, y, width and
-    /// height. The extra pixel is what a sample on the frame's edge is
-    /// interpolated from.
+    /// [`TURN_MARGIN`] more on each side, inside a document of `size`. X,
+    /// y, width and height. The extra pixels are what a sample on the
+    /// frame's edge is interpolated from.
     pub fn rendered_region(&self, size: (u32, u32)) -> [u32; 4] {
         let bounds = self.bounds();
-        let low = |value: f64| (value.floor() - 1.0).max(0.0) as u32;
-        let high = |value: f64, most: u32| ((value.ceil() + 1.0).max(1.0) as u32).min(most.max(1));
+        let low = |value: f64| (value.floor() - TURN_MARGIN).max(0.0) as u32;
+        let high =
+            |value: f64, most: u32| ((value.ceil() + TURN_MARGIN).max(1.0) as u32).min(most.max(1));
         let (left, top) = (
             low(bounds[0]).min(size.0.saturating_sub(1)),
             low(bounds[1]).min(size.1.saturating_sub(1)),
@@ -625,15 +631,30 @@ impl CropFrame {
     /// document that starts at `origin`, as [`Self::rendered_region`]
     /// gives it. The result is the frame's width by its height.
     ///
-    /// Seiza resamples it, bilinearly on the CPU, which is how the canvas
-    /// reads a turned picture too. A frame turned by quarter turns reads
-    /// each sample from one pixel, so the picture's pixels are kept as
-    /// they are. A sample whose four pixels are not all in `rendered`,
-    /// because the frame's edge is the document's, is the nearest pixel.
+    /// Seiza resamples it with Lanczos-3, on the CPU, and limits each
+    /// sample to the range of the pixels it was interpolated from, so a
+    /// bright star gets no dark ring. The canvas reads a turned picture
+    /// with the GPU's bilinear filter, which is softer: the canvas is a
+    /// preview of this. A frame turned by quarter turns reads each sample
+    /// from one pixel, so the picture's pixels are kept as they are. Where
+    /// the frame's edge is the document's, the edge's pixels stand in for
+    /// the ones past it, and a sample whose position is outside `rendered`
+    /// is the nearest pixel.
     pub fn turned_out(
         &self,
         rendered: &seiza_stacking::LinearImage,
         origin: [u32; 2],
+    ) -> Result<seiza_stacking::LinearImage, seiza_stacking::Error> {
+        self.turned_out_with(rendered, origin, seiza_stacking::Interpolation::Lanczos3)
+    }
+
+    /// [`Self::turned_out`] with the kernel Seiza reads each sample with.
+    /// An export uses Lanczos-3; the tests compare it with bilinear.
+    pub(super) fn turned_out_with(
+        &self,
+        rendered: &seiza_stacking::LinearImage,
+        origin: [u32; 2],
+        interpolation: seiza_stacking::Interpolation,
     ) -> Result<seiza_stacking::LinearImage, seiza_stacking::Error> {
         let width = (self.size[0].round() as usize).max(1);
         let height = (self.size[1].round() as usize).max(1);
@@ -651,12 +672,15 @@ impl CropFrame {
             translation_x: middle[0] - turned_from[0],
             translation_y: middle[1] - turned_from[1],
         };
-        let mut image = seiza_stacking::resample_to_reference_affine_with_gpu(
+        let mut image = seiza_stacking::resample_affine(
             rendered,
             width,
             height,
             transform,
-            &seiza_stacking::GpuOptions::cpu(),
+            &seiza_stacking::AffineResampling {
+                interpolation,
+                fill: f32::NAN,
+            },
         )?;
         let channels = image.channels.max(1);
         let most = [
