@@ -132,16 +132,15 @@ pub(super) fn prepare_again(
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
     let picture = picture_document(&title, &roles, Some(document)).map_err(said)?;
-    // A picture made from stack files while the star catalog was missing
-    // has no plate solve of its first stack. With the catalog installed
-    // since, the stack is solved now, so this run calibrates the colors.
-    if folder.join(psf_studio_core::prepare::PATHS_FILE).is_file() {
-        set_line(run, "Plate solving the first stack");
-        match super::calibrate::solve_first_file(&picture, &stacks[0].path, &folder) {
-            Ok(Some(solved)) => set_line(run, &solved),
-            Ok(None) => {}
-            Err(why) => set_line(run, &format!("Not plate solved: {why}")),
-        }
+    // A picture opened while the star catalog was missing, or from a
+    // server that had no solve of its reference frame, has no plate solve
+    // of its first stack. It is solved now, so this run calibrates the
+    // colors; a picture that has a solve keeps it.
+    set_line(run, "Plate solving the first stack");
+    match super::calibrate::solve_first_file(&picture, &stacks[0].path, &folder) {
+        Ok(Some(solved)) => set_line(run, &solved),
+        Ok(None) => {}
+        Err(why) => set_line(run, &format!("Not plate solved: {why}")),
     }
     prepare(
         host,

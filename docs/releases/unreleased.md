@@ -195,6 +195,13 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
+- With **HDR** on, PSF Studio's histogram runs to the picture's peak
+  instead of ending at white, with a line at SDR white, so the highlights
+  above white show.
+- PSF Studio plate solves the first stack of a picture from a PSF Guard
+  server when the server has no solve of it, so color calibration works
+  there. It needs the star catalog, which **Settings** installs. Before,
+  such a picture was left uncalibrated.
 - PSF Studio can export any row, not only the final picture: select an
   input, a step, a layer or a mask and open **Export** under its controls.
   The file holds what that row's pane shows at full resolution, as TIFF,

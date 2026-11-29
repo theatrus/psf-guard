@@ -41,7 +41,8 @@ pub(super) fn calibrate(
     }
 }
 
-/// Plate solves the first stack file of a picture made from files, when
+/// Plate solves the first stack file of a picture, made from files or
+/// from a server's stacks, when
 /// its document asks for color calibration and the sources folder keeps
 /// no solve of this build of the file. The solve is kept in the folder
 /// for [`calibrate`]. A file that cannot be solved leaves the colors

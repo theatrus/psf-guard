@@ -41,8 +41,11 @@ pub struct Histogram {
     pub bins: [[u32; BINS]; 4],
     /// The same counts in four times as many bins, for the larger chart.
     pub fine: Box<[[u32; FINE_BINS]; 4]>,
-    /// The mean luminance of the pixels counted, held within 0 to 1.
+    /// The mean luminance of the pixels counted, held within the range.
     pub mean: f32,
+    /// The value the last bin ends at: 1, SDR white, or an HDR picture's
+    /// peak, so its highlights above white are on the chart.
+    pub range: f32,
     pub pixels: u32,
     /// The share of pixels with a channel at white.
     pub white: f32,
@@ -72,8 +75,12 @@ impl Histogram {
         let mut fine = Box::new([[0_u32; FINE_BINS]; 4]);
         let (mut pixels, mut white, mut black, mut above) = (0_u32, 0_u32, 0_u32, 0_u32);
         let mut sum = 0.0_f64;
-        let bin =
-            |value: f32| ((value.clamp(0.0, 1.0) * FINE_BINS as f32) as usize).min(FINE_BINS - 1);
+        // The bins cover 0 to the picture's peak.
+        let range = peak;
+        let bin = |value: f32| {
+            (((value / range).clamp(0.0, 1.0)) * FINE_BINS as f32).min(FINE_BINS as f32 - 1.0)
+                as usize
+        };
         for pixel in rgb.as_chunks::<3>().0.iter().step_by(every.max(1)) {
             if pixel.iter().any(|value| !value.is_finite()) {
                 continue;
@@ -86,7 +93,7 @@ impl Histogram {
             // is weighed as Seiza weighs it there.
             let luminance = crate::canvas::WORKING_SPACE.luma(*pixel);
             fine[3][bin(luminance)] += 1;
-            sum += f64::from(luminance.clamp(0.0, 1.0));
+            sum += f64::from(luminance.clamp(0.0, range));
             match clipping(*pixel, peak) {
                 Some(Clipping::White) => white += 1,
                 Some(Clipping::Black) => black += 1,
@@ -106,6 +113,7 @@ impl Histogram {
             bins,
             fine,
             mean: (sum / f64::from(pixels.max(1))) as f32,
+            range,
             pixels,
             white: share(white),
             black: share(black),
@@ -179,14 +187,34 @@ impl Histogram {
             .max(1)
     }
 
-    /// The luminance half the pixels counted are at or below, from 0 to 1.
+    /// Where SDR white is along the chart, from 0 to 1, for a picture
+    /// whose range goes above it; `None` for a chart that ends at white.
+    pub fn white_at(&self) -> Option<f32> {
+        (self.range > 1.0).then(|| 1.0 / self.range)
+    }
+
+    /// One channel's counts over 0 to SDR white alone, in the small
+    /// chart's bins, whatever the range: for a reader that works within
+    /// white, such as a curve's backdrop.
+    pub fn sdr_bins(&self, channel: usize) -> Vec<u32> {
+        let mut bins = vec![0_u32; BINS];
+        for (index, count) in self.fine[channel].iter().enumerate() {
+            let value = (index as f32 + 0.5) / FINE_BINS as f32 * self.range;
+            if value < 1.0 {
+                bins[((value * BINS as f32) as usize).min(BINS - 1)] += count;
+            }
+        }
+        bins
+    }
+
+    /// The luminance half the pixels counted are at or below.
     pub fn median(&self) -> f32 {
         let half = u64::from(self.pixels).div_ceil(2);
         let mut seen = 0_u64;
         for (index, count) in self.fine[3].iter().enumerate() {
             seen += u64::from(*count);
             if seen >= half && seen > 0 {
-                return (index as f32 + 0.5) / FINE_BINS as f32;
+                return (index as f32 + 0.5) / FINE_BINS as f32 * self.range;
             }
         }
         0.0
@@ -267,6 +295,33 @@ mod tests {
         );
         // No pixels: a median of 0, not a division by nothing.
         assert_eq!(Histogram::of(&[], 1, 1.0).median(), 0.0);
+    }
+
+    #[test]
+    fn an_hdr_picture_s_chart_reaches_its_peak() {
+        // Gray pixels at 0.5, 1.5 and 2.5 in a picture whose peak is 3.
+        let rgb: Vec<f32> = [0.5_f32, 1.5, 2.5].iter().flat_map(|v| [*v; 3]).collect();
+        let histogram = Histogram::of(&rgb, 1, 3.0);
+        assert_eq!(histogram.range, 3.0);
+        assert!((histogram.white_at().unwrap() - 1.0 / 3.0).abs() < 1e-6);
+        // Each pixel has a bin of its own along the range.
+        let filled: Vec<usize> = histogram.fine[3]
+            .iter()
+            .enumerate()
+            .filter(|(_, count)| **count > 0)
+            .map(|(bin, _)| bin)
+            .collect();
+        assert_eq!(filled.len(), 3);
+        assert!(filled[2] > FINE_BINS * 4 / 5, "{filled:?}");
+        assert!((histogram.median() - 1.5).abs() < 0.01);
+        assert!((histogram.mean - 1.5).abs() < 1e-5);
+        // Within white there is one pixel, in the middle bin.
+        let within = histogram.sdr_bins(3);
+        assert_eq!(within.iter().sum::<u32>(), 1);
+        assert_eq!(within[BINS / 2], 1);
+        // An SDR picture's chart ends at white.
+        let sdr = Histogram::of(&rgb, 1, 1.0);
+        assert_eq!((sdr.range, sdr.white_at()), (1.0, None));
     }
 
     #[test]

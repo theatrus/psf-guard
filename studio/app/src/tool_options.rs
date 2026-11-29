@@ -437,6 +437,16 @@ impl Studio {
                 let peak = counts.fine_peak() as f32;
                 let width = f32::from(bounds.size.width);
                 let height = f32::from(bounds.size.height);
+                // SDR white, where the range goes above it.
+                if let Some(white) = counts.white_at() {
+                    window.paint_quad(gpui::fill(
+                        gpui::Bounds::new(
+                            gpui::point(bounds.origin.x + px(width * white), bounds.origin.y),
+                            gpui::size(px(1.0), px(height)),
+                        ),
+                        rgb(QUIET),
+                    ));
+                }
                 // Quarter lines behind the bars.
                 for quarter in 1..4 {
                     let x = bounds.origin.x + px(width * quarter as f32 / 4.0);
@@ -485,6 +495,9 @@ impl Studio {
         if histogram.above > 0.0 {
             counted.push(format!("Above SDR white {}", percent(histogram.above)));
         }
+        if histogram.range > 1.0 {
+            counted.push("SDR white is the line at 1.00".to_string());
+        }
         Some(
             div()
                 .absolute()
@@ -517,7 +530,10 @@ impl Studio {
                     div()
                         .flex()
                         .justify_between()
-                        .children(["0", "0.25", "0.5", "0.75", "1"].map(Self::note)),
+                        .children(
+                            [0.0, 0.25, 0.5, 0.75, 1.0]
+                                .map(|share| Self::note(format!("{:.2}", share * histogram.range))),
+                        ),
                 )
                 .child(Self::note(counted.join(" · ")))
                 .child(Self::note(format!(

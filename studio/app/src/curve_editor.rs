@@ -211,7 +211,7 @@ impl Studio {
                     .map(|(channel, color)| {
                         (
                             *color,
-                            received_histogram(&histogram.bins[*channel], curve, opacity),
+                            received_histogram(&histogram.sdr_bins(*channel), curve, opacity),
                         )
                     })
                     .collect()

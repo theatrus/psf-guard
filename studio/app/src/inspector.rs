@@ -2284,6 +2284,19 @@ impl Studio {
                 let bar = |count: f32| crate::histogram::bar_height(count, peak, log);
                 let width = f32::from(bounds.size.width) / crate::histogram::BINS as f32;
                 let height = f32::from(bounds.size.height);
+                // SDR white, where an HDR picture's range goes above it.
+                if let Some(white) = histogram.white_at() {
+                    window.paint_quad(gpui::fill(
+                        gpui::Bounds::new(
+                            gpui::point(
+                                bounds.origin.x + gpui::px(f32::from(bounds.size.width) * white),
+                                bounds.origin.y,
+                            ),
+                            gpui::size(gpui::px(1.0), bounds.size.height),
+                        ),
+                        gpui::rgb(super::panes::QUIET),
+                    ));
+                }
                 // Luminance first, in gray, then each channel over it; a
                 // gray picture has the luminance alone.
                 for (channel, color) in histogram.drawn().iter().copied() {

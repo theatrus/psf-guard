@@ -344,6 +344,17 @@ fn prepare_here(
         .iter()
         .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
         .collect();
+    // Color calibration needs a plate solve of the first stack. Where the
+    // server gave none for its reference frame, Studio solves the stack
+    // itself; a stack that cannot be solved leaves the colors as stacked.
+    if let Some(first) = prepare_stacks.first() {
+        set_line(run, "Plate solving the first stack");
+        match super::calibrate::solve_first_file(&picture, &first.path, folder) {
+            Ok(Some(solved)) => set_line(run, &solved),
+            Ok(None) => {}
+            Err(why) => set_line(run, &format!("Not plate solved: {why}")),
+        }
+    }
     super::local_tools::prepare(
         &open.host,
         &prepare_stacks,
