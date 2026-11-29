@@ -10,6 +10,8 @@
   from the Start menu or use **Open in PSF Studio** from a target's stacks.
   Studio opens, edits, and exports stack files. It uses Windows keyboard
   shortcuts and stores PSF Guard sign-ins in Windows Credential Manager.
+- On a Mac, pinch on the trackpad to zoom PSF Studio's canvas. The zoom
+  follows the point between your fingers.
 - PSF Studio's **Star stretch** amount now changes the RGB stars on the
   canvas. Before, a picture whose inputs used the layered stretch had its
   stars stretched with them when it was prepared, and the amount did
