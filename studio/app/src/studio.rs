@@ -2415,6 +2415,8 @@ pub(crate) mod servers;
 mod setup;
 #[path = "start.rs"]
 mod start;
+#[path = "target_open.rs"]
+mod target_open;
 #[path = "tools.rs"]
 mod tools;
 #[path = "tree.rs"]

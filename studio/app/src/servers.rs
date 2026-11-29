@@ -668,6 +668,116 @@ impl Client {
     }
 }
 
+impl Client {
+    /// A project's list of color stacks as the server sends it: each
+    /// target with its current channel stacks.
+    pub fn color_stacks(&self, database: &str, project: i32) -> Result<Value, Failure> {
+        self.get(&format!(
+            "/db/{}/projects/{project}/stack-previews/color",
+            path_part(database)
+        ))
+    }
+
+    /// Downloads one file of a channel stack to `path`, through a
+    /// temporary file beside it: `file` is `fits` for the stack or
+    /// `clipped` for its clipping map. `progress` is given the bytes
+    /// written and the file's size when the server says it, and answers
+    /// whether to go on. Returns the bytes written, or `None` when the
+    /// server has no such file.
+    #[allow(clippy::too_many_arguments)]
+    pub fn download_stack_file(
+        &self,
+        database: &str,
+        job: &str,
+        group: u64,
+        file: &str,
+        revision: &str,
+        path: &Path,
+        progress: &dyn Fn(u64, Option<u64>) -> bool,
+    ) -> Result<Option<u64>, Failure> {
+        use std::io::{Read, Write};
+        let url = self.url(&format!(
+            "/db/{}/stack-previews/{}/{group}/{}?v={}",
+            path_part(database),
+            path_part(job),
+            path_part(file),
+            path_part(revision)
+        ));
+        let mut response = self
+            .with_token(self.transfer.get(url))
+            .call()
+            .map_err(|error| Failure::Unreachable(error.to_string()))?;
+        match response.status().as_u16() {
+            200 => {}
+            401 => return Err(Failure::SignedOut),
+            404 => return Ok(None),
+            status => {
+                return Err(Failure::Failed(format!(
+                    "The server answered {status} for a stack"
+                )))
+            }
+        }
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|length| length.to_str().ok())
+            .and_then(|length| length.parse::<u64>().ok());
+        let temporary = path.with_extension("downloading");
+        let written = (|| -> std::io::Result<Option<u64>> {
+            let mut output = std::fs::File::create(&temporary)?;
+            let mut reader = response.body_mut().with_config().limit(u64::MAX).reader();
+            let mut buffer = vec![0_u8; 1 << 20];
+            let mut bytes = 0_u64;
+            loop {
+                let read = reader.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                output.write_all(&buffer[..read])?;
+                bytes += read as u64;
+                if !progress(bytes, total) {
+                    return Ok(None);
+                }
+            }
+            output.sync_all()?;
+            std::fs::rename(&temporary, path)?;
+            Ok(Some(bytes))
+        })();
+        match written {
+            Ok(Some(bytes)) => Ok(Some(bytes)),
+            Ok(None) => {
+                let _ = std::fs::remove_file(&temporary);
+                Err(Failure::Failed("stopped".to_string()))
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&temporary);
+                Err(Failure::Failed(format!(
+                    "The stack was not downloaded: {error}"
+                )))
+            }
+        }
+    }
+
+    /// The plate solve of a frame's pixels, which the server makes when it
+    /// has none: a WCS from the file's header may describe other pixels.
+    /// `None` when the server cannot solve the frame.
+    pub fn frame_solve(&self, database: &str, image: i64) -> Result<Option<Value>, Failure> {
+        let path = format!("/db/{}/images/{image}/astrometry", path_part(database));
+        let known: Value = self.get(&path)?;
+        let solved = !known["solution"].is_null() && known["mode"] != "embedded_wcs";
+        let analysis = if solved {
+            known
+        } else {
+            // A solve can take longer than a request's limit.
+            Self::answer(
+                self.with_token(self.transfer.post(self.url(&path)))
+                    .send_empty(),
+            )?
+        };
+        Ok(Some(analysis["solution"].clone()).filter(|solution| !solution.is_null()))
+    }
+}
+
 /// A list the server gave, or an empty one with the reason when the
 /// request failed for any reason but sign-in or reach. A failure of one
 /// list, such as a project's channel stacks, then leaves the lists beside

@@ -362,9 +362,28 @@ that person's role.
   `GET /api/db/{db}/projects`, `GET /api/db/{db}/projects/{id}/targets`,
   and the color stack list that `psf-guard studio` already reads. A target
   without built stacks explains that and opens its stack page in PSF Guard.
-- **Opening** runs `psf-guard studio --server --db --project --target
-  --folder --name --no-open` as **Open in PSF-Studio** does now, with the
-  token in `PSF_GUARD_TOKEN` rather than on the command line.
+- **Opening** ran `psf-guard studio --server --db --project --target
+  --folder --name --no-open` until 2026-11-28, with the token in
+  `PSF_GUARD_TOKEN`. That downloaded every channel stack, about 200 MB a
+  channel with its clipping map, on every open. Studio now fetches the
+  stacks itself (`studio/app/src/target_open.rs`):
+  - It asks the server for the target's current stacks and compares each
+    one's job, group and revision with the picture's `sources.json`.
+  - When none changed and the store, its record and the document are
+    there, the picture opens as it is: no download and no preparation.
+  - A stack another picture on this computer holds at the same revision,
+    such as another document of the same target, is linked from that
+    picture's sources folder and not downloaded.
+  - Only the remaining stacks are downloaded, with progress, then the
+    reference frame's plate solve unless the folder has this revision's.
+  - The store is then prepared by `psf-guard studio-prepare` when PSF
+    Guard is on this computer, which also runs the document's tools and
+    the color calibration, and in Studio (`prepare_store` with no tools)
+    when it is not. A new picture's document is named after the target.
+
+  Timed against a stand-in server with M 27's six 104 MB stacks: a
+  reopen after one stack was rebuilt downloaded that one stack, and a new
+  document of the same target downloaded none.
 - **Recent targets** from servers on the start page.
 
 ##### The link on servers with sign-in
@@ -3225,7 +3244,14 @@ calibrated channels with and without their stars, and writes the result
 as the three stars planes: one linked display layer. The record lists
 those planes as stretched for display, and the spike draws them as they
 are. A change of the amount is applied by preparing the store again
-(“Run tools”). PSF Guard's star reduction and its saving of the amount in
+(“Run tools”). Since 2026-11-28 the choice is made where the stars are: a
+stars input's **Stretch** is **Star stretch** (with its Amount), **As the
+input** or **Own**, a Stretch step of those stars, and the RGB stars
+group's is **Star stretch** or **Each input's**. Before, the stars' inputs
+only said "By the Star stretch step", and giving the stars another stretch
+meant finding that step under Stars and lines and turning it off. The
+store keeps the stars one way for the Star stretch and another without it,
+so a change to or from it lists the tools to run. PSF Guard's star reduction and its saving of the amount in
 the `narrowband` settings are not carried over yet.
 
 **Tools not run yet.** Studio compares each input's tools, deconvolution,
@@ -3355,7 +3381,8 @@ opening.
   the form `psf-studio://open?server=…&db=…&project=…&target=…`. The
   application registers that scheme (`studio/bundle-macos.sh` writes the
   `Info.plist`). Studio takes only links whose server is HTTP or HTTPS,
-  and runs `psf-guard studio --server …` for the target.
+  and opens the target itself (see "Connecting Studio to a PSF Guard
+  server").
 - Both show the run's last line in the top bar while it prepares, then
   the picture. Pictures are kept in Studio's own folder, by target or by
   the set of files, so opening one again keeps its document.

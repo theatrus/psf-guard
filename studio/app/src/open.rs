@@ -171,27 +171,31 @@ impl Studio {
 
     /// Opens a target's channel stacks from a PSF Guard server as the
     /// picture `name`, with the server's token when it signs people in.
-    /// Returns whether the run that prepares it started.
+    /// The stacks that have not changed since the picture was last
+    /// prepared are not downloaded again, and a picture with none changed
+    /// opens as it is. Returns whether the job started.
     pub(super) fn open_target_named(
         &mut self,
         link: &TargetLink,
         token: Option<String>,
         name: &str,
     ) -> bool {
-        self.prepare_and_open(
-            name,
-            vec![
-                "--server".into(),
-                link.server.clone().into(),
-                "--db".into(),
-                link.database.clone().into(),
-                "--project".into(),
-                link.project.to_string().into(),
-                "--target".into(),
-                link.target.to_string().into(),
-            ],
+        let folder = pictures_folder();
+        let name = file_name(name);
+        let open = super::target_open::TargetOpen {
+            address: link.server.clone(),
+            database: link.database.clone(),
+            project: link.project,
+            target: link.target,
             token,
-        )
+            store: folder.join(format!("{name}.pgtiles")),
+            document: folder.join(format!("{name}.json")),
+            psf_guard: self.psf_guard().filter(|_| self.psf_guard_installed()),
+        };
+        let opens = Some((open.store.clone(), open.document.clone()));
+        self.start_job(opens, move |run| {
+            super::target_open::open_target(&open, run)
+        })
     }
 
     /// Opens stack files, one per channel, each file's channel read from
@@ -297,6 +301,31 @@ impl Studio {
     }
 }
 
+/// Whether a document asks for its colors to be calibrated: it has red,
+/// green and blue, and its Color calibration step is on. A step that is
+/// off, or whose settings turn it off, asks for nothing.
+pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool {
+    use crate::studio_model::{flow_operations, StageKind, StepKind};
+    let rgb = ["red", "green", "blue"]
+        .iter()
+        .all(|channel| picture.channels().iter().any(|own| own == channel));
+    let step = picture
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
+    let on = step.is_none_or(|step| {
+        step.enabled
+            && match &step.kind {
+                StepKind::Operation { settings, .. } => {
+                    settings["enabled"].as_bool().unwrap_or(true)
+                }
+                _ => true,
+            }
+    });
+    rgb && on
+}
+
 /// Prepares a picture from stack files: its store at `store`, and its
 /// document at `document`, which is kept when it is there already. Each
 /// file's channel comes from its FILTER header or its name. `line` is
@@ -346,27 +375,7 @@ fn prepare_files(
     // Colors are calibrated against Gaia from a plate solve, which PSF
     // Guard makes. A step that is off, or whose settings turn it off, asks
     // for nothing.
-    let wants_calibration = {
-        use crate::studio_model::{flow_operations, StageKind, StepKind};
-        let rgb = ["red", "green", "blue"]
-            .iter()
-            .all(|channel| picture.channels().iter().any(|own| own == channel));
-        let step = picture
-            .stage(StageKind::Linear)
-            .steps
-            .iter()
-            .find(|step| step.kind.name() == flow_operations::COLOR_CALIBRATION);
-        let on = step.is_none_or(|step| {
-            step.enabled
-                && match &step.kind {
-                    StepKind::Operation { settings, .. } => {
-                        settings["enabled"].as_bool().unwrap_or(true)
-                    }
-                    _ => true,
-                }
-        });
-        rgb && on
-    };
+    let wants_calibration = wants_calibration(&picture);
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
     let folder = store.with_extension("sources");
     let shape = prepare_store(Prepare {

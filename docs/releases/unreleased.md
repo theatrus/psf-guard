@@ -41,6 +41,23 @@
   you have open. Click a recent picture to switch to it, or **Back to the
   picture** to carry on. Before, **Open** went straight to a file dialog
   with no explanation of which files to choose.
+- Opening a target from PSF Guard in PSF Studio no longer downloads its
+  channel stacks every time. A picture whose stacks have not changed on
+  the server opens at once; when some were rebuilt, only those are
+  downloaded; and a new document of a target you have opened before uses
+  the stacks already on this computer.
+- The stars of red, green and blue in PSF Studio have their stretch
+  choice where the stars are. Select a stars input, under **Stars and
+  lines**, and choose **Star stretch** (with its **Amount**), **As the
+  input**, or **Own** for a stretch of those stars alone; the **RGB
+  stars** part has **Star stretch** or **Each input's**. After a change to
+  or from Star stretch, click **Run tools**.
+- A picture opened in PSF Studio from files or from a server is fitted to
+  its pane. Before, it could open at the place of the picture shown
+  before it, partly out of view.
+- A pinch on a Mac trackpad zooms PSF Studio's canvas also right after a
+  key press. Before, a pinch that followed a key did nothing until the
+  pointer moved.
 - PSF Studio's **Heal** tool chooses where each stroke copies from: a
   nearby area like the stroke's surroundings, with no star in it. Before,
   a stroke with no source set copied from three brush widths to the right,
