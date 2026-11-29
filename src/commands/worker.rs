@@ -42,6 +42,9 @@ pub struct WorkerArgs {
     pub maps: Vec<String>,
     pub work_dir: Option<String>,
     pub rc_astro: Option<String>,
+    /// The GraXpert program, when it is not where GraXpert's installer
+    /// puts it.
+    pub graxpert: Option<String>,
     /// An ONNX Runtime the person installed, for the noise model.
     pub onnxruntime: Option<String>,
     pub work: Vec<String>,
@@ -82,7 +85,7 @@ const FLUSH_LIMIT: Duration = Duration::from_secs(120);
 /// Where the worker's settings come from.
 pub enum WorkerLaunch {
     /// The command line's arguments.
-    Arguments(WorkerArgs),
+    Arguments(Box<WorkerArgs>),
     /// A settings file.
     Settings(PathBuf),
 }
@@ -125,7 +128,7 @@ pub fn run_tray(_settings: PathBuf) -> Result<()> {
 /// The status explains why the worker stopped.
 pub async fn run_with(launch: WorkerLaunch, control: WorkerControl) -> Result<()> {
     let prepared = match launch {
-        WorkerLaunch::Arguments(args) => options(args),
+        WorkerLaunch::Arguments(args) => options(*args),
         WorkerLaunch::Settings(path) => WorkerSettings::load(&path).and_then(|settings| {
             let settings = settings.with_context(|| {
                 format!(
@@ -202,6 +205,7 @@ fn options(args: WorkerArgs) -> Result<WorkerOptions> {
             .unwrap_or_else(|| std::env::temp_dir().join("psf-guard-worker")),
         tools: LocalTools {
             rc_astro,
+            graxpert: crate::remote_work::graxpert::locate(args.graxpert.as_deref().map(Path::new)),
             // A worker runs a model on the backend Seiza picks for this
             // machine; the server's GPU switch is for the server's own runs.
             seiza_models: Some(crate::remote_work::noise_model::SeizaEngine::new(
@@ -657,16 +661,18 @@ pub async fn serve(options: WorkerOptions, shutdown: impl Future<Output = ()>) -
     offers.slots = options.slots;
     if offers.rc_astro.is_empty() {
         // Without RC-Astro tools, a worker may still take stack builds and
-        // run Seiza's models.
-        let models = offers
+        // run the other processing steps: Seiza's models and GraXpert.
+        let others = offers
             .steps
             .iter()
             .any(|offer| !crate::remote_work::steps::is_rc_astro(&offer.provider));
-        let then = match (offers.work.is_empty(), models) {
+        let then = match (offers.work.is_empty(), others) {
             (true, false) => "this worker has no work to accept yet",
-            (true, true) => "this worker accepts Seiza's models only",
+            (true, true) => "this worker accepts only the processing steps that are not RC-Astro's",
             (false, false) => "this worker accepts stack builds only",
-            (false, true) => "this worker accepts stack builds and Seiza's models",
+            (false, true) => {
+                "this worker accepts stack builds and the processing steps that are not RC-Astro's"
+            }
         };
         match (&options.tools.rc_astro, problem) {
             (None, _) if !options.work.takes_rc_astro() => {

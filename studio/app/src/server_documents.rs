@@ -258,12 +258,13 @@ const LAYER_FILE_ROLE: &str = "layer-file";
 /// editor saved. Opening such a revision fetches it as a layer's file.
 const EDITED_ROLE: &str = "edited";
 
-/// The files a document's file layers show: each content once, as its
-/// SHA-256, its name, and the name of the picture's copy in its files
-/// folder.
+/// The files a document keeps in its files folder (what its file layers
+/// show, and the reference image of a background extraction): each
+/// content once, as its SHA-256, its name, and the name of the picture's
+/// copy in its files folder.
 fn layer_files(document: &Document) -> Vec<(String, String, String)> {
     let mut files: Vec<(String, String, String)> = Vec::new();
-    for (_, file) in document.file_layers() {
+    for (_, file) in document.kept_files() {
         if files.iter().all(|(sha, _, _)| *sha != file.stamp.sha256) {
             files.push((
                 file.stamp.sha256.clone(),

@@ -1,8 +1,9 @@
 //! The processing steps a stack's linear image can go through before its
 //! stretch, by category and provider.
 //!
-//! A category is what a step does: sharpen, reduce noise, remove stars. A
-//! provider is what does it: an RC-Astro tool, or one of Seiza's models. A
+//! A category is what a step does: extract the background, sharpen, reduce
+//! noise, remove stars. A provider is what does it: GraXpert, an RC-Astro
+//! tool, or one of Seiza's models. A
 //! chain runs the categories in a fixed order with at most one provider in
 //! each, so a new model is one more provider here and no new flow: the
 //! chain's cache, the worker task, the capabilities answer and the controls
@@ -102,6 +103,8 @@ pub enum Remedy {
     DownloadNoiseModel,
     /// Download ONNX Runtime and the sharpen model in Settings.
     DownloadSharpenModel,
+    /// Install GraXpert, and have it download its background model.
+    InstallGraxpert,
     /// Change where processing steps run in Settings › Workers: the only
     /// machines that have the provider are ones the placement leaves out.
     ChangePlacement,
@@ -170,6 +173,7 @@ pub fn runner(engine: Engine) -> &'static dyn StepRunner {
         Engine::SeizaSharpenModel => {
             &super::noise_model::SeizaModelEngine(super::noise_model::Model::Sharpen)
         }
+        Engine::GraXpert => &super::graxpert::GraXpertEngine,
     }
 }
 

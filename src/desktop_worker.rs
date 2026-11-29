@@ -113,12 +113,13 @@ pub async fn get_desktop_worker() -> Result<DesktopWorker, String> {
 #[tauri::command]
 pub async fn save_desktop_worker(worker: SaveDesktopWorker) -> Result<DesktopWorker, String> {
     let path = settings_path()?;
+    let saved = WorkerSettings::load(&path).map_err(|error| format!("{error:#}"))?;
+    // The desktop settings have no field for GraXpert's path: one written
+    // into the settings file by hand is kept.
+    let graxpert = saved.as_ref().and_then(|saved| saved.graxpert.clone());
     let token = match worker.token.filter(|token| !token.trim().is_empty()) {
         Some(token) => token.trim().to_string(),
-        None => WorkerSettings::load(&path)
-            .map_err(|error| format!("{error:#}"))?
-            .map(|saved| saved.token)
-            .unwrap_or_default(),
+        None => saved.map(|saved| saved.token).unwrap_or_default(),
     };
     let view = worker.settings;
     let settings = WorkerSettings {
@@ -129,6 +130,7 @@ pub async fn save_desktop_worker(worker: SaveDesktopWorker) -> Result<DesktopWor
         maps: view.maps,
         work_dir: view.work_dir,
         rc_astro: view.rc_astro,
+        graxpert,
         onnxruntime: view.onnxruntime,
         work: view.work,
         slots: view.slots,

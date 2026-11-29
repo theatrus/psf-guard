@@ -756,6 +756,7 @@ fn maps_imply_shared_files_and_must_name_both_sides() {
         maps: maps.iter().map(|map| map.to_string()).collect(),
         work_dir: None,
         rc_astro: None,
+        graxpert: None,
         onnxruntime: None,
         work: Vec::new(),
         slots: 1,
@@ -1326,4 +1327,97 @@ async fn the_controls_answer_only_with_the_secret_and_go_away_when_the_worker_qu
     client.quit().await.unwrap();
     served.await.unwrap().unwrap();
     assert!(!file.exists(), "the control file goes with the worker");
+}
+
+/// GraXpert on a remote worker: the worker offers it, the server sends a
+/// stack, the worker runs GraXpert (a stand-in here) and sends the stack
+/// back with its background taken out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_remote_worker_runs_graxpert_on_a_stack_the_server_sends() {
+    use psf_studio_core::tools::graxpert::testing::{arguments, rising_model, stand_in};
+    let tool_folder = tempfile::tempdir().unwrap();
+    let (width, height) = (32, 16);
+    let program = stand_in(
+        tool_folder.path(),
+        &rising_model(width, height, 1, 0.1, 0.2),
+    );
+    let server = server().await;
+    let work = tempfile::tempdir().unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let worker = tokio::spawn(serve(
+        WorkerOptions {
+            server: server.address.clone(),
+            token: server.secret.clone(),
+            name: "test-worker".into(),
+            files: FileAccess::default(),
+            work_dir: work.path().to_path_buf(),
+            tools: LocalTools {
+                graxpert: Some(program),
+                slots: 1,
+                ..Default::default()
+            },
+            work: WorkChoice::default(),
+            slots: 1,
+            control: WorkerControl::default(),
+        },
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    eventually("the worker connects", || connected(&server).is_some()).await;
+    // The worker's registration lists GraXpert with its version and model.
+    let board = Arc::clone(&server.state.workers.board);
+    let schema = board
+        .step_offers()
+        .into_iter()
+        .flat_map(|(_, _, offers)| offers)
+        .find(|offer| offer.provider == "graxpert")
+        .expect("the worker offers GraXpert")
+        .schema;
+    assert_eq!(schema.cli_version, "9.9.9 bge-ai 1.0.1");
+
+    // A sky with the gradient the stand-in's model has, from 0 to 50 000
+    // ADU.
+    let mut data: Vec<f32> = (0..width * height)
+        .map(|at| 50_000.0 * (0.1 + 0.2 * (at % width) as f32 / (width - 1) as f32))
+        .collect();
+    data[0] = 0.0;
+    data[width * height - 1] = 50_000.0;
+    let image = seiza_stacking::LinearImage::new(width, height, 1, data).unwrap();
+    let request = seiza_stacking::ExternalToolRequest {
+        tool: "graxpert".into(),
+        parameters: vec![(
+            "smoothing".to_string(),
+            seiza_stacking::ExternalParameterValue::Float(0.25),
+        )],
+        device: None,
+    };
+    let (ran, heard) = tokio::task::spawn_blocking(move || {
+        let mut heard = Vec::new();
+        let ran = crate::server::workers::rc_astro::run_on_board(
+            &board,
+            true,
+            &schema,
+            &request,
+            &image,
+            &[],
+            None,
+            &mut |_, worker| heard.push(worker.map(str::to_string)),
+        );
+        (ran, heard)
+    })
+    .await
+    .unwrap();
+    let processed = ran.unwrap().image;
+    assert!(heard.contains(&Some("test-worker".into())), "{heard:?}");
+    assert!(arguments(tool_folder.path()).contains("-smoothing 0.25 "));
+    // The sky is level at the model's mean, on the stack's own scale.
+    let sky = |x: usize| processed.data[5 * width + x];
+    assert!((sky(2) - sky(29)).abs() < 1.0, "{} {}", sky(2), sky(29));
+    assert!((sky(10) - 50_000.0 * 0.2).abs() < 1.0, "{}", sky(10));
+    // One download and one upload.
+    assert_eq!(server.transfers.load(Ordering::SeqCst), 2);
+
+    drop(stop);
+    worker.await.unwrap().unwrap();
 }

@@ -1,6 +1,6 @@
-//! Processing tools on linear images: RC-Astro's BlurXTerminator,
-//! NoiseXTerminator and StarXTerminator, Seiza's noise model and sharpen
-//! model, and Seiza's deconvolution.
+//! Processing tools on linear images: GraXpert's background extraction,
+//! RC-Astro's BlurXTerminator, NoiseXTerminator and StarXTerminator, Seiza's
+//! noise model and sharpen model, and Seiza's deconvolution.
 //!
 //! - [`steps`]: the categories of step and the providers of each.
 //! - [`chain`]: a chain of tools over one image, with the cache that keeps
@@ -8,6 +8,7 @@
 //! - [`deconvolution`]: deconvolution of one channel, and its cache.
 //! - [`rc_astro_program`]: finding the `rc-astro` program and reading its
 //!   tools.
+//! - [`graxpert`]: finding GraXpert and running its background extraction.
 //! - [`host`]: what offers and runs the tools ([`host::ToolHost`]): the
 //!   tools on this computer ([`host::LocalHost`]), or PSF Guard's workers.
 //!   On a host, the tools of a store's preparation
@@ -21,6 +22,7 @@
 
 pub mod chain;
 pub mod deconvolution;
+pub mod graxpert;
 pub mod host;
 pub mod rc_astro_program;
 pub mod steps;

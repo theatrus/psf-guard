@@ -1956,6 +1956,30 @@ impl Document {
             .filter_map(|layer| Some((layer, layer.source.file()?)))
     }
 
+    /// Every file the picture keeps a copy of in its files folder, each
+    /// with what reads it, in words: the file of each file layer, and the
+    /// reference image of each Background extraction step that has one.
+    /// A step that is off keeps its file too.
+    pub fn kept_files(&self) -> Vec<(String, LayerFile)> {
+        let layers = self
+            .file_layers()
+            .map(|(layer, file)| (format!("the layer {}", layer.name), file.clone()));
+        let references = self
+            .stages
+            .iter()
+            .flat_map(|stage| &stage.steps)
+            .filter_map(|step| match &step.kind {
+                StepKind::Operation { settings, .. }
+                    if step.kind.name() == super::flow_operations::BACKGROUND =>
+                {
+                    crate::background_method::reference(settings)
+                }
+                _ => None,
+            })
+            .map(|file| ("a background extraction".to_string(), file));
+        layers.chain(references).collect()
+    }
+
     /// Records the content a file layer shows now, as its followed file
     /// was copied again. Returns whether the layer is a file layer whose
     /// content changed.

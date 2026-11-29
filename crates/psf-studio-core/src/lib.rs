@@ -32,8 +32,11 @@
 //!   catalogs, Seiza's models and ONNX Runtime, which PSF Guard's
 //!   Settings and PSF Studio's Settings both do with this code.
 
-#[cfg(feature = "calibration")]
 pub mod background_method;
+pub mod background_reference;
+#[cfg(all(test, feature = "calibration"))]
+mod background_tests;
+#[cfg(feature = "calibration")]
 pub mod calibration;
 #[cfg(feature = "downloads")]
 pub mod catalog_install;

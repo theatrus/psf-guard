@@ -1718,7 +1718,7 @@ pub enum Commands {
         #[arg(
             long,
             value_name = "FILE",
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
         )]
         config: Option<String>,
 
@@ -1727,7 +1727,7 @@ pub enum Commands {
         /// Desktop app builds only.
         #[arg(
             long,
-            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "onnxruntime", "work", "slots"]
+            conflicts_with_all = ["server", "token", "name", "files", "maps", "work_dir", "rc_astro", "graxpert", "onnxruntime", "work", "slots"]
         )]
         tray: bool,
 
@@ -1764,6 +1764,13 @@ pub enum Commands {
         /// rc-astro on PATH, then the folder RC-Astro's installer uses).
         #[arg(long)]
         rc_astro: Option<String>,
+
+        /// The GraXpert program, for background extraction (defaults to
+        /// PSF_GUARD_GRAXPERT, then GraXpert on PATH, then the folder
+        /// GraXpert's installer uses). GraXpert must have downloaded its
+        /// background model: the worker never downloads it.
+        #[arg(long, value_name = "PATH")]
+        graxpert: Option<String>,
 
         /// The library of an ONNX Runtime you installed for the noise
         /// model and the sharpen model, or the folder that contains it

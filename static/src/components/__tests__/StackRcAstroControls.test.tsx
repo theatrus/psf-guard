@@ -177,6 +177,57 @@ describe('StackRcAstroControls', () => {
     expect(within(card).getAllByRole('combobox')).toHaveLength(1);
   });
 
+  it('offers GraXpert as the background extraction, first in the chain, with its settings', async () => {
+    const graxpertSchema = {
+      schema_version: 6,
+      cli_version: '3.1.0 bge-ai 1.0.1',
+      key: 'graxpert',
+      name: 'GraXpert',
+      ml_version: null,
+      licensed: true,
+      license_message: null,
+      parameters: [
+        { name: 'smoothing', flag: '-smoothing', label: 'Smoothing', description: 'How smooth the background model is',
+          kind: { type: 'float', default: 0, min: 0, max: 1 } },
+        { name: 'division', flag: '-correction', label: 'Correct by division', description: 'Divide by the model',
+          kind: { type: 'bool', default: false } },
+      ],
+    };
+    server.use(http.get('/api/tools/rc-astro', () => ok({
+      ...listed,
+      tools: [...listed.tools, graxpertSchema],
+      // After the others, as a server may list them in any order.
+      providers: [...listed.providers, provider('background', graxpertSchema)],
+    })));
+    const onChange = vi.fn();
+    const props = { label: 'R', disabled: false, onChange };
+    const { rerender } = render(<StackRcAstroControls {...props} config={null} />,
+      { wrapper: wrapper() });
+    const card = await screen.findByRole('region', { name: 'R processing tools' });
+    expect(within(card).getAllByRole('group').map((group) => group.getAttribute('aria-label')))
+      .toEqual(['Background extraction', 'Sharpening', 'Noise reduction', 'Star removal']);
+    const background = within(card).getByRole('group', { name: 'Background extraction' });
+    fireEvent.click(within(background).getByRole('checkbox', { name: 'GraXpert' }));
+    expect(onChange).toHaveBeenLastCalledWith({ steps: [{ tool: 'graxpert', parameters: {} }] });
+
+    // With sharpening chosen first, the stored chain still starts with
+    // the background extraction.
+    rerender(<StackRcAstroControls {...props} config={{ steps: [{ tool: 'bxt', parameters: {} }] }} />);
+    fireEvent.click(within(background).getByRole('checkbox', { name: 'GraXpert' }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'graxpert', parameters: {} }, { tool: 'bxt', parameters: {} }],
+    });
+
+    rerender(<StackRcAstroControls {...props} config={{ steps: [{ tool: 'graxpert', parameters: {} }] }} />);
+    const smoothing = within(background).getByRole('spinbutton', { name: 'Smoothing' });
+    expect(smoothing).toHaveValue(0);
+    fireEvent.change(smoothing, { target: { value: '0.4' } });
+    expect(onChange).toHaveBeenLastCalledWith({
+      steps: [{ tool: 'graxpert', parameters: { smoothing: 0.4 } }],
+    });
+    expect(within(background).getByRole('checkbox', { name: 'Correct by division' })).not.toBeChecked();
+  });
+
   it('adds and removes a step with the checkbox of a single provider', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok(listed)));
     const onChange = vi.fn();

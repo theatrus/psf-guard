@@ -680,6 +680,7 @@ mod tests {
         assert_eq!(crate::studio::TOOL_PROVIDERS.len(), PROVIDERS.len());
         for provider in PROVIDERS {
             let wanted = match provider.category {
+                Category::Background => op::BACKGROUND,
                 Category::Sharpen => op::SHARPENING,
                 Category::Denoise => op::NOISE_REDUCTION,
                 Category::StarRemoval => op::STAR_REMOVAL,

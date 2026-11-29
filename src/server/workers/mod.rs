@@ -222,6 +222,7 @@ impl Workers {
 pub(crate) fn local_tools() -> LocalTools {
     LocalTools {
         rc_astro: crate::remote_work::rc_astro::locate(None),
+        graxpert: crate::remote_work::graxpert::locate(None),
         seiza_models: Some(local_seiza_models()),
         compute: LOCAL_COMPUTE
             .read()

@@ -128,7 +128,7 @@ export default function ProcessingToolsSettings({
         <div>
           <h3 id="processing-tools-title">Processing tools</h3>
           <p>
-            The tools that sharpen a stack, reduce its noise and remove its stars.
+            The tools that extract a stack’s background, sharpen it, reduce its noise and remove its stars.
             {seiza && ' PSF Guard downloads ONNX Runtime and Seiza’s models only when you click Download.'}
           </p>
         </div>

@@ -337,6 +337,39 @@ describe('ProcessingToolsSettings', () => {
     expect(row('sharpen-model').getByText('no backend here is on its card')).toBeInTheDocument();
   });
 
+  it('lists GraXpert first, under Background extraction, ready or with what is missing', async () => {
+    const graxpert = (state: 'ready' | 'not_installed') => ({
+      category: 'background' as const, provider: 'graxpert', name: 'GraXpert', state,
+      ...(state === 'ready'
+        ? { version: '3.1.0 bge-ai 1.0.1', this_server: false, workers: ['studio'] }
+        : { reason: 'GraXpert with a background model is not installed on this server or on a connected worker.',
+          remedy: 'install_graxpert' as const, this_server: false, workers: [] }),
+    });
+    const listed = (state: 'ready' | 'not_installed'): RcAstroCapabilities => {
+      const all = answer(seizaReady, true);
+      return { ...all, providers: [...all.providers!, graxpert(state)] };
+    };
+    server.use(http.get('/api/tools/rc-astro', () => ok(listed('not_installed'))));
+    const first = render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+    await screen.findByText('GraXpert');
+    expect(row('graxpert').getByText('Not installed')).toBeInTheDocument();
+    expect(row('graxpert').getByText('Background extraction')).toBeInTheDocument();
+    expect(row('graxpert').getByText(/with a background model is not installed/)).toBeInTheDocument();
+    // PSF Guard downloads nothing for GraXpert.
+    expect(row('graxpert').queryByRole('button')).toBeNull();
+    // Background extraction is the first thing a chain does, so it is
+    // listed first whatever order the server sends.
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-provider]')];
+    expect(rows[0].dataset.provider).toBe('graxpert');
+    first.unmount();
+
+    server.use(http.get('/api/tools/rc-astro', () => ok(listed('ready'))));
+    render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+    await screen.findByText('GraXpert');
+    expect(row('graxpert').getByText('Ready')).toBeInTheDocument();
+    expect(row('graxpert').getByText('Background extraction · 3.1.0 bge-ai 1.0.1 · on studio')).toBeInTheDocument();
+  });
+
   it('lists the RC-Astro tools of a server that sends no provider list', async () => {
     server.use(http.get('/api/tools/rc-astro', () => ok({
       available: true,

@@ -500,6 +500,19 @@ impl Studio {
                     .map(|()| json!({ "started": true })),
                 None => Err("`path` (an image file) is needed".to_string()),
             },
+            // Makes the image file at `path` the reference image of the
+            // Background extraction step `step`, whose method is
+            // Multiscale: the file is copied into the picture's folder,
+            // and plate solved when its header has no plate solution,
+            // before this answers. With no `path`, the step's reference
+            // image is removed.
+            "set_background_reference" => uuid_param(params, "step").and_then(|step| {
+                self.background_reference_from(step, params["path"].as_str().map(Path::new))
+                    .map(|()| {
+                        self.refresh_canvas();
+                        json!({ "status": self.run_status() })
+                    })
+            }),
             // Exports a picture for an external editor and adds the layer
             // that shows the file: the final picture, or with `row` what
             // the selected row's pane shows. With `layer`, the file that

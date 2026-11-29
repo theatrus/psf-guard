@@ -9,7 +9,8 @@
 //! and whether colors are calibrated.
 
 use crate::channels::{
-    line_channel, ChannelContinuum, LinearProgram, LinearStep, LinearTools, RegisteredChannels,
+    line_channel, BackgroundReference, ChannelContinuum, LinearProgram, LinearStep, LinearTools,
+    RegisteredChannels,
 };
 use crate::color::{
     interleave, role_name, stretch_for_display, unscreen, EmissionProcessing, StackColorRole,
@@ -149,7 +150,8 @@ where
 
     // The Linear steps that change the channels, in the document's order.
     // Without tools, the tool and deconvolution steps are left to run later.
-    let (steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
+    let (mut steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
+    place_references(&mut steps, folder, report)?;
     let inputs: Vec<_> = stacks
         .iter()
         .map(|stack| (stack.role, stack.path.as_path()))
@@ -265,7 +267,17 @@ where
             }
             _ => "another model".to_string(),
         };
-        report(&format!("  {role:?} background: {model}"));
+        let against = match fit.diagnostics.reference_scale.as_deref() {
+            None => String::new(),
+            Some(scales) if scales.iter().any(|scale| *scale != 0.0) => format!(
+                ", against the reference image at {:.4} of its brightness",
+                scales[0]
+            ),
+            Some(_) => ", from the image alone: the reference image shows no structure the two \
+                        share"
+                .to_string(),
+        };
+        report(&format!("  {role:?} background: {model}{against}"));
     }
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     write_atomically(
@@ -993,6 +1005,49 @@ pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
     Ok(document)
 }
 
+/// Places the reference image of each background extraction that has one
+/// on the picture's grid, from the picture's sources folder: see
+/// [`crate::background_reference`].
+pub(crate) fn place_references<T>(
+    steps: &mut [LinearStep<T>],
+    sources: &Path,
+    report: &dyn Fn(&str),
+) -> Result<()> {
+    for step in steps {
+        let LinearStep::Background {
+            reference: Some(reference),
+            ..
+        } = step
+        else {
+            continue;
+        };
+        #[cfg(feature = "calibration")]
+        {
+            let placed = crate::background_reference::place(
+                sources,
+                &reference.file,
+                reference.solution.as_ref(),
+            )
+            .map_err(anyhow::Error::msg)?;
+            report(&format!(
+                "  Reference image {}: covers {:.0} % of the picture",
+                reference.file.name,
+                100.0 * placed.covered
+            ));
+            reference.placed = Some(std::sync::Arc::new(placed));
+        }
+        #[cfg(not(feature = "calibration"))]
+        {
+            let _ = (sources, report);
+            bail!(
+                "this build reads no plate solutions, so the reference image {} cannot be placed",
+                reference.file.name
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The document's Linear steps that change the stacks' samples, in its
 /// order, as preparing a store runs them: each tool step, deconvolution and
 /// background extraction that is on. A color group's tool runs on the
@@ -1041,16 +1096,43 @@ pub fn linear_steps<T: DeserializeOwned>(
             None => name.to_string(),
         };
         if name == op::BACKGROUND {
+            // A color group's background extraction is of each of the
+            // group's stacks.
             let roles: Vec<StackColorRole> = match &step.band {
                 None => roles.to_vec(),
-                Some(band) => role_of(band).into_iter().collect(),
+                Some(band) => members_of(band),
             };
+            if roles.is_empty() {
+                continue;
+            }
             let extraction = serde_json::from_value(settings.clone())
                 .with_context(|| format!("the settings of {}", what()))?;
+            // A tool that extracts the background is left to run later
+            // with the other tools, and the step with it.
+            let tool = match crate::background_method::tool(settings) {
+                Some(_) if !tools => {
+                    skipped.insert(step.id);
+                    continue;
+                }
+                Some(tool) => Some(
+                    serde_json::from_value(tool.clone())
+                        .with_context(|| format!("the tool of {}", what()))?,
+                ),
+                None => None,
+            };
+            let reference = crate::background_method::reference(settings).map(|file| {
+                Box::new(BackgroundReference {
+                    file,
+                    solution: crate::background_method::reference_solution(settings).cloned(),
+                    placed: None,
+                })
+            });
             steps.push(LinearStep::Background {
                 step: step.id,
                 roles,
                 extraction,
+                tool,
+                reference,
             });
         } else if name == op::DECONVOLUTION {
             // A color group's deconvolution deconvolves each of its stacks
@@ -1683,6 +1765,8 @@ mod tests {
             step: uuid::Uuid::new_v4(),
             roles: roles.to_vec(),
             extraction: background(1.0, vec![drawn.clone()]),
+            tool: None,
+            reference: None,
         }];
         let prepared = RegisteredChannels::prepare(
             &[(roles[0], ha.as_path()), (roles[1], oiii.as_path())],
@@ -1746,6 +1830,8 @@ mod tests {
             step: uuid::Uuid::new_v4(),
             roles: roles.to_vec(),
             extraction,
+            tool: None,
+            reference: None,
         }];
         let prepared = RegisteredChannels::prepare(
             &[(roles[0], ha.as_path())],
@@ -1790,6 +1876,8 @@ mod tests {
             step: uuid::Uuid::new_v4(),
             roles: roles.to_vec(),
             extraction: background(0.5, Vec::new()),
+            tool: None,
+            reference: None,
         }];
         let mut prepared = RegisteredChannels::prepare(
             &[(roles[0], ha.as_path())],

@@ -91,8 +91,8 @@ function hasInvalidNumbers(processing: StackColorProcessing): boolean {
 }
 
 /** The categories that run on the color channels together: any provider
- *  that sharpens or reduces noise. Star removal runs on the channel stacks
- *  only. */
+ *  that sharpens or reduces noise. Background extraction and star removal
+ *  run on the channel stacks only. */
 const colorChannelCategories = ['sharpen', 'denoise'] as const;
 
 /** On the color channels, BlurXTerminator starts in Correct only mode when

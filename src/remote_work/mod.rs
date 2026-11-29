@@ -5,6 +5,7 @@
 //! This module holds what both sides share: the wire protocol, and how each
 //! kind of task runs on whichever worker claims it.
 
+pub mod graxpert;
 pub mod noise_model;
 pub mod protocol;
 pub mod rc_astro;
@@ -21,6 +22,9 @@ use protocol::TaskKind;
 #[derive(Clone, Default)]
 pub struct LocalTools {
     pub rc_astro: Option<seiza_stacking::RcAstroCli>,
+    /// GraXpert, when it is installed here: the provider of background
+    /// extraction steps.
+    pub graxpert: Option<graxpert::GraXpert>,
     /// What runs Seiza's models here: the noise model and the sharpen
     /// model. `None` on a worker that leaves them out.
     pub seiza_models: Option<Arc<dyn noise_model::Engine>>,
@@ -65,6 +69,7 @@ impl LocalTools {
         let mut steps = Vec::new();
         let mut problem = None;
         for engine in [
+            steps::Engine::GraXpert,
             steps::Engine::RcAstro,
             steps::Engine::SeizaSharpenModel,
             steps::Engine::SeizaNoiseModel,
@@ -137,6 +142,8 @@ pub struct WorkChoice {
     stack: bool,
     /// Which of Seiza's models it runs.
     models: Vec<noise_model::Model>,
+    /// Whether it runs GraXpert.
+    graxpert: bool,
 }
 
 impl Default for WorkChoice {
@@ -145,19 +152,20 @@ impl Default for WorkChoice {
             rc_astro_tools: None,
             stack: true,
             models: noise_model::Model::ALL.to_vec(),
+            graxpert: true,
         }
     }
 }
 
 /// The `--work` choices, for the command's help and its errors.
 pub const WORK_CHOICES: &str = "stack, processing or rc-astro (every processing step), \
-     noise-model, sharpen-model, bxt, nxt or sxt";
+     graxpert, noise-model, sharpen-model, bxt, nxt or sxt";
 
 impl WorkChoice {
     /// Read `--work` values: `processing`, or `rc-astro` as it was called
     /// when RC-Astro's tools were the only providers, takes every
-    /// processing step; a provider's key, such as `bxt`, `noise-model` or
-    /// `sharpen-model`, takes that provider.
+    /// processing step; a provider's key, such as `bxt`, `graxpert`,
+    /// `noise-model` or `sharpen-model`, takes that provider.
     pub fn parse(values: &[String]) -> Result<Self, String> {
         if values.is_empty() {
             return Ok(Self::default());
@@ -165,6 +173,7 @@ impl WorkChoice {
         let mut tools = Vec::new();
         let mut stack = false;
         let mut models = Vec::new();
+        let mut graxpert = false;
         for value in values {
             let value = value.trim().to_ascii_lowercase();
             match value.as_str() {
@@ -174,7 +183,9 @@ impl WorkChoice {
                 "rc-astro" | "processing" => {
                     tools.extend(rc_astro::TOOLS.iter().map(|tool| tool.to_string()));
                     models.extend(noise_model::Model::ALL);
+                    graxpert = true;
                 }
+                graxpert::KEY => graxpert = true,
                 tool if rc_astro::TOOLS.contains(&tool) => tools.push(tool.to_string()),
                 key => match noise_model::Model::from_tool(key) {
                     Some(model) => models.push(model),
@@ -189,12 +200,13 @@ impl WorkChoice {
             rc_astro_tools: Some(tools),
             stack,
             models,
+            graxpert,
         })
     }
 
     /// The processing steps only, as this server's own worker takes: the
-    /// RC-Astro tools and Seiza's models. This server stacks its builds
-    /// in process.
+    /// RC-Astro tools, Seiza's models and GraXpert. This server stacks its
+    /// builds in process.
     pub fn processing_only() -> Self {
         Self {
             stack: false,
@@ -217,6 +229,7 @@ impl WorkChoice {
             Some(steps::Engine::RcAstro) => self.takes_rc_astro_tool(provider),
             Some(steps::Engine::SeizaNoiseModel) => self.takes_model(noise_model::Model::Noise),
             Some(steps::Engine::SeizaSharpenModel) => self.takes_model(noise_model::Model::Sharpen),
+            Some(steps::Engine::GraXpert) => self.graxpert,
             None => false,
         }
     }
@@ -511,6 +524,47 @@ mod tests {
         );
         assert_eq!(providers(&offers(both.clone(), &["processing"])).len(), 2);
         assert!(providers(&offers(both, &["stack"])).is_empty());
+    }
+
+    #[test]
+    fn a_worker_offers_graxpert_as_the_background_extraction_when_it_has_it() {
+        use psf_studio_core::tools::graxpert::testing::{rising_model, stand_in};
+        let folder = tempfile::tempdir().unwrap();
+        let program = stand_in(folder.path(), &rising_model(4, 4, 1, 0.1, 0.2));
+        let offers = |work: &[&str]| {
+            let work: Vec<String> = work.iter().map(|choice| choice.to_string()).collect();
+            LocalTools {
+                graxpert: Some(program.clone()),
+                slots: 1,
+                ..Default::default()
+            }
+            .offers(4, &WorkChoice::parse(&work).unwrap())
+            .0
+        };
+        let providers = |offers: &protocol::Offers| -> Vec<(steps::Category, String)> {
+            offers
+                .steps
+                .iter()
+                .map(|offer| (offer.category, offer.provider.clone()))
+                .collect()
+        };
+        let graxpert = [(steps::Category::Background, "graxpert".to_string())];
+        let offered = offers(&[]);
+        assert_eq!(providers(&offered), graxpert);
+        // GraXpert's version and background model identify a result.
+        assert_eq!(offered.steps[0].schema.cli_version, "9.9.9 bge-ai 1.0.1");
+        // It is no RC-Astro tool: a server older than providers is told of
+        // none.
+        assert!(offered.rc_astro.is_empty());
+        // `--work` takes it by name, with every processing step, and with
+        // the choice that was RC-Astro's alone; other choices leave it out.
+        for work in [["graxpert"], ["processing"], ["rc-astro"]] {
+            assert_eq!(providers(&offers(&work)), graxpert, "{work:?}");
+        }
+        for work in [["stack"], ["bxt"], ["noise-model"]] {
+            assert!(providers(&offers(&work)).is_empty(), "{work:?}");
+        }
+        assert!(WORK_CHOICES.contains("graxpert"));
     }
 
     #[test]

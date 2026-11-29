@@ -235,6 +235,15 @@ fn tools() -> Value {
             }), &["path"]),
         },
         {
+            "name": "studio_set_background_reference",
+            "description": "Makes the image file at `path` (FITS, XISF or TIFF) the reference image of the Background extraction step `step`, whose method must be Multiscale (set it with studio_set_step: `{\"config\": {\"model\": {\"kind\": \"multiscale\", \"scale\": 0.125, \"smoothness\": 0.5, \"protection\": 1.0}}}`). The picture keeps its own copy of the file. A file whose header has no plate solution is plate solved from its stars before this answers, which can take a minute; one that cannot be solved is refused, and the error says why. The reference is used when the tools run (studio_run_tools): it is placed on the picture by its plate solution, and the background is fitted to what the picture has and the reference has not. Without `path`, the step's reference image is removed.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "path": { "type": "string" }
+            }), &["step"]),
+        },
+        {
             "name": "studio_open_in_editor",
             "description": "Exports the final picture as a 16-bit TIFF of the whole frame beside the document and adds a layer on top of every layer that shows the file, as Open in external editor does; with `row` true, what the selected row's pane shows. With `layer`, a file layer's id, there is no export: the answer is the file that layer follows. The file opens in its default app only with `launch` true; without it, write the file yourself and the layer shows the new content. Answers with the file's path. Follow it with studio_wait_idle.",
             "inputSchema": object(json!({
@@ -547,6 +556,11 @@ impl Server {
                 self.instance(arguments)?,
                 "add_file_layer",
                 json!({ "path": arguments["path"], "name": arguments["name"] }),
+            ),
+            "studio_set_background_reference" => forward(
+                self.instance(arguments)?,
+                "set_background_reference",
+                json!({ "step": arguments["step"], "path": arguments["path"] }),
             ),
             "studio_open_in_editor" => forward(
                 self.instance(arguments)?,

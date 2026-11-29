@@ -86,7 +86,8 @@ pub fn step_channel(channel: &str, step: uuid::Uuid) -> String {
 /// key. PSF Guard's providers (`remote_work::steps::PROVIDERS`) list the
 /// same, and a test there holds the two together. The order is the order
 /// one chain runs its tools in.
-pub const TOOL_PROVIDERS: [(&str, &str); 5] = [
+pub const TOOL_PROVIDERS: [(&str, &str); 6] = [
+    ("graxpert", op::BACKGROUND),
     ("bxt", op::SHARPENING),
     ("sharpen-model", op::SHARPENING),
     ("nxt", op::NOISE_REDUCTION),
@@ -156,6 +157,11 @@ pub fn tool_of(step: &StepRecord) -> Option<&Value> {
 /// input when the store is prepared; as a layer's own step or a Finish
 /// step it runs on that layer, or on the picture up to it, as Studio
 /// renders them.
+///
+/// A tool that extracts the background, such as GraXpert, makes a
+/// Background extraction step with the tool as its method
+/// ([`crate::background_method`]), so the step has a strength and its
+/// place in the order as any background extraction has.
 pub fn tool_step(mut tool: Value) -> StepRecord {
     // Chains written by older builds name the provider `tool`.
     if tool.get("provider").is_none()
@@ -169,6 +175,11 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
             .or_insert_with(|| Value::Object(Map::new()));
     }
     let provider = tool["provider"].as_str().unwrap_or_default().to_string();
+    if tool_operation(&provider) == op::BACKGROUND {
+        let mut settings = serde_json::json!({ "config": {} });
+        settings[crate::background_method::TOOL_KEY] = tool;
+        return operation(op::BACKGROUND, Accepts::Linear, &settings);
+    }
     operation(tool_operation(&provider), Accepts::Either, &tool)
 }
 
@@ -183,7 +194,9 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     }
     let band = step.band.as_deref();
     if step.kind.name() == op::BACKGROUND {
-        return band.is_none_or(|band| band == channel);
+        return band.is_none_or(|band| {
+            band == channel || color_group_of(channel).is_some_and(|(group, _)| group == band)
+        });
     }
     if !is_tool_step(step) && step.kind.name() != op::DECONVOLUTION {
         return false;
@@ -832,10 +845,56 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
             Ok(())
         };
         match operation.as_str() {
+            // A background a tool extracts is the first step of each
+            // channel's chain in PSF Guard, where the tool is a provider
+            // like any other.
+            op::BACKGROUND if crate::background_method::tool(value).is_some() => {
+                let tool = &value[crate::background_method::TOOL_KEY];
+                // Every input, one input, or each input of a color group.
+                let inputs = document.channels();
+                let group = step.band.as_deref().and_then(|band| {
+                    COLOR_GROUPS
+                        .iter()
+                        .find(|(group, _)| *group == band)
+                        .map(|(_, members)| *members)
+                });
+                let bands: Vec<String> = match (&step.band, group) {
+                    (None, _) => inputs,
+                    (Some(_), Some(members)) => inputs
+                        .into_iter()
+                        .filter(|input| members.contains(&input.as_str()))
+                        .collect(),
+                    (Some(band), None) => vec![band.clone()],
+                };
+                let map = per_channel
+                    .entry("input_rc_astro".to_string())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                for band in bands.into_iter().filter(|band| !band.contains('@')) {
+                    let Value::Object(map) = &mut *map else {
+                        break;
+                    };
+                    let chain = map
+                        .entry(band)
+                        .or_insert_with(|| serde_json::json!({ "steps": [] }));
+                    if let Some(tools) = chain["steps"].as_array_mut()
+                        && !tools.iter().any(|other| {
+                            tool_operation(other["provider"].as_str().unwrap_or(""))
+                                == op::BACKGROUND
+                        })
+                    {
+                        tools.insert(0, tool.clone());
+                    }
+                }
+            }
             // PSF Guard's settings hold one background for every channel. A
-            // channel's own background step is Studio's.
+            // channel's own background step is Studio's, and so is a
+            // reference image.
             op::BACKGROUND if step.band.is_none() => {
-                settings.insert("background_extraction".to_string(), value.clone());
+                let mut value = value.clone();
+                if let Some(map) = value.as_object_mut() {
+                    map.remove(crate::background_method::REFERENCE_KEY);
+                }
+                settings.insert("background_extraction".to_string(), value);
             }
             op::BACKGROUND => {}
             op::FOLLOW_CHANNELS => {

@@ -958,6 +958,18 @@ impl Studio {
         self.tools.document.as_deref()
     }
 
+    /// Why this computer cannot run the tool whose key is `key`, when it
+    /// cannot. `None` for a tool that can run, and while the tools are
+    /// still being listed.
+    pub(super) fn tool_problem(&self, key: &str) -> Option<String> {
+        self.tools
+            .tools
+            .iter()
+            .find(|tool| tool.key == key)?
+            .unavailable
+            .clone()
+    }
+
     pub(super) fn store_path(&self) -> Option<&std::path::Path> {
         self.tools.store.as_deref()
     }

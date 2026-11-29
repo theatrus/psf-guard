@@ -2020,6 +2020,7 @@ pub fn main() -> Result<()> {
             maps,
             work_dir,
             rc_astro,
+            graxpert,
             onnxruntime,
             work,
             slots,
@@ -2036,7 +2037,7 @@ pub fn main() -> Result<()> {
             } else if config.is_some() {
                 crate::commands::worker::run(WorkerLaunch::Settings(settings_path()?))?;
             } else {
-                crate::commands::worker::run(WorkerLaunch::Arguments(
+                crate::commands::worker::run(WorkerLaunch::Arguments(Box::new(
                     crate::commands::worker::WorkerArgs {
                         server: server.expect("clap requires --server"),
                         token,
@@ -2045,11 +2046,12 @@ pub fn main() -> Result<()> {
                         maps,
                         work_dir,
                         rc_astro,
+                        graxpert,
                         onnxruntime,
                         work,
                         slots,
                     },
-                ))?;
+                )))?;
             }
         }
         Commands::RcAstro { action } => {

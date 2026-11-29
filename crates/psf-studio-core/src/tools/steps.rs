@@ -1,9 +1,9 @@
 //! The processing steps a stack's linear image can go through before its
 //! stretch, by category and provider.
 //!
-//! A category is what a step does: sharpen, reduce noise, remove stars. A
-//! provider is what does it: an RC-Astro tool, or one of Seiza's models. A
-//! chain runs the categories in a fixed order with at most one provider in
+//! A category is what a step does: extract the background, sharpen, reduce
+//! noise, remove stars. A provider is what does it: GraXpert, an RC-Astro
+//! tool, or one of Seiza's models. A chain runs the categories in a fixed order with at most one provider in
 //! each, so a new model is one more provider here and no new flow: the
 //! chain's cache, PSF Guard's worker tasks and capabilities answer, and PSF
 //! Studio's tool list all read this list.
@@ -14,17 +14,26 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Category {
+    /// Taking the sky's background out: first, so every later tool works
+    /// on a level sky.
+    Background,
     Sharpen,
     Denoise,
     StarRemoval,
 }
 
 impl Category {
-    pub const ALL: [Category; 3] = [Self::Sharpen, Self::Denoise, Self::StarRemoval];
+    pub const ALL: [Category; 4] = [
+        Self::Background,
+        Self::Sharpen,
+        Self::Denoise,
+        Self::StarRemoval,
+    ];
 
     /// The category as a person reads it.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Background => "Background extraction",
             Self::Sharpen => "Sharpening",
             Self::Denoise => "Noise reduction",
             Self::StarRemoval => "Star removal",
@@ -42,6 +51,8 @@ pub enum Engine {
     SeizaNoiseModel,
     /// Seiza's sharpen model, through ONNX Runtime.
     SeizaSharpenModel,
+    /// GraXpert's command line: see [`super::graxpert`].
+    GraXpert,
 }
 
 /// One provider of one category.
@@ -68,7 +79,13 @@ pub const SHARPEN_MODEL_NAME: &str = "Seiza sharpen model";
 
 /// Every provider, in the order a chain runs their categories and a picker
 /// lists them.
-pub const PROVIDERS: [Provider; 5] = [
+pub const PROVIDERS: [Provider; 6] = [
+    Provider {
+        key: super::graxpert::KEY,
+        category: Category::Background,
+        name: super::graxpert::NAME,
+        engine: Engine::GraXpert,
+    },
     Provider {
         key: "bxt",
         category: Category::Sharpen,
@@ -163,6 +180,14 @@ mod tests {
         assert_eq!(sharpeners, ["bxt", "sharpen-model"]);
         assert!(!is_rc_astro("sharpen-model"));
         assert_eq!(category_of("gxt"), None);
+        // GraXpert extracts the background, which a chain does first.
+        assert_eq!(PROVIDERS[0].key, "graxpert");
+        assert_eq!(category_of("graxpert"), Some(Category::Background));
+        assert!(!is_rc_astro("graxpert"));
+        assert_eq!(
+            serde_json::to_string(&Category::Background).unwrap(),
+            "\"background\""
+        );
         // The stored spelling of a category.
         assert_eq!(
             serde_json::to_string(&Category::StarRemoval).unwrap(),

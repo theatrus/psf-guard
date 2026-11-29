@@ -54,8 +54,22 @@ pub(super) fn tool_that_cannot_run(host: &LocalHost, picture: &Document) -> Opti
         .stage(StageKind::Linear)
         .steps
         .iter()
-        .filter(|step| step.enabled && is_tool_step(step))
-        .filter_map(|step| tool_of(step)?["provider"].as_str())
+        .filter(|step| step.enabled)
+        .filter_map(|step| {
+            if is_tool_step(step) {
+                return tool_of(step)?["provider"].as_str();
+            }
+            // A Background extraction step whose method is a tool, such
+            // as GraXpert.
+            match &step.kind {
+                crate::studio_model::StepKind::Operation { settings, .. }
+                    if step.kind.name() == crate::studio_model::flow_operations::BACKGROUND =>
+                {
+                    psf_studio_core::background_method::tool(settings)?["provider"].as_str()
+                }
+                _ => None,
+            }
+        })
         .find_map(|provider| host.schema(provider).err())
 }
 
@@ -156,6 +170,7 @@ pub(super) fn prepare_from_sources(
         Ok(None) => {}
         Err(why) => set_line(run, &format!("Not plate solved: {why}")),
     }
+
     prepare(host, &stacks, &picture, &folder, store, missing, run)
         .map(|_| ())
         .map_err(said)
@@ -181,6 +196,34 @@ mod tests {
         assert!(why.contains("rc-astro program was not found"), "{why}");
         // A tool that is turned off is not asked for.
         picture.set_step_enabled(id, false);
+        assert_eq!(tool_that_cannot_run(&host, &picture), None);
+    }
+
+    #[test]
+    fn a_background_extraction_by_graxpert_is_found_when_graxpert_is_missing() {
+        use crate::studio_model::{flow_operations, tool_step, StageKind};
+        use psf_studio_core::background_method::{set_method, Method};
+        // A host with no GraXpert.
+        let host = LocalHost::with_rc_astro(None);
+        let mut picture = Document::new("test");
+        // GraXpert as a tool makes a Background extraction step with
+        // GraXpert as its method.
+        let step = tool_step(serde_json::json!({ "provider": "graxpert", "parameters": {} }))
+            .for_band("red");
+        assert_eq!(step.kind.name(), flow_operations::BACKGROUND);
+        let id = step.id;
+        picture
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+        let why = tool_that_cannot_run(&host, &picture).unwrap();
+        assert!(why.contains("GraXpert was not found"), "{why}");
+        // Seiza's own methods need no tool.
+        let mut settings = match &picture.step(id).unwrap().1.kind {
+            crate::studio_model::StepKind::Operation { settings, .. } => settings.clone(),
+            crate::studio_model::StepKind::Heal { .. } => unreachable!(),
+        };
+        set_method(&mut settings, Method::Multiscale);
+        picture.set_step_settings(id, settings);
         assert_eq!(tool_that_cannot_run(&host, &picture), None);
     }
 

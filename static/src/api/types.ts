@@ -1408,12 +1408,13 @@ export interface ExternalToolSchema {
 }
 
 /** The kinds of processing step, in the order a chain runs them. */
-export type ProcessingCategory = 'sharpen' | 'denoise' | 'star_removal';
+export type ProcessingCategory = 'background' | 'sharpen' | 'denoise' | 'star_removal';
 
 /** One tool that can fill a category, and whether it can run. */
 export interface ProcessingProvider {
   category: ProcessingCategory;
-  /** The step's key: `bxt`, `sharpen-model`, `nxt`, `noise-model`, `sxt`. */
+  /** The step's key: `graxpert`, `bxt`, `sharpen-model`, `nxt`,
+   *  `noise-model`, `sxt`. */
   provider: string;
   name: string;
   /** `excluded`: only machines that Settings › Workers keeps processing
@@ -1422,7 +1423,7 @@ export interface ProcessingProvider {
   /** Why it cannot run, with what to do about it. */
   reason?: string;
   remedy?: 'install_rc_astro' | 'license' | 'download_noise_model' | 'download_sharpen_model'
-    | 'change_placement';
+    | 'install_graxpert' | 'change_placement';
   /** The version the next run uses, for display. */
   version?: string;
   /** Present when some machine has the provider. */

@@ -509,10 +509,12 @@ pub struct LocalHost {
 
 impl LocalHost {
     /// The tools on this computer. rc-astro is looked for as
-    /// [`super::rc_astro_program::locate`] does; `identity` is how the
-    /// program identifies itself to rc-astro, such as `psf-studio-0.15.0`.
+    /// [`super::rc_astro_program::locate`] does, and GraXpert as
+    /// [`super::graxpert::locate`] does; `identity` is how the program
+    /// identifies itself to rc-astro, such as `psf-studio-0.15.0`.
     pub fn new(identity: &str) -> Self {
         Self::with_rc_astro(super::rc_astro_program::locate(None, identity))
+            .with_engine(Box::new(super::graxpert::GraXpertTool::found()))
     }
 
     /// The tools of one rc-astro program, or of none.
@@ -605,6 +607,8 @@ impl ToolHost for LocalHost {
             Engine::SeizaNoiseModel | Engine::SeizaSharpenModel => {
                 Err(format!("{} does not run in this program yet", known.name))
             }
+            // A host made without GraXpert's engine has no GraXpert.
+            Engine::GraXpert => Err(super::graxpert::not_installed()),
         }
     }
 
@@ -784,8 +788,15 @@ mod tests {
                 assert!(why.contains("rc-astro program was not found"), "{why}");
             }
         }
-        assert_eq!(listed[0]["key"], "bxt");
-        assert_eq!(listed[0]["category"], "sharpen");
+        // Background extraction is the first thing a chain does.
+        assert_eq!(listed[0]["key"], "graxpert");
+        assert_eq!(listed[0]["category"], "background");
+        assert!(listed[0]["unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("GraXpert was not found"));
+        assert_eq!(listed[1]["key"], "bxt");
+        assert_eq!(listed[1]["category"], "sharpen");
         assert!(host.schema("gxt").unwrap_err().contains("unknown"));
     }
 

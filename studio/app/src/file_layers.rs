@@ -166,7 +166,11 @@ impl FileLayers {
 /// hash of the bytes the picture has, even when an editor writes `source`
 /// again meanwhile. The copy is written under a temporary name and renamed
 /// into place.
-fn take_in(source: &Path, folder: &Path, name: &str) -> Result<(FileStamp, bool), String> {
+pub(super) fn take_in(
+    source: &Path,
+    folder: &Path,
+    name: &str,
+) -> Result<(FileStamp, bool), String> {
     let said = |error: std::io::Error| format!("{}: {error}", source.display());
     let (_, modified_nanos) = size_and_time(source).map_err(|error| error.to_string())?;
     std::fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;

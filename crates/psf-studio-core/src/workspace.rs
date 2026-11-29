@@ -32,7 +32,7 @@ use crate::prepare::{
     clipped_file_name, stack_file_name, stacks_of_sources, write_atomically, PATHS_FILE,
     SOURCES_FILE,
 };
-use crate::studio::{layer_files_folder, Document, LayerSource};
+use crate::studio::{layer_files_folder, Document};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -212,13 +212,11 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
             content: Content::File(link),
         });
     }
-    // Each file once, however many layers show it.
+    // Each file once, however many layers show it: the files of the file
+    // layers, and the reference image of a background extraction.
     let folder = layer_files_folder(document);
     let mut stored: Vec<String> = Vec::new();
-    for layer in parsed.layers() {
-        let LayerSource::File { file } = &layer.source else {
-            continue;
-        };
+    for (reader, file) in parsed.kept_files() {
         let name = file.stored_name();
         if stored.contains(&name) {
             continue;
@@ -226,8 +224,7 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
         let path = folder.join(&name);
         if !path.is_file() {
             bail!(
-                "the file the layer {} shows, {}, is not in {}",
-                layer.name,
+                "the file {reader} reads, {}, is not in {}",
                 file.name,
                 folder.display()
             );
@@ -727,7 +724,7 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::studio::{FileStamp, LayerFile, LayerRecord};
+    use crate::studio::{FileStamp, LayerFile, LayerRecord, LayerSource};
 
     /// A picture's files in `folder`: a document with one file layer, its
     /// history and link, and a sources folder that lists one stack read in

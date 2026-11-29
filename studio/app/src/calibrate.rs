@@ -41,6 +41,24 @@ pub(super) fn calibrate(
     }
 }
 
+/// Whether a Background extraction step of `picture` that is on has a
+/// reference image, which the plate solve of the first stack places on
+/// the picture.
+fn has_reference(picture: &Document) -> bool {
+    use crate::studio_model::{flow_operations, StageKind, StepKind};
+    picture
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.enabled && step.kind.name() == flow_operations::BACKGROUND)
+        .any(|step| match &step.kind {
+            StepKind::Operation { settings, .. } => {
+                psf_studio_core::background_method::reference(settings).is_some()
+            }
+            StepKind::Heal { .. } => false,
+        })
+}
+
 /// Plate solves the first stack file of a picture, made from files or
 /// from a server's stacks, when
 /// its document asks for color calibration and the sources folder keeps
@@ -55,7 +73,9 @@ pub(super) fn solve_first_file(
     use psf_studio_core::calibration::{
         read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
     };
-    if !super::open::wants_calibration(picture) {
+    // The solve places Gaia's stars for color calibration, and a
+    // background extraction's reference image on the picture.
+    if !super::open::wants_calibration(picture) && !has_reference(picture) {
         return Ok(None);
     }
     let first = FirstStack::read(folder)?;
