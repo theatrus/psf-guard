@@ -2290,7 +2290,62 @@ unsafe fn layer_description(view: &AnyObject) -> Option<String> {
     }
 }
 
-/// The surface and display transform the options ask for.
+/// What one attached display can show.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DisplayRange {
+    /// The brightest value the display can show, where 1 is SDR white:
+    /// above 1 for a display that shows HDR.
+    peak: f64,
+    /// Whether the display shows Display P3's colors.
+    wide: bool,
+}
+
+/// The canvas surface for the attached displays: Display P3 with extended
+/// range when one of them shows HDR, Display P3 when one shows wide gamut,
+/// and sRGB otherwise. macOS converts the surface's colors for the display
+/// the window is on, so a window moved to a lesser display is still right.
+#[cfg(target_os = "macos")]
+fn output_for(displays: &[DisplayRange]) -> &'static str {
+    if displays.iter().any(|display| display.peak > 1.0) {
+        "p3-extended"
+    } else if displays.iter().any(|display| display.wide) {
+        "p3-8"
+    } else {
+        "srgb8"
+    }
+}
+
+/// What each attached display can show. Call it on the main thread.
+#[cfg(target_os = "macos")]
+fn attached_displays() -> Vec<DisplayRange> {
+    /// `NSDisplayGamutP3`.
+    const P3: isize = 2;
+    // SAFETY: `NSScreen.screens` is an array of live screens, and the two
+    // messages are properties every screen answers. The canvas's surface is
+    // chosen while the window is built, on the main thread.
+    unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        if screens.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![screens, count];
+        (0..count)
+            .map(|index| {
+                let screen: *mut AnyObject = msg_send![screens, objectAtIndex: index];
+                let peak: f64 = msg_send![
+                    screen,
+                    maximumPotentialExtendedDynamicRangeColorComponentValue
+                ];
+                let wide: bool = msg_send![screen, canRepresentDisplayGamut: P3];
+                DisplayRange { peak, wide }
+            })
+            .collect()
+    }
+}
+
+/// The surface and display transform the options ask for. With none asked
+/// for, the attached displays decide ([`output_for`]).
 fn output(options: &Options) -> Result<Output, String> {
     use psf_studio_render::WorkingSpace;
     use wgpu::{SurfaceColorSpace, TextureFormat};
@@ -2298,7 +2353,15 @@ fn output(options: &Options) -> Result<Output, String> {
     if !matches!(options.output.as_str(), "" | "srgb8") {
         return Err("The Windows canvas uses sRGB. Use --output srgb8.".into());
     }
-    let (format, color_space, display) = match options.output.as_str() {
+    // With no surface asked for, the displays decide.
+    #[cfg(target_os = "macos")]
+    let asked = match options.output.as_str() {
+        "" => output_for(&attached_displays()),
+        asked => asked,
+    };
+    #[cfg(not(target_os = "macos"))]
+    let asked = options.output.as_str();
+    let (format, color_space, display) = match asked {
         "" | "srgb8" => (None, SurfaceColorSpace::Auto, WorkingSpace::Srgb),
         "p3-8" => (None, SurfaceColorSpace::DisplayP3, WorkingSpace::DisplayP3),
         "p3-float" => (
@@ -2477,6 +2540,35 @@ mod widgets;
 #[cfg(windows)]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
+
+#[cfg(all(test, target_os = "macos"))]
+mod output_tests {
+    use super::{output_for, DisplayRange};
+
+    #[test]
+    fn the_displays_decide_the_canvas_surface() {
+        let sdr = DisplayRange {
+            peak: 1.0,
+            wide: false,
+        };
+        let wide = DisplayRange {
+            peak: 1.0,
+            wide: true,
+        };
+        let hdr = DisplayRange {
+            peak: 16.0,
+            wide: true,
+        };
+        assert_eq!(output_for(&[sdr]), "srgb8");
+        assert_eq!(output_for(&[]), "srgb8");
+        assert_eq!(output_for(&[wide]), "p3-8");
+        assert_eq!(output_for(&[hdr]), "p3-extended");
+        // One display that shows more is enough: the window may be moved
+        // to it.
+        assert_eq!(output_for(&[sdr, wide]), "p3-8");
+        assert_eq!(output_for(&[sdr, hdr]), "p3-extended");
+    }
+}
 
 #[cfg(test)]
 mod zoom_tests {

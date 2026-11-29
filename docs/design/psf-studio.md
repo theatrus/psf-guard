@@ -2630,8 +2630,8 @@ whose light is four times SDR white's, about 1.82. Seiza's `Picture::peak`
 gives the picture's peak. The canvas, the histogram and every export clip
 values at the peak, so an SDR picture never shows above white, whatever
 its blends or Saturation give. On an EDR
-surface (`--output p3-extended`, as on a Pro Display XDR) the canvas shows
-values above 1 brighter than white.
+surface (`p3-extended`, as on a Pro Display XDR or a MacBook Pro's built-in
+display) the canvas shows values above 1 brighter than white.
 Export to a name ending `.avif` writes an HDR AVIF: the picture in linear
 Rec. 2020 through the working space's ICC profile, PQ, 10 bits, with its
 content light levels. A 32-bit float TIFF keeps the values above 1 as
@@ -2649,8 +2649,12 @@ in Display P3, the gamut of the displays Studio is used on, and converted
 into the working space by the matrix alone: a layer's color multiplies its
 band's stretched values and the layers add, so layers whose colors add up
 to white still do, and a calibrated picture keeps its balance. The canvas maps the picture into the surface's
-primaries with Seiza's `DISPLAY_SHADER`: sRGB for `--output srgb8`, Display
-P3 for the others. A color the display cannot show is desaturated toward
+primaries with Seiza's `DISPLAY_SHADER`: sRGB for the `srgb8` surface,
+Display P3 for the others. On macOS the attached displays decide the
+surface (`output_for` in `studio.rs`): `p3-extended` when one of them
+shows HDR, `p3-8` when one shows Display P3, and `srgb8` otherwise;
+`--output` chooses it instead. macOS converts the surface's colors for
+the display the window is on. The Windows canvas is sRGB. A color the display cannot show is desaturated toward
 the gray of its own luminance until it fits, so it keeps its luminance and
 hue. A TIFF keeps the working space and embeds its ICC profile, which
 Studio makes with Little CMS; a PNG is mapped to Display P3 the same way

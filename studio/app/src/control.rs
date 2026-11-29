@@ -800,6 +800,9 @@ impl Studio {
             "store": self.store_path(),
             "title": self.window_title,
             "socket": self.control.as_ref().map(|control| control.path.clone()),
+            // The inspector's Canvas lines: among them the pixel format
+            // and color space of the layer the canvas draws into.
+            "canvas": self.readout(),
         })
     }
 

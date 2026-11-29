@@ -259,8 +259,10 @@ Compare the shader's display transform with Little CMS and ColorSync:
 cargo run --release -p psf-studio-color -- results/color.json display-0.icc
 ```
 
-Run the canvas on a wide-gamut surface. `--output` is `srgb8`, `p3-8`,
-`p3-float` or `p3-extended`. Studio composes in Rec. 2020 on the sRGB
+On macOS the canvas's surface follows the attached displays: Display P3
+with extended range when one of them shows HDR, Display P3 when one shows
+wide gamut, and sRGB otherwise. `--output` chooses it instead: `srgb8`,
+`p3-8`, `p3-float` or `p3-extended`. Studio composes in Rec. 2020 on the sRGB
 curve, and the canvas maps the picture into the surface's primaries: sRGB
 for `srgb8`, Display P3 for the others. `p3-extended` also shows an HDR
 picture's highlights brighter than white.

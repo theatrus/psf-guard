@@ -74,6 +74,11 @@
   longer replaces the selected row's controls. Close it with the button,
   the panel's close button or Escape. The view stretch is for looking
   only: it is not saved with the picture or exported.
+- On a Mac, PSF Studio's canvas now uses what the display can show: the
+  Display P3 colors of a wide-gamut display, and brightness above white
+  for an HDR picture on a display that shows HDR, such as a MacBook Pro's
+  built-in display. Before, the canvas was limited to sRGB unless Studio
+  was started from a terminal with `--output`.
 - Each pane's label in PSF Studio shows which stretch the pane is drawn
   with: **Document stretch** when the picture's own Stretch steps draw it,
   as an export has it, or a lit **View stretch** when nothing stretches
