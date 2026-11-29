@@ -2529,7 +2529,8 @@ export type JobControl =
   | { kind: 'catalog-install' }
   | { kind: 'noise-model-download' }
   | { kind: 'sky-map-install' }
-  | { kind: 'license-check'; key: string };
+  | { kind: 'license-check'; key: string }
+  | { kind: 'studio-home'; db_id: string };
 
 /** The automatic jobs a person can pause. Mirrors `PausableJob` in
  *  `src/server/catalog_jobs.rs`. */
@@ -2561,7 +2562,7 @@ export interface JobLink {
 /** One job in the header's list, as `GET /api/jobs` returns it. */
 export interface JobRow {
   key: string;
-  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup';
+  kind: 'refresh' | 'quality' | 'flats' | 'sites' | 'duplicates' | 'rejects' | 'stack' | 'processing' | 'wbpp' | 'transfer' | 'backup' | 'catalog' | 'grading' | 'health' | 'headers' | 'flat_use' | 'upkeep' | 'preview' | 'import' | 'export' | 'artifact_search' | 'planning_push' | 'pregeneration' | 'wbpp_cleanup' | 'studio_files';
   title: string;
   scope: string;
   detail: string;
@@ -2790,6 +2791,68 @@ export interface StudioDocumentExport {
 }
 
 /** A PSF Studio document saved to a project, as the list shows it. */
+/** How much a database's PSF Studio folder holds. Mirrors `Usage` in
+ *  `src/studio_documents.rs`. */
+export interface StudioHomeUsage {
+  pictures: number;
+  revisions: number;
+  exports: number;
+  /** Files stored by content: editor files, layer files, exports, previews. */
+  files: number;
+  bytes: number;
+}
+
+/** A move of a database's PSF Studio files, running or stopped. */
+export interface StudioHomeMove {
+  /** `stopped`: before the database was switched, so it can be finished or
+   *  undone. `switched`: the database uses the new folder and old copies
+   *  remain to remove. */
+  state: 'running' | 'stopped' | 'switched';
+  stage?: 'copying' | 'removing_old';
+  from: string;
+  to: string;
+  done_files: number;
+  total_files: number;
+  done_bytes: number;
+  total_bytes: number;
+  stop_requested: boolean;
+  can_undo: boolean;
+}
+
+/** `GET /api/db/{db}/studio-home`. */
+export interface StudioHome {
+  /** The folder in use. */
+  folder: string;
+  default_folder: string;
+  is_default: boolean;
+  usage: StudioHomeUsage;
+  /** Why the folder could not be read, when it could not. */
+  folder_error?: string;
+  /** Whether this server allows choosing another folder. */
+  can_change: boolean;
+  move?: StudioHomeMove;
+  last_note?: string;
+  last_error?: string;
+}
+
+/** `POST /api/db/{db}/studio-home/preview`: what a move would do. */
+export interface StudioHomeMovePreview {
+  from: string;
+  to: string;
+  pictures: number;
+  /** The files the move would copy, and their size. */
+  files: number;
+  bytes: number;
+  /** Files the new folder already holds with the same contents. */
+  already_there: number;
+  /** Files the new folder holds with other contents. A move does not start
+   *  while there is one. */
+  conflicts: number;
+  conflicting_files: string[];
+  free_bytes: number | null;
+  enough_space: boolean;
+}
+
 export interface StudioDocumentSummary {
   id: string;
   name: string;

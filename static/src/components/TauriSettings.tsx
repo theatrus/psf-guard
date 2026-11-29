@@ -73,6 +73,7 @@ import AgentConnect from './AgentConnect';
 import { useMcpUrl } from '../utils/agentSetup';
 import './TauriSettings.css';
 import PathField from './PathField';
+import StudioHomeSettings from './StudioHomeSettings';
 import { describeUnsaved, UnsavedScopeContext, useUnsavedLabels } from '../hooks/useUnsavedChanges';
 
 import SettingsNavigation from './SettingsNavigation';
@@ -986,6 +987,7 @@ export default function TauriSettings({
               value={formProcessDir}
               onChange={setFormProcessDir}
             />
+            <StudioHomeSettings dbId={editingId} />
           </div>}
 
         {createMode && <div className="database-config">

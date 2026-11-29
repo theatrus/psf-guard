@@ -65,6 +65,8 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   AuthTokenSummary,
   StudioConnectWaiting,
   StudioDocumentSummary,
+  StudioHome,
+  StudioHomeMovePreview,
   AuthUserSummary,
   CreateAuthTokenRequest,
   CreateAuthUserRequest,
@@ -1198,6 +1200,57 @@ export const apiClient = {
       `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/processing`
     );
     if (!data.data) throw new Error(data.error || 'The document cannot be a Color processing setup');
+    return data.data;
+  },
+
+  /** The folder that holds a database's PSF Studio files, what it holds,
+   *  and a folder move under way or stopped. */
+  getStudioHome: async (dbId: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home`
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the PSF Studio folder');
+    return data.data;
+  },
+
+  /** What moving a database's PSF Studio files to `folder` would do.
+   *  Nothing is moved. A blank folder is the default one. */
+  previewStudioHomeMove: async (dbId: string, folder: string): Promise<StudioHomeMovePreview> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHomeMovePreview>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/preview`,
+      { folder },
+    );
+    if (!data.data) throw new Error(data.error || 'The move could not be previewed');
+    return data.data;
+  },
+
+  /** Starts moving a database's PSF Studio files to `folder`, or finishes
+   *  a stopped move to it. */
+  moveStudioHome: async (dbId: string, folder: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/move`,
+      { folder },
+    );
+    if (!data.data) throw new Error(data.error || 'The move did not start');
+    return data.data;
+  },
+
+  /** Stops the running move after the file it is copying. */
+  stopStudioHomeMove: async (dbId: string): Promise<void> => {
+    const apiInstance = await getApi();
+    await apiInstance.post(`/db/${encodeURIComponent(dbId)}/studio-home/move/stop`);
+  },
+
+  /** Undoes a stopped move: removes the files it copied to the new folder. */
+  undoStudioHomeMove: async (dbId: string): Promise<StudioHome> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioHome>>(
+      `/db/${encodeURIComponent(dbId)}/studio-home/move/undo`
+    );
+    if (!data.data) throw new Error(data.error || 'The move was not undone');
     return data.data;
   },
 
