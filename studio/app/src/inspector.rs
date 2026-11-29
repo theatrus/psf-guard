@@ -328,7 +328,7 @@ impl Studio {
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.value_slider(
-                    name.to_string(),
+                    "Amount".to_string(),
                     value,
                     low,
                     high,
