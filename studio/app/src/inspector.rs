@@ -19,12 +19,14 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture.
-const FINISH_STEPS: [(&str, Accepts); 7] = [
+const FINISH_STEPS: [(&str, Accepts); 9] = [
     (flow_operations::OUTPUT_STRETCH, Accepts::Display),
     (crate::tone_step::OPERATION, Accepts::Display),
     (crate::tone_curve_step::OPERATION, Accepts::Display),
     (crate::color_steps::MIXER, Accepts::Display),
     (crate::color_steps::GRADING, Accepts::Display),
+    (crate::multiscale_step::HDR, Accepts::Display),
+    (crate::multiscale_step::TO_SDR, Accepts::Display),
     ("Curves", Accepts::Display),
     ("Saturation", Accepts::Display),
 ];
@@ -129,7 +131,8 @@ impl Studio {
 
     /// The layers list's menu that adds an adjustment layer: exposure,
     /// curves, saturation and green reduction, an output stretch, Tone and
-    /// color, a tone curve, a color mixer or a color grading. It goes right above the
+    /// color, a tone curve, a color mixer, a color grading, Multiscale HDR
+    /// or HDR to SDR. It goes right above the
     /// selected layer, or on top of every layer when no layer is selected.
     pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
         let mut picks: Vec<_> = ADJUSTMENTS
@@ -174,6 +177,12 @@ impl Studio {
                             operation: name.to_string(),
                             accepts,
                             settings: crate::color_steps::new_settings(name),
+                        })
+                    } else if crate::multiscale_step::is_multiscale(name) {
+                        StepRecord::new(StepKind::Operation {
+                            operation: name.to_string(),
+                            accepts,
+                            settings: crate::multiscale_step::new_settings(name),
                         })
                     } else {
                         operation(name, accepts)
@@ -294,6 +303,13 @@ impl Studio {
                 ..
             } if crate::color_steps::is_color_step(operation) => {
                 Some(self.color_controls(operation, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if crate::multiscale_step::is_multiscale(operation) => {
+                Some(self.multiscale_controls(operation, settings, cx))
             }
             StepKind::Operation {
                 operation,
@@ -750,6 +766,51 @@ impl Studio {
         block.children(Self::help(
             "Each color has three controls, which change the colors near it. A color between two of them takes some of both, so no edge shows in a gradient. Hue turns the color toward the next one in the list at 1 (red toward orange) and toward the one before at -1 (red toward magenta). Saturation below 0 makes the color grayer, gray at -1; above 0, more vivid. Luminance brightens or darkens the color by up to one stop, and leaves grays as they are. A change of hue or saturation keeps each pixel's brightness. In an HDR picture, areas above SDR white change the same way and are not clipped.",
         ))
+    }
+
+    /// A Multiscale HDR or HDR to SDR step's controls: a slider each, with
+    /// an eyedropper on Starts at, which is a brightness of the picture.
+    fn multiscale_controls(
+        &self,
+        operation: &str,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::multiscale_step::{controls, STARTS_AT, TO_SDR};
+        let to_sdr = operation == TO_SDR;
+        let hdr = self.document.headroom.is_some();
+        let mut block = column();
+        for (index, control) in controls(operation).into_iter().enumerate() {
+            let value = control.value(settings);
+            let slider = SliderId::FinishParam(index);
+            let row =
+                self.labelled_slider(control.labelled(value), slider, control.position(value), cx);
+            block = block.child(if control.key == STARTS_AT {
+                row.children(self.pick_button(slider, 300 + index, cx))
+            } else {
+                row
+            });
+        }
+        if to_sdr {
+            return block
+                .when(!hdr, |block| {
+                    block.child(Self::note(
+                        "This picture is not HDR, so little of it is brighter than white. HDR to SDR changes only what is.",
+                    ))
+                })
+                .children(Self::help(
+                    "Brings the areas of an HDR picture that are brighter than white back under white and keeps the fine detail in them, where clipping at white would flatten it. Starts at is the brightness, beneath white, where compression begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail in the compressed areas; at 0 the detail keeps the contrast it had. Nothing beneath this layer is brighter than white after it. The eyedropper sets Starts at from a click on the picture.",
+                ));
+        }
+        block
+            .when(!hdr, |block| {
+                block.child(Self::note(
+                    "This picture is not HDR, so the step compresses bright areas beneath white whatever Into headroom is. To lift them above white, turn on HDR under Final picture.",
+                ))
+            })
+            .children(Self::help(
+                "Changes the large-scale brightness of the bright areas of the picture, such as a nebula's or a galaxy's core, and keeps the fine detail in them. Amount sets how far the brightness moves; at 0 the step changes nothing. Starts at is the brightness where the step begins: darker areas stay as they are. Scale is the size, in pixels of the picture, above which structure counts as large-scale; smaller structure is detail and is kept. Detail strengthens the detail where the brightness moved; at 0 the detail keeps the contrast it had. Into headroom chooses where the change goes: at 0 the bright areas are compressed beneath white, as PixInsight's HDRMultiscaleTransform compresses them; at 1 they rise above white into the HDR headroom; between, some of each. The eyedropper sets Starts at from a click on the picture.",
+            ))
     }
 
     /// How an output stretch treats the channels: one curve for all three,

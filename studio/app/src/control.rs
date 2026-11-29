@@ -321,11 +321,19 @@ impl Studio {
             // Sets a setting of the selected step from the picture at the
             // document pixel `x`, `y`, as its eyedropper and a click do:
             // `setting` is a stretch setting's key, such as
-            // `symmetry_point`, or `range_low` or `range_high`.
+            // `symmetry_point`, `starts_at` for a Multiscale HDR or an HDR
+            // to SDR step, or `range_low` or `range_high`.
             "pick" => {
                 let slider = match params["setting"].as_str() {
                     Some("range_low") => Some(super::SliderId::RangeLow),
                     Some("range_high") => Some(super::SliderId::RangeHigh),
+                    Some(crate::multiscale_step::STARTS_AT) => self
+                        .selected_step()
+                        .and_then(|step| self.document.step(step))
+                        .and_then(|(_, step)| {
+                            crate::multiscale_step::starts_at_index(step.kind.name())
+                        })
+                        .map(super::SliderId::FinishParam),
                     Some(key) => self
                         .selected_step()
                         .and_then(|step| self.document.step(step))

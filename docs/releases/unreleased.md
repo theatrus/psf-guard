@@ -6,6 +6,26 @@
 
 ## Changes
 
+- PSF Studio has two new adjustment layers under **Add › Adjustment**
+  that change the large-scale brightness of a picture and keep its fine
+  detail. Each takes a mask and an opacity like any adjustment layer, and
+  the canvas and an export show the same result.
+  - **Multiscale HDR** shows the structure in a bright core, such as
+    M 42's or M 31's. **Amount** sets how far the core's brightness moves
+    and **Starts at** the brightness where the layer begins; darker areas
+    stay as they are. **Into headroom** chooses where the change goes: at
+    0 the core is compressed beneath white, as PixInsight's
+    HDRMultiscaleTransform compresses it, and at 1 it rises above white in
+    an HDR picture. In a picture that is not HDR the layer only compresses.
+  - **HDR to SDR** brings the areas of an HDR picture that are brighter
+    than white back under white and keeps the detail that clipping at
+    white would flatten. **Starts at** is the brightness beneath white
+    where compression begins. Nothing beneath the layer is brighter than
+    white after it.
+  - In both, **Scale** is the size, in pixels of the picture, above which
+    structure counts as large-scale, and **Detail** strengthens the detail
+    where the brightness moved. The eyedropper beside **Starts at** sets
+    it from a click on the picture. Stars get no halos.
 - PSF Studio has a **Tone curve** adjustment layer under **Add ›
   Adjustment**, with a curve editor in the right pane. The editor draws
   the curve over a histogram of the brightness the layer receives. Click

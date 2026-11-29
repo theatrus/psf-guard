@@ -24,7 +24,7 @@ use crate::studio_model::{
     LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, Row, SharedMask, Split, StackEntry,
     StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{color_steps, output_stretch, tone_curve_step, tone_step};
+use crate::{color_steps, multiscale_step, output_stretch, tone_curve_step, tone_step};
 use gpui::{
     canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
     Rgba, SharedString, Window,
@@ -525,6 +525,7 @@ pub(super) fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bo
                 || operation == "Saturation"
                 || operation == tone_step::OPERATION
                 || color_steps::is_color_step(operation)
+                || multiscale_step::is_multiscale(operation)
                 || operation == tone_curve_step::OPERATION
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
@@ -868,6 +869,7 @@ fn finish_kind(
             settings,
             ..
         } => color_steps::finish_kind(operation, settings)
+            .or_else(|| multiscale_step::finish_kind(operation, settings))
             .unwrap_or_else(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0))),
     })
 }
@@ -3859,6 +3861,15 @@ impl Studio {
                         settings = color_steps::new_settings(operation);
                     }
                     settings[control.key.as_str()] = control.at(position).into();
+                } else if multiscale_step::is_multiscale(operation) {
+                    let Some(control) = multiscale_step::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = multiscale_step::new_settings(operation);
+                    }
+                    settings[control.key] = control.at(position).into();
                 } else {
                     let Some((key, _, low, high)) = tone_step::control(index) else {
                         return;

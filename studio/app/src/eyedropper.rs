@@ -3,7 +3,8 @@
 //!
 //! A setting with an eyedropper button is measured in the brightness its
 //! step receives: a generalized hyperbolic stretch's symmetry point and the
-//! two brightnesses it protects, the ends of a mask by brightness, and a
+//! two brightnesses it protects, the ends of a mask by brightness, where a
+//! Multiscale HDR or HDR to SDR step starts, and a
 //! new point of a Tone curve, which a pick adds at that brightness. The
 //! button arms the pick; the next click on the canvas reads the picture
 //! there and sets the setting, and Escape gives the pick up. While a pick
@@ -88,6 +89,11 @@ impl Studio {
                 let (_, step) = self.document.step(self.selected_step()?)?;
                 (step.kind.name() == crate::tone_curve_step::OPERATION).then_some("A curve point")
             }
+            SliderId::FinishParam(index) => {
+                let (_, step) = self.document.step(self.selected_step()?)?;
+                (crate::multiscale_step::starts_at_index(step.kind.name()) == Some(index))
+                    .then_some("Starts at")
+            }
             SliderId::RangeLow => Some("From"),
             SliderId::RangeHigh => Some("To"),
             _ => None,
@@ -98,8 +104,9 @@ impl Studio {
     /// no view stretch: what the selected step receives.
     fn picked_place(&self, slider: SliderId) -> Option<Place> {
         match slider {
-            // A stretch or a tone curve receives the row before it.
-            SliderId::StretchParam(_) | SliderId::CurvePoint => {
+            // A stretch, a tone curve or a multiscale step receives the row
+            // before it.
+            SliderId::StretchParam(_) | SliderId::CurvePoint | SliderId::FinishParam(_) => {
                 let place = self.selected.place(false);
                 let before = place.before(&self.document);
                 // A place with nothing before it is the stretch's own.
@@ -246,6 +253,16 @@ impl Studio {
                 let (_, _, low, high) = *ranges;
                 ((f64::from(value) - low) / (high - low)) as f32
             }
+            SliderId::FinishParam(index) => self
+                .document
+                .step(self.selected_step().ok_or("no step is selected")?)
+                .and_then(|(_, step)| {
+                    crate::multiscale_step::controls(step.kind.name())
+                        .into_iter()
+                        .nth(index)
+                })
+                .ok_or("the setting is gone")?
+                .position(value),
             _ => value,
         };
         if matches!(slider, SliderId::RangeLow | SliderId::RangeHigh)

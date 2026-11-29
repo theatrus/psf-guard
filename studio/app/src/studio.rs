@@ -122,7 +122,9 @@ enum SliderId {
     /// One control of the selected Tone and color step, by its place in
     /// [`seiza_compose::tone::CONTROLS`]; of the selected Color mixer or
     /// Color grading step, by its place in
-    /// [`crate::color_steps::controls`]; or of the selected Tone curve
+    /// [`crate::color_steps::controls`]; of the selected Multiscale HDR or
+    /// HDR to SDR step, by its place in
+    /// [`crate::multiscale_step::controls`]; or of the selected Tone curve
     /// step, as [`crate::tone_curve_step::slider`] counts them.
     FinishParam(usize),
     /// One setting of the narrowband balance, by its place in

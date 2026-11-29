@@ -27,6 +27,9 @@ mod derived;
 /// The histogram of the finished picture.
 #[cfg(any(target_os = "macos", windows))]
 mod histogram;
+/// The Multiscale HDR and HDR to SDR steps' settings.
+#[cfg(any(target_os = "macos", windows))]
+mod multiscale_step;
 /// The output stretches of the combined picture.
 #[cfg(any(target_os = "macos", windows))]
 mod output_stretch;

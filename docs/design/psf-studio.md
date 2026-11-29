@@ -2012,6 +2012,42 @@ multiplies its light. Each maps a pixel alone, so the canvas draws it in
 the layer pass like Curves, and an export renders the same step on the
 CPU.
 
+**Multiscale HDR** and **HDR to SDR** (2026-11-29) are adjustment layers
+that change the large-scale brightness of the picture and keep its fine
+detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
+the GPU as one operator with two modes; Studio keeps each control as one
+number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
+`into_headroom`), in `studio/app/src/multiscale_step.rs`.
+
+- **Multiscale HDR:** where the large-scale brightness is above **Starts
+  at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
+  0.5). **Into headroom** (0 to 1, default 0.5) chooses where the change
+  goes: at 0 the bright areas are compressed beneath white, as PixInsight's
+  HDRMultiscaleTransform compresses a core; at 1 they rise above white
+  toward the picture's peak. A picture that is not HDR has no headroom, so
+  the step compresses whatever Into headroom is, and the inspector shows a
+  note that explains this.
+- **HDR to SDR:** the large-scale brightness between **Starts at** (the
+  knee, default 0.8) and the picture's peak is brought onto the range from
+  the knee to white. Nothing beneath the layer is brighter than white
+  after it, so it also brings back under white what Multiscale HDR or an
+  HDR stretch lifted.
+- **Scale** (4 to 256 picture pixels, default 64) is the size above which
+  structure counts as large-scale. **Detail** (0 to 1; default 0.5 for
+  Multiscale HDR and 0 for HDR to SDR) strengthens the detail where the
+  brightness moved; at 0 the detail keeps the contrast it had.
+
+**Starts at** is a brightness of the picture the layer receives, so it has
+an eyedropper, and the control socket's `pick` takes `starts_at`. The
+large-scale brightness is an edge-aware mean over two window sizes, so a
+star's surroundings are not lifted into a halo. The windows are in picture
+pixels: the canvas scales them by the zoom, so a view at any zoom and an
+export show the same step. Zoomed in past the point where a window is
+wider than 256 drawn pixels either side, the canvas draws the window at
+256. Each such layer reads neighboring pixels, as a Tone and color layer
+with local controls does: the canvas draws the layers beneath it first,
+and one draw holds four such layers before the canvas draws in batches.
+
 On the canvas the layer pass becomes a loop over pixel layers and
 adjustment layers in order, each adjustment reading the image so far and
 a mask layer. The spike's Finish pass already does this for curves,
