@@ -1335,7 +1335,6 @@ impl Studio {
 
     /// Whether a plane the scenes wait for failed to be worked out, so
     /// nothing is working it out.
-    #[cfg(target_os = "macos")]
     pub(super) fn derive_failed(&self, key: &crate::derived::DerivedKey) -> bool {
         self.tools
             .derive_failed
