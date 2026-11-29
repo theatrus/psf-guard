@@ -24,7 +24,8 @@ use crate::server::state::AppState;
 
 // The chain's types, its identities and the cache of its results are
 // shared with PSF Studio, which runs the same chains on its own computer.
-#[cfg(test)]
+// Only a test that runs a stand-in tool, which is a Unix script, uses it.
+#[cfg(all(test, unix))]
 pub(super) use psf_studio_core::tools::chain::rc_astro_dir;
 pub(crate) use psf_studio_core::tools::chain::{keep_linear_stars, normalize_against_schemas};
 pub(super) use psf_studio_core::tools::chain::{
