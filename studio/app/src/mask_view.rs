@@ -30,9 +30,28 @@ pub(super) fn context_words(document: &Document, layer: Uuid) -> (String, String
     }
 }
 
+/// The smallest radius of a stroke the control socket asks for, in
+/// document pixels.
+const LEAST_RADIUS: f32 = 0.5;
+
+/// The radius of a stroke the control socket asks for, in document
+/// pixels: `asked` when it is a positive number, at least
+/// [`LEAST_RADIUS`], and 20 when none is given or it is not a number.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn stroke_radius(asked: Option<f64>) -> f32 {
+    match asked.map(|radius| radius as f32) {
+        Some(radius) if radius.is_finite() => radius.max(LEAST_RADIUS),
+        _ => 20.0,
+    }
+}
+
 /// A stroke the control socket asks for, as the mask brush would make it:
 /// `points` in document pixels, `radius`, `hardness`, `opacity` and
 /// `erase`. `None` when there are no points.
+///
+/// The brush's own radius is always positive. A radius that is not a
+/// positive number, which only the control socket can send, becomes
+/// [`LEAST_RADIUS`] or the brush's usual 20 pixels.
 #[cfg(target_os = "macos")]
 pub(super) fn stroke_from(params: &Value, hardness: f32) -> Option<Stroke> {
     let points: Vec<[f32; 2]> = serde_json::from_value(params["points"].clone()).ok()?;
@@ -41,7 +60,7 @@ pub(super) fn stroke_from(params: &Value, hardness: f32) -> Option<Stroke> {
     }
     Some(Stroke {
         points,
-        radius: params["radius"].as_f64().unwrap_or(20.0) as f32,
+        radius: stroke_radius(params["radius"].as_f64()),
         hardness: params["hardness"]
             .as_f64()
             .map_or(hardness, |hardness| (hardness as f32).clamp(0.0, 1.0)),
@@ -276,6 +295,17 @@ fn capitalized(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stroke_s_radius_is_a_positive_number() {
+        assert_eq!(stroke_radius(Some(35.0)), 35.0);
+        assert_eq!(stroke_radius(None), 20.0);
+        // The control socket can send what the brush never has.
+        assert_eq!(stroke_radius(Some(0.0)), LEAST_RADIUS);
+        assert_eq!(stroke_radius(Some(-12.0)), LEAST_RADIUS);
+        assert_eq!(stroke_radius(Some(f64::NAN)), 20.0);
+        assert_eq!(stroke_radius(Some(f64::INFINITY)), 20.0);
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

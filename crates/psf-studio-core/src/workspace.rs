@@ -16,7 +16,7 @@
 //! | `server.json` | `server-link` | The picture's link to a server, when it has one. |
 //! | `files/<sha256>.<ext>` | `layer-file` | A file a file layer shows. |
 //! | `sources/sources.json` | `sources-list` | The list of the stacks. |
-//! | `sources/<job>-<group>.fits` | `stack` | One channel stack. |
+//! | `sources/<job>-<group>.fits` or `.xisf` | `stack` | One channel stack, in its own container. |
 //! | `sources/<job>-<group>-clipped.fits` | `clipping-map` | A stack's clipping map. |
 //! | `sources/<name>.json` | `source-record` | Another record of the sources folder, such as a plate solve. |
 //! | `manifest.json` | | The manifest, last. |
@@ -29,8 +29,8 @@
 //! manifest, and only then moves the picture's files into place.
 
 use crate::prepare::{
-    clipped_file_name, stack_file_name, stacks_of_sources, write_atomically, PATHS_FILE,
-    SOURCES_FILE,
+    clipped_file_name, is_xisf_path, stack_file_name, stacks_of_sources, write_atomically,
+    xisf_stack_file_name, PATHS_FILE, SOURCES_FILE,
 };
 use crate::studio::{layer_files_folder, Document};
 use anyhow::{anyhow, bail, Context, Result};
@@ -268,7 +268,14 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
         }
         items.push(Item {
             kind: EntryKind::Stack,
-            path: format!("{SOURCES}/{}", stack_file_name(job, group)),
+            path: format!(
+                "{SOURCES}/{}",
+                if is_xisf_path(&stack.path) {
+                    xisf_stack_file_name(job, group)
+                } else {
+                    stack_file_name(job, group)
+                }
+            ),
             content: Content::File(stack.path.clone()),
         });
         if let Some(clipping) = stack.clipping.as_ref().filter(|path| path.is_file()) {
@@ -379,7 +386,7 @@ fn write_to(temporary: &Path, name: &str, items: &[Item], watch: &Watch) -> Resu
     let mut done = 0_u64;
     for (item, bytes) in items.iter().zip(sizes) {
         if (watch.stopped)() {
-            bail!("it was stopped");
+            bail!("the export was stopped");
         }
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes);
@@ -457,7 +464,7 @@ struct Watched<'a, R> {
 impl<R: Read> Read for Watched<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if (self.watch.stopped)() {
-            return Err(std::io::Error::other("it was stopped"));
+            return Err(std::io::Error::other("the copy was stopped"));
         }
         let read = self.inner.read(buffer)?;
         (self.watch.progress)(self.path, self.before + self.inner.bytes, self.total);
@@ -575,7 +582,7 @@ fn unpack(from: &Path, staging: &Path, watch: &Watch) -> Result<Manifest> {
     let mut done = 0_u64;
     for entry in archive.entries().with_context(|| not_a_workspace(from))? {
         if (watch.stopped)() {
-            bail!("it was stopped");
+            bail!("the import was stopped");
         }
         let entry = entry.with_context(|| not_a_workspace(from))?;
         let path = String::from_utf8(entry.path_bytes().into_owned())
@@ -777,6 +784,36 @@ mod tests {
         .unwrap();
         std::fs::write(sources.join("solve.json"), b"{}").unwrap();
         (document_path, store)
+    }
+
+    /// Seiza chooses a frame's container by the file's extension, so an
+    /// XISF stack keeps its extension in a workspace and after an import.
+    #[test]
+    fn an_xisf_stack_keeps_its_extension_through_a_workspace() {
+        let here = tempfile::tempdir().unwrap();
+        let (document, store) = picture(here.path());
+        let sources = crate::tools::host::sources_folder(&store);
+        let stack = here.path().join("elsewhere").join("Iris_L.xisf");
+        std::fs::write(&stack, vec![9_u8; 3000]).unwrap();
+        std::fs::write(
+            sources.join(PATHS_FILE),
+            serde_json::json!({ "abc123": stack }).to_string(),
+        )
+        .unwrap();
+        let workspace = here.path().join(format!("Iris.{EXTENSION}"));
+        let manifest = export_picture(&document, &store, &workspace, &Watch::none()).unwrap();
+        assert!(manifest
+            .entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::Stack && entry.path == "sources/abc123-0.xisf"));
+
+        let there = tempfile::tempdir().unwrap();
+        let pictures = there.path().join("pictures");
+        let imported = import_picture(&workspace, &pictures, &Watch::none()).unwrap();
+        let sources = crate::tools::host::sources_folder(&imported.store);
+        let stacks = stacks_of_sources(&sources).unwrap();
+        assert_eq!(stacks[0].path, sources.join("abc123-0.xisf"));
+        assert_eq!(std::fs::read(&stacks[0].path).unwrap(), vec![9_u8; 3000]);
     }
 
     #[test]

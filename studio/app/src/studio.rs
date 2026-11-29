@@ -310,6 +310,28 @@ pub(super) fn picture_patches(rect: [f32; 4]) -> (Vec<[u32; 2]>, u32) {
     (patches, size)
 }
 
+/// The most a picture is magnified: 800%.
+const MOST_ZOOM: f64 = 8.0;
+
+/// `zoom` kept between half of `fit`, the zoom at which the picture fits
+/// its pane, and 800%. A picture so small that it fits above 800%, such as
+/// the blank picture shown before one opens or a small crop, is allowed up
+/// to its fit, so the bounds stay in order. A zoom that is not a number
+/// becomes the fit.
+pub(crate) fn zoom_within(zoom: f64, fit: f64) -> f64 {
+    let fit = if fit.is_finite() && fit > 0.0 {
+        fit
+    } else {
+        1.0
+    };
+    if !zoom.is_finite() {
+        return fit;
+    }
+    let most = MOST_ZOOM.max(fit);
+    let least = (fit * 0.5).min(most);
+    zoom.max(least).min(most)
+}
+
 impl CanvasState {
     fn new() -> Self {
         Self {
@@ -402,10 +424,16 @@ impl CanvasState {
         };
     }
 
+    /// `zoom` kept within the zooms this canvas allows: see
+    /// [`zoom_within`].
+    pub fn allowed_zoom(&self, zoom: f64) -> f64 {
+        zoom_within(zoom, self.fit_zoom())
+    }
+
     /// Multiplies the zoom by `factor`, between half the fit and 800%,
     /// keeping the document point `anchor` under the pointer.
     pub fn zoom_about(&mut self, anchor: [f64; 2], factor: f64) {
-        let zoom = (self.view.zoom * factor).clamp(self.fit_zoom() * 0.5, 8.0);
+        let zoom = self.allowed_zoom(self.view.zoom * factor);
         let ratio = self.view.zoom / zoom;
         self.view.center[0] = anchor[0] + (self.view.center[0] - anchor[0]) * ratio;
         self.view.center[1] = anchor[1] + (self.view.center[1] - anchor[1]) * ratio;
@@ -477,6 +505,10 @@ pub struct Scene {
     /// reduced stars, that are not done yet. The layers draw without them
     /// until they are.
     wanted_planes: Vec<crate::derived::DerivedKey>,
+    /// Planes worked out from the whole image that the layers looked for
+    /// and the canvas has, whether or not the picture draws them: a tool's
+    /// result may have taken the place of the layers that read them.
+    found_planes: Vec<crate::derived::DerivedKey>,
     /// The pane's place the scene was built for, so its label says what
     /// the pane draws while a newer scene is built.
     place: Option<crate::studio_model::Place>,
@@ -498,8 +530,12 @@ impl Scene {
         missing
     }
 
-    /// The planes worked out from the whole image that the scene draws
-    /// from: those its picture reads, and those it waits for.
+    /// The planes worked out from the whole image that the scene keeps:
+    /// those its picture reads, those its layers looked for and found, and
+    /// those it waits for. A plane the layers found stays while a tool's
+    /// result is drawn in their place, because the scene would ask for the
+    /// plane again if it were dropped, and the tool's next run renders its
+    /// image from it.
     pub(super) fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
         let inputs = self.picture(&[]).inputs();
         let mut read: Vec<_> = self
@@ -508,6 +544,11 @@ impl Scene {
             .filter(|(_, channel)| inputs.contains(channel))
             .map(|(key, _)| key.clone())
             .collect();
+        for key in &self.found_planes {
+            if !read.contains(key) {
+                read.push(key.clone());
+            }
+        }
         read.extend(self.missing_planes());
         read
     }
@@ -1384,8 +1425,12 @@ pub struct Studio {
     /// The file layers' planes the canvas has, and the files being added,
     /// copied and read for them.
     file_layers: file_layers::FileLayers,
+    /// The heals whose match is being measured.
+    heal_matching: Vec<heal::Matching>,
     /// The workspace being written or read, if any.
     workspace_task: Option<workspace::WorkspaceTask>,
+    /// Imported pictures that are prepared when the run under way ends.
+    imported_waiting: workspace::ImportedWaiting,
     /// The PSF Guard panel: servers Studio is connected to, and browsing
     /// them.
     servers: server_panel::ServerPanel,
@@ -1447,6 +1492,10 @@ pub struct Studio {
     slider_labels: RefCell<HashMap<SliderId, String>>,
     /// The search under way for where a slider shows a typed value.
     slider_search: Option<sliders::Search>,
+    /// The row and picture the value being typed, and the search, are for.
+    slider_owner: Option<sliders::SliderOwner>,
+    /// Where the searched slider was before its search started.
+    slider_search_from: Option<f32>,
     entry_focus: Option<gpui::FocusHandle>,
     /// Whether a picture has just opened and the canvas has not yet shown
     /// it as the document has it.
@@ -1740,6 +1789,7 @@ impl Studio {
                 this.follow_scenes();
                 this.follow_export();
                 this.follow_file_layers();
+                this.follow_heal_matches();
                 this.follow_workspace();
                 this.follow_servers();
                 this.follow_server_save();
@@ -1844,7 +1894,9 @@ impl Studio {
             final_peak: 1.0,
             export: None,
             file_layers: Default::default(),
+            heal_matching: Vec::new(),
             workspace_task: None,
+            imported_waiting: Default::default(),
             servers: Default::default(),
             server_save: server_documents::ServerSave::new(),
             export_line: String::new(),
@@ -1873,6 +1925,8 @@ impl Studio {
             slider_entry: None,
             slider_labels: RefCell::default(),
             slider_search: None,
+            slider_owner: None,
+            slider_search_from: None,
             entry_focus: None,
             opening: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
@@ -2238,6 +2292,11 @@ impl Studio {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // With the start page showing, or no picture open, there is
+        // nothing to pan or zoom.
+        if self.start_shown() {
+            return;
+        }
         let anchor = self.to_document(event.position);
         let scale_factor = self.scale_factor as f64;
         let (delta, zooms) = (event.delta, event.modifiers.secondary(cx));
@@ -2273,6 +2332,7 @@ impl Studio {
     fn pinch(&mut self, event: &PinchEvent, _: &mut Window, _: &mut Context<Self>) {
         if self.setup_open
             || self.settings_shown()
+            || self.start_shown()
             || !self.canvas_bounds.get().contains(&event.position)
         {
             return;
@@ -2795,7 +2855,7 @@ mod output_tests {
 
 #[cfg(test)]
 mod zoom_tests {
-    use super::CanvasState;
+    use super::{zoom_within, CanvasState};
 
     /// Where the document point `at` is drawn, relative to the pane's centre.
     fn on_screen(canvas: &CanvasState, at: [f64; 2]) -> [f64; 2] {
@@ -2824,5 +2884,38 @@ mod zoom_tests {
         assert_eq!(canvas.view.zoom, 8.0);
         canvas.zoom_about(anchor, 1e-6);
         assert!((canvas.view.zoom - fit * 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_picture_that_fits_above_800_percent_still_zooms() {
+        // Half the fit to 800% for a picture larger than its pane.
+        assert_eq!(zoom_within(100.0, 0.25), 8.0);
+        assert_eq!(zoom_within(0.01, 0.25), 0.125);
+        assert_eq!(zoom_within(2.0, 0.25), 2.0);
+        // The blank picture shown before one opens is one pixel, so it
+        // fits at the pane's height: the bounds stay in order, and the
+        // most is the fit.
+        assert_eq!(zoom_within(1e6, 1400.0), 1400.0);
+        assert_eq!(zoom_within(1.0, 1400.0), 700.0);
+        // A fit between 800% and 1600%: half the fit is under 800%.
+        assert_eq!(zoom_within(1.0, 12.0), 6.0);
+        assert_eq!(zoom_within(100.0, 12.0), 12.0);
+        // A zoom or a fit that is not a number leaves a usable zoom.
+        assert_eq!(zoom_within(f64::NAN, 2.0), 2.0);
+        assert_eq!(zoom_within(3.0, f64::NAN), 3.0);
+        assert_eq!(zoom_within(3.0, 0.0), 3.0);
+
+        // A pinch over a crop much smaller than its pane does not panic.
+        let mut canvas = CanvasState::new();
+        canvas.document_size = (4000, 3000);
+        canvas.surface_size = (1000, 750);
+        canvas.crop = Some([0.0, 0.0, 4.0, 4.0]);
+        let fit = canvas.fit_zoom();
+        assert!(fit > 16.0, "{fit}");
+        canvas.fit();
+        canvas.zoom_about([2.0, 2.0], 1.5);
+        assert_eq!(canvas.view.zoom, fit);
+        canvas.zoom_about([2.0, 2.0], 1e-6);
+        assert!((canvas.view.zoom - fit * 0.5).abs() < 1e-9);
     }
 }

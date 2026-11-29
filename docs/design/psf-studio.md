@@ -548,8 +548,14 @@ back as one.
   see “The Studio folder and moving it”. The folder is not a cache
   directory, so cache cleanup never removes it. Nothing is written to the
   Target Scheduler database. When a database's slug changes, its default
-  folder is renamed with it; if the rename fails, the registry keeps the
-  old folder as the chosen one.
+  folder is renamed with it, after the registry was saved with the new
+  slug: a save that fails leaves the folder under the old slug. If the
+  rename fails, the registry keeps the old folder as the chosen one.
+- **A chosen folder that is missing** is not created. While a folder a
+  person chose is not there, as when its drive is not connected, every
+  route below `/studio-documents` answers 503 with a message that shows the
+  folder, and `GET /studio-home` returns the same message as
+  `folder_error`. Only the default folder is created when it is missing.
 - **The record**: the document id, its name, the project and target, the
   channel stacks it was made from with their source fingerprints, the
   current revision, who saved each revision and when, and the color card it
@@ -583,15 +589,26 @@ Edit database › PSF Studio files**. The routes that change the folder need
 `--allow-database-management`; a Studio token cannot call them.
 
 Choosing another folder moves the files. PSF Guard moves them and does not
-read two folders, so a database's pictures are always in one place:
+read two folders, so a database's pictures are always in one place.
+
+A move covers only the store's own layout: each folder that has a document
+id as its name, with its contents, and each file in `files/` that has a
+SHA-256 as its name. The preview's counts, the copy, and the removal from
+the old folder all read that layout and nothing else, so any other file or
+folder in a Studio folder stays where it is. The steps:
 
 1. `POST /studio-home/preview { folder }` counts the files and bytes the
    move would copy, the files the new folder already holds with the same
    contents, and the files it holds with other contents (conflicts). It
    writes nothing. A folder that cannot be used is refused with a message
    that shows the folder and the reason: a relative path, a folder the
-   server cannot create or write to, a folder inside the folder in use, or
-   another database's Studio folder. A blank folder means the default one.
+   server cannot create or write to, a folder inside the folder in use or
+   around it, another database's Studio folder, a folder that overlaps an
+   image folder of any database, or one that overlaps the server's cache,
+   stack or calibration folder. The message shows the folder it overlaps.
+   A blank folder means the default one, which is not checked against image
+   and storage folders. A move does not start while the folder in use is a
+   chosen one that is missing.
 2. `POST /studio-home/move { folder }` starts a job, with a row in the job
    line. The move does not start while there is a conflict or too little
    free space.
@@ -604,8 +621,11 @@ read two folders, so a database's pictures are always in one place:
    registry and switches the running server to it while it holds the lock
    every Studio document request takes. A request reads one whole folder or
    the other.
-5. The job removes from the old folder each file the new folder holds with
-   the same contents, then the folders left empty.
+5. The job removes from the old folder each of the store's files that the
+   new folder holds with the same contents, then the store's temporary
+   files (`files/.incoming-<32 hex>` and `.<name>.<32 hex>.saving` in a
+   document's folder), then the store's folders left empty, then the old
+   folder itself if nothing is left in it.
 
 A file already in the new folder is never overwritten. A file under
 `files/` with the same name and size is the same file, because its name is
@@ -620,8 +640,10 @@ offers two actions:
 - **Finish move** (`POST /studio-home/move` with the same folder) copies
   what is missing, and copies again a record that a save changed since.
 - **Undo move** (`POST /studio-home/move/undo`) removes from the new folder
-  the files the journal lists. A file that was there before the move is not
-  in the journal and stays.
+  the files the journal lists, and the store's folders the move wrote in
+  that this leaves empty. A file that was there before the move is not in
+  the journal and stays. An undo and a move of one database do not run at
+  the same time.
 
 If the server stops after the switch, the journal's new folder is the
 folder in use, and **Remove old copies** finishes step 5. A database's slug
@@ -2938,7 +2960,7 @@ the end of its row (`eyedropper.rs`): a generalized hyperbolic stretch's
 Symmetry point, Protect below and Protect above, and
 the From and To of a mask by brightness. The button arms the pick, the
 line above the canvas says so, the next click on the picture sets the
-setting, and Escape gives the pick up.
+setting, and Escape cancels the pick.
 
 The click reads the picture the step works on, not what a pane shows: the
 row before a Stretch step with no view stretch, so an input's first
@@ -3159,7 +3181,7 @@ Seiza's compositor design record. On the canvas the windows are measured in
 screen pixels, so zoomed out they cover the same part of the picture at the
 canvas's resolution.
 
-**HDR.** HDR belongs to the whole picture: the View toolbar and the Final
+**HDR.** HDR belongs to the whole picture: the top bar and the Final
 picture's inspector have an HDR switch and a Headroom, 0 to 4 stops (2 to
 start), and the inspector a Knee, which the document keeps. With HDR on, every stage may be brighter than
 SDR white up to the headroom: the stretches, the combined picture and every
@@ -3212,7 +3234,7 @@ line that the two settings need an HDR picture.
 A stretch after an HDR one shapes the range up to white and
 keeps what is above it (`TransferStage::BelowWhite`). Tone and color keeps
 the headroom, and Exposure and Whites put more there; the **Clipping**
-toggle in the View toolbar marks what reaches the peak (see
+toggle in the top bar marks what reaches the peak (see
 [Finding clipped pixels](#finding-clipped-pixels)). A document from when HDR was a switch of the Tone and color step
 opens with that step's headroom as the picture's.
 
@@ -4151,7 +4173,7 @@ those planes as stretched for display, and the spike draws them as they
 are. A change of the amount is applied by preparing the store again
 (“Run tools”). Since 2026-11-28 the choice is made where the stars are: a
 stars input's **Stretch** is **Star stretch** (with its Amount), **As the
-input** or **Own**, a Stretch step of those stars, and the RGB stars
+input** or **Own Stretch step**, a Stretch step of those stars, and the RGB stars
 group's is **Star stretch** or **Each input's**. Before, the stars' inputs
 only said "By the Star stretch step", and giving the stars another stretch
 meant finding that step under Stars and lines and turning it off. The

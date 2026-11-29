@@ -515,7 +515,7 @@ impl Studio {
             if super::panes::is_hdr_setting(key) {
                 continue;
             }
-            let value = settings["model"][*key].as_f64().unwrap_or(*low);
+            let value = super::panes::stretch_value(&settings["model"], key, *low);
             block = block.child(
                 self.value_slider(
                     label.to_string(),
@@ -599,7 +599,7 @@ impl Studio {
         let own_hdr = kind == "ghs" && !output && first;
         if own_hdr && self.document.headroom.is_none() {
             block = block.child(Self::heading("HDR")).child(Self::note(
-                "Headroom from and Headroom amount shape this stretch above white. They need an HDR picture: turn HDR on in the View toolbar to set them.",
+                "Headroom from and Headroom amount shape this stretch above white. They need an HDR picture. To set them, turn on HDR in the top bar or under Final picture.",
             ));
         }
         if own_hdr && self.document.headroom.is_some() {
@@ -760,7 +760,7 @@ impl Studio {
             ));
         }
         block.children(Self::help(
-            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (set under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
+            "Exposure, Contrast, Highlights, Shadows, Whites and Blacks change the brightness and keep each pixel's color. Whites up and Blacks down clip more of the picture to white and to black. Highlights and Shadows move the tones of each area and keep the detail in it, so a star stays as bright above a lifted sky. Texture raises or lowers fine detail, Clarity the contrast of larger structures in the midtones, and Dehaze takes away a gray veil such as sky glow while keeping colored nebulae. When the picture is HDR (turn on HDR in the top bar or under Final picture), the brightest areas keep their place above SDR white instead of clipping; raise Exposure or Whites to put more there.",
         ))
     }
 
@@ -874,7 +874,7 @@ impl Studio {
         block
             .when(!hdr, |block| {
                 block.child(Self::note(
-                    "This picture is not HDR, so the step compresses bright areas beneath white whatever Into headroom is. To lift them above white, turn on HDR under Final picture.",
+                    "This picture is not HDR, so the step compresses bright areas beneath white whatever Into headroom is. To lift them above white, turn on HDR in the top bar or under Final picture.",
                 ))
             })
             .children(Self::help(
@@ -966,7 +966,7 @@ impl Studio {
                     None => Self::act("Add deconvolution", "add-deconvolution", false, cx, move |this| {
                         this.add_deconvolution(&channel)
                     }),
-                    Some(step) => Self::act("Show its settings", "show-deconvolution", false, cx, move |this| {
+                    Some(step) => Self::act("Show Deconvolution settings", "show-deconvolution", false, cx, move |this| {
                         this.selected = Row::InputStep {
                             channel: channel.clone(),
                             step,
@@ -1057,7 +1057,7 @@ impl Studio {
                 },
             ))
             .child(Self::act(
-                "Own",
+                "Own Stretch step",
                 "stars-own-stretch",
                 !by_star_stretch && own.is_some(),
                 cx,
@@ -2816,7 +2816,7 @@ impl Studio {
                     ),
             )
             .children(Self::help(
-                "Export workspace writes one .psfstudio file that holds this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",
+                "Export workspace writes one .psfstudio file that contains this picture's document, its history, the files its layers show and the channel stacks it was made from, to open on another computer with no PSF Guard server. Import workspace opens such a file as a new picture and prepares it from its stacks, which runs the picture's tools again.",
             ))
     }
 
@@ -2827,10 +2827,12 @@ impl Studio {
         let Some(file) = layer.source.file() else {
             return div().into_any_element();
         };
+        // Whether the file is there is what Studio last saw when it looked
+        // at the followed files: drawing does not read the disk.
         let follows = file
             .follows
             .as_ref()
-            .filter(|path| path.is_file())
+            .filter(|_| self.follows_file(id))
             .map(|path| format!("Follows {}", path.display()));
         column()
             .child(Self::title(
@@ -2946,12 +2948,17 @@ impl Studio {
             }
         };
         let copies = if measured && !picking {
-            format!("{copies} Choose again has Studio choose a source for this stroke.")
+            format!(
+                "{copies} Click Choose again to let Studio choose a new source for this stroke."
+            )
         } else {
             copies
         };
+        let measuring = self.heal_match_measuring(id);
         let how = if !measured {
             "A heal of an input copies its source as it is."
+        } else if measuring {
+            "Studio is measuring the match along the stroke. Until the match is measured, the heal copies its source without the new match."
         } else if matched.is_some() {
             "Matched: the copy takes the brightness and color around the stroke, all along it."
         } else if is_matched {
@@ -2992,7 +2999,7 @@ impl Studio {
                             .child(Self::act(
                                 "Matched",
                                 "heal-step-matched",
-                                matched.is_some(),
+                                matched.is_some() || measuring,
                                 cx,
                                 move |this| {
                                     this.change_heal(id, None, Some(true));
@@ -3001,7 +3008,7 @@ impl Studio {
                             .child(Self::act(
                                 "Exact",
                                 "heal-step-exact",
-                                !is_matched,
+                                !is_matched && !measuring,
                                 cx,
                                 move |this| {
                                     this.change_heal(id, None, Some(false));

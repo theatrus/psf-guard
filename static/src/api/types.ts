@@ -1189,13 +1189,32 @@ export interface OscBandSource {
   split_key: string;
 }
 
+/** The split of one filter's one-shot-color stacks: the job a chosen mode
+ *  started, or the last step of a stack build. */
+export interface OscSplitStatus {
+  /** The job's id, which Stop takes. Absent for the split a build runs as its last step. */
+  job_id?: string;
+  database_id: string;
+  project_id: number;
+  filter_name: string;
+  /** `queued` behind another split, `running`, or `failed` with `error`. */
+  state: 'queued' | 'running' | 'failed';
+  /** Stacks split or failed so far, of `stacks_total`. */
+  stacks_done: number;
+  stacks_total: number;
+  error?: string;
+}
+
 /** One filter of a project's one-shot-color stacks, and what its stacks are split into. */
 export interface OscFilterMode {
   filter_name: string;
+  /** The saved mode, which the server splits in. */
   mode: OscMode;
   /** The mode the filter's name suggests. */
   suggested_mode: OscMode;
   own_responses: boolean;
+  /** The split that waits, runs or failed; absent when none is pending and the last did not fail. */
+  split?: OscSplitStatus;
 }
 
 /** A project's one-shot-color filters and the channel stacks split from their stacks. */

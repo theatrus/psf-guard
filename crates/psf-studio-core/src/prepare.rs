@@ -529,6 +529,22 @@ pub fn stack_file_name(job_id: &str, group_index: u64) -> String {
     format!("{job_id}-{group_index}.fits")
 }
 
+/// The name of a channel stack that is an XISF file in a picture's sources
+/// folder. Seiza chooses the container by the file's extension, so a copy
+/// of an XISF stack keeps it.
+pub fn xisf_stack_file_name(job_id: &str, group_index: u64) -> String {
+    format!("{job_id}-{group_index}.xisf")
+}
+
+/// Whether `path` has the extension of an XISF file.
+pub fn is_xisf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("xisf") || extension.eq_ignore_ascii_case("xish")
+        })
+}
+
 /// The name of a stack's clipping map in a picture's sources folder.
 pub fn clipped_file_name(job_id: &str, group_index: u64) -> String {
     format!("{job_id}-{group_index}-clipped.fits")
@@ -553,7 +569,13 @@ pub fn listed_stack(
             let path = folder.join(stack_file_name(job_id, group_index));
             // A folder downloaded before the group was in the name.
             let before = folder.join(format!("{job_id}.fits"));
-            if !path.exists() && before.exists() {
+            // A stack copied from an XISF file, as a workspace holds it.
+            let xisf = folder.join(xisf_stack_file_name(job_id, group_index));
+            if path.exists() {
+                path
+            } else if xisf.exists() {
+                xisf
+            } else if before.exists() {
                 before
             } else {
                 path

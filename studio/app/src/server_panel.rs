@@ -77,10 +77,22 @@ pub(super) fn ago(then: i64, now: i64) -> String {
 }
 
 /// The server a fetch was made to, and the token it sent.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Origin {
     address: String,
     token: Option<String>,
+}
+
+/// Shows the server and whether a token was sent, never the token itself,
+/// so a token cannot reach a log or a panic message.
+impl std::fmt::Debug for Origin {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Origin")
+            .field("address", &self.address)
+            .field("token", &self.token.as_ref().map(|_| "(not shown)"))
+            .finish()
+    }
 }
 
 impl Origin {
@@ -942,10 +954,17 @@ impl Studio {
             }
         };
         let (true, Some(token)) = (answer.status == "approved", answer.token) else {
-            self.say("The link's ticket has expired. Click Open in PSF-Studio in PSF Guard again.");
+            self.say("The link's ticket has expired. Click Open in PSF Studio in PSF Guard again.");
             return;
         };
         if let Err(reason) = keep_token(&link.server, &token) {
+            // Studio cannot keep the token the server made for this
+            // ticket, so the token is revoked: it would otherwise stay
+            // valid on the server with nothing holding it.
+            let client = Client::new(&link.server, Some(token));
+            std::thread::spawn(move || {
+                let _ = client.disconnect();
+            });
             self.say(&format!("The link did not connect: {reason}"));
             return;
         }
@@ -1956,6 +1975,17 @@ fn unknown_server_note(address: &str, kind: LinkServer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_origin_is_shown_without_its_token() {
+        let origin = Origin {
+            address: "http://astro.example:3000".to_string(),
+            token: Some("a-secret-token".to_string()),
+        };
+        let shown = format!("{origin:?}");
+        assert!(shown.contains("astro.example"), "{shown}");
+        assert!(!shown.contains("a-secret-token"), "{shown}");
+    }
 
     #[test]
     fn a_link_to_a_server_not_in_the_list_asks_before_it_connects() {

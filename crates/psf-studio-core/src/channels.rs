@@ -1124,7 +1124,17 @@ impl RegisteredChannels {
                                 placed.height
                             );
                         }
-                        let key = key_of(&format!("|reference:{}", reference.file.stamp.sha256))?;
+                        // The kept plate solution places the reference, so
+                        // another solve of the same file is another result.
+                        let solution = reference
+                            .solution
+                            .as_ref()
+                            .map(|solution| short_digest(&solution.to_string()))
+                            .unwrap_or_default();
+                        let key = key_of(&format!(
+                            "|reference:{}:{solution}",
+                            reference.file.stamp.sha256
+                        ))?;
                         for channel in &members {
                             let name = channel_names[*channel].clone();
                             let role = roles[*channel];

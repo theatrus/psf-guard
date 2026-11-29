@@ -31,9 +31,11 @@ use crate::studio_documents::{
 };
 
 /// The store of a database's Studio folder: the one Settings chose, or
-/// the default beside the registry.
+/// the default beside the registry. A chosen folder that is not there, as
+/// when its drive is not connected, is answered 503 before any store work:
+/// see `studio_home::usable_folder`.
 fn store(state: &AppState, ctx: &DbContext) -> Result<StudioDocuments, AppError> {
-    Ok(StudioDocuments::at(studio_home::folder_in_use(
+    Ok(StudioDocuments::at(studio_home::usable_folder(
         state,
         &ctx.id,
         &ctx.studio_home,
@@ -60,7 +62,8 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
 ///
 /// The folder is read under the same lock a folder move takes to switch a
 /// database to its new folder, so the work sees one whole folder. A write
-/// is refused with 503 while the database's files are being moved.
+/// is refused with 503 while the database's files are being moved. Every
+/// request is refused with 503 while a folder a person chose is not there.
 async fn with_store<T: Send + 'static>(
     state: &Arc<AppState>,
     ctx: &DbContext,
@@ -74,7 +77,7 @@ async fn with_store<T: Send + 'static>(
         if access == Access::Write {
             studio_home::refuse_write_during_move(&state, &database)?;
         }
-        let store = StudioDocuments::at(studio_home::folder_in_use(&state, &database, &home)?);
+        let store = StudioDocuments::at(studio_home::usable_folder(&state, &database, &home)?);
         work(&store).map_err(|error| AppError::BadRequest(error.to_string()))
     })
     .await
@@ -394,4 +397,103 @@ async fn write_upload(body: Body, path: &std::path::Path) -> Result<String, AppE
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_document() -> NewDocument {
+        serde_json::from_value(serde_json::json!({
+            "name": "Iris",
+            "project_id": 11,
+            "document": serde_json::from_str::<serde_json::Value>(
+                &crate::studio::Document::new("Iris").to_json()
+            )
+            .unwrap(),
+        }))
+        .unwrap()
+    }
+
+    /// A server whose registry is in `folder`, and its one database.
+    fn server(folder: &std::path::Path) -> (Arc<AppState>, DbContext) {
+        let state = Arc::new(AppState::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        state.set_registry_path(Some(folder.join("config.json")));
+        let ctx = DbContext(state.get_database("test").unwrap());
+        (state, ctx)
+    }
+
+    async fn list(state: &Arc<AppState>, ctx: &DbContext) -> Result<Response, AppError> {
+        list_route(
+            State(state.clone()),
+            DbContext(ctx.0.clone()),
+            Query(ListQuery::default()),
+        )
+        .await
+    }
+
+    async fn create(state: &Arc<AppState>, ctx: &DbContext) -> Result<Response, AppError> {
+        create_route(
+            State(state.clone()),
+            DbContext(ctx.0.clone()),
+            None,
+            Json(new_document()),
+        )
+        .await
+    }
+
+    fn refusal(result: Result<Response, AppError>) -> String {
+        match result {
+            Err(AppError::Busy(message)) => message,
+            Err(error) => panic!("another error: {}", error.message()),
+            Ok(_) => panic!("the request was answered"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chosen_folder_that_is_not_there_refuses_a_list_and_a_new_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, ctx) = server(folder.path());
+        // The folder's drive is not connected: the place it mounts at is
+        // there, the folder is not.
+        let mount = folder.path().join("drive");
+        let chosen = mount.join("studio");
+        std::fs::create_dir_all(&mount).unwrap();
+        ctx.studio_home.set(Some(chosen.clone()));
+
+        let listed = refusal(list(&state, &ctx).await);
+        assert!(listed.contains(&chosen.display().to_string()), "{listed}");
+        assert!(listed.contains("connect the drive"), "{listed}");
+        let created = refusal(create(&state, &ctx).await);
+        assert!(created.contains(&chosen.display().to_string()), "{created}");
+        assert_eq!(
+            std::fs::read_dir(&mount).unwrap().count(),
+            0,
+            "no picture is saved below the place the drive mounts at"
+        );
+        assert_eq!(
+            AppError::Busy(listed).into_response().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+
+        // With the drive back, the same requests are answered.
+        std::fs::create_dir_all(&chosen).unwrap();
+        assert!(list(&state, &ctx).await.is_ok());
+        assert!(create(&state, &ctx).await.is_ok());
+        assert_eq!(StudioDocuments::at(chosen).usage().unwrap().pictures, 1);
+    }
+
+    #[tokio::test]
+    async fn the_default_folder_is_made_by_the_first_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let (state, ctx) = server(folder.path());
+        let default =
+            crate::studio_home::default_folder(&folder.path().join("config.json"), "test").unwrap();
+        assert!(list(&state, &ctx).await.is_ok());
+        assert!(!default.exists(), "a list makes no folder");
+        assert!(create(&state, &ctx).await.is_ok());
+        assert_eq!(StudioDocuments::at(default).usage().unwrap().pictures, 1);
+    }
 }

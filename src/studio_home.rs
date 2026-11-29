@@ -6,10 +6,15 @@
 //! (`studio_dir` on the registry entry). See `crate::studio_documents` for
 //! what the folder holds.
 //!
-//! A move copies every file to the new folder while the old folder stays
-//! whole and in use. Only when every file is copied does the caller switch
-//! the database to the new folder, and only then are the old copies
-//! removed. A journal beside the registry lists each file the move wrote,
+//! A move carries only the store's own files: each picture's folder, which
+//! has the picture's document id as its name, and the files in `files/`
+//! that have a SHA-256 as their name. A folder a person chose may hold
+//! other files and folders. A move does not count, copy or remove them.
+//!
+//! A move copies each of the store's files to the new folder while the old
+//! folder stays whole and in use. Only when every file is copied does the
+//! caller switch the database to the new folder, and only then are the old
+//! copies removed. A journal beside the registry lists each file the move wrote,
 //! so a move that stops part way can be finished, or undone without
 //! touching a file that was in the new folder before the move began:
 //!
@@ -30,6 +35,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
+
+use crate::studio_documents::{
+    is_unfinished_save, is_unfinished_upload, valid_id, valid_sha256, FILES_FOLDER,
+};
 
 /// The folder beside the registry that holds each database's default
 /// Studio folder.
@@ -127,15 +136,49 @@ pub fn could_use_folder(folder: &Path) -> Result<()> {
     checked
 }
 
-/// Whether a file name is one the store writes while a save or an upload
-/// is under way. Such a file is never moved.
+/// Whether a file name is one the store or a move writes while a save, an
+/// upload or a copy is under way. Such a file is never moved.
 fn is_temporary(name: &str) -> bool {
     name.starts_with('.')
 }
 
+/// The folders directly below `root` that are the store's: each picture's
+/// folder, which has the picture's document id as its name, and `files`.
+/// Returns each folder's name and path, sorted. A folder that does not
+/// exist holds nothing.
+///
+/// A move reads, copies and removes only what is in these folders. A
+/// Studio folder a person chose may hold other files and folders, and a
+/// move leaves every one of them as it is.
+fn store_folders(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("listing {}", root.display())),
+    };
+    let mut folders = Vec::new();
+    for entry in entries {
+        let entry = entry.with_context(|| format!("listing {}", root.display()))?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name != FILES_FOLDER && !valid_id(&name) {
+            continue;
+        }
+        // A link is not followed: the store writes none.
+        let metadata = std::fs::symlink_metadata(entry.path())
+            .with_context(|| format!("reading {}", entry.path().display()))?;
+        if metadata.is_dir() {
+            folders.push((name, entry.path()));
+        }
+    }
+    folders.sort();
+    Ok(folders)
+}
+
 /// Every file below `root` that a move carries, as paths relative to it
-/// with `/` between parts, and each file's size. Sorted, so two walks of
-/// the same folder agree. A folder that does not exist holds nothing.
+/// with `/` between parts, and each file's size: the files in each
+/// picture's folder, and the files in `files` that have a SHA-256 as their
+/// name. Sorted, so two walks of the same folder agree. A folder that does
+/// not exist holds nothing.
 fn walk(root: &Path) -> Result<Vec<(String, u64)>> {
     fn visit(folder: &Path, prefix: &str, found: &mut Vec<(String, u64)>) -> Result<()> {
         let entries = match std::fs::read_dir(folder) {
@@ -151,24 +194,25 @@ fn walk(root: &Path) -> Result<Vec<(String, u64)>> {
             if is_temporary(&name) {
                 continue;
             }
-            let relative = if prefix.is_empty() {
-                name
-            } else {
-                format!("{prefix}/{name}")
-            };
             // A link is not followed: the store writes none.
             let metadata = std::fs::symlink_metadata(entry.path())
                 .with_context(|| format!("reading {}", entry.path().display()))?;
+            let relative = format!("{prefix}/{name}");
             if metadata.is_dir() {
-                visit(&entry.path(), &relative, found)?;
-            } else if metadata.is_file() {
+                // `files` has no folders of the store's below it.
+                if prefix != FILES_FOLDER {
+                    visit(&entry.path(), &relative, found)?;
+                }
+            } else if metadata.is_file() && (prefix != FILES_FOLDER || valid_sha256(&name)) {
                 found.push((relative, metadata.len()));
             }
         }
         Ok(())
     }
     let mut found = Vec::new();
-    visit(root, "", &mut found)?;
+    for (name, folder) in store_folders(root)? {
+        visit(&folder, &name, &mut found)?;
+    }
     found.sort();
     Ok(found)
 }
@@ -177,6 +221,19 @@ fn joined(root: &Path, relative: &str) -> PathBuf {
     relative
         .split('/')
         .fold(root.to_path_buf(), |path, part| path.join(part))
+}
+
+fn in_files_folder(relative: &str) -> bool {
+    relative
+        .strip_prefix(FILES_FOLDER)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Whether `relative` is a picture's record: `<document id>/record.json`.
+fn is_record(relative: &str) -> bool {
+    relative
+        .split_once('/')
+        .is_some_and(|(folder, file)| valid_id(folder) && file == "record.json")
 }
 
 /// Whether the file at `target` holds what the file at `source` holds. A
@@ -189,7 +246,7 @@ fn same_contents(source: &Path, target: &Path, relative: &str, size: u64) -> Res
     if !metadata.is_file() || metadata.len() != size {
         return Ok(false);
     }
-    if relative.starts_with("files/") {
+    if in_files_folder(relative) {
         return Ok(true);
     }
     let read =
@@ -326,6 +383,12 @@ impl Journal {
         Ok(())
     }
 
+    /// Whether the journal is still on disk: `false` once its move was
+    /// finished or undone.
+    pub fn is_open(&self) -> bool {
+        self.path.is_file()
+    }
+
     /// How many files the move wrote to the new folder so far.
     pub fn copied_files(&self) -> usize {
         self.copied.len()
@@ -357,7 +420,7 @@ pub fn preview(from: &Path, to: &Path, journal: Option<&Journal>) -> Result<Move
         free_bytes: crate::pixinsight::free_bytes(to),
     };
     for (relative, size) in walk(from)? {
-        if relative.ends_with("/record.json") {
+        if is_record(&relative) {
             preview.pictures += 1;
         }
         let target = joined(to, &relative);
@@ -481,44 +544,73 @@ pub fn copy(
     Ok(Copied::Everything)
 }
 
-/// Removes empty folders below `root`, and `root` itself when it ends
-/// empty. Returns whether `root` is gone.
-fn remove_empty_folders(root: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return !root.exists();
-    };
-    for entry in entries.flatten() {
-        if std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir()) {
-            remove_empty_folders(&entry.path());
-        }
+/// Removes one of the store's folders when the store left nothing in it.
+/// A picture's folder goes with the empty folders below it. `files` has no
+/// folders of the store's below it, so a folder found there is left.
+fn remove_empty_store_folder(name: &str, folder: &Path) {
+    if name == FILES_FOLDER {
+        let _ = std::fs::remove_dir(folder);
+    } else {
+        remove_empty_tree(folder);
     }
-    std::fs::remove_dir(root).is_ok()
 }
 
-/// Removes the files a store leaves behind when a save or an upload stops:
-/// they belong to no picture.
-fn remove_unfinished_writes(root: &Path) {
-    let Ok(entries) = std::fs::read_dir(root) else {
+/// Removes `folder` when it holds no file, with the folders below it.
+fn remove_empty_tree(folder: &Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
         return;
     };
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+        if std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir()) {
+            remove_empty_tree(&entry.path());
+        }
+    }
+    let _ = std::fs::remove_dir(folder);
+}
+
+/// Removes the files a store leaves behind when a save or an upload stops:
+/// they belong to no picture. Only the store's folders are searched, and
+/// only for the names the store gives such a file.
+fn remove_unfinished_writes(root: &Path) {
+    fn unfinished_saves(folder: &Path) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if metadata.is_dir() {
+                unfinished_saves(&entry.path());
+            } else if is_unfinished_save(&entry.file_name().to_string_lossy()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    for (name, folder) in store_folders(root).unwrap_or_default() {
+        if name != FILES_FOLDER {
+            unfinished_saves(&folder);
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
             continue;
         };
-        if metadata.is_dir() {
-            remove_unfinished_writes(&entry.path());
-        } else if name.starts_with(".incoming-")
-            || (name.starts_with('.') && name.ends_with(".saving"))
-        {
-            let _ = std::fs::remove_file(entry.path());
+        for entry in entries.flatten() {
+            if is_unfinished_upload(&entry.file_name().to_string_lossy())
+                && std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.is_file())
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
 }
 
 /// After the database was switched to the new folder: removes from the old
-/// folder each file the new folder holds with the same contents, then the
-/// folders left empty. Returns how many files stayed in the old folder
+/// folder each of the store's files that the new folder holds with the same
+/// contents, then the store's folders left empty, then the old folder
+/// itself when nothing is left in it. A file or a folder in the old folder
+/// that is not the store's is not removed, and keeps the old folder in
+/// place. Returns how many of the store's files stayed in the old folder
 /// because the new folder does not hold them.
 pub fn remove_moved(journal: &Journal) -> Result<usize> {
     let mut left = 0;
@@ -534,16 +626,23 @@ pub fn remove_moved(journal: &Journal) -> Result<usize> {
     if left == 0 {
         remove_unfinished_writes(&journal.from);
     }
-    remove_empty_folders(&journal.from);
+    for (name, folder) in store_folders(&journal.from)? {
+        remove_empty_store_folder(&name, &folder);
+    }
+    // Fails, as it should, while anything is left in the folder.
+    let _ = std::fs::remove_dir(&journal.from);
     Ok(left)
 }
 
 /// Undoes a move that stopped before the database was switched: removes
-/// from the new folder the files the move wrote, and the folders that
-/// leaves empty below it. A file that was in the new folder before the
-/// move is not in the journal and stays. Returns how many files it removed.
+/// from the new folder the files the move wrote, and each of the store's
+/// folders the move wrote in that this leaves empty. A file that was in the
+/// new folder before the move is not in the journal and stays, as does
+/// every folder the move wrote no file in. Returns how many files it
+/// removed.
 pub fn undo(journal: &Journal) -> Result<usize> {
     let mut removed = 0;
+    let mut written_in = BTreeSet::new();
     for relative in &journal.copied {
         let target = joined(&journal.to, relative);
         let _ = std::fs::remove_file(temporary_sibling(&target));
@@ -554,12 +653,13 @@ pub fn undo(journal: &Journal) -> Result<usize> {
                 return Err(error).with_context(|| format!("removing {}", target.display()))
             }
         }
+        if let Some((folder, _)) = relative.split_once('/') {
+            written_in.insert(folder);
+        }
     }
-    if let Ok(entries) = std::fs::read_dir(&journal.to) {
-        for entry in entries.flatten() {
-            if std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir()) {
-                remove_empty_folders(&entry.path());
-            }
+    for folder in written_in {
+        if folder == FILES_FOLDER || valid_id(folder) {
+            remove_empty_store_folder(folder, &journal.to.join(folder));
         }
     }
     Ok(removed)
@@ -576,6 +676,12 @@ mod tests {
     }
 
     const DOCUMENT: &str = "0b0e4f0a-6f7e-4a52-9a53-1f6f0c1d2e3f";
+    // Three files stored by content, by the names the store gives them.
+    const AAAA: &str = "files/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const BBBB: &str = "files/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const CCCC: &str = "files/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    /// An upload that never finished, by the name the store gives it.
+    const INCOMING: &str = ".incoming-0123456789abcdef0123456789abcdef";
 
     /// A home with one picture of two revisions, and three files.
     fn home(folder: &Path) -> PathBuf {
@@ -583,12 +689,55 @@ mod tests {
         write(&root, &format!("{DOCUMENT}/record.json"), b"{\"record\":1}");
         write(&root, &format!("{DOCUMENT}/revisions/1.json"), b"{\"r\":1}");
         write(&root, &format!("{DOCUMENT}/revisions/2.json"), b"{\"r\":2}");
-        write(&root, "files/aaaa", b"edited pixels");
-        write(&root, "files/bbbb", b"an export");
-        write(&root, "files/cccc", b"layer");
+        write(&root, AAAA, b"edited pixels");
+        write(&root, BBBB, b"an export");
+        write(&root, CCCC, b"layer");
         // An upload that never finished is not a file of any picture.
-        write(&root, "files/.incoming-1", b"half");
+        write(&root, &format!("files/{INCOMING}"), b"half");
         root
+    }
+
+    /// Every file and folder below `root`, the store's or not, as sorted
+    /// relative paths. A folder ends in `/`.
+    fn everything(root: &Path) -> Vec<String> {
+        fn visit(folder: &Path, prefix: &str, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let relative = format!("{prefix}{}", entry.file_name().to_string_lossy());
+                if entry.path().is_dir() {
+                    found.push(format!("{relative}/"));
+                    visit(&entry.path(), &format!("{relative}/"), found);
+                } else {
+                    found.push(relative);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        visit(root, "", &mut found);
+        found.sort();
+        found
+    }
+
+    /// Files and folders that are not the store's, as a person might keep
+    /// them in a folder they chose: frames, notes, and files whose names
+    /// only resemble the store's.
+    fn write_foreign(root: &Path) {
+        write(root, "M31/light_001.fits", b"a frame");
+        write(root, "M31/night 2/light_002.fits", b"another frame");
+        write(root, "notes.txt", b"mine");
+        write(root, ".hidden", b"mine too");
+        // In `files`, but not under a SHA-256.
+        write(root, "files/readme.txt", b"not stored by content");
+        write(root, "files/darks/master.xisf", b"a master");
+        // A record, but not in a folder with a document id as its name.
+        write(root, "not-a-document/record.json", b"{}");
+        // The store's temporary names, outside the store's folders.
+        write(root, &format!("M31/{INCOMING}"), b"not an upload");
+        write(
+            root,
+            "M31/.light.0123456789abcdef0123456789abcdef.saving",
+            b"not a save",
+        );
+        std::fs::create_dir_all(root.join("empty").join("inner")).unwrap();
     }
 
     fn journal(folder: &Path, from: &Path, to: &Path) -> Journal {
@@ -676,16 +825,16 @@ mod tests {
         assert_eq!(last.done_bytes, last.total_bytes);
         // Until the old copies are removed, both folders are whole.
         assert_eq!(walk(&from).unwrap(), walk(&to).unwrap());
-        assert!(!to.join("files").join(".incoming-1").exists());
+        assert!(!to.join("files").join(INCOMING).exists());
         assert_eq!(remove_moved(&journal).unwrap(), 0);
         assert!(!from.exists(), "the old folder is removed once it is empty");
         assert_eq!(walk(&to).unwrap().len(), 6);
-        assert_eq!(
-            std::fs::read(joined(&to, "files/aaaa")).unwrap(),
-            b"edited pixels"
-        );
+        assert_eq!(std::fs::read(joined(&to, AAAA)).unwrap(), b"edited pixels");
         let path = journal.path.clone();
+        assert!(journal.is_open());
+        let finished = journal.clone();
         journal.finish().unwrap();
+        assert!(!finished.is_open());
         assert!(Journal::load(&path).unwrap().is_none());
     }
 
@@ -696,7 +845,7 @@ mod tests {
         let to = folder.path().join("new");
         // The same file is taken as copied; another file of that name is a
         // conflict.
-        write(&to, "files/aaaa", b"edited pixels");
+        write(&to, AAAA, b"edited pixels");
         write(&to, &format!("{DOCUMENT}/record.json"), b"{\"other\":1}");
         let before = preview(&from, &to, None).unwrap();
         assert_eq!(before.already_there, 1);
@@ -722,7 +871,7 @@ mod tests {
             walk(&to).unwrap(),
             vec![
                 (format!("{DOCUMENT}/record.json"), 11),
-                ("files/aaaa".to_string(), 13)
+                (AAAA.to_string(), 13)
             ]
         );
         assert_eq!(walk(&from).unwrap().len(), 6, "the old folder is whole");
@@ -794,9 +943,78 @@ mod tests {
             Copied::Stopped
         );
         assert_eq!(undo(&journal).unwrap(), 4);
-        assert_eq!(walk(&to).unwrap(), vec![("notes.txt".to_string(), 4)]);
+        assert_eq!(everything(&to), vec!["notes.txt"]);
         assert_eq!(walk(&from).unwrap().len(), 6);
         journal.finish().unwrap();
+    }
+
+    #[test]
+    fn a_move_leaves_files_that_are_not_the_stores_through_undo_and_finish() {
+        let folder = tempfile::tempdir().unwrap();
+        let from = home(folder.path());
+        let to = folder.path().join("new");
+        write_foreign(&from);
+        write_foreign(&to);
+        let foreign = everything(&to);
+        let old_folder = everything(&from);
+
+        // The preview counts the store's six files and no other.
+        let before = preview(&from, &to, None).unwrap();
+        assert_eq!((before.pictures, before.files), (1, 6));
+        assert_eq!(before.bytes, (12 + 7 + 7 + 13 + 9 + 5) as u64);
+        assert_eq!((before.already_there, before.conflicts), (0, 0));
+
+        // A move that stops part way, then is undone, changes neither
+        // folder.
+        let mut stopped = journal(folder.path(), &from, &to);
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 4
+        };
+        assert_eq!(
+            copy(&mut stopped, &stop, &mut |_| {}).unwrap(),
+            Copied::Stopped
+        );
+        assert_eq!(everything(&from), old_folder, "a copy only reads");
+        assert_eq!(undo(&stopped).unwrap(), 4);
+        assert_eq!(everything(&to), foreign);
+        assert_eq!(everything(&from), old_folder);
+        stopped.finish().unwrap();
+
+        // A finished move carries the store's files and nothing else.
+        let mut journal = journal(folder.path(), &from, &to);
+        let mut last = CopyProgress::default();
+        assert_eq!(
+            copy(&mut journal, &|| false, &mut |progress| last = progress).unwrap(),
+            Copied::Everything
+        );
+        assert_eq!((last.done_files, last.total_files), (6, 6));
+        assert_eq!(journal.copied_files(), 6);
+        assert_eq!(remove_moved(&journal).unwrap(), 0);
+        // The old folder keeps every file and folder that is not the
+        // store's, with its contents, and loses only the store's.
+        assert_eq!(everything(&from), foreign);
+        assert_eq!(
+            std::fs::read(joined(&from, "M31/light_001.fits")).unwrap(),
+            b"a frame"
+        );
+        assert_eq!(
+            std::fs::read(joined(&from, &format!("M31/{INCOMING}"))).unwrap(),
+            b"not an upload"
+        );
+        assert_eq!(
+            std::fs::read(joined(&from, "files/readme.txt")).unwrap(),
+            b"not stored by content"
+        );
+        // The new folder holds what it held, and the store's files.
+        let mut expected = foreign.clone();
+        expected.extend(walk(&to).unwrap().into_iter().map(|(file, _)| file));
+        expected.push(format!("{DOCUMENT}/"));
+        expected.push(format!("{DOCUMENT}/revisions/"));
+        expected.sort();
+        assert_eq!(everything(&to), expected);
+        assert_eq!(walk(&to).unwrap().len(), 6);
     }
 
     #[test]
@@ -806,9 +1024,9 @@ mod tests {
         let to = folder.path().join("new");
         let mut journal = journal(folder.path(), &from, &to);
         copy(&mut journal, &|| false, &mut |_| {}).unwrap();
-        std::fs::remove_file(joined(&to, "files/cccc")).unwrap();
+        std::fs::remove_file(joined(&to, CCCC)).unwrap();
         assert_eq!(remove_moved(&journal).unwrap(), 1);
-        assert_eq!(walk(&from).unwrap(), vec![("files/cccc".to_string(), 5)]);
+        assert_eq!(walk(&from).unwrap(), vec![(CCCC.to_string(), 5)]);
     }
 
     #[test]

@@ -80,6 +80,18 @@ pub fn folder(registry_path: &Path, entry: &DbEntry) -> Option<PathBuf> {
     .ok()
 }
 
+/// The Studio folder a person chose for a catalog, when that folder is not
+/// there: on a drive that is not connected, say. Its pictures cannot be
+/// read, which is not the same as a catalog with no pictures.
+pub fn missing_chosen_folder(entry: &DbEntry) -> Option<PathBuf> {
+    let chosen = entry
+        .studio_dir
+        .as_deref()
+        .filter(|folder| !folder.trim().is_empty())
+        .map(PathBuf::from)?;
+    (!chosen.is_dir()).then_some(chosen)
+}
+
 fn size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |metadata| metadata.len())
 }

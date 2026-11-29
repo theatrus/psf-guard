@@ -298,7 +298,10 @@ pub fn write_channel(
         .file_name()
         .with_context(|| format!("{} is not a file's path", path.display()))?
         .to_string_lossy();
-    let partial = path.with_file_name(format!("{name}.{}.part.fits", std::process::id()));
+    let partial = path.with_file_name(format!(
+        "{name}.{}.part.fits",
+        crate::tools::temporary_tag()
+    ));
     let written =
         seiza_stacking::write_processed_image_fits_f32(&partial, &channel.image, &headers, &cards)
             .map_err(anyhow::Error::from)

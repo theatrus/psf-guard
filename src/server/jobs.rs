@@ -426,6 +426,8 @@ pub struct Snapshot {
     /// Artifact searches in the stack line, with their places while they
     /// wait.
     pub artifact_searches: Vec<(ArtifactSearchJob, Option<usize>)>,
+    /// Splits of one-shot-color stacks into channel stacks that run now.
+    pub osc_splits: Vec<crate::server::stack_preview::osc_bands::OscSplitStatus>,
     /// Peers the director is resending planning to, by name.
     pub planning_pushes: Vec<String>,
     /// Moves of a database's PSF Studio files to another folder, with the
@@ -459,6 +461,7 @@ impl Default for Snapshot {
             license_checks: Vec::new(),
             previews: Vec::new(),
             artifact_searches: Vec::new(),
+            osc_splits: Vec::new(),
             planning_pushes: Vec::new(),
             studio_moves: Vec::new(),
             interactive: None,
@@ -1582,6 +1585,40 @@ fn artifact_search_row(
     }
 }
 
+/// A split of one filter's one-shot-color stacks into channel stacks, which
+/// a person started with **Split into** on a stack's card. Stop ends it
+/// before its next stack.
+fn osc_split_row(
+    split: &crate::server::stack_preview::osc_bands::OscSplitStatus,
+    names: &HashMap<&str, &str>,
+) -> Option<JobRow> {
+    let job_id = split.job_id.clone()?;
+    let database = names
+        .get(split.database_id.as_str())
+        .copied()
+        .unwrap_or(&split.database_id);
+    Some(JobRow {
+        detail: format!(
+            "{} of {} {} split",
+            grouped(split.stacks_done.min(split.stacks_total)),
+            grouped(split.stacks_total),
+            plural(split.stacks_total, "stack", "stacks")
+        ),
+        percent: percent(split.stacks_done, split.stacks_total),
+        control: Some(RowControl::Stack {
+            job_id: job_id.clone(),
+        }),
+        stoppable: true,
+        link: Some(stacks_link(&split.database_id, split.project_id, None)),
+        ..JobRow::new(
+            format!("osc-split:{job_id}"),
+            RowKind::Processing,
+            "Splitting color stacks into channels",
+            format!("{database} · {}", split.filter_name),
+        )
+    })
+}
+
 /// A preview: one a person waits for, or one the server started on its
 /// own. It runs at once and Stop ends it.
 fn preview_row(run: &PreviewRun, names: &HashMap<&str, &str>) -> JobRow {
@@ -1941,6 +1978,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
             .iter()
             .map(|(search, position)| artifact_search_row(search, *position, &names)),
     );
+    rows.extend(
+        snapshot
+            .osc_splits
+            .iter()
+            .filter_map(|split| osc_split_row(split, &names)),
+    );
     // A stable sort: rows that compare equal keep the order above.
     rows.sort_by(compare);
     rows
@@ -2047,6 +2090,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         license_checks: state.workers.license_checks.running(),
         previews: state.previews.running(),
         artifact_searches: state.stack_previews.artifact_searches_under_way(),
+        osc_splits: state.stack_previews.osc_splits_under_way(),
         planning_pushes: if manages {
             crate::server::director::resends_under_way(state)
         } else {

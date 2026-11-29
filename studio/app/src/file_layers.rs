@@ -68,7 +68,8 @@ struct Added {
     planes: Vec<DerivedPlane>,
 }
 
-type Done<T> = Arc<Mutex<Option<Result<T, String>>>>;
+/// The result of work on a thread of its own, once it has ended.
+pub(super) type Done<T> = Arc<Mutex<Option<Result<T, String>>>>;
 
 /// A file being taken in as a new layer, on a thread of its own.
 struct Adding {
@@ -133,7 +134,21 @@ impl Frame {
 struct Taking {
     picture: PictureId,
     layer: Uuid,
+    /// The followed file's size and time when the copy started.
+    seen: (u64, u64),
     done: Done<FileStamp>,
+}
+
+/// The picture's copy of a layer's file being written beside the document
+/// for an editor, when the file the layer followed is gone.
+struct Restoring {
+    picture: PictureId,
+    layer: Uuid,
+    /// The file being written, which the layer then follows.
+    path: PathBuf,
+    /// Whether the file opens in its default app once it is written.
+    launch: bool,
+    done: Done<()>,
 }
 
 /// The file layers' planes the canvas has, and the work under way for them.
@@ -147,15 +162,61 @@ pub(super) struct FileLayers {
     adding: Option<Adding>,
     reading: Option<Reading>,
     taking: Option<Taking>,
+    restoring: Option<Restoring>,
     /// When the followed files were last looked at.
     looked: Option<Instant>,
+    /// Whether the file each layer follows was there when the followed
+    /// files were last looked at.
+    followed: HashMap<Uuid, bool>,
+    /// The size and time of a followed file that could not be copied. The
+    /// file is copied again when its size or time change.
+    not_copied: HashMap<Uuid, (u64, u64)>,
+    /// Files whose content a layer showed before its followed file
+    /// changed. The picture keeps its copy of each while the document, or
+    /// an edit to undo or redo, still shows that content.
+    superseded: Vec<LayerFile>,
+    /// How many times the history had changed when the superseded copies
+    /// were last checked.
+    superseded_checked: u64,
 }
 
 impl FileLayers {
     /// Whether a file is being added, copied or read.
     pub(super) fn working(&self) -> bool {
-        self.adding.is_some() || self.reading.is_some() || self.taking.is_some()
+        self.adding.is_some()
+            || self.reading.is_some()
+            || self.taking.is_some()
+            || self.restoring.is_some()
     }
+}
+
+/// Whether a followed file is copied into the picture's folder again.
+/// `seen` is the file's size and time now, `has_copy` whether the folder
+/// has the content the layer shows, and `not_copied` the size and time the
+/// file had when a copy of it last failed. The file is copied when its size
+/// or time differ from what the layer shows, or the folder lacks the copy.
+/// A file whose copy failed is left until its size or time change, so one
+/// failure is reported once.
+fn copy_again(
+    file: &LayerFile,
+    seen: (u64, u64),
+    has_copy: bool,
+    not_copied: Option<(u64, u64)>,
+) -> bool {
+    not_copied != Some(seen) && (seen != (file.stamp.bytes, file.stamp.modified_nanos) || !has_copy)
+}
+
+/// Whether the picture still needs its copy of `file`, whose content a
+/// layer showed before. `kept` is every file the document keeps now, a
+/// layer's or a Background extraction's reference image, and `in_history`
+/// tells whether an edit to undo or redo contains a SHA-256.
+fn copy_is_needed(
+    file: &LayerFile,
+    kept: &[(String, LayerFile)],
+    in_history: impl Fn(&str) -> bool,
+) -> bool {
+    let stored = file.stored_name();
+    kept.iter().any(|(_, kept)| kept.stored_name() == stored) || in_history(&file.stamp.sha256)
 }
 
 /// Copies `source` into `folder` under the name its content gives it, and
@@ -267,7 +328,9 @@ fn read_planes(
     Ok((planes, origin))
 }
 
-fn spawn<T: Send + 'static>(
+/// Runs `work` on a thread named `name`, and returns where its result is
+/// put when it ends.
+pub(super) fn spawn<T: Send + 'static>(
     name: &str,
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Done<T> {
@@ -310,7 +373,7 @@ impl Studio {
     }
 
     /// Why a file cannot be added as a layer now, if it cannot.
-    fn file_layer_ready(&self) -> Result<PathBuf, String> {
+    pub(super) fn file_layer_ready(&self) -> Result<PathBuf, String> {
         if self.file_layers.adding.is_some() {
             return Err("A file is being added as a layer. Wait for it to end.".to_string());
         }
@@ -491,6 +554,13 @@ impl Studio {
         });
         changed |= self.take_read(&picture, &current);
         self.take_copied(&picture);
+        self.take_restored(&picture);
+        self.file_layers
+            .not_copied
+            .retain(|id, _| current.contains_key(id));
+        if self.file_layers.superseded_checked != self.history.changes() {
+            self.remove_superseded_copies();
+        }
         let Some(folder) = self.layer_files_folder() else {
             if changed {
                 self.show_derived_planes();
@@ -668,6 +738,7 @@ impl Studio {
         }
         match done {
             Ok(stamp) => {
+                self.file_layers.not_copied.remove(&taking.layer);
                 let before = self
                     .document
                     .file_layers()
@@ -689,20 +760,157 @@ impl Studio {
                         before.name
                     ));
                 }
-                // The copy of the content before is removed once no layer
+                // The copy of the content before is removed once nothing
                 // shows it, so each save in an editor does not leave a
                 // copy of the picture behind.
-                let stale = before.stored_name();
-                let used = self
-                    .document
-                    .file_layers()
-                    .any(|(_, file)| file.stored_name() == stale);
-                if let (false, Some(folder)) = (used, self.layer_files_folder()) {
-                    let _ = std::fs::remove_file(folder.join(stale));
+                let known = &mut self.file_layers.superseded;
+                if known
+                    .iter()
+                    .all(|file| file.stamp.sha256 != before.stamp.sha256)
+                {
+                    known.push(before);
                 }
+                self.remove_superseded_copies();
             }
-            // A file an editor is still writing is looked at again.
-            Err(reason) => self.say(&format!("A layer's file was not copied: {reason}")),
+            // The file may be one an editor is still writing: it is copied
+            // again when its size or time change, and until then this
+            // failure is not reported again.
+            Err(reason) => {
+                self.file_layers
+                    .not_copied
+                    .insert(taking.layer, taking.seen);
+                self.say(&format!("A layer's file was not copied: {reason}"));
+            }
+        }
+    }
+
+    /// Removes the picture's copy of each file a layer showed before its
+    /// followed file changed, once nothing needs the copy. A copy is kept
+    /// while the document keeps that content, for a layer or for a
+    /// Background extraction's reference image, and while an edit to undo
+    /// or redo shows it, so Undo never brings back a layer whose file is
+    /// gone.
+    fn remove_superseded_copies(&mut self) {
+        self.file_layers.superseded_checked = self.history.changes();
+        // A file being added may have the content of a copy to remove.
+        if self.file_layers.superseded.is_empty() || self.file_layers.adding.is_some() {
+            return;
+        }
+        let Some(folder) = self.layer_files_folder() else {
+            return;
+        };
+        // An edit not recorded yet is part of the history that is asked.
+        self.note_edit();
+        self.file_layers.superseded_checked = self.history.changes();
+        let kept = self.document.kept_files();
+        let history = &self.history;
+        self.file_layers.superseded.retain(|file| {
+            if copy_is_needed(file, &kept, |sha256| history.mentions(sha256)) {
+                return true;
+            }
+            let _ = std::fs::remove_file(folder.join(file.stored_name()));
+            false
+        });
+    }
+
+    /// Whether the file the layer `layer` follows was there when the
+    /// followed files were last looked at.
+    pub(super) fn follows_file(&self, layer: Uuid) -> bool {
+        self.file_layers.followed.get(&layer) == Some(&true)
+    }
+
+    /// Writes the picture's copy of the file the layer `layer` shows to
+    /// `path`, on a thread of its own, for an editor. Once the file is
+    /// written the layer follows it, and with `launch` the file opens in
+    /// its default app. Returns why nothing started, if nothing did.
+    pub(super) fn restore_layer_file(
+        &mut self,
+        layer: Uuid,
+        copy: PathBuf,
+        path: PathBuf,
+        launch: bool,
+    ) -> Result<(), String> {
+        if self.file_layers.restoring.is_some() {
+            return Err(
+                "A layer's file is being written for an editor. Wait until it is written."
+                    .to_string(),
+            );
+        }
+        let to = path.clone();
+        let done = spawn("write layer file", move || {
+            std::fs::copy(&copy, &to).map(|_| ()).map_err(|error| {
+                let _ = std::fs::remove_file(&to);
+                format!("{} could not be written: {error}", to.display())
+            })
+        });
+        self.say(&format!("Writing {}…", file_name(&path)));
+        self.file_layers.restoring = Some(Restoring {
+            picture: self.picture_id(),
+            layer,
+            path,
+            launch,
+            done,
+        });
+        Ok(())
+    }
+
+    /// Takes in a layer's file that was written for an editor: the layer
+    /// follows the file, and the file opens in its default app when that
+    /// was asked for.
+    fn take_restored(&mut self, picture: &PictureId) {
+        let done = self
+            .file_layers
+            .restoring
+            .as_ref()
+            .and_then(|restoring| restoring.done.lock().expect("file layer work").take());
+        let Some(done) = done else {
+            return;
+        };
+        let restoring = self
+            .file_layers
+            .restoring
+            .take()
+            .expect("a file being written");
+        // Another picture opened meanwhile: the file stays where it was
+        // written, and nothing here follows it.
+        if restoring.picture != *picture {
+            return;
+        }
+        if let Err(reason) = done {
+            self.say(&reason);
+            return;
+        }
+        // Which file the layer follows is Studio's record, not an edit to
+        // undo.
+        let (layer, follows) = (restoring.layer, restoring.path.clone());
+        let mut followed = false;
+        self.studio_change(|this| {
+            if let Some(crate::studio_model::LayerSource::File { file }) = this
+                .document
+                .layer_mut(layer)
+                .map(|record| &mut record.source)
+            {
+                file.follows = Some(follows);
+                followed = true;
+            }
+        });
+        let name = file_name(&restoring.path);
+        if !followed {
+            self.say(&format!(
+                "{name} is written, but its layer was removed meanwhile, so no layer follows the file."
+            ));
+            return;
+        }
+        self.file_layers.followed.insert(layer, true);
+        if !restoring.launch {
+            self.say(&format!("{name} is written. Its layer follows the file."));
+            return;
+        }
+        match self.launch_editor(&restoring.path) {
+            Ok(()) => self.say(&format!(
+                "Opened {name} in its default app. Save the file there and its layer shows the edit."
+            )),
+            Err(reason) => self.say(&format!("{name} is written, but {reason}")),
         }
     }
 
@@ -725,14 +933,28 @@ impl Studio {
             return;
         }
         self.file_layers.looked = Some(Instant::now());
-        let changed = current.iter().find_map(|(id, file)| {
+        // Whether each followed file is there is kept for the inspector,
+        // which does not read the disk as it draws.
+        let seen: Vec<_> = current
+            .iter()
+            .filter_map(|(id, file)| {
+                let path = file.follows.as_ref()?;
+                Some((*id, file, size_and_time(path).ok()))
+            })
+            .collect();
+        self.file_layers.followed = seen
+            .iter()
+            .map(|(id, _, seen)| (*id, seen.is_some()))
+            .collect();
+        let not_copied = &self.file_layers.not_copied;
+        let changed = seen.iter().find_map(|(id, file, seen)| {
+            let seen = (*seen)?;
             let path = file.follows.as_ref()?;
-            let seen = size_and_time(path).ok()?;
-            let known = (file.stamp.bytes, file.stamp.modified_nanos);
-            (seen != known || !folder.join(file.stored_name()).is_file())
-                .then(|| (*id, path.clone(), file.name.clone()))
+            let has_copy = folder.join(file.stored_name()).is_file();
+            copy_again(file, seen, has_copy, not_copied.get(id).copied())
+                .then(|| (*id, path.clone(), file.name.clone(), seen))
         });
-        let Some((layer, path, name)) = changed else {
+        let Some((layer, path, name, seen)) = changed else {
             return;
         };
         let folder = folder.to_path_buf();
@@ -742,6 +964,7 @@ impl Studio {
         self.file_layers.taking = Some(Taking {
             picture: picture.clone(),
             layer,
+            seen,
             done,
         });
     }
@@ -786,6 +1009,54 @@ mod tests {
         // A file that is gone is an error that says which.
         let gone = take_in(&folder.path().join("gone.tif"), &files, "gone.tif").unwrap_err();
         assert!(gone.contains("gone.tif"), "{gone}");
+    }
+
+    fn layer_file(sha256: &str, bytes: u64, modified_nanos: u64) -> LayerFile {
+        LayerFile {
+            name: "Retouched.tif".to_string(),
+            stamp: FileStamp {
+                bytes,
+                modified_nanos,
+                sha256: sha256.to_string(),
+            },
+            follows: None,
+            origin: None,
+        }
+    }
+
+    #[test]
+    fn a_copy_is_kept_while_the_document_or_its_history_shows_it() {
+        let before = layer_file("aaa", 10, 1);
+        let now = layer_file("bbb", 12, 2);
+        let nowhere = |_: &str| false;
+        // Nothing shows the content before: its copy can go.
+        let kept = vec![("the layer Retouched".to_string(), now.clone())];
+        assert!(!copy_is_needed(&before, &kept, nowhere));
+        // An edit to undo shows it: Undo must find the copy.
+        assert!(copy_is_needed(&before, &kept, |sha256| sha256 == "aaa"));
+        // Another layer, or a Background extraction's reference image,
+        // keeps the same content.
+        let kept = vec![
+            ("the layer Retouched".to_string(), now),
+            ("a background extraction".to_string(), before.clone()),
+        ];
+        assert!(copy_is_needed(&before, &kept, nowhere));
+    }
+
+    #[test]
+    fn a_followed_file_whose_copy_failed_waits_until_it_changes() {
+        let file = layer_file("aaa", 10, 1);
+        // As the layer shows it, with its copy in the folder: nothing to do.
+        assert!(!copy_again(&file, (10, 1), true, None));
+        // Saved again, or its copy is gone: copied.
+        assert!(copy_again(&file, (12, 2), true, None));
+        assert!(copy_again(&file, (10, 1), false, None));
+        // A copy of this size and time failed: not tried again, so the
+        // failure is reported once.
+        assert!(!copy_again(&file, (12, 2), true, Some((12, 2))));
+        assert!(!copy_again(&file, (10, 1), false, Some((10, 1))));
+        // The file changed since the failure: copied again.
+        assert!(copy_again(&file, (14, 3), true, Some((12, 2))));
     }
 
     #[test]

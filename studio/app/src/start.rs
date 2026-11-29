@@ -474,10 +474,14 @@ impl Studio {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .justify_center()
+            // The column keeps its own height, so a page taller than the
+            // window scrolls; stretched to the window, it would not.
+            .items_start()
             .child(
                 div()
                     .w(px(720.0))
                     .max_w_full()
+                    .flex_none()
                     .py_6()
                     .px_4()
                     .flex()
@@ -545,7 +549,7 @@ impl Studio {
                                 ),
                             )
                             .child(Self::note(
-                                "A workspace file (.psfstudio) holds a whole picture: its edits, its history, the files its layers show and its channel stacks. Studio opens it as a new picture and prepares it from the stacks, with no PSF Guard server. Export workspace, under Final picture, writes one.",
+                                "A workspace file (.psfstudio) contains a whole picture: its edits, its history, the files its layers show and its channel stacks. Studio opens it as a new picture and prepares it from the stacks, with no PSF Guard server. Export workspace, under Final picture, writes one.",
                             )),
                     )
                     .child(

@@ -340,8 +340,11 @@ has there.
 - **Split into** on that card chooses the mode for the card's filter, for
   the project: **RGB**, **Dual narrowband (H-alpha and OIII)** or **Dual
   narrowband (SII and OIII)**. The mode the filter's name suggests is
-  marked. Choosing a mode splits every stack of that filter in the project
-  and lists the channel stacks under the control.
+  marked. Choosing a mode saves it and starts a job that splits the
+  project's stacks of that filter. The card shows the saved mode and the
+  job's state, then lists the channel stacks under the control. A failed
+  split leaves the saved mode on the card with the reason, and **Split the
+  stack** starts the split again.
 - **Color.** The channel stacks are channel sources. Each is labelled with
   the filter it came from, such as `Ha (from L-eXtreme)`. A target with an
   RGB-mode stack offers RGB; with a dual narrowband stack, HOO and
@@ -355,15 +358,66 @@ When the split runs:
 - **After a build**, as its last step, on the build's own thread
   (`persist_latest_and_reapply`). A project with no color stack reads one
   index file and does nothing more.
-- **When a mode is chosen**, in the request, holding the interactive
-  guard. It is bounded work answered in place, as Sky in view is: one
-  stack read, one weighted sum, two or three files. It has no row in the
-  job line. Three channels of a 26-megapixel stack took 4.8 s in a debug
-  build, and a mode whose files are in the store 0.05 s.
+- **When a mode is chosen**, as a tracked job
+  ([background jobs](background-jobs.md)), never in the request. Three
+  channels of a 26-megapixel stack took 4.8 s in a debug build, and a mode
+  whose files are in the store 0.05 s.
 
-The split of a new build ends a moment after the card shows the build, so
-the card reads its channels again every two seconds, up to fifteen times,
-while it has none.
+#### The split job
+
+`PUT …/stack-previews/osc/modes` saves the mode, queues the split and
+answers `202` with the project's view: each filter's saved mode and its
+`split`. It refuses a filter the project has no one-shot-color stack for
+with `400`, and saves nothing.
+
+- **One runner per database** (`osc_bands::OscSplits`, on `CatalogJobs`,
+  kept by the stack preview manager as the preparation line is). A request
+  is one filter of one project. A second request for a filter whose split
+  waits joins it. A request for a filter whose split runs queues one more
+  split behind it, which reads the mode saved since.
+- **Scope.** The job splits the project's stacks of the request's filter
+  that lack channel files. Stacks of other filters keep the channels the
+  index lists; a build's last step still splits every stack of its
+  project.
+- **Priority.** `Interactive`: the runner holds
+  `begin_named_interactive_job("a one-shot-color channel split")` and
+  leases the interactive share for each stack, running the split in a
+  `ComputePool`.
+- **Progress and Stop.** The job's status counts stacks split of stacks to
+  split. Its row in the job line is **Splitting color stacks into
+  channels**, listed once the job has found a stack to split, so a mode
+  whose files are in the store shows no row. Stop uses the stack line's
+  cancel route (`POST /api/stack-activity/{job}/cancel`) and ends the job
+  before its next stack. Channel files already written stay, and the mode
+  stays saved.
+- **Failure.** A stack that cannot be split leaves the job's status as
+  `failed` with the reason, and `GET …/stack-previews/osc` returns it
+  with the saved mode until the filter's stacks are split. The server
+  splits in the saved mode whether or not the last split ended well, so
+  the card shows that mode.
+- **Locks and writes** are those of the split after a build: one publish
+  at a time, each file through a temporary file, and the index written
+  under the index lock.
+
+#### How the card follows a split
+
+`GET …/stack-previews/osc` gives each filter a `split` while one is
+`queued` or `running`, or after one `failed`. The card reads the route
+again every second only while its filter's split is queued or running.
+While a build publishes its cards and splits its stacks, the route reports
+every filter of the project as `running`, so a card that read just after
+the build ended reads again until the channels are listed. The stacks page
+also reads the route again when a build it follows ends. A card whose
+filter the route does not list, such as a three-plane stack that is not a
+one-shot-color stack PSF Guard built, shows no control and reads nothing
+again.
+
+#### Merged projects
+
+When a project is merged into another, the janitor moves its split index
+and merges its `osc-modes-project-<id>.json` into the destination's under
+the index lock. A filter both projects chose a mode for keeps the
+destination's mode.
 
 ### PSF Studio
 
@@ -418,9 +472,9 @@ that changes its own inputs.
 
 ## What is not built
 
-- **A job-line row for the split.** It runs as a build's last step or in
-  the mode request. A project with many large color stacks would do
-  better with a tracked job per split.
+- **A job-line row for the split a build runs.** That split is the
+  build's last step, on the build's thread, and has no row of its own.
+  The split a chosen mode starts has one.
 - **A first color preview of the split channels.** A mono target with no
   color preview gets its first one after a build. In a run on a scratch
   server, a build started through the API queued none for a color stack's

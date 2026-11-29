@@ -30,6 +30,7 @@ use crate::server::handlers::{
 };
 use crate::server::state::AppState;
 use crate::server::storage::relocate::{normalized, overlaps, same_folder};
+use crate::server::storage::StorageRoots;
 use crate::studio_documents::{StudioDocuments, Usage};
 use crate::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
 
@@ -71,6 +72,9 @@ pub struct RunningMove {
 #[derive(Default)]
 struct MoveState {
     running: Option<RunningMove>,
+    /// Whether an undo of the stopped move is removing files now. No move
+    /// starts meanwhile.
+    undoing: bool,
     /// How the last move ended, for Settings to show until the next one.
     last_note: Option<String>,
     last_error: Option<String>,
@@ -94,10 +98,11 @@ impl StudioHomeMoves {
         self.with(database, |state| state.running.is_some())
     }
 
-    /// Marks a move as running. `false` when one already runs.
+    /// Marks a move as running. `false` when one already runs, or when an
+    /// undo is removing a stopped move's files.
     pub fn begin(&self, database: &str, from: &FsPath, to: &FsPath, stage: MoveStage) -> bool {
         self.with(database, |state| {
-            if state.running.is_some() {
+            if state.running.is_some() || state.undoing {
                 return false;
             }
             state.running = Some(RunningMove {
@@ -110,6 +115,28 @@ impl StudioHomeMoves {
             state.last_note = None;
             state.last_error = None;
             true
+        })
+    }
+
+    /// Marks an undo of the database's stopped move as under way, until
+    /// the returned value is dropped. `None` when a move runs or another
+    /// undo is under way.
+    ///
+    /// A move and an undo take the same place, so Finish cannot copy files
+    /// to the new folder while Undo removes them. An undo is not a
+    /// `RunningMove`: it has no row in the job line, and it does not hold
+    /// up saves, because it changes only the folder that is not in use.
+    fn begin_undo(&self, database: &str) -> Option<Undoing<'_>> {
+        self.with(database, |state| {
+            if state.running.is_some() || state.undoing {
+                return false;
+            }
+            state.undoing = true;
+            true
+        })
+        .then(|| Undoing {
+            moves: self,
+            database: database.to_string(),
         })
     }
 
@@ -165,6 +192,19 @@ impl StudioHomeMoves {
     }
 }
 
+/// An undo under way. Dropping it lets the next move or undo begin.
+struct Undoing<'a> {
+    moves: &'a StudioHomeMoves,
+    database: String,
+}
+
+impl Drop for Undoing<'_> {
+    fn drop(&mut self) {
+        self.moves
+            .with(&self.database, |state| state.undoing = false);
+    }
+}
+
 /// The folder a database's Studio files are in.
 pub fn folder_in_use(
     state: &AppState,
@@ -174,6 +214,39 @@ pub fn folder_in_use(
     let registry = require_registry_path(state)?;
     studio_home::folder_in_use(&registry, database, home.chosen().as_deref())
         .map_err(|error| AppError::BadRequest(error.to_string()))
+}
+
+/// Why a database's Studio folder cannot be used now, when it cannot: the
+/// folder is one a person chose and it is not there, as when its drive is
+/// not connected. The message shows the folder and what to do.
+///
+/// Only the default folder is created when it is missing. Creating a
+/// chosen folder would show a database with no pictures and save new ones
+/// below the place the drive mounts at, on another drive.
+pub fn unavailable_folder(home: &StudioHome) -> Option<String> {
+    let folder = home.chosen()?;
+    if folder.is_dir() {
+        return None;
+    }
+    Some(format!(
+        "This database's PSF Studio folder, {}, was not found, so nothing was read or saved. \
+         If the folder is on an external or network drive, connect the drive and try again.",
+        folder.display()
+    ))
+}
+
+/// The folder a database's Studio files are in, once the server checked
+/// that store work can use it. A chosen folder that is not there is
+/// answered 503 with the message of `unavailable_folder`.
+pub fn usable_folder(
+    state: &AppState,
+    database: &str,
+    home: &StudioHome,
+) -> Result<PathBuf, AppError> {
+    match unavailable_folder(home) {
+        Some(message) => Err(AppError::Busy(message)),
+        None => folder_in_use(state, database, home),
+    }
 }
 
 /// The refusal a save gets while the database's files are being moved.
@@ -245,9 +318,12 @@ fn response(
     let folder = folder_in_use(state, database, home)?;
     let default_folder = studio_home::default_folder(&registry, database)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
-    let (usage, folder_error) = match StudioDocuments::at(folder.clone()).usage() {
-        Ok(usage) => (usage, None),
-        Err(error) => (Usage::default(), Some(format!("{error:#}"))),
+    let (usage, folder_error) = match unavailable_folder(home) {
+        Some(message) => (Usage::default(), Some(message)),
+        None => match StudioDocuments::at(folder.clone()).usage() {
+            Ok(usage) => (usage, None),
+            Err(error) => (Usage::default(), Some(format!("{error:#}"))),
+        },
     };
     let moving = match state.studio_home_moves.running_move(database) {
         Some(running) => Some(MoveView {
@@ -331,9 +407,16 @@ struct Target {
 
 /// Works out the folder a request names and refuses one that cannot be a
 /// database's Studio folder: a relative path, a folder inside the folder
-/// in use or around it, or another database's Studio folder.
+/// in use or around it, another database's Studio folder, a folder that
+/// holds a database's images, or one of the server's own storage folders.
+/// Each refusal shows the folder it overlaps.
+///
+/// The default folder is not checked against image and storage folders: it
+/// is where the files are unless a person chooses otherwise, so a move
+/// back to it is always allowed.
 fn target(
     registry_path: &FsPath,
+    roots: &StorageRoots,
     database: &str,
     current: &FsPath,
     requested: &str,
@@ -387,6 +470,35 @@ fn target(
         }
     }
     let chosen = (!same_folder(&folder, &default_folder)).then(|| folder.clone());
+    if chosen.is_some() {
+        for entry in &registry.databases {
+            for images in entry
+                .image_dirs
+                .iter()
+                .filter(|images| !images.trim().is_empty())
+            {
+                if overlaps(&folder, FsPath::new(images)) {
+                    return refuse(format!(
+                        "it is inside {images}, an image folder of the database {}, or holds \
+                         it. Choose a folder that holds no image folder and is in none.",
+                        entry.name
+                    ));
+                }
+            }
+        }
+        for (root, holds) in [
+            (&roots.cache, "its cache"),
+            (&roots.stacks, "its stacks"),
+            (&roots.calibration, "its calibration masters"),
+        ] {
+            if overlaps(&folder, root) {
+                return refuse(format!(
+                    "it is inside {}, where the server keeps {holds}, or holds it",
+                    root.display()
+                ));
+            }
+        }
+    }
     Ok(Target { folder, chosen })
 }
 
@@ -432,10 +544,19 @@ pub async fn preview_route(
 ) -> Result<Json<ApiResponse<PreviewResponse>>, AppError> {
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
-    let current = folder_in_use(&state, &ctx.id, &ctx.studio_home)?;
+    // A move from a folder that is not there would find nothing to copy
+    // and leave the pictures behind.
+    let current = usable_folder(&state, &ctx.id, &ctx.studio_home)?;
     let database = ctx.id.clone();
+    let preview_state = Arc::clone(&state);
     let preview = tokio::task::spawn_blocking(move || {
-        let target = target(&registry_path, &database, &current, &request.folder)?;
+        let target = target(
+            &registry_path,
+            &preview_state.storage_roots,
+            &database,
+            &current,
+            &request.folder,
+        )?;
         if same_folder(&target.folder, &current) {
             return Err(AppError::BadRequest(format!(
                 "This database's PSF Studio files are already in {}",
@@ -459,7 +580,7 @@ pub async fn move_route(
 ) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
     require_database_management_allowed(&state)?;
     let registry_path = require_registry_path(&state)?;
-    let current = folder_in_use(&state, &ctx.id, &ctx.studio_home)?;
+    let current = usable_folder(&state, &ctx.id, &ctx.studio_home)?;
     let database = ctx.id.clone();
     let job_state = Arc::clone(&state);
     tokio::task::spawn_blocking(move || -> Result<(), AppError> {
@@ -469,7 +590,13 @@ pub async fn move_route(
                 "A move of this database's PSF Studio files is already running".into(),
             ));
         }
-        let target = target(&registry_path, &database, &current, &request.folder)?;
+        let target = target(
+            &registry_path,
+            &state.storage_roots,
+            &database,
+            &current,
+            &request.folder,
+        )?;
         let stopped = load_journal(&registry_path, &database)?;
         if let Some(journal) = &stopped
             && !same_folder(&journal.to, &target.folder)
@@ -558,6 +685,17 @@ fn start(
                 "A move of this database's PSF Studio files is already running".into(),
             ));
         }
+    }
+    // The caller read the journal before this move took its place. An undo
+    // that ended in between removed the journal and the copied files, and
+    // its move is not carried on.
+    if !journal.is_open() {
+        let undone = format!(
+            "The move to {} was undone. Preview the move to start it again.",
+            journal.to.display()
+        );
+        state.studio_home_moves.end(database, Ok(undone.clone()));
+        return Err(AppError::Conflict(undone));
     }
     let (state, database) = (Arc::clone(state), database.to_string());
     let spawned = std::thread::Builder::new()
@@ -699,6 +837,14 @@ pub async fn undo_route(
                 "Stop the running move before undoing it".into(),
             ));
         }
+        // Held until the undo ends, so no move starts from the same
+        // journal meanwhile. The journal is read after this, so it is the
+        // journal as the last move left it.
+        let Some(_undoing) = state.studio_home_moves.begin_undo(&database) else {
+            return Err(AppError::Conflict(
+                "This move is already being finished or undone".into(),
+            ));
+        };
         let Some(journal) = load_journal(&registry_path, &database)? else {
             return Err(AppError::NotFoundMessage(
                 "No move of this database's PSF Studio files is stopped".into(),
@@ -813,21 +959,30 @@ mod tests {
             serde_json::json!([entry("main", None), entry("other", Some(&theirs))]),
         );
         let current = studio_home::default_folder(&registry, "main").unwrap();
+        let roots = StorageRoots::single(folder.path().join("cache"));
 
         // Blank is the default folder, kept as no choice.
         let elsewhere = folder.path().join("elsewhere");
-        let default = target(&registry, "main", &elsewhere, "  ").unwrap();
+        let default = target(&registry, &roots, "main", &elsewhere, "  ").unwrap();
         assert_eq!(default.folder, current);
         assert_eq!(default.chosen, None);
         let chosen = folder.path().join("tank").join("main");
-        let accepted = target(&registry, "main", &current, chosen.to_str().unwrap()).unwrap();
+        let accepted = target(
+            &registry,
+            &roots,
+            "main",
+            &current,
+            chosen.to_str().unwrap(),
+        )
+        .unwrap();
         assert_eq!(accepted.chosen.as_deref(), Some(chosen.as_path()));
 
-        let message = refusal(target(&registry, "main", &current, "studio"));
+        let message = refusal(target(&registry, &roots, "main", &current, "studio"));
         assert!(message.contains("studio") && message.contains("not an absolute path"));
         let inside = current.join("inner");
         let message = refusal(target(
             &registry,
+            &roots,
             "main",
             &current,
             inside.to_str().unwrap(),
@@ -837,6 +992,7 @@ mod tests {
         // Another database's folder, chosen or default, and a folder in it.
         let message = refusal(target(
             &registry,
+            &roots,
             "main",
             &current,
             theirs.to_str().unwrap(),
@@ -844,17 +1000,159 @@ mod tests {
         assert!(message.contains("Rig other"), "{message}");
         assert!(message.contains(&theirs.display().to_string()), "{message}");
         let below = theirs.join("files");
-        assert!(
-            refusal(target(&registry, "main", &current, below.to_str().unwrap()))
-                .contains("Rig other")
-        );
         assert!(refusal(target(
             &registry,
+            &roots,
+            "main",
+            &current,
+            below.to_str().unwrap()
+        ))
+        .contains("Rig other"));
+        assert!(refusal(target(
+            &registry,
+            &roots,
             "other",
             &theirs,
             current.to_str().unwrap()
         ))
         .contains("Rig main"));
+    }
+
+    #[test]
+    fn a_folder_is_refused_when_it_overlaps_an_image_folder_or_server_storage() {
+        let folder = tempfile::tempdir().unwrap();
+        let images = folder.path().join("frames").join("main");
+        let their_images = folder.path().join("frames").join("other");
+        let mut main = entry("main", None);
+        main["image_dirs"] = serde_json::json!([images]);
+        let mut other = entry("other", None);
+        other["image_dirs"] = serde_json::json!([their_images]);
+        let registry = registry_with(folder.path(), serde_json::json!([main, other]));
+        let current = studio_home::default_folder(&registry, "main").unwrap();
+        let roots = StorageRoots {
+            cache: folder.path().join("cache"),
+            stacks: folder.path().join("stacks"),
+            calibration: folder.path().join("calibration"),
+        };
+        let refused = |requested: &FsPath| {
+            refusal(target(
+                &registry,
+                &roots,
+                "main",
+                &current,
+                requested.to_str().unwrap(),
+            ))
+        };
+
+        // The image folder itself, a folder in it, and a folder that holds
+        // it. The message shows the image folder and its database.
+        for requested in [
+            images.clone(),
+            images.join("M31").join("studio"),
+            folder.path().join("frames"),
+        ] {
+            let message = refused(&requested);
+            assert!(
+                message.contains(&requested.display().to_string()),
+                "{message}"
+            );
+            assert!(message.contains(&images.display().to_string()), "{message}");
+            assert!(message.contains("Rig main"), "{message}");
+        }
+        // Another database's image folder is refused the same way.
+        let message = refused(&their_images.join("studio"));
+        assert!(
+            message.contains(&their_images.display().to_string()),
+            "{message}"
+        );
+        assert!(message.contains("Rig other"), "{message}");
+        // Each of the server's storage folders, and a folder in one.
+        for (root, holds) in [
+            (&roots.cache, "cache"),
+            (&roots.stacks, "stacks"),
+            (&roots.calibration, "calibration masters"),
+        ] {
+            for requested in [root.clone(), root.join("main").join("studio")] {
+                let message = refused(&requested);
+                assert!(message.contains(&root.display().to_string()), "{message}");
+                assert!(message.contains(holds), "{message}");
+            }
+        }
+        // A folder beside them is accepted, and so is the default folder
+        // wherever the storage folders are.
+        let beside = folder.path().join("studio");
+        let accepted = target(
+            &registry,
+            &roots,
+            "main",
+            &current,
+            beside.to_str().unwrap(),
+        );
+        assert_eq!(accepted.unwrap().chosen.as_deref(), Some(beside.as_path()));
+        let around = StorageRoots::single(folder.path());
+        let default = target(&registry, &around, "main", &beside, "").unwrap();
+        assert_eq!((default.folder, default.chosen), (current, None));
+    }
+
+    #[test]
+    fn a_chosen_folder_that_is_not_there_is_reported_and_not_created() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        state.set_registry_path(Some(folder.path().join("config.json")));
+        let home = StudioHome::default();
+
+        // The default folder need not exist: it is made on the first save.
+        let default = response(&state, "test", &home).unwrap();
+        assert!(default.is_default);
+        assert_eq!(default.folder_error, None);
+        assert!(usable_folder(&state, "test", &home).is_ok());
+
+        // A chosen folder on a drive that is not connected.
+        let chosen = folder.path().join("drive").join("studio");
+        home.set(Some(chosen.clone()));
+        let missing = response(&state, "test", &home).unwrap();
+        assert_eq!(missing.folder, chosen.display().to_string());
+        assert_eq!(missing.usage, Usage::default());
+        let message = missing
+            .folder_error
+            .expect("the missing folder is reported");
+        assert!(message.contains(&chosen.display().to_string()), "{message}");
+        assert!(message.contains("connect the drive"), "{message}");
+        let Err(AppError::Busy(refusal)) = usable_folder(&state, "test", &home) else {
+            panic!("a missing chosen folder is answered 503");
+        };
+        assert_eq!(refusal, message);
+        assert!(!folder.path().join("drive").exists(), "nothing is created");
+
+        // Once the drive is back, the folder is read.
+        std::fs::create_dir_all(&chosen).unwrap();
+        assert_eq!(response(&state, "test", &home).unwrap().folder_error, None);
+        assert_eq!(usable_folder(&state, "test", &home).unwrap(), chosen);
+    }
+
+    #[test]
+    fn an_undo_and_a_move_do_not_run_at_once() {
+        let moves = StudioHomeMoves::default();
+        let (from, to) = (FsPath::new("/old"), FsPath::new("/new"));
+        let undoing = moves.begin_undo("test").expect("nothing else runs");
+        assert!(moves.begin_undo("test").is_none(), "one undo at a time");
+        assert!(
+            !moves.begin("test", from, to, MoveStage::Copying),
+            "Finish does not start while Undo removes files"
+        );
+        // An undo is not a running move: no job row, and saves go on.
+        assert!(!moves.is_running("test"));
+        assert!(moves.running().is_empty());
+        // Another database is not held up.
+        assert!(moves.begin_undo("other").is_some());
+        drop(undoing);
+        assert!(moves.begin("test", from, to, MoveStage::Copying));
+        assert!(
+            moves.begin_undo("test").is_none(),
+            "Undo does not start while a move runs"
+        );
+        moves.end("test", Ok("Moved.".to_string()));
+        assert!(moves.begin_undo("test").is_some());
     }
 
     #[test]

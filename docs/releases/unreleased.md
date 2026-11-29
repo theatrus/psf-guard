@@ -11,7 +11,9 @@
   red, green and blue, or the H-alpha and OIII a dual-band filter passes.
   Choose the mode with **Split into** on the stack's card; PSF Guard
   suggests one from the filter's name, such as dual narrowband for
-  `L-eXtreme`. **Combine channel stacks** then offers RGB, or the HOO and
+  `L-eXtreme`. A change of mode splits the stack as a job you can follow
+  and stop in the header, and **Split the stack** runs a split again
+  after one failed or was stopped. **Combine channel stacks** then offers RGB, or the HOO and
   Foraxx-HOO palettes, and narrowband with RGB stars for a target with a
   broadband set and a dual-band set. **Open in PSF Studio** opens the
   channel stacks. PSF Studio also opens a three-plane stack file directly:
@@ -109,7 +111,12 @@
   click **Preview move** to see how many files and how much data would
   move, then **Move files**. PSF Guard copies the files before it removes
   them from the old folder, never overwrites a file, and offers **Finish
-  move** or **Undo move** if a move stops part way. Your current setup
+  move** or **Undo move** if a move stops part way. A move carries only
+  PSF Studio's files, so any other file in the old folder stays there, and
+  PSF Guard refuses a new folder that overlaps an image folder or the
+  server's cache, stack or calibration folders. If the folder you chose is
+  on a drive that is not connected, PSF Guard shows that the folder was not
+  found and saves nothing until the drive is back. Your current setup
   keeps its folder; you do not need to do anything. Changing a database's
   URL name no longer leaves its PSF Studio pictures in the old name's
   folder.

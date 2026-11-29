@@ -278,7 +278,9 @@ export default function StudioHomeSettings({ dbId }: { dbId: string }) {
           />
           <small id={helpId} className="muted studio-home-help">
             Enter a folder on the server, then preview the move. PSF Guard copies the files to the new folder
-            before it removes them from the old one, and never overwrites a file that is already there.
+            before it removes them from the old one, and never overwrites a file that is already there. The
+            move carries only PSF Studio&apos;s files: any other file in the old folder stays there. The new
+            folder cannot be an image folder or one of the server&apos;s cache, stack or calibration folders.
             {!home.is_default && (
               <>
                 {' '}

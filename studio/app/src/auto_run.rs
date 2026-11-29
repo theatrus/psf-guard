@@ -126,7 +126,12 @@ impl Studio {
     pub(super) fn follow_auto_run(&mut self) {
         self.follow_opening();
         let needed = self.run_needed();
-        let busy = self.is_running() || self.store_opening.is_some() || self.drag.is_some();
+        // A tool on the picture reads the planes Studio derives, so a run
+        // waits for the ones still being worked out.
+        let busy = self.is_running()
+            || self.store_opening.is_some()
+            || self.drag.is_some()
+            || !self.derive_tasks.is_empty();
         if self.auto_run.starts(needed, busy, Instant::now()) {
             self.run_tools();
         }

@@ -55,6 +55,8 @@ describe('StudioHomeSettings', () => {
     expect(screen.getByText(/Tile stores and tool\s+results are not kept there/)).toBeInTheDocument();
     const field = screen.getByRole('textbox', { name: 'Move PSF Studio files to:' });
     expect(field).toHaveAccessibleDescription(/never overwrites a file that is already there/);
+    expect(field).toHaveAccessibleDescription(/any other file in the old folder stays there/);
+    expect(field).toHaveAccessibleDescription(/cannot be an image folder/);
     // Nothing to preview until a folder is entered.
     expect(screen.getByRole('button', { name: 'Preview move' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Move files' })).not.toBeInTheDocument();
@@ -172,6 +174,21 @@ describe('StudioHomeSettings', () => {
     // Another folder is in use, so a blank field moves back to the default.
     expect(screen.getByRole('button', { name: 'Preview move' })).toBeEnabled();
     expect(screen.getByText(/Leave the field blank to move the files back to/)).toBeInTheDocument();
+  });
+
+  it('shows why a chosen folder cannot be read instead of an empty folder', async () => {
+    const missing =
+      "This database's PSF Studio folder, /Volumes/Tank/studio, was not found, so nothing was read or saved. " +
+      'If the folder is on an external or network drive, connect the drive and try again.';
+    show({
+      ...home,
+      folder: '/Volumes/Tank/studio',
+      is_default: false,
+      usage: { pictures: 0, revisions: 0, exports: 0, files: 0, bytes: 0 },
+      folder_error: missing,
+    });
+    expect(await screen.findByText(`Could not be read: ${missing}`)).toBeInTheDocument();
+    expect(screen.queryByText('No pictures yet')).not.toBeInTheDocument();
   });
 
   it('shows the folder without the move control when the server does not allow choosing folders', async () => {

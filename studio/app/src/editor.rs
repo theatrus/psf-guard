@@ -14,7 +14,7 @@
 
 use super::file_layers::{file_name, Then};
 use super::Studio;
-use crate::studio_model::{open_in_editor_command, LayerSource, Place};
+use crate::studio_model::{open_in_editor_command, Place};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -62,6 +62,9 @@ impl Studio {
                 "Only a picture opened from a store can be opened in an editor.".to_string(),
             );
         };
+        // The export's file becomes a layer: when it could not, nothing is
+        // exported.
+        self.file_layer_ready()?;
         let path = editor_file(self.document_path(), &store, &self.document.name, |path| {
             !path.exists()
         });
@@ -94,8 +97,9 @@ impl Studio {
 
     /// Opens the file a file layer follows in its default app, with
     /// `launch`. When that file is gone, as on another computer, the
-    /// picture's own copy is written beside the document first, and the
-    /// layer follows the new file. Returns the file.
+    /// picture's own copy is written beside the document first, on a
+    /// thread of its own, and the layer follows the new file once it is
+    /// written. Returns the file.
     pub(super) fn open_layer_in_editor(
         &mut self,
         layer: Uuid,
@@ -125,21 +129,16 @@ impl Studio {
                     !path.with_extension(&extension).exists()
                 })
                 .with_extension(&extension);
-                std::fs::copy(folder.join(file.stored_name()), &path)
-                    .map_err(|error| format!("{} could not be written: {error}", path.display()))?;
-                // Which file the layer follows is Studio's record, not an
-                // edit to undo.
-                let follows = path.clone();
-                self.studio_change(move |this| {
-                    if let Some(LayerSource::File { file }) = this
-                        .document
-                        .layer_mut(layer)
-                        .map(|record| &mut record.source)
-                    {
-                        file.follows = Some(follows);
-                    }
-                });
-                path
+                // The copy can be as large as the picture, so it is
+                // written on a thread of its own. The layer follows the
+                // file, and the file opens, once it is written.
+                self.restore_layer_file(
+                    layer,
+                    folder.join(file.stored_name()),
+                    path.clone(),
+                    launch,
+                )?;
+                return Ok(path);
             }
         };
         if launch {

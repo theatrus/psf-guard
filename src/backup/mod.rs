@@ -350,6 +350,13 @@ pub fn plan(
         if scope == BackupScope::Full {
             // Kept even when the catalog file cannot be reached: the
             // pictures are in another folder.
+            let studio_problem = studio::missing_chosen_folder(entry).map(|folder| {
+                format!(
+                    "the PSF Studio folder {} was not found, so its pictures are not in this \
+                     backup",
+                    folder.display()
+                )
+            });
             let studio_items = studio::plan_items(&locations.registry, entry);
             if !studio_items.is_empty() {
                 record.studio_folder = studio::folder(&locations.registry, entry)
@@ -376,6 +383,12 @@ pub fn plan(
                 });
             } else {
                 record.problem = Some(format!("{} is not reachable", entry.db_path));
+            }
+            if let Some(studio_problem) = studio_problem {
+                record.problem = Some(match record.problem.take() {
+                    Some(problem) => format!("{problem}; {studio_problem}"),
+                    None => studio_problem,
+                });
             }
         }
         catalogs.push(record);

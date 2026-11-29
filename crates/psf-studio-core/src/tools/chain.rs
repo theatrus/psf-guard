@@ -849,7 +849,8 @@ pub fn restore_coverage(input: &LinearImage, output: &mut LinearImage) -> Result
 
 /// The cards that say what processed a result: RC-Astro's tools, Seiza's
 /// models, or both. The first model a chain ran is in `SEIZAMDL` and a
-/// second in `SEIZAMD2`.
+/// second in `SEIZAMD2`. A GraXpert step's version and background model are in
+/// `SEIZAGXP`.
 fn rc_astro_cards(result: &StackRcAstroResult) -> Vec<seiza_fits::WriteHeaderCard> {
     let text = |key: &str, value: &str, comment: &str| {
         seiza_fits::WriteHeaderCard::new(key, seiza_fits::HeaderValue::String(value.into()))
@@ -863,9 +864,19 @@ fn rc_astro_cards(result: &StackRcAstroResult) -> Vec<seiza_fits::WriteHeaderCar
             "processed by RC-Astro standalone tools",
         ));
     }
+    let graxpert = |step: &&RcAstroStepResult| step.tool == super::graxpert::KEY;
+    if let Some(version) = result
+        .steps
+        .iter()
+        .find(graxpert)
+        .and_then(|step| step.version.as_deref())
+    {
+        cards.push(text("SEIZAGXP", version, "GraXpert and background model"));
+    }
     let models = result
         .steps
         .iter()
+        .filter(|step| !graxpert(step))
         .filter_map(|step| step.version.as_deref());
     for (key, version) in ["SEIZAMDL", "SEIZAMD2"].into_iter().zip(models) {
         let model = version.split(' ').next().unwrap_or(version);

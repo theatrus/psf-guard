@@ -422,20 +422,74 @@ fn move_project_indices_locked(stack_root: &Path, from: i32, to: i32) {
             moved["project_id"] = to.into();
             moved
         };
-        let staged = folder.join(format!(".{prefix}{to}.json.moving"));
-        let written = serde_json::to_vec(&merged)
-            .map_err(std::io::Error::other)
-            .and_then(|bytes| std::fs::write(&staged, bytes))
-            .and_then(|()| std::fs::rename(&staged, &target))
-            .and_then(|()| std::fs::remove_file(&source));
-        if let Err(error) = written {
-            let _ = std::fs::remove_file(&staged);
-            tracing::warn!(
-                "Could not move {} onto project {to}: {error}",
-                source.display()
-            );
-        }
+        write_moved(&folder, prefix, to, &merged, &source);
     }
+    move_project_modes_locked(&stacks(stack_root), from, to);
+}
+
+/// Write `merged` as project `to`'s file of the kind `prefix`, through a
+/// staged file, then remove `source`, the file it was moved from.
+fn write_moved(folder: &Path, prefix: &str, to: i32, merged: &serde_json::Value, source: &Path) {
+    let target = folder.join(format!("{prefix}{to}.json"));
+    let staged = folder.join(format!(".{prefix}{to}.json.moving"));
+    let written = serde_json::to_vec(merged)
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| std::fs::write(&staged, bytes))
+        .and_then(|()| std::fs::rename(&staged, &target))
+        .and_then(|()| std::fs::remove_file(source));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&staged);
+        tracing::warn!(
+            "Could not move {} onto project {to}: {error}",
+            source.display()
+        );
+    }
+}
+
+/// Move a merged project's choices of one-shot-color mode
+/// (`osc-modes-project-<id>.json`) onto the project it merged into, so its
+/// stacks keep the modes chosen for them and are not split again in the
+/// mode their filter's name suggests. A filter both projects chose a mode
+/// for keeps the destination's. A file that cannot be read is left where it
+/// is.
+fn move_project_modes_locked(folder: &Path, from: i32, to: i32) {
+    const PREFIX: &str = "osc-modes-project-";
+    let source = folder.join(format!("{PREFIX}{from}.json"));
+    let target = folder.join(format!("{PREFIX}{to}.json"));
+    let read = |path: &Path| -> Option<serde_json::Value> {
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    };
+    if !source.exists() {
+        return;
+    }
+    let Some(mut moved) = read(&source) else {
+        tracing::warn!("Left {} in place: it could not be read", source.display());
+        return;
+    };
+    let merged = if target.exists() {
+        let Some(mut kept) = read(&target) else {
+            tracing::warn!(
+                "Left {} in place: {} could not be read",
+                source.display(),
+                target.display()
+            );
+            return;
+        };
+        let incoming = moved["filters"].as_object().cloned().unwrap_or_default();
+        if !kept["filters"].is_object() {
+            kept["filters"] = serde_json::json!({});
+        }
+        if let Some(filters) = kept["filters"].as_object_mut() {
+            for (filter, split) in incoming {
+                filters.entry(filter).or_insert(split);
+            }
+        }
+        kept
+    } else {
+        moved["project_id"] = to.into();
+        moved
+    };
+    write_moved(folder, PREFIX, to, &merged, &source);
 }
 
 /// The four kinds of stack index: folder, file prefix, entry list, and how
@@ -1034,6 +1088,66 @@ mod tests {
         assert_eq!(read("wbpp-project-1.json")["project_id"], 1);
         assert!(!stacks.join("latest-project-2.json").exists());
         assert!(!stacks.join("wbpp-project-2.json").exists());
+    }
+
+    /// The modes chosen for a merged project's one-shot-color filters go
+    /// with its stacks; a filter both projects chose a mode for keeps the
+    /// destination's.
+    #[test]
+    fn a_merged_projects_osc_modes_join_the_project_it_merged_into() {
+        let cache = tempfile::tempdir().unwrap();
+        let stacks = cache.path().join("stack-previews");
+        fs::create_dir_all(&stacks).unwrap();
+        let read = |name: &str| -> serde_json::Value {
+            serde_json::from_slice(&fs::read(stacks.join(name)).unwrap()).unwrap()
+        };
+        fs::write(
+            stacks.join("osc-modes-project-2.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":2,
+                "filters":{"L-eXtreme":{"mode":"rgb"},"OSC":{"mode":"ha_oiii"}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            stacks.join("osc-modes-project-1.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":1,
+                "filters":{"L-eXtreme":{"mode":"sii_oiii"}}}"#,
+        )
+        .unwrap();
+
+        move_project_indices(cache.path(), 2, 1);
+
+        let merged = read("osc-modes-project-1.json");
+        assert_eq!(merged["project_id"], 1);
+        assert_eq!(merged["filters"]["L-eXtreme"]["mode"], "sii_oiii");
+        assert_eq!(merged["filters"]["OSC"]["mode"], "ha_oiii");
+        assert!(!stacks.join("osc-modes-project-2.json").exists());
+
+        // A project with no choices of its own takes the moved project's.
+        fs::write(
+            stacks.join("osc-modes-project-4.json"),
+            r#"{"schema_version":1,"database_id":"db","project_id":4,
+                "filters":{"OSC":{"mode":"sii_oiii"}}}"#,
+        )
+        .unwrap();
+        move_project_indices(cache.path(), 4, 3);
+        let moved = read("osc-modes-project-3.json");
+        assert_eq!(moved["project_id"], 3);
+        assert_eq!(moved["filters"]["OSC"]["mode"], "sii_oiii");
+        assert!(!stacks.join("osc-modes-project-4.json").exists());
+
+        // A destination file that cannot be read keeps both files.
+        fs::write(stacks.join("osc-modes-project-5.json"), "not json").unwrap();
+        fs::write(
+            stacks.join("osc-modes-project-6.json"),
+            r#"{"project_id":6,"filters":{"OSC":{"mode":"rgb"}}}"#,
+        )
+        .unwrap();
+        move_project_indices(cache.path(), 6, 5);
+        assert!(stacks.join("osc-modes-project-6.json").exists());
+        assert_eq!(
+            fs::read_to_string(stacks.join("osc-modes-project-5.json")).unwrap(),
+            "not json"
+        );
     }
 
     /// A mono or WBPP index entry for one target and filter.

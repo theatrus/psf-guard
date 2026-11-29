@@ -458,13 +458,16 @@ impl GraXpert {
                     .map_err(|error| format!("GraXpert's working folder: {error}"))?,
             )
             .stderr(said);
+        // GraXpert can be a program that starts the work in a process of
+        // its own, so it runs in its own process group on Unix.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command
             .spawn()
             .map_err(|error| format!("{} did not start: {error}", self.executable.display()))?;
         let status = loop {
             if stopped() {
-                let _ = child.kill();
-                let _ = child.wait();
+                end_with_children(&mut child);
                 return Err("GraXpert was stopped".into());
             }
             match child.try_wait() {
@@ -566,6 +569,26 @@ fn correct(
         })
         .collect();
     LinearImage::new(image.width, image.height, channels, data).map_err(|error| error.to_string())
+}
+
+/// Ends `child` and the processes it started: on Unix the process group
+/// the child leads, on Windows the child's process tree.
+fn end_with_children(child: &mut std::process::Child) {
+    let id = child.id().to_string();
+    let quiet = |command: &mut std::process::Command| {
+        let _ = command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    };
+    if cfg!(windows) {
+        quiet(std::process::Command::new("taskkill").args(["/PID", &id, "/T", "/F"]));
+    } else {
+        quiet(std::process::Command::new("kill").args(["-KILL", &format!("-{id}")]));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// The provider's schema for a program version and a background model.
@@ -737,7 +760,7 @@ pub mod testing {
         if [ \"$1\" = \"-output\" ]; then out=\"$2\"; fi\n\
         shift\n\
         done\n\
-        if [ -f \"$here/wait\" ]; then exec sleep 60; fi\n\
+        if [ -f \"$here/wait\" ]; then sleep 60; fi\n\
         cp \"$here/model.fits\" \"${out}_background.fits\"\n";
 
     /// Writes the stand-in into `folder`, with one background model in its

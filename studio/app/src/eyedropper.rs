@@ -185,10 +185,10 @@ impl Studio {
                 .tooltip(tip(
                     "Pick from the picture",
                     if slider == SliderId::CurvePoint {
-                        "Click this, then a point of the picture: the curve gets a point at the brightness there, as this step receives it. Escape gives the pick up.".to_string()
+                        "Click this button, then click a point of the picture. Studio adds a curve point at the brightness of that point, as this step receives it. Press Escape to cancel.".to_string()
                     } else {
                         format!(
-                            "Click this, then a point of the picture: {label} takes the brightness there, as this step receives it. Escape gives the pick up."
+                            "Click this button, then click a point of the picture. Studio sets {label} to the brightness of that point, as this step receives it. Press Escape to cancel."
                         )
                     },
                 ))
@@ -222,10 +222,10 @@ impl Studio {
     pub(super) fn picking_words(&self) -> Option<String> {
         let label = self.pickable(self.picking?)?;
         Some(if self.picking == Some(SliderId::CurvePoint) {
-            "Click the picture to add a curve point at the brightness there. Escape gives the pick up.".to_string()
+            "Click the picture to add a curve point at the brightness there. Press Escape to cancel.".to_string()
         } else {
             format!(
-                "Click the picture to set {label} from the brightness there. Escape gives the pick up."
+                "Click the picture to set {label} from the brightness there. Press Escape to cancel."
             )
         })
     }

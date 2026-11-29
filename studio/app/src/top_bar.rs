@@ -248,10 +248,10 @@ impl Tool {
         match self {
             Tool::Pan => "Drag to move the view. Every pane moves together.",
             Tool::Brush => {
-                "Drag to paint the selected row's mask, which limits where the row applies. Size, Feather and Blur are in the inspector."
+                "Drag to paint the selected row's mask, which limits where the row applies. Size, Feather and Opacity are in the bar above the canvas; Blur is in the inspector."
             }
             Tool::Heal => {
-                "Drag over a blemish to replace it with a copy of the picture nearby. Each stroke becomes a Heal step. Source and Copy are in the inspector."
+                "Drag over a blemish to replace it with a copy of the picture nearby. Each stroke becomes a Heal step. Source and Copy are in the bar above the canvas."
             }
             Tool::Crop => "Drag a rectangle over the picture. Studio crops the picture to it.",
             Tool::Protect => {

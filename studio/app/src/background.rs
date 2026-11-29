@@ -48,6 +48,38 @@ fn is_reference_file(path: &Path) -> bool {
 struct Reference {
     file: LayerFile,
     solution: Option<Value>,
+    /// Whether the picture's folder did not have the file's content before
+    /// this copy was made.
+    new: bool,
+}
+
+/// Why the copy of a reference image cannot be read as an image, if it
+/// cannot: a FITS or XISF file by its header, a TIFF by reading it.
+fn unreadable(copy: &Path) -> Option<String> {
+    if psf_studio_core::image_io::is_image_path(copy) {
+        seiza_image_io::read_astronomy(copy)
+            .err()
+            .map(|error| error.to_string())
+    } else {
+        seiza_image_io::open(copy)
+            .err()
+            .map(|error| error.to_string())
+    }
+}
+
+/// Why a reference image was not recorded in a step's settings, if it was
+/// not. `settings` is the step's settings after the change, or `None` for
+/// a step the document no longer has, and `wanted` the file that was to be
+/// recorded, or `None` to remove the step's reference image.
+fn not_recorded(settings: Option<&Value>, wanted: Option<&LayerFile>) -> Option<&'static str> {
+    let Some(settings) = settings else {
+        return Some("the Background extraction step is no longer in the document");
+    };
+    if wanted.is_some() && background_method::method(settings) != Method::Multiscale {
+        return Some("the Background extraction step no longer uses the Multiscale method");
+    }
+    (background_method::reference(settings).as_ref() != wanted)
+        .then_some("the Background extraction step's settings could not be changed")
 }
 
 /// Copies the file at `file` into `folder`, a picture's files folder, under
@@ -56,10 +88,12 @@ struct Reference {
 /// solve reads the star catalog and the blind index from, or `None` for
 /// Seiza's standard places.
 ///
-/// Refuses a file that is not a FITS, XISF or TIFF file, and one that has
-/// no plate solution and cannot be solved: without a plate solution the
-/// reference cannot be placed on the picture. A refused file leaves no
-/// copy, unless the picture had that content already.
+/// Refuses a file that is not a FITS, XISF or TIFF file, one that cannot
+/// be read, and one that has no plate solution and cannot be solved:
+/// without a plate solution the reference cannot be placed on the picture.
+/// The error tells a file that could not be read from one that could not
+/// be plate solved. A refused file leaves no copy, unless the picture had
+/// that content already.
 fn copy_reference(
     file: &Path,
     folder: &Path,
@@ -71,15 +105,21 @@ fn copy_reference(
     }
     let (stamp, new) = take_in(file, folder, &name)?;
     let copy = folder.join(stored_file_name(&stamp.sha256, &name));
+    let refused = |why: String| {
+        if new {
+            let _ = std::fs::remove_file(&copy);
+        }
+        why
+    };
+    if let Some(why) = unreadable(&copy) {
+        return Err(refused(format!("the file could not be read: {why}")));
+    }
     let solution =
         psf_studio_core::background_reference::solve(&copy, catalogs).map_err(|why| {
-            if new {
-                let _ = std::fs::remove_file(&copy);
-            }
-            format!(
+            refused(format!(
                 "its header has no plate solution, and it could not be plate solved from its \
-             stars: {why}"
-            )
+                 stars: {why}"
+            ))
         })?;
     Ok(Reference {
         file: LayerFile {
@@ -89,6 +129,7 @@ fn copy_reference(
             origin: None,
         },
         solution,
+        new,
     })
 }
 
@@ -208,8 +249,14 @@ impl Studio {
                     return;
                 }
                 match copied {
-                    Ok(reference) => this.set_background_reference(step, Some(&reference)),
-                    Err(why) => this.say(&format!("{name} was not taken as the reference: {why}")),
+                    Ok(reference) => {
+                        if let Err(why) = this.set_background_reference(step, Some(&reference)) {
+                            this.say(&why);
+                        }
+                    }
+                    Err(why) => this.say(&format!(
+                        "{name} was not used as the reference image: {why}"
+                    )),
                 }
                 this.refresh_canvas();
                 cx.notify();
@@ -243,24 +290,49 @@ impl Studio {
                 let catalogs = super::settings::solve_folder();
                 let reference =
                     copy_reference(path, &folder, catalogs.as_deref()).map_err(|why| {
-                        format!("{} was not taken as the reference: {why}", file_name(path))
+                        format!(
+                            "{} was not used as the reference image: {why}",
+                            file_name(path)
+                        )
                     })?;
-                self.set_background_reference(step, Some(&reference));
+                self.set_background_reference(step, Some(&reference))
             }
         }
-        Ok(())
     }
 
     /// Records `reference` as the reference image of the step `step`, or
-    /// removes the one it has, and says so.
-    fn set_background_reference(&mut self, step: Uuid, reference: Option<&Reference>) {
+    /// removes the one it has, and reports the change in the status line.
+    ///
+    /// The step may have been removed, or given another method, while the
+    /// file was copied and plate solved. Nothing is recorded then: the
+    /// error explains why, and the copy made for this reference is removed
+    /// unless the document, or an edit to undo or redo, keeps that content.
+    fn set_background_reference(
+        &mut self,
+        step: Uuid,
+        reference: Option<&Reference>,
+    ) -> Result<(), String> {
+        let wanted = reference.map(|reference| &reference.file);
         self.change_background(step, |settings| {
             background_method::set_reference(
                 settings,
-                reference.map(|reference| &reference.file),
+                wanted,
                 reference.and_then(|reference| reference.solution.as_ref()),
             );
         });
+        let settings = self.background_settings(step);
+        if let Some(why) = not_recorded(settings.as_ref(), wanted) {
+            return Err(match reference {
+                Some(reference) => {
+                    self.remove_unrecorded_reference(reference);
+                    format!(
+                        "{} was not recorded as the reference image: {why}.",
+                        reference.file.name
+                    )
+                }
+                None => format!("The reference image was not removed: {why}."),
+            });
+        }
         match reference {
             Some(reference) => {
                 let solved = match &reference.solution {
@@ -276,6 +348,29 @@ impl Studio {
                 ));
             }
             None => self.say("The reference image is removed."),
+        }
+        Ok(())
+    }
+
+    /// Removes the copy made for a reference image that was not recorded,
+    /// when this copy brought the content to the picture's folder and
+    /// nothing keeps it: no layer, no Background extraction step, and no
+    /// edit to undo or redo.
+    fn remove_unrecorded_reference(&mut self, reference: &Reference) {
+        if !reference.new {
+            return;
+        }
+        let stored = reference.file.stored_name();
+        let kept = self
+            .document
+            .kept_files()
+            .iter()
+            .any(|(_, file)| file.stored_name() == stored);
+        if kept || self.history_mentions(&reference.file.stamp.sha256) {
+            return;
+        }
+        if let Some(folder) = self.layer_files_folder() {
+            let _ = std::fs::remove_file(folder.join(stored));
         }
     }
 
@@ -312,7 +407,11 @@ impl Studio {
                     ("background-reference-remove", 0usize),
                     false,
                     cx,
-                    move |this| this.set_background_reference(step, None),
+                    move |this| {
+                        if let Err(why) = this.set_background_reference(step, None) {
+                            this.say(&why);
+                        }
+                    },
                 )),
         };
         div()
@@ -420,6 +519,64 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::studio_model::FileStamp;
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_reported_as_unsolved() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("wide.fits");
+        std::fs::write(&source, b"not a FITS file").unwrap();
+        let files = folder.path().join("Iris.files");
+        let why = copy_reference(&source, &files, None).err().unwrap();
+        assert!(why.starts_with("the file could not be read: "), "{why}");
+        assert!(!why.contains("plate sol"), "{why}");
+        // The refused file leaves no copy.
+        assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
+        // A file that is gone is a copy error that shows the file.
+        let gone = copy_reference(&folder.path().join("gone.fits"), &files, None)
+            .err()
+            .unwrap();
+        assert!(gone.contains("gone.fits"), "{gone}");
+        assert!(!gone.contains("plate sol"), "{gone}");
+    }
+
+    #[test]
+    fn a_reference_is_reported_only_when_the_step_records_it() {
+        let file = LayerFile {
+            name: "wide.fits".to_string(),
+            stamp: FileStamp {
+                bytes: 3,
+                modified_nanos: 1,
+                sha256: "abc".to_string(),
+            },
+            follows: None,
+            origin: None,
+        };
+        let mut multiscale = Value::Null;
+        background_method::set_method(&mut multiscale, Method::Multiscale);
+        // The step took the file.
+        let mut recorded = multiscale.clone();
+        background_method::set_reference(&mut recorded, Some(&file), None);
+        assert_eq!(not_recorded(Some(&recorded), Some(&file)), None);
+        // The step was removed while the file was copied.
+        assert_eq!(
+            not_recorded(None, Some(&file)),
+            Some("the Background extraction step is no longer in the document")
+        );
+        // The step was given another method meanwhile, which keeps no
+        // reference image.
+        let mut surface = Value::Null;
+        background_method::set_method(&mut surface, Method::Surface);
+        background_method::set_reference(&mut surface, Some(&file), None);
+        assert_eq!(
+            not_recorded(Some(&surface), Some(&file)),
+            Some("the Background extraction step no longer uses the Multiscale method")
+        );
+        // Removing a reference image: done once the step has none.
+        assert_eq!(not_recorded(Some(&multiscale), None), None);
+        assert!(not_recorded(Some(&recorded), None).is_some());
+        assert!(not_recorded(None, None).is_some());
+    }
 
     #[test]
     fn a_reference_image_is_a_fits_xisf_or_tiff_file() {

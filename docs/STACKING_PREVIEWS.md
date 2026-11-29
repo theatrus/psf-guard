@@ -695,6 +695,18 @@ While the files move, PSF Studio can open this database's pictures but
 cannot save to it: the server refuses the save and explains why. Save again
 when the move finishes.
 
+A move carries only PSF Studio's files: each picture's folder, and the
+files PSF Studio stored in the `files` folder. Any other file or folder in
+the old folder stays there, untouched, and the old folder itself is removed
+only when nothing is left in it. The preview counts only the files that
+would move.
+
+PSF Guard refuses a new folder that is inside the folder in use or holds
+it, that another database uses for its PSF Studio files, that is an image
+folder of any database or is inside one or holds one, or that is one of the
+server's cache, stack or calibration folders. The message shows which
+folder overlaps. Choose a folder of its own for the PSF Studio files.
+
 PSF Guard copies each file to the new folder before it removes the file
 from the old one, and never overwrites a file that is already in the new
 folder. When the new folder holds a file of the same name with different
@@ -709,6 +721,14 @@ folder.
 
 To go back to the default folder, leave the field blank, then preview and
 move as before.
+
+If the folder you chose is on an external or network drive and the drive is
+not connected, PSF Guard does not create the folder again or show the
+database as empty. **PSF Studio files** shows that the folder was not
+found, the project page cannot list the pictures, and PSF Studio cannot
+open or save them: the server answers each request with the folder's path.
+Connect the drive and try again. PSF Guard creates only the default folder
+when it is missing.
 
 A full backup holds each picture, its revisions and its history, and leaves
 out the image files: exports, previews, files saved from an editor and
@@ -748,8 +768,24 @@ PSF Guard suggests a mode from the filter's name and marks it in the list:
 dual narrowband for names such as `L-eXtreme`, `L-eNhance`, `L-Ultimate`,
 `ALP-T`, `NBZ`, `Dual` or `Duo`, and RGB for any other name. The mode
 applies to every stack of that filter in the project. Changing it needs an
-editor. PSF Guard splits the stacks at once and lists the channel stacks
-under the control.
+editor.
+
+When you choose a mode, PSF Guard saves it and starts a job that splits the
+project's stacks of that filter. The card shows the saved mode and
+**Splitting the stack…** while the job runs, then lists the channel stacks.
+The job has a row in the header's job list, **Splitting color stacks into
+channels**, with Stop. A stopped split keeps the saved mode and the channel
+stacks already written.
+
+If a split fails, the card keeps the saved mode and shows the reason. Fix
+the cause, such as a stack file on a volume that is away, then click
+**Split the stack** on the card. The button is shown whenever the stack has
+no channel stacks and no split is waiting or running.
+
+PSF Guard refuses a mode for a filter the project has no color stack for.
+When two projects are merged, the modes chosen for the merged project's
+filters move with its stacks; a filter both projects chose a mode for keeps
+the mode of the project that remains.
 
 A target with a broadband set and a dual-band set has red, green, blue,
 H-alpha and OIII channel stacks. Color builds treat them as a mono setup's:
@@ -757,8 +793,9 @@ narrowband with RGB stars, and continuum subtraction, become available.
 Each channel is labelled with the filter it came from, such as
 `Ha (from L-eXtreme)`.
 
-The split runs after each build of the stack, and when you choose a mode.
-It reads the stack's FITS as integrated, before color calibration. The
+The split runs as the last step of each build of the stack, and as a job
+when you choose a mode. It reads the stack's FITS as integrated, before
+color calibration. The
 channel stacks are derived files: PSF Guard makes them again from the
 stack when the stack is rebuilt, the mode changes, or Seiza's split
 changes.
@@ -3034,7 +3071,7 @@ DELETE /api/db/{db}/stack-previews/{job}/{group}/stretch[?v=revision]
 GET  /api/db/{db}/stack-previews/{job}/{group}/fits
 GET  /api/db/{db}/stack-previews/{job}/{group}/snr
 GET  /api/db/{db}/projects/{project}/stack-previews/osc
-PUT  /api/db/{db}/projects/{project}/stack-previews/osc/modes
+PUT  /api/db/{db}/projects/{project}/stack-previews/osc/modes   (202; the split runs as a job)
 GET  /api/db/{db}/projects/{project}/stack-previews/color
 POST /api/db/{db}/projects/{project}/stack-previews/color
 GET  /api/db/{db}/projects/{project}/stack-previews/color/{job}

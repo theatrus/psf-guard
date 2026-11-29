@@ -135,8 +135,8 @@ impl Run {
 /// is not taken in by the picture open then.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PictureId {
-    store: Option<PathBuf>,
-    document: Option<PathBuf>,
+    pub(super) store: Option<PathBuf>,
+    pub(super) document: Option<PathBuf>,
 }
 
 /// How long quitting waits for a stopped run or export to end before the
@@ -974,6 +974,12 @@ impl Studio {
         self.tools.store.as_deref()
     }
 
+    /// Whether no run can start now: one is under way, or Studio is
+    /// quitting. Unlike [`Self::may_start_run`], this changes no status.
+    pub(super) fn run_under_way(&self) -> bool {
+        self.tools.run.is_some() || self.tools.quitting
+    }
+
     /// Whether one more run is to start when the run under way ends.
     pub(super) fn run_is_queued(&self) -> bool {
         self.tools.queued
@@ -1022,8 +1028,8 @@ impl Studio {
 
     /// Stops the work Studio has under way when it quits: the run and the
     /// tool it started, the export, the installs, and the tasks that work
-    /// out planes. Waits up to [`QUIT_STOP_WAIT`] for the run, the export
-    /// and the installs to end.
+    /// out planes. Waits up to [`QUIT_STOP_WAIT`] for the run, the export,
+    /// the installs and a workspace being written or read to end.
     /// Removes the partial files the run left beside the store it was
     /// writing, the control socket and its captures. Only the first call
     /// does anything.
@@ -1040,6 +1046,9 @@ impl Studio {
         if let Some(export) = &self.export {
             export.stop();
         }
+        // A workspace that is stopped removes the temporary file it was
+        // writing, or the folder it was importing into.
+        self.stop_workspace();
         for task in &self.derive_tasks {
             task.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -1056,7 +1065,11 @@ impl Studio {
         let deadline = std::time::Instant::now() + QUIT_STOP_WAIT;
         while std::time::Instant::now() < deadline {
             let exporting = self.export.as_ref().is_some_and(|export| !export.ended());
-            if run_ended(&self.tools) && !exporting && !self.installs_running() {
+            if run_ended(&self.tools)
+                && !exporting
+                && !self.installs_running()
+                && !self.workspace_running()
+            {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1093,9 +1106,11 @@ impl Studio {
     /// [`DERIVE_SLOTS`] at a time, as each reads the whole store. Once the
     /// scenes are built, a plane no scene reads is dropped, and a task for
     /// a plane no scene waits for is stopped, so a slider dragged through
-    /// many amounts keeps neither their planes nor their tasks. A plane
-    /// whose task failed is not worked out again while the scenes still
-    /// ask for it.
+    /// many amounts keeps neither their planes nor their tasks. A plane a
+    /// scene's layers looked for counts as read while a tool's result is
+    /// drawn in place of those layers: dropped, the scene would ask for it
+    /// again. A plane whose task failed is not worked out again while the
+    /// scenes still ask for it.
     pub(super) fn follow_derived(&mut self) {
         // The stretches resolved again from the whole image's samples.
         let sampled = self
@@ -2383,7 +2398,8 @@ struct DerivedState<'a> {
     stopping: usize,
     /// The planes whose task failed.
     failed: &'a [&'a crate::derived::DerivedKey],
-    /// The planes the scenes draw from, done or not.
+    /// The planes the scenes keep, done or not: those they draw from, and
+    /// those their layers looked for, which a tool's result may cover.
     read: &'a [crate::derived::DerivedKey],
     /// The planes the scenes wait for.
     missing: &'a [crate::derived::DerivedKey],
@@ -2734,6 +2750,176 @@ mod tests {
             ..winding_down
         };
         assert_eq!(plan_derived(&one_ended).start, vec![wanted_400.clone()]);
+    }
+
+    /// Follows the planes of `document` over a store of `inputs` as
+    /// [`Studio::follow_derived`] does, with every task done by the next
+    /// round, until a round plans nothing. The tool step `tool` has no
+    /// result at first; once the plan is at rest its result is read, as
+    /// after a run, and the rounds go on. Returns the star planes worked
+    /// out before the result was read, those worked out after it, and the
+    /// planes kept at the end.
+    fn planes_settled(
+        document: &crate::studio_model::Document,
+        inputs: &[String],
+        tool: uuid::Uuid,
+    ) -> (usize, usize, Vec<crate::derived::DerivedKey>) {
+        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+        let mut base = crate::store_tiles::Bands::default();
+        base.names = inputs.to_vec();
+        base.tile_band = (0..inputs.len()).collect();
+        base.steps = vec![Vec::new(); inputs.len()];
+        let plane =
+            |key: DerivedKey| Arc::new(DerivedPlane::of_samples(key, 4, 4, vec![0.5; 16], 1));
+        let mut planes: Vec<Arc<DerivedPlane>> = Vec::new();
+        let (mut before, mut after) = (0, 0);
+        let mut ran = false;
+        for _ in 0..24 {
+            let bands = base.with_derived(&planes);
+            let (scene, _) = super::super::panes::scene(
+                document,
+                &bands,
+                &crate::studio_model::Place::Final.view(),
+                0,
+                None,
+                &mut crate::output_stretch::ResolvedChains::default(),
+                &[],
+            );
+            let mut missing: Vec<DerivedKey> = Vec::new();
+            for key in scene.missing_planes() {
+                if !missing.contains(&key) {
+                    missing.push(key);
+                }
+            }
+            let read = scene.planes_read();
+            let keys: Vec<&DerivedKey> = planes.iter().map(|plane| &plane.key).collect();
+            let plan = plan_derived(&DerivedState {
+                planes: &keys,
+                tasks: &[],
+                stopping: 0,
+                failed: &[],
+                read: &read,
+                missing: &missing,
+                settled: true,
+            });
+            if plan == DerivedPlan::default() {
+                if ran {
+                    let kept = planes.iter().map(|plane| plane.key.clone()).collect();
+                    return (before, after, kept);
+                }
+                // The tool runs, and its result is read from its file.
+                ran = true;
+                planes.extend((0..3).map(|channel| {
+                    plane(DerivedKey {
+                        kind: DerivedKind::Tool {
+                            step: tool,
+                            channel,
+                            stars: false,
+                        },
+                        bands: Vec::new(),
+                        states: Vec::new(),
+                        range: (0.0, 1.0),
+                    })
+                }));
+                continue;
+            }
+            for at in plan.drop_planes.iter().rev() {
+                planes.remove(*at);
+            }
+            for key in plan.start {
+                if ran {
+                    after += 1;
+                } else {
+                    before += 1;
+                }
+                planes.push(plane(key));
+            }
+        }
+        panic!(
+            "the planes never settle: {before} worked out before the tool's result was read, \
+             {after} after it"
+        );
+    }
+
+    #[test]
+    fn star_planes_settle_under_a_tool_result_that_covers_them() {
+        use crate::studio_model::{flow_operations, tool_step, StageKind, StepKind, StepRecord};
+        let inputs = names(&[
+            "red",
+            "green",
+            "blue",
+            "red@stars",
+            "green@stars",
+            "blue@stars",
+        ]);
+        let with_stars = || {
+            let mut document = super::super::panes::flow_document(&inputs);
+            let stretched = document
+                .stage(StageKind::Stretch)
+                .steps
+                .iter()
+                .any(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH);
+            if !stretched {
+                let star_stretch = StepRecord::new(StepKind::Operation {
+                    operation: flow_operations::STAR_STRETCH.to_string(),
+                    accepts: crate::image_steps::Accepts::Either,
+                    settings: serde_json::json!({ "amount": 5.0 }),
+                });
+                document
+                    .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
+                    .unwrap();
+            }
+            document
+        };
+        let sharpen = || tool_step(serde_json::json!({ "provider": "sharpen-model" }));
+        let is_stars = |key: &crate::derived::DerivedKey| {
+            matches!(key.kind, crate::derived::DerivedKind::StretchedStars { .. })
+        };
+
+        // A sharpen tool as a Finish step: its result holds every layer.
+        let mut document = with_stars();
+        let tool = sharpen();
+        let tool_id = tool.id;
+        document
+            .insert_step(StageKind::Finish, usize::MAX, tool)
+            .unwrap();
+        let (before, after, kept) = planes_settled(&document, &inputs, tool_id);
+        // The picture has stars under the star stretch.
+        assert_eq!(before, 3, "the stars of red, green and blue, stretched");
+        // The result read, the stars are not stretched again, and their
+        // planes stay for the tool's next run, which renders them.
+        assert_eq!(after, 0);
+        assert_eq!(kept.iter().filter(|key| is_stars(key)).count(), 3);
+
+        // A sharpen tool as a layer at the top, in full: its result covers
+        // every layer beneath it.
+        let mut document = with_stars();
+        let tool = sharpen();
+        let tool_id = tool.id;
+        document.add_picture_step(tool);
+        let (before, after, kept) = planes_settled(&document, &inputs, tool_id);
+        assert_eq!(before, 3);
+        assert_eq!(after, 0);
+        assert_eq!(kept.iter().filter(|key| is_stars(key)).count(), 3);
+
+        // A sharpen tool as a stars layer's own step: its result takes the
+        // place of that layer's stars.
+        let mut document = with_stars();
+        let stars_layer = document
+            .layers()
+            .iter()
+            .find(
+                |layer| matches!(&layer.source, LayerSource::Band { band } if band == "red@stars"),
+            )
+            .map(|layer| layer.id)
+            .expect("a layer of the red stars");
+        let tool = sharpen();
+        let tool_id = tool.id;
+        document.insert_layer_step(stars_layer, tool).unwrap();
+        let (before, after, kept) = planes_settled(&document, &inputs, tool_id);
+        assert_eq!(before, 3);
+        assert_eq!(after, 0);
+        assert_eq!(kept.iter().filter(|key| is_stars(key)).count(), 3);
     }
 
     #[test]

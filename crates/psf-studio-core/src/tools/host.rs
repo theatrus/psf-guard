@@ -398,11 +398,14 @@ pub fn run_tool<H: ToolHost + ?Sized>(
             3 => seiza_fits::F32ImageData::RgbInterleaved(&image.data),
             other => bail!("a tool gave {other} channels"),
         };
-        let partial = path.with_extension("partial.fits");
-        seiza_fits::write_f32_image(&partial, image.width, image.height, data, &[])
-            .map_err(|error| anyhow!("writing {}: {error}", path.display()))?;
-        std::fs::rename(&partial, path)?;
-        Ok(())
+        let partial = path.with_extension(format!("{}.partial.fits", super::temporary_tag()));
+        let written = seiza_fits::write_f32_image(&partial, image.width, image.height, data, &[])
+            .map_err(|error| anyhow!("writing {}: {error}", path.display()))
+            .and_then(|()| std::fs::rename(&partial, path).map_err(anyhow::Error::from));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&partial);
+        }
+        written
     };
     // The stars first: the result's file is how a reader knows the run is
     // complete, stars and all.

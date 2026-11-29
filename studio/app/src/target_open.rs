@@ -139,6 +139,48 @@ fn kept_identities(folder: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The file in a sources folder that lists the builds the store was last
+/// prepared from, as [`ListedStack::identity`] gives them. It is written
+/// only once a preparation has succeeded, so it describes the store that
+/// is there. The sources list is written before the preparation, and
+/// describes the downloaded stacks.
+const PREPARED_FROM_FILE: &str = "prepared-from.json";
+
+/// The builds the store at `store` was prepared from, for the picture
+/// whose sources folder is `folder`. Empty when that is not known, which
+/// has the store prepared again.
+///
+/// A folder prepared before Studio wrote [`PREPARED_FROM_FILE`] has only
+/// its sources list. That list describes the store when the store's record
+/// was written after it: a preparation that was stopped or failed leaves
+/// the record of the store before, which is older than the list.
+fn prepared_identities(folder: &Path, store: &Path) -> Vec<String> {
+    let listed = std::fs::read_to_string(folder.join(PREPARED_FROM_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok());
+    if let Some(listed) = listed {
+        return listed;
+    }
+    let written = |path: &Path| std::fs::metadata(path).and_then(|metadata| metadata.modified());
+    match (
+        written(&folder.join(SOURCES_FILE)),
+        written(&store.with_extension("prepared.json")),
+    ) {
+        (Ok(sources), Ok(record)) if record >= sources => kept_identities(folder),
+        _ => Vec::new(),
+    }
+}
+
+/// Records the builds the store was just prepared from.
+fn keep_prepared_identities(folder: &Path, stacks: &[ListedStack]) -> Result<(), String> {
+    let identities: Vec<String> = stacks.iter().map(ListedStack::identity).collect();
+    write_atomically(
+        &folder.join(PREPARED_FROM_FILE),
+        serde_json::to_string_pretty(&identities).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| format!("{error:#}"))
+}
+
 /// Where another picture on this computer keeps the same build of `stack`:
 /// a sources folder beside `folder` that lists it and holds its file.
 fn kept_elsewhere(folder: &Path, stack: &ListedStack) -> Option<PathBuf> {
@@ -164,9 +206,11 @@ fn share_file(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::hard_link(from, to).or_else(|_| std::fs::copy(from, to).map(|_| ()))
 }
 
-/// Whether the picture can open as it is: its sources folder lists the
+/// Whether the picture can open as it is: its store was prepared from the
 /// same builds of the same stacks, in the same order, and its store, the
-/// store's record and its document are there.
+/// store's record and its document are there. `kept` is what
+/// [`prepared_identities`] gives: the builds the store was prepared from,
+/// not the builds downloaded since.
 pub(super) fn opens_as_it_is(
     kept: &[String],
     listed: &[ListedStack],
@@ -213,8 +257,10 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         .map_err(said)?;
     let (title, stacks) = stacks_of_target(&catalog, open.target)?;
     let folder = open.store.with_extension("sources");
-    let kept = kept_identities(&folder);
-    if opens_as_it_is(&kept, &stacks, &open.store, &open.document) {
+    // The store may be older than the downloaded stacks: a preparation
+    // that was stopped or failed leaves the store of the builds before.
+    let prepared = prepared_identities(&folder, &open.store);
+    if opens_as_it_is(&prepared, &stacks, &open.store, &open.document) {
         set_line(
             run,
             "The stacks have not changed since this picture was prepared",
@@ -222,6 +268,8 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         return Ok(());
     }
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    // The stacks downloaded before, which are not downloaded again.
+    let kept = kept_identities(&folder);
 
     let mut downloaded = 0;
     for (at, stack) in stacks.iter().enumerate() {
@@ -323,7 +371,9 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         ),
     );
 
-    prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))
+    prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))?;
+    // Only now does the store hold these builds.
+    keep_prepared_identities(&folder, &stacks)
 }
 
 /// Prepares the store in this program: the stacks registered, the
@@ -464,6 +514,85 @@ mod tests {
         assert!(!opens_as_it_is(&kept, &wider, &store, &document));
         // A folder with no list keeps nothing.
         assert!(kept_identities(folder.path()).is_empty());
+    }
+
+    #[test]
+    fn a_preparation_that_did_not_finish_does_not_open_the_old_store_as_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("m27.pgtiles");
+        let document = folder.path().join("m27.json");
+        let sources = store.with_extension("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let list = |stacks: &[ListedStack]| {
+            let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+            std::fs::write(
+                sources.join(SOURCES_FILE),
+                serde_json::to_string(&records).unwrap(),
+            )
+            .unwrap();
+        };
+        // The picture was prepared from the first builds.
+        let (_, first) = stacks_of_target(&catalog(), 7).unwrap();
+        list(&first);
+        for file in [&store, &store.with_extension("prepared.json"), &document] {
+            std::fs::write(file, b"{}").unwrap();
+        }
+        keep_prepared_identities(&sources, &first).unwrap();
+        let prepared = prepared_identities(&sources, &store);
+        assert!(opens_as_it_is(&prepared, &first, &store, &document));
+
+        // The server builds a stack again. Studio downloads it and lists
+        // it, and the preparation is stopped: the store is still the one
+        // made from the first builds.
+        let mut rebuilt = catalog();
+        rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
+        let (_, second) = stacks_of_target(&rebuilt, 7).unwrap();
+        list(&second);
+        assert_eq!(
+            kept_identities(&sources)[1],
+            second[1].identity(),
+            "the sources list has the new build"
+        );
+        // Opened again, the picture is prepared, not shown as unchanged.
+        let prepared = prepared_identities(&sources, &store);
+        assert!(!opens_as_it_is(&prepared, &second, &store, &document));
+        // Once the preparation succeeds, it opens as it is.
+        keep_prepared_identities(&sources, &second).unwrap();
+        let prepared = prepared_identities(&sources, &store);
+        assert!(opens_as_it_is(&prepared, &second, &store, &document));
+    }
+
+    #[test]
+    fn a_folder_from_before_the_prepared_list_goes_by_which_file_is_newer() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("m27.pgtiles");
+        let sources = store.with_extension("sources");
+        std::fs::create_dir_all(&sources).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+        let list = sources.join(SOURCES_FILE);
+        std::fs::write(&list, serde_json::to_string(&records).unwrap()).unwrap();
+        let record = store.with_extension("prepared.json");
+        // No record: nothing is known of the store.
+        assert!(prepared_identities(&sources, &store).is_empty());
+        std::fs::write(&record, b"{}").unwrap();
+        let set_time = |path: &Path, seconds: u64| {
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        // The record was written after the list: the store was prepared
+        // from the listed builds.
+        set_time(&list, 1_000);
+        set_time(&record, 2_000);
+        assert_eq!(prepared_identities(&sources, &store).len(), 2);
+        // The list is newer: a preparation after a download did not end.
+        set_time(&list, 3_000);
+        assert!(prepared_identities(&sources, &store).is_empty());
     }
 
     #[test]

@@ -126,8 +126,13 @@ impl History {
     /// Takes the document as it is `now` without an edit to undo: a change
     /// Studio made itself, such as the inputs a new store brought or the
     /// file an external editor saved. The edits before it keep their
-    /// places, and the next change is an edit of its own.
+    /// places, and the next change is an edit of its own. A change counts
+    /// as one, so the history's file is written again with the document it
+    /// leads to.
     pub(super) fn absorb(&mut self, now: String) {
+        if now != self.current {
+            self.changes += 1;
+        }
         self.current = now;
         self.changed_at = None;
         self.next_continues = None;
@@ -181,6 +186,18 @@ impl History {
                 .map(|edit| edit.words.as_str())
                 .collect(),
         )
+    }
+
+    /// Whether the document as it is now, or as any edit to undo or redo
+    /// has it, contains `text`: a file's SHA-256, to tell whether Undo or
+    /// Redo can bring back a layer that shows that file.
+    pub(super) fn mentions(&self, text: &str) -> bool {
+        self.current.contains(text)
+            || self
+                .undo
+                .iter()
+                .chain(&self.redo)
+                .any(|edit| edit.text.contains(text))
     }
 
     /// [`Self::note`] with every edit worded alike, for the tests.
@@ -331,6 +348,14 @@ impl Studio {
         // A file that could not be written is tried again after the next
         // edit, not four times a second.
         self.history_kept = self.history.changes();
+    }
+
+    /// Whether the document as it is now, or as an edit to undo or redo
+    /// has it, contains `text`, such as a kept file's SHA-256. An edit not
+    /// recorded yet is recorded first.
+    pub(super) fn history_mentions(&mut self, text: &str) -> bool {
+        self.note_edit();
+        self.history.mentions(text)
     }
 
     /// Whether Redo, or else Undo, has an edit to act on.
@@ -544,6 +569,47 @@ mod tests {
         history.note_plain("edited".to_string(), start);
         assert_eq!(history.undo(), Some("opened with its stars"));
         assert!(!history.can_undo());
+    }
+
+    #[test]
+    fn a_change_studio_makes_is_kept_in_the_history_file() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        history.note_plain("b".to_string(), start);
+        history.undo();
+        let kept = history.changes();
+        // Studio's own change that changes nothing leaves the file as it is.
+        history.absorb("a".to_string());
+        assert_eq!(history.changes(), kept);
+        // One that changes the document has the file written again, so the
+        // next session opens with the document the file leads to and keeps
+        // Redo.
+        history.absorb("a, with a new file".to_string());
+        assert!(history.changes() > kept);
+        let mut opened = History::default();
+        opened.reset("a, with a new file".to_string());
+        assert!(opened.restore_file(&history.to_file()));
+        assert_eq!(opened.words(), (vec![], vec!["to b"]));
+    }
+
+    #[test]
+    fn the_history_tells_which_content_undo_and_redo_can_bring_back() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("layer shows aaa".to_string());
+        history.note_plain("layer shows aaa, dimmed".to_string(), start);
+        // The followed file was saved again: Studio's change, not an edit.
+        history.absorb("layer shows bbb, dimmed".to_string());
+        assert!(history.mentions("bbb"));
+        // Undo goes back to a document that shows the content before.
+        assert!(history.mentions("aaa"));
+        assert_eq!(history.undo(), Some("layer shows aaa"));
+        // The edit undone is kept for Redo, with the content it showed.
+        assert!(history.mentions("bbb"));
+        history.note_plain("no layer".to_string(), start + MERGE * 4);
+        assert!(history.mentions("aaa"));
+        assert!(!history.mentions("bbb"));
     }
 
     #[test]

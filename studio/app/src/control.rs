@@ -393,7 +393,7 @@ impl Studio {
                         canvas.view.center = center;
                     }
                     if let Some(zoom) = zoom {
-                        canvas.view.zoom = zoom.clamp(canvas.fit_zoom() * 0.5, 8.0);
+                        canvas.view.zoom = canvas.allowed_zoom(zoom);
                     }
                     canvas.view
                 });
@@ -688,7 +688,7 @@ impl Studio {
                     serde_json::from_value(params["points"].clone()).ok();
                 match points.filter(|points| !points.is_empty()) {
                     Some(points) => {
-                        let radius = params["radius"].as_f64().unwrap_or(20.0) as f32;
+                        let radius = super::mask_view::stroke_radius(params["radius"].as_f64());
                         // With no `offset`, Seiza chooses the source.
                         let offset: Option<[i64; 2]> =
                             serde_json::from_value(params["offset"].clone()).ok();

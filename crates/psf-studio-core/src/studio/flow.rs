@@ -1020,7 +1020,9 @@ impl Document {
             })
             .collect();
         for (id, mut settings) in automatic {
-            settings["model"] = serde_json::json!({ "type": "layered" });
+            // Every setting written out, so the step holds what it runs
+            // with.
+            settings["model"] = super::starting_stretch("layered");
             self.set_step_settings(id, settings);
         }
     }

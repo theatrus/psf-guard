@@ -694,7 +694,10 @@ impl DatabaseContext {
         // and the scheduler does nothing with a block that names no trigger.
         context.autoimport = entry.autoimport.clone();
         // Not checked here: a folder on a drive that is not mounted must
-        // not keep the database from opening. Studio's routes report it.
+        // not keep the database from opening. Each Studio document route
+        // answers 503 while the folder is missing, and `GET /studio-home`
+        // gives the reason as `folder_error`
+        // (`server::studio_home::unavailable_folder`).
         context.studio_home.set(
             entry
                 .studio_dir

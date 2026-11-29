@@ -36,6 +36,9 @@ pub(super) struct WorkspaceTask {
     line: Arc<Mutex<String>>,
     stop: Arc<AtomicBool>,
     done: Arc<Mutex<Option<Result<Outcome, String>>>>,
+    /// Set when the task's thread has ended, with its temporary files
+    /// removed.
+    ended: Arc<AtomicBool>,
     started: Instant,
 }
 
@@ -43,6 +46,36 @@ impl WorkspaceTask {
     /// What the task is doing.
     pub(super) fn describe(&self) -> String {
         self.line.lock().expect("workspace line").clone()
+    }
+
+    /// Whether the task's thread has ended: its result is set, or was
+    /// taken in.
+    fn ended(&self) -> bool {
+        self.ended.load(Ordering::Relaxed)
+    }
+}
+
+/// The imported pictures that wait for a run to end before they are
+/// prepared, oldest first.
+#[derive(Default)]
+pub(super) struct ImportedWaiting(Vec<Imported>);
+
+impl ImportedWaiting {
+    /// Adds a picture to prepare after those that wait already.
+    fn push(&mut self, imported: Imported) {
+        self.0.push(imported);
+    }
+
+    /// The picture to prepare next, when a run `may_start`. A picture
+    /// stays in the line until a run can start, so an import that ends
+    /// during a run is prepared when the run ends.
+    fn next(&mut self, may_start: bool) -> Option<Imported> {
+        (may_start && !self.0.is_empty()).then(|| self.0.remove(0))
+    }
+
+    #[cfg(test)]
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -101,6 +134,14 @@ impl Studio {
         }
     }
 
+    /// Whether a workspace is still being written or read. A task that was
+    /// stopped has ended once it has removed its temporary file or folder.
+    pub(super) fn workspace_running(&self) -> bool {
+        self.workspace_task
+            .as_ref()
+            .is_some_and(|task| !task.ended())
+    }
+
     fn start_workspace_task(
         &mut self,
         path: PathBuf,
@@ -114,7 +155,9 @@ impl Studio {
         )));
         let stop = Arc::new(AtomicBool::new(false));
         let done = Arc::new(Mutex::new(None));
-        let (said, stopped, ended) = (line.clone(), stop.clone(), done.clone());
+        let ended = Arc::new(AtomicBool::new(false));
+        let (said, stopped, outcome, finished) =
+            (line.clone(), stop.clone(), done.clone(), ended.clone());
         let name = super::file_layers::file_name(&path);
         std::thread::Builder::new()
             .name("workspace".into())
@@ -131,7 +174,8 @@ impl Studio {
                     progress: &progress,
                     stopped: &|| stopped.load(Ordering::Relaxed),
                 });
-                *ended.lock().expect("workspace result") = Some(result);
+                *outcome.lock().expect("workspace result") = Some(result);
+                finished.store(true, Ordering::Relaxed);
             })
             .expect("spawning a task");
         self.workspace_task = Some(WorkspaceTask {
@@ -140,6 +184,7 @@ impl Studio {
             line,
             stop,
             done,
+            ended,
             started: Instant::now(),
         });
     }
@@ -198,6 +243,12 @@ impl Studio {
     /// a workspace that was written is reported, and one that was read is
     /// prepared and opened.
     pub(super) fn follow_workspace(&mut self) {
+        // An imported picture that waited for a run is prepared once the
+        // run has ended.
+        let may_start = !self.run_under_way();
+        if let Some(imported) = self.imported_waiting.next(may_start) {
+            self.prepare_imported(imported);
+        }
         let Some(task) = &self.workspace_task else {
             return;
         };
@@ -230,8 +281,13 @@ impl Studio {
     /// Prepares an imported picture's store from the stacks its workspace
     /// brought, and opens the picture when it is ready. A tool this
     /// computer lacks is left to run later: the picture still opens.
+    ///
+    /// A run may have started while the workspace was copied. The picture
+    /// then waits, and [`Self::follow_workspace`] prepares it when the run
+    /// has ended: an imported picture has no store, so the start page does
+    /// not list it, and nothing else would open it.
     fn prepare_imported(&mut self, imported: Imported) {
-        let (store, document) = (imported.store, imported.document);
+        let (store, document) = (imported.store.clone(), imported.document.clone());
         let host = self.tool_host();
         let opens = Some((store.clone(), document.clone()));
         let started = self.start_job(opens, move |run| {
@@ -244,8 +300,9 @@ impl Studio {
             )
         });
         if !started {
+            self.imported_waiting.push(imported);
             self.say(
-                "The workspace was imported, but a run is under way. Open the picture from the start page once the run has ended.",
+                "The workspace was imported. PSF Studio prepares and opens the picture when the run under way has ended.",
             );
         }
     }
@@ -310,6 +367,34 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_imported_picture_waits_for_the_run_and_is_prepared_when_it_ends() {
+        let imported = |name: &str| Imported {
+            document: PathBuf::from(format!("/pictures/{name}.json")),
+            store: PathBuf::from(format!("/pictures/{name}.pgtiles")),
+            manifest: Manifest {
+                format: String::new(),
+                version: 1,
+                name: name.to_string(),
+                entries: Vec::new(),
+            },
+        };
+        let mut waiting = ImportedWaiting::default();
+        assert!(waiting.next(true).is_none());
+        // Two imports ended while a run was under way.
+        waiting.push(imported("iris"));
+        waiting.push(imported("m27"));
+        // The run is still under way: both stay.
+        assert!(waiting.next(false).is_none());
+        assert!(!waiting.is_empty());
+        // The run ended: the first is prepared, and the second after it.
+        let first = waiting.next(true).unwrap();
+        assert_eq!(first.store, Path::new("/pictures/iris.pgtiles"));
+        let second = waiting.next(true).unwrap();
+        assert_eq!(second.document, Path::new("/pictures/m27.json"));
+        assert!(waiting.is_empty());
+    }
 
     #[test]
     fn a_workspace_file_has_its_extension_and_a_name_a_file_can_have() {

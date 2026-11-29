@@ -545,7 +545,7 @@ impl Studio {
                         ""
                     },
                     if histogram.smoothed {
-                        " Smoothed, because the canvas holds 16-bit samples; Settings can make them 32-bit."
+                        " Smoothed, because the canvas uses 16-bit samples. To show every sample, set Samples to 32-bit in Settings."
                     } else {
                         ""
                     }
@@ -658,7 +658,7 @@ impl Studio {
             if super::panes::is_hdr_setting(key) {
                 continue;
             }
-            let value = self.view_stretch[*key].as_f64().unwrap_or(*low);
+            let value = super::panes::stretch_value(&self.view_stretch, key, *low);
             panel = panel.child(self.value_slider(
                 label.to_string(),
                 value,

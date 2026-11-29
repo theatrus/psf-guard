@@ -43,6 +43,7 @@ import { carriedLabel, processingRunFor, runProgress } from './stackProcessingLa
 import { useAccess } from '../auth/access';
 import { STACK_ACTIVITY_QUERY_KEY, useStackActivity } from '../hooks/useStackActivity';
 import { JOBS_QUERY_KEY } from '../api/jobs';
+import { oscChannelsQueryKey } from '../api/oscChannels';
 import {
   penaltyParamsOf,
   sameScoring,
@@ -542,6 +543,7 @@ export default function StackPreviewPanel({
       queryClient.invalidateQueries({ queryKey: JOBS_QUERY_KEY });
       if (jobs.some((job) => terminalStates.has(job.state))) {
         queryClient.invalidateQueries({ queryKey: latestStackQueryKey(dbId, projectId) });
+        queryClient.invalidateQueries({ queryKey: oscChannelsQueryKey(dbId, projectId) });
       }
     },
   });
@@ -633,6 +635,8 @@ export default function StackPreviewPanel({
   useEffect(() => {
     if (settledCount > 0) {
       queryClient.invalidateQueries({ queryKey: latestStackQueryKey(dbId, projectId) });
+      // A finished build splits its one-shot-color stacks as its last step.
+      queryClient.invalidateQueries({ queryKey: oscChannelsQueryKey(dbId, projectId) });
     }
   }, [settledCount, dbId, projectId, queryClient]);
 
@@ -1399,6 +1403,8 @@ export default function StackPreviewPanel({
                         ? <StackColorCalibrationLine outcome={outcome} canInstall={canCompute} />
                         : null;
                     })()}
+                    {/* The control shows only for a filter the server lists as a
+                        one-shot-color stack's, and reads again only while a split is pending. */}
                     {artifact && artifact.group.output_channels === 3 && (
                       <StackOscChannels
                         dbId={dbId}

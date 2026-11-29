@@ -1108,6 +1108,20 @@ mod studio_data {
             .all(|catalog| catalog.get("studio_folder").is_none()));
     }
 
+    /// A chosen Studio folder that is not there, on a drive that is not
+    /// connected, is a problem of the backup and not a catalog without
+    /// pictures.
+    #[test]
+    fn a_chosen_studio_folder_that_is_not_there_is_a_problem_of_the_backup() {
+        let mut setup = setup();
+        let missing = setup.locations.registry.with_file_name("not-connected");
+        setup.registry.databases[0].studio_dir = Some(missing.display().to_string());
+        let plan = plan(&setup.locations, &setup.registry, BackupScope::Full, false);
+        let problem = plan.catalogs[0].problem.as_deref().unwrap_or_default();
+        assert!(problem.contains("PSF Studio folder"), "{problem}");
+        assert!(problem.contains("not-connected"), "{problem}");
+    }
+
     #[test]
     fn a_record_in_the_archive_names_only_revisions_the_archive_holds() {
         let setup = setup();

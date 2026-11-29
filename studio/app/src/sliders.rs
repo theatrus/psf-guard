@@ -19,7 +19,9 @@
 //! A value with more than two decimals is shown with them, up to four.
 
 use super::panes::{CONTROL, SELECTED};
+use super::tools::PictureId;
 use super::{SliderId, Studio};
+use crate::studio_model::Row;
 use gpui::{div, prelude::*, px, rgb, Context, Pixels, SharedString};
 
 /// The widths of a slider row's name and value columns.
@@ -146,6 +148,40 @@ pub(super) struct Search {
     drawn: bool,
 }
 
+/// The row and the picture a typed slider value is for. A slider's id is
+/// the same on every row that has that slider, such as each layer's
+/// Opacity, so a value being typed, or being placed by a [`Search`], is
+/// bound to the row that was selected when it started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SliderOwner {
+    pub row: Row,
+    pub picture: PictureId,
+}
+
+/// What becomes of a typed slider value when the selection or the picture
+/// may have changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TypedValue {
+    /// The row it is for is still selected: it goes on.
+    Kept,
+    /// Another row of the same picture is selected: the value is dropped,
+    /// and a search under way puts its own row's slider back where it was.
+    PutBack,
+    /// Another picture is open: the value is dropped.
+    Dropped,
+}
+
+/// What becomes of the typed value that belongs to `owner`, with `now`
+/// selected and open.
+pub(super) fn typed_value_now(owner: Option<&SliderOwner>, now: &SliderOwner) -> TypedValue {
+    match owner {
+        None => TypedValue::Kept,
+        Some(owner) if owner == now => TypedValue::Kept,
+        Some(owner) if owner.picture == now.picture => TypedValue::PutBack,
+        Some(_) => TypedValue::Dropped,
+    }
+}
+
 /// The most halvings a search makes: a position to one part in 65,000.
 const SEARCH_STEPS: u8 = 16;
 
@@ -209,6 +245,7 @@ impl Studio {
     /// and tries the next. Returns whether a search is under way, so the
     /// window is drawn again.
     pub(super) fn follow_slider_search(&mut self) -> bool {
+        self.drop_stale_slider_input();
         let Some(mut search) = self.slider_search else {
             return false;
         };
@@ -247,6 +284,53 @@ impl Studio {
         }
     }
 
+    /// The row selected and the picture open now: what a typed slider
+    /// value started now is for.
+    pub(super) fn slider_owner_now(&self) -> SliderOwner {
+        SliderOwner {
+            row: self.selected.clone(),
+            picture: self.picture_id(),
+        }
+    }
+
+    /// Drops the value being typed into a slider, and the search placing a
+    /// typed value, when the row they are for is no longer selected or
+    /// another picture is open. Without this, the value would be applied
+    /// to whichever row is selected when it arrives.
+    ///
+    /// A search tries several positions on its row. One dropped part way
+    /// puts that row's slider back where it was before the search, so the
+    /// row is not left at a position the search tried.
+    pub(super) fn drop_stale_slider_input(&mut self) {
+        if self.slider_entry.is_none() && self.slider_search.is_none() {
+            self.slider_owner = None;
+            return;
+        }
+        let outcome = typed_value_now(self.slider_owner.as_ref(), &self.slider_owner_now());
+        if outcome == TypedValue::Kept {
+            return;
+        }
+        let owner = self.slider_owner.take();
+        self.slider_entry = None;
+        let Some(search) = self.slider_search.take() else {
+            return;
+        };
+        let from = self.slider_search_from.take();
+        if let (TypedValue::PutBack, Some(owner), Some(from)) = (outcome, owner, from) {
+            let selected = std::mem::replace(&mut self.selected, owner.row);
+            self.slider_moved(search.id, from);
+            self.selected = selected;
+        }
+        self.refresh_canvas();
+    }
+
+    /// Marks the next change as part of one continuing edit of the slider
+    /// `id` on the selected row. The row is part of the edit's key: the
+    /// same slider dragged on two rows in quick succession is two edits.
+    fn slider_edit_continues(&mut self, id: SliderId) {
+        self.edit_continues((format!("{:?}", self.selected), id));
+    }
+
     /// Types `target` into the slider whose label starts with `name`, as
     /// a click on its number, the digits and Return do. Returns the label
     /// it had, or `None` for no such slider on screen.
@@ -273,7 +357,9 @@ impl Studio {
     /// Starts placing the slider `id` at the position where it shows
     /// `target`.
     fn search_slider(&mut self, id: SliderId, target: f64) {
-        self.edit_continues(id);
+        self.slider_edit_continues(id);
+        self.slider_owner = Some(self.slider_owner_now());
+        self.slider_search_from = self.slider_positions.borrow().get(&id).copied();
         self.slider_search = Some(Search::new(id, target));
         self.slider_moved(id, 0.0);
     }
@@ -378,6 +464,7 @@ impl Studio {
                         .get_or_insert_with(|| cx.focus_handle())
                         .clone();
                     this.slider_entry = Some((id, shown_plain(value)));
+                    this.slider_owner = Some(this.slider_owner_now());
                     focus.focus(window, cx);
                     cx.stop_propagation();
                     cx.notify();
@@ -469,7 +556,7 @@ impl Studio {
         };
         self.slider_positions.borrow_mut().insert(id, position);
         // A drag of one slider is one edit to undo.
-        self.edit_continues(id);
+        self.slider_edit_continues(id);
         self.slider_moved(id, position);
         self.refresh_canvas();
     }
@@ -543,6 +630,7 @@ impl Studio {
                         .get_or_insert_with(|| cx.focus_handle())
                         .clone();
                     this.slider_entry = Some((id, shown(value, false)));
+                    this.slider_owner = Some(this.slider_owner_now());
                     focus.focus(window, cx);
                     cx.stop_propagation();
                     cx.notify();
@@ -670,6 +758,40 @@ mod tests {
         assert_eq!(find(&percent, 250.0), 1.0);
         assert_eq!(find(&percent, -5.0), 0.0);
         assert_eq!(find(&falling, 99.0), 0.0);
+    }
+
+    #[test]
+    fn a_typed_value_belongs_to_the_row_and_picture_it_was_typed_for() {
+        let picture = |name: &str| PictureId {
+            store: Some(std::path::PathBuf::from(format!(
+                "/pictures/{name}.pgtiles"
+            ))),
+            document: Some(std::path::PathBuf::from(format!("/pictures/{name}.json"))),
+        };
+        let owner = |row: Row, name: &str| SliderOwner {
+            row,
+            picture: picture(name),
+        };
+        let (first, second) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let typed_for = owner(Row::Layer(first), "iris");
+        // Nothing is being typed.
+        assert_eq!(typed_value_now(None, &typed_for), TypedValue::Kept);
+        // The same layer is still selected.
+        assert_eq!(
+            typed_value_now(Some(&typed_for), &owner(Row::Layer(first), "iris")),
+            TypedValue::Kept
+        );
+        // Another layer was selected before the value landed: it is not
+        // applied there, and the first layer's slider goes back.
+        assert_eq!(
+            typed_value_now(Some(&typed_for), &owner(Row::Layer(second), "iris")),
+            TypedValue::PutBack
+        );
+        // Another picture opened, whose rows may have the same ids.
+        assert_eq!(
+            typed_value_now(Some(&typed_for), &owner(Row::Layer(first), "m27")),
+            TypedValue::Dropped
+        );
     }
 
     #[test]

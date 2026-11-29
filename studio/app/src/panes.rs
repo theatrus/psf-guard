@@ -448,37 +448,17 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
     }
 }
 
-/// One of Seiza's stretches with the settings a new one starts with.
+/// One of Seiza's stretches with the settings a new one starts with. The
+/// values are the core crate's, the one place that has them.
 pub(super) fn new_stretch(kind: &str) -> serde_json::Value {
-    use serde_json::json;
-    match kind {
-        "auto-mtf" => json!({ "type": kind, "target_median": 0.2, "shadows_clip": -2.8 }),
-        "median-anchor" => json!({
-            "type": kind, "target_median": 0.25, "black_point_sigma": 2.7,
-            "curves_boost": 0.0, "hdr_amount": 0.0, "hdr_knee": 0.75, "normalize": false,
-        }),
-        "ghs" => json!({
-            "type": kind, "stretch_factor": 1.0, "local_intensity": 4.0, "symmetry_point": 0.2,
-            "protect_shadows": 0.0, "protect_highlights": 1.0, "black": 0.0, "white": 1.0,
-        }),
-        "linear" => json!({ "type": kind, "black": 0.0, "white": 1.0 }),
-        "asinh" => json!({ "type": kind, "black": 0.0, "white": 1.0, "strength": 50.0 }),
-        "percentile-asinh" => json!({
-            "type": kind, "black_percentile": 0.001, "white_percentile": 0.999, "strength": 50.0,
-        }),
-        "mtf" => json!({ "type": kind, "shadows": 0.0, "midtone": 0.25, "highlights": 1.0 }),
-        "ht" => json!({ "type": kind, "shadows": 0.0, "midtone": 0.5, "highlights": 1.0 }),
-        "layered" => json!({
-            "type": kind, "target_background": 0.15, "aggressiveness": 0.5,
-            "dynamic_range_compression": 0.0, "contrast_recovery": 0.0,
-        }),
-        "layered-hdr" => json!({
-            "type": kind, "target_background": 0.15, "aggressiveness": 0.5,
-            "contrast_recovery": 0.0, "knee": 0.75,
-            "core_compression": 0.7, "core_threshold": 100.0, "core_scale": 12.0,
-        }),
-        _ => json!({ "type": "identity" }),
-    }
+    crate::studio_model::starting_stretch(kind)
+}
+
+/// The value a stretch has for `key`: the one its model stores, or the one
+/// a stretch of its kind starts with, when a step from an older setup
+/// stores its kind alone. `low` is for a setting with no number.
+pub(super) fn stretch_value(model: &serde_json::Value, key: &str, low: f64) -> f64 {
+    crate::studio_model::stretch_setting(model, key).unwrap_or(low)
 }
 
 /// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
@@ -488,7 +468,7 @@ fn keep_stretch_valid(model: &mut serde_json::Value, changed: &str) {
     if model["type"] != "ghs" {
         return;
     }
-    let value = |model: &serde_json::Value, key: &str| model[key].as_f64().unwrap_or(0.0);
+    let value = |model: &serde_json::Value, key: &str| stretch_value(model, key, 0.0);
     let symmetry = value(model, "symmetry_point");
     match changed {
         "protect_shadows" => model["protect_shadows"] = value(model, changed).min(symmetry).into(),
@@ -1142,7 +1122,7 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
 /// The planes of the stars of red, green or blue stretched by the document's
 /// star stretch, and of them reduced by `reduction`, when the
 /// stars layer `channel` shows has them: worked out from the whole image,
-/// so a plane not done yet is asked for in `wanted` and the stars are drawn
+/// so a plane not done yet is asked for in `asked` and the stars are drawn
 /// as their input is stretched until then. `None` for any other channel,
 /// with the star stretch off, or for a store that stretched its stars.
 fn stretched_stars_planes(
@@ -1150,7 +1130,7 @@ fn stretched_stars_planes(
     bands: &Bands,
     channel: &str,
     reduction: Option<f32>,
-    wanted: &mut Vec<DerivedKey>,
+    asked: &mut LayerPlanes,
 ) -> Option<(usize, Option<(usize, f32)>)> {
     let colors = ["red", "green", "blue"];
     let pick = colors
@@ -1213,9 +1193,7 @@ fn stretched_stars_planes(
             .into_iter()
             .find(|(known, _)| *known == key)
             .map(|(_, plane)| plane);
-        if found.is_none() {
-            wanted.push(key);
-        }
+        asked.note(key, found.is_some());
         found
     };
     let plane = find(key(0))?;
@@ -1223,7 +1201,7 @@ fn stretched_stars_planes(
         .map(reduction_milli)
         .filter(|milli| *milli > 0)
         .and_then(|milli| {
-            reduced_plane(bands, key(milli), wanted, |known| match known.kind {
+            reduced_plane(bands, key(milli), asked, |known| match known.kind {
                 DerivedKind::StretchedStars { reduced_milli, .. } if reduced_milli > 0 => {
                     let mut same = known.clone();
                     same.kind = key(milli).kind;
@@ -1240,23 +1218,54 @@ fn reduction_milli(amount: f32) -> u32 {
     (amount.clamp(0.0, 1.0) * 1000.0).round() as u32
 }
 
+/// The planes worked out from the whole image that a scene's layers look
+/// for as the scene is built: the stars of a layer stretched or reduced.
+///
+/// A plane a layer looks for is listed here whether or not the finished
+/// scene draws that layer. A tool's result can take the place of the layer,
+/// or of the whole stack, after the layer has looked for its planes. If
+/// such a plane were asked for while it is missing and dropped as unread
+/// once it is done, Studio would work it out again without end.
+#[derive(Default)]
+struct LayerPlanes {
+    /// The planes the canvas has.
+    found: Vec<DerivedKey>,
+    /// The planes not done yet.
+    wanted: Vec<DerivedKey>,
+}
+
+impl LayerPlanes {
+    /// Lists the plane `key` a layer looked for, as found or as wanted.
+    fn note(&mut self, key: DerivedKey, found: bool) {
+        let list = if found {
+            &mut self.found
+        } else {
+            &mut self.wanted
+        };
+        if !list.contains(&key) {
+            list.push(key);
+        }
+    }
+}
+
 /// The plane of stars reduced as `key` asks, drawn in full; until it is
-/// done, it is asked for in `wanted` and the plane of the same stars at the
+/// done, it is asked for in `asked` and the plane of the same stars at the
 /// nearest other reduction stands in, so moving the slider does not show
 /// the stars unreduced. `amount_of` gives the reduction of a known plane
 /// of the same stars, or `None` for any other plane.
 fn reduced_plane(
     bands: &Bands,
     key: DerivedKey,
-    wanted: &mut Vec<DerivedKey>,
+    asked: &mut LayerPlanes,
     amount_of: impl Fn(&DerivedKey) -> Option<u32>,
 ) -> Option<(usize, f32)> {
     let known = bands.derived_planes();
     if let Some((_, plane)) = known.iter().find(|(known, _)| *known == key) {
+        asked.note(key, true);
         return Some((*plane, 1.0));
     }
     let target = amount_of(&key).unwrap_or(0);
-    wanted.push(key);
+    asked.note(key, false);
     known
         .iter()
         .filter_map(|(known, plane)| Some((amount_of(known)?, *plane)))
@@ -1919,9 +1928,9 @@ fn scene_sampled_at(
     let mut masks: Vec<Vec<Segment>> = Vec::new();
     let mut heals: Vec<LayerHeal> = Vec::new();
     let mut omitted: Vec<String> = Vec::new();
-    // Planes worked out from the whole image that layers read and that are
-    // not done yet.
-    let mut wanted_planes: Vec<DerivedKey> = Vec::new();
+    // Planes worked out from the whole image that the layers look for,
+    // done or not.
+    let mut layer_planes = LayerPlanes::default();
     // Strokes as a place in `masks`; `None` when there are none. Seiza
     // draws a picture with more masks than one GPU draw holds in batches.
     let mut mask_for = |strokes: Vec<Segment>| -> Option<usize> {
@@ -2317,7 +2326,7 @@ fn scene_sampled_at(
                     layer
                         .and_then(|layer| star_reduction(document, layer))
                         .map(|(amount, _)| amount),
-                    &mut wanted_planes,
+                    &mut layer_planes,
                 )
             })
             .flatten();
@@ -2374,7 +2383,7 @@ fn scene_sampled_at(
                             range: (0.0, 1.0),
                         };
                         let milli = reduction_milli(amount);
-                        reduced_plane(bands, key(milli), &mut wanted_planes, |known| {
+                        reduced_plane(bands, key(milli), &mut layer_planes, |known| {
                             match known.kind {
                                 DerivedKind::ReducedStars { amount_milli, .. } => {
                                     (*known == key(amount_milli)).then_some(amount_milli)
@@ -3028,7 +3037,8 @@ fn scene_sampled_at(
         headroom: document.headroom.unwrap_or(0.0),
         knee: document.hdr_knee.unwrap_or(tone_step::DEFAULT_HDR_KNEE),
         planes: Arc::new(bands.derived_planes()),
-        wanted_planes,
+        wanted_planes: layer_planes.wanted,
+        found_planes: layer_planes.found,
         place: None,
     };
     (scene, states, sampled_at)
@@ -3280,6 +3290,9 @@ impl Studio {
     /// Selects a row of the tree. A pane that is not pinned follows.
     pub(super) fn select(&mut self, row: Row) {
         self.selected = row;
+        // A slider value being typed for the row selected before is not
+        // applied to this one.
+        self.drop_stale_slider_input();
         // Any row of the tree shows the canvas again.
         self.setup_open = false;
         if self.tool == Tool::Brush && !self.can_mask() {
@@ -3709,7 +3722,8 @@ impl Studio {
     /// top of the picture. It copies from `wanted` away, kept inside the
     /// picture, or from the source Seiza chooses for the stroke. With
     /// `matched`, its copy is matched to the place healed along the stroke,
-    /// measured on the picture the heal reads before it is added. Returns
+    /// measured on the picture the heal reads before it is added: the heal
+    /// copies its source as it is until the match is measured. Returns
     /// the row it added, or `None` when the selection has nothing to heal.
     pub(super) fn add_heal(
         &mut self,
@@ -3719,15 +3733,25 @@ impl Studio {
     ) -> Option<Row> {
         let place = self.heal_reads();
         let offset = self.heal_source_for(place.as_ref(), &stroke, wanted);
-        let surface = matched
-            .then(|| self.heal_match_for(place.as_ref(), &stroke, offset))
-            .flatten();
+        // The match is measured on a thread of its own, and the heal takes
+        // it when it is measured.
         let step = StepRecord::new(StepKind::Heal {
-            stroke,
+            stroke: stroke.clone(),
             offset,
             shift: Vec::new(),
-            matched: surface,
+            matched: None,
         });
+        let id = step.id;
+        let row = self.add_heal_step(step);
+        if matched && row.is_some() {
+            self.start_heal_match(place.as_ref(), id, &stroke, offset);
+        }
+        row
+    }
+
+    /// Puts the heal `step` where the selection is, and returns the row it
+    /// added, or `None` when the selection has nothing to heal.
+    fn add_heal_step(&mut self, step: StepRecord) -> Option<Row> {
         let id = step.id;
         match self.selected.clone() {
             Row::Input(channel) | Row::InputStep { channel, .. } => self
@@ -4725,6 +4749,10 @@ impl Render for Studio {
         if self.follow_slider_search() {
             cx.notify();
         }
+        // The sliders drawn now record their labels and ranges again, so a
+        // slider that is no longer drawn has none.
+        self.slider_labels.borrow_mut().clear();
+        self.slider_ranges.borrow_mut().clear();
         let server_panel = self.server_panel(window, cx);
         let view_stretch = self.view_stretch_panel(window, cx);
         let large_histogram = self.histogram_popover();

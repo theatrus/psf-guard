@@ -1158,6 +1158,9 @@ pub struct StackPreviewManager {
     stretch_runs: stretch::StretchRuns,
     /// Builds a person asked for that wait to be prepared, in click order.
     preparing: build_set::PreparationLine,
+    /// Splits of one-shot-color stacks a person started by choosing a mode,
+    /// and the projects whose build is publishing its cards.
+    osc_splits: osc_bands::OscSplitLine,
     /// The longest the next turn is kept for a person's re-apply that has
     /// not joined the line yet, once that turn holds anything up.
     turn_held_for: std::time::Duration,
@@ -1180,6 +1183,7 @@ impl StackPreviewManager {
             reapplies: Mutex::new(HashMap::new()),
             yielded: Mutex::new(HashSet::new()),
             preparing: build_set::PreparationLine::default(),
+            osc_splits: osc_bands::OscSplitLine::default(),
             turn_held_for: reapply::TURN_HELD_FOR,
         }
     }
@@ -1325,6 +1329,11 @@ impl StackPreviewManager {
     /// Ask a queued or running job to stop. Returns false when the job is not
     /// in flight, which includes a job that already finished.
     pub fn request_cancel(&self, job_id: &str) -> bool {
+        // A split of one-shot-color stacks has its own runner, outside the
+        // line.
+        if self.osc_splits.stop(job_id) {
+            return true;
+        }
         // A build that has ended has nothing to stop, though its flag may
         // not be forgotten yet.
         if matches!(
@@ -1371,6 +1380,11 @@ impl StackPreviewManager {
         // A build still waiting sees it at once and leaves the line.
         self.line.changed();
         true
+    }
+
+    /// The splits of one-shot-color stacks that run now, for the job line.
+    pub fn osc_splits_under_way(&self) -> Vec<osc_bands::OscSplitStatus> {
+        self.osc_splits.under_way()
     }
 
     /// Every queued or running stack build, oldest first. Jobs outlive the
@@ -2124,11 +2138,18 @@ pub(super) fn persist_latest_and_reapply(
     job: &StackPreviewJob,
     personal: bool,
 ) -> Result<(), String> {
+    // A page that reads the project's channels meanwhile is told a split is
+    // under way, and reads again until this ends.
+    let publishing = state
+        .stack_previews
+        .osc_splits
+        .begin_publishing(&ctx.id, job.project_id);
     let moved = state.stack_previews.persist_latest(ctx, job)?;
     // A one-shot-color stack's channels follow its cards: this splits a
     // stack the build just made, as the build's last step, and does nothing
     // for a project with no such stack.
     let published = osc_bands::publish(ctx, job.project_id);
+    drop(publishing);
     for failure in &published.failed {
         tracing::warn!(
             project_id = job.project_id,
@@ -2247,15 +2268,20 @@ pub async fn import_wbpp_stacks(
 }
 
 /// `GET /api/db/{db}/projects/{project}/stack-previews/osc` — the project's
-/// one-shot-color filters, what each one's stacks are split into, and the
-/// channel stacks that are channel sources now.
+/// one-shot-color filters, what each one's stacks are split into, the split
+/// of each that waits, runs or failed, and the channel stacks that are
+/// channel sources now.
 pub async fn get_osc_channels(
+    State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
 ) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
     let stacks = project_cards(&ctx, project_id)?;
-    Ok(Json(ApiResponse::success(osc_bands::view(
-        &ctx, project_id, &stacks,
+    Ok(Json(ApiResponse::success(osc_bands::view_with(
+        &ctx,
+        project_id,
+        &stacks,
+        &state.stack_previews.osc_splits,
     ))))
 }
 
@@ -2289,43 +2315,41 @@ pub struct SetOscModeRequest {
 }
 
 /// `PUT /api/db/{db}/projects/{project}/stack-previews/osc/modes` — choose
-/// what one filter's one-shot-color stacks are split into, and split them.
+/// what one filter's one-shot-color stacks are split into.
 ///
-/// The split is bounded work, answered in place as Sky in view is: each
-/// stack of the filter is read once, a fixed weighted sum of its planes is
-/// taken, and two or three channel stacks are written. It is a person's
-/// work, so it holds the interactive guard while it runs.
+/// The request saves the mode, queues the split of that filter's stacks as
+/// a job and answers `202` at once with the project's view: the saved mode,
+/// and the filter's `split`, which the page follows on the `osc` route.
+/// The split reads and writes FITS files, so it never runs here; see
+/// [`osc_bands::OscSplits`]. A second request for the same filter joins the
+/// split that waits, or queues one more behind the split that runs.
 pub async fn set_osc_mode(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
     Path((_db_id, project_id)): Path<(String, i32)>,
     Json(request): Json<SetOscModeRequest>,
-) -> Result<Json<ApiResponse<osc_bands::OscChannels>>, AppError> {
+) -> Result<(StatusCode, Json<ApiResponse<osc_bands::OscChannels>>), AppError> {
     let filter_name = request.filter_name.trim().to_string();
     if filter_name.is_empty() {
-        return Err(AppError::BadRequest("Give the filter's name".into()));
+        return Err(AppError::BadRequest("Enter the filter's name.".into()));
     }
     let split = psf_studio_core::osc::OscSplit {
         mode: request.mode,
         responses: request.responses,
     };
     let ctx = Arc::clone(&ctx.0);
-    tokio::task::spawn_blocking(move || {
-        let _work = state.begin_named_interactive_job("a one-shot-color channel split");
+    // Two small index files are read and one is written.
+    let view = tokio::task::spawn_blocking(move || {
         osc_bands::save_mode(&ctx, project_id, &filter_name, split)
             .map_err(AppError::BadRequest)?;
-        let published = osc_bands::publish(&ctx, project_id);
-        if let Some(failure) = published.failed.first() {
-            return Err(AppError::InternalError(format!(
-                "The mode is saved, and a stack could not be split: {failure}"
-            )));
-        }
+        let splits = &state.stack_previews.osc_splits;
+        splits.start(&state, &ctx, project_id, &filter_name);
         let stacks = project_cards(&ctx, project_id)?;
-        Ok(osc_bands::view(&ctx, project_id, &stacks))
+        Ok::<_, AppError>(osc_bands::view_with(&ctx, project_id, &stacks, splits))
     })
     .await
-    .map_err(|error| AppError::InternalError(error.to_string()))?
-    .map(|view| Json(ApiResponse::success(view)))
+    .map_err(|error| AppError::InternalError(error.to_string()))??;
+    Ok((StatusCode::ACCEPTED, Json(ApiResponse::success(view))))
 }
 
 pub async fn get_latest_stack_previews(

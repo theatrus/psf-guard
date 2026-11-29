@@ -50,7 +50,7 @@ impl Studio {
             busy.push("panes waiting for their scenes".to_string());
         }
         if dirty {
-            busy.push("a frame to draw".to_string());
+            busy.push("drawing a frame".to_string());
         }
         let loading = stats.tiles_coarse + stats.tiles_in_flight;
         if loading > 0 {
@@ -65,11 +65,14 @@ impl Studio {
         if self.file_layers_working() {
             busy.push("reading a layer's file".to_string());
         }
+        if self.heal_matches_measuring() {
+            busy.push("matching a heal to the place healed".to_string());
+        }
         if let Some(task) = self.workspace_task() {
             busy.push(task.describe());
         }
         if self.run_is_queued() {
-            busy.push("a run of the tools to start".to_string());
+            busy.push("waiting to run the tools".to_string());
         }
         for task in &self.derive_tasks {
             busy.push(task.describe().to_string());
@@ -198,8 +201,8 @@ impl Studio {
         })
     }
 
-    /// Notes that a picture has just opened: the canvas says it is being
-    /// built until Studio is first idle.
+    /// Notes that a picture has just opened: the canvas shows that it is
+    /// still opening until Studio is first idle.
     pub(super) fn note_opening(&mut self) {
         self.opening = true;
     }
@@ -236,11 +239,12 @@ impl Studio {
                         .border_color(rgb(CONTROL))
                         .text_xs()
                         .child(if busy.is_empty() {
-                            "Building the picture…".to_string()
+                            "Opening the picture…".to_string()
                         } else {
                             format!(
-                                "Building the picture. The canvas changes until it is done. {}",
-                                Self::busy_words(&busy)
+                                "Opening the picture: {}. The canvas shows each result when it \
+                                 is ready.",
+                                busy.join(", ")
                             )
                         }),
                 )

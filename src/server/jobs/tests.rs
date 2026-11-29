@@ -1103,6 +1103,43 @@ fn an_artifact_search_waits_in_the_stack_line_and_stops() {
 }
 
 #[test]
+fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
+    use crate::server::stack_preview::osc_bands::{OscSplitState, OscSplitStatus};
+    let row = row_list(&Snapshot {
+        databases: vec![db("db-1", "Home")],
+        osc_splits: vec![OscSplitStatus {
+            job_id: Some("split-1".into()),
+            database_id: "db-1".into(),
+            project_id: 4,
+            filter_name: "L-eXtreme".into(),
+            state: OscSplitState::Running,
+            stacks_done: 1,
+            stacks_total: 2,
+            error: None,
+        }],
+        ..Snapshot::default()
+    })
+    .into_iter()
+    .find(|row| row.key == "osc-split:split-1")
+    .unwrap();
+    assert_eq!(row.title, "Splitting color stacks into channels");
+    assert_eq!(row.scope, "Home · L-eXtreme");
+    assert_eq!(row.detail, "1 of 2 stacks split");
+    assert_eq!(row.status, RowStatus::Running);
+    assert_eq!(row.percent, Some(50.0));
+    assert!(row.stoppable && !row.background && !row.automatic);
+    // Stop goes through the stack line's cancel route.
+    assert_eq!(
+        row.control,
+        Some(RowControl::Stack {
+            job_id: "split-1".into()
+        })
+    );
+    let link = row.link.unwrap();
+    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(4)));
+}
+
+#[test]
 fn a_preview_is_a_persons_work_that_stop_ends() {
     let row = row_list(&Snapshot {
         databases: vec![db("db-1", "Home")],

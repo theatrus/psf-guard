@@ -1359,10 +1359,14 @@ impl Studio {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
             .justify_center()
+            // The column keeps its own height, so a page taller than the
+            // window scrolls; stretched to the window, it would not.
+            .items_start()
             .child(
                 div()
                     .w(px(760.0))
                     .max_w_full()
+                    .flex_none()
                     .py_6()
                     .px_4()
                     .flex()

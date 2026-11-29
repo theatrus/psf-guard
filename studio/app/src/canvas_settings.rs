@@ -153,16 +153,16 @@ impl Studio {
         }
     }
 
-    /// The Settings page's Canvas block: the precision the canvas holds
-    /// samples at.
+    /// The Settings page's Canvas block: the precision of the canvas's
+    /// samples.
     pub(super) fn canvas_settings_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         let chosen = self.canvas_settings.float_tiles;
         let now = self.canvas_is_float();
         let state = match (chosen, now) {
-            (true, true) => "The canvas holds 32-bit samples.",
-            (false, false) => "The canvas holds 16-bit samples.",
+            (true, true) => "The canvas uses 32-bit samples.",
+            (false, false) => "The canvas uses 16-bit samples.",
             // Asked for, and either not made yet or not possible here.
-            (true, false) => "The canvas holds 16-bit samples. If it stays so, this computer's graphics cannot draw 32-bit samples.",
+            (true, false) => "The canvas uses 16-bit samples. If this message stays, this computer's graphics cannot draw 32-bit samples.",
             (false, true) => "The canvas is changing to 16-bit samples.",
         };
         div()

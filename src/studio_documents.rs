@@ -301,7 +301,8 @@ pub struct Usage {
     /// The files stored by content: editor files, layer files, exports
     /// and previews.
     pub files: usize,
-    /// Every file in the folder, documents and revisions included.
+    /// Every file the store keeps in the folder, documents and revisions
+    /// included. Other files a person keeps in the folder are not counted.
     pub bytes: u64,
 }
 
@@ -310,15 +311,49 @@ pub struct StudioDocuments {
     root: PathBuf,
 }
 
-fn valid_sha256(sha: &str) -> bool {
-    sha.len() == 64
-        && sha
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+/// The folder in a Studio folder that holds the files stored by content.
+pub(crate) const FILES_FOLDER: &str = "files";
+
+/// Whether `sha` is the name of a file stored by content: a SHA-256 in
+/// lowercase hex.
+pub(crate) fn valid_sha256(sha: &str) -> bool {
+    sha.len() == 64 && lowercase_hex(sha)
 }
 
-fn valid_id(id: &str) -> bool {
+/// Whether `id` is a document id, which is also the name of the document's
+/// folder in a Studio folder.
+pub(crate) fn valid_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.hyphenated().to_string() == id)
+}
+
+fn lowercase_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The start of an upload's temporary file name; see `incoming_file`.
+const INCOMING_PREFIX: &str = ".incoming-";
+/// The end of a save's temporary file name; see `write_atomically`.
+const SAVING_SUFFIX: &str = ".saving";
+
+/// Whether `name` is a random part the store adds to a temporary file's
+/// name: a UUID as 32 hex characters.
+fn random_part(name: &str) -> bool {
+    name.len() == 32 && lowercase_hex(name)
+}
+
+/// Whether `name` is the temporary file of an upload to `files/`.
+pub(crate) fn is_unfinished_upload(name: &str) -> bool {
+    name.strip_prefix(INCOMING_PREFIX).is_some_and(random_part)
+}
+
+/// Whether `name` is the temporary file of a save in a document's folder.
+pub(crate) fn is_unfinished_save(name: &str) -> bool {
+    name.starts_with('.')
+        && name
+            .strip_suffix(SAVING_SUFFIX)
+            .and_then(|rest| rest.rsplit_once('.'))
+            .is_some_and(|(_, random)| random_part(random))
 }
 
 /// The most characters kept of a computer's name.
@@ -374,7 +409,7 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
         .ok_or_else(|| anyhow!("{} has no folder", path.display()))?;
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let temporary = folder.join(format!(
-        ".{}.{}.saving",
+        ".{}.{}{SAVING_SUFFIX}",
         path.file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().to_string()),
         uuid::Uuid::new_v4().simple()
@@ -385,6 +420,28 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     file.sync_all()?;
     drop(file);
     std::fs::rename(&temporary, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Copies `source` to `path` through a temporary file beside `path`, so a
+/// copy that stops part way leaves no file under the final name.
+fn copy_into_place(source: &Path, path: &Path) -> Result<()> {
+    let temporary = path.with_file_name(format!(
+        "{INCOMING_PREFIX}{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let copy = || -> Result<()> {
+        std::fs::copy(source, &temporary)
+            .with_context(|| format!("copying {} to {}", source.display(), path.display()))?;
+        // Windows flushes a file only through a handle opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temporary)?
+            .sync_all()?;
+        std::fs::rename(&temporary, path).with_context(|| format!("keeping {}", path.display()))
+    };
+    copy().inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
 }
 
 impl StudioDocuments {
@@ -417,7 +474,23 @@ impl StudioDocuments {
             bytes: 0,
         };
         let files_folder = self.files_folder();
-        let mut folders = vec![self.root.clone()];
+        // Only the store's own folders are measured. A folder a person
+        // chose may hold other files, which are not Studio's.
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&self.root)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        name == FILES_FOLDER || valid_id(&name)
+                    })
+                    .map(|entry| entry.path())
+                    .filter(|path| {
+                        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         while let Some(folder) = folders.pop() {
             let Ok(entries) = std::fs::read_dir(&folder) else {
                 continue;
@@ -448,7 +521,7 @@ impl StudioDocuments {
     }
 
     fn files_folder(&self) -> PathBuf {
-        self.root.join("files")
+        self.root.join(FILES_FOLDER)
     }
 
     /// Where a file is kept, whether or not it is there.
@@ -468,14 +541,33 @@ impl StudioDocuments {
         let folder = self.files_folder();
         std::fs::create_dir_all(&folder)
             .with_context(|| format!("creating {}", folder.display()))?;
-        Ok(folder.join(format!(".incoming-{}", uuid::Uuid::new_v4().simple())))
+        Ok(folder.join(format!(
+            "{INCOMING_PREFIX}{}",
+            uuid::Uuid::new_v4().simple()
+        )))
     }
 
     /// Keeps an uploaded file under its hash, which the caller computed
     /// while it was written.
+    ///
+    /// The upload may be in another folder than this store's: a folder move
+    /// can finish while the file arrives, and the new folder may be on
+    /// another drive. A rename cannot cross drives, so the file is then
+    /// copied to this store and removed from where it was uploaded.
     pub fn keep_file(&self, incoming: &Path, sha256: &str) -> Result<()> {
         let path = self.file_path(sha256)?;
-        std::fs::rename(incoming, &path).with_context(|| format!("keeping {}", path.display()))
+        let folder = self.files_folder();
+        std::fs::create_dir_all(&folder)
+            .with_context(|| format!("creating {}", folder.display()))?;
+        match std::fs::rename(incoming, &path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+                copy_into_place(incoming, &path)?;
+                let _ = std::fs::remove_file(incoming);
+                Ok(())
+            }
+            Err(error) => Err(error).with_context(|| format!("keeping {}", path.display())),
+        }
     }
 
     pub fn record(&self, id: &str) -> Result<Option<DocumentRecord>> {
@@ -1356,6 +1448,79 @@ mod tests {
                 .to_string();
             assert!(error.contains("role"), "{role:?}: {error}");
         }
+    }
+
+    #[test]
+    fn an_upload_is_kept_by_a_store_in_another_folder() {
+        use sha2::{Digest, Sha256};
+        let folder = tempfile::tempdir().unwrap();
+        // The upload began in one folder; a folder move finished before it
+        // was kept, and the new folder has no `files` folder yet.
+        let old = StudioDocuments::at(folder.path().join("old"));
+        let new = StudioDocuments::at(folder.path().join("new"));
+        let bytes = b"edited pixels";
+        let sha: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let incoming = old.incoming_file().unwrap();
+        std::fs::write(&incoming, bytes).unwrap();
+        new.keep_file(&incoming, &sha).unwrap();
+        assert_eq!(std::fs::read(new.file_path(&sha).unwrap()).unwrap(), bytes);
+        assert!(!incoming.exists());
+
+        // The copy a rename across drives falls back to leaves the file
+        // under its name and no temporary file beside it.
+        let source = old.incoming_file().unwrap();
+        std::fs::write(&source, b"an export").unwrap();
+        let kept = new.files_folder().join("b".repeat(64));
+        copy_into_place(&source, &kept).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), b"an export");
+        let mut names: Vec<String> = std::fs::read_dir(new.files_folder())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec![sha, "b".repeat(64)]);
+        // A copy that fails leaves nothing behind.
+        let gone = old.files_folder().join("no-such-upload");
+        assert!(copy_into_place(&gone, &new.files_folder().join("c".repeat(64))).is_err());
+        assert_eq!(std::fs::read_dir(new.files_folder()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn the_stores_temporary_names_are_recognized_and_no_other() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = StudioDocuments::at(folder.path().to_path_buf());
+        let incoming = store.incoming_file().unwrap();
+        let name = incoming.file_name().unwrap().to_string_lossy().to_string();
+        assert!(is_unfinished_upload(&name), "{name}");
+        assert!(!is_unfinished_upload(".incoming-1"));
+        assert!(!is_unfinished_upload(".incoming-notes.txt"));
+        assert!(is_unfinished_save(
+            ".record.json.0123456789abcdef0123456789abcdef.saving"
+        ));
+        assert!(!is_unfinished_save(".draft.saving"));
+        assert!(!is_unfinished_save(
+            "record.json.0123456789abcdef0123456789abcdef.saving"
+        ));
+    }
+
+    #[test]
+    fn usage_counts_only_what_the_store_keeps() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = StudioDocuments::at(folder.path().to_path_buf());
+        store
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
+        let before = store.usage().unwrap();
+        assert_eq!(before.pictures, 1);
+        // A person's own files in the same folder.
+        std::fs::create_dir_all(folder.path().join("M31")).unwrap();
+        std::fs::write(folder.path().join("M31").join("light.fits"), [0u8; 4096]).unwrap();
+        std::fs::write(folder.path().join("notes.txt"), b"mine").unwrap();
+        assert_eq!(store.usage().unwrap(), before);
     }
 
     #[test]

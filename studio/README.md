@@ -258,7 +258,7 @@ the picture.
 
 ## Move a picture to another computer
 
-A workspace file holds a whole picture: its document, its history, the
+A workspace file contains a whole picture: its document, its history, the
 files its file layers show and the channel stacks it was made from. It
 needs no PSF Guard server.
 
@@ -369,10 +369,18 @@ The canvas draws from the document:
   own painted mask.
 
 Each step's line says whether it is drawn or only recorded. Linear-stage
-steps are recorded only: they are heavy steps for the tile path. A heal
-copies from three brush radii to the right and does not yet match the
-brightness of its surroundings, because the canvas cannot read the image to
-measure it. The external editor button is disabled.
+steps are recorded only: they are heavy steps for the tile path.
+
+A heal copies from a source that Seiza chooses near the stroke, or from the
+point you pick with **Pick a point**. With **Copy** set to **Matched**,
+Studio measures what the copy needs so that it meets the brightness and
+color around the stroke. Studio measures the match in the background, so a
+long stroke does not stop the window: the heal copies its source as it is
+until the match is measured. A heal of an input copies its source as it is.
+
+**Open in external editor** exports the picture as a 16-bit TIFF, adds a
+layer that shows the file, and opens the file in its default app; see
+[Edit a picture in another app](#edit-a-picture-in-another-app).
 
 ## Run the native canvas
 
@@ -442,7 +450,8 @@ The server's tools open a window on a copy of a document (`studio_open`),
 read what it shows (`studio_state`), select rows and change settings
 (`studio_select`, `studio_set_step`, `studio_set_layer`), paint a stroke
 of the mask brush or the Heal tool (`studio_paint`, `studio_heal`), wait until the
-canvas has caught up (`studio_wait_idle`), and return the canvas or a region
+canvas has caught up (`studio_wait_idle`, which also waits for a heal's match
+to be measured), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
 (`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
 what a canvas pane shows, such as a mask in gray). `studio_settings`

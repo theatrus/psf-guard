@@ -3377,7 +3377,11 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Choose what one filter's one-shot-color stacks are split into, and split them. */
+  /**
+   * Save what one filter's one-shot-color stacks are split into. The server
+   * answers at once with the saved mode and the split it queued as a job;
+   * follow the filter's `split` with `getOscChannels`.
+   */
   setOscMode: async (
     dbId: string,
     projectId: number,
@@ -3388,7 +3392,7 @@ export const apiClient = {
       dbPath(dbId, `/projects/${projectId}/stack-previews/osc/modes`),
       request
     );
-    if (!data.data) throw new Error(data.error || 'Failed to split the stack');
+    if (!data.data) throw new Error(data.error || 'Failed to save the mode');
     return data.data;
   },
 

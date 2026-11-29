@@ -1152,9 +1152,13 @@ impl Client {
                 )))
             }
             status => {
-                // A range the server cannot serve means the partial file is
-                // of another file: the next download starts again.
-                let _ = std::fs::remove_file(partial);
+                // 416: a range the server cannot serve means the partial
+                // file is of another file, so the next download starts
+                // again. Any other status, such as 500 or 503 while the
+                // server restarts, keeps the partial file to resume from.
+                if status == 416 {
+                    let _ = std::fs::remove_file(partial);
+                }
                 return Err(Failure::Failed(format!(
                     "The server answered {status} for {}",
                     file.name
@@ -1573,6 +1577,55 @@ mod tests {
         let refused = client.download_served_file(&smaller, &other, &path, &|_| true);
         assert!(matches!(refused, Err(Failure::Failed(_))), "{refused:?}");
         assert!(!other.exists() && !path.exists());
+    }
+
+    /// A server that answers every request with `status` and no body.
+    fn status_server(status: u16) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    line.clear();
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_partial_download_is_kept_unless_the_server_cannot_serve_its_range() {
+        let folder = tempfile::tempdir().unwrap();
+        let partial = folder.path().join(".gaia.part");
+        let path = folder.path().join("gaia.bin");
+        let file = ServedFile {
+            key: "gaia_photometry".into(),
+            kind: "catalog".into(),
+            name: "gaia.bin".into(),
+            bytes: 4000,
+            modified: 0,
+        };
+        // The server is restarting: what was downloaded is kept, so the
+        // next download goes on from it.
+        std::fs::write(&partial, vec![1; 1000]).unwrap();
+        let client = Client::new(&status_server(503), None);
+        let failed = client.download_served_file(&file, &partial, &path, &|_| true);
+        assert!(matches!(failed, Err(Failure::Failed(_))), "{failed:?}");
+        assert_eq!(std::fs::metadata(&partial).unwrap().len(), 1000);
+        // The server cannot serve the range asked for: the partial file is
+        // of another file, and the next download starts again.
+        let client = Client::new(&status_server(416), None);
+        let failed = client.download_served_file(&file, &partial, &path, &|_| true);
+        assert!(matches!(failed, Err(Failure::Failed(_))), "{failed:?}");
+        assert!(!partial.exists());
     }
 
     #[test]

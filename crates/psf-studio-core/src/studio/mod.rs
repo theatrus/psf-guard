@@ -30,6 +30,7 @@ mod recipe;
 mod source;
 mod step;
 mod store;
+mod stretch_defaults;
 mod stroke;
 mod view;
 
@@ -78,6 +79,7 @@ pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
+pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
 pub use stroke::{Heal, HealSurface, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,

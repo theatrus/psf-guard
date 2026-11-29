@@ -341,7 +341,7 @@ function BackgroundControls({
             <>
               <BackgroundNumberField label="Scale (fraction of frame)"
                 value={extraction.config.model.scale}
-                min={0.0157} max={0.5} step="any" disabled={disabled}
+                min={1 / 64} max={0.5} step="any" disabled={disabled}
                 onChange={(scale) => updateMultiscaleModel({ scale: scale ?? 0.125 })} />
               <BackgroundNumberField label="Smoothness"
                 value={extraction.config.model.smoothness}
