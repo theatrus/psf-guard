@@ -507,6 +507,10 @@ impl Studio {
                     (_, None) => Err("`operation` is needed".to_string()),
                 }
             }
+            // One stroke of the mask brush on the selected row's mask, as
+            // the brush paints it: `points` in document pixels, `radius`,
+            // `hardness`, `opacity` (1 when not given) and `erase`.
+            "paint" => self.control_paint(params),
             // A heal stroke, as the Heal tool paints it where the selection
             // is: `points` in document pixels, `radius`, `hardness` (where
             // the stroke's edge starts to fade, as a share of the radius),
@@ -974,6 +978,18 @@ impl Studio {
             "panes": panes,
             "inputs": inputs,
             "layers": layers,
+            // The Masks list: the masks layers share, then each layer or
+            // group a mask limits, with the row that shows the mask.
+            "masks": document
+                .masks()
+                .iter()
+                .map(|mask| json!({
+                    "row": Row::Mask(mask.id),
+                    "name": mask.name,
+                    "touch_ups": mask.touch_ups.len(),
+                }))
+                .collect::<Vec<Value>>(),
+            "layer_masks": self.control_layer_masks(),
             "finish": finish,
             "status": self.run_status(),
             "export": {
@@ -1189,7 +1205,8 @@ impl Studio {
     }
 
     /// Renders a region of the final picture on the CPU, as an export does,
-    /// and answers with its values and a PNG of it. Seiza's render takes
+    /// and answers with its values and a PNG of it. With `pane`, the region
+    /// is of what that pane shows instead. Seiza's render takes
     /// the area it is given as the whole picture, so a step that reads
     /// other pixels, such as a heal, would read the region's own pixels
     /// mirrored at its edge. The region is therefore rendered with
@@ -1222,11 +1239,20 @@ impl Studio {
             height: (region.y + region.height + SAMPLE_MARGIN).min(height as usize) - top,
         };
         let divide = params["divide"].as_f64().unwrap_or(1.0) as f32;
+        // The final picture, or what a pane shows when `pane` is given: a
+        // mask row's gray picture, say.
+        let place = match params["pane"].as_u64() {
+            None => Place::Final,
+            Some(pane) => match self.places.get(pane as usize) {
+                Some(place) => place.clone(),
+                None => return Some(Err(format!("there is no pane {pane}"))),
+            },
+        };
         let view_stretch = self.view_stretch_stages();
         let (mut final_scene, states) = scene(
             &self.document,
             &self.band_info,
-            &Place::Final.view(),
+            &place.view(),
             self.scene_version,
             self.picture_samples
                 .as_ref()

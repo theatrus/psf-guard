@@ -1107,3 +1107,180 @@ fn a_group_dropped_among_its_own_members_stays_where_it_is() {
     assert_eq!(document, before);
     assert_eq!(document.ancestors(inner), [outer]);
 }
+
+fn dab_at(x: f32, mode: StrokeMode, opacity: Option<f32>) -> Stroke {
+    Stroke {
+        points: vec![[x, 10.0], [x + 20.0, 10.0]],
+        radius: 4.0,
+        hardness: 0.5,
+        mode,
+        opacity,
+    }
+}
+
+#[test]
+fn every_layer_a_mask_limits_has_a_row_named_for_what_limits_it() {
+    let mut document = document(&["red", "green", "blue"]);
+    // Bottom first.
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    let name = |document: &Document, id: Uuid| {
+        document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .unwrap()
+            .name
+            .clone()
+    };
+    let (bottom, middle, top) = (
+        name(&document, ids[0]),
+        name(&document, ids[1]),
+        name(&document, ids[2]),
+    );
+    // No masks, nothing clipped: nothing to list.
+    assert!(layer_masks(&document).is_empty());
+    assert_eq!(LayerMask::of(&document, ids[0]), None);
+
+    // A painted mask on the bottom layer.
+    document
+        .paint_layer_mask(ids[0], dab_at(10.0, StrokeMode::Add, Some(0.4)))
+        .unwrap();
+    document
+        .paint_layer_mask(ids[0], dab_at(40.0, StrokeMode::Add, None))
+        .unwrap();
+    document.set_mask_blur(ids[0], 4.0);
+    let listed = layer_masks(&document);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].layer, ids[0]);
+    assert_eq!(listed[0].title(), format!("{bottom}'s mask"));
+    assert_eq!(listed[0].made_of(), ["2 strokes painted, blur 4 px"]);
+
+    // The layer above clipped to it: its row says whose mask clips it.
+    document.layer_mut(ids[1]).unwrap().clipped = true;
+    let listed = layer_masks(&document);
+    // Top of the stack first.
+    assert_eq!(
+        listed.iter().map(|mask| mask.layer).collect::<Vec<_>>(),
+        [ids[1], ids[0]]
+    );
+    assert_eq!(listed[0].title(), format!("{middle}, clipped to {bottom}"));
+    assert_eq!(
+        listed[0].made_of(),
+        [format!(
+            "inside {bottom}'s mask (2 strokes painted, blur 4 px)"
+        )]
+    );
+    // With a mask of its own as well, both are named.
+    document
+        .paint_layer_mask(ids[1], dab_at(10.0, StrokeMode::Add, None))
+        .unwrap();
+    let own = LayerMask::of(&document, ids[1]).unwrap();
+    assert_eq!(own.title(), format!("{middle}'s mask, clipped to {bottom}"));
+    assert_eq!(own.made_of().len(), 2);
+    assert_eq!(own.made_of()[0], "1 stroke painted");
+
+    // Clipped to a layer with no mask, it applies everywhere, and the row
+    // says so. The top layer is clipped to the bottom one too: the nearest
+    // layer beneath it that is not clipped.
+    document.layer_mut(ids[0]).unwrap().mask = None;
+    document.layer_mut(ids[2]).unwrap().clipped = true;
+    let clipped = LayerMask::of(&document, ids[2]).unwrap();
+    assert_eq!(clipped.clip.as_ref().unwrap().base, ids[0]);
+    assert_eq!(
+        clipped.made_of(),
+        [format!(
+            "{bottom} has no mask, so the clip lets {top} apply everywhere"
+        )]
+    );
+    assert_eq!(
+        clipped.legend(),
+        format!("{bottom} has no mask, so {top} applies everywhere")
+    );
+    // The middle layer is clipped to it as well, and its own mask still
+    // limits it: its row does not say it applies everywhere.
+    let own = LayerMask::of(&document, ids[1]).unwrap();
+    assert_eq!(
+        own.made_of()[1],
+        format!("{bottom} has no mask, so the clip limits {middle} no further")
+    );
+    assert_eq!(own.legend(), "white is where it applies");
+    // Clipped to a hidden layer, it does not show at all.
+    document.layer_mut(ids[0]).unwrap().visible = false;
+    assert_eq!(
+        LayerMask::of(&document, ids[2]).unwrap().legend(),
+        format!("{bottom} is hidden, so {top} does not show")
+    );
+    assert_eq!(
+        LayerMask::of(&document, ids[2]).unwrap().made_of(),
+        [format!("{bottom} is hidden, so {top} does not show")]
+    );
+    document.layer_mut(ids[0]).unwrap().visible = true;
+
+    // A range of brightness is a mask of the layer's own, and is not what
+    // a layer clipped to it takes.
+    document.layer_mut(ids[0]).unwrap().mask = Some(MaskRecord::Range {
+        low: 0.2,
+        high: 0.8,
+        feather: 0.1,
+    });
+    assert_eq!(
+        LayerMask::of(&document, ids[0]).unwrap().made_of(),
+        ["a range of brightness"]
+    );
+    assert!(LayerMask::of(&document, ids[2])
+        .unwrap()
+        .clip
+        .unwrap()
+        .parts
+        .is_empty());
+    // An adjustment has no pixels to clip.
+    let mut exposure = adjustment("Exposure");
+    exposure.clipped = true;
+    let id = exposure.id;
+    document.insert_layer(usize::MAX, exposure).unwrap();
+    assert_eq!(LayerMask::of(&document, id), None);
+}
+
+#[test]
+fn a_layers_mask_is_a_row_with_a_place_of_its_own() {
+    let mut document = document(&["red", "green", "blue"]);
+    let ids: Vec<Uuid> = document.layers().iter().map(|layer| layer.id).collect();
+    document
+        .paint_layer_mask(ids[0], dab_at(10.0, StrokeMode::Add, None))
+        .unwrap();
+    document.layer_mut(ids[1]).unwrap().clipped = true;
+    let row = Row::LayerMask(ids[1]);
+    let place = row.place(false);
+    assert_eq!(place, Place::LayerMask(ids[1]));
+    // The names a saved pin and the control socket use.
+    assert_eq!(
+        serde_json::to_value(&row).unwrap(),
+        serde_json::json!({ "layer_mask": ids[1] })
+    );
+    assert_eq!(
+        serde_json::to_value(&place).unwrap(),
+        serde_json::json!({ "layer_mask": ids[1] })
+    );
+    assert_eq!(
+        serde_json::to_value(Row::Mask(ids[1])).unwrap(),
+        serde_json::json!({ "mask": ids[1] })
+    );
+    // The view draws no layer of the stack: the canvas draws white behind
+    // the mask.
+    let view = place.view();
+    assert_eq!(view.subject, Subject::LayerMask(ids[1]));
+    let planned = plan(&document, &view);
+    assert!(planned.stack.is_empty() && planned.channels.is_empty());
+    // Every input is listed, for a shared mask behind the layer.
+    assert_eq!(planned.inputs.len(), 3);
+    // A mask has nothing before it to compare with.
+    assert_eq!(place.before(&document), place);
+    let label = place.label(&document);
+    assert!(label.starts_with("Mask: "), "{label}");
+    assert!(label.contains("clipped to"), "{label}");
+    assert!(label.ends_with("white is where it applies"), "{label}");
+    // A layer that nothing limits says so.
+    assert!(Place::LayerMask(ids[2])
+        .label(&document)
+        .contains("it applies everywhere"));
+}

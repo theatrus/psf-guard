@@ -574,11 +574,15 @@ impl Studio {
         rows
     }
 
-    /// The masks layers share, each a row of its own: a mask is changed in
-    /// one place, for every layer behind it.
+    /// The document's masks, each a row of its own. First the masks layers
+    /// share: such a mask is changed in one place, for every layer behind
+    /// it. Then every layer or group a mask limits, by its own mask or by
+    /// the mask of the layer it is clipped to: selecting the row shows
+    /// that mask in gray.
     fn mask_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let masks = self.document.masks();
-        if masks.is_empty() {
+        let limited = crate::studio_model::layer_masks(&self.document);
+        if masks.is_empty() && limited.is_empty() {
             return Vec::new();
         }
         let mut rows = vec![Self::heading("Masks").into_any_element()];
@@ -594,6 +598,17 @@ impl Studio {
                 self.tree_row(("mask", index), Row::Mask(mask.id), 0.0, cx)
                     .child(div().w(px(14.0)).text_color(rgb(QUIET)).child("◑"))
                     .child(Self::named(mask.name.clone(), words.join(" · ")))
+                    .into_any_element(),
+            );
+        }
+        for (index, mask) in limited.iter().enumerate() {
+            // A clipped layer is marked as the stack marks a row that
+            // belongs to the row beneath it.
+            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
+            rows.push(
+                self.tree_row(("layer-mask", index), Row::LayerMask(mask.layer), 0.0, cx)
+                    .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
+                    .child(Self::named(mask.title(), mask.made_of().join(" · ")))
                     .into_any_element(),
             );
         }

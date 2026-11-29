@@ -445,6 +445,15 @@ impl Studio {
                 }
             }
             Row::Mask(mask) => self.document.mask(*mask).map(|_| self.selected.clone()),
+            // A layer whose mask is gone, with the layer still there, is
+            // selected in its mask's place.
+            Row::LayerMask(layer) => {
+                if crate::studio_model::LayerMask::of(&self.document, *layer).is_some() {
+                    Some(self.selected.clone())
+                } else {
+                    has_layer(&self.document, *layer).then_some(Row::Layer(*layer))
+                }
+            }
             Row::Finish(step) => has_step(&self.document, *step).then(|| self.selected.clone()),
             Row::Combined | Row::Final => Some(self.selected.clone()),
         };

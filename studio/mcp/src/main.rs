@@ -7,6 +7,9 @@
 //! up, and see the canvas or the final picture's values as images. It never
 //! closes a window it did not open.
 
+// The tool list is one `json!` array, and the macro recurses once per entry.
+#![recursion_limit = "256"]
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -192,6 +195,18 @@ fn tools() -> Value {
             }), &["step"]),
         },
         {
+            "name": "studio_paint",
+            "description": "Paints one stroke of the mask brush on the selected row's mask, as the brush does: a layer's own mask (with the layer or its row in the Masks list selected), a step's mask, or a shared mask's touch-ups. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius (the brush's when not given), `opacity` how strongly it paints from 0 to 1 (1 when not given: an adding stroke raises the mask to that level, an erasing one lowers it by that much), and `erase` true to take away from the mask. Select the row first with studio_select; studio_state lists the mask rows under `masks` and `layer_masks`. Returns the selected row and how many strokes its mask has.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+                "radius": { "type": "number" },
+                "hardness": { "type": "number" },
+                "opacity": { "type": "number" },
+                "erase": { "type": "boolean" }
+            }), &["points"]),
+        },
+        {
             "name": "studio_remove_step",
             "description": "Removes a step from the document by its id.",
             "inputSchema": object(json!({ "instance": instance, "step": { "type": "string" } }), &["step"]),
@@ -348,12 +363,13 @@ fn tools() -> Value {
         },
         {
             "name": "studio_sample",
-            "description": "Renders a region of the final picture on the CPU at full resolution, as an export does, and returns each channel's values (min, median, 99th percentile, max, the share above SDR white and at the picture's peak) and an image of it. Use it to check detail above SDR white, such as an HDR core.",
+            "description": "Renders a region of the final picture on the CPU at full resolution, as an export does, and returns each channel's values (min, median, 99th percentile, max, the share above SDR white and at the picture's peak) and an image of it. Use it to check detail above SDR white, such as an HDR core. With `pane`, the region is of what that canvas pane shows instead of the final picture: with a mask's row selected, pane 0 is the mask in gray.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "x": { "type": "integer" }, "y": { "type": "integer" },
                 "width": { "type": "integer", "description": "Default 256, at most 2048." },
                 "height": { "type": "integer", "description": "Default 256, at most 2048." },
+                "pane": { "type": "integer", "description": "A canvas pane, from 0. When not given, the final picture." },
                 "divide": { "type": "number", "description": "Divide the values by this for the image (default 1; the picture's peak shows everything)." }
             }), &["x", "y"]),
         },
@@ -433,6 +449,17 @@ impl Server {
                     "hardness": arguments["hardness"],
                     "offset": arguments["offset"],
                     "matched": arguments["matched"],
+                }),
+            ),
+            "studio_paint" => forward(
+                self.instance(arguments)?,
+                "paint",
+                json!({
+                    "points": arguments["points"],
+                    "radius": arguments["radius"],
+                    "hardness": arguments["hardness"],
+                    "opacity": arguments["opacity"],
+                    "erase": arguments["erase"],
                 }),
             ),
             "studio_set_heal" => forward(

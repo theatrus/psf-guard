@@ -38,6 +38,10 @@ pub enum Row {
     LayerStep { layer: Uuid, step: Uuid },
     /// One of the masks layers share.
     Mask(Uuid),
+    /// The mask that limits one layer or group, named by the layer: its
+    /// own mask and, for a clipped layer, the mask it is clipped by. Edits
+    /// made with this row selected are edits of the layer.
+    LayerMask(Uuid),
     /// Every layer, blended.
     Combined,
     /// A step on the combined picture.
@@ -63,6 +67,10 @@ pub enum Place {
     LayerEdit { layer: Uuid, after: Option<Uuid> },
     /// One of the masks layers share, drawn in gray.
     Mask(Uuid),
+    /// The mask that limits one layer or group, drawn in gray as the
+    /// compositor applies it: the layer's own mask times, for a clipped
+    /// layer, the mask it is clipped by.
+    LayerMask(Uuid),
     /// Every layer, blended, before the Finish steps.
     Combined,
     /// The combined picture after this Finish step.
@@ -149,6 +157,7 @@ impl Row {
                 after: Some(*step),
             },
             Row::Mask(mask) => Place::Mask(*mask),
+            Row::LayerMask(layer) => Place::LayerMask(*layer),
             Row::Combined => Place::Combined,
             Row::Finish(step) => Place::Finish(*step),
             Row::Final => Place::Final,
@@ -187,6 +196,11 @@ impl Place {
                 alone: false,
             } => (Subject::LayersUpTo(*layer), UpTo::EndOf(StageKind::Combine)),
             Place::Mask(mask) => (Subject::Mask(*mask), UpTo::EndOf(StageKind::Stretch)),
+            // A shared mask behind the layer reads its inputs stretched,
+            // as a view of that mask does.
+            Place::LayerMask(layer) => {
+                (Subject::LayerMask(*layer), UpTo::EndOf(StageKind::Stretch))
+            }
             Place::Combined => (Subject::Combined, UpTo::EndOf(StageKind::Combine)),
             Place::Finish(step) => (Subject::Combined, UpTo::Step(*step)),
             Place::Final => (Subject::Combined, UpTo::Final),
@@ -252,7 +266,7 @@ impl Place {
                         .map(|before| own[before].id),
                 }
             }
-            Place::Combined | Place::Mask(_) => self.clone(),
+            Place::Combined | Place::Mask(_) | Place::LayerMask(_) => self.clone(),
             Place::Finish(step) => finish
                 .iter()
                 .position(|other| other.id == *step)
@@ -324,6 +338,16 @@ impl Place {
                     .mask(*mask)
                     .map_or("a mask that is gone", |mask| mask.name.as_str())
             ),
+            // The label says whose mask it is and what the gray stands
+            // for. What the mask is made of is on its row and in its
+            // controls: the label has one line beside the next pane's.
+            Place::LayerMask(layer) => match super::LayerMask::of(document, *layer) {
+                Some(mask) => format!("Mask: {} · {}", mask.title(), mask.legend()),
+                None => format!(
+                    "Mask: {} has none · it applies everywhere",
+                    layer_name(layer)
+                ),
+            },
             // Steps on the picture are layers; a document from before them
             // may still have Finish steps.
             Place::Combined if finish.is_empty() => "Combined".to_string(),

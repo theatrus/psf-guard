@@ -83,7 +83,7 @@ impl Studio {
                 .map(|step| step.id)
         };
         match &self.selected {
-            Row::Layer(id) | Row::LayerStep { layer: id, .. } => {
+            Row::Layer(id) | Row::LayerStep { layer: id, .. } | Row::LayerMask(id) => {
                 let layer = self.layer(*id)?;
                 match &layer.source {
                     LayerSource::Group => None,

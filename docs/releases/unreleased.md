@@ -82,6 +82,13 @@
   raises the mask to 40%, evenly along its whole length, so what is behind
   the mask applies at 40% there; with **Erase** it lowers the mask by that
   much. Masks you have already painted are unchanged.
+- PSF Studio's **Masks** list now has a row for every mask in the picture,
+  not only the shared masks: one for each layer or group with a mask of
+  its own, and one for each clipped layer. Select a row to see the mask in
+  gray, white where the layer applies. For a clipped layer the canvas
+  shows what limits it in full: the mask of the layer beneath, times the
+  clipped layer's own mask. Paint with the mask brush while the row is
+  selected to change the layer's own mask and watch it change.
 - PSF Studio keeps a picture's history. **Undo**, **Redo** and the
   History list reach back through the edits of earlier sessions when you
   open the picture again; before, they started empty each time. The

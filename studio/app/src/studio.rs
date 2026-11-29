@@ -2436,6 +2436,8 @@ mod late_tools;
 mod local_tools;
 #[path = "loupe.rs"]
 mod loupe;
+#[path = "mask_view.rs"]
+mod mask_view;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]

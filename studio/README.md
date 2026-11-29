@@ -190,10 +190,12 @@ claude mcp add psf-studio -- "$PWD/target/release/psf-studio-mcp"
 
 The server's tools open a window on a copy of a document (`studio_open`),
 read what it shows (`studio_state`), select rows and change settings
-(`studio_select`, `studio_set_step`, `studio_set_layer`), wait until the
+(`studio_select`, `studio_set_step`, `studio_set_layer`), paint a stroke
+of the mask brush or the Heal tool (`studio_paint`, `studio_heal`), wait until the
 canvas has caught up (`studio_wait_idle`), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
-(`studio_capture`, `studio_sample`). A window it opens runs `psf-studio`
+(`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
+what a canvas pane shows, such as a mask in gray). A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 

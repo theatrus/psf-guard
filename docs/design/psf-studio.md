@@ -2239,6 +2239,52 @@ that is not itself clipped and is not an adjustment; for a layer above a
 group, that is the group. Every layer here covers the whole frame, so
 clipping to a layer with no mask changes nothing.
 
+**Every mask has a row.** The tree's **Masks** section lists the shared
+masks first, then one row for each layer or group that a mask limits, top
+of the stack first (`layer_masks`, `Row::LayerMask`):
+
+- a layer with a mask of its own: "Ha's mask";
+- a layer clipped to another: "Stars, clipped to Ha", or "Stars's mask,
+  clipped to Ha" when the clipped layer has a mask too. The row's second
+  line lists what the mask is made of. When the layer beneath has no mask,
+  that line explains that the clip lets the layer apply everywhere, or,
+  for a layer with a mask of its own, that the clip limits it no further.
+
+A layer that nothing limits has no row. Selecting a row shows the mask in
+gray, white where the layer applies, as the compositor applies it: the
+layer's own painted strokes with their blur, times its shared mask, times
+the painted and shared masks of the layer it is clipped to. The pane draws
+it with the compositor itself, as one white layer over black with the same
+mask entries the layer has (`Subject::LayerMask`, in `panes.rs`), so the
+canvas and the engine agree and a clip is drawn as the product it is. A
+brightness range follows the picture beneath the layer and is not drawn in
+this view; the pane's "Not drawn" note lists it. **Picture** in the row's
+controls shows the final picture instead, and **Mask** goes back.
+
+With the row selected, the mask brush paints the layer's own mask, as it
+does with the layer selected. For a clipped layer that means the clipped
+layer's mask, never the mask of the layer beneath: the row's controls have
+a button that selects that layer. The row's controls also show whose mask
+it is, list its parts, and offer **Stop clipping**.
+
+A mask row is a row like any other (`Row::LayerMask`, `Place::LayerMask`),
+not a view setting: a pane can be pinned to it, the pane's label shows
+whose mask it is and what white stands for, Studio reopens a document on
+it, and History returns to it. The row is gone once nothing limits the
+layer. **Undo stroke** on a mask's only stroke leaves the pane on the layer,
+white everywhere, so the next stroke starts a new mask; **Stop clipping**
+on a layer with no mask of its own, and an undo in History that removes
+the mask, select the layer.
+
+The control socket's `paint` command (`studio_paint` in the MCP server)
+paints one stroke of the mask brush on the selected row, and `sample` with
+`pane` renders what a pane shows on the CPU, so a mask row's values can be
+read from the engine and compared with the canvas's loupe. On the M 27
+stacks on 2026-11-28 both gave 0.4 along a 40% stroke of two segments and
+where a second 40% stroke crossed it, 0.5 where a 50% erase crossed a 100%
+stroke, and, for a layer clipped to another, 0.8 and 0.4 where its own
+mask of 1.0 and 0.5 met the other layer's 0.8.
+
 ### A pane shows a place
 
 A canvas pane shows a `Place`: the result up to and including a row. A
@@ -3557,7 +3603,9 @@ one. The canvas draws only inside the crop (`Frame::crop`), and a fit fits
 the crop. Set it on the Final picture.
 
 **Mask editing.** The brush paints or erases on any mask: a layer's, a
-step's, or a shared mask's touch-ups. **Undo stroke** removes a mask's
+step's, or a shared mask's touch-ups. A layer's mask can be painted with
+the layer selected or with its row under Masks selected, where the canvas
+shows the mask itself. **Undo stroke** removes a mask's
 newest stroke (`Document::remove_last_stroke`). A painted mask has a
 **Blur**, in document pixels, that softens the edge of every stroke
 without changing them (`PaintedMask::blur`, drawn by `Stroke::blurred` on

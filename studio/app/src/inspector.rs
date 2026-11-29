@@ -2479,16 +2479,18 @@ impl Studio {
             Row::Input(channel) | Row::InputStep { channel, .. } => {
                 format!("the {} input only", channel_label(channel))
             }
-            Row::Layer(layer) | Row::LayerStep { layer, .. } => match self.layer(*layer) {
-                Some(layer) if layer.source.shows_pixels() => {
-                    format!("the layer {} only", layer.name)
+            Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
+                match self.layer(*layer) {
+                    Some(layer) if layer.source.shows_pixels() => {
+                        format!("the layer {} only", layer.name)
+                    }
+                    Some(layer) if layer.source.is_adjustment() => format!(
+                        "the picture as {} leaves it, as a Heal layer right above it",
+                        layer.name
+                    ),
+                    _ => "nothing: a group has no pixels to heal".to_string(),
                 }
-                Some(layer) if layer.source.is_adjustment() => format!(
-                    "the picture as {} leaves it, as a Heal layer right above it",
-                    layer.name
-                ),
-                _ => "nothing: a group has no pixels to heal".to_string(),
-            },
+            }
             Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
                 "the whole picture".to_string()
             }
@@ -2801,6 +2803,7 @@ impl Studio {
                 None => Self::note("This layer is gone.").into_any_element(),
             },
             Row::Mask(mask) => self.inspect_mask(mask, cx),
+            Row::LayerMask(layer) => self.inspect_layer_mask(layer, cx),
             Row::LayerStep { layer, step } => self.inspect_layer_step(layer, step, cx),
             Row::Combined => self.inspect_combined(cx),
             Row::Finish(step) => self.inspect_finish(step, cx),

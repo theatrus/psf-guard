@@ -22,6 +22,7 @@ mod document;
 mod error;
 mod flow;
 mod junction;
+mod layer_masks;
 mod palette;
 mod pipeline;
 mod place;
@@ -65,6 +66,7 @@ pub use flow::{
     SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use junction::{open_in_editor_command, FileStamp, Junction, JunctionState, JunctionStatus};
+pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
     layer_name, palettes_for, Palette, PaletteLayer, PaletteMask, PALETTES,

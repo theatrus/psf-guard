@@ -2747,6 +2747,43 @@ fn scene_sampled_at(
         });
         wanted.push((layers.len() - 1, *id, false, "the mask".to_string()));
     }
+    // A view of one layer's mask draws white behind everything that limits
+    // the layer, as the compositor applies it to the layer: its painted
+    // strokes, the shared mask behind it, and for a clipped layer the mask
+    // of the layer it is clipped to.
+    if let Subject::LayerMask(id) = &view.subject
+        && let Some(owner) = find(id)
+    {
+        let base = (owner.clipped && !owner.source.is_adjustment())
+            .then(|| clip_base(document, owner.id))
+            .flatten();
+        let hidden_base = base.is_some_and(|base| !base.visible);
+        layers.push(Layer {
+            mark: Mark::Solid,
+            mask: mask_for(layer_strokes(owner)),
+            clip: base.and_then(|base| mask_for(layer_strokes(base))),
+            // Clipped to a hidden layer, the layer does not show at all.
+            opacity: if hidden_base { 0.0 } else { 1.0 },
+            ..plain_layer()
+        });
+        let at = layers.len() - 1;
+        if let Some(MaskRecord::Shared { mask, inverted }) = &owner.mask {
+            wanted.push((at, *mask, *inverted, format!("the mask of {}", owner.name)));
+        }
+        if let Some(base) = base
+            && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+        {
+            wanted.push((at, *mask, *inverted, format!("the mask of {}", owner.name)));
+        }
+        // A range of brightness follows the picture beneath the layer,
+        // which this view does not draw.
+        if range_of(&owner.mask).is_some() {
+            omitted.push(format!(
+                "the brightness range of {} (it follows the picture beneath)",
+                owner.name
+            ));
+        }
+    }
     // Each input of a mask is read with the stretch the view gives it,
     // from a row of the stretch tables: a layer's row when a layer shows
     // the input with that stretch, or a row of its own.
@@ -3022,9 +3059,11 @@ impl Studio {
         self.document.layers().iter().find(|layer| layer.id == id)
     }
 
+    /// The selected layer, or the layer whose mask is selected: edits made
+    /// with a layer's mask selected are edits of the layer.
     fn selected_layer(&self) -> Option<&LayerRecord> {
         match &self.selected {
-            Row::Layer(id) => self.layer(*id),
+            Row::Layer(id) | Row::LayerMask(id) => self.layer(*id),
             _ => None,
         }
     }
@@ -3044,7 +3083,7 @@ impl Studio {
         match &self.selected {
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
-            Row::Layer(id) => self.layer(*id).is_some(),
+            Row::Layer(id) | Row::LayerMask(id) => self.layer(*id).is_some(),
             Row::Finish(_) | Row::Mask(_) => true,
             Row::LayerStep { step, .. } => self
                 .document
@@ -3058,7 +3097,7 @@ impl Studio {
     /// selected row is.
     pub(super) fn mask_target(&self) -> Option<Uuid> {
         match &self.selected {
-            Row::Layer(id) | Row::Mask(id) => Some(*id),
+            Row::Layer(id) | Row::Mask(id) | Row::LayerMask(id) => Some(*id),
             Row::LayerStep { step, .. } | Row::Finish(step) => Some(*step),
             _ => None,
         }
@@ -3073,7 +3112,7 @@ impl Studio {
             _ => None,
         };
         match &self.selected {
-            Row::Layer(id) => {
+            Row::Layer(id) | Row::LayerMask(id) => {
                 let layer = self.layer(*id)?;
                 layer
                     .painted_too
@@ -3426,7 +3465,7 @@ impl Studio {
         // place of the mask, to judge a change by its result.
         if self.mask_shows_picture && self.split == Split::One {
             for place in &mut places {
-                if matches!(place, Place::Mask(_)) {
+                if matches!(place, Place::Mask(_) | Place::LayerMask(_)) {
                     *place = Place::Final;
                 }
             }
@@ -3559,31 +3598,12 @@ impl Studio {
                     StrokeMode::Add
                 };
                 let stroke = Stroke { mode, ..stroke };
-                // A row's first stroke makes its mask, with the blur chosen
-                // before there was a mask to hold it.
-                let new_mask = self.mask_blur().is_none();
-                let painted = match &self.selected {
-                    Row::Layer(id) => self.document.paint_layer_mask(*id, stroke),
-                    Row::LayerStep { step, .. } | Row::Finish(step) => {
-                        self.document.paint_step_mask(*step, stroke)
-                    }
-                    Row::Mask(mask) => {
-                        self.document.touch_up_mask(*mask, stroke);
-                        Ok(())
-                    }
-                    _ => Ok(()),
-                };
-                if painted.is_ok()
-                    && new_mask
-                    && self.pending_mask_blur > 0.0
-                    && !matches!(self.selected, Row::Mask(_))
-                    && let Some(target) = self.mask_target()
-                {
-                    self.document.set_mask_blur(target, self.pending_mask_blur);
-                }
                 // A stroke the document refuses is explained beside the
                 // brush's own line, until the next stroke.
-                self.stroke_refused = painted.err().map(|error| format!("Not painted: {error}."));
+                self.stroke_refused = self
+                    .paint_mask_stroke(stroke)
+                    .err()
+                    .map(|error| format!("Not painted: {error}."));
             }
             Tool::Heal => {
                 // Copy from where a person set, or from the source Seiza
@@ -3628,7 +3648,7 @@ impl Studio {
                 .insert_step(StageKind::Linear, usize::MAX, step.for_band(&channel))
                 .ok()
                 .map(|()| Row::InputStep { channel, step: id }),
-            Row::Layer(layer) | Row::LayerStep { layer, .. } => {
+            Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
                 let shows_pixels = self
                     .layer(layer)
                     .is_some_and(|layer| layer.source.shows_pixels());
@@ -4167,6 +4187,7 @@ impl Studio {
                     counted(self.document.layers_using_mask(*id).count(), "layer")
                 ),
             ),
+            Row::LayerMask(id) => super::mask_view::context_words(&self.document, *id),
             Row::Combined => ("Combined picture".to_string(), "every layer".to_string()),
             Row::Finish(step) => (step_name(step), "whole picture".to_string()),
             Row::Final => (
@@ -4178,7 +4199,7 @@ impl Studio {
 
     fn context_strip(&self) -> impl IntoElement {
         let (what, of) = self.editing_words();
-        let on_a_mask = matches!(self.selected, Row::Mask(_));
+        let on_a_mask = matches!(self.selected, Row::Mask(_) | Row::LayerMask(_));
         let tool = match (self.tool, &self.selected) {
             (Tool::Pan, _) => None,
             (Tool::Brush, _) if self.brush_removes => Some("Brush erases its mask".to_string()),

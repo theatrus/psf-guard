@@ -41,6 +41,10 @@ pub enum Subject {
     /// One of the document's shared masks, drawn in gray: white where a
     /// layer behind it shows.
     Mask(Uuid),
+    /// The mask that limits this layer or group, drawn in gray: white
+    /// where the layer applies in full. For a clipped layer it is the
+    /// layer's own mask times the mask it is clipped by.
+    LayerMask(Uuid),
 }
 
 /// The last step the view applies.
@@ -316,7 +320,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
     let layers = document.layers();
     let place = |id: &Uuid| layers.iter().position(|layer| layer.id == *id);
     let drawn: &[super::LayerRecord] = match &view.subject {
-        Subject::Channel(_) | Subject::Mask(_) => &[],
+        Subject::Channel(_) | Subject::Mask(_) | Subject::LayerMask(_) => &[],
         Subject::Combined => layers,
         Subject::LayersUpTo(id) => place(id).map_or(&[], |at| &layers[..=at]),
         Subject::MembersUpTo(id) => place(id).map_or(&[], |at| {
@@ -504,6 +508,7 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .mask(*id)
                 .map_or("that is gone", |mask| mask.name.as_str())
         ),
+        Subject::LayerMask(id) => format!("The mask that limits {}", layer_name(id)),
         Subject::Combined => "The combined image".to_string(),
         Subject::Layer(id) => match place(id) {
             Some(at) if layers[at].source.is_adjustment() => {
