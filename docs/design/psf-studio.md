@@ -1365,7 +1365,9 @@ investigation 9.
 
 The owner's direction: build the editor's core from primitives in Seiza
 first. A mono chain and a one-shot-color (OSC) chain each run as steps, then
-go through masked editing and layer recombination. This section lists what
+go through masked editing and layer recombination. The OSC chain is now
+built as a split of the color stack into channel stacks before the
+document; see [one-shot-color processing](osc-processing.md). This section lists what
 is missing and the order to build it. It was written after reading Seiza at
 release 0.56.0.
 
@@ -1393,7 +1395,9 @@ release 0.56.0.
    keys all depend on this.
 2. **More than one or three channels.** Seiza's steps take a mono image or
    interleaved RGB. Mono work needs any number of named bands. OSC needs RGB
-   that can later split into bands.
+   that can later split into bands. The split is built:
+   `seiza_compose::split_rgb` and `unmix_lines`, as
+   [one-shot-color processing](osc-processing.md) describes.
 3. **A tag for linear or display-referred samples** on every image a step
    takes, and a refusal when a step is given the wrong one.
 4. **Masks:** one shared type, its sources (a luminance range, a star layer,
@@ -1497,8 +1501,14 @@ of steps and ends at a junction.
 | Export | display | color space, standard and HDR renditions, file format | rendition previews side by side; file settings |
 
 A mono document has one chain per band through Sources, Linear and Stretch,
-and the bands meet in Combine. An OSC document has one RGB chain through
-those stages and may split into bands by dual-band extraction in Linear.
+and the bands meet in Combine. An OSC document was planned with one RGB
+chain through those stages, which may split into bands by dual-band
+extraction in Linear. It is built otherwise: a color stack is split into
+channel stacks before the document is made, as red, green and blue or as
+the lines of a dual-band filter, so an OSC document has one chain per
+channel like a mono one.
+[One-shot-color processing](osc-processing.md) gives the reasons and the
+modes.
 
 Combine and Finish divide the work after stretching:
 
