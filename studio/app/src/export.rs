@@ -158,12 +158,6 @@ impl Studio {
         Ok(())
     }
 
-    /// Renders the final picture on the CPU and saves it to `path`, on a
-    /// thread of its own.
-    pub(super) fn start_export(&mut self, path: PathBuf) {
-        self.start_export_for(path, None);
-    }
-
     /// Exports the final picture to `path`; with `for_editor`, a 16-bit
     /// TIFF for an editor, which opens in its default app once written.
     pub(super) fn start_export_for(&mut self, path: PathBuf, for_editor: Option<String>) {

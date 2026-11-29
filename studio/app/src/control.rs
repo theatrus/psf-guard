@@ -460,7 +460,7 @@ impl Studio {
                         let place = self.selected_place();
                         self.start_export_of(path.clone(), None, place);
                     } else {
-                        self.start_export(path.clone());
+                        self.start_export_for(path.clone(), None);
                     }
                     Ok(json!({ "path": path, "status": self.export_line }))
                 }
