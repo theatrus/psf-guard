@@ -99,6 +99,7 @@ impl Studio {
     /// Starts the tools when a change needs them and nothing else is
     /// under way. Called as Studio follows its work.
     pub(super) fn follow_auto_run(&mut self) {
+        self.follow_opening();
         let needed = self.run_needed();
         let busy = self.is_running() || self.store_opening.is_some() || self.drag.is_some();
         if self.auto_run.starts(needed, busy, Instant::now()) {

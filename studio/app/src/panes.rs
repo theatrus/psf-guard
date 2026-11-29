@@ -4808,7 +4808,8 @@ impl Render for Studio {
                                                             .size_full(),
                                                         )
                                                         .children(self.pane_labels(cx))
-                                                        .children(self.loupe_panel()),
+                                                        .children(self.loupe_panel())
+                                                        .children(self.opening_note()),
                                                 )
                                                 .when(self.setup_open, |area| {
                                                     area.child(self.setup_view(cx))

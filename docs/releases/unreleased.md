@@ -187,6 +187,14 @@
   **Remove**. While a layer is dragged, a line marks the gap it will go
   to; a row lights only when the layer would go into it, as a group's
   member or as a layer's own adjustment.
+- PSF Studio's top bar shows where the server copy of a picture stands as
+  an icon beside the picture's name: saved, saving, or not saved, with the
+  sentence in its tooltip. Before, the sentence was text in the bar and the
+  controls after it moved each time it changed. A second mark beside it is
+  lit while Studio is still working, and its tooltip lists what.
+- While a picture opens in PSF Studio, a line at the foot of the canvas
+  says the picture is still being built, until the canvas shows it as the
+  document has it.
 - PSF Studio's histogram no longer shows spikes in a regular pattern. They
   came from the canvas holding 16-bit samples, which a steep stretch
   spreads apart; the counts are now smoothed. **Settings › Canvas ›

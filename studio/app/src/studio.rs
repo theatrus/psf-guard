@@ -1410,6 +1410,9 @@ pub struct Studio {
     /// The setting the next click on the picture sets, while its
     /// eyedropper is armed.
     picking: Option<SliderId>,
+    /// Whether a picture has just opened and the canvas has not yet shown
+    /// it as the document has it.
+    opening: bool,
     /// The canvas's settings, as chosen: they apply from the next start.
     canvas_settings: canvas_settings::CanvasSettings,
     /// Whether the loupe was on before the eyedropper was armed, to put it
@@ -1818,6 +1821,7 @@ impl Studio {
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
+            opening: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
             loupe_before_pick: None,
             view_stretch_button: Rc::default(),
@@ -2622,6 +2626,8 @@ fn adopt(document: &mut Document) {
     document.list_palette_layers_top_down();
 }
 
+#[path = "activity.rs"]
+mod activity;
 #[path = "auto_run.rs"]
 mod auto_run;
 #[path = "brush.rs"]

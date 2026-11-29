@@ -2471,6 +2471,18 @@ longer replaces the selected row's controls in the inspector. The panel
 says it is not saved or exported, and closes with its button, its close
 button or Escape.
 
+#### The save mark, the activity mark and the opening note
+
+Two marks follow the picture's name in the top bar, each in a place of its
+own so nothing after them moves (`activity.rs`). The save mark is the
+server copy's state as an icon, saved, saving or not saved, with the
+sentence in its tooltip; a picture on no server has none. The activity
+mark is lit while anything is under way (`Studio::busy`: scenes being
+built, tiles loading, planes worked out, the picture sampled, a run of the
+tools), and its tooltip lists what. While a picture that has just opened
+is still being built, a line at the foot of the canvas says so, until
+Studio is first idle.
+
 #### The eyedropper
 
 A setting that is a brightness of the picture has an eyedropper button at

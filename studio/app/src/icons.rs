@@ -85,6 +85,24 @@ pub(super) const TOOL_PROTECT: &str = icon!(
     r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
 );
 
+/// A cloud with a tick: the picture is saved to its server.
+pub(super) const CLOUD_SAVED: &str = icon!(
+    r#"<path d="M6 15.5h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 5.4 9.6 3 3 0 0 0 6 15.5z"/><path d="M7.8 11.6l1.7 1.7 3-3.3"/>"#
+);
+
+/// A cloud with an arrow up: the picture is being saved to its server.
+pub(super) const CLOUD_SAVING: &str = icon!(
+    r#"<path d="M6 15.5h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 5.4 9.6 3 3 0 0 0 6 15.5z"/><path d="M10 13.6V9.9M8.3 11.4 10 9.7l1.7 1.7"/>"#
+);
+
+/// A cloud with a line through it: the server copy is not up to date.
+pub(super) const CLOUD_OFF: &str = icon!(
+    r#"<path d="M6 15.5h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 5.4 9.6 3 3 0 0 0 6 15.5z"/><path d="M4 4l12 13"/>"#
+);
+
+/// Three quarters of a ring: work under way.
+pub(super) const ACTIVITY: &str = icon!(r#"<path d="M10 3.5a6.5 6.5 0 1 0 6.5 6.5"/>"#);
+
 /// An eye: a row that is shown.
 pub(super) const EYE: &str = icon!(
     r#"<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>"#
@@ -127,6 +145,10 @@ mod tests {
             super::STRETCH,
             super::EYEDROPPER,
             super::EYE,
+            super::CLOUD_SAVED,
+            super::CLOUD_SAVING,
+            super::CLOUD_OFF,
+            super::ACTIVITY,
             super::EYE_OFF,
         ] {
             assert!(

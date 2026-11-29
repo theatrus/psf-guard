@@ -401,13 +401,11 @@ impl Studio {
         if has_picture {
             bar.push(self.name_field(window, cx));
         }
-        if let Some(line) = self.server_save_line() {
-            bar.push(
-                div()
-                    .max_w(px(360.0))
-                    .child(Self::note(line))
-                    .into_any_element(),
-            );
+        // The save mark and the activity mark each keep one place, so the
+        // controls after them stay where they are.
+        if has_picture {
+            bar.extend(self.save_mark());
+            bar.push(self.activity_mark());
         }
         if self.server_save.conflict() {
             bar.push(

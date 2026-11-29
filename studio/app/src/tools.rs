@@ -1659,6 +1659,7 @@ impl Studio {
         ran: Option<serde_json::Value>,
     ) {
         let pyramid = source.pyramid();
+        self.note_opening();
         self.band_info = Arc::new(bands);
         self.base_bands = self.band_info.clone();
         // Planes of the store before are of no use now, the tools' results
