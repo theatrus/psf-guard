@@ -26,6 +26,17 @@
   again the next time they are viewed. For a color-calibrated preview with
   RGB star removal, that runs star removal on its RGB again.
 
+- In PSF Studio the mask brush and the Heal tool show the brush as a
+  circle at the pointer, so you can see how much a stroke will cover
+  before you paint. With a heal source set, a second circle marks where
+  the stroke will copy from.
+- PSF Studio's brushes have a **Feather** slider beside **Size**: the
+  share of the brush's radius over which a stroke's edge fades. Before,
+  every stroke faded over the outer 40%. Press `[` or `]` to change Size,
+  and Shift with `[` or `]` to change Feather.
+- In PSF Studio, **Blur** for a painted mask is available as soon as you
+  select the mask brush. Before, the slider appeared only after the first
+  stroke.
 - PSF Studio has a **Loupe** toggle in the toolbar. While it is on, a
   panel beside the pointer shows the picture's own pixels around it,
   enlarged, with the red, green and blue values of the pixel under the

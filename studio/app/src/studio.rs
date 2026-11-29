@@ -152,6 +152,8 @@ enum SliderId {
     Smoothing,
     /// The brush's size on screen.
     BrushSize,
+    /// The share of the brush's radius over which its edge fades.
+    BrushFeather,
     /// How far the selected painted mask's strokes are softened.
     MaskBlur,
     /// The hue of one layer, by its place in the stack, in the palette's
@@ -1232,6 +1234,18 @@ pub struct Studio {
     heal_offset: Option<[i64; 2]>,
     /// The brush's radius on screen, in points.
     brush_size: f32,
+    /// The share of the brush's radius over which a stroke's edge fades,
+    /// from 0 (a hard edge) to 1.
+    brush_feather: f32,
+    /// Where the pointer is over the canvas with a brush in hand, in
+    /// document pixels: where the canvas draws the brush's outline.
+    brush_at: Option<[f64; 2]>,
+    /// The stroke overlay as `refresh_canvas` last built it, without the
+    /// brush's outline.
+    overlay_base: Vec<Segment>,
+    /// The Blur chosen for a row that has no painted mask yet. The row's
+    /// first stroke makes the mask with it.
+    pending_mask_blur: f32,
     /// Where a crop being drawn started, in document pixels.
     crop_from: Option<[f64; 2]>,
     /// Where a protected region being drawn is centred.
@@ -1630,7 +1644,11 @@ impl Studio {
             gray_hues: HashMap::new(),
             heal_source: None,
             heal_offset: None,
-            brush_size: 24.0,
+            brush_size: brush::DEFAULT_SIZE,
+            brush_feather: brush::DEFAULT_FEATHER,
+            brush_at: None,
+            overlay_base: Vec::new(),
+            pending_mask_blur: 0.0,
             crop_from: None,
             protect_from: None,
             mask_shows_picture: false,
@@ -1827,10 +1845,13 @@ impl Studio {
                     (source[1] - at[1]).round() as i64,
                 ]);
             }
+            // The stroke's own segments join the overlay from here; the
+            // brush's outline comes back when the stroke ends.
+            self.hide_brush_outline();
             self.stroke = Some(Stroke {
                 points: vec![[at[0] as f32, at[1] as f32]],
                 radius: self.brush_radius(),
-                hardness: 0.6,
+                hardness: self.brush_hardness(),
                 mode: StrokeMode::Add,
             });
         }
@@ -1843,8 +1864,11 @@ impl Studio {
         }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            // The brush's outline follows the pointer over the canvas.
+            self.point_brush(event.position);
             return;
         }
+        self.point_brush(event.position);
         match self.drag {
             Some(Drag::Slider(id)) => {
                 self.set_slider(id, event.position.x);
@@ -1860,6 +1884,7 @@ impl Studio {
                 let from = self.to_document(last);
                 let to = self.to_document(event.position);
                 let (tool, radius) = (self.tool, self.brush_radius());
+                let hardness = self.brush_hardness();
                 // The region being drawn shows as its outline, with the
                 // step's others.
                 if let (Tool::Protect, Some(center)) = (tool, self.protect_from) {
@@ -1916,7 +1941,7 @@ impl Studio {
                         from: [from[0] as f32, from[1] as f32],
                         to: [to[0] as f32, to[1] as f32],
                         radius,
-                        hardness: 0.6,
+                        hardness,
                         value: 1.0,
                     }),
                 });
@@ -1993,6 +2018,8 @@ impl Studio {
         if self.loupe_on {
             self.point_loupe(event.position);
         }
+        // A zoom changes how much of the picture the brush covers.
+        self.brush_view_changed(event.position);
     }
 
     fn readout(&self) -> Vec<String> {
@@ -2257,6 +2284,8 @@ fn adopt(document: &mut Document) {
     document.list_palette_layers_top_down();
 }
 
+#[path = "brush.rs"]
+mod brush;
 #[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;

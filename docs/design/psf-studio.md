@@ -3312,12 +3312,33 @@ rectangle drawn with the **Crop** tool, which stays inside the automatic
 one. The canvas draws only inside the crop (`Frame::crop`), and a fit fits
 the crop. Set it on the Final picture.
 
-**Mask editing.** The brush has a size, and paints or erases on any mask:
-a layer's, a step's, or a shared mask's touch-ups. **Undo stroke** removes
-a mask's newest stroke (`Document::remove_last_stroke`). A painted mask has
-a **Blur**, in document pixels, that softens the edge of every stroke
+**Mask editing.** The brush paints or erases on any mask: a layer's, a
+step's, or a shared mask's touch-ups. **Undo stroke** removes a mask's
+newest stroke (`Document::remove_last_stroke`). A painted mask has a
+**Blur**, in document pixels, that softens the edge of every stroke
 without changing them (`PaintedMask::blur`, drawn by `Stroke::blurred` on
-the canvas and in the engine alike).
+the canvas and in the engine alike). The Blur slider is there as soon as
+the mask brush is selected: on a row with no painted mask yet, Studio keeps
+the value and the row's first stroke makes the mask with it.
+
+**Brush size and feather.** The mask brush and the Heal tool share one
+brush (`studio/app/src/brush.rs`). **Size** is its radius in points on
+screen, from 2 to 200, so the same brush covers more of the picture when
+the view is zoomed out; a stroke stores the radius in document pixels at
+the zoom it was drawn at. **Feather** is the share of the radius over
+which a stroke's edge fades, from 0% (a hard edge) to 100%; a stroke
+stores it as its hardness, 1 less the feather. `[` and `]` make the brush
+smaller and larger, and Shift with `[` or `]` raises and lowers the
+feather by 10 points. While either tool is selected, the canvas draws the
+brush at the pointer: a circle at its radius and, with a feather, a
+fainter circle where the fade starts. With the Heal tool and a source
+set, the same circle is drawn where the next stroke will copy from, with
+a cross at its centre. The circles are part of the stroke overlay:
+`refresh_canvas` keeps the overlay without them, and a pointer move
+replaces the canvas's strokes with that overlay and the circles, without
+building a scene. The control server's `brush` method and `studio_brush`
+set the tool, the size, the feather and the pointer's place, and `heal`
+and `studio_heal` take a `hardness`.
 
 **Continuum subtraction** runs when a store is prepared, when the document
 has the step "Subtract continuum" (Continuum › Subtract on an Ha, OIII or

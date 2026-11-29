@@ -2975,19 +2975,40 @@ impl Studio {
         }
     }
 
-    /// The blur of the selected row's painted mask, when it has one.
+    /// The blur of the selected row's painted mask, when it has one. A
+    /// layer behind a shared mask has the blur of the strokes painted on
+    /// the layer as well.
     pub(super) fn mask_blur(&self) -> Option<f32> {
         let painted = |record: &Option<MaskRecord>| match record {
             Some(MaskRecord::Painted(mask)) => Some(mask.blur),
             _ => None,
         };
         match &self.selected {
-            Row::Layer(id) => painted(&self.layer(*id)?.mask),
+            Row::Layer(id) => {
+                let layer = self.layer(*id)?;
+                layer
+                    .painted_too
+                    .as_ref()
+                    .map(|mask| mask.blur)
+                    .or_else(|| painted(&layer.mask))
+            }
             Row::LayerStep { step, .. } | Row::Finish(step) => {
                 painted(&self.document.step(*step)?.1.mask)
             }
             _ => None,
         }
+    }
+
+    /// The blur the Blur slider shows: of the selected row's painted mask,
+    /// or, with the mask brush in hand on a row that has none yet, the
+    /// blur its first stroke will make the mask with. `None` where the
+    /// brush paints no mask of the row's own: a shared mask's touch-ups
+    /// are smoothed with the shared mask.
+    pub(super) fn brush_blur(&self) -> Option<f32> {
+        self.mask_blur().or_else(|| {
+            (self.tool == Tool::Brush && self.can_mask() && !matches!(self.selected, Row::Mask(_)))
+                .then_some(self.pending_mask_blur)
+        })
     }
 
     /// Whether the brush's mask has a stroke that Undo stroke can remove.
@@ -3388,6 +3409,10 @@ impl Studio {
         }
         let wipe = (self.split == Split::Wipe).then_some(self.wipe);
         let crop = self.crop_rect();
+        // The brush's outline at the pointer is drawn over these; a pointer
+        // move draws it again without building the scenes.
+        self.overlay_base = overlay;
+        let overlay = self.overlay_with_brush();
         self.canvas.edit(|canvas| {
             canvas.strokes = overlay;
             canvas.strokes_replaced += 1;
@@ -3445,6 +3470,9 @@ impl Studio {
                     StrokeMode::Add
                 };
                 let stroke = Stroke { mode, ..stroke };
+                // A row's first stroke makes its mask, with the blur chosen
+                // before there was a mask to hold it.
+                let new_mask = self.mask_blur().is_none();
                 let painted = match &self.selected {
                     Row::Layer(id) => self.document.paint_layer_mask(*id, stroke),
                     Row::LayerStep { step, .. } | Row::Finish(step) => {
@@ -3456,6 +3484,14 @@ impl Studio {
                     }
                     _ => Ok(()),
                 };
+                if painted.is_ok()
+                    && new_mask
+                    && self.pending_mask_blur > 0.0
+                    && !matches!(self.selected, Row::Mask(_))
+                    && let Some(target) = self.mask_target()
+                {
+                    self.document.set_mask_blur(target, self.pending_mask_blur);
+                }
                 // A stroke the document refuses is explained beside the
                 // brush's own line, until the next stroke.
                 self.stroke_refused = painted.err().map(|error| format!("Not painted: {error}."));
@@ -3773,12 +3809,20 @@ impl Studio {
             }
             SliderId::BrushSize => {
                 // From a fine brush to a broad one, in points on screen.
-                self.brush_size = 2.0 + position * position * 198.0;
+                self.brush_size = super::brush::size_at(position);
+            }
+            SliderId::BrushFeather => {
+                self.brush_feather = position.clamp(0.0, 1.0);
             }
             SliderId::MaskBlur => {
-                // From none to 64 document pixels.
-                if let Some(id) = self.mask_target() {
-                    self.document.set_mask_blur(id, position * position * 64.0);
+                // From none to 64 document pixels. A row with no painted
+                // mask yet keeps the blur for its first stroke.
+                let blur = super::brush::blur_at(position);
+                let set = self
+                    .mask_target()
+                    .is_some_and(|id| self.document.set_mask_blur(id, blur));
+                if !set {
+                    self.pending_mask_blur = blur;
                 }
             }
             SliderId::Smoothing => {
@@ -4593,6 +4637,14 @@ impl Render for Studio {
             .on_action(cx.listener(|this, _: &super::Redo, _, cx| {
                 this.redo();
                 cx.notify();
+            }))
+            // The bracket keys size and feather the brush in hand. A text
+            // field takes its keys first and stops them there.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if this.press_brush_key(&event.keystroke) {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }))
             .child(self.top_bar(window, cx))
             .child(self.context_strip())

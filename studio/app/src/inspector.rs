@@ -2372,7 +2372,10 @@ impl Studio {
         let can_mask = self.can_mask();
         let help = match self.tool {
             Tool::Pan => "Drag to move the view. Every pane moves together.".to_string(),
-            Tool::Brush => "Drag to paint the selected row's mask.".to_string(),
+            Tool::Brush => {
+                "Drag to paint the selected row's mask. The circle at the pointer is the brush."
+                    .to_string()
+            }
             Tool::Heal => format!(
                 "{}-click where the heal copies from, then drag over a blemish. Later strokes copy from the same distance. Each stroke becomes a Heal step of {}.",
                 if cfg!(windows) { "Alt" } else { "Option" },
@@ -2385,11 +2388,13 @@ impl Studio {
                 "Press at a region's centre and drag out to set its width and height. The background extraction keeps it out of the sky it measures.".to_string()
             }
         };
-        let brushing = matches!(self.tool, Tool::Brush | Tool::Heal);
+        let brushing = self.brushing();
         let painting = self.tool == Tool::Brush && can_mask;
         let removes = self.brush_removes;
         let target = self.mask_target();
-        let blur = self.mask_blur();
+        let blur = self.brush_blur();
+        let has_mask = self.mask_blur().is_some();
+        let feather = self.brush_feather;
         column()
             .child(Self::heading("Tools"))
             .child(
@@ -2407,10 +2412,19 @@ impl Studio {
             .children(Self::help(help))
             .when(brushing, |pane| {
                 pane.child(self.labelled_slider(
-                    format!("Size {:.0}", self.brush_size),
+                    format!("Size {:.0} px", self.brush_size),
                     SliderId::BrushSize,
-                    ((self.brush_size - 2.0) / 198.0).max(0.0).sqrt(),
+                    super::brush::size_position(self.brush_size),
                     cx,
+                ))
+                .child(self.labelled_slider(
+                    format!("Feather {:.0}%", feather * 100.0),
+                    SliderId::BrushFeather,
+                    feather,
+                    cx,
+                ))
+                .children(Self::help(
+                    "Size is the brush's radius on screen, so the brush covers more of the picture when the view is zoomed out. Feather is the share of that radius over which a stroke's edge fades; the inner circle at the pointer marks where the fade starts. Press [ or ] to change Size, and Shift with [ or ] to change Feather.",
                 ))
             })
             .when(painting, |pane| {
@@ -2439,12 +2453,14 @@ impl Studio {
                 pane.child(self.labelled_slider(
                     format!("Blur {blur:.0} px"),
                     SliderId::MaskBlur,
-                    (blur / 64.0).sqrt(),
+                    super::brush::blur_position(blur),
                     cx,
                 ))
-                .children(Self::help(
-                    "Blur softens the edge of every stroke of this mask. The strokes are kept as painted.",
-                ))
+                .children(Self::help(if has_mask {
+                    "Blur softens the edge of every stroke of this mask, by this many pixels of the picture. The strokes are kept as painted."
+                } else {
+                    "Blur softens the edge of every stroke of a mask, by this many pixels of the picture. This row has no painted mask yet: its first stroke makes one with this Blur."
+                }))
             })
             .when(can_mask || self.has_strokes(), |pane| {
                 let shown = self.mask_shown;

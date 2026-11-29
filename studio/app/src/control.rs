@@ -308,6 +308,40 @@ impl Studio {
                 }
                 Ok(json!({ "loupe": on }))
             }
+            // The brush in hand, as the Tools controls and the pointer set
+            // it: `tool` ("pan", "brush" or "heal"), `size` (the radius in
+            // points on screen), `feather` (0 to 1), and `at`, the document
+            // pixel the pointer is over, or null for off the canvas.
+            "brush" => {
+                let tool = match params["tool"].as_str() {
+                    Some("pan") => Ok(Some(super::Tool::Pan)),
+                    Some("brush") if self.can_mask() => Ok(Some(super::Tool::Brush)),
+                    Some("brush") => Err("the selected row has no mask to paint".to_string()),
+                    Some("heal") => Ok(Some(super::Tool::Heal)),
+                    Some(other) => Err(format!("`{other}` is not pan, brush or heal")),
+                    None => Ok(None),
+                };
+                match tool {
+                    Ok(tool) => {
+                        if let Some(tool) = tool {
+                            self.tool = tool;
+                        }
+                        if let Some(size) = params["size"].as_f64() {
+                            self.brush_size =
+                                (size as f32).clamp(super::brush::SMALLEST, super::brush::LARGEST);
+                        }
+                        if let Some(feather) = params["feather"].as_f64() {
+                            self.brush_feather = (feather as f32).clamp(0.0, 1.0);
+                        }
+                        if let Some(at) = params.get("at") {
+                            self.brush_at = serde_json::from_value(at.clone()).ok();
+                        }
+                        self.refresh_canvas();
+                        Ok(self.control_brush())
+                    }
+                    Err(error) => Err(error),
+                }
+            }
             "export" => match params["path"].as_str() {
                 Some(path) => {
                     let format = params["format"]
@@ -451,8 +485,10 @@ impl Studio {
                 }
             }
             // A heal stroke, as the Heal tool paints it where the selection
-            // is: `points` in document pixels, `radius`, and `offset`, where
-            // it copies from relative to each healed pixel.
+            // is: `points` in document pixels, `radius`, `hardness` (where
+            // the stroke's edge starts to fade, as a share of the radius),
+            // and `offset`, where it copies from relative to each healed
+            // pixel.
             "heal" => {
                 let points: Option<Vec<[f32; 2]>> =
                     serde_json::from_value(params["points"].clone()).ok();
@@ -461,10 +497,14 @@ impl Studio {
                         let radius = params["radius"].as_f64().unwrap_or(20.0) as f32;
                         let offset = serde_json::from_value(params["offset"].clone())
                             .unwrap_or([(radius * 3.0) as i64, 0]);
+                        let hardness = params["hardness"].as_f64().map_or_else(
+                            || super::brush::hardness(super::brush::DEFAULT_FEATHER),
+                            |hardness| (hardness as f32).clamp(0.0, 1.0),
+                        );
                         let stroke = crate::studio_model::Stroke {
                             points,
                             radius,
-                            hardness: 0.6,
+                            hardness,
                             mode: crate::studio_model::StrokeMode::Add,
                         };
                         match self.add_heal(stroke, offset) {
@@ -628,6 +668,26 @@ impl Studio {
         })
     }
 
+    /// The brush in hand: the tool, its size and feather, the blur the Blur
+    /// slider shows, and where the canvas draws the brush's outline.
+    fn control_brush(&self) -> Value {
+        json!({
+            "tool": match self.tool {
+                super::Tool::Pan => "pan",
+                super::Tool::Brush => "brush",
+                super::Tool::Heal => "heal",
+                super::Tool::Crop => "crop",
+                super::Tool::Protect => "protect",
+            },
+            "size": self.brush_size,
+            "feather": self.brush_feather,
+            "hardness": self.brush_hardness(),
+            "radius_in_document": self.brush_radius(),
+            "mask_blur": self.brush_blur(),
+            "at": self.brush_at,
+        })
+    }
+
     /// What Studio shows: the rows a person can select with their ids, the
     /// selection, each pane's label, what is running and what needs a run.
     fn control_state(&self) -> Value {
@@ -746,6 +806,7 @@ impl Studio {
             "info": self.control_info(),
             "loupe_on": self.loupe_on,
             "loupe": loupe,
+            "brush": self.control_brush(),
             "selected": self.selected,
             "split": self.split,
             "headroom": document.headroom,

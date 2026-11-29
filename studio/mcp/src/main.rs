@@ -171,11 +171,12 @@ fn tools() -> Value {
         },
         {
             "name": "studio_heal",
-            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (three radii to the right when not given). Select the row first with studio_select. Returns the row the heal added.",
+            "description": "Paints one heal stroke where the selection is, as the Heal tool does: on the selected input, on the selected layer alone (a stars layer included), right above the selected adjustment layer as a Heal layer on the picture as it leaves it (a star removal's starless picture, say), or on top of the picture. `points` are [x, y] in document pixels, `radius` the brush radius (20 when not given), `hardness` where the stroke's edge starts to fade as a share of the radius, from 0 to 1 (0.6 when not given), `offset` [dx, dy] where it copies from relative to each healed pixel (three radii to the right when not given). Select the row first with studio_select. Returns the row the heal added.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
                 "radius": { "type": "number" },
+                "hardness": { "type": "number" },
                 "offset": { "type": "array", "items": { "type": "integer" } }
             }), &["points"]),
         },
@@ -254,6 +255,11 @@ fn tools() -> Value {
             "name": "studio_loupe",
             "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
+        },
+        {
+            "name": "studio_brush",
+            "description": "Sets the brush in hand, as the Tools controls and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask) or \"heal\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
+            "inputSchema": object(json!({ "instance": instance, "tool": { "type": "string" }, "size": { "type": "number" }, "feather": { "type": "number" }, "at": { "type": ["array", "null"], "items": { "type": "number" } } }), &[]),
         },
         {
             "name": "studio_move_layer",
@@ -388,6 +394,7 @@ impl Server {
                 json!({
                     "points": arguments["points"],
                     "radius": arguments["radius"],
+                    "hardness": arguments["hardness"],
                     "offset": arguments["offset"],
                 }),
             ),
@@ -450,6 +457,13 @@ impl Server {
             ),
             "studio_set_view" => forward(self.instance(arguments)?, "set_view", arguments.clone()),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
+            "studio_brush" => {
+                let mut params = arguments.clone();
+                if let Some(params) = params.as_object_mut() {
+                    params.remove("instance");
+                }
+                forward(self.instance(arguments)?, "brush", params)
+            }
             "studio_move_layer" => {
                 forward(self.instance(arguments)?, "move_layer", arguments.clone())
             }
