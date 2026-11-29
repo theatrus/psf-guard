@@ -14,12 +14,16 @@
 //! - [`image_steps`]: the contract of a step on an image: shapes, regions
 //!   and sample domains.
 //! - [`image_io`]: reading a FITS or XISF frame, on one physical scale.
+//! - `noise_model` (with the `noise-model` feature): Seiza's learned noise
+//!   model as a processing tool, through ONNX Runtime.
 //! - [`studio_frames`]: a frame on disk as a region reader for a store.
 
 pub mod channels;
 pub mod color;
 pub mod image_io;
 pub mod image_steps;
+#[cfg(feature = "noise-model")]
+pub mod noise_model;
 pub mod prepare;
 pub mod studio;
 pub mod studio_frames;

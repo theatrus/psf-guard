@@ -4672,12 +4672,15 @@ name = "psf-studio-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "half",
+ "rayon",
  "seiza-background",
  "seiza-compose",
  "seiza-deconvolution",
  "seiza-fits",
  "seiza-image-io",
+ "seiza-model",
  "seiza-stacking",
  "seiza-stretch",
  "seiza-xisf",

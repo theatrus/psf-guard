@@ -247,6 +247,16 @@ is one more provider and an engine behind the same interface.
   with `steps::identity_json`, which writes each step as `{tool,
   parameters}`: color jobs, stretches and emission inputs keep the ids they
   had before providers.
+- **The model's code is shared with PSF Studio.** The model through
+  `seiza-model` (`SeizaEngine`), where its downloads are found (`Config`),
+  what identifies a run (`Identity`) and the step's amounts are in
+  `crates/psf-studio-core/src/noise_model.rs`, behind that crate's
+  `noise-model` feature. `remote_work::noise_model` re-exports them at the
+  paths PSF Guard uses and keeps what is PSF Guard's: the worker task, its
+  `ComputePool` and the downloads. PSF Studio runs the same engine in its
+  own process through `NoiseModel`, on a pool of its own threads, and reads
+  the same `noise-model` folder, so a model PSF Guard downloaded runs in
+  both. `Config::program` is the program its messages name.
 - **Downloads.** Neither side fetches anything by itself. The server's
   download is a tracked job (`server/noise_model.rs`) with a row in the job
   line; a worker's is `psf-guard-cli noise-model download` or the desktop

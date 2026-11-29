@@ -40,6 +40,8 @@ seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "dbc210
 seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
+# The noise model, which PSF Studio runs in its own process.
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "dbc210612d09ea1d1dc3f757a4df9bbf38453ff3" }
 
 [profile.release]
 debug = 1

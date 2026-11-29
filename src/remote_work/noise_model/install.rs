@@ -114,36 +114,15 @@ pub struct RuntimeInstall {
     pub already_installed: bool,
 }
 
-/// The file that says which folder holds the ONNX Runtime in use. A new
-/// download goes to a folder of its own and this file is switched to it, so
-/// a library a process has open is never deleted from under it.
-pub(super) const CURRENT: &str = "onnxruntime.current";
-/// Starts the name of each folder a download unpacks into.
-const INSTALL_PREFIX: &str = "onnxruntime-";
+/// The file that says which folder holds the ONNX Runtime in use, the
+/// start of each install folder's name, and the readers of both: shared
+/// with PSF Studio, which finds the same download.
+pub use psf_studio_core::noise_model::installed_version;
+pub(super) use psf_studio_core::noise_model::{current_folder, CURRENT, INSTALL_PREFIX};
 /// Starts the name of a folder a download is unpacking into.
 const STAGING_PREFIX: &str = ".unpack-";
 /// Ends the name of an archive being downloaded.
 const PART_SUFFIX: &str = ".part";
-
-/// The folder of the ONNX Runtime in use, when a download installed one.
-pub(super) fn current_folder(folder: &Path) -> Option<PathBuf> {
-    let name = std::fs::read_to_string(folder.join(CURRENT)).ok()?;
-    let name = name.trim();
-    // The file gives a folder beside it, never a path.
-    (name.starts_with(INSTALL_PREFIX) && !name.contains(['/', '\\'])).then(|| folder.join(name))
-}
-
-/// The release a download installed in `folder`, when its library is there.
-pub fn installed_version(folder: &Path) -> Option<String> {
-    let current = current_folder(folder)?;
-    current.join(LIBRARY_FILE).is_file().then_some(())?;
-    Some(
-        std::fs::read_to_string(current.join("VERSION"))
-            .ok()?
-            .trim()
-            .to_string(),
-    )
-}
 
 /// Remove what earlier downloads left: archives and unpack folders of a
 /// download that was stopped or crashed, and installs no longer in use. A
@@ -918,6 +897,7 @@ mod tests {
             onnxruntime: None,
             folder: folder.path().to_path_buf(),
             use_gpu: true,
+            program: "PSF Guard".into(),
         };
         let library = install(folder.path(), "a", b"first").unwrap();
         let release = Release {

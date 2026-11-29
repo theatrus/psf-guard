@@ -24,7 +24,7 @@ seiza-stretch = "0.5.0"
 serde_json = "1"
 png = "0.17"
 # The document model, image steps and frame reading, shared with PSF Guard.
-psf-studio-core = { path = "../../crates/psf-studio-core" }
+psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"
