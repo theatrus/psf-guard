@@ -6,6 +6,19 @@
 
 ## Changes
 
+- Choose where the server keeps each database's PSF Studio files: its
+  pictures and their history, files saved from an external editor, image
+  files that layers show, and exports. **Settings › [database] › Database &
+  files › Edit database › PSF Studio files** shows the folder in use and
+  how many pictures and exports it holds. To use another folder, enter it,
+  click **Preview move** to see how many files and how much data would
+  move, then **Move files**. PSF Guard copies the files before it removes
+  them from the old folder, never overwrites a file, and offers **Finish
+  move** or **Undo move** if a move stops part way. Your current setup
+  keeps its folder; you do not need to do anything. Changing a database's
+  URL name no longer leaves its PSF Studio pictures in the old name's
+  folder.
+
 - PSF Studio has two new adjustment layers under **Add › Adjustment**
   that change the large-scale brightness of a picture and keep its fine
   detail. Each takes a mask and an opacity like any adjustment layer, and

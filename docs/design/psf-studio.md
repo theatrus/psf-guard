@@ -540,10 +540,16 @@ back as one.
 
 ##### How the server stores a document
 
-- **Where.** A folder per document below the database slug:
-  `studio/<db slug>/<document id>/`. The folder sits next to PSF Guard's
-  other owned data, not in a cache directory, so cache cleanup never removes
-  it. Nothing is written to the Target Scheduler database.
+- **Where.** Each database has one Studio folder, with a folder per
+  document in it: `<Studio folder>/<document id>/`, and the files in
+  `<Studio folder>/files/`. The default Studio folder is
+  `studio-documents/<db slug>/` beside the database registry. Settings can
+  choose another folder per database (`studio_dir` on the registry entry);
+  see “The Studio folder and moving it”. The folder is not a cache
+  directory, so cache cleanup never removes it. Nothing is written to the
+  Target Scheduler database. When a database's slug changes, its default
+  folder is renamed with it; if the rename fails, the registry keeps the
+  old folder as the chosen one.
 - **The record**: the document id, its name, the project and target, the
   channel stacks it was made from with their source fingerprints, the
   current revision, who saved each revision and when, and the color card it
@@ -554,10 +560,72 @@ back as one.
   edited file refers to. A person can open an earlier revision from the
   document list.
 - **Files** are stored once by content hash (SHA-256): the edited file,
-  exports and previews. A revision names the files it uses. Uploading a file
-  the server already has costs one request.
+  the image files a picture's layers show, exports and previews. A revision
+  lists each file it uses as `{ role, sha256, name }`, so Studio fetches a
+  file by its hash and reads what it is for from the record. The server
+  keeps no list of roles: Studio chooses them, and a role is any line of
+  text up to 64 characters. A file may be up to 8 GB. Uploading a file the
+  server already has costs one request.
+- **How long a file is kept.** A file stays while a kept revision, a
+  revision's preview or an export uses it. Dropping a revision beyond the
+  last 50 removes a file only when no kept revision of any document and no
+  export uses it. A file no revision uses yet is kept for an hour, the time
+  between an upload and the save that uses it.
 - **Writes** go to a temporary file and are renamed into place, as other
   generated files are.
+
+##### The Studio folder and moving it
+
+`GET /api/db/{db}/studio-home` returns the folder in use, the default
+folder, how many pictures, exports and bytes the folder holds, and a move
+that is running or stopped. Settings shows it under **Database & files ›
+Edit database › PSF Studio files**. The routes that change the folder need
+`--allow-database-management`; a Studio token cannot call them.
+
+Choosing another folder moves the files. PSF Guard moves them and does not
+read two folders, so a database's pictures are always in one place:
+
+1. `POST /studio-home/preview { folder }` counts the files and bytes the
+   move would copy, the files the new folder already holds with the same
+   contents, and the files it holds with other contents (conflicts). It
+   writes nothing. A folder that cannot be used is refused with a message
+   that shows the folder and the reason: a relative path, a folder the
+   server cannot create or write to, a folder inside the folder in use, or
+   another database's Studio folder. A blank folder means the default one.
+2. `POST /studio-home/move { folder }` starts a job, with a row in the job
+   line. The move does not start while there is a conflict or too little
+   free space.
+3. The job copies every file to the new folder through a temporary file
+   that is renamed into place. The old folder is only read, stays whole and
+   stays in use: Studio opens pictures from it. A save, an upload, a rename
+   or a delete is answered 503 until the move ends, so no file is written
+   to the old folder after the copy passed it.
+4. When every file is copied, the job writes the new folder to the
+   registry and switches the running server to it while it holds the lock
+   every Studio document request takes. A request reads one whole folder or
+   the other.
+5. The job removes from the old folder each file the new folder holds with
+   the same contents, then the folders left empty.
+
+A file already in the new folder is never overwritten. A file under
+`files/` with the same name and size is the same file, because its name is
+its hash; a record or a revision is compared byte by byte.
+
+The job keeps a journal at `studio-documents/<db slug>.move.jsonl` beside
+the registry: the old and new folders, then one line for each file before
+the job writes it. `POST /studio-home/move/stop` ends the job after the
+file it is copying. After a stop, a failure or a server restart, Settings
+offers two actions:
+
+- **Finish move** (`POST /studio-home/move` with the same folder) copies
+  what is missing, and copies again a record that a save changed since.
+- **Undo move** (`POST /studio-home/move/undo`) removes from the new folder
+  the files the journal lists. A file that was there before the move is not
+  in the journal and stays.
+
+If the server stops after the switch, the journal's new folder is the
+folder in use, and **Remove old copies** finishes step 5. A database's slug
+cannot change while a journal exists.
 
 ##### Endpoints
 

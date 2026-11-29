@@ -48,6 +48,10 @@ named `other.auth.json` and so on.
 | `remote-sync-audit.jsonl` | The record of remote sync actions, in the cache folder |
 | `remote-sync-latest.json` | Each database's latest Sync actions, for the Live page, in the cache folder |
 
+A backup does not include the files PSF Studio saves to a database. To
+back them up, copy the folder shown in
+[Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
+
 ### Catalogs
 
 Each registered Target Scheduler catalog, with the `psf_guard_*` tables PSF

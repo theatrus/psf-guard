@@ -660,6 +660,59 @@ An editor also has:
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.
 
+### Where the server keeps PSF Studio files
+
+Each database has one folder on the server for the files PSF Studio saves
+to it. The folder holds what PSF Studio cannot make again:
+
+- each picture and its history (the last 50 revisions, and every revision
+  an export was made from);
+- files saved from an external editor;
+- image files that a picture's layers show;
+- exports, and the small preview of each picture.
+
+Tile stores and tool results are not kept there. PSF Studio makes them
+again when it opens a picture.
+
+To see the folder, open **Settings**, choose the database, open **Database
+& files** and click **Edit database**. **PSF Studio files** shows the
+folder in use, and how many pictures and exports it holds and their size.
+The default folder is `studio-documents/<database>/` beside PSF Guard's
+settings file. An existing setup keeps using it; you do not need to do
+anything.
+
+To move the files to another folder, on a server that allows database
+management:
+
+1. Enter the new folder in **Move PSF Studio files to** and click **Preview
+   move**. The preview shows how many files and how much data the move would
+   copy. Nothing is moved yet.
+2. Click **Move files**. The header's job list shows the move's progress.
+3. Wait for the move to finish. The database then uses the new folder, and
+   PSF Guard removes the files from the old one.
+
+While the files move, PSF Studio can open this database's pictures but
+cannot save to it: the server refuses the save and explains why. Save again
+when the move finishes.
+
+PSF Guard copies each file to the new folder before it removes the file
+from the old one, and never overwrites a file that is already in the new
+folder. When the new folder holds a file of the same name with different
+contents, the preview shows which file, and the move does not start. Choose
+an empty folder.
+
+If a move stops part way, because you clicked **Stop move** or the server
+stopped, the files are still in the old folder and the database still uses
+them. **PSF Studio files** then offers **Finish move**, which copies the
+rest, and **Undo move**, which removes the copied files from the new
+folder.
+
+To go back to the default folder, leave the field blank, then preview and
+move as before.
+
+A backup does not include PSF Studio files. Copy the folder in use to back
+them up.
+
 ### From the command line
 
 `psf-guard studio` prepares a target's picture without PSF Studio's panel.

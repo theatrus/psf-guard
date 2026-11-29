@@ -105,7 +105,10 @@ control. The selected page includes the database name.
     template filter's bandpass, so a template for `Ha` runs on a wheel
     filter named `H-alpha`.
 - **Database & files** contains database paths, image folders and maintenance.
-  Click **Edit database** to change the name and paths.
+  Click **Edit database** to change the name and paths. **PSF Studio
+  files**, in the same form, shows the folder that holds this database's
+  PSF Studio pictures and exports, and moves them to another folder; see
+  [Where the server keeps PSF Studio files](STACKING_PREVIEWS.md#where-the-server-keeps-psf-studio-files).
 - **Import** contains editable scan rules, automatic-import settings and
   import previews. Exclusion and include patterns are editable directly;
   there is no separate Edit step.
