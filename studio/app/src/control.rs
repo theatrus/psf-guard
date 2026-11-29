@@ -639,6 +639,9 @@ impl Studio {
                 }
             }
             "set_layer" => self.control_set_layer(params),
+            // The processing tools this computer has, as the Tools
+            // controls list them, and where rc-astro was found.
+            "tools" => Ok(self.control_tools()),
             "run_tools" => {
                 if let Some(why) = self.cannot_run() {
                     Err(why.to_string())
@@ -650,6 +653,12 @@ impl Studio {
                         "queued": self.run_is_queued(),
                     }))
                 }
+            }
+            // Stops the run in hand, as Stop in the top bar does.
+            "stop_run" => {
+                let running = self.is_running();
+                self.stop_run();
+                Ok(json!({ "was_running": running }))
             }
             "setup" => {
                 // Shows Setup over the canvas, or the canvas again.

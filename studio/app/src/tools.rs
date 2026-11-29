@@ -1303,6 +1303,34 @@ impl Studio {
         self.tools.host.clone()
     }
 
+    /// What the control socket's `tools` answers: each tool as the Tools
+    /// controls list it, with why it cannot run when it cannot, whether
+    /// the list has been read yet, and where rc-astro was found.
+    pub(super) fn control_tools(&self) -> serde_json::Value {
+        let tools: Vec<serde_json::Value> = self
+            .tools
+            .tools
+            .iter()
+            .map(|tool| {
+                serde_json::json!({
+                    "key": tool.key,
+                    "category": tool.category,
+                    "name": tool.name,
+                    "settings": tool
+                        .schema
+                        .as_ref()
+                        .map(|schema| schema.parameters.len()),
+                    "unavailable": tool.unavailable,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "listed": !tools.is_empty(),
+            "rc_astro": self.tools.host.rc_astro(),
+            "tools": tools,
+        })
+    }
+
     /// Whether a new run may start; when it may not, the top bar says why.
     fn may_start_run(&mut self) -> bool {
         if self.tools.quitting {

@@ -303,6 +303,16 @@ fn tools() -> Value {
             }), &["input", "category"]),
         },
         {
+            "name": "studio_stop_run",
+            "description": "Stops the run in hand, as Stop in the top bar does: the tool running is ended, the store and the picture stay as they were, and what finished is kept for the next run.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_tools",
+            "description": "Lists the processing tools this computer has, as Studio's Tools controls list them: each provider with its kind, how many settings it has, and why it cannot run when it cannot; and where the rc-astro program was found.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
             "name": "studio_run_tools",
             "description": "Runs every input's processing tools and prepares the store again, as Run tools does.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
@@ -509,6 +519,8 @@ impl Server {
                 json!({ "kind": arguments["kind"] }),
             ),
             "studio_set_tool" => forward(self.instance(arguments)?, "set_tool", arguments.clone()),
+            "studio_stop_run" => forward(self.instance(arguments)?, "stop_run", json!({})),
+            "studio_tools" => forward(self.instance(arguments)?, "tools", json!({})),
             "studio_run_tools" => forward(self.instance(arguments)?, "run_tools", json!({})),
             "studio_wait_idle" => {
                 let pid = self.instance(arguments)?;

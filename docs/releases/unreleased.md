@@ -6,6 +6,14 @@
 
 ## Changes
 
+- PSF Studio runs the processing tools and prepares pictures itself. You
+  no longer need PSF Guard installed on the same computer to open a
+  target from a server, to use **Run tools**, or to run BlurXTerminator,
+  NoiseXTerminator and StarXTerminator; RC-Astro's tools need RC-Astro's
+  `rc-astro` program, and the Tools controls say when it or a license is
+  missing. A picture whose tools this computer cannot run still opens,
+  with those tools listed under **Run tools**. PSF Studio's own disk image
+  and the copy inside PSF Guard are the same app.
 - The Windows Setup EXE and MSI install PSF Studio with PSF Guard. Open it
   from the Start menu or use **Open in PSF Studio** from a target's stacks.
   Studio opens, edits, and exports stack files. It uses Windows keyboard

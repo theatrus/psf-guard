@@ -376,10 +376,9 @@ that person's role.
     picture's sources folder and not downloaded.
   - Only the remaining stacks are downloaded, with progress, then the
     reference frame's plate solve unless the folder has this revision's.
-  - The store is then prepared by `psf-guard studio-prepare` when PSF
-    Guard is on this computer, which also runs the document's tools and
-    the color calibration, and in Studio (`prepare_store` with no tools)
-    when it is not. A new picture's document is named after the target.
+  - The store is then prepared in Studio (`local_tools::prepare`), with
+    the document's tools run on this computer. A new picture's document
+    is named after the target.
 
   Timed against a stand-in server with M 27's six 104 MB stacks: a
   reopen after one stack was rebuilt downloaded that one stack, and a new
@@ -2608,10 +2607,10 @@ A tool takes seconds to minutes on a whole stack, so it is not live.
 Studio runs the tools when a document's store is prepared, and keeps each
 result.
 
-- **Shared step.** `color_steps::run_tool_chain` runs one chain on one
-  linear image, and `color_steps::ToolChain::resolve` fills in a chain's
-  settings and cache ids. PSF Guard's color previews call the same
-  function; their behavior is unchanged. A provider is chosen by its key,
+- **Shared step.** `psf_studio_core::tools::chain::apply_chain` runs one
+  chain on one linear image, and `tools::host::ToolChain::resolve` fills
+  in a chain's settings and cache ids. PSF Guard's color previews call
+  the same functions through `color_steps`; their behavior is unchanged. A provider is chosen by its key,
   so a Seiza model and an RC-Astro tool go the same way.
 - **Preparing a store.** `psf-guard studio-sources --apply <document>`
   runs the Linear steps that change the inputs in the document's order.
@@ -2639,19 +2638,44 @@ so Before and after and Wipe compare the input before and after it.
 
 ### Choosing and running tools from Studio
 
-The app does not run a tool itself, and does not link PSF Guard's server
-code. It works through two commands of the `psf-guard` program, so a web
-canvas could do the same through the server:
+Until 2026-11-28 the app ran no tool itself: it started the `psf-guard`
+program for the list of tools (`studio-tools`), for preparing a store
+(`studio-prepare`) and for one tool on a layer or the picture
+(`studio-tool`). It now does each in its own process, and needs no
+`psf-guard` program:
 
-- `psf-guard studio-tools` prints the tools this computer can run, as
-  JSON: each provider with what it does, and its settings with their
-  kinds, defaults and ranges, as the tool itself reports them.
-- `psf-guard studio-prepare --sources <folder> --apply <document>
-  --output <store>` prepares the store again from the channel stacks
-  `studio-sources` downloaded, with no server. `studio-sources` now writes
-  a `sources.json` beside the stacks for this.
+- `crates/psf-studio-core/src/tools` holds what both programs run: the
+  categories and providers (`steps`), a chain of tools over one image with
+  the cache of each step's result (`chain`), deconvolution with its cache
+  (`deconvolution`), finding the `rc-astro` program (`rc_astro_program`),
+  and what offers and runs the tools (`host`).
+- A `ToolHost` gives a provider's schema, or why it cannot run, and runs
+  one step. PSF Guard's workers are one host. `LocalHost` is the tools on
+  this computer: RC-Astro's through Seiza's `RcAstroCli`, found in
+  `PSF_GUARD_RC_ASTRO`, on the `PATH` or in the installers' own folders,
+  and any other provider through a `ToolEngine` registered with it. Seiza's
+  noise model is listed as not running in Studio until its engine is
+  registered.
+- On a host, `list_tools` gives the list a person chooses from,
+  `HostTools` runs a document's tools while a store is prepared, and
+  `run_tool` runs one tool on one image. The `psf-guard` commands of the
+  same names print and run the same things on PSF Guard's workers.
+- Results are kept where they were, under the picture's sources folder
+  (`stack-previews/rc-astro` and `stack-previews/deconvolution`) and under
+  the same identities, so a tool that ran through `psf-guard` before is
+  not run again.
 
-In the app, started with `--psf-guard <path>`:
+Studio reads the tool list on a thread when it starts. **Run tools**
+saves the document and prepares the store again on a thread of Studio's
+(`local_tools::prepare_again`): the stacks the sources folder lists
+(`prepare::stacks_of_sources`), the document's tools and deconvolutions
+on this computer, then the backgrounds and stretches. **Stop** ends the
+tool in hand through the run's cancel signal. A picture opened from files
+or a server whose tools this computer cannot run opens with those tools
+still to run. Color calibration goes through `studio/app/src/calibrate.rs`
+and does not calibrate yet.
+
+In the app:
 
 - An input's controls list one choice per kind of tool: Sharpening, Noise
   reduction and Star removal, each **None** or one of the providers the
@@ -2660,8 +2684,8 @@ In the app, started with `--psf-guard <path>`:
   tool's own list.
 - Each choice is a tool step of the input, which PSF Guard's settings
   read back as the input's chain (`input_rc_astro`).
-- **Run the tools** saves the document, runs `studio-prepare`, shows the
-  tool and its progress as it goes, and has the canvas draw the new store
+- **Run the tools** saves the document, prepares the store again, shows
+  the tool and its progress as it goes, and has the canvas draw the new store
   when it ends, without a restart. A note says when the tools have changed
   since the store was prepared.
 
@@ -2732,8 +2756,8 @@ Such a step runs on what Studio draws there:
 - **Running.** **Run tools** prepares the store first when an input's steps
   changed, then runs these steps in order, each layer's first, then the
   Finish steps: it renders the step's image at full resolution with
-  Seiza's CPU render, as an export does, and has `psf-guard studio-tool`
-  run the tool on it (with the shifted second pass when asked). The
+  Seiza's CPU render, as an export does, and runs the tool on it on this
+  computer (with the shifted second pass when asked). The
   results are kept in `<store>.late/`, named by a digest of the store's
   version, the document up to the step and the tool, so an edit after the
   step keeps the result and an edit before it asks for a new one. A
@@ -3358,25 +3382,21 @@ opening.
   show or hide it, and open a listed picture; `state` has `start_shown`.
 - **Choose stack files…** on the start page asks for stack files and opens
   them. Each file's channel comes from its `FILTER` header with PSF
-  Guard's filter classifier, or from the file's name. When the `psf-guard` program is on
-  the computer, Studio passes the files to `psf-guard studio --file …`,
-  which also runs the processing tools and calibrates colors against Gaia.
-  Without it (built 2026-11-27), Studio prepares the files itself with
-  `psf_studio_core::prepare`, the code `psf-guard` runs: registration,
-  background extraction, continuum subtraction and the layered stretches.
-  The tool and deconvolution steps are left out of the picture's record,
-  so Studio lists them as still to run, and the colors stay uncalibrated,
-  with a note that says why.
+  Guard's filter classifier, or from the file's name. Studio prepares
+  the files itself with `psf_studio_core::prepare`, the code `psf-guard`
+  runs: registration, the document's tools and deconvolutions on this
+  computer, background extraction, continuum subtraction and the layered
+  stretches. The colors stay uncalibrated, with a note that says why.
 - **Shared code.** `crates/psf-studio-core` holds what both programs run:
   the document model and tile store, image steps, frame reading
   (`image_io`), the color steps (registration, background extraction,
   display stretches, continuum fits, the filter classifier), registered
-  channels with their Linear steps, and preparing a store. Processing
-  tools run behind the `LinearTools` trait; PSF Guard implements it on its
-  workers. PSF Guard keeps downloading from a server, plate solving and
-  Gaia color calibration, which it passes to `prepare_store` as a hook.
-  Next: open a server's target without `psf-guard`, then run the tools
-  through Seiza's own runners (`seiza_stacking::external`).
+  channels with their Linear steps, preparing a store, and the
+  processing tools (`tools`). Processing tools run behind the
+  `LinearTools` trait, which `tools::host::HostTools` implements on PSF
+  Guard's workers and on this computer's tools. PSF Guard keeps plate
+  solving and Gaia color calibration, which it passes to `prepare_store`
+  as a hook; Studio's hook is `calibrate.rs`.
 - PSF Guard's color stacks show **Open *target* in PSF Studio**, a link of
   the form `psf-studio://open?server=…&db=…&project=…&target=…`. The
   application registers that scheme (`studio/bundle-macos.sh` writes the
