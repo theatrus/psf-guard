@@ -22,6 +22,12 @@ use super::panes::{CONTROL, SELECTED};
 use super::{SliderId, Studio};
 use gpui::{div, prelude::*, px, rgb, Context, Pixels, SharedString};
 
+/// The widths of a slider row's name and value columns.
+const NAME_COLUMN: f32 = 108.0;
+const VALUE_COLUMN: f32 = 54.0;
+/// The room a row keeps at its end for an eyedropper.
+const PICK_SLOT: f32 = 26.0;
+
 /// How much slower a fine drag moves than the pointer.
 const FINE: f32 = 0.1;
 /// The decimals a drag lands on, and the most a value is shown with.
@@ -272,6 +278,42 @@ impl Studio {
         self.slider_moved(id, 0.0);
     }
 
+    /// One slider's row, in three columns that line up from row to row:
+    /// its name, the slider, and its value at the right. A name too long
+    /// for its column is cut short, so names are kept to a few words.
+    pub(super) fn slider_row(
+        name: SharedString,
+        slider: gpui::AnyElement,
+        value: gpui::AnyElement,
+    ) -> gpui::Div {
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap_2()
+            // Room at the end for an eyedropper, in every row alike.
+            .pr(px(PICK_SLOT))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(NAME_COLUMN))
+                    .text_xs()
+                    .truncate()
+                    .child(name),
+            )
+            .child(slider)
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(VALUE_COLUMN))
+                    .text_xs()
+                    .whitespace_nowrap()
+                    .flex()
+                    .justify_end()
+                    .child(value),
+            )
+    }
+
     /// The label of a slider with no value range of its own: its text,
     /// which a click turns into a field for its number.
     pub(super) fn typed_label(
@@ -279,14 +321,14 @@ impl Studio {
         label: String,
         id: SliderId,
         cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    ) -> (String, gpui::AnyElement) {
         use std::hash::{Hash, Hasher};
         self.slider_labels.borrow_mut().insert(id, label.clone());
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         id.hash(&mut hasher);
         let key = hasher.finish() as usize;
         let Some((start, end, value)) = label_number(&label) else {
-            return div().w(px(104.0)).text_xs().child(label).into_any_element();
+            return (label, div().into_any_element());
         };
         let typing = self
             .slider_entry
@@ -321,6 +363,7 @@ impl Studio {
             }
             None => div()
                 .id(("slider-shown", key))
+                .pl_1()
                 .rounded_sm()
                 .cursor_text()
                 .hover(|number| number.bg(rgb(CONTROL)))
@@ -340,16 +383,17 @@ impl Studio {
                     cx.notify();
                 })),
         };
-        div()
-            .w(px(104.0))
-            .text_xs()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .child(before)
-            .child(number)
-            .child(after)
-            .into_any_element()
+        // The name in its column, and the number with its unit in the
+        // value's.
+        (
+            before.trim_end().to_string(),
+            div()
+                .flex()
+                .items_center()
+                .child(number)
+                .child(div().min_w(px(4.0)).child(after))
+                .into_any_element(),
+        )
     }
 
     /// Starts a drag of the slider `id` with the pointer at `x`. A plain
@@ -504,22 +548,11 @@ impl Studio {
                     cx.notify();
                 })),
         };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .w(px(104.0))
-                    .text_xs()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1()
-                    .child(name.into())
-                    .child(number),
-            )
-            .child(self.slider(id, position, cx))
+        Self::slider_row(
+            name.into(),
+            self.slider(id, position, cx),
+            number.into_any_element(),
+        )
     }
 
     /// A key typed into a slider's value field.

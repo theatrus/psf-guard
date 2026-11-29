@@ -188,7 +188,7 @@
   Before, only the Final picture and a few steps had a histogram.
 - PSF Studio has an eyedropper on settings that are a brightness of the
   picture: a generalized hyperbolic stretch's **Symmetry point**,
-  **Protect shadows below** and **Protect highlights above**, and the
+  **Protect below** and **Protect above**, and the
   **From** and **To** of a mask by brightness. Click the eyedropper at the
   end of the setting's row, then a point of the picture. The setting takes
   the brightness there, as the step receives it.
@@ -215,6 +215,13 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
+- PSF Studio's right pane can be made wider: drag its left edge. Studio
+  remembers the width. Its sliders are laid out in columns, with the
+  name at the left, the slider in the middle and the value at the right,
+  so names and values line up from row to row. Some long names are
+  shorter: **Protect below** and **Protect above** on a generalized
+  hyperbolic stretch, **Knee**, **Core from, σ** and **Core size, px** on
+  a layered HDR stretch, and **Compress from** on a median anchor stretch.
 - PSF Studio's sliders can be set finely. Hold Shift while dragging any
   slider to move it a tenth as far as the pointer. On the sliders shown
   with two decimals (stretch settings, Tone and color, the narrowband
@@ -590,9 +597,9 @@
   half of that, which removes more of the seam pattern.
 - In an HDR picture, a generalized hyperbolic stretch (GHS) in PSF Studio
   has two HDR settings of its own on an input's first Stretch step.
-  **Headroom starts at** is the brightness where the curve leaves its shape
+  **Headroom from** is the brightness where the curve leaves its shape
   for the headroom; set it with the slider or pick it from the picture.
-  **Headroom strength** is how far into the headroom the input's brightest
+  **Headroom amount** is how far into the headroom the input's brightest
   sample goes, from white (0) to the top of the headroom (1). Until you set
   them the stretch follows the picture's Knee as before.
 - PSF Studio has a **History** panel at the bottom of the tree: each edit

@@ -186,6 +186,8 @@ enum Drag {
     Canvas(Point<Pixels>),
     /// The divider of a wipe.
     Divider,
+    /// The left edge of the right pane, which sets its width.
+    Panel,
 }
 
 /// What the canvas draws: the view, the band settings and the strokes.
@@ -1419,6 +1421,8 @@ pub struct Studio {
     /// The setting the next click on the picture sets, while its
     /// eyedropper is armed.
     picking: Option<SliderId>,
+    /// The right pane's width, which a drag of its left edge sets.
+    panel_width: f32,
     /// Where each slider is, as last drawn or set: a fine drag moves from
     /// there.
     slider_positions: RefCell<HashMap<SliderId, f32>>,
@@ -1848,6 +1852,9 @@ impl Studio {
             histogram_log: false,
             histogram_hovered: false,
             picking: None,
+            panel_width: canvas_settings::CanvasSettings::load()
+                .panel_width
+                .unwrap_or(PANEL_WIDTH),
             slider_positions: RefCell::default(),
             slider_ranges: RefCell::default(),
             slider_grab: None,
@@ -2051,7 +2058,7 @@ impl Studio {
         }
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.loupe_on {
             self.point_loupe(event.position);
             cx.notify();
@@ -2070,6 +2077,14 @@ impl Studio {
             }
             Some(Drag::CurvePoint(index)) => {
                 self.curve_dragged(index, event.position);
+                cx.notify();
+            }
+            Some(Drag::Panel) => {
+                let window_width = f32::from(window.viewport_size().width);
+                self.panel_width = canvas_settings::panel_width_for(
+                    window_width - f32::from(event.position.x),
+                    window_width,
+                );
                 cx.notify();
             }
             Some(Drag::Divider) => {
@@ -2163,6 +2178,10 @@ impl Studio {
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // A new width of the right pane is kept for the next start.
+        if matches!(self.drag, Some(Drag::Panel)) {
+            self.keep_panel_width();
+        }
         self.drag = None;
         self.slider_grab = None;
         if let Some(center) = self.protect_from.take() {

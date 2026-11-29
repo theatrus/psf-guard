@@ -8,7 +8,7 @@ use super::panes::{
     amount, amount_in, amount_range, is_drawn, mask_words, new_stretch, operation,
     output_stretch_step, stretch_settings, ADJUSTMENTS, MAX_SKY_FLOOR, PANE, SKY_FLOOR, STRETCHES,
 };
-use super::{SliderId, Studio, Tool, PANEL_WIDTH};
+use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
     balance_colors, channel_label, flow_operations, hue_of, layer_name, level_for_zoom,
@@ -527,7 +527,7 @@ impl Studio {
                     400 + index,
                     cx,
                 )
-                .children(self.pick_button(
+                .children(self.pick_in_row(
                     SliderId::StretchParam(index),
                     index,
                     cx,
@@ -599,7 +599,7 @@ impl Studio {
         let own_hdr = kind == "ghs" && !output && first;
         if own_hdr && self.document.headroom.is_none() {
             block = block.child(Self::heading("HDR")).child(Self::note(
-                "Headroom starts at and Headroom strength shape this stretch above white. They need an HDR picture: turn HDR on in the View toolbar to set them.",
+                "Headroom from and Headroom amount shape this stretch above white. They need an HDR picture: turn HDR on in the View toolbar to set them.",
             ));
         }
         if own_hdr && self.document.headroom.is_some() {
@@ -625,7 +625,7 @@ impl Studio {
                         400 + index,
                         cx,
                     )
-                    .children(self.pick_button(
+                    .children(self.pick_in_row(
                         SliderId::StretchParam(index),
                         index,
                         cx,
@@ -634,12 +634,12 @@ impl Studio {
             }
             block = block
                 .child(Self::note(if own_start {
-                    "This stretch leaves for the headroom at its own Headroom starts at. The picture's Knee does not move it."
+                    "This stretch leaves for the headroom at its own Headroom from. The picture's Knee does not move it."
                 } else {
-                    "This stretch leaves for the headroom at the picture's Knee, until you set Headroom starts at."
+                    "This stretch leaves for the headroom at the picture's Knee, until you set Headroom from."
                 }))
                 .children(Self::help(
-                    "Headroom starts at is a brightness this stretch receives, between its Black point (0) and its White point (1). Up to that brightness the curve is the one the settings above describe. Above it, the curve continues into the picture's headroom with no step or kink, up to the input's brightest sample. A lower start gives a bright core more of the headroom and more contrast there. Headroom strength is how far into the headroom the brightest sample goes: at 1 it reaches the top of the headroom, at 0.5 half of the headroom's stops, and at 0 it ends at white, so nothing in this input is brighter than white.",
+                    "Headroom from is a brightness this stretch receives, between its Black point (0) and its White point (1). Up to that brightness the curve is the one the settings above describe. Above it, the curve continues into the picture's headroom with no step or kink, up to the input's brightest sample. A lower start gives a bright core more of the headroom and more contrast there. Headroom amount is how far into the headroom the brightest sample goes: at 1 it reaches the top of the headroom, at 0.5 half of the headroom's stops, and at 0 it ends at white, so nothing in this input is brighter than white.",
                 ));
             if own_start {
                 let settings = settings.clone();
@@ -855,7 +855,7 @@ impl Studio {
             let row =
                 self.labelled_slider(control.labelled(value), slider, control.position(value), cx);
             block = block.child(if control.key == STARTS_AT {
-                row.children(self.pick_button(slider, 300 + index, cx))
+                row.children(self.pick_in_row(slider, 300 + index, cx))
             } else {
                 row
             });
@@ -2045,11 +2045,11 @@ impl Studio {
                 column()
                     .child(
                         self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx)
-                            .children(self.pick_button(SliderId::RangeLow, 100, cx)),
+                            .children(self.pick_in_row(SliderId::RangeLow, 100, cx)),
                     )
                     .child(
                         self.labelled_slider(to, SliderId::RangeHigh, high.min(1.0), cx)
-                            .children(self.pick_button(SliderId::RangeHigh, 101, cx)),
+                            .children(self.pick_in_row(SliderId::RangeHigh, 101, cx)),
                     )
                     .child(self.labelled_slider(
                         format!("Softness {feather:.2}"),
@@ -2947,7 +2947,7 @@ impl Studio {
         div()
             .id("inspector")
             .flex_none()
-            .w(px(PANEL_WIDTH))
+            .w(px(self.panel_width))
             .h_full()
             .overflow_y_scroll()
             .flex()

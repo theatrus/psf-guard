@@ -345,7 +345,7 @@ pub(super) fn is_hdr_setting(key: &str) -> bool {
 }
 
 /// The value the slider of a generalized hyperbolic stretch's HDR setting
-/// `key` shows. A stretch with no **Headroom starts at** of its own leaves
+/// `key` shows. A stretch with no **Headroom from** of its own leaves
 /// its SDR shape at the picture's `knee`, so the slider shows the
 /// brightness where the stretch's curve reaches that knee. **Headroom
 /// strength** is 1 until it is set.
@@ -391,15 +391,10 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
             ("target_background", "Background", 0.05, 0.5),
             ("aggressiveness", "Black point", 0.0, 1.0),
             ("contrast_recovery", "Contrast", 0.0, 1.0),
-            ("knee", "Lift above white starts at", 0.5, 0.95),
+            ("knee", "Knee", 0.5, 0.95),
             ("core_compression", "Core compression", 0.0, 1.0),
-            (
-                "core_threshold",
-                "Compression starts at, sigmas",
-                10.0,
-                500.0,
-            ),
-            ("core_scale", "Compressed structure, pixels", 2.0, 64.0),
+            ("core_threshold", "Core from, σ", 10.0, 500.0),
+            ("core_scale", "Core size, px", 2.0, 64.0),
             ("sky_floor", "Sky floor", 0.0, 0.5),
         ],
         "auto-mtf" => &[
@@ -408,22 +403,22 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
         ],
         "median-anchor" => &[
             ("target_median", "Background", 0.05, 0.5),
-            ("black_point_sigma", "Black point, sigmas", 0.5, 6.0),
+            ("black_point_sigma", "Black point, σ", 0.5, 6.0),
             ("curves_boost", "Curves boost", 0.0, 0.9),
             ("hdr_amount", "Highlight compression", 0.0, 1.0),
-            ("hdr_knee", "Compression starts at", 0.3, 0.95),
+            ("hdr_knee", "Compress from", 0.3, 0.95),
         ],
         "ghs" => &[
             ("stretch_factor", "Stretch factor", 0.0, 10.0),
             ("local_intensity", "Local intensity", -5.0, 15.0),
             ("symmetry_point", "Symmetry point", 0.0, 1.0),
-            ("protect_shadows", "Protect shadows below", 0.0, 1.0),
-            ("protect_highlights", "Protect highlights above", 0.0, 1.0),
+            ("protect_shadows", "Protect below", 0.0, 1.0),
+            ("protect_highlights", "Protect above", 0.0, 1.0),
             ("black", "Black point", 0.0, 0.5),
             ("white", "White point", 0.5, 1.0),
             // The HDR settings: see `is_hdr_setting`.
-            (GHS_HEADROOM_START, "Headroom starts at", 0.0, 1.0),
-            (GHS_HEADROOM_STRENGTH, "Headroom strength", 0.0, 1.0),
+            (GHS_HEADROOM_START, "Headroom from", 0.0, 1.0),
+            (GHS_HEADROOM_STRENGTH, "Headroom amount", 0.0, 1.0),
         ],
         "linear" => &[
             ("black", "Black point", 0.0, 0.5),
@@ -4245,12 +4240,8 @@ impl Studio {
         value: f32,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(self.typed_label(label, id, cx))
-            .child(self.slider(id, value, cx))
+        let (name, shown) = self.typed_label(label, id, cx);
+        Self::slider_row(name.into(), self.slider(id, value, cx), shown)
     }
 
     /// One line that is always on screen: what is being edited, what it
@@ -4884,6 +4875,7 @@ impl Render for Studio {
                                     ),
                             ),
                     )
+                    .child(self.panel_edge(cx))
                     .child(self.inspector(cx))
                     .when(self.start_shown(), |area| area.child(self.start_page(cx)))
                     // Settings covers the start page too.

@@ -1,5 +1,6 @@
-//! What Studio remembers about its canvas, in `canvas.json` in its
-//! settings folder.
+//! What Studio remembers about its canvas and its window, in `canvas.json`
+//! in its settings folder: the precision the canvas holds samples at, and
+//! the width a person dragged the right pane to.
 //!
 //! The canvas holds each input's samples on the GPU as half floats, which
 //! keep about three significant digits. That is finer than a display
@@ -16,11 +17,29 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// The canvas's settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct CanvasSettings {
     /// Whether the canvas holds its samples as 32-bit floats.
     #[serde(default)]
     pub float_tiles: bool,
+    /// The right pane's width, once a person has dragged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_width: Option<f32>,
+}
+
+/// The narrowest the right pane goes, and the most of the window it takes.
+const NARROWEST_PANEL: f32 = 280.0;
+const WIDEST_SHARE: f32 = 0.5;
+
+/// A width for the right pane that a drag asks for, kept between the
+/// narrowest its controls fit in and half the window.
+pub(super) fn panel_width_for(asked: f32, window: f32) -> f32 {
+    let widest = (window * WIDEST_SHARE).max(NARROWEST_PANEL);
+    if asked.is_finite() {
+        asked.clamp(NARROWEST_PANEL, widest)
+    } else {
+        NARROWEST_PANEL
+    }
 }
 
 fn file() -> PathBuf {
@@ -56,6 +75,41 @@ impl CanvasSettings {
 }
 
 impl Studio {
+    /// Keeps the right pane's width for the next start.
+    pub(super) fn keep_panel_width(&mut self) {
+        self.canvas_settings.panel_width = Some(self.panel_width);
+        if let Err(error) = self.canvas_settings.write(&file()) {
+            self.say(&format!("The pane's width was not saved: {error}"));
+        }
+    }
+
+    /// The left edge of the right pane: a drag of it sets the pane's
+    /// width.
+    pub(super) fn panel_edge(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("panel-edge")
+            .flex_none()
+            .w(gpui::px(5.0))
+            .h_full()
+            .cursor_col_resize()
+            .bg(rgb(super::panes::BACKGROUND))
+            .hover(|edge| edge.bg(rgb(super::panes::SELECTED)))
+            .role(gpui::Role::Splitter)
+            .aria_label("Width of the right pane")
+            .tooltip(super::top_bar::tip(
+                "Pane width",
+                "Drag to make the right pane wider or narrower.",
+            ))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.drag = Some(super::Drag::Panel);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    }
+
     /// Whether the canvas holds 32-bit samples now.
     pub(super) fn canvas_is_float(&self) -> bool {
         self.canvas.read(|shared| shared.readout.float_tiles)
@@ -131,10 +185,19 @@ mod tests {
         // Nothing kept yet, or a file that is not settings: the defaults.
         assert_eq!(CanvasSettings::read(&path), CanvasSettings::default());
         assert!(!CanvasSettings::default().float_tiles);
-        let chosen = CanvasSettings { float_tiles: true };
+        let chosen = CanvasSettings {
+            float_tiles: true,
+            panel_width: Some(412.0),
+        };
         chosen.write(&path).unwrap();
         assert_eq!(CanvasSettings::read(&path), chosen);
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(CanvasSettings::read(&path), CanvasSettings::default());
+        // A dragged width stays between the narrowest and half the window.
+        assert_eq!(panel_width_for(400.0, 1600.0), 400.0);
+        assert_eq!(panel_width_for(100.0, 1600.0), NARROWEST_PANEL);
+        assert_eq!(panel_width_for(1500.0, 1600.0), 800.0);
+        assert_eq!(panel_width_for(900.0, 400.0), NARROWEST_PANEL);
+        assert_eq!(panel_width_for(f32::NAN, 1600.0), NARROWEST_PANEL);
     }
 }

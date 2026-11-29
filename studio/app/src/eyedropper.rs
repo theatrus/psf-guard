@@ -200,6 +200,24 @@ impl Studio {
         )
     }
 
+    /// The eyedropper of `slider` at the end of its slider row, in the
+    /// place every row keeps for one, so the values of rows with and
+    /// without an eyedropper line up.
+    pub(super) fn pick_in_row(
+        &self,
+        slider: SliderId,
+        key: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        Some(
+            div()
+                .absolute()
+                .right_0()
+                .top_0()
+                .child(self.pick_button(slider, key, cx)?),
+        )
+    }
+
     /// What the line above the canvas says while a pick is armed.
     pub(super) fn picking_words(&self) -> Option<String> {
         let label = self.pickable(self.picking?)?;

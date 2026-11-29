@@ -2521,6 +2521,13 @@ Studio is first idle.
 
 #### Sliders
 
+A slider's row has three columns that line up from row to row
+(`slider_row`): its name, the slider, and its value at the right, with
+room kept at the end of every row for an eyedropper. A name too long for
+its column is cut short, so names are a few words. The right pane's left
+edge drags to set the pane's width, between 280 points and half the
+window; the width is kept in `canvas.json`.
+
 A drag moves a slider with the pointer; with Shift held it moves a tenth
 as far and carries on from where the slider is (`sliders.rs`). A slider of
 a number over a straight scale (`value_slider`: stretch settings, Tone and
@@ -2540,7 +2547,7 @@ The value is set to the digits the label shows.
 
 A setting that is a brightness of the picture has an eyedropper button at
 the end of its row (`eyedropper.rs`): a generalized hyperbolic stretch's
-Symmetry point, Protect shadows below and Protect highlights above, and
+Symmetry point, Protect below and Protect above, and
 the From and To of a mask by brightness. The button arms the pick, the
 line above the canvas says so, the next click on the picture sets the
 setting, and Escape gives the pick up.
@@ -2793,7 +2800,7 @@ A generalized hyperbolic stretch has HDR settings of its own (Seiza's
 `HdrTail::resolve`). On an input's first Stretch step, while HDR is on, a
 GHS stretch shows them under **HDR** in place of the Knee:
 
-- **Headroom starts at**, 0 to 1, is a brightness the stretch receives,
+- **Headroom from**, 0 to 1, is a brightness the stretch receives,
   between its Black point (0) and its White point (1), like the Symmetry
   point, so its eyedropper sets it from the picture. Up to that brightness
   the curve is the GHS curve. Above it the curve continues into the headroom
@@ -2802,7 +2809,7 @@ GHS stretch shows them under **HDR** in place of the Knee:
   the brightness where the curve reaches that Knee. Once set, it takes the
   Knee's place for this stretch: the two never both apply. **Use the
   picture's Knee** removes it.
-- **Headroom strength**, 0 to 1 (1 to start), is the share of the picture's
+- **Headroom amount**, 0 to 1 (1 to start), is the share of the picture's
   headroom, in stops, that the input's brightest sample reaches: 1 reaches
   the top, 0.5 half of the stops, and at 0 the sample ends at white and
   nothing in the input is brighter than white.
@@ -4177,7 +4184,7 @@ Gaps to fix, roughly in the order they got in the way:
   cache returned a key's place in its list as the row, which went wrong
   once a layered stretch had a row after itself; each key keeps its row
   now. The knee is the picture's, not each stretch's, except that a GHS
-  stretch has a **Headroom starts at** and a **Headroom strength** of its
+  stretch has a **Headroom from** and a **Headroom amount** of its
   own since 2026-11-29 (see the HDR paragraph of
   [Output stretches](#output-stretches-2026-11-26)).
 - [x] **Stars' own stretch and star reduction.** A stars input can take a
