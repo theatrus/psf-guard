@@ -427,7 +427,7 @@ impl Studio {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.view_stretch_open || self.start_shown() {
+        if !self.view_stretch_open || self.start_shown() || self.settings_shown() {
             return None;
         }
         let button = self.view_stretch_button.get();
