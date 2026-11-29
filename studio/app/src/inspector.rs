@@ -84,15 +84,74 @@ impl Studio {
         self.menu(id, label, picks, cx)
     }
 
-    /// The menus that add a step or a tool on top of every layer, as an
-    /// adjustment layer of its own.
-    fn finish_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let picks = FINISH_STEPS
+    /// The layer in hand: the selected layer, or the layer the selected
+    /// edit belongs to. A new adjustment goes right above it.
+    fn layer_in_hand(&self) -> Option<Uuid> {
+        match &self.selected {
+            Row::Layer(layer) | Row::LayerStep { layer, .. } => Some(*layer),
+            _ => None,
+        }
+    }
+
+    /// The part a new layer goes into: the selected group, or the group
+    /// the selected layer is in. `None` puts it on top of every layer.
+    pub(super) fn part_in_hand(&self) -> Option<Uuid> {
+        let layer = self.layer(self.layer_in_hand()?)?;
+        if layer.source == LayerSource::Group {
+            Some(layer.id)
+        } else {
+            layer.group
+        }
+    }
+
+    /// Adds an adjustment layer that holds `step` right above the layer in
+    /// hand, in its group, or on top of every layer when no layer is
+    /// selected, and selects it.
+    fn add_step_layer(&mut self, step: StepRecord) {
+        match self.layer_in_hand() {
+            Some(layer) => {
+                let adjustment = crate::studio_model::adjustment_layer(step);
+                let id = adjustment.id;
+                if self
+                    .document
+                    .insert_layer_above(Some(layer), adjustment)
+                    .is_ok()
+                {
+                    self.selected = Row::Layer(id);
+                }
+            }
+            None => self.selected = Row::Layer(self.document.add_picture_step(step)),
+        }
+    }
+
+    /// The layers list's menu that adds an adjustment layer: exposure,
+    /// curves, saturation and green reduction, an output stretch, or Tone
+    /// and color. It goes right above the selected layer, or on top of
+    /// every layer when no layer is selected.
+    pub(super) fn add_adjustment_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let mut picks: Vec<_> = ADJUSTMENTS
             .iter()
             .enumerate()
-            .map(|(index, (name, accepts))| {
-                let (name, accepts) = (*name, *accepts);
-                Self::pick(name, ("add-finish", index), false, cx, move |this| {
+            .map(|(index, (name, _))| {
+                let name = *name;
+                Self::pick(name, ("add-adjustment", index), false, cx, move |this| {
+                    this.add_adjustment_above(this.layer_in_hand(), name)
+                })
+            })
+            .collect();
+        // The steps of the whole picture that are not plain adjustments.
+        let listed: Vec<&str> = ADJUSTMENTS.iter().map(|(name, _)| *name).collect();
+        for (index, (name, accepts)) in FINISH_STEPS.iter().enumerate() {
+            let (name, accepts) = (*name, *accepts);
+            if listed.contains(&name) {
+                continue;
+            }
+            picks.push(Self::pick(
+                name,
+                ("add-adjustment-step", index),
+                false,
+                cx,
+                move |this| {
                     let step = if name == flow_operations::OUTPUT_STRETCH {
                         output_stretch_step()
                     } else if name == crate::tone_step::OPERATION {
@@ -104,21 +163,19 @@ impl Studio {
                     } else {
                         operation(name, accepts)
                     };
-                    this.selected = Row::Layer(this.document.add_picture_step(step));
-                })
-            })
-            .collect();
-        column()
-            .child(Self::field(
-                "On top",
-                self.menu("add-finish", "Add step", picks, cx),
-            ))
-            .child(Self::field(
-                "",
-                self.tool_menu("add-finish-tool", "Add tool", cx, |this, step| {
-                    this.selected = Row::Layer(this.document.add_picture_step(step));
-                }),
-            ))
+                    this.add_step_layer(step);
+                },
+            ));
+        }
+        self.menu("add-adjustment", "Add adjustment", picks, cx)
+    }
+
+    /// The layers list's menu that adds a processing tool as an adjustment
+    /// layer, right above the selected layer or on top of every layer.
+    pub(super) fn add_tool_menu(&self, cx: &mut Context<Self>) -> gpui::Div {
+        self.tool_menu("add-tool-layer", "Add tool", cx, |this, step| {
+            this.add_step_layer(step)
+        })
     }
 
     /// The narrowband balance: on or off, and its settings, which the canvas
@@ -1073,12 +1130,6 @@ impl Studio {
                     }
                 },
             )))
-            .child(Self::field("", self.adjustment_menu(
-                "adjust-above",
-                "Add above",
-                cx,
-                move |this, name| this.add_adjustment_above(Some(id), name),
-            )))
             .child(Self::field(
                 "Tools",
                 self.tool_menu("layer-tool", "Run a tool on this", cx, move |this, step| {
@@ -1315,7 +1366,6 @@ impl Studio {
             .children(self.star_reduction_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.palette_block(Some(id), cx))
-            .child(Self::field("Layers", self.add_layer_menu(Some(id), cx)))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
             .child(Self::field("Adjust", self.adjustment_menu(
@@ -1332,12 +1382,6 @@ impl Studio {
                         };
                     }
                 },
-            )))
-            .child(Self::field("", self.adjustment_menu(
-                "adjust-above",
-                "Add above",
-                cx,
-                move |this, name| this.add_adjustment_above(Some(id), name),
             )))
             .child(Self::heading("Group"))
             .child(Self::act(
@@ -1914,7 +1958,6 @@ impl Studio {
                 this.selected = Row::Combined;
             }))
             .child(self.order_block(id, cx))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
@@ -2051,14 +2094,6 @@ impl Studio {
             .children(Self::help(
                 "Scales the added layers together so their sum is full scale.",
             ))
-            .child(Self::field("Layers", self.add_layer_menu(None, cx)))
-            .child(Self::field(
-                "Adjust",
-                self.adjustment_menu("adjust-top", "Add on top", cx, |this, name| {
-                    this.add_adjustment_above(None, name)
-                }),
-            ))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
@@ -2085,7 +2120,6 @@ impl Studio {
                 this.document.remove_step(id);
                 this.selected = Row::Combined;
             }))
-            .child(self.finish_menu(cx))
             .into_any_element()
     }
 
@@ -2324,7 +2358,6 @@ impl Studio {
             .child(self.hdr_block(cx))
             .child(self.export_block(cx))
             .child(self.crop_block(cx))
-            .child(self.finish_menu(cx))
             .child(self.junction_block(cx))
             .into_any_element()
     }

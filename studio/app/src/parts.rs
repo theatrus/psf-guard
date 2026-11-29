@@ -341,6 +341,15 @@ impl Studio {
             .gap_1()
             .child(self.menu("recipe", "Recipe", recipes, cx))
             .child(self.menu("add-part", "Add part", kinds, cx))
+            // What goes into the stack is added here, beside the stack: a
+            // layer into the selected part, an adjustment or a tool right
+            // above the selected layer.
+            .child(self.add_layer_menu(self.part_in_hand(), cx))
+            .child(self.add_adjustment_menu(cx))
+            .child(self.add_tool_menu(cx))
+            .children(Self::help(
+                "Add layer puts a layer that shows an input into the selected part, or on top of every layer when no part is selected. Add adjustment and Add tool put an adjustment layer right above the selected layer, or on top of every layer when no layer is selected.",
+            ))
             .when(self.stars_missing() && !self.is_running(), |bar| {
                 bar.child(Self::note(
                     "The stars layers show no stars yet: their inputs' stars have not been removed. Choose the recipe again to remove them with a star removal tool and prepare the store, or give each input a star removal tool and run the tools.",

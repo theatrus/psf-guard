@@ -46,7 +46,10 @@ fn the_recipes_offered_are_those_the_inputs_can_fill() {
         offered(&["ha", "oiii", "sii"]),
         ["Narrowband with its own stars", "Narrowband"]
     );
-    assert_eq!(offered(&["red", "green", "blue"]), ["RGB"]);
+    assert_eq!(
+        offered(&["red", "green", "blue"]),
+        ["RGB with RGB stars", "RGB"]
+    );
     assert!(
         offered(&["red", "green", "blue", "luminance", "ha"]).contains(&"LRGB with emission lines")
     );
@@ -87,6 +90,20 @@ fn a_recipe_makes_its_parts_and_keeps_adjustment_layers_above_them() {
     assert_eq!(stars.blend, BlendMode::Screen);
     assert_eq!(stars.palette.as_ref().unwrap().name, "RGB");
     assert_eq!(document.parts()[0].palette.as_ref().unwrap().name, "HOO");
+
+    // Red, green and blue with their stars apart: the color part beneath
+    // and the stars over it, with the Star stretch.
+    let rgb = names(&["red", "green", "blue"]);
+    let mut color = Document::new("test");
+    assert!(color.use_recipe(recipe("RGB with RGB stars"), &rgb));
+    let made: Vec<String> = parts(&color).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(made.last().map(String::as_str), Some("RGB stars"));
+    assert_eq!(made.len(), 2);
+    assert!(color
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .any(|step| step.kind.name() == flow_operations::STAR_STRETCH));
 
     // RGB stars bring the Star stretch step, once, and it is listed for
     // the stars of red, green and blue only.

@@ -64,6 +64,16 @@
   icons at the canvas's left edge. A tool that cannot be used with the
   selected row is dimmed, and its tooltip says why. The inspector shows
   the settings of the tool in hand, first when the tool has any.
+- In PSF Studio, layers are added from the layers list. **Add layer**,
+  **Add adjustment** and **Add tool** sit under **Recipe** and **Add
+  part**: a layer goes into the selected part, and an adjustment or a tool
+  goes right above the selected layer, or on top of every layer when no
+  layer is selected. Before, these were menus in the right pane named
+  "Add above" and "Add on top".
+- PSF Studio has a recipe **RGB with RGB stars**: red, green and blue
+  without their stars, and the stars over them with a stretch of their
+  own. Choosing it removes the stars with your star removal tool and adds
+  the Star stretch.
 - PSF Studio's mask brush has an **Opacity**. A stroke painted at 40%
   raises the mask to 40%, evenly along its whole length, so what is behind
   the mask applies at 40% there; with **Erase** it lowers the mask by that

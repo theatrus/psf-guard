@@ -125,7 +125,7 @@ pub struct Recipe {
     pub parts: &'static [PartKind],
 }
 
-pub const RECIPES: [Recipe; 7] = [
+pub const RECIPES: [Recipe; 8] = [
     Recipe {
         name: "Narrowband",
         help: "The narrowband inputs through a palette.",
@@ -145,6 +145,11 @@ pub const RECIPES: [Recipe; 7] = [
         name: "RGB",
         help: "Red, green and blue.",
         parts: &[PartKind::Color],
+    },
+    Recipe {
+        name: "RGB with RGB stars",
+        help: "Red, green and blue without their stars, and the stars over them with a stretch of their own.",
+        parts: &[PartKind::Color, PartKind::ColorStars],
     },
     Recipe {
         name: "LRGB",
