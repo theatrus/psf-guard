@@ -4765,7 +4765,7 @@ impl Render for Studio {
                                         .on_mouse_move(cx.listener(Self::mouse_move))
                                         .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
                                         .on_scroll(cx.listener(Self::scroll))
-                                        .on_pinch(cx.listener(Self::pinch))
+                                        .capture_pinch(cx.listener(Self::pinch))
                                         .child(
                                             canvas(
                                                 move |bounds, _, _| {

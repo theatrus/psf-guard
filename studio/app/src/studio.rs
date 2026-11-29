@@ -2076,7 +2076,15 @@ impl Studio {
     }
 
     /// A trackpad pinch zooms about the point between the fingers.
+    ///
+    /// The listener takes every pinch in the window as it arrives and
+    /// keeps those over the canvas. A listener on the canvas alone hears
+    /// nothing after a key press until the pointer moves, since a pinch
+    /// does not move it.
     fn pinch(&mut self, event: &PinchEvent, _: &mut Window, _: &mut Context<Self>) {
+        if self.setup_open || !self.canvas_bounds.get().contains(&event.position) {
+            return;
+        }
         let anchor = self.to_document(event.position);
         // macOS reports each step of a pinch as the change in scale it adds.
         let factor = (1.0 + f64::from(event.delta)).max(0.01);
