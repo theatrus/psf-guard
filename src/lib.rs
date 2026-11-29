@@ -45,6 +45,7 @@ pub mod star_contours;
 pub mod star_detection;
 pub mod studio_documents;
 pub mod studio_flow;
+pub mod studio_home;
 pub mod studio_sources;
 pub mod sync_client;
 pub mod template_repeats;

@@ -1,0 +1,915 @@
+//! `/api/db/{db}/studio-home`: the folder that holds a database's PSF
+//! Studio files, and the job that moves them when Settings chooses another.
+//! See `crate::studio_home` for the folder, the move and its journal.
+//!
+//! The move is a tracked job with one runner thread per database and a row
+//! in the job line. While it copies, the old folder stays in use and whole:
+//! Studio reads from it, and a save is answered 503 so no file is written
+//! to the old folder after the copy passed it. When every file is copied
+//! the job switches the database to the new folder, in the registry and in
+//! memory, while it holds the lock every Studio document request takes. A
+//! request therefore reads one whole folder or the other, never part of
+//! each.
+//!
+//! Choosing a folder and moving files are behind the database-management
+//! gate. Reading the folder in use is not.
+
+use std::collections::HashMap;
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, Mutex, RwLock};
+
+use axum::{extract::State, Json};
+use serde::{Deserialize, Serialize};
+
+use crate::auth_registry::unix_now;
+use crate::db_registry::DbRegistry;
+use crate::server::api::ApiResponse;
+use crate::server::extract::DbContext;
+use crate::server::handlers::{
+    require_database_management_allowed, require_registry_path, AppError,
+};
+use crate::server::state::AppState;
+use crate::server::storage::relocate::{normalized, overlaps, same_folder};
+use crate::studio_documents::{StudioDocuments, Usage};
+use crate::studio_home::{self, Copied, CopyProgress, Journal, MovePreview};
+
+/// The folder Settings chose for a database's Studio files, shared by
+/// every clone of the database's context. `None` is the default folder
+/// beside the registry.
+#[derive(Clone, Debug, Default)]
+pub struct StudioHome(Arc<RwLock<Option<PathBuf>>>);
+
+impl StudioHome {
+    pub fn chosen(&self) -> Option<PathBuf> {
+        self.0.read().unwrap().clone()
+    }
+
+    pub fn set(&self, folder: Option<PathBuf>) {
+        *self.0.write().unwrap() = folder;
+    }
+}
+
+/// What a running move is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveStage {
+    Copying,
+    /// The database uses the new folder; the old copies are being removed.
+    RemovingOld,
+}
+
+/// A move while it runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunningMove {
+    pub from: PathBuf,
+    pub to: PathBuf,
+    pub stage: MoveStage,
+    pub progress: CopyProgress,
+    pub stop_requested: bool,
+}
+
+#[derive(Default)]
+struct MoveState {
+    running: Option<RunningMove>,
+    /// How the last move ended, for Settings to show until the next one.
+    last_note: Option<String>,
+    last_error: Option<String>,
+}
+
+/// The moves of Studio files under way, by database id.
+#[derive(Default)]
+pub struct StudioHomeMoves(Mutex<HashMap<String, MoveState>>);
+
+impl StudioHomeMoves {
+    fn with<T>(&self, database: &str, change: impl FnOnce(&mut MoveState) -> T) -> T {
+        let mut moves = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        change(moves.entry(database.to_string()).or_default())
+    }
+
+    /// Whether a move of the database's files runs now.
+    pub fn is_running(&self, database: &str) -> bool {
+        self.with(database, |state| state.running.is_some())
+    }
+
+    /// Marks a move as running. `false` when one already runs.
+    pub fn begin(&self, database: &str, from: &FsPath, to: &FsPath, stage: MoveStage) -> bool {
+        self.with(database, |state| {
+            if state.running.is_some() {
+                return false;
+            }
+            state.running = Some(RunningMove {
+                from: from.to_path_buf(),
+                to: to.to_path_buf(),
+                stage,
+                progress: CopyProgress::default(),
+                stop_requested: false,
+            });
+            state.last_note = None;
+            state.last_error = None;
+            true
+        })
+    }
+
+    fn update(&self, database: &str, change: impl FnOnce(&mut RunningMove)) {
+        self.with(database, |state| {
+            if let Some(running) = state.running.as_mut() {
+                change(running);
+            }
+        });
+    }
+
+    fn stop_requested(&self, database: &str) -> bool {
+        self.with(database, |state| {
+            state
+                .running
+                .as_ref()
+                .is_some_and(|running| running.stop_requested)
+        })
+    }
+
+    fn end(&self, database: &str, outcome: Result<String, String>) {
+        self.with(database, |state| {
+            state.running = None;
+            match outcome {
+                Ok(note) => state.last_note = Some(note),
+                Err(error) => state.last_error = Some(error),
+            }
+        });
+    }
+
+    fn running_move(&self, database: &str) -> Option<RunningMove> {
+        self.with(database, |state| state.running.clone())
+    }
+
+    fn last(&self, database: &str) -> (Option<String>, Option<String>) {
+        self.with(database, |state| {
+            (state.last_note.clone(), state.last_error.clone())
+        })
+    }
+
+    /// Every running move, for the job line.
+    pub fn running(&self) -> Vec<(String, RunningMove)> {
+        let moves = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut running: Vec<(String, RunningMove)> = moves
+            .iter()
+            .filter_map(|(database, state)| Some((database.clone(), state.running.clone()?)))
+            .collect();
+        running.sort_by(|left, right| left.0.cmp(&right.0));
+        running
+    }
+}
+
+/// The folder a database's Studio files are in.
+pub fn folder_in_use(
+    state: &AppState,
+    database: &str,
+    home: &StudioHome,
+) -> Result<PathBuf, AppError> {
+    let registry = require_registry_path(state)?;
+    studio_home::folder_in_use(&registry, database, home.chosen().as_deref())
+        .map_err(|error| AppError::BadRequest(error.to_string()))
+}
+
+/// The refusal a save gets while the database's files are being moved.
+pub fn refuse_write_during_move(state: &AppState, database: &str) -> Result<(), AppError> {
+    match state.studio_home_moves.running_move(database) {
+        Some(running) => Err(AppError::Busy(format!(
+            "This database's PSF Studio files are being moved to {}. Nothing was saved: save \
+             again when the move finishes.",
+            running.to.display()
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// A move as Settings shows it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MoveView {
+    /// `running`, `stopped` when a move stopped before the database was
+    /// switched, or `switched` when the database uses the new folder and
+    /// old copies remain to remove.
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<MoveStage>,
+    pub from: String,
+    pub to: String,
+    pub done_files: usize,
+    pub total_files: usize,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+    pub stop_requested: bool,
+    /// Whether the move can be undone: only before the switch.
+    pub can_undo: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StudioHomeResponse {
+    /// The folder in use.
+    pub folder: String,
+    /// Where the files are when no folder is chosen.
+    pub default_folder: String,
+    pub is_default: bool,
+    pub usage: Usage,
+    /// Why the folder could not be read, when it could not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_error: Option<String>,
+    /// Whether this server lets a person choose another folder.
+    pub can_change: bool,
+    #[serde(rename = "move", skip_serializing_if = "Option::is_none")]
+    pub moving: Option<MoveView>,
+    /// How the last move ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+fn load_journal(registry: &FsPath, database: &str) -> Result<Option<Journal>, AppError> {
+    let path = studio_home::journal_path(registry, database)
+        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    Journal::load(&path).map_err(|error| AppError::InternalError(error.to_string()))
+}
+
+fn response(
+    state: &AppState,
+    database: &str,
+    home: &StudioHome,
+) -> Result<StudioHomeResponse, AppError> {
+    let registry = require_registry_path(state)?;
+    let folder = folder_in_use(state, database, home)?;
+    let default_folder = studio_home::default_folder(&registry, database)
+        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let (usage, folder_error) = match StudioDocuments::at(folder.clone()).usage() {
+        Ok(usage) => (usage, None),
+        Err(error) => (Usage::default(), Some(format!("{error:#}"))),
+    };
+    let moving = match state.studio_home_moves.running_move(database) {
+        Some(running) => Some(MoveView {
+            state: "running",
+            stage: Some(running.stage),
+            from: running.from.display().to_string(),
+            to: running.to.display().to_string(),
+            done_files: running.progress.done_files,
+            total_files: running.progress.total_files,
+            done_bytes: running.progress.done_bytes,
+            total_bytes: running.progress.total_bytes,
+            stop_requested: running.stop_requested,
+            can_undo: false,
+        }),
+        None => load_journal(&registry, database)?.map(|journal| {
+            let switched = same_folder(&journal.to, &folder);
+            MoveView {
+                state: if switched { "switched" } else { "stopped" },
+                stage: None,
+                from: journal.from.display().to_string(),
+                to: journal.to.display().to_string(),
+                done_files: journal.copied_files(),
+                total_files: 0,
+                done_bytes: 0,
+                total_bytes: 0,
+                stop_requested: false,
+                can_undo: !switched,
+            }
+        }),
+    };
+    let (last_note, last_error) = state.studio_home_moves.last(database);
+    Ok(StudioHomeResponse {
+        is_default: same_folder(&folder, &default_folder),
+        folder: folder.display().to_string(),
+        default_folder: default_folder.display().to_string(),
+        usage,
+        folder_error,
+        can_change: state.database_management_allowed(),
+        moving,
+        last_note,
+        last_error,
+    })
+}
+
+async fn respond(
+    state: &Arc<AppState>,
+    ctx: &DbContext,
+) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
+    let (state, database, home) = (Arc::clone(state), ctx.id.clone(), ctx.studio_home.clone());
+    let response = tokio::task::spawn_blocking(move || response(&state, &database, &home))
+        .await
+        .map_err(|error| {
+            AppError::InternalError(format!("reading the folder failed: {error}"))
+        })??;
+    Ok(Json(ApiResponse::success(response)))
+}
+
+/// `GET /studio-home`: the folder in use, what it holds, and a move under
+/// way or stopped.
+pub async fn get_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
+    respond(&state, &ctx).await
+}
+
+/// The body that names a folder. Blank is the default folder.
+#[derive(Debug, Deserialize)]
+pub struct FolderRequest {
+    #[serde(default)]
+    pub folder: String,
+}
+
+/// A folder a move may go to.
+struct Target {
+    /// The folder, absolute.
+    folder: PathBuf,
+    /// What the registry keeps for it: nothing for the default folder.
+    chosen: Option<PathBuf>,
+}
+
+/// Works out the folder a request names and refuses one that cannot be a
+/// database's Studio folder: a relative path, a folder inside the folder
+/// in use or around it, or another database's Studio folder.
+fn target(
+    registry_path: &FsPath,
+    database: &str,
+    current: &FsPath,
+    requested: &str,
+) -> Result<Target, AppError> {
+    let default_folder = studio_home::default_folder(registry_path, database)
+        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let requested = requested.trim();
+    let folder = if requested.is_empty() {
+        default_folder.clone()
+    } else {
+        let folder = PathBuf::from(requested);
+        if folder.is_relative() {
+            return Err(AppError::BadRequest(format!(
+                "The folder {requested} cannot hold PSF Studio files: it is not an absolute path"
+            )));
+        }
+        normalized(&folder)
+    };
+    let refuse = |why: String| {
+        Err(AppError::BadRequest(format!(
+            "The folder {} cannot hold PSF Studio files: {why}",
+            folder.display()
+        )))
+    };
+    if !same_folder(&folder, current) && overlaps(&folder, current) {
+        return refuse(format!(
+            "it is inside the folder in use ({}), or holds it",
+            current.display()
+        ));
+    }
+    let registry = DbRegistry::load_or_init(registry_path)
+        .map_err(|error| AppError::InternalError(format!("loading registry: {error}")))?;
+    for other in registry
+        .databases
+        .iter()
+        .filter(|entry| entry.id != database)
+    {
+        let Ok(theirs) = studio_home::folder_in_use(
+            registry_path,
+            &other.id,
+            other.studio_dir.as_deref().map(FsPath::new),
+        ) else {
+            continue;
+        };
+        if overlaps(&folder, &theirs) {
+            return refuse(format!(
+                "the database {} keeps its PSF Studio files in {}",
+                other.name,
+                theirs.display()
+            ));
+        }
+    }
+    let chosen = (!same_folder(&folder, &default_folder)).then(|| folder.clone());
+    Ok(Target { folder, chosen })
+}
+
+/// What a move would do, with whether it can start.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PreviewResponse {
+    #[serde(flatten)]
+    pub preview: MovePreview,
+    /// Whether the new folder's volume has room for the files to copy.
+    /// `true` when the server cannot read the free space.
+    pub enough_space: bool,
+}
+
+fn preview_of(
+    registry_path: &FsPath,
+    database: &str,
+    current: &FsPath,
+    target: &Target,
+    keep_folder: bool,
+) -> Result<PreviewResponse, AppError> {
+    if keep_folder {
+        studio_home::check_folder(&target.folder)
+    } else {
+        studio_home::could_use_folder(&target.folder)
+    }
+    .map_err(|error| AppError::BadRequest(error.to_string()))?;
+    let journal = load_journal(registry_path, database)?
+        .filter(|journal| same_folder(&journal.to, &target.folder));
+    let preview = studio_home::preview(current, &target.folder, journal.as_ref())
+        .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
+    Ok(PreviewResponse {
+        enough_space: preview.free_bytes.is_none_or(|free| free >= preview.bytes),
+        preview,
+    })
+}
+
+/// `POST /studio-home/preview`: what moving the files to a folder would
+/// do. Nothing is moved, and a folder the check had to create is removed.
+pub async fn preview_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Json(request): Json<FolderRequest>,
+) -> Result<Json<ApiResponse<PreviewResponse>>, AppError> {
+    require_database_management_allowed(&state)?;
+    let registry_path = require_registry_path(&state)?;
+    let current = folder_in_use(&state, &ctx.id, &ctx.studio_home)?;
+    let database = ctx.id.clone();
+    let preview = tokio::task::spawn_blocking(move || {
+        let target = target(&registry_path, &database, &current, &request.folder)?;
+        if same_folder(&target.folder, &current) {
+            return Err(AppError::BadRequest(format!(
+                "This database's PSF Studio files are already in {}",
+                current.display()
+            )));
+        }
+        preview_of(&registry_path, &database, &current, &target, false)
+    })
+    .await
+    .map_err(|error| AppError::InternalError(format!("the preview failed: {error}")))??;
+    Ok(Json(ApiResponse::success(preview)))
+}
+
+/// `POST /studio-home/move`: moves the files to a folder and switches the
+/// database to it. With a stopped move to that folder, finishes it. The
+/// move runs as a job; `GET /studio-home` reports it.
+pub async fn move_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Json(request): Json<FolderRequest>,
+) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
+    require_database_management_allowed(&state)?;
+    let registry_path = require_registry_path(&state)?;
+    let current = folder_in_use(&state, &ctx.id, &ctx.studio_home)?;
+    let database = ctx.id.clone();
+    let job_state = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+        let state = job_state;
+        if state.studio_home_moves.is_running(&database) {
+            return Err(AppError::Conflict(
+                "A move of this database's PSF Studio files is already running".into(),
+            ));
+        }
+        let target = target(&registry_path, &database, &current, &request.folder)?;
+        let stopped = load_journal(&registry_path, &database)?;
+        if let Some(journal) = &stopped
+            && !same_folder(&journal.to, &target.folder)
+        {
+            return Err(AppError::Conflict(format!(
+                "A move to {} stopped part way. Finish or undo that move before choosing \
+                 another folder.",
+                journal.to.display()
+            )));
+        }
+        let switched = same_folder(&target.folder, &current);
+        if switched && stopped.is_none() {
+            return Err(AppError::BadRequest(format!(
+                "This database's PSF Studio files are already in {}",
+                current.display()
+            )));
+        }
+        let journal = match stopped {
+            Some(journal) => journal,
+            None => {
+                let preview = preview_of(&registry_path, &database, &current, &target, true)?;
+                if preview.preview.conflicts > 0 {
+                    return Err(AppError::Conflict(format!(
+                        "{} already holds {} with other contents, such as {}. Nothing was \
+                         moved: a file is never overwritten. Choose an empty folder, or move \
+                         those files away first.",
+                        target.folder.display(),
+                        if preview.preview.conflicts == 1 {
+                            "1 file".to_string()
+                        } else {
+                            format!("{} files", preview.preview.conflicts)
+                        },
+                        preview.preview.conflicting_files[0]
+                    )));
+                }
+                if !preview.enough_space {
+                    return Err(AppError::BadRequest(format!(
+                        "{} has too little free space for the files to move. Nothing was moved.",
+                        target.folder.display()
+                    )));
+                }
+                let path = studio_home::journal_path(&registry_path, &database)
+                    .map_err(|error| AppError::BadRequest(error.to_string()))?;
+                Journal::begin(&path, &current, &target.folder, unix_now())
+                    .map_err(|error| AppError::InternalError(format!("{error:#}")))?
+            }
+        };
+        start(
+            &state,
+            &database,
+            registry_path,
+            journal,
+            target.chosen,
+            switched,
+        )
+    })
+    .await
+    .map_err(|error| AppError::InternalError(format!("starting the move failed: {error}")))??;
+    respond(&state, &ctx).await
+}
+
+/// Starts the runner thread of a move. `switched` is whether the database
+/// already uses the journal's new folder, so only old copies remain.
+fn start(
+    state: &Arc<AppState>,
+    database: &str,
+    registry_path: PathBuf,
+    journal: Journal,
+    chosen: Option<PathBuf>,
+    switched: bool,
+) -> Result<(), AppError> {
+    let stage = if switched {
+        MoveStage::RemovingOld
+    } else {
+        MoveStage::Copying
+    };
+    {
+        // Taken with the lock every save holds, so no save is part way
+        // through when the copy begins, and every later save is refused.
+        let _no_save_under_way = state.studio_documents_write.lock().unwrap();
+        if !state
+            .studio_home_moves
+            .begin(database, &journal.from, &journal.to, stage)
+        {
+            return Err(AppError::Conflict(
+                "A move of this database's PSF Studio files is already running".into(),
+            ));
+        }
+    }
+    let (state, database) = (Arc::clone(state), database.to_string());
+    let spawned = std::thread::Builder::new()
+        .name("studio-home-move".to_string())
+        .spawn({
+            let (state, database) = (Arc::clone(&state), database.clone());
+            move || {
+                let outcome = run(&state, &database, &registry_path, journal, chosen, switched)
+                    .map_err(|error| format!("{error:#}"));
+                if let Err(error) = &outcome {
+                    tracing::warn!(db = %database, "Moving PSF Studio files failed: {error}");
+                }
+                state.studio_home_moves.end(&database, outcome);
+            }
+        });
+    if let Err(error) = spawned {
+        state
+            .studio_home_moves
+            .end(&database, Err(format!("the move could not start: {error}")));
+        return Err(AppError::InternalError(format!(
+            "the move could not start: {error}"
+        )));
+    }
+    Ok(())
+}
+
+/// The whole move, on its runner thread. Returns the note Settings shows.
+fn run(
+    state: &Arc<AppState>,
+    database: &str,
+    registry_path: &FsPath,
+    mut journal: Journal,
+    chosen: Option<PathBuf>,
+    switched: bool,
+) -> anyhow::Result<String> {
+    // A person started it.
+    let _interactive = state.begin_named_interactive_job("a PSF Studio folder move");
+    let moves = &state.studio_home_moves;
+    if !switched {
+        let copied = studio_home::copy(
+            &mut journal,
+            &|| moves.stop_requested(database),
+            &mut |progress| moves.update(database, |running| running.progress = progress),
+        )
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "{error:#}. The files are still in {} and in use there. Finish the move to try \
+                 again, or undo it.",
+                journal.from.display()
+            )
+        })?;
+        if copied == Copied::Stopped {
+            return Ok(format!(
+                "The move to {} was stopped. The files are still in {} and in use there.",
+                journal.to.display(),
+                journal.from.display()
+            ));
+        }
+        switch(state, database, registry_path, chosen)?;
+        moves.update(database, |running| running.stage = MoveStage::RemovingOld);
+    }
+    let left = studio_home::remove_moved(&journal)?;
+    let note = if left == 0 {
+        format!(
+            "Moved this database's PSF Studio files from {} to {}.",
+            journal.from.display(),
+            journal.to.display()
+        )
+    } else {
+        format!(
+            "This database's PSF Studio files are now in {}. {left} file{} in {} had no copy \
+             there and stayed.",
+            journal.to.display(),
+            if left == 1 { "" } else { "s" },
+            journal.from.display()
+        )
+    };
+    journal.finish()?;
+    Ok(note)
+}
+
+/// Points the database at its new folder: in the registry file, then in
+/// the live context, while no Studio document request runs.
+fn switch(
+    state: &Arc<AppState>,
+    database: &str,
+    registry_path: &FsPath,
+    chosen: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    let _stop_waits = state.shutdown.hold("a PSF Studio folder move");
+    let _registry = state.registry_write.blocking_lock();
+    let mut registry = DbRegistry::load_or_init(registry_path)?;
+    let entry = registry
+        .databases
+        .iter_mut()
+        .find(|entry| entry.id == database)
+        .ok_or_else(|| anyhow::anyhow!("the database {database} is no longer in the registry"))?;
+    entry.studio_dir = chosen
+        .as_ref()
+        .map(|folder| folder.to_string_lossy().into_owned());
+    let context = state
+        .get_database(database)
+        .ok_or_else(|| anyhow::anyhow!("the database {database} is no longer open"))?;
+    let _no_request_under_way = state.studio_documents_write.lock().unwrap();
+    registry.save(registry_path)?;
+    context.studio_home.set(chosen);
+    Ok(())
+}
+
+/// `POST /studio-home/move/stop`: asks the running move to stop after the
+/// file it is copying. A move that already switched the database finishes.
+pub async fn stop_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
+    require_database_management_allowed(&state)?;
+    state
+        .studio_home_moves
+        .update(&ctx.id, |running| running.stop_requested = true);
+    respond(&state, &ctx).await
+}
+
+/// `POST /studio-home/move/undo`: undoes a move that stopped before the
+/// database was switched. Removes from the new folder the files the move
+/// wrote; the folder in use is not touched.
+pub async fn undo_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+) -> Result<Json<ApiResponse<StudioHomeResponse>>, AppError> {
+    require_database_management_allowed(&state)?;
+    let registry_path = require_registry_path(&state)?;
+    let current = folder_in_use(&state, &ctx.id, &ctx.studio_home)?;
+    let database = ctx.id.clone();
+    let undo_state = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || -> Result<(), AppError> {
+        let state = undo_state;
+        if state.studio_home_moves.is_running(&database) {
+            return Err(AppError::Conflict(
+                "Stop the running move before undoing it".into(),
+            ));
+        }
+        let Some(journal) = load_journal(&registry_path, &database)? else {
+            return Err(AppError::NotFoundMessage(
+                "No move of this database's PSF Studio files is stopped".into(),
+            ));
+        };
+        if same_folder(&journal.to, &current) {
+            return Err(AppError::Conflict(format!(
+                "This database already uses {}. Finish the move to remove the old copies, or \
+                 move the files back.",
+                current.display()
+            )));
+        }
+        let removed = studio_home::undo(&journal)
+            .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
+        let note = format!(
+            "Undid the move to {}: removed the {removed} file{} it had copied. The files are \
+             in {}.",
+            journal.to.display(),
+            if removed == 1 { "" } else { "s" },
+            journal.from.display()
+        );
+        journal
+            .finish()
+            .map_err(|error| AppError::InternalError(format!("{error:#}")))?;
+        state.studio_home_moves.end(&database, Ok(note));
+        Ok(())
+    })
+    .await
+    .map_err(|error| AppError::InternalError(format!("undoing the move failed: {error}")))??;
+    respond(&state, &ctx).await
+}
+
+/// Why a database's id cannot change now, if it cannot: a move of its
+/// Studio files is running or stopped, and its journal is kept by id.
+pub fn refuse_rename(
+    state: &AppState,
+    registry_path: &FsPath,
+    database: &str,
+) -> Result<(), AppError> {
+    if state.studio_home_moves.is_running(database)
+        || load_journal(registry_path, database)?.is_some()
+    {
+        return Err(AppError::BadRequest(
+            "Finish or undo the move of this database's PSF Studio files before changing its \
+             URL name."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Renames a database's default Studio folder when the database gets a new
+/// id, so its pictures stay with it. A chosen folder does not depend on the
+/// id and is left. Returns what went wrong, if anything did.
+pub fn follow_rename(registry_path: &FsPath, old_id: &str, new_id: &str) -> Option<String> {
+    let old = studio_home::default_folder(registry_path, old_id).ok()?;
+    let new = studio_home::default_folder(registry_path, new_id).ok()?;
+    if !old.exists() {
+        return None;
+    }
+    if new.exists() {
+        return Some(format!(
+            "{} already exists, so the PSF Studio files stayed in {}",
+            new.display(),
+            old.display()
+        ));
+    }
+    std::fs::rename(&old, &new)
+        .err()
+        .map(|error| format!("moving {} to {}: {error}", old.display(), new.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn registry_with(folder: &FsPath, databases: serde_json::Value) -> PathBuf {
+        let path = folder.join("config.json");
+        std::fs::write(
+            &path,
+            serde_json::json!({ "schema_version": 2, "databases": databases }).to_string(),
+        )
+        .unwrap();
+        path
+    }
+
+    fn entry(id: &str, studio_dir: Option<&FsPath>) -> serde_json::Value {
+        let mut entry = serde_json::json!({
+            "id": id, "name": format!("Rig {id}"), "db_path": format!("/data/{id}.sqlite"),
+            "image_dirs": ["/images"]
+        });
+        if let Some(folder) = studio_dir {
+            entry["studio_dir"] = serde_json::json!(folder);
+        }
+        entry
+    }
+
+    fn refusal(result: Result<Target, AppError>) -> String {
+        match result {
+            Err(AppError::BadRequest(message)) => message,
+            Err(_) => panic!("another error"),
+            Ok(target) => panic!("accepted {}", target.folder.display()),
+        }
+    }
+
+    #[test]
+    fn a_folder_is_refused_when_it_overlaps_the_folder_in_use_or_another_databases() {
+        let folder = tempfile::tempdir().unwrap();
+        let theirs = folder.path().join("tank").join("other");
+        let registry = registry_with(
+            folder.path(),
+            serde_json::json!([entry("main", None), entry("other", Some(&theirs))]),
+        );
+        let current = studio_home::default_folder(&registry, "main").unwrap();
+
+        // Blank is the default folder, kept as no choice.
+        let elsewhere = folder.path().join("elsewhere");
+        let default = target(&registry, "main", &elsewhere, "  ").unwrap();
+        assert_eq!(default.folder, current);
+        assert_eq!(default.chosen, None);
+        let chosen = folder.path().join("tank").join("main");
+        let accepted = target(&registry, "main", &current, chosen.to_str().unwrap()).unwrap();
+        assert_eq!(accepted.chosen.as_deref(), Some(chosen.as_path()));
+
+        let message = refusal(target(&registry, "main", &current, "studio"));
+        assert!(message.contains("studio") && message.contains("not an absolute path"));
+        let inside = current.join("inner");
+        let message = refusal(target(
+            &registry,
+            "main",
+            &current,
+            inside.to_str().unwrap(),
+        ));
+        assert!(message.contains(&inside.display().to_string()), "{message}");
+        assert!(message.contains("inside the folder in use"), "{message}");
+        // Another database's folder, chosen or default, and a folder in it.
+        let message = refusal(target(
+            &registry,
+            "main",
+            &current,
+            theirs.to_str().unwrap(),
+        ));
+        assert!(message.contains("Rig other"), "{message}");
+        assert!(message.contains(&theirs.display().to_string()), "{message}");
+        let below = theirs.join("files");
+        assert!(
+            refusal(target(&registry, "main", &current, below.to_str().unwrap()))
+                .contains("Rig other")
+        );
+        assert!(refusal(target(
+            &registry,
+            "other",
+            &theirs,
+            current.to_str().unwrap()
+        ))
+        .contains("Rig main"));
+    }
+
+    #[test]
+    fn the_default_folder_follows_a_database_s_new_id() {
+        let folder = tempfile::tempdir().unwrap();
+        let registry = folder.path().join("config.json");
+        // A database with no Studio files has nothing to rename.
+        assert_eq!(follow_rename(&registry, "old", "new"), None);
+        let old = studio_home::default_folder(&registry, "old").unwrap();
+        std::fs::create_dir_all(old.join("files")).unwrap();
+        std::fs::write(old.join("files").join("aaaa"), b"pixels").unwrap();
+        assert_eq!(follow_rename(&registry, "old", "new"), None);
+        let new = studio_home::default_folder(&registry, "new").unwrap();
+        assert_eq!(
+            std::fs::read(new.join("files").join("aaaa")).unwrap(),
+            b"pixels"
+        );
+        assert!(!old.exists());
+        // A folder already there is not merged or replaced.
+        std::fs::create_dir_all(&old).unwrap();
+        let failure = follow_rename(&registry, "old", "new").unwrap();
+        assert!(failure.contains("already exists"), "{failure}");
+        assert!(old.is_dir());
+    }
+
+    #[test]
+    fn a_running_move_refuses_saves_and_a_second_move() {
+        let state = AppState::new_for_test(rusqlite::Connection::open_in_memory().unwrap());
+        let (from, to) = (FsPath::new("/old"), FsPath::new("/new"));
+        assert!(refuse_write_during_move(&state, "test").is_ok());
+        assert!(state
+            .studio_home_moves
+            .begin("test", from, to, MoveStage::Copying));
+        assert!(!state
+            .studio_home_moves
+            .begin("test", from, to, MoveStage::Copying));
+        let Err(AppError::Busy(message)) = refuse_write_during_move(&state, "test") else {
+            panic!("a save during a move is refused as busy");
+        };
+        assert!(message.contains("/new"), "{message}");
+        // Another database is not held up.
+        assert!(refuse_write_during_move(&state, "other").is_ok());
+        assert!(!state.studio_home_moves.stop_requested("test"));
+        state
+            .studio_home_moves
+            .update("test", |running| running.stop_requested = true);
+        assert!(state.studio_home_moves.stop_requested("test"));
+        assert_eq!(state.studio_home_moves.running().len(), 1);
+        state
+            .studio_home_moves
+            .end("test", Ok("Moved.".to_string()));
+        assert!(refuse_write_during_move(&state, "test").is_ok());
+        assert_eq!(
+            state.studio_home_moves.last("test"),
+            (Some("Moved.".to_string()), None)
+        );
+    }
+}

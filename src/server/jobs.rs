@@ -101,6 +101,7 @@ pub enum RowKind {
     PlanningPush,
     Pregeneration,
     WbppCleanup,
+    StudioFiles,
 }
 
 /// The two lines a person can reorder. Each runs one job at a time.
@@ -138,6 +139,7 @@ pub enum RowControl {
     NoiseModelDownload,
     SkyMapInstall,
     LicenseCheck { key: String },
+    StudioHome { db_id: String },
 }
 
 /// The job a row's Pause or Resume button calls
@@ -426,6 +428,9 @@ pub struct Snapshot {
     pub artifact_searches: Vec<(ArtifactSearchJob, Option<usize>)>,
     /// Peers the director is resending planning to, by name.
     pub planning_pushes: Vec<String>,
+    /// Moves of a database's PSF Studio files to another folder, with the
+    /// database's id and name.
+    pub studio_moves: Vec<(String, String, crate::server::studio_home::RunningMove)>,
     /// The person's work that background jobs wait for, if any runs.
     pub interactive: Option<String>,
 }
@@ -455,6 +460,7 @@ impl Default for Snapshot {
             previews: Vec::new(),
             artifact_searches: Vec::new(),
             planning_pushes: Vec::new(),
+            studio_moves: Vec::new(),
             interactive: None,
         }
     }
@@ -1707,6 +1713,57 @@ fn sky_map_install_row(progress: &crate::server::sky_map_admin::InstallProgress)
     }
 }
 
+/// A move of a database's PSF Studio files to the folder Settings chose.
+/// Stop ends it after the file being copied; Settings › Databases can then
+/// finish or undo it.
+fn studio_move_row(
+    db_id: &str,
+    db_name: &str,
+    running: &crate::server::studio_home::RunningMove,
+) -> JobRow {
+    use crate::server::studio_home::MoveStage;
+    let copying = running.stage == MoveStage::Copying;
+    let megabytes = |bytes: u64| bytes.div_ceil(1024 * 1024);
+    JobRow {
+        detail: if running.stop_requested && copying {
+            "Stopping after this file".to_string()
+        } else if copying {
+            format!(
+                "{}/{} files \u{00b7} {} of {} MB",
+                running.progress.done_files,
+                running.progress.total_files,
+                megabytes(running.progress.done_bytes),
+                megabytes(running.progress.total_bytes)
+            )
+        } else {
+            "Removing the old copies".to_string()
+        },
+        percent: if copying {
+            percent(
+                running.progress.done_bytes as usize,
+                running.progress.total_bytes as usize,
+            )
+        } else {
+            None
+        },
+        hint: Some(format!(
+            "{} \u{2192} {}",
+            running.from.display(),
+            running.to.display()
+        )),
+        stoppable: copying,
+        control: Some(RowControl::StudioHome {
+            db_id: db_id.to_string(),
+        }),
+        ..JobRow::new(
+            format!("studio-home:{db_id}"),
+            RowKind::StudioFiles,
+            "Moving PSF Studio files",
+            db_name,
+        )
+    }
+}
+
 /// A person's work first, then automatic work. Within each: work that needs
 /// a person, running work, each line's queued rows in line order, then
 /// waiting work. One line can hold rows of both tiers; a queued row's
@@ -1851,6 +1908,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
     if let Some(install) = snapshot.sky_map_install.as_ref().filter(|p| p.running) {
         rows.push(sky_map_install_row(install));
     }
+    rows.extend(
+        snapshot
+            .studio_moves
+            .iter()
+            .map(|(id, name, running)| studio_move_row(id, name, running)),
+    );
     rows.extend(snapshot.license_checks.iter().map(license_check_row));
     rows.extend(snapshot.ts_sync.iter().filter_map(ts_sync_row));
     let names: HashMap<&str, &str> = snapshot
@@ -1986,6 +2049,21 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         artifact_searches: state.stack_previews.artifact_searches_under_way(),
         planning_pushes: if manages {
             crate::server::director::resends_under_way(state)
+        } else {
+            Vec::new()
+        },
+        studio_moves: if manages {
+            state
+                .studio_home_moves
+                .running()
+                .into_iter()
+                .map(|(id, running)| {
+                    let name = state
+                        .get_database(&id)
+                        .map_or_else(|| id.clone(), |ctx| ctx.name.clone());
+                    (id, name, running)
+                })
+                .collect()
         } else {
             Vec::new()
         },

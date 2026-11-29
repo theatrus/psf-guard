@@ -14,6 +14,7 @@ fn legacy_target_tree_entry() -> crate::db_registry::DbEntry {
         }),
         export_dir: None,
         process_dir: None,
+        studio_dir: None,
         autoimport: None,
         scan_rules: None,
         analyze_new_frames: false,

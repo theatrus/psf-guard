@@ -81,6 +81,7 @@ pub mod storage;
 pub mod storage_settings;
 pub mod studio_connect;
 pub mod studio_documents;
+pub mod studio_home;
 pub mod sync_preview;
 pub mod sync_sequence;
 pub mod ts_sync;
@@ -300,6 +301,11 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/studio-documents/{id}/processing",
             get(studio_documents::processing_route),
         )
+        .route("/studio-home", get(studio_home::get_route))
+        .route("/studio-home/preview", post(studio_home::preview_route))
+        .route("/studio-home/move", post(studio_home::move_route))
+        .route("/studio-home/move/stop", post(studio_home::stop_route))
+        .route("/studio-home/move/undo", post(studio_home::undo_route))
         .route("/refresh-cache", put(handlers::refresh_file_cache))
         .route("/cache-progress", get(handlers::get_cache_refresh_progress))
         .route(

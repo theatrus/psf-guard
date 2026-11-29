@@ -23,16 +23,28 @@ use crate::auth_registry::unix_now;
 use crate::server::api::ApiResponse;
 use crate::server::auth::RequestAccess;
 use crate::server::extract::DbContext;
-use crate::server::handlers::{require_registry_path, AppError};
+use crate::server::handlers::AppError;
 use crate::server::state::AppState;
+use crate::server::studio_home;
 use crate::studio_documents::{
     NewDocument, NewExport, Save, Saved, StudioDocuments, MAX_FILE_BYTES,
 };
 
-fn store(state: &AppState, database: &str) -> Result<StudioDocuments, AppError> {
-    let registry = require_registry_path(state)?;
-    StudioDocuments::for_database(&registry, database)
-        .map_err(|error| AppError::BadRequest(error.to_string()))
+/// The store of a database's Studio folder: the one Settings chose, or
+/// the default beside the registry.
+fn store(state: &AppState, ctx: &DbContext) -> Result<StudioDocuments, AppError> {
+    Ok(StudioDocuments::at(studio_home::folder_in_use(
+        state,
+        &ctx.id,
+        &ctx.studio_home,
+    )?))
+}
+
+/// Whether a request only reads the store, or changes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
 }
 
 /// Who saves: the signed-in user, or "this computer" on a server without
@@ -44,19 +56,29 @@ fn saved_by(access: Option<Extension<RequestAccess>>) -> String {
         .unwrap_or_else(|| "this computer".to_string())
 }
 
-/// Runs store work on the blocking pool, one write at a time per server.
-async fn blocking<T: Send + 'static>(
+/// Runs store work on the blocking pool, one request at a time per server.
+///
+/// The folder is read under the same lock a folder move takes to switch a
+/// database to its new folder, so the work sees one whole folder. A write
+/// is refused with 503 while the database's files are being moved.
+async fn with_store<T: Send + 'static>(
     state: &Arc<AppState>,
-    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    ctx: &DbContext,
+    access: Access,
+    work: impl FnOnce(&StudioDocuments) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, AppError> {
     let state = state.clone();
+    let (database, home) = (ctx.id.clone(), ctx.studio_home.clone());
     tokio::task::spawn_blocking(move || {
         let _one_at_a_time = state.studio_documents_write.lock().unwrap();
-        work()
+        if access == Access::Write {
+            studio_home::refuse_write_during_move(&state, &database)?;
+        }
+        let store = StudioDocuments::at(studio_home::folder_in_use(&state, &database, &home)?);
+        work(&store).map_err(|error| AppError::BadRequest(error.to_string()))
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Studio document task failed: {error}")))?
-    .map_err(|error| AppError::BadRequest(error.to_string()))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -73,8 +95,10 @@ pub async fn list_route(
     ctx: DbContext,
     Query(query): Query<ListQuery>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    let list = blocking(&state, move || store.list(query.project, query.target)).await?;
+    let list = with_store(&state, &ctx, Access::Read, move |store| {
+        store.list(query.project, query.target)
+    })
+    .await?;
     Ok(Json(ApiResponse::success(list)).into_response())
 }
 
@@ -87,9 +111,11 @@ pub async fn create_route(
     access: Option<Extension<RequestAccess>>,
     Json(new): Json<NewDocument>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    let saved = blocking(&state, move || store.create(new, &by, unix_now())).await?;
+    let saved = with_store(&state, &ctx, Access::Write, move |store| {
+        store.create(new, &by, unix_now())
+    })
+    .await?;
     Ok(saved_response(saved))
 }
 
@@ -120,8 +146,7 @@ pub async fn record_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.record(&id)).await? {
+    match with_store(&state, &ctx, Access::Read, move |store| store.record(&id)).await? {
         Some(record) => Ok(Json(ApiResponse::success(record)).into_response()),
         None => Err(AppError::NotFound),
     }
@@ -133,8 +158,11 @@ pub async fn revision_route(
     ctx: DbContext,
     Path((_db, id, revision)): Path<(String, String, u32)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.revision(&id, revision)).await? {
+    match with_store(&state, &ctx, Access::Read, move |store| {
+        store.revision(&id, revision)
+    })
+    .await?
+    {
         Some(text) => Ok(([(header::CONTENT_TYPE, "application/json")], text).into_response()),
         None => Err(AppError::NotFound),
     }
@@ -149,8 +177,7 @@ pub async fn processing_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    let text = blocking(&state, move || {
+    let text = with_store(&state, &ctx, Access::Read, move |store| {
         let Some(record) = store.record(&id)? else {
             return Ok(None);
         };
@@ -178,9 +205,12 @@ pub async fn save_route(
     Path((_db, id)): Path<(String, String)>,
     Json(save): Json<Save>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    match blocking(&state, move || store.save(&id, save, &by, unix_now())).await? {
+    match with_store(&state, &ctx, Access::Write, move |store| {
+        store.save(&id, save, &by, unix_now())
+    })
+    .await?
+    {
         Some(saved) => Ok(saved_response(saved)),
         None => Err(AppError::NotFound),
     }
@@ -194,9 +224,8 @@ pub async fn export_route(
     Path((_db, id)): Path<(String, String)>,
     Json(export): Json<NewExport>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
     let by = saved_by(access);
-    match blocking(&state, move || {
+    match with_store(&state, &ctx, Access::Write, move |store| {
         store.add_export(&id, export, &by, unix_now())
     })
     .await?
@@ -222,8 +251,11 @@ pub async fn rename_route(
     Path((_db, id)): Path<(String, String)>,
     Json(rename): Json<Rename>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    match blocking(&state, move || store.rename(&id, &rename.name)).await? {
+    match with_store(&state, &ctx, Access::Write, move |store| {
+        store.rename(&id, &rename.name)
+    })
+    .await?
+    {
         Some(record) => Ok(Json(ApiResponse::success(
             crate::studio_documents::DocumentSummary::from(&record),
         ))
@@ -237,8 +269,11 @@ pub async fn delete_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
-    if blocking(&state, move || store.delete(&id, unix_now())).await? {
+    if with_store(&state, &ctx, Access::Write, move |store| {
+        store.delete(&id, unix_now())
+    })
+    .await?
+    {
         Ok(Json(ApiResponse::success(())).into_response())
     } else {
         Err(AppError::NotFound)
@@ -251,7 +286,7 @@ pub async fn file_route(
     ctx: DbContext,
     Path((_db, sha)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
+    let store = store(&state, &ctx)?;
     let path = store
         .file_path(&sha)
         .map_err(|error| AppError::BadRequest(error.to_string()))?;
@@ -285,7 +320,9 @@ pub async fn upload_route(
     Path((_db, sha)): Path<(String, String)>,
     body: Body,
 ) -> Result<Response, AppError> {
-    let store = store(&state, &ctx.id)?;
+    // Refused before the body is read, and again when the file is kept.
+    studio_home::refuse_write_during_move(&state, &ctx.id)?;
+    let store = store(&state, &ctx)?;
     if store
         .has_file(&sha)
         .map_err(|error| AppError::BadRequest(error.to_string()))?
@@ -309,7 +346,17 @@ pub async fn upload_route(
             "The file's SHA-256 is {hash}, not {sha}"
         )));
     }
-    blocking(&state, move || store.keep_file(&incoming, &sha)).await?;
+    // Kept in the folder in use now: a folder move may have finished
+    // while the body arrived.
+    let uploaded = incoming.clone();
+    let kept = with_store(&state, &ctx, Access::Write, move |store| {
+        store.keep_file(&uploaded, &sha)
+    })
+    .await;
+    if kept.is_err() {
+        let _ = tokio::fs::remove_file(&incoming).await;
+    }
+    kept?;
     Ok(Json(ApiResponse::success(())).into_response())
 }
 

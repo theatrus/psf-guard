@@ -880,6 +880,9 @@ pub async fn update_database_route(
         .map_err(|e| AppError::InternalError(format!("loading registry: {}", e)))?;
 
     let previous_entry = reg.find(&db_id).cloned().ok_or(AppError::NotFound)?;
+    if req.slug.as_ref().is_some_and(|slug| slug != &db_id) {
+        crate::server::studio_home::refuse_rename(&state, &registry_path, &db_id)?;
+    }
     if let Some(image_dirs) = &req.image_dirs {
         require_added_image_dirs_exist(image_dirs, &previous_entry.image_dirs)?;
     }
@@ -1073,6 +1076,26 @@ pub async fn update_database_route(
             .map_err(|error| AppError::BadRequest(error.to_string()))?;
         // Rules that change nothing are stored as none.
         entry.scan_rules = (scan_rules != Default::default()).then_some(scan_rules);
+    }
+    // The default PSF Studio folder is named for the slug, so it follows a
+    // new one. If it cannot, the registry keeps the old folder as the
+    // chosen one: the pictures in it are not made again.
+    if new_id != db_id
+        && previous_entry.studio_dir.is_none()
+        && let Some(failure) =
+            crate::server::studio_home::follow_rename(&registry_path, &db_id, &new_id)
+    {
+        tracing::warn!("Renaming {db_id} to {new_id}: {failure}");
+        let kept = crate::studio_home::default_folder(&registry_path, &db_id)
+            .map_err(|error| AppError::InternalError(error.to_string()))?;
+        let entry = reg
+            .databases
+            .iter_mut()
+            .find(|entry| entry.id == new_id)
+            .ok_or(AppError::InternalError(
+                "registry update lost the entry".into(),
+            ))?;
+        entry.studio_dir = Some(kept.to_string_lossy().into_owned());
     }
     let entry = reg
         .find(&new_id)

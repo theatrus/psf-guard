@@ -344,6 +344,10 @@ pub struct DatabaseContext {
     /// below it on request. Consent to write there was given when it was
     /// configured.
     pub process_dir: Option<PathBuf>,
+    /// The folder Settings chose for this database's PSF Studio files, or
+    /// none for the default beside the registry. A finished folder move
+    /// changes it while the server runs.
+    pub studio_home: crate::server::studio_home::StudioHome,
     /// Automatic import of new frames, when the operator turned it on.
     pub autoimport: Option<crate::db_registry::AutoImportSettings>,
     /// What every import from the image folders leaves out.
@@ -689,6 +693,15 @@ impl DatabaseContext {
         // database from opening. The update route validates what it saves,
         // and the scheduler does nothing with a block that names no trigger.
         context.autoimport = entry.autoimport.clone();
+        // Not checked here: a folder on a drive that is not mounted must
+        // not keep the database from opening. Studio's routes report it.
+        context.studio_home.set(
+            entry
+                .studio_dir
+                .as_deref()
+                .filter(|folder| !folder.trim().is_empty())
+                .map(PathBuf::from),
+        );
         context.ts_sync = entry.ts_sync.clone();
         // Not validated here either: a bad pattern fails the import that
         // uses it, with the pattern in the error, rather than the open.
@@ -819,6 +832,7 @@ impl DatabaseContext {
             remote_image_upload_dir,
             export_dir,
             process_dir,
+            studio_home: Default::default(),
             autoimport: None,
             scan_rules: Default::default(),
             analyze_new_frames: crate::concurrency::LiveSetting::new(false),
@@ -2087,6 +2101,7 @@ impl DatabaseContext {
             remote_image_upload_dir: None,
             export_dir: None,
             process_dir: None,
+            studio_home: Default::default(),
             autoimport: None,
             scan_rules: Default::default(),
             analyze_new_frames: crate::concurrency::LiveSetting::new(false),
@@ -2138,6 +2153,7 @@ impl Clone for DatabaseContext {
             remote_image_upload_dir: self.remote_image_upload_dir.clone(),
             export_dir: self.export_dir.clone(),
             process_dir: self.process_dir.clone(),
+            studio_home: self.studio_home.clone(),
             autoimport: self.autoimport.clone(),
             scan_rules: self.scan_rules.clone(),
             analyze_new_frames: self.analyze_new_frames.clone(),
@@ -2454,6 +2470,7 @@ mod tests {
                 remote_image_upload: Some(upload),
                 export_dir: None,
                 process_dir: None,
+                studio_dir: None,
                 autoimport: None,
                 scan_rules: None,
                 analyze_new_frames: false,

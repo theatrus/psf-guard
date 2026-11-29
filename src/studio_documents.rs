@@ -6,18 +6,25 @@
 //! keeps none of what Studio computes from the document, such as tile
 //! stores, stacks or tool results.
 //!
-//! A database's documents sit beside the database registry, under
-//! `studio-documents/<database id>/`, not in a cache directory, so cache
-//! cleanup never removes them:
+//! A database's documents sit in its Studio folder, which is
+//! `studio-documents/<database id>/` beside the database registry unless
+//! Settings chose another (see `crate::studio_home`). It is not a cache
+//! directory, so cache cleanup never removes them:
 //!
 //! ```text
-//! studio-documents/<database id>/
+//! <Studio folder>/
 //!     <document id>/record.json        the record and its revision list
 //!     <document id>/revisions/<n>.json each revision's document
 //!     files/<sha256>                   files, stored once by content
 //! ```
 //!
 //! Every write goes to a temporary file that is renamed into place.
+//!
+//! A revision lists the files it uses by role, content hash and name. The
+//! store keeps no list of roles: PSF Studio chooses them (`edited` for the
+//! file an external editor saved, others for the files a picture's layers
+//! show), and a file is kept for as long as a kept revision or an export
+//! uses it.
 
 use std::collections::HashSet;
 use std::io::Write as _;
@@ -37,6 +44,9 @@ pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// uploading a file and saving the revision that uses it.
 pub const UNUSED_FILE_SECONDS: i64 = 60 * 60;
 const MAX_NAME_CHARS: usize = 120;
+/// The most characters of a file's role, and of its name.
+const MAX_ROLE_CHARS: usize = 64;
+const MAX_FILE_NAME_CHARS: usize = 255;
 
 /// A channel stack a document was made from, as the color stack list
 /// identifies it.
@@ -59,8 +69,9 @@ pub struct StackFingerprint {
 /// A file a revision uses, by what it is for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FileUse {
-    /// What the file is for: `edited` for the file an external editor
-    /// saved at the Finish junction.
+    /// What the file is for, as PSF Studio words it: `edited` for the file
+    /// an external editor saved at the Finish junction, and a role of
+    /// Studio's choosing for a file a layer shows. Any role is kept.
     pub role: String,
     pub sha256: String,
     /// The file's name, for a person.
@@ -263,6 +274,20 @@ pub struct NewExport {
     pub preview: Option<String>,
 }
 
+/// How much a database's Studio folder holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Usage {
+    pub pictures: usize,
+    /// The revisions kept, over every picture.
+    pub revisions: usize,
+    pub exports: usize,
+    /// The files stored by content: editor files, layer files, exports
+    /// and previews.
+    pub files: usize,
+    /// Every file in the folder, documents and revisions included.
+    pub bytes: u64,
+}
+
 /// One database's Studio documents.
 pub struct StudioDocuments {
     root: PathBuf,
@@ -349,19 +374,53 @@ impl StudioDocuments {
     /// The documents of `database`, beside the database registry at
     /// `registry_path`.
     pub fn for_database(registry_path: &Path, database: &str) -> Result<Self> {
-        if database.is_empty()
-            || !database
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
-            bail!("{database:?} is not a database id");
-        }
-        let folder = registry_path
-            .parent()
-            .ok_or_else(|| anyhow!("the database registry has no folder"))?;
         Ok(Self {
-            root: folder.join("studio-documents").join(database),
+            root: crate::studio_home::default_folder(registry_path, database)?,
         })
+    }
+
+    /// The documents in `folder`, a database's Studio folder.
+    pub fn at(folder: PathBuf) -> Self {
+        Self { root: folder }
+    }
+
+    /// The folder the documents are in.
+    pub fn folder(&self) -> &Path {
+        &self.root
+    }
+
+    /// How much the folder holds.
+    pub fn usage(&self) -> Result<Usage> {
+        let records = self.records()?;
+        let mut usage = Usage {
+            pictures: records.len(),
+            revisions: records.iter().map(|record| record.revisions.len()).sum(),
+            exports: records.iter().map(|record| record.exports.len()).sum(),
+            files: 0,
+            bytes: 0,
+        };
+        let files_folder = self.files_folder();
+        let mut folders = vec![self.root.clone()];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else {
+                    continue;
+                };
+                if metadata.is_dir() {
+                    folders.push(entry.path());
+                } else if metadata.is_file() {
+                    usage.bytes += metadata.len();
+                    if folder == files_folder && valid_sha256(&entry.file_name().to_string_lossy())
+                    {
+                        usage.files += 1;
+                    }
+                }
+            }
+        }
+        Ok(usage)
     }
 
     fn document_folder(&self, id: &str) -> Result<PathBuf> {
@@ -460,6 +519,23 @@ impl StudioDocuments {
     }
 
     fn check_files(&self, files: &[FileUse], preview: Option<&str>) -> Result<()> {
+        for file in files {
+            let role = file.role.trim();
+            if role.is_empty()
+                || role.chars().count() > MAX_ROLE_CHARS
+                || role.chars().any(char::is_control)
+            {
+                bail!(
+                    "a file's role is 1 to {MAX_ROLE_CHARS} characters, not {:?}",
+                    file.role
+                );
+            }
+            if file.name.as_ref().is_some_and(|name| {
+                name.chars().count() > MAX_FILE_NAME_CHARS || name.chars().any(char::is_control)
+            }) {
+                bail!("a file's name is at most {MAX_FILE_NAME_CHARS} characters");
+            }
+        }
         for sha in files.iter().map(|file| file.sha256.as_str()).chain(preview) {
             if !self.has_file(sha)? {
                 bail!("the file {sha} is not on the server: upload it first");
@@ -1086,6 +1162,197 @@ mod tests {
         assert!(!store.has_file(&pending).unwrap());
         assert!(store.has_file(&shared).unwrap());
         assert!(!store.delete(&first.id, now).unwrap());
+    }
+
+    fn save_with(base: u32, files: Vec<FileUse>) -> Save {
+        Save {
+            base_revision: base,
+            document: document(),
+            files,
+            preview: None,
+            name: None,
+            stacks: None,
+            saved_from: None,
+        }
+    }
+
+    #[test]
+    fn a_file_of_any_role_is_kept_while_a_kept_revision_or_an_export_uses_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let layer = put_file(&store, b"a layer's image");
+        let later_layer = put_file(&store, b"a later layer's image");
+        let exported = put_file(&store, b"an export");
+        let uses = |role: &str, sha: &str, name: &str| FileUse {
+            role: role.to_string(),
+            sha256: sha.to_string(),
+            name: Some(name.to_string()),
+        };
+        // A role the server has never heard of is accepted.
+        let created = store
+            .create(
+                new_document(vec![uses("layer:7f3a/image", &layer, "nebula.tif")]),
+                "ana",
+                100,
+            )
+            .unwrap()
+            .record();
+        let record = store.record(&created.id).unwrap().unwrap();
+        let kept = &record.revisions[0].files[0];
+        assert_eq!(
+            (
+                kept.role.as_str(),
+                kept.name.as_deref(),
+                kept.sha256.as_str()
+            ),
+            ("layer:7f3a/image", Some("nebula.tif"), layer.as_str()),
+            "the record gives the role and the name beside the hash"
+        );
+        assert_eq!(
+            std::fs::read(store.file_path(&layer).unwrap()).unwrap(),
+            b"a layer's image"
+        );
+        // Revision 2 is exported; later revisions use another layer file.
+        store
+            .save(
+                &created.id,
+                save_with(1, vec![uses("layer:7f3a/image", &layer, "nebula.tif")]),
+                "ana",
+                100,
+            )
+            .unwrap();
+        store
+            .add_export(
+                &created.id,
+                NewExport {
+                    sha256: exported.clone(),
+                    revision: 2,
+                    name: "Iris.tif".to_string(),
+                    format: "tif".to_string(),
+                    preview: None,
+                },
+                "ana",
+                100,
+            )
+            .unwrap();
+        // Every later save comes long after the uploads.
+        let far = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + UNUSED_FILE_SECONDS * 10;
+        for base in 2..=(KEPT_REVISIONS as u32 + 4) {
+            store
+                .save(
+                    &created.id,
+                    save_with(
+                        base,
+                        vec![uses("layer:9c1d/image", &later_layer, "stars.tif")],
+                    ),
+                    "ana",
+                    far,
+                )
+                .unwrap();
+        }
+        let record = store.record(&created.id).unwrap().unwrap();
+        assert!(!record
+            .revisions
+            .iter()
+            .any(|revision| revision.revision == 1));
+        assert_eq!(
+            record.revisions[0].revision, 2,
+            "the exported revision stays"
+        );
+        // The exported revision still uses the first layer file, so it
+        // stays; so do the export and the later layer file.
+        store.collect_garbage(far).unwrap();
+        assert!(store.has_file(&layer).unwrap());
+        assert!(store.has_file(&exported).unwrap());
+        assert!(store.has_file(&later_layer).unwrap());
+        let usage = store.usage().unwrap();
+        assert_eq!((usage.pictures, usage.exports, usage.files), (1, 1, 3));
+        assert_eq!(usage.revisions, KEPT_REVISIONS + 1);
+        assert!(usage.bytes > 15 + 21 + 9);
+    }
+
+    #[test]
+    fn a_file_goes_only_after_the_last_revision_that_uses_it_is_dropped() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let old = put_file(&store, b"an old layer's image");
+        let created = store
+            .create(
+                new_document(vec![FileUse {
+                    role: "layer".to_string(),
+                    sha256: old.clone(),
+                    name: None,
+                }]),
+                "ana",
+                100,
+            )
+            .unwrap()
+            .record();
+        let far = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + UNUSED_FILE_SECONDS * 10;
+        for base in 1..=(KEPT_REVISIONS as u32) {
+            store
+                .save(&created.id, save_with(base, Vec::new()), "ana", far)
+                .unwrap();
+            // While revision 1 is kept, so is its file.
+            if base < KEPT_REVISIONS as u32 {
+                assert!(store.has_file(&old).unwrap(), "after revision {}", base + 1);
+            }
+        }
+        assert!(!store.has_file(&old).unwrap());
+    }
+
+    #[test]
+    fn a_role_is_a_short_line_of_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = store(&folder);
+        let sha = put_file(&store, b"pixels");
+        for role in [
+            String::new(),
+            "  ".to_string(),
+            "a\nb".to_string(),
+            "r".repeat(65),
+        ] {
+            let error = store
+                .create(
+                    new_document(vec![FileUse {
+                        role: role.clone(),
+                        sha256: sha.clone(),
+                        name: None,
+                    }]),
+                    "ana",
+                    100,
+                )
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("role"), "{role:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_store_reads_the_folder_it_is_given() {
+        let folder = tempfile::tempdir().unwrap();
+        let chosen = StudioDocuments::at(folder.path().join("tank").join("studio"));
+        let created = chosen
+            .create(new_document(Vec::new()), "ana", 100)
+            .unwrap()
+            .record();
+        assert!(folder
+            .path()
+            .join("tank")
+            .join("studio")
+            .join(&created.id)
+            .join("record.json")
+            .is_file());
+        assert!(store(&folder).list(None, None).unwrap().is_empty());
+        assert_eq!(chosen.usage().unwrap().pictures, 1);
     }
 
     #[test]

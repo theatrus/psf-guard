@@ -23,6 +23,10 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 fn app(directory: &tempfile::TempDir) -> Router {
+    app_and_state(directory).0
+}
+
+fn app_and_state(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
     let database_registry_path = directory.path().join("config.json");
     let auth_registry_path = AuthRegistry::path_for_database_registry(&database_registry_path);
     let mut registry = AuthRegistry::default();
@@ -64,7 +68,7 @@ fn app(directory: &tempfile::TempDir) -> Router {
             auth::authorize_api,
         ))
         .with_state(Arc::clone(&state));
-    Router::new().nest("/api", real.merge(stand_ins))
+    (Router::new().nest("/api", real.merge(stand_ins)), state)
 }
 
 async fn send(
@@ -773,4 +777,486 @@ async fn an_editor_renames_a_document_without_a_new_revision_and_a_viewer_cannot
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// A server that lets a person change folders, with the test database in
+/// its registry as a started server has it.
+fn managed_app(directory: &tempfile::TempDir) -> (Router, Arc<AppState>) {
+    let (app, state) = app_and_state(directory);
+    std::fs::write(
+        directory.path().join("config.json"),
+        json!({
+            "schema_version": 2,
+            "databases": [{
+                "id": "test",
+                "name": "Test rig",
+                "db_path": ":memory:",
+                "image_dirs": ["/images"]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    state.set_allow_database_management(true);
+    (app, state)
+}
+
+/// Waits for the database's folder move to end, and answers the folder
+/// status after it.
+async fn move_ended(app: &Router, cookie: &str) -> Value {
+    for _ in 0..500 {
+        let (status, home, _) = send(
+            app,
+            Method::GET,
+            "/api/db/test/studio-home",
+            Value::Null,
+            Some(cookie),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{home}");
+        if home["data"]["move"]["state"] != "running" {
+            return home["data"].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the move did not end");
+}
+
+/// A picture with a file a layer shows, a preview and an export, saved by
+/// PSF Studio. Returns the document id and the layer file's hash.
+async fn saved_picture(app: &Router, token: &str) -> (String, String) {
+    let base = "/api/db/test/studio-documents";
+    let layer = b"an image a layer shows";
+    let layer_sha = sha256(layer);
+    let exported = b"an exported picture";
+    let export_sha = sha256(exported);
+    let small = b"a small image";
+    let preview_sha = sha256(small);
+    for (sha, bytes) in [
+        (&layer_sha, &layer[..]),
+        (&export_sha, &exported[..]),
+        (&preview_sha, &small[..]),
+    ] {
+        assert_eq!(
+            upload(app, &format!("{base}/files/{sha}"), bytes, token).await,
+            StatusCode::OK
+        );
+    }
+    let mut new = new_document();
+    // A role this server has no list for.
+    new["files"] =
+        json!([{ "role": "layer:7f3a/image", "sha256": layer_sha, "name": "nebula.tif" }]);
+    new["preview"] = json!(preview_sha);
+    let (status, created, _) = send(app, Method::POST, base, new, None, Some(token)).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let id = created["data"]["id"].as_str().unwrap().to_string();
+    let (status, exported, _) = send(
+        app,
+        Method::POST,
+        &format!("{base}/{id}/exports"),
+        json!({ "sha256": export_sha, "revision": 1, "name": "Iris.tif", "format": "tif" }),
+        None,
+        Some(token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{exported}");
+    (id, layer_sha)
+}
+
+async fn file_bytes(app: &Router, sha: &str, token: &str) -> (StatusCode, Vec<u8>) {
+    let request = Request::builder()
+        .uri(format!("/api/db/test/studio-documents/files/{sha}"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, bytes.to_vec())
+}
+
+fn registry_entry(directory: &tempfile::TempDir) -> Value {
+    let registry: Value =
+        serde_json::from_slice(&std::fs::read(directory.path().join("config.json")).unwrap())
+            .unwrap();
+    registry["databases"][0].clone()
+}
+
+#[tokio::test]
+async fn studio_files_move_to_a_chosen_folder_and_are_served_from_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, _state) = managed_app(&directory);
+    let (token, _) = connected(&app, "editor").await;
+    let editor = login(&app, "editor").await;
+    let (id, layer_sha) = saved_picture(&app, &token).await;
+    let home = "/api/db/test/studio-home";
+    let post = |route: &str, body: Value, cookie: &str| {
+        let (app, cookie, uri) = (app.clone(), cookie.to_string(), format!("{home}/{route}"));
+        async move {
+            let (status, value, _) =
+                send(&app, Method::POST, &uri, body, Some(&cookie), None).await;
+            (status, value)
+        }
+    };
+
+    // With nothing chosen, the files are beside the registry, as before.
+    let default_folder = directory.path().join("studio-documents").join("test");
+    let (status, before, _) = send(&app, Method::GET, home, Value::Null, Some(&editor), None).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    let before = &before["data"];
+    assert_eq!(before["folder"], default_folder.display().to_string());
+    assert_eq!(before["is_default"], true);
+    assert_eq!(before["can_change"], true);
+    assert_eq!(before["usage"]["pictures"], 1);
+    assert_eq!(before["usage"]["exports"], 1);
+    assert_eq!(before["usage"]["files"], 3);
+    assert!(before["move"].is_null());
+
+    // A folder that cannot be used is refused, with the folder and why.
+    let (status, refused) = post("preview", json!({ "folder": "studio/files" }), &editor).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let message = refused["error"].as_str().unwrap();
+    assert!(
+        message.contains("studio/files") && message.contains("not an absolute path"),
+        "{message}"
+    );
+    let blocker = directory.path().join("a-file");
+    std::fs::write(&blocker, b"x").unwrap();
+    let below = blocker.join("studio");
+    let (status, refused) = post("move", json!({ "folder": below }), &editor).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let message = refused["error"].as_str().unwrap();
+    assert!(message.contains(&below.display().to_string()), "{message}");
+    assert!(message.contains("cannot create it"), "{message}");
+    let inside = default_folder.join("inner");
+    let (status, refused) = post("preview", json!({ "folder": inside }), &editor).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refused["error"]
+        .as_str()
+        .unwrap()
+        .contains("inside the folder in use"));
+
+    // The preview counts what would move and writes nothing.
+    let chosen = directory.path().join("tank").join("studio");
+    let (status, preview) = post("preview", json!({ "folder": chosen }), &editor).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let preview = &preview["data"];
+    // The record, one revision and three files.
+    assert_eq!(preview["files"], 5);
+    assert_eq!(preview["pictures"], 1);
+    assert_eq!(preview["bytes"], before["usage"]["bytes"]);
+    assert_eq!(preview["conflicts"], 0);
+    assert_eq!(preview["enough_space"], true);
+    assert!(!directory.path().join("tank").exists());
+
+    // PSF Studio's own connection and a viewer cannot move the files.
+    let (status, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("{home}/move"),
+        json!({ "folder": chosen }),
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let viewer = login(&app, "viewer").await;
+    let (status, _) = post("move", json!({ "folder": chosen }), &viewer).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(!chosen.exists());
+
+    // The move, then everything is served from the new folder.
+    let (status, started) = post("move", json!({ "folder": chosen }), &editor).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let after = move_ended(&app, &editor).await;
+    assert!(after["move"].is_null(), "{after}");
+    assert!(after["last_error"].is_null(), "{after}");
+    assert_eq!(after["folder"], chosen.display().to_string());
+    assert_eq!(after["is_default"], false);
+    assert_eq!(after["usage"], before["usage"]);
+    assert!(!default_folder.exists(), "the old folder is removed");
+    assert!(chosen.join(&id).join("record.json").is_file());
+    assert!(!directory
+        .path()
+        .join("studio-documents")
+        .join("test.move.jsonl")
+        .exists());
+    assert_eq!(
+        registry_entry(&directory)["studio_dir"],
+        chosen.display().to_string()
+    );
+
+    let base = "/api/db/test/studio-documents";
+    let (status, record, _) = send(
+        &app,
+        Method::GET,
+        &format!("{base}/{id}"),
+        Value::Null,
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // The record gives each file's role and name beside its hash.
+    let file = &record["data"]["revisions"][0]["files"][0];
+    assert_eq!(file["role"], "layer:7f3a/image");
+    assert_eq!(file["name"], "nebula.tif");
+    assert_eq!(file["sha256"], layer_sha);
+    assert_eq!(record["data"]["exports"][0]["name"], "Iris.tif");
+    let (status, bytes) = file_bytes(&app, &layer_sha, &token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"an image a layer shows");
+    let export_sha = record["data"]["exports"][0]["sha256"].as_str().unwrap();
+    assert_eq!(file_bytes(&app, export_sha, &token).await.0, StatusCode::OK);
+    let preview_sha = record["data"]["revisions"][0]["preview"].as_str().unwrap();
+    assert_eq!(
+        file_bytes(&app, preview_sha, &token).await.0,
+        StatusCode::OK
+    );
+    let (status, revision, _) = send(
+        &app,
+        Method::GET,
+        &format!("{base}/{id}/revisions/1"),
+        Value::Null,
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revision["name"], "Iris");
+    // A save after the move lands in the new folder.
+    let (status, saved, _) = send(
+        &app,
+        Method::PUT,
+        &format!("{base}/{id}"),
+        json!({ "base_revision": 1, "document": document() }),
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(chosen.join(&id).join("revisions").join("2.json").is_file());
+
+    // Moving to the folder in use is refused; a blank folder is the
+    // default one, and moving there clears the setting.
+    let (status, _) = post("move", json!({ "folder": chosen }), &editor).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, back) = post("move", json!({ "folder": "" }), &editor).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    let after = move_ended(&app, &editor).await;
+    assert_eq!(after["is_default"], true, "{after}");
+    assert!(default_folder
+        .join(&id)
+        .join("revisions")
+        .join("2.json")
+        .is_file());
+    assert!(registry_entry(&directory).get("studio_dir").is_none());
+    assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_server_without_database_management_shows_the_folder_and_moves_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, state) = managed_app(&directory);
+    state.set_allow_database_management(false);
+    let editor = login(&app, "editor").await;
+    let home = "/api/db/test/studio-home";
+    let (status, shown, _) = send(&app, Method::GET, home, Value::Null, Some(&editor), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(shown["data"]["can_change"], false);
+    let chosen = directory.path().join("tank");
+    for route in ["preview", "move", "move/stop", "move/undo"] {
+        let (status, _, _) = send(
+            &app,
+            Method::POST,
+            &format!("{home}/{route}"),
+            json!({ "folder": chosen }),
+            Some(&editor),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{route}");
+    }
+    assert!(!chosen.exists());
+}
+
+#[tokio::test]
+async fn a_move_never_overwrites_a_file_and_a_stopped_move_is_undone_or_finished() {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, state) = managed_app(&directory);
+    let (token, _) = connected(&app, "editor").await;
+    let editor = login(&app, "editor").await;
+    let (id, layer_sha) = saved_picture(&app, &token).await;
+    let home = "/api/db/test/studio-home";
+    let default_folder = directory.path().join("studio-documents").join("test");
+    let post = |route: &str, body: Value| {
+        let (app, editor, uri) = (app.clone(), editor.clone(), format!("{home}/{route}"));
+        async move {
+            let (status, value, _) =
+                send(&app, Method::POST, &uri, body, Some(&editor), None).await;
+            (status, value)
+        }
+    };
+
+    // The chosen folder already holds another record of that name.
+    let taken = directory.path().join("taken");
+    std::fs::create_dir_all(taken.join(&id)).unwrap();
+    std::fs::write(taken.join(&id).join("record.json"), b"{}").unwrap();
+    let (status, preview) = post("preview", json!({ "folder": taken })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["data"]["conflicts"], 1);
+    assert_eq!(
+        preview["data"]["conflicting_files"][0],
+        format!("{id}/record.json")
+    );
+    let (status, refused) = post("move", json!({ "folder": taken })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(refused["error"]
+        .as_str()
+        .unwrap()
+        .contains("never overwritten"));
+    assert_eq!(
+        std::fs::read(taken.join(&id).join("record.json")).unwrap(),
+        b"{}"
+    );
+    let journal_path = directory
+        .path()
+        .join("studio-documents")
+        .join("test.move.jsonl");
+    assert!(!journal_path.exists());
+    assert!(default_folder.join(&id).join("record.json").is_file());
+
+    // A move that stopped after two files, as a server stopped part way
+    // leaves it.
+    let chosen = directory.path().join("tank").join("studio");
+    let stop_part_way = || {
+        let mut journal =
+            psf_guard::studio_home::Journal::begin(&journal_path, &default_folder, &chosen, 100)
+                .unwrap();
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 2
+        };
+        assert_eq!(
+            psf_guard::studio_home::copy(&mut journal, &stop, &mut |_| {}).unwrap(),
+            psf_guard::studio_home::Copied::Stopped
+        );
+    };
+    stop_part_way();
+    let (_, stopped, _) = send(&app, Method::GET, home, Value::Null, Some(&editor), None).await;
+    let stopped = &stopped["data"];
+    assert_eq!(stopped["move"]["state"], "stopped");
+    assert_eq!(stopped["move"]["can_undo"], true);
+    assert_eq!(stopped["move"]["done_files"], 2);
+    assert_eq!(stopped["move"]["to"], chosen.display().to_string());
+    assert_eq!(stopped["folder"], default_folder.display().to_string());
+    // Meanwhile the old folder serves the whole picture, and takes saves.
+    assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
+    let (status, _, _) = send(
+        &app,
+        Method::PUT,
+        &format!("/api/db/test/studio-documents/{id}"),
+        json!({ "base_revision": 1, "document": document() }),
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // Another folder cannot be chosen until the stopped move is settled.
+    let elsewhere = directory.path().join("elsewhere");
+    let (status, refused) = post("move", json!({ "folder": elsewhere })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(refused["error"]
+        .as_str()
+        .unwrap()
+        .contains("Finish or undo"));
+
+    // Undo removes what the move copied; the old folder is untouched.
+    let (status, undone) = post("move/undo", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    assert!(undone["data"]["move"].is_null());
+    assert!(undone["data"]["last_note"]
+        .as_str()
+        .unwrap()
+        .contains("removed the 2 files"));
+    assert!(!journal_path.exists());
+    assert!(!chosen.join(&id).exists());
+    assert!(default_folder
+        .join(&id)
+        .join("revisions")
+        .join("2.json")
+        .is_file());
+
+    // Stopped again, then finished: the save made meanwhile moves too.
+    stop_part_way();
+    let (status, started) = post("move", json!({ "folder": chosen })).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let after = move_ended(&app, &editor).await;
+    assert!(after["move"].is_null(), "{after}");
+    assert_eq!(after["folder"], chosen.display().to_string());
+    assert!(chosen.join(&id).join("revisions").join("2.json").is_file());
+    assert!(!default_folder.exists());
+    assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
+    assert!(!state.studio_home_moves.is_running("test"));
+}
+
+#[tokio::test]
+async fn a_save_is_refused_while_the_files_move_and_reads_go_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, state) = managed_app(&directory);
+    let (token, _) = connected(&app, "editor").await;
+    let (id, layer_sha) = saved_picture(&app, &token).await;
+    let default_folder = directory.path().join("studio-documents").join("test");
+    let chosen = directory.path().join("tank");
+    // A move that is copying, as its runner marks it.
+    assert!(state.studio_home_moves.begin(
+        "test",
+        &default_folder,
+        &chosen,
+        psf_guard::server::studio_home::MoveStage::Copying
+    ));
+    let base = "/api/db/test/studio-documents";
+    let (status, refused, _) = send(
+        &app,
+        Method::PUT,
+        &format!("{base}/{id}"),
+        json!({ "base_revision": 1, "document": document() }),
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let message = refused["error"].as_str().unwrap();
+    assert!(
+        message.contains("being moved") && message.contains("save again"),
+        "{message}"
+    );
+    assert_eq!(
+        upload(
+            &app,
+            &format!("{base}/files/{}", sha256(b"new")),
+            b"new",
+            &token
+        )
+        .await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let (status, _, _) = send(
+        &app,
+        Method::GET,
+        &format!("{base}/{id}"),
+        Value::Null,
+        None,
+        Some(&token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(file_bytes(&app, &layer_sha, &token).await.0, StatusCode::OK);
+    assert!(!default_folder
+        .join(&id)
+        .join("revisions")
+        .join("2.json")
+        .exists());
 }

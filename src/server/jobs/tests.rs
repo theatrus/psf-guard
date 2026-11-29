@@ -1673,3 +1673,53 @@ fn a_paused_analysis_lists_a_persons_scan_beside_it() {
     let databases = databases(&idle, &no_projects);
     assert!(!databases[0].busy && !databases[0].scanning);
 }
+
+/// A move of a database's PSF Studio files is a person's row, with Stop
+/// while it copies and none once the database uses the new folder.
+#[test]
+fn a_move_of_studio_files_is_a_row_that_stops_only_while_it_copies() {
+    use crate::server::studio_home::{MoveStage, RunningMove};
+    let running = |stage, stop_requested| RunningMove {
+        from: "/srv/psf-guard/studio-documents/astro".into(),
+        to: "/tank/studio".into(),
+        stage,
+        progress: crate::studio_home::CopyProgress {
+            done_files: 4,
+            total_files: 22,
+            done_bytes: 30 * 1024 * 1024,
+            total_bytes: 120 * 1024 * 1024,
+        },
+        stop_requested,
+    };
+    let snapshot = |running| Snapshot {
+        studio_moves: vec![("astro".to_string(), "Observatory".to_string(), running)],
+        ..Snapshot::default()
+    };
+    let rows = row_list(&snapshot(running(MoveStage::Copying, false)));
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.key, "studio-home:astro");
+    assert_eq!(row.kind, RowKind::StudioFiles);
+    assert_eq!(row.title, "Moving PSF Studio files");
+    assert_eq!(row.scope, "Observatory");
+    assert_eq!(row.detail, "4/22 files · 30 of 120 MB");
+    assert_eq!(row.percent, Some(25.0));
+    assert!(row.stoppable && !row.automatic);
+    assert_eq!(
+        row.control,
+        Some(RowControl::StudioHome {
+            db_id: "astro".into()
+        })
+    );
+    assert_eq!(
+        row.hint.as_deref(),
+        Some("/srv/psf-guard/studio-documents/astro → /tank/studio")
+    );
+
+    let stopping = row_list(&snapshot(running(MoveStage::Copying, true)));
+    assert_eq!(stopping[0].detail, "Stopping after this file");
+    let removing = row_list(&snapshot(running(MoveStage::RemovingOld, false)));
+    assert_eq!(removing[0].detail, "Removing the old copies");
+    assert!(!removing[0].stoppable);
+    assert_eq!(removing[0].percent, None);
+}
