@@ -263,6 +263,11 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "center": { "type": "array", "items": { "type": "number" } }, "zoom": { "type": "number" }, "fit": { "type": "boolean" } }), &[]),
         },
         {
+            "name": "studio_start",
+            "description": "Reads or drives the start page, which Studio shows when no picture is open and which Open shows over the picture: `show` true shows it and false shows the picture again; `open` is the store path of one of the pictures Studio keeps, to open as a click on its row does. Answers with whether the page shows, whether a picture is open, and the pictures listed, newest first, each with its title, its store and document paths, the line under its title, and whether it is the one open. With no arguments it only reads.",
+            "inputSchema": object(json!({ "instance": instance, "show": { "type": "boolean" }, "open": { "type": "string" } }), &[]),
+        },
+        {
             "name": "studio_loupe",
             "description": "Turns the pixel loupe on, as the Loupe toggle does, and reads the picture's own pixels around document pixel `x`, `y` in pane `pane` (0, the first, unless given). `studio_state` then lists the reading under `loupe`: the pixel's red, green and blue in the working space, the pane's peak, and how many of the pixels read are clipped to white and to black. `on` false turns the loupe off.",
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
@@ -477,6 +482,11 @@ impl Server {
                 json!({ "on": arguments["on"].as_bool().unwrap_or(true) }),
             ),
             "studio_set_view" => forward(self.instance(arguments)?, "set_view", arguments.clone()),
+            "studio_start" => forward(
+                self.instance(arguments)?,
+                "start",
+                json!({ "show": arguments["show"], "open": arguments["open"] }),
+            ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
             "studio_brush" => {
                 let mut params = arguments.clone();

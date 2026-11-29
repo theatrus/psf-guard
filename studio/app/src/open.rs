@@ -31,6 +31,11 @@ pub fn keep_links(links: Vec<String>) {
     LINKS.lock().expect("links").extend(links);
 }
 
+/// Whether a link is waiting for a window to open it.
+pub(super) fn links_waiting() -> bool {
+    !LINKS.lock().expect("links").is_empty()
+}
+
 /// The folder Studio keeps its pictures in.
 pub(super) fn pictures_folder() -> PathBuf {
     super::servers::settings_folder().join("pictures")

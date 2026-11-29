@@ -663,6 +663,20 @@ impl Studio {
             "servers" => Ok(self.control_servers()),
             // Stack files to open as a picture, one per channel, as Open
             // opens them.
+            // The start page: `show` shows it over the picture or shows
+            // the picture again, and `open` opens one of the pictures
+            // Studio keeps, by its store's path. Answers with the page:
+            // whether it shows, and the pictures it lists.
+            "start" => {
+                if let Some(shown) = params["show"].as_bool() {
+                    self.show_start(shown);
+                }
+                let opened = match params["open"].as_str() {
+                    Some(store) => self.open_recent(std::path::Path::new(store)),
+                    None => Ok(()),
+                };
+                opened.map(|()| self.control_start())
+            }
             "open_files" => match serde_json::from_value::<Vec<PathBuf>>(params["files"].clone()) {
                 Ok(files) if !files.is_empty() => {
                     if self.open_files(files) {
@@ -731,6 +745,31 @@ impl Studio {
 
     /// The brush in hand: the tool, its size and feather, the blur the Blur
     /// slider shows, and where the canvas draws the brush's outline.
+    /// The start page: whether it shows, and the pictures it lists, newest
+    /// first. Read from the pictures folder as the page reads it.
+    fn control_start(&self) -> Value {
+        let now = std::time::SystemTime::now();
+        let listed = super::start::recent_pictures(&super::open::pictures_folder(), 12);
+        let pictures: Vec<Value> = listed
+            .iter()
+            .map(|picture| {
+                json!({
+                    "title": picture.title,
+                    "store": picture.store,
+                    "document": picture.document,
+                    "line": super::start::recent_line(picture, now),
+                    "open_now": self.store_path() == Some(picture.store.as_path()),
+                })
+            })
+            .collect();
+        json!({
+            "shown": self.start_shown(),
+            "has_picture": self.has_picture(),
+            "listed_on_the_page": self.recent().len(),
+            "pictures": pictures,
+        })
+    }
+
     fn control_brush(&self) -> Value {
         json!({
             "tool": match self.tool {
@@ -871,6 +910,7 @@ impl Studio {
         });
         json!({
             "info": self.control_info(),
+            "start_shown": self.start_shown(),
             "loupe_on": self.loupe_on,
             "loupe": loupe,
             "brush": self.control_brush(),

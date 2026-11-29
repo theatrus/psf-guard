@@ -3304,9 +3304,35 @@ opening.
 **Opening from inside Studio and from PSF Guard.** Studio lives in
 `studio/`, a workspace of its own, and its program is `psf-studio`.
 
-- **Open** in Studio's top bar asks for stack files and opens them. Each
-  file's channel comes from its `FILTER` header with PSF Guard's filter
-  classifier, or from the file's name. When the `psf-guard` program is on
+- **What Studio opens when it starts** (built 2026-11-28,
+  `studio/app/src/start.rs`). A store given with `--open` comes first.
+  Otherwise Studio opens the picture it had open when it last ran, with
+  the row that was selected: it keeps that picture's store and document
+  paths in `last-picture.json` in its settings folder, written whenever
+  the open picture or the selected row changes. When that picture's store
+  or document is gone, or there never was one, Studio shows its start
+  page. A `psf-studio://` link that starts Studio opens its own target in
+  place of the last picture. The generated example is drawn only with
+  `--example` and by the benchmark.
+- **The start page** shows in place of the tree, the canvas and the
+  inspector while no picture is open, and over the picture when a person
+  clicks **Open** in the top bar; **Back to the picture**, or a second
+  click on **Open**, shows the picture again. It has three blocks:
+  - **Recent pictures**: the pictures in Studio's pictures folder that
+    have both a store and a document, newest first by when the document
+    was last written, twelve at the most. Each row has the picture's name,
+    when it was last changed, and whether its inputs came from stack files
+    or from a PSF Guard server. A click opens the picture.
+  - **New picture from stack files**: **Choose stack files…** asks for the
+    files, one stacked FITS or XISF file per filter.
+  - **Open from a PSF Guard server**: **Choose a server and target…**
+    opens the server panel, as the **PSF Guard** button does.
+
+  The control server's `start` method and `studio_start` read the page,
+  show or hide it, and open a listed picture; `state` has `start_shown`.
+- **Choose stack files…** on the start page asks for stack files and opens
+  them. Each file's channel comes from its `FILTER` header with PSF
+  Guard's filter classifier, or from the file's name. When the `psf-guard` program is on
   the computer, Studio passes the files to `psf-guard studio --file …`,
   which also runs the processing tools and calibrates colors against Gaia.
   Without it (built 2026-11-27), Studio prepares the files itself with

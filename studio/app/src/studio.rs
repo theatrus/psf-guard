@@ -42,8 +42,12 @@ pub struct Options {
     /// The surface to present to: `srgb8` (the default), `p3-8`, `p3-float`
     /// or `p3-extended`.
     pub output: String,
-    /// A tile store to open in place of the synthetic document.
+    /// A tile store to open.
     pub open: Option<PathBuf>,
+    /// Whether to draw the generated example in place of a picture. The
+    /// benchmark draws it too. Without it, and with no store to open,
+    /// Studio opens the picture it had open last, or its start page.
+    pub example: bool,
     /// A PSF-Studio document to open with the store, in place of PSF
     /// Guard's default flow over the store's inputs.
     pub document: Option<PathBuf>,
@@ -70,6 +74,7 @@ impl Default for Options {
             vsync: true,
             capture_prefix: None,
             open: None,
+            example: false,
             document: None,
             psf_guard: None,
             output: String::new(),
@@ -1386,10 +1391,15 @@ pub struct Studio {
     focus: gpui::FocusHandle,
     /// The results of tool steps on layers and the picture the canvas has.
     late: late_tools::Late,
+    /// The start page, and the picture remembered for the next launch.
+    start: start::Start,
 }
 
 impl Studio {
-    fn new(options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(mut options: Options, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // What this launch opens: the store given, the example, or the
+        // picture open when Studio last ran; with none, the start page.
+        let (remembered_row, example) = start::prepare_launch(&mut options);
         // Closing the window quits, once the document is saved here and on
         // its server.
         window.on_window_should_close(cx, |_, cx| {
@@ -1489,6 +1499,11 @@ impl Studio {
         let opening = Instant::now();
         let source = match &deferred {
             Some(_) => Ok((
+                Arc::new(crate::store_tiles::Blank) as Arc<dyn psf_studio_render::TileSource>,
+                Bands::default(),
+            )),
+            // No picture: the canvas is blank under the start page.
+            None if options.open.is_none() && !example => Ok((
                 Arc::new(crate::store_tiles::Blank) as Arc<dyn psf_studio_render::TileSource>,
                 Bands::default(),
             )),
@@ -1628,6 +1643,7 @@ impl Studio {
                 this.follow_quit(cx);
                 this.follow_derived();
                 this.follow_store_opening();
+                this.follow_start();
                 this.follow_late();
                 // Every change is kept: the document is saved as soon as it
                 // differs from the file.
@@ -1735,7 +1751,12 @@ impl Studio {
             drop_lower: None,
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
+            start: start::Start::new(example),
         };
+        // The row selected when Studio last ran, while the document has it.
+        if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
+            studio.selected = row;
+        }
         // The patches read as the store opened stand in until every band
         // is sampled over the whole image.
         studio.start_whole_samples();
@@ -2392,6 +2413,8 @@ mod server_panel;
 pub(crate) mod servers;
 #[path = "setup.rs"]
 mod setup;
+#[path = "start.rs"]
+mod start;
 #[path = "tools.rs"]
 mod tools;
 #[path = "tree.rs"]

@@ -1624,7 +1624,7 @@ impl Studio {
 
     /// Shows a picture a run prepared: its document, then its store, once
     /// the store is open.
-    fn show_picture(&mut self, store: PathBuf, document: PathBuf) {
+    pub(super) fn show_picture(&mut self, store: PathBuf, document: PathBuf) {
         let opened = std::fs::read_to_string(&document)
             .map_err(|error| error.to_string())
             .and_then(|text| {

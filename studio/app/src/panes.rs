@@ -143,7 +143,7 @@ pub(super) fn brand_mark() -> Arc<gpui::Image> {
 const MAX_PICTURE_NAME: usize = 120;
 
 /// The names documents had before they were named after their picture.
-const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
+pub(super) const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
 
 impl Studio {
     /// The picture's name: the document's, or for a document named after
@@ -4406,17 +4406,21 @@ impl Studio {
                     .px_2()
                     .py_1()
                     .rounded_sm()
-                    .bg(rgb(CONTROL))
+                    .bg(rgb(if self.start_shown() {
+                        SELECTED
+                    } else {
+                        CONTROL
+                    }))
+                    .cursor_pointer()
                     .child("Open")
-                    // Disabled while a picture is prepared or tools run.
-                    .when(self.is_running(), |open| open.text_color(rgb(QUIET)))
-                    .when(!self.is_running(), |open| {
-                        open.cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.pick_files(cx);
-                                cx.notify();
-                            }))
-                    }),
+                    // The start page: the pictures Studio keeps, and the
+                    // ways to begin one. A second click shows the picture
+                    // again.
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let shown = this.start_shown();
+                        this.show_start(!shown);
+                        cx.notify();
+                    })),
             )
             .child(
                 div()
@@ -4734,11 +4738,14 @@ impl Render for Studio {
                 }
             }))
             .child(self.top_bar(window, cx))
-            .child(self.context_strip())
+            // The strip says which row is being edited; the start page
+            // covers the rows.
+            .when(!self.start_shown(), |page| page.child(self.context_strip()))
             .child(
                 div()
                     .flex_1()
                     .w_full()
+                    .relative()
                     .flex()
                     .overflow_hidden()
                     .child(self.tree(cx))
@@ -4798,7 +4805,8 @@ impl Render for Studio {
                                 .when(self.setup_open, |area| area.child(self.setup_view(cx))),
                         ),
                     )
-                    .child(self.inspector(cx)),
+                    .child(self.inspector(cx))
+                    .when(self.start_shown(), |area| area.child(self.start_page(cx))),
             )
             .children(server_panel)
     }

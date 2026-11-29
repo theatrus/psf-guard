@@ -65,7 +65,7 @@ fn saved_words(by: &str, from: Option<&str>, saved_at: i64, now: i64) -> String 
 const NO_ACCOUNT: &str = "this computer";
 
 /// How long ago `then` was, in Unix seconds, as a person says it.
-fn ago(then: i64, now: i64) -> String {
+pub(super) fn ago(then: i64, now: i64) -> String {
     let seconds = (now - then).max(0);
     let (count, unit) = match seconds {
         0..60 => return "just now".to_string(),

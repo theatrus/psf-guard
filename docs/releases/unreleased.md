@@ -28,6 +28,19 @@
   again the next time they are viewed. For a color-calibrated preview with
   RGB star removal, that runs star removal on its RGB again.
 
+- PSF Studio opens the picture you had open when you last used it, with
+  the same row selected. Before, it started with a generated example
+  picture every time.
+- When PSF Studio has no picture to open, it shows a start page in place
+  of the example. The page lists your recent pictures, newest first, and
+  has **Choose stack files…** to start a new picture from one stacked FITS
+  or XISF file per filter, and **Choose a server and target…** to open one
+  from a PSF Guard server. Each block explains what to choose and what
+  Studio does with it.
+- **Open** in PSF Studio's top bar shows the same page over the picture
+  you have open. Click a recent picture to switch to it, or **Back to the
+  picture** to carry on. Before, **Open** went straight to a file dialog
+  with no explanation of which files to choose.
 - PSF Studio's **Heal** tool chooses where each stroke copies from: a
   nearby area like the stroke's surroundings, with no star in it. Before,
   a stroke with no source set copied from three brush widths to the right,

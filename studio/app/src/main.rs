@@ -54,6 +54,9 @@ fn main() {
             #[cfg(target_os = "macos")]
             "--no-control" => options.control = false,
             "--open" => options.open = arguments.next().map(Into::into),
+            // The generated example in place of a picture, to try Studio
+            // with no stacks at hand.
+            "--example" => options.example = true,
             "--document" => options.document = arguments.next().map(Into::into),
             "--psf-guard" => options.psf_guard = arguments.next().map(Into::into),
             "--make-store" => {

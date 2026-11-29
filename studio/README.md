@@ -139,9 +139,11 @@ to turn the band off.
 
 ## Open a tile store
 
-The canvas draws the synthetic document unless it is given a tile store, the
-file format of `crates/psf-studio-core/src/studio/store.rs`. Write part of the
-synthetic document to a store, then open it. The default is 12,000 by 8,000
+Started with no arguments, Studio opens the picture it had open last, or
+its start page when there is none. `--example` draws the synthetic document
+in place of a picture, and the benchmark draws it too. `--open` opens a tile
+store, the file format of `crates/psf-studio-core/src/studio/store.rs`. Write
+part of the synthetic document to a store, then open it. The default is 12,000 by 8,000
 pixels in eight bands, which takes 4.1 GB.
 
 ```bash
