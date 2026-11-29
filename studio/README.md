@@ -119,6 +119,97 @@ card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
 split and what its defaults assume.
 
+## Extract the background
+
+Select a **Background extraction** step under an input to choose how Studio
+finds the sky's background. A change of **Method** or of its settings takes
+effect when the tools run. **Amount** sets how much of the correction is
+applied, and needs no run.
+
+| Method | What it does | Use it for |
+|---|---|---|
+| **Surface** | Fits a plane or a gentle curve through quiet patches of sky. | An even gradient across the frame. |
+| **Multiscale** | Models the background from the whole frame down to **Scale**, and leaves stars and objects smaller than about half of **Scale** out. | A glow from one corner, or a gradient a curve cannot follow. |
+| **GraXpert** | Runs GraXpert's AI background model on each input. | A complex gradient, when you have GraXpert installed. |
+
+Regions you draw with **Draw a region** are kept out of the Surface and
+Multiscale fits. They do not apply to GraXpert.
+
+### Use a reference image
+
+With **Multiscale**, you can give Studio a reference image: another picture
+of the same sky that does not have this picture's gradient, such as a wider
+field or a survey image. Studio then models what this picture has and the
+reference has not. An object of any size stays in the picture, and you can
+set **Scale** much smaller.
+
+The reference must:
+
+- show the same sky as the picture, or part of it;
+- be linear: as stacked, not stretched;
+- have no gradient of its own. A gradient in the reference is added to
+  your picture, and Studio cannot check for one.
+
+To use one:
+
+1. Select the **Background extraction** step and choose **Multiscale**.
+2. Beside **Reference image**, click **Choose…** and choose a FITS, XISF or
+   TIFF file. Studio copies the file into the picture's folder, so the
+   picture keeps working when the original moves, and a workspace file
+   carries it.
+3. Run the tools.
+
+Studio places the reference on the picture by the two images' plate
+solutions:
+
+- **The reference's** is the one in its header. When the header has none,
+  Studio plate solves the file from its stars as soon as you choose it,
+  which can take a minute and needs the star catalog and the blind index
+  from **Settings**. Studio keeps that solution with the picture. A file
+  that has no plate solution and cannot be solved is not taken as the
+  reference, and the status line shows why.
+- **The picture's** is the plate solve of its first stack, which Studio
+  makes when the tools run if the picture has none yet.
+
+- Red, green and blue are each fitted against the same channel of a color
+  reference. Every other input, such as luminance or H-alpha, is fitted
+  against the mean of the reference's three channels. A mono reference is
+  used for every input.
+- The reference's brightness scale and pedestal need not match the
+  picture's: Studio finds the factor between them from the stars and
+  objects both show.
+- Where the reference does not cover the picture, the model continues from
+  the sky the reference does cover, so a gradient there is corrected less
+  well.
+
+Click **Change…** to choose another file, or **Remove** to fit the picture
+alone again. Studio does not fetch survey images: download one yourself and
+choose the file.
+
+### Use GraXpert
+
+GraXpert is a separate program. Install [GraXpert](https://www.graxpert.com/),
+open it, choose **AI** as the interpolation method and run a background
+extraction once, so GraXpert downloads its background model. Studio never
+downloads the model, and shows why GraXpert cannot run until the model is
+on this computer.
+
+Studio looks for GraXpert in the `PSF_GUARD_GRAXPERT` environment variable,
+on your PATH and in GraXpert's own install folder
+(`/Applications/GraXpert.app` on macOS, `%ProgramFiles%\GraXpert` on
+Windows). Set `PSF_GUARD_GRAXPERT=off` to leave it out.
+
+- **Smoothing** sets how smooth the background model is, from 0, which
+  follows the sky most closely, to 1.
+- **Correction** subtracts the model from the input, or divides the input
+  by it. Division suits a gradient that scales with the signal, such as
+  vignetting.
+
+GraXpert runs once for each input, which takes about ten seconds for a
+26-megapixel stack. Studio keeps each result by the input, GraXpert's
+version, its model's version and these settings, so running the tools
+again with the same settings does not start GraXpert.
+
 ## Add a layer from an image file
 
 A layer can show an image file: a picture you retouched in another app, or
@@ -357,7 +448,8 @@ of the final picture rendered on the CPU as images with their values
 what a canvas pane shows, such as a mask in gray). `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
-that shows an image file. `studio_open_in_editor` exports a picture for an
+that shows an image file. `studio_set_background_reference` gives a
+Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is
 true, so a test can write the file itself. `studio_export_workspace` and
 `studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`

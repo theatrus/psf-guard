@@ -32,6 +32,30 @@
   model** in a color preview's background settings. Pictures and setups
   that use the existing method are unchanged.
 
+- GraXpert can extract the background. Install GraXpert and run a
+  background extraction with its **AI** method once, so GraXpert downloads
+  its model; PSF Guard and PSF Studio never download it. In PSF Studio,
+  select a **Background extraction** step and choose **GraXpert** under
+  **Method**, then set **Smoothing** and **Correction** (Subtraction or
+  Division). In PSF Guard, check **GraXpert** under **Background
+  extraction** in a stack's processing tools; **Settings › Processing ›
+  Processing tools** shows whether it is ready and on which computers. A
+  worker runs it too: `--work graxpert` accepts only GraXpert, and
+  `--graxpert PATH` gives the program when it is not where its installer
+  puts it. See [GraXpert](../STACKING_PREVIEWS.md#graxpert).
+
+- In PSF Studio, a **Background extraction** step with the **Multiscale**
+  method can use a **Reference image**: another picture of the same sky
+  without this picture's gradient, such as a wider field or a survey
+  image. Click **Choose…** and choose a FITS, XISF or TIFF file. Studio
+  copies it into the picture's folder, places it on the picture by the two
+  plate solutions when the tools run, and removes what the picture has and
+  the reference has not, so a large object is not taken for background.
+  The reference must be linear and have no gradient of its own. PSF Guard's
+  color previews do not offer a reference image, and Studio does not fetch
+  survey images. See
+  [Use a reference image](../../studio/README.md#use-a-reference-image).
+
 - A full backup now holds each catalog's PSF Studio pictures: every
   picture's record, its revisions and its history, under
   `catalogs/<slug>/studio/` in the archive. It leaves out a picture's image

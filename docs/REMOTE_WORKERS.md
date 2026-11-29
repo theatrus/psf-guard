@@ -302,9 +302,15 @@ A worker accepts everything it can run unless you list its work with
 
 - `--work stack` accepts stack builds.
 - `--work processing` accepts every processing step the worker can run:
-  the RC-Astro tools installed there and Seiza's noise model and sharpen
-  model. `--work rc-astro` means the same, as it did before the models, so
-  a worker set up with it runs a model once the model is downloaded.
+  the RC-Astro tools installed there, GraXpert, and Seiza's noise model
+  and sharpen model. `--work rc-astro` means the same, as it did before
+  the models, so a worker set up with it runs a model once the model is
+  downloaded.
+- `--work graxpert` accepts only GraXpert's background extraction. The
+  worker offers it when GraXpert is installed there and has downloaded its
+  background model; see [GraXpert](STACKING_PREVIEWS.md#graxpert).
+  `--graxpert PATH`, or the `graxpert` key of the worker's settings file,
+  gives the GraXpert program when it is not where its installer puts it.
 - `--work noise-model` accepts only Seiza's noise model, and `--work
   sharpen-model` only Seiza's sharpen model.
 - `--work bxt`, `--work nxt` or `--work sxt` accepts only that tool.

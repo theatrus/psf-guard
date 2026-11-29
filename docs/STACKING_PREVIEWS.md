@@ -1728,7 +1728,8 @@ run.
 ### Processing steps by category
 
 The steps that run on the linear stack are grouped by what they do, and run
-in this order: **Sharpening**, **Noise reduction**, **Star removal**.
+in this order: **Background extraction**, **Sharpening**, **Noise
+reduction**, **Star removal**.
 
 - A category with one available provider shows a checkbox with the
   provider's name, such as **RC-Astro BlurXTerminator**. Check it to run
@@ -1741,6 +1742,7 @@ stack already uses also counts, so you can always turn a saved step off.
 
 | Category | Providers |
 |---|---|
+| **Background extraction** | GraXpert |
 | **Sharpening** | BlurXTerminator, or Seiza sharpen model |
 | **Noise reduction** | NoiseXTerminator, or Seiza noise model |
 | **Star removal** | StarXTerminator |
@@ -1760,6 +1762,76 @@ later change reuses the steps before it, and processing setups store the
 chain. Setups, views and cached results saved before the categories keep
 working and mean the same: a saved NoiseXTerminator step is the
 **Noise reduction** choice NoiseXTerminator.
+
+### GraXpert
+
+**GraXpert** is the **Background extraction** provider. GraXpert's AI model
+finds the stack's background, and PSF Guard takes the background out before
+any other processing step runs. GraXpert is a separate program and needs no
+license.
+
+To set it up on the server, or on a [worker](REMOTE_WORKERS.md):
+
+1. Install [GraXpert](https://www.graxpert.com/) on that computer.
+2. Open GraXpert, load an image, choose **AI** as the interpolation method
+   and run a background extraction once. GraXpert then downloads its
+   background model. PSF Guard never downloads the model, and does not
+   offer GraXpert until the model is on that computer, for the account PSF
+   Guard runs as.
+3. Open **Settings › Processing › Processing tools**. **GraXpert** shows
+   **Ready**, with GraXpert's version, its model's version and the
+   computers that have it. Otherwise it shows **Not installed** and what
+   is missing.
+4. Open a stack's **View processing** and check **GraXpert** under
+   **Background extraction**. In a color preview, each input's processing
+   tools offer it too.
+
+| Setting | Range | Default | What it changes |
+|---|---|---|---|
+| Smoothing | 0 to 1 | 0 | How smooth the background model is. 0 follows the sky most closely. |
+| Correct by division | on or off | off | Divides the stack by the model. When it is off, the model is subtracted. Division suits a gradient that scales with the signal, such as vignetting. |
+
+PSF Guard looks for GraXpert in the `PSF_GUARD_GRAXPERT` environment
+variable, then on `PATH`, then in the folders below. For an install
+elsewhere, set `PSF_GUARD_GRAXPERT`, a CLI worker's `--graxpert`, or the
+`graxpert` key of a worker's settings file. `PSF_GUARD_GRAXPERT=off` hides
+this server's GraXpert.
+
+| System | Program | GraXpert's models |
+|---|---|---|
+| macOS | `/Applications/GraXpert.app`, `~/Applications/GraXpert.app` | `~/Library/Application Support/GraXpert/bge-ai-models` |
+| Windows | `%ProgramFiles%\GraXpert\GraXpert.exe`, `%LOCALAPPDATA%\Programs\GraXpert\GraXpert.exe` | `%LOCALAPPDATA%\GraXpert\GraXpert\bge-ai-models` |
+| Linux | `~/.local/bin/graxpert`, `/usr/local/bin/graxpert`, `/opt/GraXpert/GraXpert` | `~/.local/share/GraXpert/bge-ai-models` |
+
+GraXpert rescales any image it reads so the lowest sample is 0 and the
+highest is 1, and clips its own result to that range. PSF Guard therefore
+sends the stack on that scale as a 32-bit FITS file, reads back only the
+background model, and takes the model out on the stack's own scale:
+subtracted with its mean added back, or divided out with its mean
+multiplied back, as GraXpert itself does. No sample of the stack is
+clipped. A result is cached by the stack, GraXpert's version, its model's
+version and the settings, so a change to a later step does not run
+GraXpert again.
+
+On three 6248 by 4176 stacks of M 27 (red, green, blue), the medians of 64
+patches of sky around the nebula spread over 5.7, 7.8 and 11.8 ADU before
+correction. They spread over 2.2, 2.9 and 4.7 ADU after GraXpert 3.1.0rc2
+with its background model 1.0.1 at Smoothing 0, and Smoothing 0.5 changed
+that by under 0.1 ADU. On the same patches the automatic surface left 1.9,
+4.4 and 4.8 ADU and Multiscale at its defaults 1.8, 1.9 and 3.1 ADU. The
+patches are the two outer rings of a ten by ten grid, each 261 pixels wide,
+which leaves out the 36 patches in the middle, where the nebula is; the
+figures under **Surface model** come from another choice of patches.
+GraXpert took about nine seconds for each stack on an Apple M-series
+computer.
+
+In a color preview, use GraXpert on the inputs or the preview's own
+**Background extraction** (see [Color previews from channel
+stacks](#color-previews-from-channel-stacks)), not both: the second finds
+little left to remove and can still shift each channel's sky level.
+GraXpert is not offered under **Processing on the color channels
+together**. Running GraXpert writes GraXpert's own `preferences.json`, as
+any run of its command line does.
 
 ### Seiza's noise model
 

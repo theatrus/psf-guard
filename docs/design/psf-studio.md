@@ -2097,10 +2097,14 @@ order. The step has a **Method** instead:
 - **Multiscale** is Seiza's `ModelConfig::Multiscale`: the background from
   the whole frame down to a scale, with stars and objects smaller than the
   scale left out. It follows a glow from one corner, which no low
-  polynomial does.
+  polynomial does. With a **reference image**, the model is of what the
+  input has and the reference has not: see
+  [A reference image](#a-reference-image).
+- **GraXpert** is GraXpert's AI background model, run by GraXpert's own
+  program: see [GraXpert as a method](#graxpert-as-a-method).
 
-The method is which model the step's `config.model` holds, so nothing else
-about the step changes with it:
+Surface and Multiscale are which model the step's `config.model` holds, so
+nothing else about the step changes with either:
 
 - The settings are PSF Guard's `StackBackgroundExtraction`, and
   `background_method` in the shared crate reads and writes them for
@@ -2122,28 +2126,147 @@ The inspector shows three sliders for Multiscale, with Seiza's ranges:
 Scale (1/64 to 1/2 of the frame's longer side, 1/8 to start), Smoothness (0
 to 1, 0.5) and Object protection (0 to 1, 1).
 
+GraXpert and a reference image are two keys beside PSF Guard's settings in
+the step, `tool` and `reference` (`background_method::TOOL_KEY` and
+`REFERENCE_KEY`). PSF Guard's `StackBackgroundExtraction` reads past both,
+so its type, its validation and the identity of every color preview are as
+they were. The step's program lists the whole settings, so the store's key
+changes with either.
+
 Not done:
 
-- **A reference image.** Seiza can fit the multiscale model to what an
-  image has and a reference image of the same sky has not
-  (`fit_background_against_reference`), which keeps an object of any size
-  out of the model. Studio does not offer it yet. It needs the reference
-  on each input's grid: the first stack's kept solve carried to each input
-  by its registration (`calibration::carry_wcs`), the reference file's own
-  solution, and `seiza_stacking::reproject`. A picture opened from files
-  has no kept solve, so it would need one made first. The reference is a
-  file a person chooses; fetching a survey image is a separate decision.
-- **GraXpert as an engine.** Not built. GraXpert's command line takes a
-  file and writes the corrected image and, with `-bg`, its background
-  model: `GraXpert -cli -cmd background-extraction <file> -output <name>
-  -correction Subtraction -smoothing <0 to 1> -ai_version <version> -gpu
-  <true|false> -bg`. A runner belongs in Seiza beside `RcAstroCli`, with
-  the same exchange of a 0 to 1 image. Its background model is smooth, so
-  it can be kept as a `FittedModel::Grid` and the step stays one step:
-  strength, the store and export need nothing new. GraXpert must have its
-  background model downloaded before the command line can run.
 - **The stretch on the canvas** is still the spike's Auto-MTF at its own
   target, not the stretch in the document's steps.
+
+#### GraXpert as a method
+
+GraXpert (2026-11-29) is both a method of the Background extraction step
+and a provider of the processing tools. The two are one thing seen from
+two sides:
+
+- **A provider**, because GraXpert is an external program, like RC-Astro's
+  tools. `tools::steps` has a fourth category, **Background extraction**,
+  which a chain runs first, with one provider, `graxpert`
+  (`Engine::GraXpert`). Everything the tools already do then applies with
+  no second mechanism: `LocalHost` and PSF Guard's workers find it, list
+  it and say why it cannot run; a result is kept under
+  `stack-previews/rc-astro/<id>`, by the image, GraXpert's version, its
+  background model's version and the step's settings; a worker task
+  carries it (`remote_work::graxpert`); and **Settings › Processing ›
+  Processing tools** lists it.
+- **A method**, because in a document the Background extraction step
+  already has a strength, protected regions, a place in the order, and the
+  input before and after it in the store. A separate tool step would be a
+  second step that does the same thing under another name. So the step's
+  method names the provider: its settings hold `tool: {"provider":
+  "graxpert", "parameters": {...}}`, which is one step of a tool chain.
+  When the store is prepared, each input the step is for runs through
+  that one-step chain, in its own frame, and the result is the input
+  corrected in full. The canvas blends it by the step's strength as it
+  does a fit.
+
+What follows from that:
+
+- **Settings.** **Smoothing** (0 to 1, GraXpert's default 0) and
+  **Correction** (Subtraction, or Division), which the schema lists as the
+  parameters `smoothing` and `division`. PSF Guard's chain controls draw
+  them from the schema: a number field and the checkbox **Correct by
+  division**.
+- **The exchange.** GraXpert rescales whatever it reads so its lowest
+  sample is 0 and its highest 1, and clips its corrected image to that
+  range. `tools::graxpert` therefore sends the input on that scale
+  already, as a 32-bit FITS file, asks for the background model (`-bg`),
+  and reads only the model back. It carries the model to the input's own
+  scale and applies GraXpert's own rule there: subtract the model and add
+  its mean, or multiply by the mean over the model. No sample of the input
+  is clipped or rounded on the way. The run is `GraXpert -cli -cmd
+  background-extraction <file> -output <name> -correction Subtraction
+  -smoothing <0 to 1> -ai_version <version> -bg`; `-gpu` is left to
+  GraXpert's own preference.
+- **No download.** GraXpert downloads its background model from its own
+  server the first time it needs one. PSF Guard and PSF Studio never start
+  that: the provider is offered only when a model is in GraXpert's data
+  folder (`bge-ai-models/<version>/model.onnx`), and a run asks for that
+  version with `-ai_version`. Without one, the provider's reason says to
+  run a background extraction in GraXpert once.
+- **Finding it.** `PSF_GUARD_GRAXPERT` (a path, or `off`), then `PATH`,
+  then the installers' own folders (`tools::graxpert::standard_installs`).
+  A CLI worker also takes `--graxpert` and the `graxpert` key of its
+  settings file.
+- **Without tools.** A preparation with no tools leaves the step out, as
+  it does a tool step, and the record beside the store does not list it,
+  so Studio shows it as still to run. A picture whose GraXpert step this
+  computer cannot run still opens.
+- **Protected regions** do not apply: GraXpert's model takes no mask. The
+  fit is not recorded in `backgrounds.json`; the step's two planes are.
+- **In PSF Guard**, GraXpert is the **Background extraction** choice in a
+  stack's processing tools and in each color input's. It is not offered
+  for the color channels together. A document's GraXpert step converts to
+  that chain step and back (`studio::tool_step`,
+  `color_setup_from_document`).
+
+Not built: a field for GraXpert's path in either program's Settings (the
+environment variable and the worker's option are the way, as for
+rc-astro), a button that has GraXpert download its model, GraXpert's
+denoising and deconvolution, and its RBF, spline and kriging methods,
+which need sample points.
+
+#### A reference image
+
+A Background extraction step with the Multiscale method can take a
+reference image (2026-11-29): another picture of the same sky that does
+not have the picture's gradient, such as a wider field or a survey image.
+Seiza's `fit_background_against_reference` then models what the input has
+and the reference has not, so an object of any size stays, and the scale
+can be much smaller.
+
+- **The file.** A person chooses a FITS, XISF or TIFF file. Studio copies
+  it into the picture's files folder under the name its content gives it,
+  as a file layer's file is kept, and the step's settings record it as a
+  `LayerFile` under `reference`. `Document::kept_files` lists it with the
+  layers' files, so a workspace file and a picture saved to a server
+  carry it.
+- **Its plate solution** is the one in the file's header, when it has
+  one. Otherwise Studio plate solves the copy from its stars when the file
+  is chosen (`background_reference::solve`) and keeps the solve in the
+  step's settings, under `reference.solution`, as a kept solve. The
+  solution is then part of the document: undo, a workspace file and a
+  server carry it with the file, and running the tools solves nothing. A
+  file that has no solution and cannot be solved is refused when it is
+  chosen, with the solver's reason, and leaves no copy.
+- **The picture's plate solution** is the kept solve of its first stack,
+  carried through the stack's layout, as color calibration reads it.
+  Studio now also makes that solve when a step has a reference, where
+  before it made it only for color calibration.
+- **Placing.** `background_reference::place` resamples the reference onto
+  the picture's grid with `seiza_stacking::reproject`, antialiased, with
+  the pixels the reference does not cover left empty.
+- **Fitting.** The fit is on the picture's grid, so an input still in its
+  own frame is registered onto the grid first and stays there for the
+  steps that follow. Both images are measured only on the pixels both
+  have. The correction and its record are a `BackgroundFit` like any
+  other, with the factor between the two brightness scales in
+  `diagnostics.reference_scale`.
+- **Which channel.** A mono reference is used for every input. Of a color
+  reference, red, green and blue are each fitted against the channel of
+  the same name, and every other input (luminance or a narrowband line)
+  against the mean of the three (`ReferenceOnGrid::plane`). The fit finds
+  the brightness factor itself, so the reference need not be taken
+  through the input's filter.
+- **Where the reference does not cover the picture**, Seiza leaves those
+  cells out and continues the model from the nearest cells it measured,
+  so a gradient there is corrected less well. A reference that covers
+  none of the picture is refused.
+- **What the reference must be**: the same sky, linear, and without a
+  gradient of its own, because a gradient in the reference is added to
+  the picture. Studio cannot check the last two, and the help text says
+  so.
+
+Not built: fetching a survey image, which waits on a decision about the
+survey; a reference in PSF Guard's color previews, which have no way to
+give the server a file; a reference for a mosaic, whose canvas has no
+solve yet; and following the chosen file when it changes, as a file layer
+does.
 
 ### Seiza changes this work has found so far
 
