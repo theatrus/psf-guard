@@ -2820,7 +2820,9 @@ beneath it and can be dragged anywhere in the stack:
 
   The source and the match are found on the picture the heal reads,
   rendered on the CPU around the stroke when the stroke is made, and are
-  stored with the step (`offset` and `matched`). A selected heal's
+  stored with the step (`offset` and `matched`). The search renders at
+  most 1.2 million pixels, so a wide brush is searched nearer the stroke,
+  and a brush too wide for that copies from three radii to the side. A selected heal's
   inspector has the same choices: **Choose again** has Seiza choose its
   source, **Pick a point** sets it by a click on the picture (the place
   the start of the stroke copies from), and **Matched** or **Exact**

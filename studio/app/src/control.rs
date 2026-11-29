@@ -724,6 +724,8 @@ impl Studio {
             // Where heal strokes copy from: an offset a person set, or
             // null when Studio chooses for each stroke.
             "heal_offset": self.heal_offset,
+            // A source picked for the next stroke, in document pixels.
+            "heal_source": self.heal_source,
             "heal_matched": self.heal_matches,
         })
     }

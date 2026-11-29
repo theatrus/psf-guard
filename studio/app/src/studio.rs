@@ -1822,20 +1822,10 @@ impl Studio {
             self.drag = Some(Drag::Divider);
             return;
         }
-        self.drag = Some(Drag::Canvas(event.position));
-        if self.tool == Tool::Crop {
-            self.crop_from = Some(self.to_document(event.position));
-            return;
-        }
-        if self.tool == Tool::Protect {
-            if self.selected_background_step().is_some() {
-                self.protect_from = Some(self.to_document(event.position));
-            }
-            return;
-        }
-        // A click after "Pick on the picture": the source of a heal the
-        // document has, as the place the start of its stroke copies from.
-        if let Some(heal::HealPick::Step(step)) = self.heal_pick.take() {
+        // A click after Pick a point on a selected heal: that heal's source,
+        // as the place the start of its stroke copies from.
+        if let Some(heal::HealPick::Step(step)) = self.heal_pick {
+            self.heal_pick = None;
             let at = self.to_document(event.position);
             let start = self
                 .document
@@ -1855,10 +1845,21 @@ impl Studio {
             cx.notify();
             return;
         }
-        let picks = self.heal_pick.take().is_some();
+        self.drag = Some(Drag::Canvas(event.position));
+        if self.tool == Tool::Crop {
+            self.crop_from = Some(self.to_document(event.position));
+            return;
+        }
+        if self.tool == Tool::Protect {
+            if self.selected_background_step().is_some() {
+                self.protect_from = Some(self.to_document(event.position));
+            }
+            return;
+        }
+        let picks = self.tool == Tool::Heal && self.heal_pick.take().is_some();
         if self.tool == Tool::Heal && (event.modifiers.alt || picks) {
-            // Option-click, or a click after "Pick on the picture": where
-            // the next heal copies from.
+            // Option-click, or a click after Pick a point: where the next
+            // heal copies from.
             self.heal_source = Some(self.to_document(event.position));
             self.heal_offset = None;
             self.drag = None;

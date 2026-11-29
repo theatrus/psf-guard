@@ -19,6 +19,12 @@ use seiza_compose::render::{render_image, RenderOptions};
 use seiza_compose::ReferenceRegion;
 use uuid::Uuid;
 
+/// The most pixels of the picture Studio renders to choose a heal's
+/// source, about a second's rendering: a stroke is made while a person
+/// waits. A wider brush is searched nearer the stroke, and one too wide
+/// for that has its source three radii to the side.
+const SEARCH_PIXELS: usize = 1_200_000;
+
 /// Which heal the next click on the picture sets the source of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HealPick {
@@ -160,9 +166,9 @@ impl Studio {
 
     /// Where a heal of `stroke` copies from. `wanted` is the offset a
     /// person set, kept inside the picture. Without one, Seiza chooses a
-    /// source from the picture at `place`; where it cannot, or the heal
-    /// reads no picture Studio can render, the source is three radii to
-    /// the side.
+    /// source from the picture at `place`; where it cannot, the brush is
+    /// too wide to search, or the heal reads no picture Studio can render,
+    /// the source is three radii to the side.
     pub(super) fn heal_source_for(
         &mut self,
         place: Option<&Place>,
@@ -175,7 +181,12 @@ impl Studio {
         }
         let started = std::time::Instant::now();
         let chosen = (|| {
-            let region = seiza_compose::heal::search_region(&stroke.points, stroke.radius, size)?;
+            let region = seiza_compose::heal::search_region_within(
+                &stroke.points,
+                stroke.radius,
+                size,
+                SEARCH_PIXELS,
+            )?;
             let (samples, channels) = self.heal_picture(place?, region)?;
             seiza_compose::heal::find_source(
                 &stroke.points,
