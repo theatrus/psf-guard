@@ -329,6 +329,53 @@ pub(super) fn sky_floor_stage(floor: f64) -> Option<StretchModel> {
     })?
 }
 
+/// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
+/// picture's headroom, as Seiza names the setting: a brightness the stretch
+/// receives, between its black point (0) and its white point (1).
+pub(super) const GHS_HEADROOM_START: &str = "headroom_start";
+
+/// The share of the picture's headroom, in stops, that the brightest sample
+/// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
+pub(super) const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
+
+/// Whether `key` is one of a stretch's HDR settings, which have sliders
+/// only on an input's first Stretch step and only while the picture is HDR.
+pub(super) fn is_hdr_setting(key: &str) -> bool {
+    key == GHS_HEADROOM_START || key == GHS_HEADROOM_STRENGTH
+}
+
+/// The value the slider of a generalized hyperbolic stretch's HDR setting
+/// `key` shows. A stretch with no **Headroom starts at** of its own leaves
+/// its SDR shape at the picture's `knee`, so the slider shows the
+/// brightness where the stretch's curve reaches that knee. **Headroom
+/// strength** is 1 until it is set.
+pub(super) fn ghs_hdr_value(model: &serde_json::Value, key: &str, knee: f64) -> f64 {
+    if let Some(value) = model[key].as_f64() {
+        return value;
+    }
+    if key == GHS_HEADROOM_STRENGTH {
+        return 1.0;
+    }
+    let curve = serde_json::from_value::<StretchModel>(model.clone())
+        .ok()
+        .and_then(|model| {
+            seiza_stretch::StretchConfig {
+                model,
+                color_strategy: Default::default(),
+                max_analysis_samples: 1,
+            }
+            .resolve_explicit(1)
+            .ok()
+        })
+        .map(|plan| plan.curves()[0]);
+    match curve {
+        Some(seiza_stretch::ResolvedCurve::Ghs(ghs)) => ghs.input_at(knee),
+        // With no stretch factor the curve is linear between the black and
+        // white points, and reaches the knee at the knee.
+        _ => knee,
+    }
+}
+
 /// The settings of one of Seiza's stretches that a slider sets: Seiza's
 /// name for the setting, a label, and the range the slider covers.
 pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f64, f64)] {
@@ -374,6 +421,9 @@ pub(super) fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static 
             ("protect_highlights", "Protect highlights above", 0.0, 1.0),
             ("black", "Black point", 0.0, 0.5),
             ("white", "White point", 0.5, 1.0),
+            // The HDR settings: see `is_hdr_setting`.
+            (GHS_HEADROOM_START, "Headroom starts at", 0.0, 1.0),
+            (GHS_HEADROOM_STRENGTH, "Headroom strength", 0.0, 1.0),
         ],
         "linear" => &[
             ("black", "Black point", 0.0, 0.5),
@@ -4850,6 +4900,37 @@ impl Render for Studio {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ghs_stretch_s_hdr_sliders_show_what_is_drawn_before_they_are_set() {
+        use super::{ghs_hdr_value, new_stretch, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH};
+        let mut model = new_stretch("ghs");
+        // A new stretch has no HDR settings of its own, so a document from
+        // before they existed and a new one are drawn alike.
+        assert!(model.get(GHS_HEADROOM_START).is_none());
+        assert!(model.get(GHS_HEADROOM_STRENGTH).is_none());
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 1.0);
+        // The start shown is the brightness where the curve reaches the
+        // picture's knee.
+        let start = ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75);
+        let curve = seiza_stretch::StretchConfig {
+            model: serde_json::from_value(model.clone()).unwrap(),
+            color_strategy: Default::default(),
+            max_analysis_samples: 1,
+        }
+        .resolve_explicit(1)
+        .unwrap()
+        .curves()[0];
+        assert!((curve.map(start as f32) - 0.75).abs() < 1e-4, "{start}");
+        // With no stretch factor the curve is linear.
+        model["stretch_factor"] = 0.0.into();
+        assert!((ghs_hdr_value(&model, GHS_HEADROOM_START, 0.6) - 0.6).abs() < 1e-9);
+        // Once set, the sliders show the settings.
+        model[GHS_HEADROOM_START] = 0.4.into();
+        model[GHS_HEADROOM_STRENGTH] = 0.5.into();
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75), 0.4);
+        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 0.5);
+    }
+
     #[test]
     fn a_sky_floor_takes_the_sky_to_black_and_keeps_white() {
         use seiza_stretch::{StretchAnalysis, StretchConfig};

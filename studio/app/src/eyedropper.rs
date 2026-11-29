@@ -2,9 +2,10 @@
 //! set by clicking the picture.
 //!
 //! A setting with an eyedropper button is measured in the brightness its
-//! step receives: a generalized hyperbolic stretch's symmetry point and the
-//! two brightnesses it protects, the ends of a mask by brightness, where a
-//! Multiscale HDR or HDR to SDR step starts, and a
+//! step receives: a generalized hyperbolic stretch's symmetry point, the
+//! two brightnesses it protects and, in an HDR picture, the brightness
+//! where it leaves for the headroom, the ends of a mask by brightness,
+//! where a Multiscale HDR or HDR to SDR step starts, and a
 //! new point of a Tone curve, which a pick adds at that brightness. The
 //! button arms the pick; the next click on the canvas reads the picture
 //! there and sets the setting, and Escape gives the pick up. While a pick
@@ -30,7 +31,12 @@ const SIDE: usize = 5;
 
 /// The settings of a generalized hyperbolic stretch that are a brightness
 /// of what the stretch receives.
-const GHS_BRIGHTNESSES: [&str; 3] = ["symmetry_point", "protect_shadows", "protect_highlights"];
+const GHS_BRIGHTNESSES: [&str; 4] = [
+    "symmetry_point",
+    "protect_shadows",
+    "protect_highlights",
+    super::panes::GHS_HEADROOM_START,
+];
 
 /// The brightness of rendered pixels: the mean of a gray picture's
 /// samples, or of each pixel's luminance in the working space. `None` for
@@ -83,7 +89,9 @@ impl Studio {
                 };
                 let kind = settings["model"]["type"].as_str()?;
                 let (key, label, _, _) = stretch_settings(kind).get(index)?;
-                (kind == "ghs" && GHS_BRIGHTNESSES.contains(key)).then_some(*label)
+                // An HDR setting is set only while the picture is HDR.
+                let shown = !super::panes::is_hdr_setting(key) || self.document.headroom.is_some();
+                (kind == "ghs" && GHS_BRIGHTNESSES.contains(key) && shown).then_some(*label)
             }
             SliderId::CurvePoint => {
                 let (_, step) = self.document.step(self.selected_step()?)?;

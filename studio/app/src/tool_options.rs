@@ -654,6 +654,10 @@ impl Studio {
                 self.menu("view-stretch-kind", "Kind", kinds, cx),
             ));
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
+            // A view stretch has no HDR settings of its own.
+            if super::panes::is_hdr_setting(key) {
+                continue;
+            }
             let value = self.view_stretch[*key].as_f64().unwrap_or(*low);
             panel = panel.child(self.value_slider(
                 label.to_string(),

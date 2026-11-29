@@ -511,6 +511,10 @@ impl Studio {
             block = block.child(self.channels_field(id, settings, cx));
         }
         for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
+            // The HDR settings are under the HDR heading.
+            if super::panes::is_hdr_setting(key) {
+                continue;
+            }
             let value = settings["model"][*key].as_f64().unwrap_or(*low);
             block = block.child(
                 self.value_slider(
@@ -589,9 +593,74 @@ impl Studio {
                     "Brings a bright core's broad glow down before the stretch, so the stretch can show more inside it. Structure smaller than Size keeps its contrast. Threshold is how far above the background, in noise sigmas, the compression starts. 0 leaves the stretch as it is.",
                 ));
         }
-        // In an HDR picture every stretch continues into the headroom; the
-        // knee is the picture's, shown here where the core is worked on.
-        if self.document.headroom.is_some() && kind != "layered-hdr" {
+        // A generalized hyperbolic stretch has HDR settings of its own. They
+        // act where the stretch continues into the headroom: on an input's
+        // first Stretch step.
+        let own_hdr = kind == "ghs" && !output && first;
+        if own_hdr && self.document.headroom.is_none() {
+            block = block.child(Self::heading("HDR")).child(Self::note(
+                "Headroom starts at and Headroom strength shape this stretch above white. They need an HDR picture: turn HDR on in the View toolbar to set them.",
+            ));
+        }
+        if own_hdr && self.document.headroom.is_some() {
+            let knee = f64::from(
+                self.document
+                    .hdr_knee
+                    .unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE),
+            );
+            let own_start = settings["model"][super::panes::GHS_HEADROOM_START].is_number();
+            block = block.child(Self::heading("HDR"));
+            for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
+                if !super::panes::is_hdr_setting(key) {
+                    continue;
+                }
+                block = block.child(
+                    self.value_slider(
+                        label.to_string(),
+                        super::panes::ghs_hdr_value(&settings["model"], key, knee),
+                        *low,
+                        *high,
+                        false,
+                        SliderId::StretchParam(index),
+                        400 + index,
+                        cx,
+                    )
+                    .children(self.pick_button(
+                        SliderId::StretchParam(index),
+                        index,
+                        cx,
+                    )),
+                );
+            }
+            block = block
+                .child(Self::note(if own_start {
+                    "This stretch leaves for the headroom at its own Headroom starts at. The picture's Knee does not move it."
+                } else {
+                    "This stretch leaves for the headroom at the picture's Knee, until you set Headroom starts at."
+                }))
+                .children(Self::help(
+                    "Headroom starts at is a brightness this stretch receives, between its Black point (0) and its White point (1). Up to that brightness the curve is the one the settings above describe. Above it, the curve continues into the picture's headroom with no step or kink, up to the input's brightest sample. A lower start gives a bright core more of the headroom and more contrast there. Headroom strength is how far into the headroom the brightest sample goes: at 1 it reaches the top of the headroom, at 0.5 half of the headroom's stops, and at 0 it ends at white, so nothing in this input is brighter than white.",
+                ));
+            if own_start {
+                let settings = settings.clone();
+                block = block.child(Self::act(
+                    "Use the picture's Knee",
+                    "ghs-headroom-start-clear",
+                    false,
+                    cx,
+                    move |this| {
+                        let mut settings = settings.clone();
+                        if let Some(model) = settings["model"].as_object_mut() {
+                            model.remove(super::panes::GHS_HEADROOM_START);
+                        }
+                        this.document.set_step_settings(id, settings);
+                    },
+                ));
+            }
+        }
+        // In an HDR picture every other stretch continues into the headroom
+        // above the picture's knee, shown here where the core is worked on.
+        if self.document.headroom.is_some() && kind != "layered-hdr" && !own_hdr {
             block = block
                 .child(Self::heading("HDR"))
                 .child(self.knee_slider(cx))

@@ -588,6 +588,13 @@
 - BlurXTerminator's shifted second pass now measures how far apart its
   seams are and, when it moved by the wrong amount, runs once more moved by
   half of that, which removes more of the seam pattern.
+- In an HDR picture, a generalized hyperbolic stretch (GHS) in PSF Studio
+  has two HDR settings of its own on an input's first Stretch step.
+  **Headroom starts at** is the brightness where the curve leaves its shape
+  for the headroom; set it with the slider or pick it from the picture.
+  **Headroom strength** is how far into the headroom the input's brightest
+  sample goes, from white (0) to the top of the headroom (1). Until you set
+  them the stretch follows the picture's Knee as before.
 - PSF Studio has a **History** panel at the bottom of the tree: each edit
   in a few words, such as "Ha: opacity 100% → 60%". Click an edit to go
   back to it; later edits stay until you make a new one.

@@ -2786,7 +2786,35 @@ gave a quarter to two fifths: that run's switch to automatic midtones had
 not taken, and the canvas drew the inputs unstretched.) A lower knee gives the core
 more of the headroom: from a knee of 0.75 to 0.35, the core's spread from
 its median to its 99th percentile grew from 0.57 to 0.66. While HDR is on,
-each Stretch step but Layered, HDR shows the Knee too. A stretch after an HDR one shapes the range up to white and
+each Stretch step but Layered, HDR and an input's first GHS step shows the Knee too.
+
+A generalized hyperbolic stretch has HDR settings of its own (Seiza's
+`GhsParams::headroom_start` and `headroom_strength`, read by
+`HdrTail::resolve`). On an input's first Stretch step, while HDR is on, a
+GHS stretch shows them under **HDR** in place of the Knee:
+
+- **Headroom starts at**, 0 to 1, is a brightness the stretch receives,
+  between its Black point (0) and its White point (1), like the Symmetry
+  point, so its eyedropper sets it from the picture. Up to that brightness
+  the curve is the GHS curve. Above it the curve continues into the headroom
+  with the same value and slope, up to the input's brightest sample. Until
+  it is set, the stretch leaves at the picture's Knee, and the slider shows
+  the brightness where the curve reaches that Knee. Once set, it takes the
+  Knee's place for this stretch: the two never both apply. **Use the
+  picture's Knee** removes it.
+- **Headroom strength**, 0 to 1 (1 to start), is the share of the picture's
+  headroom, in stops, that the input's brightest sample reaches: 1 reaches
+  the top, 0.5 half of the stops, and at 0 the sample ends at white and
+  nothing in the input is brighter than white.
+
+Neither is written until it is set, so a document from before them draws as
+it did. They do not apply to a later Stretch step of the input, which
+shapes the range up to white, or to a GHS output stretch, which stretches a
+picture whose inputs are already in the headroom; those show no sliders for
+them. The view stretch has none either. While HDR is off the step shows a
+line that the two settings need an HDR picture.
+
+A stretch after an HDR one shapes the range up to white and
 keeps what is above it (`TransferStage::BelowWhite`). Tone and color keeps
 the headroom, and Exposure and Whites put more there; the **Clipping**
 toggle in the View toolbar marks what reaches the peak (see
@@ -4148,7 +4176,10 @@ Gaps to fix, roughly in the order they got in the way:
   well. Found on the way: Seiza's GPU stretch-row
   cache returned a key's place in its list as the row, which went wrong
   once a layered stretch had a row after itself; each key keeps its row
-  now. The knee is the picture's, not each stretch's.
+  now. The knee is the picture's, not each stretch's, except that a GHS
+  stretch has a **Headroom starts at** and a **Headroom strength** of its
+  own since 2026-11-29 (see the HDR paragraph of
+  [Output stretches](#output-stretches-2026-11-26)).
 - [x] **Stars' own stretch and star reduction.** A stars input can take a
   stretch of its own, and a stars layer or group a Star reduction (see
   “A stretch of their own, and star reduction”). Since 2026-11-27 the star

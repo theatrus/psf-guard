@@ -1804,6 +1804,110 @@ mod tests {
     }
 
     #[test]
+    fn a_ghs_stretch_s_own_hdr_settings_take_the_place_of_the_picture_s_knee() {
+        // A faint sky with a bright core, far above the stretch's range.
+        let (width, height) = (64, 64);
+        let value = |x: usize, y: usize| {
+            let r2 = (x as f32 - 32.0).powi(2) + (y as f32 - 32.0).powi(2);
+            100.0 + ((x * 7 + y * 13) % 11) as f32 + 5000.0 * (-r2 / 40.0).exp()
+        };
+        let full: Vec<f32> = (0..width * height)
+            .map(|at| value(at % width, at / width))
+            .collect();
+        let quarter: Vec<f32> = (0..16 * 16)
+            .map(|at| {
+                let (x, y) = ((at % 16) * 4, (at / 16) * 4);
+                (0..16).map(|k| value(x + k % 4, y + k / 4)).sum::<f32>() / 16.0
+            })
+            .collect();
+        let mut band = BandStretch::analyse(&full).unwrap();
+        band.set_quarter(&quarter, 16, 16);
+        let (black, white) = band.domain.input_range();
+        band.brightest = Some(black + (white - black) * 4.0);
+        let ghs = |own: serde_json::Value| -> StretchModel {
+            let mut model = serde_json::json!({
+                "type": "ghs", "stretch_factor": 3.0, "local_intensity": 2.0,
+                "symmetry_point": 0.1, "protect_shadows": 0.0, "protect_highlights": 1.0,
+                "black": 0.0, "white": 1.0,
+            });
+            for (key, value) in own.as_object().unwrap() {
+                model[key] = value.clone();
+            }
+            serde_json::from_value(model).unwrap()
+        };
+        let tail = |model: &StretchModel, hdr: (f64, f64)| {
+            let transfer = band.transfer(
+                std::slice::from_ref(model),
+                0.0,
+                hdr,
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let tail = transfer.stages.iter().find_map(|stage| match stage {
+                TransferStage::TailedCurve { tail, .. } => Some(*tail),
+                _ => None,
+            });
+            (transfer, tail.expect("a tail"))
+        };
+        // Without settings of its own the stretch follows the picture's knee.
+        let plain = ghs(serde_json::json!({}));
+        let (_, high) = tail(&plain, (2.0, 0.75));
+        let (_, low) = tail(&plain, (2.0, 0.5));
+        assert!(low.knee_input < high.knee_input);
+        // With a start of its own it leaves there, whatever the knee.
+        let own = ghs(serde_json::json!({ "headroom_start": 0.6 }));
+        let (transfer, at_high) = tail(&own, (2.0, 0.75));
+        let (_, at_low) = tail(&own, (2.0, 0.5));
+        assert_eq!(at_high, at_low);
+        assert!((at_high.knee_input - 0.6).abs() < 1e-9);
+        // The brightest sample reaches the picture's peak, and the samples
+        // on the way to it rise.
+        let sample = |unit: f32| black + (white - black) * unit;
+        let mut levels = [
+            sample(0.3),
+            sample(0.6),
+            sample(1.0),
+            sample(2.0),
+            sample(4.0),
+        ];
+        transfer.apply(&mut levels);
+        assert!(
+            levels.windows(2).all(|pair| pair[0] < pair[1]),
+            "{levels:?}"
+        );
+        let peak = seiza_stretch::extended_srgb_encode(4.0);
+        assert!((levels[4] - peak).abs() < 2e-3, "{levels:?}");
+        // At half strength it reaches one of the two stops.
+        let half = ghs(serde_json::json!({ "headroom_start": 0.6, "headroom_strength": 0.5 }));
+        let (transfer, _) = tail(&half, (2.0, 0.75));
+        let mut brightest = [sample(4.0)];
+        transfer.apply(&mut brightest);
+        let one_stop = seiza_stretch::extended_srgb_encode(2.0);
+        assert!((brightest[0] - one_stop).abs() < 2e-3, "{brightest:?}");
+        // At no strength nothing is brighter than white.
+        let none = ghs(serde_json::json!({ "headroom_strength": 0.0 }));
+        let (transfer, _) = tail(&none, (2.0, 0.75));
+        let mut levels = [sample(1.0), sample(2.0), sample(4.0)];
+        transfer.apply(&mut levels);
+        assert!(levels.iter().all(|level| *level <= 1.0), "{levels:?}");
+        assert!((levels[2] - 1.0).abs() < 2e-3, "{levels:?}");
+        // In an SDR picture the settings change nothing.
+        let sdr = |model: &StretchModel| {
+            let transfer = band.transfer(
+                std::slice::from_ref(model),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut levels = [sample(0.05), sample(0.3), sample(0.9), sample(3.0)];
+            transfer.apply(&mut levels);
+            levels
+        };
+        assert_eq!(sdr(&half), sdr(&plain));
+    }
+
+    #[test]
     fn a_layered_stretch_reads_maps_of_the_whole_band_and_the_picture_s_headroom() {
         // A faint sky with a bright core, at full and quarter resolution.
         let (width, height) = (64, 64);
