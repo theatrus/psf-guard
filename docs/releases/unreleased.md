@@ -6,6 +6,36 @@
 
 ## Changes
 
+- PSF Studio can show an image file as a layer. **Add › Layer › From a
+  file…** adds a TIFF, PNG, FITS or XISF file on top of every layer; set
+  its opacity and blend, mask it, adjust it, hide it or remove it like any
+  layer. The file must be the size of the picture or of its crop. The
+  picture keeps its own copy, and while the file you chose is still there
+  the layer follows it: save the file again and the layer shows the new
+  content. Studio reads the file's values as display values in the
+  picture's working space and does not read a color profile from it.
+- **Open in external editor** in PSF Studio now adds a layer. It writes
+  the picture as a 16-bit TIFF, adds a layer on top that shows the file,
+  and opens the file in its default app. Save it there and the layer shows
+  the edit; hide or remove the layer to go back to Studio's picture. The
+  button is under **Final picture** and in every row's **Export** section,
+  and on the layer itself to open its file again.
+  - A picture you edited in another app before this change opens with the
+    edit as a layer named **Edited in another app**. You do not need to do
+    anything.
+  - The edit of a cropped picture now lines up with the picture. Before, it
+    came back shifted by the crop's offset.
+  - An input's pane shows the input. Before, every pane showed the edited
+    file.
+  - For a picture on a PSF Guard server, each layer's file is saved to the
+    project with the picture and downloaded when another computer opens it.
+- PSF Studio can move a picture to another computer as one file, with no
+  PSF Guard server. **Export workspace…** under **Final picture** writes a
+  `.psfstudio` file with the picture's edits, its history, the files its
+  layers show and its channel stacks. **Import workspace…**, there and on
+  the start page, opens one as a new picture and prepares it from the
+  stacks. Studio checks every file in a workspace and refuses one that was
+  changed or damaged.
 - Choose where the server keeps each database's PSF Studio files: its
   pictures and their history, files saved from an external editor, image
   files that layers show, and exports. **Settings › [database] › Database &

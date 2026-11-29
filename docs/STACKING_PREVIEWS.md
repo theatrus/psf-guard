@@ -603,8 +603,8 @@ The server keeps:
 
 - every revision of the document, the last 50 and any revision an export
   came from;
-- the file an external editor saved at the Finish step, since PSF Studio
-  cannot make it again;
+- the files the picture's file layers show, such as one an external editor
+  saved, since PSF Studio cannot make them again;
 - exports. **Also save to the project** in PSF Studio's Export section is on
   for a picture from a server;
 - a small preview image for lists. PSF Studio sends one with a save at most

@@ -67,13 +67,15 @@ the image in SDR sRGB. HDR export is available.
 
 ## Open a picture
 
-Open a picture in any of three ways:
+Open a picture in any of four ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
   Studio** over the color stacks.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
   its name.
+- In PSF-Studio, click **Open**, then **Import workspace…**, and choose a
+  workspace file; see [Move a picture to another computer](#move-a-picture-to-another-computer).
 - From a terminal, run `psf-guard studio`; see `psf-guard studio --help`.
 
 PSF Studio prepares pictures and runs the processing tools itself; it
@@ -82,6 +84,76 @@ NoiseXTerminator and StarXTerminator run through RC-Astro's `rc-astro`
 command-line program, which Studio looks for in the `PSF_GUARD_RC_ASTRO`
 environment variable, on your PATH and in RC-Astro's own install folders.
 The Tools controls say why a tool cannot run, such as a missing license.
+
+## Add a layer from an image file
+
+A layer can show an image file: a picture you retouched in another app, or
+any TIFF, PNG, FITS or XISF file.
+
+1. In the layers list, click **Layer** in the **Add** row, then **From a
+   file…**.
+2. Choose the file. It must be the size of the picture's whole frame, or of
+   its crop, as an export is. Studio refuses any other size and shows the
+   file's size and the picture's.
+
+Studio adds the layer on top of every layer. Set its opacity and blend,
+mask it, add adjustments to it, hide it or remove it like any layer.
+
+The picture keeps its own copy of the file, so you can move or delete the
+file you chose. While that file is still there, the layer follows it: save
+the file again in another app and the layer shows the new content within a
+few seconds.
+
+Studio reads the file's values as display values in the picture's working
+space, Rec. 2020 on the sRGB curve. A 32-bit float file may hold values
+above 1 for an HDR picture. Studio does not read a color profile from the
+file, so a file in another color space shows the wrong colors. A TIFF
+exported from Studio is in the working space.
+
+## Edit a picture in another app
+
+1. Select **Final picture**, or any row, and click **Open in external
+   editor**. For a row other than Final picture, the button is in the row's
+   **Export** section.
+2. Studio writes the picture as a 16-bit TIFF beside its document, adds a
+   layer on top of every layer that shows the file, and opens the file in
+   its default app, such as Photoshop. The file is the whole frame, without
+   the crop.
+3. Edit the file in that app and save it. The layer shows the edit.
+
+To go back to Studio's picture, hide or remove the layer. To edit the file
+again, select the layer and click **Open in external editor**. The file
+does not follow later changes to the layers beneath it: click **Open in
+external editor** on Final picture again to edit the current picture, which
+adds another file and another layer.
+
+For a picture on a PSF Guard server, Studio saves each layer's file to the
+project with the picture, and another computer downloads it when it opens
+the picture.
+
+## Move a picture to another computer
+
+A workspace file holds a whole picture: its document, its history, the
+files its file layers show and the channel stacks it was made from. It
+needs no PSF Guard server.
+
+- To write one, select **Final picture** and click **Export workspace…**.
+  Studio writes one `.psfstudio` file. The stacks are copied into it, so
+  the file is about as large as the stacks and the layers' files together.
+- To open one, click **Open**, then **Import workspace…**, or click
+  **Import workspace…** under **Final picture**. Studio checks every file
+  in the workspace against its list, opens it as a new picture in its
+  pictures folder, and prepares the picture from the stacks. Preparing runs
+  the picture's tools again; a tool this computer does not have is left to
+  run later.
+
+Studio refuses a workspace file that was changed or damaged and imports
+nothing from it. An imported picture's file layers show the copies the
+workspace brought and follow no file. A picture that was linked to a PSF
+Guard server keeps its link and can be saved back to that server.
+
+The format is described in
+[The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
 
 ## Install catalogs and models
 
@@ -250,7 +322,11 @@ of the final picture rendered on the CPU as images with their values
 (`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
 what a canvas pane shows, such as a mask in gray). `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
-`studio_stop_install` stops an install. A window it opens runs `psf-studio`
+`studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
+that shows an image file. `studio_open_in_editor` exports a picture for an
+external editor and adds its layer; it opens no app unless `launch` is
+true, so a test can write the file itself. `studio_export_workspace` and
+`studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
 

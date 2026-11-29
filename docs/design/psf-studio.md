@@ -501,13 +501,13 @@ output. It does not keep what Studio can compute again.
 |---|---|
 | The document: stages, steps and settings, layers, groups, palettes, crop, headroom and recipe | The tile store (`.pgtiles`) and its pyramid |
 | Painted masks, heals and shared masks, which the document already holds as strokes | Downloaded channel stacks and clipped maps |
-| The file an external editor saved at the Finish junction (`.edit.tif`) | Tool results: star removal, Seiza models, deconvolution |
+| The files the picture's file layers show, such as one an external editor saved | Tool results: star removal, Seiza models, deconvolution |
 | Exports a person saves to the project, each with the document revision it came from | Derived planes, stretched stars and the GPU's textures |
 | A preview image for lists | Prepared-store records and partial files |
 | What the document was made from: the target, its channel stacks and their source fingerprints | Analysis and histogram samples |
 
-The external editor's file is kept because nothing else holds that work:
-Studio cannot make it again. Tool results are not kept even though some take
+A file layer's file is kept because nothing else holds that work: Studio
+cannot make it again. Tool results are not kept even though some take
 minutes, because the document holds every setting they need. Another
 computer runs them again when it opens the document, as Studio does now when
 it opens a document beside a new store.
@@ -1535,31 +1535,157 @@ drawn again at any zoom.
   along the stroke (see "Healing blemishes"), before that as one brightness.
   A crop and the whole image then heal alike.
 
-### Junctions and external editors
+### File layers and external editors (2026-11-29)
 
-The junction at the end of a stage is where its result may be replaced.
+A picture edited in another app is a layer that shows an image file
+(`LayerSource::File`). This replaces the junction, where an edited file
+stood for the whole picture at the end of the Finish stage. As a layer the
+edit can be hidden, masked, blended, adjusted and removed like any other,
+and the layers beneath it stay as they are.
 
-1. **Export.** Studio writes the stage's result to a file in the document's
-   folder and records the file's size, modification time and SHA-256 hash,
-   and a key for everything upstream of the junction.
-2. **Edit.** Studio opens the file in the editor the person chose. Studio
-   does not wait on the editor's process.
-3. **Return.** When the file's size or time changes, Studio hashes it. A
-   different hash means the person saved an edit, and later stages read
-   from the edited file. A file that was rewritten with the same content is
-   not an edit.
-4. **Upstream changes.** If a step before the junction changes afterwards,
-   the upstream key no longer matches. Studio keeps the edited file and
-   reports that it was made from an older result. The person chooses: keep
-   it, or export again and redo the edit.
+#### What a file layer is
 
-An external edit replaces pixels, so it is the one kind of edit that cannot
-follow an upstream change. That is why it lives at a junction and is shown
-as stale, and is not hidden inside a chain.
+- **Add › Layer › From a file…** adds a layer on top of every layer that
+  shows a TIFF (8-bit, 16-bit or 32-bit float), PNG, FITS or XISF file.
+  Studio reads the file with the readers it reads stacks and exports with
+  (`seiza_image_io::open`); it has no decoder of its own.
+- The file must be the size of the picture's whole frame, or of its crop.
+  A file of the crop's size, as an export is, is placed at the crop's
+  corner; the layer records that place (`origin`), so a crop changed later
+  does not move it, and the rest of the frame is black in that layer. A
+  file of any other size is refused with a message that gives the file's
+  size, the picture's and the crop's.
+- The picture keeps its own copy of the file in the folder beside its
+  document (`Iris.json` has `Iris.files`), named by the SHA-256 of its
+  content with the file's extension. The picture does not depend on where
+  the file was.
+- The layer follows its file. While the file the copy was made from is
+  still there (`follows`), Studio reads that file's size and time about
+  once a second. When they change, Studio copies the file again, hashes
+  the copy, and records the new content in the layer; the copy of the
+  content before is removed once no layer shows it. Recording a new save
+  is Studio's change, not an edit for Undo to take back.
+- **What the file's values mean.** They are read as display values in the
+  working space, Rec. 2020 on the sRGB curve: 0 is black and 1 is SDR
+  white. A 32-bit float file's values above 1 are brighter than white, for
+  an HDR picture. An ICC profile in the file is not read, so a file in
+  another space is drawn with the wrong colors. A TIFF Studio exported is
+  in the working space and comes back exactly; a PNG Studio exported is in
+  Display P3 and does not. One channel is drawn as gray.
 
-Still to settle: the file format for the round trip. Photoshop needs a
-16-bit or 32-bit TIFF or PSB with an embedded profile; a linear stage needs
-32-bit float to survive it.
+#### How its pixels are drawn
+
+The canvas and the CPU renderer draw a file layer as they draw what a
+processing tool made. Studio reads the picture's copy on a thread of its
+own into one plane per channel, each the size of the frame with its pyramid
+of means (`DerivedKind::File { layer, channel }`). The canvas draws from a
+tile source of the store's channels and those planes
+(`DerivedSource`), and an export or a sample renders with the same planes
+(`StoreSource::with_planes`). In the scene the layer is a group: its
+channels over black in their primaries, then the group's end with the
+layer's opacity, blend and masks, followed by the layer's own adjustments.
+Until the file is read, the pane's label lists the layer as not drawn.
+
+#### The round trip to an editor
+
+**Open in external editor**, under Final picture and in each row's Export
+section, does three things:
+
+1. It exports the row's picture as a 16-bit TIFF beside the document, as
+   `Iris.edit.tif`. The file is the whole frame, without the crop. A file
+   that is there is never written over: the next export is
+   `Iris.edit-2.tif`.
+2. It adds a file layer on top of every layer that shows the file.
+3. It opens the file in its default app. Studio does not wait on the app.
+
+When the app saves the file, the layer shows the edit. Hiding or removing
+the layer goes back to Studio's picture. **Open in external editor** on the
+file layer opens its file again; when that file is gone, as on another
+computer, Studio first writes the picture's copy beside the document and
+the layer follows the new file.
+
+The layers beneath a file layer can still change. The file does not follow
+them: it holds the picture as it was exported. Export again to edit the
+current picture.
+
+#### Documents from before file layers
+
+A document written before 2026-11-29 may hold an edited file at the Finish
+stage's junction. `Document::from_json` makes it a file layer named
+"Edited in another app" on top of every layer, with an id made from the
+file's hash so the same document always gives the same layer, and sets the
+junction back. A junction whose file was exported and never edited leaves
+no layer: that file held Studio's own picture. The junction's record stays
+in the document format so those documents load; nothing writes it any more.
+
+Two faults of the junction flow go with it. The edited file was the crop,
+and it was drawn from the frame's corner, so a cropped picture's edit came
+back shifted by the crop's offset; the migrated layer is placed at the
+crop's corner. And every pane drew the edited file, an input's pane
+included; a file layer is drawn only where the layers are.
+
+#### On a PSF Guard server
+
+Each file a file layer shows is uploaded with the revision that uses it,
+from the picture's own copy, as a revision file with the role `layer-file`,
+its SHA-256 and its name. A file is stored once however many layers and
+revisions use it, and a file exported for an editor is that same file.
+Opening a revision on another computer downloads each file the picture's
+folder lacks. A revision from before file layers names its file with the
+role `edited`; it is fetched the same way.
+
+### The workspace file (2026-11-29)
+
+**Export workspace…**, under Final picture, writes a picture as one file
+that opens on another computer with no server. **Import workspace…**, there
+and on the start page, opens one as a new picture. The format is
+`psf_studio_core::workspace`.
+
+A workspace file has the extension `.psfstudio`. It is an uncompressed tar
+archive: the large entries are FITS stacks and TIFFs that compress little,
+and a tar is written and read in one pass with no entry held in memory.
+
+| Entry | Kind in the manifest | What it is |
+|---|---|---|
+| `document.json` | `document` | The document. |
+| `history.gz` | `history` | The document's history, when there is one. |
+| `server.json` | `server-link` | The picture's link to its document on a server, when it has one. |
+| `files/<sha256>.<ext>` | `layer-file` | A file a file layer shows, once per content. |
+| `sources/sources.json` | `sources-list` | The list of the picture's stacks. |
+| `sources/<job>-<group>.fits` | `stack` | One channel stack. |
+| `sources/<job>-<group>-clipped.fits` | `clipping-map` | A stack's clipping map, when there is one. |
+| `sources/<name>.json` | `source-record` | Another record of the sources folder, such as the first stack's plate solve. |
+| `manifest.json` | | The manifest, as the last entry. |
+
+The manifest gives the format's name (`psf-studio-workspace`), its version
+(1), the picture's name, and each entry's path, kind, size in bytes and
+SHA-256. It is last so each file is hashed as it is copied in.
+
+A workspace does not hold what Studio computes: the tile store, the tools'
+results and the list of where the stacks were on the exporting computer.
+Stacks read in place there are copied into the workspace under the name a
+sources folder gives a stack it holds itself.
+
+An export writes to a temporary name beside the file and renames it into
+place, so a stopped or failed export leaves no file. An import:
+
+1. copies every entry to a temporary folder in the pictures folder,
+   hashing each as it is written;
+2. refuses the workspace, and removes the temporary folder, when an
+   entry's path would leave the folder (an absolute path, `..`, a
+   backslash or a drive), an entry is not a plain file, an entry's size or
+   hash differs from the manifest, the manifest lists an entry that is
+   missing, the workspace holds an entry the manifest does not list, or the
+   format version is newer than this build reads;
+3. moves the files into place under a name no picture has, the document
+   last, and notes in the sources folder that the picture came from a
+   workspace;
+4. prepares the store from the stacks, as opening stack files does. A tool
+   this computer lacks is left to run later, and the picture still opens.
+
+The imported picture's file layers follow no file: each shows the copy the
+workspace brought. A picture linked to a server keeps its link, so it can
+be saved back to that server later, and opens without the server.
 
 ### Memory and very large images
 
@@ -1605,7 +1731,9 @@ In `crates/psf-studio-core/src/studio/`, with tests:
 - chains for a pyramid level, with the list of steps a reduced view left
   out;
 - strokes, painted masks and the heal brush;
-- the junction's record and its states.
+- file layers, and the junction's record that documents from before them
+  still load;
+- the workspace file (`psf_studio_core::workspace`);
 - the tile store, written from any region reader within the memory budget.
 
 The document records layers, with their blend mode, opacity, color, mask and
