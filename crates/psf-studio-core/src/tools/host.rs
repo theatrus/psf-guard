@@ -11,9 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
+/// The signal that stops a tool in hand: made from a function that says
+/// whether a person stopped the run.
+pub use seiza_stacking::CancelSignal;
 use seiza_stacking::{
-    CancelSignal, ExternalToolRequest, ExternalToolSchema, LinearImage, ProcessedStackImage,
-    RcAstroCli,
+    ExternalToolRequest, ExternalToolSchema, LinearImage, ProcessedStackImage, RcAstroCli,
 };
 
 use super::chain::{

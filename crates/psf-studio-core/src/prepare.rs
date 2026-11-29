@@ -501,7 +501,7 @@ pub fn read_clipping_map(path: &Path) -> std::result::Result<Option<LinearImage>
 }
 
 /// The file in a sources folder that lists the picture's stacks, which
-/// `psf-guard studio-prepare` reads to prepare the picture again.
+/// [`stacks_of_sources`] reads to prepare the picture again.
 pub const SOURCES_FILE: &str = "sources.json";
 /// The file in a sources folder that says where each stack file is, by its
 /// identity, for stacks read in place rather than downloaded.
@@ -587,8 +587,8 @@ pub fn stacks_of_sources(folder: &Path) -> Result<Vec<PrepareStack>> {
 }
 
 /// Writes the list of a picture's stack files into its sources folder, as
-/// `psf-guard studio-prepare` reads it, so Run tools can prepare the
-/// picture again with PSF Guard: each file's channel, identity and
+/// [`stacks_of_sources`] and `psf-guard studio-prepare` read it, so Run
+/// tools can prepare the picture again: each file's channel, identity and
 /// revision, and where it is. The first file's grid, `first_size` wide and
 /// high, is the picture's.
 pub fn write_file_sources(
@@ -795,9 +795,9 @@ pub fn picture_document(
     Ok(document)
 }
 
-/// No processing tools: what PSF Studio prepares with when PSF Guard is not
-/// on the computer. Tool and deconvolution steps are left for later, and
-/// the picture's record leaves them out.
+/// No processing tools: a preparation that leaves the tool and
+/// deconvolution steps for later, as PSF Studio opens a picture whose
+/// tools this computer cannot run. The picture's record leaves them out.
 pub struct NoTools;
 
 impl LinearTools for NoTools {
@@ -824,7 +824,7 @@ impl LinearTools for NoTools {
         _run: &crate::channels::ChainRun<'_, serde_json::Value>,
         _progress: &dyn Fn(&str, f32),
     ) -> Result<crate::channels::ChainResult> {
-        bail!("processing tools run through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no processing tools")
     }
 
     fn deconvolve(
@@ -834,7 +834,7 @@ impl LinearTools for NoTools {
         _revision: &str,
         _frame: &seiza_stacking::FitsFrame,
     ) -> Result<(LinearImage, String)> {
-        bail!("deconvolution runs through PSF Guard, which is not on this computer")
+        bail!("this preparation runs no deconvolution")
     }
 }
 
@@ -1227,6 +1227,53 @@ fn remove_abandoned_writes(path: &Path) {
 mod tests {
     use super::*;
     use seiza_fits::{HeaderValue, WriteHeaderCard};
+
+    #[test]
+    fn a_sources_folder_lists_its_stacks_with_where_each_file_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let job = "a".repeat(64);
+        let placed = "b".repeat(64);
+        let listed = serde_json::json!([
+            { "role": "red", "job_id": job, "group_index": 2, "artifact_revision": "r7" },
+            { "role": "ha", "job_id": placed, "group_index": 0, "artifact_revision": "f1" },
+        ]);
+        std::fs::write(folder.path().join(SOURCES_FILE), listed.to_string()).unwrap();
+        // The second stack is read where a person keeps it.
+        std::fs::write(
+            folder.path().join(PATHS_FILE),
+            serde_json::json!({ &placed: "/stacks/M42_Ha.fits" }).to_string(),
+        )
+        .unwrap();
+        let stacks = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].role, StackColorRole::Red);
+        assert_eq!(stacks[0].path, folder.path().join(format!("{job}-2.fits")));
+        assert_eq!(stacks[0].source, format!("mono:{job}:2"));
+        assert_eq!(stacks[0].revision, "r7");
+        assert_eq!(stacks[0].key, format!("{job}:2:r7"));
+        assert_eq!(
+            stacks[0].clipping.as_deref(),
+            Some(
+                folder
+                    .path()
+                    .join(format!("{job}-2-clipped.fits"))
+                    .as_path()
+            )
+        );
+        assert_eq!(stacks[1].path, PathBuf::from("/stacks/M42_Ha.fits"));
+        // A file downloaded before the group was part of its name.
+        std::fs::write(folder.path().join(format!("{job}.fits")), b"").unwrap();
+        let older = stacks_of_sources(folder.path()).unwrap();
+        assert_eq!(older[0].path, folder.path().join(format!("{job}.fits")));
+        // A folder with no list, and a list with a stack that names no job.
+        assert!(stacks_of_sources(&folder.path().join("none")).is_err());
+        std::fs::write(
+            folder.path().join(SOURCES_FILE),
+            serde_json::json!([{ "role": "red" }]).to_string(),
+        )
+        .unwrap();
+        assert!(stacks_of_sources(folder.path()).is_err());
+    }
 
     /// A 192 x 128 Ha stack: a sky with a gradient, noise and a few stars,
     /// as PixInsight writes one, its samples within 0 to 1.

@@ -5,8 +5,8 @@
 //! prepared. One after it runs on what Studio draws there: the layer alone,
 //! after its stretch and its own steps before the tool, or the picture
 //! after the Finish steps before it. Run tools renders that image at full
-//! resolution with Seiza's CPU render, has `psf-guard studio-tool` run the
-//! tool on it, and keeps the result in a folder beside the store, named by
+//! resolution with Seiza's CPU render, runs the tool on it on this
+//! computer, and keeps the result in a folder beside the store, named by
 //! everything it depends on. The canvas then draws the result in place of
 //! what came before the step, and a step whose result is missing or out of
 //! date is listed as left out until the tools run again.
@@ -24,7 +24,6 @@ use crate::studio_model::{
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -425,11 +424,10 @@ impl Studio {
     /// Shares the progress bar and Stop of a run of the tools.
     pub(super) fn run_late_tools(&mut self) {
         let pending = self.late_to_run();
-        let (Some(binary), Some(store)) =
-            (self.psf_guard(), self.store_path().map(Path::to_path_buf))
-        else {
+        let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return;
         };
+        let host = self.tool_host();
         if pending.is_empty() || self.is_running() {
             return;
         }
@@ -465,26 +463,7 @@ impl Studio {
                 }
                 let input = folder.join(format!("{}.input.fits", step.identity));
                 write_fits(&input, &image)?;
-                let mut command = Command::new(&binary);
-                command
-                    .arg("studio-tool")
-                    .arg("--input")
-                    .arg(&input)
-                    .arg("--tool")
-                    .arg(step.tool.to_string())
-                    .arg("--output")
-                    .arg(result_path(&store, &step.identity))
-                    .arg("--cache")
-                    .arg(folder.join("cache"));
-                if step.removes_stars() {
-                    command
-                        .arg("--stars")
-                        .arg(stars_path(&store, &step.identity));
-                }
-                if step.shifted() {
-                    command.arg("--shifted");
-                }
-                let ran = super::tools::run_program(run, command);
+                let ran = run_step(&host, step, &input, &store, &folder, run);
                 if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
                     let _ = std::fs::remove_file(&input);
                 }
@@ -504,6 +483,47 @@ impl Studio {
     fn show_late_planes(&mut self) {
         self.show_derived_planes();
     }
+}
+
+/// Runs one late step's tool on the image at `input`, on this computer,
+/// and writes its result, and the stars a star removal took out, beside
+/// the store. The run's line shows the tool and how far it has got.
+fn run_step(
+    host: &psf_studio_core::tools::host::LocalHost,
+    step: &LateStep,
+    input: &Path,
+    store: &Path,
+    folder: &Path,
+    run: &Arc<Mutex<super::tools::Run>>,
+) -> Result<(), String> {
+    use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let tool = serde_json::from_value(step.tool.clone())
+        .map_err(|error| format!("the tool is not a step of a tool chain: {error}"))?;
+    let output = result_path(store, &step.identity);
+    let stars = step
+        .removes_stars()
+        .then(|| stars_path(store, &step.identity));
+    let cancel = super::local_tools::cancel_of(run);
+    run_tool(
+        host,
+        &ToolRun {
+            input,
+            tool,
+            output: &output,
+            stars: stars.as_deref(),
+            cache: &folder.join("cache"),
+            shifted: step.shifted(),
+        },
+        &|tool, fraction| {
+            super::tools::set_line(
+                run,
+                &super::local_tools::progress_line("picture", tool, fraction),
+            )
+        },
+        Some(&cancel),
+    )
+    .map(|_| ())
+    .map_err(|error| format!("{error:#}"))
 }
 
 /// The image a late step's tool takes, rendered at full resolution: the

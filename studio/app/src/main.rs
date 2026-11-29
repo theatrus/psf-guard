@@ -58,7 +58,6 @@ fn main() {
             // with no stacks at hand.
             "--example" => options.example = true,
             "--document" => options.document = arguments.next().map(Into::into),
-            "--psf-guard" => options.psf_guard = arguments.next().map(Into::into),
             "--make-store" => {
                 // Writes part of the synthetic document to a tile store and
                 // exits: something to open with --open.

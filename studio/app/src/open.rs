@@ -2,12 +2,9 @@
 //!
 //! A picture is opened from stack files a person picks, or from a link a
 //! PSF Guard page sends: `psf-studio://open?server=…&db=…&project=…&target=…`.
-//! Studio runs `psf-guard studio`, the command a person can run by hand,
-//! when PSF Guard is on the computer: it fetches, registers and prepares
-//! the stacks, runs the processing tools and calibrates colors against
-//! Gaia. Without PSF Guard, Studio prepares stack files itself with the
-//! same code, from `psf-studio-core`; their tools wait for PSF Guard and
-//! their colors stay uncalibrated. Either way Studio then shows the picture
+//! Studio fetches, registers and prepares the stacks itself, with the code
+//! PSF Guard prepares pictures with, from `psf-studio-core`, and runs the
+//! document's processing tools on this computer. It then shows the picture
 //! it prepared.
 //!
 //! Pictures are kept in Studio's own folder, never beside a person's
@@ -18,7 +15,6 @@
 use super::Studio;
 use gpui::{Context, PathPromptOptions};
 use std::path::PathBuf;
-use std::process::Command;
 use std::sync::Mutex;
 
 /// The links the system has handed this program and no window has taken
@@ -134,41 +130,6 @@ pub(super) fn target_picture_name(link: &TargetLink) -> String {
 }
 
 impl Studio {
-    /// Starts `psf-guard studio` for one picture and opens it when the
-    /// run ends. Returns whether the run started; while another run is
-    /// under way none starts, and the top bar says so.
-    ///
-    /// A server's token goes to `psf-guard` in `PSF_GUARD_TOKEN`, not as an
-    /// argument, which every process on the computer can read.
-    fn prepare_and_open(
-        &mut self,
-        name: &str,
-        arguments: Vec<std::ffi::OsString>,
-        token: Option<String>,
-    ) -> bool {
-        let Some(binary) = self.psf_guard() else {
-            return false;
-        };
-        let folder = pictures_folder();
-        let name = file_name(name);
-        let mut command = Command::new(binary);
-        command
-            .arg("studio")
-            .args(arguments)
-            .arg("--folder")
-            .arg(&folder)
-            .arg("--name")
-            .arg(&name)
-            .arg("--no-open");
-        match token {
-            Some(token) => command.env("PSF_GUARD_TOKEN", token),
-            None => command.env_remove("PSF_GUARD_TOKEN"),
-        };
-        let store = folder.join(format!("{name}.pgtiles"));
-        let document = folder.join(format!("{name}.json"));
-        self.start_run(command, Some((store, document)))
-    }
-
     /// Opens a target's channel stacks from a PSF Guard server as the
     /// picture `name`, with the server's token when it signs people in.
     /// The stacks that have not changed since the picture was last
@@ -190,7 +151,7 @@ impl Studio {
             token,
             store: folder.join(format!("{name}.pgtiles")),
             document: folder.join(format!("{name}.json")),
-            psf_guard: self.psf_guard().filter(|_| self.psf_guard_installed()),
+            host: self.tool_host(),
         };
         let opens = Some((open.store.clone(), open.document.clone()));
         self.start_job(opens, move |run| {
@@ -225,15 +186,7 @@ impl Studio {
             |stem| stem.to_string_lossy().into_owned(),
         );
         let name = format!("{stem}-{identity}");
-        if !self.psf_guard_installed() {
-            return self.prepare_files_here(&name, files);
-        }
-        let mut arguments = Vec::new();
-        for file in files {
-            arguments.push("--file".into());
-            arguments.push(file.into());
-        }
-        self.prepare_and_open(&name, arguments, None)
+        self.prepare_files_here(&name, files)
     }
 
     /// Prepares the picture `name` from stack files in this program, on a
@@ -245,15 +198,10 @@ impl Studio {
         let store = folder.join(format!("{name}.pgtiles"));
         let document = folder.join(format!("{name}.json"));
         let opens = Some((store.clone(), document.clone()));
+        let host = self.tool_host();
         self.start_job(opens, move |run| {
-            prepare_files(
-                &files,
-                &store,
-                &document,
-                &|line| super::tools::set_line(run, line),
-                &|| super::tools::is_stopped(run),
-            )
-            .map_err(|error| format!("{error:#}"))
+            prepare_files(&host, &files, &store, &document, run)
+                .map_err(|error| format!("{error:#}"))
         })
     }
 
@@ -328,25 +276,25 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 
 /// Prepares a picture from stack files: its store at `store`, and its
 /// document at `document`, which is kept when it is there already. Each
-/// file's channel comes from its FILTER header or its name. `line` is
-/// called with what is being done; `stopped` says whether a person stopped
-/// the run. The files are listed in the store's sources folder, so PSF
-/// Guard's Run tools can prepare the picture again once it is installed.
+/// file's channel comes from its FILTER header or its name. The document's
+/// tools run on `host`. `run` shows what is being done, and stops the work
+/// when a person asks. The files are listed in the store's sources folder,
+/// so Run tools can prepare the picture again.
 fn prepare_files(
+    host: &psf_studio_core::tools::host::LocalHost,
     files: &[PathBuf],
     store: &std::path::Path,
     document: &std::path::Path,
-    line: &dyn Fn(&str),
-    stopped: &dyn Fn() -> bool,
+    run: &std::sync::Arc<Mutex<super::tools::Run>>,
 ) -> anyhow::Result<()> {
     use psf_studio_core::prepare::{
-        channel_of_file, picture_document, picture_title, prepare_store, write_atomically,
-        write_file_sources, Calibration, NoTools, Prepare, StackFile,
+        channel_of_file, picture_document, picture_title, write_atomically, write_file_sources,
+        StackFile,
     };
     if let Some(folder) = store.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    line("Reading the stack files");
+    super::tools::set_line(run, "Reading the stack files");
     let mut stacks: Vec<StackFile> = Vec::new();
     for file in files {
         let role = channel_of_file(file).map_err(|error| {
@@ -372,34 +320,17 @@ fn prepare_files(
     let roles: Vec<_> = stacks.iter().map(|stack| stack.role).collect();
     let saved = document.is_file().then_some(document);
     let picture = picture_document(&title, &roles, saved)?;
-    // Colors are calibrated against Gaia from a plate solve, which PSF
-    // Guard makes. A step that is off, or whose settings turn it off, asks
-    // for nothing.
-    let wants_calibration = wants_calibration(&picture);
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
-    let folder = store.with_extension("sources");
-    let shape = prepare_store(Prepare {
-        stacks: &prepare_stacks,
-        document: &picture,
-        tools: None::<&NoTools>,
-        folder: &folder,
-        output: store,
-        calibrate: &|_| {
-            if wants_calibration {
-                Calibration::Skipped {
-                    why: "Gaia color calibration needs PSF Guard, which is not on this computer"
-                        .into(),
-                }
-            } else {
-                Calibration::NotAsked
-            }
-        },
-        report: &|text| line(text.trim()),
-        progress: &|channel, tool, fraction| {
-            line(&format!("{channel}: {tool} ({:.0}%)", fraction * 100.0))
-        },
-        stopped,
-    })?;
+    let folder = psf_studio_core::tools::host::sources_folder(store);
+    let shape = super::local_tools::prepare(
+        host,
+        &prepare_stacks,
+        &picture,
+        &folder,
+        store,
+        super::local_tools::MissingTool::LeavesTools,
+        run,
+    )?;
     write_file_sources(&folder, &stacks, (shape.width, shape.height))?;
     if saved.is_none() {
         write_atomically(document, picture.to_json())?;
@@ -451,14 +382,17 @@ mod tests {
         let document = workspace.join("M 42.json");
 
         let files = [path];
-        prepare_files(&files, &store, &document, &|_| {}, &|| false).unwrap();
+        // A computer with no tools prepares a picture that has none.
+        let host = psf_studio_core::tools::host::LocalHost::with_rc_astro(None);
+        let run = super::super::tools::Run::for_test();
+        prepare_files(&host, &files, &store, &document, &run).unwrap();
         let saved = std::fs::read_to_string(&document).unwrap();
         let mut picture = crate::studio_model::Document::from_json(&saved).unwrap();
         assert_eq!(picture.name, "M 42");
         picture.name = "Edited M 42".into();
         std::fs::write(&document, picture.to_json()).unwrap();
 
-        prepare_files(&files, &store, &document, &|_| {}, &|| false).unwrap();
+        prepare_files(&host, &files, &store, &document, &run).unwrap();
         assert_eq!(
             std::fs::read_to_string(document).unwrap(),
             picture.to_json()
