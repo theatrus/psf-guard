@@ -2438,7 +2438,8 @@ stretch factors up to 10, where Seiza allows 20.
 
 PSF Guard's output stretches stretch the combined picture, after the
 layers are blended. Studio draws them as Finish steps, in their place among
-the other Finish steps. **Add step › Output stretch** adds one, a
+the other Finish steps. **Add adjustment › Output stretch**, in the
+layers list, adds one, a
 generalized hyperbolic stretch to start with, and its controls are those of
 an input's Stretch step with one more choice, **Channels**:
 
@@ -2994,8 +2995,11 @@ beneath it and can be dragged anywhere in the stack:
   opacity and mask. A tool in a group is listed as not drawn.
 - **Editing.** Selecting such a layer shows the step's controls, the
   histogram of the final picture (of the masked area when the layer has a
-  painted mask), the layer's mask, and **Add step** and **Add tool**,
-  which add another layer on top. Dragging Exposure, Curves, Saturation
+  painted mask) and the layer's mask. **Add adjustment** and **Add
+  tool**, in the layers list under **Recipe** and **Add part** since
+  2026-11-28, add another such layer right above the selected layer, or
+  on top of every layer when no layer is selected; **Add layer** there
+  puts a layer that shows an input into the selected part. Dragging Exposure, Curves, Saturation
   or a tool onto a layer makes it that layer's own; any other step layer
   moves like a layer.
 
