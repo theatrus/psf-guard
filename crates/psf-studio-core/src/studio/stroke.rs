@@ -29,6 +29,14 @@ pub struct Stroke {
     pub hardness: f32,
     /// Whether the stroke adds or subtracts.
     pub mode: StrokeMode,
+    /// How strongly the stroke paints, from 0 to 1: an adding stroke
+    /// raises the mask to this level and lowers it nowhere, and a
+    /// subtracting stroke lowers it to 1 less this level. `None` is a
+    /// stroke made before strokes had a strength, and a heal's stroke:
+    /// it moves the mask all the way, and its soft edge adds to what is
+    /// beneath as it always did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f32>,
 }
 
 /// The document coordinate of a level pixel's centre.
@@ -105,9 +113,15 @@ impl Stroke {
                 }
                 let index = (y as usize - region.y) * region.width + (x as usize - region.x);
                 let value = values[index];
-                values[index] = match self.mode {
-                    StrokeMode::Add => value + (1.0 - value) * covered,
-                    StrokeMode::Subtract => value * (1.0 - covered),
+                values[index] = match (self.mode, self.opacity) {
+                    (StrokeMode::Add, None) => value + (1.0 - value) * covered,
+                    (StrokeMode::Subtract, None) => value * (1.0 - covered),
+                    (StrokeMode::Add, Some(opacity)) => {
+                        value.max(opacity.clamp(0.0, 1.0) * covered)
+                    }
+                    (StrokeMode::Subtract, Some(opacity)) => {
+                        value.min(1.0 - opacity.clamp(0.0, 1.0) * covered)
+                    }
                 };
             }
         }
@@ -286,11 +300,13 @@ impl Heal {
         let wide = Stroke {
             radius: heal.stroke.radius + band,
             mode: StrokeMode::Add,
+            opacity: None,
             ..heal.stroke.clone()
         };
         let inner = Stroke {
             hardness: 1.0,
             mode: StrokeMode::Add,
+            opacity: None,
             ..heal.stroke.clone()
         };
         let target_samples = reader.read(target)?;

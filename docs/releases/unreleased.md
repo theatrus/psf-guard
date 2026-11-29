@@ -41,6 +41,10 @@
   you have open. Click a recent picture to switch to it, or **Back to the
   picture** to carry on. Before, **Open** went straight to a file dialog
   with no explanation of which files to choose.
+- PSF Studio's mask brush has an **Opacity**. A stroke painted at 40%
+  raises the mask to 40%, evenly along its whole length, so what is behind
+  the mask applies at 40% there; with **Erase** it lowers the mask by that
+  much. Masks you have already painted are unchanged.
 - PSF Studio keeps a picture's history. **Undo**, **Redo** and the
   History list reach back through the edits of earlier sessions when you
   open the picture again; before, they started empty each time. The

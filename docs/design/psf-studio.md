@@ -1455,7 +1455,12 @@ coordinates, never as pixels, so the edit is small, can be undone, and is
 drawn again at any zoom.
 
 - **A painted mask** limits the step it is attached to. Strokes add to it or
-  subtract from it, in order.
+  subtract from it, in order. Since 2026-11-28 a stroke has an opacity
+  (the mask brush's **Opacity**): an adding stroke raises the mask to that
+  level and lowers it nowhere, and a subtracting stroke lowers it to 1
+  less that level, each once along the stroke's whole length (Seiza's
+  `SegmentBlend::Raise` and `Lower`). A stroke saved before, and a heal's
+  stroke, has none and is drawn as it always was.
 - **The heal brush** copies from a nearby source area into the stroke and
   matches the brightness around the two areas, so the patch does not show as
   a step in the background. The difference is measured once, when the

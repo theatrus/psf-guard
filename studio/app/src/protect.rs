@@ -199,6 +199,7 @@ fn outline(region: &Value, width: f32, height: f32, line: f32) -> Vec<Segment> {
             radius: line,
             hardness: 1.0,
             value: 1.0,
+            blend: Default::default(),
         })
         .collect()
 }

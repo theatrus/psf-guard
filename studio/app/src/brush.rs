@@ -99,6 +99,7 @@ pub(super) fn ring(center: [f32; 2], radius: f32, line: f32, value: f32) -> Vec<
             radius: line,
             hardness: 1.0,
             value,
+            blend: Default::default(),
         })
         .collect()
 }

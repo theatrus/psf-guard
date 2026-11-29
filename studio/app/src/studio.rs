@@ -161,6 +161,8 @@ enum SliderId {
     BrushSize,
     /// The share of the brush's radius over which its edge fades.
     BrushFeather,
+    /// How strongly the mask brush paints.
+    BrushOpacity,
     /// How far the selected painted mask's strokes are softened.
     MaskBlur,
     /// The hue of one layer, by its place in the stack, in the palette's
@@ -1262,6 +1264,9 @@ pub struct Studio {
     /// The share of the brush's radius over which a stroke's edge fades,
     /// from 0 (a hard edge) to 1.
     brush_feather: f32,
+    /// How strongly the mask brush paints, from 0 to 1: a stroke raises
+    /// the mask to this level, or with Erase lowers it by this much.
+    brush_opacity: f32,
     /// Where the pointer is over the canvas with a brush in hand, in
     /// document pixels: where the canvas draws the brush's outline.
     brush_at: Option<[f64; 2]>,
@@ -1701,6 +1706,7 @@ impl Studio {
             heal_pick: None,
             brush_size: brush::DEFAULT_SIZE,
             brush_feather: brush::DEFAULT_FEATHER,
+            brush_opacity: 1.0,
             brush_at: None,
             overlay_base: Vec::new(),
             pending_mask_blur: 0.0,
@@ -1940,6 +1946,9 @@ impl Studio {
                 radius: self.brush_radius(),
                 hardness: self.brush_hardness(),
                 mode: StrokeMode::Add,
+                // The mask brush paints at its Opacity. A heal's stroke
+                // has none: the heal step has an opacity of its own.
+                opacity: (self.tool == Tool::Brush).then_some(self.brush_opacity),
             });
         }
     }
@@ -1972,6 +1981,12 @@ impl Studio {
                 let to = self.to_document(event.position);
                 let (tool, radius) = (self.tool, self.brush_radius());
                 let hardness = self.brush_hardness();
+                // A heal's stroke shows in full.
+                let brush_opacity = if tool == Tool::Brush {
+                    self.brush_opacity
+                } else {
+                    1.0
+                };
                 // The region being drawn shows as its outline, with the
                 // step's others.
                 if let (Tool::Protect, Some(center)) = (tool, self.protect_from) {
@@ -2009,6 +2024,7 @@ impl Studio {
                                 radius: line,
                                 hardness: 1.0,
                                 value: 1.0,
+                                blend: Default::default(),
                             })
                             .collect();
                     });
@@ -2029,7 +2045,10 @@ impl Studio {
                         to: [to[0] as f32, to[1] as f32],
                         radius,
                         hardness,
-                        value: 1.0,
+                        // As the stroke will be kept: at the brush's
+                        // Opacity, once along its length.
+                        value: brush_opacity,
+                        blend: seiza_compose::picture::SegmentBlend::Raise,
                     }),
                 });
                 if let Some(stroke) = &mut self.stroke {

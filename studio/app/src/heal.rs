@@ -66,6 +66,7 @@ pub(super) fn source_cross(at: [f64; 2], size: f32, line: f32) -> Vec<Segment> {
         radius: line,
         hardness: 1.0,
         value: 1.0,
+        blend: Default::default(),
     })
     .collect()
 }

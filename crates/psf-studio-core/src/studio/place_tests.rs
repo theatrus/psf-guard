@@ -92,6 +92,7 @@ fn another_palette_keeps_a_layers_mask_and_the_layers_above() {
                 radius: 4.0,
                 hardness: 0.5,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
         )
         .unwrap();
@@ -617,6 +618,7 @@ fn another_input_for_a_slot_remakes_the_layers_and_masks_and_keeps_the_tweaks() 
             radius: 5.0,
             hardness: 0.5,
             mode: StrokeMode::Subtract,
+            opacity: None,
         }
     ));
     let sii_layer = document.layers()[4].id;
@@ -1050,6 +1052,7 @@ fn a_layer_leaving_a_removed_shared_mask_keeps_the_mask_painted_on_it() {
         radius: 3.0,
         hardness: 0.5,
         mode: StrokeMode::Add,
+        opacity: None,
     };
     document.paint_layer_mask(red, stroke).unwrap();
     let mask = document.add_mask(SharedMask::new(names(&["red"])));

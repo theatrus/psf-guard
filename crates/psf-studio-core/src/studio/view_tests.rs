@@ -382,6 +382,7 @@ fn a_layers_mask_is_painted_and_a_document_with_adjustments_round_trips() {
         radius: 12.0,
         hardness: 0.6,
         mode: StrokeMode::Add,
+        opacity: None,
     };
     document.paint_layer_mask(id, stroke.clone()).unwrap();
     document.paint_layer_mask(id, stroke).unwrap();

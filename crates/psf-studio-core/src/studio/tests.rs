@@ -58,6 +58,7 @@ fn dab(x: f32, y: f32, radius: f32, mode: StrokeMode) -> Stroke {
         radius,
         hardness: 0.5,
         mode,
+        opacity: None,
     }
 }
 
@@ -277,6 +278,7 @@ fn a_mask_drawn_for_a_region_matches_the_same_pixels_of_a_larger_one() {
             radius: 9.0,
             hardness: 0.3,
             mode: StrokeMode::Add,
+            opacity: None,
         }],
         blur: 0.0,
     };
@@ -509,6 +511,23 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
     assert!(document.remove_step(heal).is_some());
     assert_eq!(document.layers().len(), 1);
     assert!(document.remove_step(heal).is_none());
+}
+
+#[test]
+fn a_stroke_s_strength_is_kept_and_a_stroke_without_one_reads_as_before() {
+    let painted = Stroke {
+        opacity: Some(0.4),
+        ..dab(10.0, 10.0, 4.0, StrokeMode::Add)
+    };
+    let text = serde_json::to_string(&painted).unwrap();
+    assert_eq!(serde_json::from_str::<Stroke>(&text).unwrap(), painted);
+    // A stroke saved before strokes had a strength has none.
+    let older = serde_json::to_string(&dab(10.0, 10.0, 4.0, StrokeMode::Add)).unwrap();
+    assert!(!older.contains("opacity"));
+    assert_eq!(
+        serde_json::from_str::<Stroke>(&older).unwrap().opacity,
+        None
+    );
 }
 
 #[test]

@@ -2708,6 +2708,17 @@ impl Studio {
                             this.brush_removes = true
                         })),
                 ))
+                .child(self.labelled_slider(
+                    format!("Opacity {:.0}%", self.brush_opacity * 100.0),
+                    SliderId::BrushOpacity,
+                    self.brush_opacity,
+                    cx,
+                ))
+                .children(Self::help(if removes {
+                    "Opacity is how far a stroke lowers the mask: at 100% to none, at 40% to 60% at most. A stroke is that strong along its whole length, and a second stroke at the same Opacity over it changes nothing more."
+                } else {
+                    "Opacity is the level a stroke raises the mask to: at 40%, what is behind the mask applies at 40% there. A stroke is that strong along its whole length, and it lowers nothing that is fuller already."
+                }))
             })
             .when(self.can_undo_stroke(), |pane| {
                 pane.child(Self::field(

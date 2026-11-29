@@ -29,7 +29,7 @@ use gpui::{
     canvas, div, img, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton,
     MouseDownEvent, Rgba, SharedString, Window,
 };
-use seiza_compose::picture::{Blend, FinishKind, FinishStep, LayerHeal, Segment};
+use seiza_compose::picture::{Blend, FinishKind, FinishStep, LayerHeal, Segment, SegmentBlend};
 use seiza_stretch::StretchModel;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -553,16 +553,25 @@ pub(super) fn band_of_row(row: usize) -> Option<usize> {
 
 /// A stroke's path as the segments the canvas draws.
 fn segments(stroke: &Stroke) -> Vec<Segment> {
+    // A stroke with a strength raises the mask to it, or lowers the mask
+    // by it, once along its whole length. One without moves the mask all
+    // the way, its soft edge adding to what is beneath, as strokes made
+    // before strokes had a strength always did.
+    let (value, blend) = match (stroke.mode, stroke.opacity) {
+        (StrokeMode::Add, None) => (1.0, SegmentBlend::Toward),
+        (StrokeMode::Subtract, None) => (0.0, SegmentBlend::Toward),
+        (StrokeMode::Add, Some(opacity)) => (opacity.clamp(0.0, 1.0), SegmentBlend::Raise),
+        (StrokeMode::Subtract, Some(opacity)) => {
+            (1.0 - opacity.clamp(0.0, 1.0), SegmentBlend::Lower)
+        }
+    };
     let segment = |from: [f32; 2], to: [f32; 2]| Segment {
         from,
         to,
         radius: stroke.radius,
         hardness: stroke.hardness,
-        value: if stroke.mode == StrokeMode::Add {
-            1.0
-        } else {
-            0.0
-        },
+        value,
+        blend,
     };
     match stroke.points.as_slice() {
         [] => Vec::new(),
@@ -1716,10 +1725,12 @@ impl Scene {
                 radius,
                 hardness,
                 value,
+                blend,
             } = segment;
             for number in [from[0], from[1], to[0], to[1], *radius, *hardness, *value] {
                 std::hash::Hash::hash(&number.to_bits(), &mut hasher);
             }
+            std::hash::Hash::hash(&(*blend as u8), &mut hasher);
         }
         std::hash::Hasher::finish(&hasher)
     }
@@ -3900,6 +3911,10 @@ impl Studio {
             SliderId::BrushFeather => {
                 self.brush_feather = position.clamp(0.0, 1.0);
             }
+            SliderId::BrushOpacity => {
+                // Down to 1%: at none, a stroke would paint nothing.
+                self.brush_opacity = position.clamp(0.01, 1.0);
+            }
             SliderId::MaskBlur => {
                 // From none to 64 document pixels. A row with no painted
                 // mask yet keeps the blur for its first stroke.
@@ -4995,6 +5010,7 @@ mod tests {
             radius: 4.0,
             hardness: 0.5,
             mode: StrokeMode::Add,
+            opacity: None,
         };
         // What the document's own steps leave out with these test bands.
         let before = draw(&document).omitted;
@@ -5118,6 +5134,7 @@ mod tests {
                 radius: 4.0,
                 hardness: 0.5,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             offset: [8, 0],
             shift: vec![0.0; 3],
@@ -5153,6 +5170,7 @@ mod tests {
                     radius: 6.0,
                     hardness: 0.5,
                     mode: StrokeMode::Add,
+                    opacity: None,
                 }],
                 ..Default::default()
             }),
@@ -5445,12 +5463,14 @@ mod tests {
                 radius: 3.0,
                 hardness: 0.5,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             Stroke {
                 points: vec![[8.0, 8.0]],
                 radius: 3.0,
                 hardness: 0.5,
                 mode: StrokeMode::Subtract,
+                opacity: None,
             },
         ];
         let mask = document.add_mask(shared);
@@ -5512,6 +5532,7 @@ mod tests {
             radius: 5.0,
             hardness: 0.6,
             mode: StrokeMode::Add,
+            opacity: None,
         };
         let size = (100, 60);
         // Room to the right: three radii there.
@@ -5560,6 +5581,7 @@ mod tests {
                 radius: 4.0,
                 hardness: 0.6,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             offset: [12, 0],
             shift: Vec::new(),
@@ -5752,6 +5774,7 @@ mod tests {
             radius: 3.0,
             hardness: 0.5,
             mode: StrokeMode::Add,
+            opacity: None,
         };
         document.layer_mut(ids[0]).unwrap().mask = Some(MaskRecord::Painted(PaintedMask {
             strokes: vec![stroke.clone()],
@@ -5982,6 +6005,7 @@ mod tests {
                 radius: 4.0,
                 hardness: 0.6,
                 mode: crate::studio_model::StrokeMode::Add,
+                opacity: None,
             },
             offset: [12, 0],
             shift: Vec::new(),
@@ -6008,6 +6032,41 @@ mod tests {
             assert!((heal.added(10, 10) - 0.25).abs() < 1e-6);
         }
         assert!(!document.set_heal(tool_id, [0, 0], None));
+    }
+
+    #[test]
+    fn a_stroke_s_strength_decides_how_its_segments_change_the_mask() {
+        use super::segments;
+        use crate::studio_model::{Stroke, StrokeMode};
+        use seiza_compose::picture::SegmentBlend;
+        let stroke = |mode, opacity| Stroke {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [50.0, 20.0]],
+            radius: 6.0,
+            hardness: 0.5,
+            mode,
+            opacity,
+        };
+        // A stroke made before strokes had a strength, and a heal's: all
+        // the way, its soft edge adding to what is beneath.
+        let old = segments(&stroke(StrokeMode::Add, None));
+        assert_eq!(old.len(), 2);
+        assert!(old
+            .iter()
+            .all(|s| s.value == 1.0 && s.blend == SegmentBlend::Toward));
+        let erased = segments(&stroke(StrokeMode::Subtract, None));
+        assert!(erased
+            .iter()
+            .all(|s| s.value == 0.0 && s.blend == SegmentBlend::Toward));
+        // Painted at 40%: raised to 0.4 once along the stroke.
+        let painted = segments(&stroke(StrokeMode::Add, Some(0.4)));
+        assert!(painted
+            .iter()
+            .all(|s| s.value == 0.4 && s.blend == SegmentBlend::Raise));
+        // Erased at 40%: lowered to 0.6 at most.
+        let lowered = segments(&stroke(StrokeMode::Subtract, Some(0.4)));
+        assert!(lowered
+            .iter()
+            .all(|s| (s.value - 0.6).abs() < 1e-6 && s.blend == SegmentBlend::Lower));
     }
 
     #[test]
@@ -6070,6 +6129,7 @@ mod tests {
                 radius: 4.0,
                 hardness: 0.6,
                 mode: StrokeMode::Add,
+                opacity: None,
             },
             offset: [12, 0],
             shift: Vec::new(),

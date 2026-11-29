@@ -337,6 +337,9 @@ impl Studio {
                         if let Some(feather) = params["feather"].as_f64() {
                             self.brush_feather = (feather as f32).clamp(0.0, 1.0);
                         }
+                        if let Some(opacity) = params["opacity"].as_f64() {
+                            self.brush_opacity = (opacity as f32).clamp(0.01, 1.0);
+                        }
                         if let Some(at) = params.get("at") {
                             self.brush_at = serde_json::from_value(at.clone()).ok();
                         }
@@ -523,6 +526,7 @@ impl Studio {
                             radius,
                             hardness,
                             mode: crate::studio_model::StrokeMode::Add,
+                            opacity: None,
                         };
                         match self.add_heal(stroke, offset, matched) {
                             Some(row) => {
@@ -781,6 +785,7 @@ impl Studio {
             },
             "size": self.brush_size,
             "feather": self.brush_feather,
+            "opacity": self.brush_opacity,
             "hardness": self.brush_hardness(),
             "radius_in_document": self.brush_radius(),
             "mask_blur": self.brush_blur(),
