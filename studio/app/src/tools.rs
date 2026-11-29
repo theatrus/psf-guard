@@ -1311,7 +1311,9 @@ impl Studio {
 
     /// What the control socket's `tools` answers: each tool as the Tools
     /// controls list it, with why it cannot run when it cannot, whether
-    /// the list has been read yet, and where rc-astro was found.
+    /// the list has been read yet, and where rc-astro was found. The
+    /// control socket is on macOS only.
+    #[cfg(target_os = "macos")]
     pub(super) fn control_tools(&self) -> serde_json::Value {
         let tools: Vec<serde_json::Value> = self
             .tools
