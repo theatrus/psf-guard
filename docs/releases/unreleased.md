@@ -20,6 +20,13 @@
   color sensor (ASI2600MC, QHY268C); see
   [one-shot-color processing](../design/osc-processing.md).
 
+- N.I.N.A.'s XISF lights from a color camera are now stacked in color.
+  Their Bayer pattern is written in a form Seiza did not read, so they
+  stacked as mono frames of the raw mosaic. Every stack is marked out of
+  date once after this update, and every color preview is composed again,
+  because Seiza's stacking version moved; rebuild the stacks of such a
+  camera.
+
 - Background extraction has a second method, **Multiscale**, for a
   gradient that a plane or a gentle curve cannot follow, such as a glow
   from one corner of the frame. It models the background from the whole
