@@ -969,7 +969,11 @@ impl Studio {
     }
 
     /// Renders a region of the final picture on the CPU, as an export does,
-    /// and answers with its values and a PNG of it.
+    /// and answers with its values and a PNG of it. Seiza's render takes
+    /// the area it is given as the whole picture, so a step that reads
+    /// other pixels, such as a heal, would read the region's own pixels
+    /// mirrored at its edge. The region is therefore rendered with
+    /// [`SAMPLE_MARGIN`] pixels of the picture around it, and cut out.
     fn start_sample(&mut self, params: &Value, reply: Reply) -> Option<Result<Value, String>> {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return Some(Err(
@@ -987,6 +991,15 @@ impl Studio {
             height: number("height", 256)
                 .clamp(1, 2048)
                 .min(height as usize - y),
+        };
+        // The region with the picture around it, inside the picture.
+        let left = region.x.saturating_sub(SAMPLE_MARGIN);
+        let top = region.y.saturating_sub(SAMPLE_MARGIN);
+        let around = ReferenceRegion {
+            x: left,
+            y: top,
+            width: (region.x + region.width + SAMPLE_MARGIN).min(width as usize) - left,
+            height: (region.y + region.height + SAMPLE_MARGIN).min(height as usize) - top,
         };
         let divide = params["divide"].as_f64().unwrap_or(1.0) as f32;
         let view_stretch = self.view_stretch_stages();
@@ -1016,11 +1029,17 @@ impl Studio {
             let answer = (|| -> Result<Value, String> {
                 let (store, _) = crate::store_tiles::open_store(&store)?;
                 let source = StoreSource::new(store).with_planes(planes);
-                let image = render_image(&picture, &source, region, &RenderOptions::default())
+                let image = render_image(&picture, &source, around, &RenderOptions::default())
                     .map_err(|error| error.to_string())?;
+                // The region's rows, out of the area rendered around it.
+                let mut data = Vec::with_capacity(region.width * region.height * 3);
+                for row in region.y - around.y..region.y - around.y + region.height {
+                    let start = (row * around.width + region.x - around.x) * 3;
+                    data.extend_from_slice(&image.data[start..start + region.width * 3]);
+                }
                 let peak = picture.peak();
                 let shown = super::export::for_display(
-                    &image.data,
+                    &data,
                     seiza_compose::space::WorkingSpace::DisplayP3,
                 );
                 let rgb: Vec<u8> = shown
@@ -1036,7 +1055,7 @@ impl Studio {
                 Ok(json!({
                     "region": [region.x, region.y, region.width, region.height],
                     "peak": peak,
-                    "channels": channel_stats(&image.data, peak),
+                    "channels": channel_stats(&data, peak),
                     "png": path,
                     "png_divided_by": divide,
                 }))
@@ -1046,6 +1065,11 @@ impl Studio {
         None
     }
 }
+
+/// How much of the picture a sample is rendered with on every side, so the
+/// steps that read other pixels have them to read: a heal copying from up
+/// to this far away is sampled as an export writes it.
+const SAMPLE_MARGIN: usize = 256;
 
 /// Each channel's least, median, 99th percentile and largest value, and
 /// the shares above SDR white and at the picture's peak.

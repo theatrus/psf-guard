@@ -15,6 +15,8 @@
   stars stretched with them when it was prepared, and the amount did
   nothing. Pictures prepared before list red, green and blue under
   **Run tools**; run them once to prepare the stars again.
+- **Star reduction** in PSF Studio is now drawn for stars whose input has
+  a background correction, which were left unreduced.
 - **Star reduction** now draws each star smaller and keeps its colors, in
   PSF Studio and in PSF Guard's **RGB star reduction**. At 100% each star
   is about half its size, bright cores are dimmed more than faint stars,
@@ -53,9 +55,8 @@
 - A tool that runs on one layer in PSF Studio now follows its **Opacity**,
   its painted mask and its **Mask by brightness**: the tool's result is
   mixed with the layer as it was before the tool, with no new run. Before,
-  the three controls did nothing. They are no longer shown where they
-  cannot apply: on a heal of one layer, and on a tool in the Finish stage
-  of an older document.
+  the three controls did nothing. A heal of one layer follows its
+  **Opacity** too.
 - PSF Studio can add **Deconvolution** to an input (**Add deconvolution**
   on the input) and change its settings: star width, passes, amount, noise
   floor and max change. It runs when the tools run.

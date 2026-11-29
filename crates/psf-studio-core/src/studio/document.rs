@@ -465,8 +465,9 @@ fn derived_id(from: Uuid, salt: u8) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-/// How deep groups nest: a layer inside this many groups at most, as deep
-/// as Seiza's compositor draws them.
+/// How deep groups nest: a layer inside this many groups at most. Seiza's
+/// compositor draws one deeper, which PSF Studio uses for a group of its
+/// own around a layer whose tool is mixed with it.
 pub const MAX_GROUP_DEPTH: usize = 4;
 
 /// One layer of the Combine stage: a source with its own color, mask and

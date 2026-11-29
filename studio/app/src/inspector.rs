@@ -195,13 +195,10 @@ impl Studio {
         let enabled = step.enabled;
         let name = step.kind.name().to_string();
         let masked = step.mask.is_some();
-        // Two kinds of step are drawn whole, with no opacity and no mask
-        // of their own: a heal of one layer, whose stroke is where it
-        // applies, and a tool in the Finish stage of an older document,
-        // whose result replaces the picture.
-        let whole = (matches!(step.kind, StepKind::Heal { .. })
-            && matches!(self.selected, Row::LayerStep { .. }))
-            || (stage == StageKind::Finish && crate::studio_model::is_tool_step(step));
+        // A heal of one layer applies where its stroke is, so it has an
+        // opacity and no mask of its own.
+        let own_heal = matches!(step.kind, StepKind::Heal { .. })
+            && matches!(self.selected, Row::LayerStep { .. });
         let slider = match &step.kind {
             StepKind::Operation {
                 operation,
@@ -271,10 +268,9 @@ impl Studio {
                 pane.child(self.balance_block(step, cx))
             })
             // A step of a layer or of the picture has an opacity. A step of
-            // an input is applied in full, and so are the two kinds of step
-            // that are drawn whole.
+            // an input is applied in full.
             .when(
-                matches!(stage, StageKind::Combine | StageKind::Finish) && !whole,
+                matches!(stage, StageKind::Combine | StageKind::Finish),
                 |pane| {
                     pane.child(self.labelled_slider(
                         format!("Opacity {:.0}%", step.opacity * 100.0),
@@ -305,7 +301,7 @@ impl Studio {
             // A step on layers or on the picture can be limited by
             // brightness; an input's steps are baked into the input.
             .when(
-                stage != StageKind::Linear && stage != StageKind::Stretch && !whole,
+                stage != StageKind::Linear && stage != StageKind::Stretch && !own_heal,
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| {
                         pane.child(Self::heading("Mask"))
@@ -313,11 +309,6 @@ impl Studio {
                     .child(self.range_block(&step.mask, cx))
                 },
             )
-            .when(whole && crate::studio_model::is_tool_step(step), |pane| {
-                pane.child(Self::note(
-                    "This tool replaces the picture in full. To fade or mask it, remove it and add it again with Add tool, which puts it on a layer of its own.",
-                ))
-            })
             .when(masked, |pane| {
                 pane.child(Self::act(
                     "Remove mask",

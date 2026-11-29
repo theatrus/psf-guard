@@ -2732,12 +2732,16 @@ Such a step runs on what Studio draws there:
   tool's result over it with a normal blend at the step's opacity and
   behind the step's mask, and the group ends with the layer's opacity,
   blend and masks. Moving the opacity or painting the mask needs no new
-  run, since the result's name does not include them. Two cases are drawn
-  in full and listed in the pane: a layer four groups deep, since groups
-  nest no deeper, and a tool followed by a heal of the same layer, since
-  a group is not healed. A tool in the Finish stage of an older document
-  replaces the picture in full and shows no opacity or mask; **Add tool**
-  puts a new one on a layer of its own, which has both.
+  run, since the result's name does not include them. Seiza's groups nest
+  five deep and a document's four, so the group fits around any layer. A
+  group is not healed, so a heal of the layer after the tool heals both
+  members, which are then mixed as before. A document written before
+  tools were layers has its Finish steps turned into layers as it opens
+  (`adopt_adjustment_layers`), so a tool on the picture always has a
+  layer's opacity and mask.
+- **A heal's opacity.** A heal of one layer or of an input copies as much
+  as its stroke's mask covers, so its Opacity is the strength its stroke
+  is painted at: half heals by half.
 - **New images.** A star removal's stars are a new image. In the Linear
   stage they become an input, “Ha stars”, with a layer of their own. On a
   layer or the picture they are kept beside the result and screened back
@@ -3424,7 +3428,10 @@ is within 1/1024 of 0.
   render thread reads the square from the scene of the pane the pointer is
   over, at full resolution (`Renderer::sample_picture`, as the histogram's
   samples are read), so the values are the picture's at any zoom and
-  follow a slider as it moves. They are what the canvas draws; an export
+  follow a slider as it moves. It draws 257 pixels across and keeps the
+  middle 11, so a step that reads other pixels, such as a heal or
+  Clarity, has 128 pixels around the loupe to read; a heal that copies
+  from further away reads as not healed. They are what the canvas draws; an export
   draws on the CPU and can differ from the GPU in the third decimal place.
 
 An assistant working on Studio needs to see what Studio shows, not what a
@@ -3460,7 +3467,10 @@ standard input and output that forwards its tools to these sockets.
   capture is then drawn into one of the surface's size. A sample renders
   a region of the final picture on the CPU at full resolution, as an
   export does, and returns each channel's values with the shares above
-  SDR white and at the peak, and an image of the region.
+  SDR white and at the peak, and an image of the region. It renders the
+  region with 256 pixels of the picture around it: Seiza's render takes
+  the area it is given as the whole picture, so a heal copying from
+  outside a small region would otherwise copy the region mirrored.
 
 The server opens a window on a copy of a document unless asked not to,
 and closes only windows it opened: a window a person works in is theirs.

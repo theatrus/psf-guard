@@ -4,7 +4,8 @@
 //!
 //! The render thread reads the pixels from the scene of the pane the
 //! pointer is over, at full resolution, so the values are the picture's
-//! and not the screen's, at any zoom.
+//! and not the screen's, at any zoom. It draws a wider square than the
+//! loupe shows, so a step that reads other pixels has them to read.
 
 use super::panes::{PANE, QUIET, TEXT};
 use super::Studio;
@@ -13,6 +14,12 @@ use gpui::{div, prelude::*, px, rgb, AnyElement, Pixels, Point};
 
 /// The pixels across and down the loupe. Odd, so one is in the middle.
 pub(super) const LOUPE_PIXELS: u32 = 11;
+/// The pixels across and down the square the render thread draws to read
+/// them. A step that reads other pixels, such as a heal or Clarity, reads
+/// them from what is drawn, so the square has this much around the loupe:
+/// 128 pixels on each side. A heal that copies from further away than that
+/// reads as not healed.
+pub(super) const DRAWN_PIXELS: u32 = 257;
 /// The width and height each pixel is drawn at.
 const CELL: f32 = 12.0;
 /// How far from the pointer the loupe is drawn.
@@ -56,7 +63,40 @@ pub struct LoupePixels {
 /// stay inside a `document` of this width and height, and smaller when the
 /// document is.
 pub(super) fn square(pixel: [u32; 2], document: (u32, u32)) -> ([u32; 2], u32) {
-    let size = LOUPE_PIXELS.min(document.0).min(document.1).max(1);
+    square_of(LOUPE_PIXELS, pixel, document)
+}
+
+/// The square of the document drawn to read the loupe's: [`DRAWN_PIXELS`]
+/// across, placed as [`square`] places the loupe's.
+pub(super) fn drawn_square(pixel: [u32; 2], document: (u32, u32)) -> ([u32; 2], u32) {
+    square_of(DRAWN_PIXELS, pixel, document)
+}
+
+/// The part of a drawn square's red, green and blue that is the square
+/// `size` across at `origin`, when the square drawn, `drawn_size` across
+/// at `drawn_origin`, holds it.
+pub(super) fn cut(
+    rgb: &[f32],
+    drawn_origin: [u32; 2],
+    drawn_size: u32,
+    origin: [u32; 2],
+    size: u32,
+) -> Option<Vec<f32>> {
+    let left = origin[0].checked_sub(drawn_origin[0])?;
+    let top = origin[1].checked_sub(drawn_origin[1])?;
+    if left + size > drawn_size || top + size > drawn_size {
+        return None;
+    }
+    let mut part = Vec::with_capacity((size * size * 3) as usize);
+    for row in top..top + size {
+        let start = ((row * drawn_size + left) * 3) as usize;
+        part.extend_from_slice(rgb.get(start..start + (size * 3) as usize)?);
+    }
+    Some(part)
+}
+
+fn square_of(side: u32, pixel: [u32; 2], document: (u32, u32)) -> ([u32; 2], u32) {
+    let size = side.min(document.0).min(document.1).max(1);
     let corner =
         |at: u32, length: u32| at.saturating_sub(size / 2).min(length.saturating_sub(size));
     (
@@ -311,6 +351,21 @@ mod tests {
             peak: 1.0,
             crop,
         }
+    }
+
+    #[test]
+    fn the_loupe_s_pixels_are_cut_from_the_square_drawn_around_them() {
+        // A 5 by 5 square drawn at (10, 20), each pixel's red its place.
+        let drawn: Vec<f32> = (0..25).flat_map(|at| [at as f32, 0.0, 0.0]).collect();
+        let part = cut(&drawn, [10, 20], 5, [11, 22], 3).expect("inside");
+        let reds: Vec<f32> = part.chunks(3).map(|pixel| pixel[0]).collect();
+        assert_eq!(reds, [11.0, 12.0, 13.0, 16.0, 17.0, 18.0, 21.0, 22.0, 23.0]);
+        // A square the drawn one does not hold has no pixels.
+        assert_eq!(cut(&drawn, [10, 20], 5, [13, 22], 3), None);
+        assert_eq!(cut(&drawn, [10, 20], 5, [9, 22], 3), None);
+        // The drawn square is placed as the loupe's is, with room around.
+        assert_eq!(drawn_square([500, 400], (1000, 800)), ([372, 272], 257));
+        assert_eq!(drawn_square([3, 3], (1000, 800)), ([0, 0], 257));
     }
 
     #[test]

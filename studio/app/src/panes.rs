@@ -1193,6 +1193,17 @@ fn step_strokes(step: &StepRecord) -> Vec<Segment> {
     }
 }
 
+/// The strokes of a heal of one layer or of an input, each as strong as the
+/// step's opacity. Such a heal copies as much as its mask covers, so a
+/// stroke at half strength heals by half.
+fn heal_strokes(step: &StepRecord) -> Vec<Segment> {
+    let mut strokes = step_strokes(step);
+    for stroke in &mut strokes {
+        stroke.value *= step.opacity.clamp(0.0, 1.0);
+    }
+    strokes
+}
+
 /// What kind of mask a step has, in a word or two.
 fn mask_kind(mask: &Option<MaskRecord>) -> &'static str {
     match mask {
@@ -1447,20 +1458,16 @@ fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<
 
 /// Whether a layer's own tool can be mixed with the layer before it: the
 /// two are drawn as a group, so the layer must not be as deep in groups as
-/// groups go, and no heal of the layer may follow the tool, since a group
-/// is not healed. `layers` is the scene up to the layer, and `after` the
-/// layer's own steps the view applies after the tool.
-fn can_mix_tool(layers: &[Layer], layer: &LayerRecord, after: &[Uuid]) -> bool {
+/// Seiza's groups go. Seiza nests one group deeper than a document does,
+/// so this holds for every layer of a document. `layers` is the scene up
+/// to the layer.
+fn can_mix_tool(layers: &[Layer]) -> bool {
     let open = layers.iter().fold(0_usize, |open, entry| match entry.mark {
         Mark::GroupBegin => open + 1,
         Mark::GroupEnd => open.saturating_sub(1),
         _ => open,
     });
-    let healed_after = layer
-        .steps
-        .iter()
-        .any(|step| after.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. }));
-    open < seiza_compose::picture::MAX_GROUP_DEPTH && !healed_after
+    open < seiza_compose::picture::MAX_GROUP_DEPTH
 }
 
 /// Whether a view of `channel` alone, up to `up_to`, applies the document's
@@ -2166,14 +2173,11 @@ fn scene_sampled_at(
                 .and_then(|layer| star_reduction(document, layer)),
         ) {
             (blended, None) => blended,
-            (Some(blended), Some(_)) => {
-                omitted.push(format!(
-                    "star reduction of {} (background corrected)",
-                    channel_label(&channel.channel)
-                ));
-                Some(blended)
-            }
-            (None, Some((amount, inputs))) => {
+            // The plane of the stars reduced is worked out from the band at
+            // its state, background correction and all, so it stands in
+            // for the band whole. Until one is known, the band is drawn
+            // with its correction and no reduction.
+            (corrected, Some((amount, inputs))) => {
                 let linked: Vec<(usize, BandState)> = inputs
                     .iter()
                     .filter_map(|input| {
@@ -2220,6 +2224,7 @@ fn scene_sampled_at(
                             }
                         })
                     })
+                    .or(corrected)
             }
         };
         // The stars a tool took out of an input are stretched as that
@@ -2318,7 +2323,7 @@ fn scene_sampled_at(
             layer_bands.push(stretched_as);
             layer_stretches.push(stages.clone());
             for step in input_heals {
-                let mask = mask_for(step_strokes(step));
+                let mask = mask_for(heal_strokes(step));
                 push_heal(&mut heals, layers.len() - 1, true, step, mask);
             }
             continue;
@@ -2367,7 +2372,7 @@ fn scene_sampled_at(
             .filter(|(_, tool)| tool.opacity < 1.0 || tool.mask.is_some());
         let mixed = match mixed {
             None => None,
-            Some((_, tool)) if !can_mix_tool(&layers, layer, &after_baked) => {
+            Some((_, tool)) if !can_mix_tool(&layers) => {
                 omitted.push(format!(
                     "opacity and mask of {} on {}",
                     tool.kind.name(),
@@ -2377,6 +2382,8 @@ fn scene_sampled_at(
             }
             mixed => mixed,
         };
+        // The layer before the tool and the tool's result, when mixed.
+        let mut mixed_at: Option<[usize; 2]> = None;
         match mixed {
             None => {
                 layers.push(Layer {
@@ -2404,8 +2411,9 @@ fn scene_sampled_at(
                 layer_bands.push(before_tool.1);
                 layer_stretches.push(before_tool.2.clone());
                 let before_at = layers.len() - 1;
+                mixed_at = Some([before_at, before_at]);
                 for step in &every_input_heal {
-                    let mask = mask_for(step_strokes(step));
+                    let mask = mask_for(heal_strokes(step));
                     push_heal(&mut heals, before_at, true, step, mask);
                 }
                 let earlier: Vec<Uuid> = layer.steps[..at]
@@ -2416,7 +2424,7 @@ fn scene_sampled_at(
                 for step in layer.steps[..at].iter().filter(|step| {
                     earlier.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. })
                 }) {
-                    let mask = mask_for(step_strokes(step));
+                    let mask = mask_for(heal_strokes(step));
                     push_heal(&mut heals, before_at, false, step, mask);
                 }
                 push_own_adjustments(
@@ -2438,6 +2446,9 @@ fn scene_sampled_at(
                 });
                 layer_bands.push(stretched_as);
                 layer_stretches.push(stages.clone());
+                if let Some(members) = &mut mixed_at {
+                    members[1] = layers.len() - 1;
+                }
                 if let Some(MaskRecord::Shared { mask, inverted }) = &tool.mask {
                     shared_wanted.push((
                         layers.len() - 1,
@@ -2467,7 +2478,7 @@ fn scene_sampled_at(
             shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
         }
         for step in input_heals {
-            let mask = mask_for(step_strokes(step));
+            let mask = mask_for(heal_strokes(step));
             push_heal(&mut heals, shown_at, true, step, mask);
         }
         // The layer's own edits change it before it is blended. Its heals
@@ -2476,8 +2487,18 @@ fn scene_sampled_at(
             after_baked.contains(&step.id) && matches!(step.kind, StepKind::Heal { .. })
         });
         for step in own_heals {
-            let mask = mask_for(step_strokes(step));
-            push_heal(&mut heals, shown_at, false, step, mask);
+            let mask = mask_for(heal_strokes(step));
+            match mixed_at {
+                // A group is not healed, so a heal after a mixed tool heals
+                // the layer before the tool and the tool's result alike,
+                // which are then mixed as they were.
+                Some(members) => {
+                    for member in members {
+                        push_heal(&mut heals, member, false, step, mask);
+                    }
+                }
+                None => push_heal(&mut heals, shown_at, false, step, mask),
+            }
         }
         push_own_adjustments(
             &mut layers,
@@ -2935,13 +2956,7 @@ impl Studio {
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
             Row::Layer(id) => self.layer(*id).is_some(),
-            Row::Mask(_) => true,
-            // A tool in the Finish stage of an older document replaces the
-            // picture in full.
-            Row::Finish(step) => self
-                .document
-                .step(*step)
-                .is_some_and(|(_, step)| !crate::studio_model::is_tool_step(step)),
+            Row::Finish(_) | Row::Mask(_) => true,
             Row::LayerStep { step, .. } => self
                 .document
                 .step(*step)
@@ -5790,6 +5805,24 @@ mod tests {
         assert_eq!(mixed.layers[over - 2].mark, Mark::GroupBegin);
         // One stretch row more: the layer before the tool has its own.
         assert_eq!(mixed.layer_bands.len(), full.layer_bands.len() + 1);
+        // A heal of the layer after the tool heals both members of the
+        // group, the layer before the tool and the tool's result.
+        let heal = StepRecord::new(StepKind::Heal {
+            stroke: crate::studio_model::Stroke {
+                points: vec![[10.0, 10.0]],
+                radius: 4.0,
+                hardness: 0.6,
+                mode: crate::studio_model::StrokeMode::Add,
+            },
+            offset: [12, 0],
+            shift: Vec::new(),
+        });
+        document.insert_layer_step(layer, heal).expect("a step");
+        let healed = draw(&document);
+        assert_eq!(healed.omitted, full.omitted);
+        let mut healed_layers: Vec<usize> = healed.heals.iter().map(|heal| heal.layer).collect();
+        healed_layers.sort_unstable();
+        assert_eq!(healed_layers, [over - 1, over]);
     }
 
     #[test]
@@ -5839,5 +5872,27 @@ mod tests {
             assert!((low..=high).contains(&value), "{key} {value}");
         }
         assert!(settings["iterations"].is_u64());
+    }
+
+    #[test]
+    fn a_heal_of_a_layer_is_as_strong_as_its_opacity() {
+        use super::{heal_strokes, step_strokes};
+        use crate::studio_model::{StepKind, StepRecord, Stroke, StrokeMode};
+        let mut heal = StepRecord::new(StepKind::Heal {
+            stroke: Stroke {
+                points: vec![[10.0, 10.0], [20.0, 12.0]],
+                radius: 4.0,
+                hardness: 0.6,
+                mode: StrokeMode::Add,
+            },
+            offset: [12, 0],
+            shift: Vec::new(),
+        });
+        // In full, the stroke covers as it is painted.
+        assert!(heal_strokes(&heal).iter().all(|stroke| stroke.value == 1.0));
+        heal.opacity = 0.25;
+        let strokes = heal_strokes(&heal);
+        assert_eq!(strokes.len(), step_strokes(&heal).len());
+        assert!(strokes.iter().all(|stroke| stroke.value == 0.25));
     }
 }

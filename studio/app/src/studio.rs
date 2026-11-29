@@ -1066,7 +1066,11 @@ fn render_thread(
                 }
             }
             Some((request, (scene, peak))) => {
+                // A wider square is drawn than the loupe shows, so a step
+                // that reads other pixels has them to read.
                 let (origin, size) = loupe::square(request.pixel, canvas.document_size);
+                let (drawn_origin, drawn_size) =
+                    loupe::drawn_square(request.pixel, canvas.document_size);
                 let id = {
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -1083,20 +1087,23 @@ fn render_thread(
                         id,
                         scene,
                         canvas.crop,
-                        &[origin],
-                        size,
+                        &[drawn_origin],
+                        drawn_size,
                     ) {
-                        Sampled::Ready(rgb) => {
+                        Sampled::Ready(drawn) => {
                             loupe_read = Some(id);
+                            let rgb = loupe::cut(&drawn, drawn_origin, drawn_size, origin, size);
                             let mut shared = lock.lock().expect("canvas state");
-                            shared.loupe = Some(Arc::new(loupe::LoupePixels {
-                                request,
-                                origin,
-                                size,
-                                rgb,
-                                peak: *peak,
-                                crop: canvas.crop,
-                            }));
+                            shared.loupe = rgb.map(|rgb| {
+                                Arc::new(loupe::LoupePixels {
+                                    request,
+                                    origin,
+                                    size,
+                                    rgb,
+                                    peak: *peak,
+                                    crop: canvas.crop,
+                                })
+                            });
                             shared.loupe_readings += 1;
                         }
                         Sampled::Pending { .. } => animate = true,
