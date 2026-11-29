@@ -705,21 +705,24 @@ pub mod testing {
         folder.join("seen-input.fits")
     }
 
+    // `shift` moves `%0` as well, so the script's folder is read before the
+    // loop and the loop uses `shift /1`.
     const WINDOWS_SCRIPT: &str = "@echo off\r\n\
+        set \"HERE=%~dp0\"\r\n\
         if \"%~1\"==\"-v\" (\r\n\
         echo INFO     GraXpert version: 9.9.9 release: Stand-in\r\n\
         exit /b 0\r\n\
         )\r\n\
-        echo %* > \"%~dp0arguments.txt\"\r\n\
-        copy /y \"%~4\" \"%~dp0seen-input.fits\" > nul\r\n\
+        echo %* > \"%HERE%arguments.txt\"\r\n\
+        copy /y \"%~4\" \"%HERE%seen-input.fits\" > nul\r\n\
         :next\r\n\
         if \"%~1\"==\"\" goto done\r\n\
         if \"%~1\"==\"-output\" set \"OUT=%~2\"\r\n\
-        shift\r\n\
+        shift /1\r\n\
         goto next\r\n\
         :done\r\n\
-        if exist \"%~dp0wait\" ping -n 60 127.0.0.1 > nul\r\n\
-        copy /y \"%~dp0model.fits\" \"%OUT%_background.fits\" > nul\r\n\
+        if exist \"%HERE%wait\" ping -n 60 127.0.0.1 > nul\r\n\
+        copy /y \"%HERE%model.fits\" \"%OUT%_background.fits\" > nul\r\n\
         exit /b 0\r\n";
 
     const UNIX_SCRIPT: &str = "#!/bin/sh\n\
