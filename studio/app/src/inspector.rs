@@ -2408,7 +2408,38 @@ impl Studio {
 
     /// Export: the final picture at full resolution, to a file.
     fn export_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        self.export_block_of(crate::studio_model::Place::Final, cx)
+    }
+
+    /// Export for a row other than the final picture: what its pane shows,
+    /// as a file. Folded until asked for, under the row's controls.
+    fn export_row_section(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let place = self.selected_place();
+        if place == crate::studio_model::Place::Final || self.store_path().is_none() {
+            return None;
+        }
+        let name = place.name(&self.document);
+        Some(self.section(
+            "export-row",
+            format!("Export · {name}"),
+            false,
+            cx,
+            move |this, cx| {
+                this.export_block_of(place, cx).children(Self::help(
+                    "Saves what this row's pane shows as a file, at full resolution. What the document does not stretch at this row is written as its samples are, so an input before its Stretch step is linear. One input, or a mask, is written with one channel in FITS, XISF and TIFF.",
+                ))
+            },
+        ))
+    }
+
+    /// The Export controls for the picture at `place`.
+    fn export_block_of(
+        &self,
+        place: crate::studio_model::Place,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let running = self.export.clone();
+        let of_final = place == crate::studio_model::Place::Final;
         column()
             .child(Self::field(
                 "Export",
@@ -2417,9 +2448,9 @@ impl Studio {
                         run.stop()
                     }),
                     None => Self::button("Export…", "export", false).on_click(cx.listener(
-                        |this, _, _, cx| {
+                        move |this, _, _, cx| {
                             this.open_menu = None;
-                            this.pick_export(cx);
+                            this.pick_export_of(place.clone(), cx);
                             cx.stop_propagation();
                             cx.notify();
                         },
@@ -2457,7 +2488,7 @@ impl Studio {
                         })),
                 ))
             })
-            .when(self.server_save.linked(), |block| {
+            .when(self.server_save.linked() && of_final, |block| {
                 block.child(Self::field(
                     "Project",
                     Self::act(
@@ -2765,6 +2796,7 @@ impl Studio {
             .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
             .child(controls)
             .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .children(self.export_row_section(cx))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {
                 column().children(

@@ -35,6 +35,12 @@ pub(super) struct ExportRun {
     /// Where a small image of the picture is written, for a picture on a
     /// server: the preview its document's list shows.
     pub preview: Option<PathBuf>,
+    /// Whether the export is of the final picture. An export of another
+    /// row is a file only: it is not the picture's export on its server.
+    of_final: bool,
+    /// Whether what is exported is gray: one input, or a mask. A FITS,
+    /// XISF or TIFF file of it has one channel.
+    gray: bool,
     /// The picture the export was started for. When another picture is
     /// open by the time it ends, the file is kept but nothing is recorded
     /// in the open picture's document.
@@ -58,8 +64,10 @@ impl Studio {
         self.export_line = line.to_string();
     }
 
-    /// Asks where to save the final picture, then exports it there.
-    pub(super) fn pick_export(&mut self, cx: &mut Context<Self>) {
+    /// Asks where to save the picture at `place`, then exports it there:
+    /// the final picture, or what a row's pane shows, such as one input
+    /// after a step or the layers up to a layer.
+    pub(super) fn pick_export_of(&mut self, place: Place, cx: &mut Context<Self>) {
         if let Err(reason) = self.export_ready() {
             self.tell_export(&reason);
             return;
@@ -70,7 +78,21 @@ impl Studio {
             .and_then(Path::parent)
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
         let format = self.export_format();
-        let name = format!("{}.{format}", self.document.name);
+        let name = if place == Place::Final {
+            format!("{}.{format}", self.document.name)
+        } else {
+            // The row's name, with what a file name cannot hold taken out.
+            let row: String = place
+                .name(&self.document)
+                .chars()
+                .map(|letter| match letter {
+                    '/' | ':' | '\\' => '-',
+                    '·' => '-',
+                    letter => letter,
+                })
+                .collect();
+            format!("{} - {row}.{format}", self.document.name)
+        };
         let picked = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picked.await else {
@@ -78,7 +100,7 @@ impl Studio {
             };
             let path = with_format(path, format);
             let _ = this.update(cx, |this, cx| {
-                this.start_export(path);
+                this.start_export_of(path, None, place);
                 cx.notify();
             });
         })
@@ -145,6 +167,19 @@ impl Studio {
     /// Exports the final picture to `path`; with `for_editor`, a 16-bit
     /// TIFF for an editor, which opens in its default app once written.
     pub(super) fn start_export_for(&mut self, path: PathBuf, for_editor: Option<String>) {
+        self.start_export_of(path, for_editor, Place::Final);
+    }
+
+    /// Exports the picture at `place` to `path`. What the document does
+    /// not stretch at that place is written as its samples are, since the
+    /// view stretch is for looking only: an input before its Stretch step
+    /// is linear.
+    pub(super) fn start_export_of(
+        &mut self,
+        path: PathBuf,
+        for_editor: Option<String>,
+        place: Place,
+    ) {
         if let Err(reason) = self.export_ready() {
             self.tell_export(&reason);
             return;
@@ -180,7 +215,12 @@ impl Studio {
         let resolved = self.scene_worker.resolved();
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
-        let preview = (self.server_save.linked() && for_editor.is_none()).then(|| {
+        let of_final = place == Place::Final;
+        let gray = matches!(
+            place,
+            Place::Input { .. } | Place::Mask(_) | Place::LayerMask(_)
+        ) || crate::studio_model::plan(&self.document, &place.view()).gray;
+        let preview = (self.server_save.linked() && for_editor.is_none() && of_final).then(|| {
             std::env::temp_dir()
                 .join("psf-studio-previews")
                 .join(format!("{}.png", uuid::Uuid::new_v4().simple()))
@@ -192,6 +232,8 @@ impl Studio {
             done: Mutex::new(None),
             for_editor,
             preview,
+            of_final,
+            gray,
             picture: self.picture_id(),
         });
         self.export = Some(run.clone());
@@ -200,7 +242,7 @@ impl Studio {
             let (mut final_scene, states) = scene(
                 &document,
                 &band_info,
-                &Place::Final.view(),
+                &place.view(),
                 scene_version,
                 picture_samples
                     .as_ref()
@@ -261,7 +303,11 @@ impl Studio {
                 }
                 _ => {
                     self.tell_export(&format!("Exported {name}."));
-                    self.export_finished(&run.path, run.preview.clone());
+                    // Only the final picture's export is the picture's on
+                    // its server.
+                    if run.of_final {
+                        self.export_finished(&run.path, run.preview.clone());
+                    }
                 }
             },
             Err(reason) => {
@@ -393,6 +439,43 @@ fn export(
     // The file is written beside its place and renamed over it, so a
     // failed or stopped export never leaves half a file at the chosen path.
     let written = temporary_beside(&run.path);
+    // A gray picture is written with one channel where the format has
+    // one: its red, which its green and blue repeat.
+    let mono: Option<Vec<f32>> = (run.gray && image.channels == 3).then(|| {
+        image
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect()
+    });
+    let one_channel = matches!(
+        extension(&run.path).as_deref(),
+        Some("tif" | "tiff" | "fits" | "fit" | "xisf")
+    );
+    if let (Some(mono), true) = (&mono, one_channel) {
+        let data = seiza_fits::F32ImageData::Mono(mono);
+        let saved = if tiff_float && matches!(extension(&run.path).as_deref(), Some("tif" | "tiff"))
+        {
+            seiza_image_io::save_float_tiff(&written, width, height, data, None)
+                .map_err(|error| error.to_string())
+        } else {
+            seiza_image_io::save_f32_with_profile(
+                &written,
+                width,
+                height,
+                data,
+                &seiza_image_io::SaveOptions {
+                    fits_top_down: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .map_err(|error| error.to_string())
+        };
+        return finish_written(saved, &written, &run.path);
+    }
     let saved = match extension(&run.path).as_deref() {
         Some("avif") => save_hdr(&written, width, height, &image.data),
         Some("tif" | "tiff") => {
@@ -418,16 +501,22 @@ fn export(
         }
         _ => save(&written, width, height, &image.data, None),
     };
+    finish_written(saved, &written, &run.path)
+}
+
+/// Moves a file written beside its place into place, or removes it when
+/// writing or moving failed.
+fn finish_written(saved: Result<(), String>, written: &Path, path: &Path) -> Result<(), String> {
     let moved = saved.and_then(|()| {
-        std::fs::rename(&written, &run.path).map_err(|error| {
+        std::fs::rename(written, path).map_err(|error| {
             format!(
                 "the file was written but not moved to {}: {error}",
-                run.path.display()
+                path.display()
             )
         })
     });
     if moved.is_err() {
-        let _ = std::fs::remove_file(&written);
+        let _ = std::fs::remove_file(written);
     }
     moved
 }

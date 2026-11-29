@@ -454,7 +454,14 @@ impl Studio {
                         })
                         .unwrap_or_else(|| self.export_format());
                     let path = super::export::with_format(PathBuf::from(path), format);
-                    self.start_export(path.clone());
+                    // With `row`, what the selected row's pane shows; the
+                    // final picture otherwise.
+                    if params["row"].as_bool().unwrap_or(false) {
+                        let place = self.selected_place();
+                        self.start_export_of(path.clone(), None, place);
+                    } else {
+                        self.start_export(path.clone());
+                    }
                     Ok(json!({ "path": path, "status": self.export_line }))
                 }
                 None => Err("`path` is needed".to_string()),

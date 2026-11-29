@@ -195,6 +195,11 @@
 - While a picture opens in PSF Studio, a line at the foot of the canvas
   says the picture is still being built, until the canvas shows it as the
   document has it.
+- PSF Studio can export any row, not only the final picture: select an
+  input, a step, a layer or a mask and open **Export** under its controls.
+  The file holds what that row's pane shows at full resolution, as TIFF,
+  PNG, AVIF, FITS or XISF. An input before its Stretch step is written
+  linear, and one input or a mask has one channel in FITS, XISF and TIFF.
 - In PSF Studio, a tool chosen for an input that no layer uses no longer
   starts a run by itself, since a run prepares every input again. **Run
   tools** runs it, and it runs when a layer uses the input.
