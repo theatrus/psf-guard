@@ -8,8 +8,10 @@ built and what is not.
 PSF-Studio is its own Cargo workspace. It is not part of the PSF Guard
 build: GPUI is a git dependency on Zed and needs Rust 1.100. The document
 model, the tile store and frame reading come from `crates/psf-studio-core`,
-which both workspaces build, so both programs read and write the same
-documents.
+and the code that turns a document into the picture that is drawn comes
+from `crates/psf-studio-scene`. Both workspaces build the two crates, so
+both programs read and write the same documents and build the same picture
+from one.
 
 ## Build PSF Studio
 
@@ -418,8 +420,10 @@ pictures and settings.
 
 | Path | Contents |
 |---|---|
-| `render/` | The canvas: a GPU tile cache and three passes: masks from strokes, layers blended into one image, then the finish steps and the display transform. It depends on wgpu only. |
+| `render/` | The canvas: a GPU tile cache and three passes: masks from strokes, layers blended into one image, then the finish steps and the display transform. It depends on wgpu and on `psf-studio-scene` for the tile pyramid. |
 | `app/` | The GPUI window, canvas, layer tree, inspector and tools for macOS and Windows. |
+| `../crates/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
+| `../crates/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
 | `color/` | ICC profiles for export, plus a macOS test utility that compares the display transform with Little CMS and ColorSync. |
 | `experiments/crop/` | Seiza deconvolution previewed on a crop, and `store_bench`, which measures PSF Guard's tile store. |
 | `experiments/web/` | The canvas as it was when the web comparison was measured, in WebGPU. |

@@ -2360,7 +2360,7 @@ the stack, so there is one way to adjust and not two.
 on Lightroom's Tone Curve. Seiza's `seiza_compose::curve::ToneCurve` draws
 it; the step's settings are the curve as Seiza serializes it (`shadows`,
 `darks`, `lights`, `highlights`, `splits`, `points`, `channels`), read and
-written by `studio/app/src/tone_curve_step.rs`.
+written by `crates/psf-studio-scene/src/tone_curve_step.rs`.
 
 - **Regions:** Shadows, Darks, Lights and Highlights, each from -1 to 1,
   bend the curve within one part of the range, and three splits set where
@@ -2401,7 +2401,7 @@ of this kind, modeled on Lightroom's color panels. Seiza's
 `seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
 each control as one number in the step's settings, keyed by group and
 name (`green_hue`, `shadows_saturation`, `blending`), in
-`studio/app/src/color_steps.rs`.
+`crates/psf-studio-scene/src/color_steps.rs`.
 
 - **Color mixer:** Hue, Saturation and Luminance, each from -1 to 1, for
   red, orange, yellow, green, aqua, blue, purple and magenta. A color
@@ -2427,7 +2427,7 @@ that change the large-scale brightness of the picture and keep its fine
 detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
 the GPU as one operator with two modes; Studio keeps each control as one
 number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
-`into_headroom`), in `studio/app/src/multiscale_step.rs`.
+`into_headroom`), in `crates/psf-studio-scene/src/multiscale_step.rs`.
 
 - **Multiscale HDR:** where the large-scale brightness is above **Starts
   at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
@@ -2767,7 +2767,7 @@ gray, white where the layer applies, as the compositor applies it: the
 layer's own painted strokes with their blur, times its shared mask, times
 the painted and shared masks of the layer it is clipped to. The pane draws
 it with the compositor itself, as one white layer over black with the same
-mask entries the layer has (`Subject::LayerMask`, in `panes.rs`), so the
+mask entries the layer has (`Subject::LayerMask`, in `psf-studio-scene`'s `scene.rs`), so the
 canvas and the engine agree and a clip is drawn as the product it is. A
 brightness range follows the picture beneath the layer and is not drawn in
 this view; the pane's "Not drawn" note lists it. **Picture** in the row's
@@ -3455,7 +3455,7 @@ canvas's working-space values without one.
 the description of a picture (`Picture`: layers reading inputs through
 transfers, masks, heals and Finish steps), its tiled CPU render, and its
 GPU render with the shaders. PSF Studio keeps its own view of a document
-(`studio/app/src/canvas.rs`): layers that name a band and a stretch the
+(`crates/psf-studio-scene/src/canvas.rs`): layers that name a band and a stretch the
 document resolves later. Once each band's stretch is known, Studio turns
 that view into a Seiza `Picture`, with each stretch as a Seiza transfer.
 The canvas (`studio/render`) chooses and uploads tiles, draws each pane
@@ -3464,6 +3464,40 @@ presents. An export and the parity report render the same `Picture` with
 Seiza's CPU render. Studio has no shaders or CPU render of its own. Until
 a Seiza release has `seiza-compose`, Studio's workspace pins Seiza to the
 pull request's commit.
+
+**One piece of code builds the picture.** `crates/psf-studio-scene` holds
+what turns a document and its tile store into a Seiza `Picture`. PSF
+Studio's workspace and PSF Guard's workspace both build the crate, so PSF
+Guard's server can render a Studio picture with the code PSF Studio's
+export uses. It has:
+
+- the scene a view of a document becomes (`scene`): layers, masks, heals,
+  steps, and what is left out by name;
+- the Seiza picture a scene becomes (`canvas`);
+- a store's bands and their stretches, and the store as the source Seiza's
+  CPU render reads (`store_tiles`);
+- the planes worked out from the whole image (`derived`);
+- each step's settings as Seiza's types (`output_stretch`, `tone_step`,
+  `tone_curve_step`, `color_steps`, `multiscale_step`);
+- the image a late tool takes and the result it leaves (`late_tools`);
+- a layer's image file as planes (`file_layers`);
+- an export's region, file name, written file and preview (`export`);
+- the samples the stretches are resolved from, worked out on the CPU
+  (`sampling`);
+- the tile pyramid and the source of tiles (`tiles`).
+
+The crate depends on no window toolkit: not GPUI, not a windowing crate,
+not `studio/render` and not `studio/color`. Seiza's GPU compositor needs no
+window, so the crate's `gpu` feature may turn it on; PSF Studio does, and
+PSF Guard builds the crate without it. `scripts/check-studio-scene-deps.sh`
+checks the rule.
+
+PSF Studio's app keeps what needs a window or a person: the GPUI panes,
+the canvas and its samples read back from the GPU, the threads that build
+scenes and work out planes while a person edits, running a tool on a tool
+host, and the export itself, which embeds an ICC profile from
+`studio/color` and writes AVIF. Not built yet: rendering a document on PSF
+Guard's server.
 
 **One renderer, not two.** PSF Guard's color previews and PSF Studio must
 end up drawing a picture the same way. Seiza's `combine_*` functions now
@@ -4391,7 +4425,9 @@ opening.
   runs: registration, the document's tools and deconvolutions on this
   computer, background extraction, continuum subtraction and the layered
   stretches. The colors stay uncalibrated, with a note that says why.
-- **Shared code.** `crates/psf-studio-core` holds what both programs run:
+- **Shared code.** `crates/psf-studio-scene` holds what turns a document
+  and its store into the Seiza picture that is drawn; see “Where the code
+  lives”. `crates/psf-studio-core` holds what both programs run:
   the document model and tile store, image steps, frame reading
   (`image_io`), the color steps (registration, background extraction,
   display stretches, continuum fits, the filter classifier), registered
