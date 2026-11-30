@@ -954,7 +954,9 @@ impl Studio {
             .text_xs()
             .text_color(rgb(QUIET))
             .cursor_pointer()
-            .child(if self.folds.stars_folded {
+            // The part stays open while a row of it is selected, so the
+            // arrow follows what is listed.
+            .child(if self.folds.stars_are_folded(&self.selected) {
                 "▸"
             } else {
                 "▾"
