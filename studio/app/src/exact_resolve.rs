@@ -142,6 +142,12 @@ pub(super) struct ExactResolve {
     /// What the canvas resolves from samples now, and when that picture
     /// was first seen. `None` when the document reads no samples.
     wanted: Option<(Wanted, Instant)>,
+    /// Whether the canvas has moved on from [`Self::wanted`] to a picture
+    /// that is not ready to measure: a new sampling, a plane or the scenes
+    /// are still being worked out. Nothing starts while it is set, because
+    /// a measure reads the document and the samples as they are when it
+    /// starts, and would be kept as the measure of the picture before.
+    stale: bool,
     task: Option<Task>,
     /// What was last compared, and what was found: how far the patches'
     /// values were from the whole picture's, and whether the canvas draws
@@ -157,8 +163,9 @@ impl ExactResolve {
     /// Whether a measure of the whole picture or a comparison with one is
     /// waiting to start or under way, so the canvas may still change.
     pub(super) fn pending(&self) -> bool {
-        self.wanted
-            .is_some_and(|(wanted, _)| self.settled.is_none_or(|(known, ..)| known != wanted))
+        self.wanted.is_some_and(|(wanted, _)| {
+            self.stale || self.settled.is_none_or(|(known, ..)| known != wanted)
+        })
     }
 
     /// What is under way, for the list of what Studio is still doing.
@@ -167,6 +174,8 @@ impl ExactResolve {
         let (wanted, _) = self.wanted.filter(|_| self.pending())?;
         let rendering = match &self.task {
             Some(task) => task.rendering.load(Ordering::Relaxed),
+            // The canvas is not ready for a measure: none is under way.
+            None if self.stale => return None,
             None => self.kept(wanted.picture).is_none(),
         };
         Some(if rendering {
@@ -211,13 +220,36 @@ impl ExactResolve {
             _ => now,
         };
         self.wanted = Some((wanted, since));
+        self.stale = false;
+    }
+
+    /// Notes that the canvas does not show a settled picture now: a new
+    /// sampling, a plane or the scenes are still being worked out. Nothing
+    /// is measured or compared until [`Self::want`] is next called.
+    fn decline(&mut self) {
+        self.stale = true;
+    }
+
+    /// Whether a measure or a comparison may start for `asked`: only when
+    /// `now`, worked out from the canvas as it is, is the same. When it is
+    /// not, what is wanted is worked out again before anything starts.
+    fn may_start(&mut self, asked: Wanted, now: Option<Wanted>) -> bool {
+        if !self.stale && now == Some(asked) {
+            return true;
+        }
+        self.stale = true;
+        self.seen_version = None;
+        false
     }
 
     fn next(&self, now: Instant) -> Next {
         let Some((wanted, since)) = self.wanted else {
             return Next::Nothing;
         };
-        if self.task.is_some() || self.settled.is_some_and(|(known, ..)| known == wanted) {
+        if self.stale
+            || self.task.is_some()
+            || self.settled.is_some_and(|(known, ..)| known == wanted)
+        {
             return Next::Nothing;
         }
         if let Some(kept) = self.kept(wanted.picture) {
@@ -260,11 +292,12 @@ impl ExactResolve {
         self.kept.truncate(KEPT);
     }
 
-    /// Records the comparison for `wanted` when the canvas still shows it.
+    /// Records the comparison for `wanted` when the canvas still shows it
+    /// and has not moved on to a picture that is not ready.
     /// Returns whether the canvas is then to draw with the whole picture's
     /// values.
     fn settle(&mut self, wanted: Wanted, difference: ResolveDifference) -> bool {
-        if self.wanted.map(|(known, _)| known) != Some(wanted) {
+        if self.stale || self.wanted.map(|(known, _)| known) != Some(wanted) {
             return false;
         }
         let corrected = difference.needs_correction();
@@ -352,9 +385,16 @@ impl Studio {
         self.exact.drawn_with = Some(exact.clone());
         self.scene_worker.set_exact(Some(exact.clone()));
         self.resolved_chains.exact = Some(exact);
+        let before = self.scene_version;
         self.refresh_canvas();
-        // The scenes' version moved; what is resolved did not.
-        self.exact.seen_version = Some(self.scene_version);
+        // The scenes' version moved; what is resolved did not. A version
+        // not looked at yet stays so, and its picture is worked out at the
+        // next look.
+        self.exact.seen_version = seen_after_redraw(
+            self.exact.seen_version,
+            before,
+            self.scene_version,
+        );
     }
 
     /// Works out what the canvas resolves from samples now, once per
@@ -363,40 +403,59 @@ impl Studio {
         if self.exact.seen_version == Some(self.scene_version) {
             return;
         }
-        // The canvas must show the sampling it asked for, with every plane
-        // worked out and each band analysed from the whole image, before
-        // the picture is worth measuring.
-        let sampled = self
-            .picture_samples
-            .as_ref()
-            .map(|(id, _)| *id)
-            .filter(|id| self.picture_wanted == Some(*id));
-        let ready = self.store_path().is_some()
-            && !self.scene_worker.busy()
-            && self.derive_tasks.is_empty()
-            && self.whole_samples.is_none()
-            && super::panes::needs_picture(&self.document);
-        let Some(id) = sampled.filter(|_| ready) else {
-            if !super::panes::needs_picture(&self.document) {
+        let Some(wanted) = self.resolved_now() else {
+            if super::panes::needs_picture(&self.document) {
+                // Not ready: looked at again at the next call.
+                self.exact.decline();
+            } else {
                 self.exact.wanted = None;
                 self.exact.seen_version = Some(self.scene_version);
             }
             return;
         };
         self.exact.seen_version = Some(self.scene_version);
-        let wanted = Wanted::of(
-            id,
-            &format!("{:?}", self.document.picture_steps().collect::<Vec<_>>()),
-            &self.places,
-            self.bands_generation,
-        );
         self.exact.want(wanted, Instant::now());
+    }
+
+    /// What the canvas resolves from samples as it is now. `None` when the
+    /// document reads no samples, or the canvas is not ready to measure.
+    ///
+    /// The canvas must show the sampling it asked for, with every plane
+    /// worked out and each band analysed from the whole image, before the
+    /// picture is worth measuring.
+    fn resolved_now(&self) -> Option<Wanted> {
+        let id = self
+            .picture_samples
+            .as_ref()
+            .map(|(id, _)| *id)
+            .filter(|id| self.picture_wanted == Some(*id))?;
+        let ready = self.store_path().is_some()
+            && !self.scene_worker.busy()
+            && self.derive_tasks.is_empty()
+            && self.whole_samples.is_none()
+            && super::panes::needs_picture(&self.document);
+        ready.then(|| {
+            Wanted::of(
+                id,
+                &format!("{:?}", self.document.picture_steps().collect::<Vec<_>>()),
+                &self.places,
+                self.bands_generation,
+            )
+        })
     }
 
     /// Starts a thread that measures the whole picture for the panes, or,
     /// with the picture's kept measure in `known`, compares the panes with
     /// it and measures only when it lacks what they ask for.
+    ///
+    /// The thread reads the document, the planes and the samples as they
+    /// are now, and what it finds is kept as `wanted`'s. Nothing starts
+    /// unless the canvas, as it is now, resolves `wanted`.
     fn start_exact_resolve(&mut self, wanted: Wanted, known: Option<Arc<ExactPicture>>) {
+        let now = self.resolved_now();
+        if !self.exact.may_start(wanted, now) {
+            return;
+        }
         let (Some(store), Some((id, samples))) =
             (self.band_info.store.clone(), self.picture_samples.clone())
         else {
@@ -452,6 +511,19 @@ impl Studio {
             rendering,
             done,
         });
+    }
+}
+
+/// The scenes' version [`ExactResolve::seen_version`] holds after the
+/// canvas was drawn again with the whole picture's values, which moved the
+/// version from `before` to `after` and changed nothing that is resolved.
+/// Only a version already looked at is replaced: one the look declined, or
+/// one that came since, is still to be looked at.
+fn seen_after_redraw(seen: Option<u64>, before: u64, after: u64) -> Option<u64> {
+    if seen == Some(before) {
+        Some(after)
+    } else {
+        seen
     }
 }
 
@@ -761,6 +833,78 @@ mod tests {
         assert!(!exact.settle(asked, found.difference));
         assert!(exact.pending());
         assert!(matches!(exact.next(start), Next::Compare(_)));
+    }
+
+    /// A picture changed within the settling time, with the canvas not
+    /// ready for the new one: the picture seen before is not measured, as
+    /// a measure started now would read the new picture and be kept as
+    /// the old one's.
+    #[test]
+    fn nothing_is_measured_while_the_canvas_is_not_ready() {
+        let first = Wanted::of(7, "steps", &[Place::Final], 1);
+        let start = Instant::now();
+        let mut exact = ExactResolve::default();
+        exact.want(first, start);
+        // The document changed and a new sampling is under way.
+        exact.decline();
+        assert!(exact.pending());
+        assert_eq!(exact.busy_words(), None);
+        assert!(matches!(exact.next(start + SETTLE), Next::Nothing));
+        assert!(matches!(exact.next(start + SETTLE * 4), Next::Nothing));
+        // A measure of the first picture that ends now is kept, and does
+        // not change what the canvas draws with.
+        let found = measured(ExactPicture::default(), 0.5);
+        exact.keep(first, &found);
+        assert!(!exact.settle(first, found.difference));
+
+        // The new picture is ready: it is measured after its own wait.
+        let second = Wanted::of(8, "steps", &[Place::Final], 1);
+        let ready = start + SETTLE * 4;
+        exact.want(second, ready);
+        assert!(matches!(exact.next(ready), Next::Nothing));
+        assert!(matches!(exact.next(ready + SETTLE), Next::Measure));
+
+        // With a kept measure of the first picture, no comparison starts
+        // while the canvas is not ready either.
+        exact.want(first, ready);
+        exact.decline();
+        assert!(matches!(exact.next(ready + SETTLE), Next::Nothing));
+    }
+
+    /// A measure is kept under the picture it read. When the canvas shows
+    /// another picture by the time the measure is to start, nothing starts,
+    /// and the picture shown now is the one measured.
+    #[test]
+    fn a_measure_starts_only_for_the_picture_the_canvas_shows() {
+        let first = Wanted::of(7, "steps", &[Place::Final], 1);
+        let second = Wanted::of(8, "steps", &[Place::Final], 1);
+        let start = Instant::now();
+        let mut exact = ExactResolve::default();
+        exact.want(first, start);
+        assert!(matches!(exact.next(start + SETTLE), Next::Measure));
+        // The second picture's samples arrived since.
+        assert!(!exact.may_start(first, Some(second)));
+        assert!(exact.seen_version.is_none());
+        assert!(matches!(exact.next(start + SETTLE), Next::Nothing));
+        assert!(exact.kept(first.picture).is_none());
+        // The canvas not ready at all starts nothing either.
+        exact.want(first, start);
+        assert!(!exact.may_start(first, None));
+        assert!(matches!(exact.next(start + SETTLE), Next::Nothing));
+
+        exact.want(second, start + SETTLE);
+        assert!(matches!(exact.next(start + SETTLE * 2), Next::Measure));
+        assert!(exact.may_start(second, Some(second)));
+    }
+
+    /// Drawing with the whole picture's values marks the new version as
+    /// looked at only when the version before was.
+    #[test]
+    fn a_redraw_does_not_mark_an_unseen_version_as_seen() {
+        assert_eq!(seen_after_redraw(Some(4), 4, 5), Some(5));
+        // The look at version 4 declined: it stays to be looked at.
+        assert_eq!(seen_after_redraw(Some(3), 4, 5), Some(3));
+        assert_eq!(seen_after_redraw(None, 4, 5), None);
     }
 
     /// Only the last few pictures' measures are kept.
