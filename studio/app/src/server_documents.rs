@@ -14,6 +14,14 @@
 //! Studio keeps this computer's edits and offers **Save as a copy** or
 //! **Open the newer version**.
 //!
+//! A picture can also be changed on the server while it is open here: PSF
+//! Guard's web page saves revisions of its own. When the window comes to
+//! the front, and every minute while it is there, Studio asks the server
+//! for the picture's newest revision. When it is newer than the one this
+//! computer has, the top bar says who saved it, **Changed in PSF Guard by
+//! ana** for a save from the web page, with **Open the newer version**.
+//! Studio never replaces an open picture by itself.
+//!
 //! The server keeps none of what Studio computes from the document: the
 //! tile store, stacks and tool results are made again on each computer.
 
@@ -31,6 +39,12 @@ use std::time::{Duration, Instant};
 
 /// How long edits must stop before a save goes to the server.
 const SETTLE: Duration = Duration::from_secs(5);
+/// How often Studio asks the server for the open picture's newest revision
+/// while its window is in front.
+const NEWER_CHECK_EVERY: Duration = Duration::from_secs(60);
+/// What a revision saved from PSF Guard's web page records as the computer
+/// it was saved from.
+const SAVED_FROM_WEB: &str = "PSF Guard web";
 /// How long Studio waits for a save to reach the server before it quits.
 const QUIT_WAIT: Duration = Duration::from_secs(15);
 
@@ -151,6 +165,47 @@ pub enum SaveState {
     Conflict(u32),
 }
 
+/// A revision the server has of the open picture that is newer than the one
+/// this computer opened or last saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewerRevision {
+    pub revision: u32,
+    pub saved_by: String,
+    /// The computer it was saved from, or PSF Guard's web page.
+    pub saved_from: Option<String>,
+}
+
+impl NewerRevision {
+    /// The newest revision of `record`, when it is after `known`.
+    fn of(record: &DocumentRecord, known: u32) -> Option<Self> {
+        let current = record.current()?;
+        (current.revision > known).then(|| Self {
+            revision: current.revision,
+            saved_by: current.saved_by.clone(),
+            saved_from: current.saved_from.clone(),
+        })
+    }
+
+    /// The line the top bar shows: who changed the picture, and where.
+    pub fn line(&self) -> String {
+        // A server without accounts records every save as by "this
+        // computer", which says nothing here.
+        let by = match self.saved_by.as_str() {
+            "" | "this computer" => String::new(),
+            name => format!(" by {name}"),
+        };
+        match self.saved_from.as_deref() {
+            Some(SAVED_FROM_WEB) => format!("Changed in PSF Guard{by}"),
+            Some(computer) => format!("Changed on {computer}{by}"),
+            None => format!("Changed on another computer{by}"),
+        }
+    }
+}
+
+/// A check of the server's newest revision of a picture, on its own thread:
+/// the picture's document file, and what the server answered.
+type NewerCheck = (PathBuf, Arc<Mutex<Option<Result<DocumentRecord, Failure>>>>);
+
 /// What a save on its own thread came to.
 type Outcome = Result<(DocumentRecord, String), SaveFailure>;
 /// What sending exports to the project came to.
@@ -181,6 +236,15 @@ pub(super) struct ServerSave {
     preview_asked: Option<PreviewAsked>,
     /// Counts previews asked for, to tell their requests apart.
     previews: u64,
+    /// A revision the server has that is newer than the open picture's,
+    /// when the last check found one.
+    pub newer: Option<NewerRevision>,
+    /// A check of the server's newest revision under way.
+    newer_check: Option<NewerCheck>,
+    /// When the server was last asked for the newest revision.
+    newer_checked_at: Option<Instant>,
+    /// Whether Studio's window was in front at the last look.
+    was_in_front: bool,
 }
 
 /// A preview asked of the render thread: its id, when it was asked, and
@@ -566,6 +630,10 @@ impl Studio {
             save.state = None;
             save.changed = None;
             save.retry_after = None;
+            // Another picture: what the server has newer is asked again.
+            save.newer = None;
+            save.newer_check = None;
+            save.newer_checked_at = None;
             if save.preview_asked.take().is_some() {
                 self.canvas.edit(|state| state.preview = None);
             }
@@ -583,6 +651,85 @@ impl Studio {
         self.follow_running_save();
         self.send_when_settled();
         self.follow_exports();
+    }
+
+    /// Asks the server for the open picture's newest revision when Studio's
+    /// window comes to the front, and every [`NEWER_CHECK_EVERY`] while it
+    /// is there, and takes in the answer. A revision newer than the one
+    /// this computer has is kept for the top bar to show. The open picture
+    /// is not replaced: a person chooses **Open the newer version**.
+    pub(super) fn follow_newer_revision(&mut self, in_front: bool) {
+        let came_to_front = in_front && !self.server_save.was_in_front;
+        self.server_save.was_in_front = in_front;
+        let Some((path, link)) = self.server_save.link.clone() else {
+            return;
+        };
+        let (Some(id), Some(known)) = (link.document_id.clone(), link.revision) else {
+            return;
+        };
+        // A revision this computer has caught up with is no longer newer.
+        if self
+            .server_save
+            .newer
+            .as_ref()
+            .is_some_and(|newer| newer.revision <= known)
+        {
+            self.server_save.newer = None;
+        }
+        if let Some((checked, slot)) = &self.server_save.newer_check {
+            let Some(answer) = slot.lock().expect("newer revision check").take() else {
+                return;
+            };
+            let same_picture = *checked == path;
+            self.server_save.newer_check = None;
+            // A server that cannot be reached is asked again later; the
+            // save's own state says that it cannot be reached.
+            if let (true, Ok(record)) = (same_picture, answer) {
+                self.server_save.newer = NewerRevision::of(&record, known);
+            }
+            return;
+        }
+        // A save under way answers with the newest revision itself.
+        if self.server_save.running.is_some() || !in_front {
+            return;
+        }
+        let due = self
+            .server_save
+            .newer_checked_at
+            .is_none_or(|at| at.elapsed() >= NEWER_CHECK_EVERY);
+        if !(came_to_front || due) {
+            return;
+        }
+        let Some(record) = self.server_record(&link.server) else {
+            return;
+        };
+        let token = if record.signs_in {
+            match kept_token(&record.address) {
+                Some(token) => Some(token),
+                None => return,
+            }
+        } else {
+            None
+        };
+        let client = Client::new(&record.address, token);
+        let slot = Arc::new(Mutex::new(None));
+        let filled = slot.clone();
+        let database = link.database.clone();
+        std::thread::spawn(move || {
+            let answer = client.document_record(&database, &id);
+            *filled.lock().expect("newer revision check") = Some(answer);
+        });
+        self.server_save.newer_check = Some((path, slot));
+        self.server_save.newer_checked_at = Some(Instant::now());
+    }
+
+    /// The line that says the server has a newer revision of the open
+    /// picture, and who saved it. `None` while a conflict says so already.
+    pub(super) fn newer_revision_line(&self) -> Option<String> {
+        if self.server_save.conflict() {
+            return None;
+        }
+        self.server_save.newer.as_ref().map(NewerRevision::line)
     }
 
     /// Whether the open picture has changes or exports not on its server,
@@ -1098,6 +1245,7 @@ impl Studio {
             return;
         };
         self.server_save.state = None;
+        self.server_save.newer = None;
         self.open_server_document(
             super::open::TargetLink {
                 server: link.server,
@@ -1543,6 +1691,39 @@ mod tests {
         link.revision = Some(1);
         assert!(is_saved(&link, "{}"));
         assert!(!is_saved(&link, "{\"edited\":true}"));
+    }
+
+    #[test]
+    fn a_newer_revision_says_who_changed_the_picture_and_where() {
+        let mut newest = record("a", "Iris", 4);
+        let entry = newest.revisions.last_mut().unwrap();
+        entry.saved_by = "ana".to_string();
+        entry.saved_from = Some(SAVED_FROM_WEB.to_string());
+        // The revision this computer has is not newer than itself.
+        assert_eq!(NewerRevision::of(&newest, 4), None);
+        assert_eq!(NewerRevision::of(&newest, 5), None);
+        let newer = NewerRevision::of(&newest, 3).unwrap();
+        assert_eq!(newer.revision, 4);
+        assert_eq!(newer.line(), "Changed in PSF Guard by ana");
+
+        newest.revisions.last_mut().unwrap().saved_from = Some("Dome PC".to_string());
+        assert_eq!(
+            NewerRevision::of(&newest, 3).unwrap().line(),
+            "Changed on Dome PC by ana"
+        );
+        // A server without accounts names no one.
+        let entry = newest.revisions.last_mut().unwrap();
+        entry.saved_by = "this computer".to_string();
+        entry.saved_from = Some(SAVED_FROM_WEB.to_string());
+        assert_eq!(
+            NewerRevision::of(&newest, 3).unwrap().line(),
+            "Changed in PSF Guard"
+        );
+        newest.revisions.last_mut().unwrap().saved_from = None;
+        assert_eq!(
+            NewerRevision::of(&newest, 3).unwrap().line(),
+            "Changed on another computer"
+        );
     }
 
     #[test]

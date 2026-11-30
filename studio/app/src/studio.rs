@@ -1761,6 +1761,8 @@ impl Studio {
                 this.follow_workspace();
                 this.follow_servers();
                 this.follow_server_save();
+                // The window in front: this app has the active window.
+                this.follow_newer_revision(cx.active_window().is_some());
                 this.follow_quit(cx);
                 this.follow_derived();
                 this.follow_store_opening();

@@ -1869,6 +1869,8 @@ impl Studio {
             })),
             "picture_on_server": self.server_save.linked(),
             "save_state": self.server_save_line(),
+            // A newer revision the server has, as the top bar says it.
+            "newer_revision": self.newer_revision_line(),
         })
     }
 
