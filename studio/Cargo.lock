@@ -4282,9 +4282,11 @@ name = "psf-studio-scene"
 version = "0.1.0"
 dependencies = [
  "half",
+ "png 0.17.16",
  "psf-studio-core",
  "seiza-compose",
  "seiza-fits",
+ "seiza-image-io",
  "seiza-stretch",
  "serde_json",
  "sha2 0.11.1",
