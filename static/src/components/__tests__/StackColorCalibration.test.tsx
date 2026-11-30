@@ -26,7 +26,6 @@ describe('color calibration defaults', () => {
   it('calibrates RGB and LRGB by default and never a narrowband palette', () => {
     expect(defaultColorProcessing([...rgb]).color_calibration).toEqual({
       enabled: true, neutralize_background: true, white_reference: 'solar',
-      filters: 'none', sensor: 'auto', narrowband: false,
     });
     expect(defaultColorProcessing(['luminance', ...rgb]).color_calibration?.enabled).toBe(true);
     expect(defaultColorProcessing(['ha', 'oiii', 'sii'])).not.toHaveProperty('color_calibration');

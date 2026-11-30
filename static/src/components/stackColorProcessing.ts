@@ -39,7 +39,16 @@ export function defaultBackgroundExtraction(): StackBackgroundExtraction {
 }
 
 export function defaultColorCalibration(): StackColorCalibration {
-  return startingColorCalibration();
+  // The filter set, sensor and narrowband switch are left out while they
+  // are at their defaults, as the server's Default setup leaves them out:
+  // the switch reads a missing one as its default.
+  const { filters, sensor, narrowband, ...calibration } = startingColorCalibration();
+  return {
+    ...calibration,
+    ...(filters && filters !== 'none' ? { filters } : {}),
+    ...(sensor && sensor !== 'auto' ? { sensor } : {}),
+    ...(narrowband ? { narrowband } : {}),
+  };
 }
 
 /** Whether a composition of these channels can be color calibrated: RGB and
