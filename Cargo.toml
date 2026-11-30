@@ -73,7 +73,7 @@ seiza-stretch = "0.5.0"
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
-psf-studio-scene = { path = "crates/psf-studio-scene" }
+psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf = "0.11.0"

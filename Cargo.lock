@@ -5721,9 +5721,11 @@ name = "seiza-image-io"
 version = "0.15.0"
 source = "git+https://github.com/theatrus/seiza?rev=072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2#072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2"
 dependencies = [
+ "avif-serialize",
  "chrono",
  "image",
  "kamadak-exif",
+ "rav1e",
  "seiza-core",
  "seiza-fits",
  "seiza-xisf",

@@ -117,6 +117,21 @@ impl LateResults for ResultsBeside {
     }
 }
 
+/// `document` as JSON with what changes no pixel taken out: its name, and
+/// what its file layers record of the computer they were added on
+/// ([`crate::late_tools::without_machine_paths`]). Two documents that give
+/// the same value here render the same picture from the same store, files
+/// and tool results, so PSF Guard's server keys a rendered picture by it.
+pub fn pixel_document(document: &Document) -> serde_json::Value {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&document.to_json()).unwrap_or(serde_json::Value::Null);
+    if let Some(map) = value.as_object_mut() {
+        map.remove("name");
+    }
+    crate::late_tools::without_machine_paths(&mut value);
+    value
+}
+
 /// How far a render has got, told to whoever started it.
 #[derive(Clone)]
 pub struct Progress(Arc<dyn Fn(f32) + Send + Sync>);

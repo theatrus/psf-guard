@@ -138,7 +138,21 @@ pub fn write_preview(
     rgb: &[f32],
     peak: f32,
 ) -> Result<(), String> {
-    let (small_width, small_height) = preview_size(width, height);
+    write_preview_of_side(path, width, height, rgb, peak, PREVIEW_SIDE)
+}
+
+/// [`write_preview`] with at most `side` pixels on the long side, and
+/// never more than the picture has: PSF Guard's server writes the sizes
+/// its pages show with this.
+pub fn write_preview_of_side(
+    path: &Path,
+    width: usize,
+    height: usize,
+    rgb: &[f32],
+    peak: f32,
+    side: usize,
+) -> Result<(), String> {
+    let (small_width, small_height) = preview_size(width, height, side);
     let mut sums = vec![0.0_f64; small_width * small_height * 3];
     let mut counts = vec![0_u32; small_width * small_height];
     for y in 0..height {
@@ -196,17 +210,14 @@ fn roll_off(value: f32, peak: f32) -> f32 {
     PREVIEW_KNEE + room * (1.0 - (-over / room).exp()) / reach
 }
 
-/// A preview's size: the picture's shape, at most `PREVIEW_SIDE` on its long
-/// side, and never larger than the picture.
-fn preview_size(width: usize, height: usize) -> (usize, usize) {
+/// A preview's size: the picture's shape, at most `side` on its long side,
+/// and never larger than the picture.
+pub fn preview_size(width: usize, height: usize, side: usize) -> (usize, usize) {
     let long = width.max(height).max(1);
-    if long <= PREVIEW_SIDE {
+    if long <= side {
         return (width.max(1), height.max(1));
     }
-    (
-        (width * PREVIEW_SIDE / long).max(1),
-        (height * PREVIEW_SIDE / long).max(1),
-    )
+    ((width * side / long).max(1), (height * side / long).max(1))
 }
 
 /// A path's extension, in lower case.
@@ -242,6 +253,137 @@ pub fn save(
         profile,
     )
     .map_err(|error| error.to_string())
+}
+
+/// How a rendered picture is written as a file.
+#[derive(Clone, Copy, Default)]
+pub struct WriteFile<'a> {
+    /// Whether a TIFF holds 32-bit floats, with every value as it is, in
+    /// place of 16 bits within 0 to 1.
+    pub tiff_float: bool,
+    /// The ICC profile of a space, to embed in a TIFF (the working space)
+    /// or a PNG (Display P3). PSF Studio builds them. With none, as on
+    /// PSF Guard's server, a TIFF is written in the working space with no
+    /// profile, and a PNG is written in sRGB, which is what a reader takes
+    /// a PNG with no profile to be.
+    pub profile: Option<&'a dyn Fn(WorkingSpace) -> Result<Vec<u8>, String>>,
+}
+
+/// Writes a rendered picture to `path`, in the format its extension names:
+/// TIFF at 16 bits or as 32-bit floats in the working space, PNG at 16
+/// bits, AVIF as HDR (with the `avif` feature), or FITS or XISF as 32-bit
+/// floats in the working space. A gray picture is written with one channel
+/// where the format has one. The file is written beside its place and
+/// renamed over it, so a write that fails leaves no part of a file there.
+///
+/// PSF Studio's export and PSF Guard's server both write a picture's file
+/// with this.
+pub fn write_file(
+    rendered: &crate::render::Rendered,
+    path: &Path,
+    how: &WriteFile<'_>,
+) -> Result<(), String> {
+    let image = &rendered.image;
+    let (width, height) = (image.width, image.height);
+    let written = temporary_beside(path);
+    let format = extension(path);
+    let tiff = matches!(format.as_deref(), Some("tif" | "tiff"));
+    // A gray picture's red, which its green and blue repeat.
+    let mono: Option<Vec<f32>> = (rendered.gray && image.channels == 3).then(|| {
+        image
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|pixel| pixel[0])
+            .collect()
+    });
+    let one_channel = matches!(
+        format.as_deref(),
+        Some("tif" | "tiff" | "fits" | "fit" | "xisf")
+    );
+    if let (Some(mono), true) = (&mono, one_channel) {
+        let data = seiza_fits::F32ImageData::Mono(mono);
+        let saved = if how.tiff_float && tiff {
+            seiza_image_io::save_float_tiff(&written, width, height, data, None)
+                .map_err(|error| error.to_string())
+        } else {
+            seiza_image_io::save_f32_with_profile(
+                &written,
+                width,
+                height,
+                data,
+                &seiza_image_io::SaveOptions {
+                    fits_top_down: true,
+                    ..Default::default()
+                },
+                None,
+            )
+            .map_err(|error| error.to_string())
+        };
+        return finish_written(saved, &written, path);
+    }
+    let profile_of = |space: WorkingSpace| -> Result<Option<Vec<u8>>, String> {
+        how.profile.map(|build| build(space)).transpose()
+    };
+    let saved = match format.as_deref() {
+        Some("avif") => save_hdr_avif(&written, width, height, &image.data),
+        Some("tif" | "tiff") => profile_of(WORKING_SPACE).and_then(|profile| {
+            if how.tiff_float {
+                // Every value as it is, HDR's above 1 included.
+                seiza_image_io::save_float_tiff(
+                    &written,
+                    width,
+                    height,
+                    seiza_fits::F32ImageData::RgbInterleaved(&image.data),
+                    profile.as_deref(),
+                )
+                .map_err(|error| error.to_string())
+            } else {
+                save(&written, width, height, &image.data, profile.as_deref())
+            }
+        }),
+        Some("png") => {
+            // With a profile to say so, Display P3; with none, sRGB.
+            let space = if how.profile.is_some() {
+                WorkingSpace::DisplayP3
+            } else {
+                WorkingSpace::Srgb
+            };
+            profile_of(space).and_then(|profile| {
+                let shown = for_display(&image.data, space);
+                save(&written, width, height, &shown, profile.as_deref())
+            })
+        }
+        _ => save(&written, width, height, &image.data, None),
+    };
+    finish_written(saved, &written, path)
+}
+
+/// Writes interleaved RGB in the working space, where 1 is SDR white, as
+/// an HDR AVIF. The working space has Rec. 2020's primaries, so decoding
+/// its extended sRGB curve gives the linear Rec. 2020 light the writer
+/// takes.
+#[cfg(feature = "avif")]
+pub fn save_hdr_avif(path: &Path, width: usize, height: usize, rgb: &[f32]) -> Result<(), String> {
+    let linear: Vec<f32> = rgb
+        .iter()
+        .map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)))
+        .collect();
+    seiza_image_io::save_hdr_avif(
+        path,
+        width,
+        height,
+        &linear,
+        &seiza_image_io::HdrAvifOptions::default(),
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// Without the `avif` feature, an AVIF is refused.
+#[cfg(not(feature = "avif"))]
+pub fn save_hdr_avif(_: &Path, _: usize, _: usize, _: &[f32]) -> Result<(), String> {
+    Err("this build does not write AVIF".to_string())
 }
 
 /// How far Seiza's CPU render of the combined picture is from the canvas's
@@ -320,9 +462,10 @@ mod tests {
 
     #[test]
     fn a_preview_is_the_picture_scaled_to_its_long_side() {
-        assert_eq!(preview_size(6248, 4176), (1024, 684));
-        assert_eq!(preview_size(4176, 6248), (684, 1024));
-        assert_eq!(preview_size(300, 200), (300, 200));
+        assert_eq!(preview_size(6248, 4176, PREVIEW_SIDE), (1024, 684));
+        assert_eq!(preview_size(4176, 6248, PREVIEW_SIDE), (684, 1024));
+        assert_eq!(preview_size(300, 200, PREVIEW_SIDE), (300, 200));
+        assert_eq!(preview_size(6248, 4176, 2048), (2048, 1368));
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("preview.png");
         // Gray at 0.5, and an HDR highlight at the peak of 8.
@@ -377,6 +520,85 @@ mod tests {
         let samples = &read.samples;
         assert!((samples[0] - 0.5).abs() < step);
         assert!(samples[3] > samples[0]);
+    }
+
+    /// A picture is written in each format, a gray one with one channel
+    /// where the format has one, and nothing is left beside the file.
+    #[test]
+    fn a_picture_is_written_in_each_format() {
+        use crate::render::Rendered;
+        let folder = tempfile::tempdir().unwrap();
+        let rendered = |gray: bool| Rendered {
+            image: seiza_compose::LinearImage {
+                width: 4,
+                height: 2,
+                channels: 3,
+                data: (0..24).map(|at| (at / 3) as f32 / 8.0).collect(),
+            },
+            peak: 1.0,
+            gray,
+            not_drawn: Vec::new(),
+        };
+        for format in ["tif", "png", "fits", "xisf"] {
+            for gray in [false, true] {
+                let path = folder.path().join(format!("picture-{gray}.{format}"));
+                write_file(&rendered(gray), &path, &WriteFile::default()).unwrap();
+                let read = seiza_image_io::open(&path).unwrap();
+                assert_eq!((read.width, read.height), (4, 2), "{format}");
+                let one_channel = gray && format != "png";
+                assert_eq!(read.channels, if one_channel { 1 } else { 3 }, "{format}");
+            }
+        }
+        // A float TIFF keeps a value above SDR white.
+        let mut bright = rendered(false);
+        bright.image.data[0] = 3.5;
+        bright.peak = 4.0;
+        let path = folder.path().join("bright.tif");
+        write_file(
+            &bright,
+            &path,
+            &WriteFile {
+                tiff_float: true,
+                profile: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(seiza_image_io::open(&path).unwrap().samples[0], 3.5);
+        // A profile is asked for the space the file is in, and its failure
+        // writes no file.
+        let asked = std::sync::Mutex::new(Vec::new());
+        let build = |space: WorkingSpace| {
+            asked.lock().unwrap().push(space);
+            Err::<Vec<u8>, String>("no profile".to_string())
+        };
+        let refused = folder.path().join("refused.png");
+        let error = write_file(
+            &rendered(false),
+            &refused,
+            &WriteFile {
+                tiff_float: false,
+                profile: Some(&build),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error, "no profile");
+        assert_eq!(*asked.lock().unwrap(), [WorkingSpace::DisplayP3]);
+        let left: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with('.') || name.starts_with("refused"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[cfg(feature = "avif")]
+    #[test]
+    fn an_hdr_avif_is_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("picture.avif");
+        let rgb: Vec<f32> = (0..16 * 16 * 3).map(|at| (at % 7) as f32 / 4.0).collect();
+        save_hdr_avif(&path, 16, 16, &rgb).unwrap();
+        assert!(std::fs::metadata(&path).unwrap().len() > 0);
     }
 
     #[test]

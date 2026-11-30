@@ -16,6 +16,13 @@
 //! `scripts/check-studio-scene-deps.sh` fails when the crate's dependency
 //! tree, with every feature on, contains one of those crates.
 
+/// The version of what this crate makes of a document and a store: the
+/// scene, the planes worked out from the image and what a render measures.
+/// PSF Guard's server keys a rendered picture by it, with
+/// `seiza_compose::OUTPUT_VERSION`, so a release that changes a picture's
+/// pixels here renders the picture again. Raise it with any such change.
+pub const SCENE_VERSION: &str = "1";
+
 // The document model, under the names the modules here were written with.
 use psf_studio_core::{image_steps, studio as studio_model};
 

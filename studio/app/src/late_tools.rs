@@ -66,13 +66,10 @@ impl Studio {
     /// The late tool steps whose result is missing or out of date, which
     /// Run tools would run.
     pub(super) fn late_to_run(&self) -> Vec<LateStep> {
-        let Some(store) = self.store_path() else {
-            return Vec::new();
-        };
-        late_steps(&self.document, store)
-            .into_iter()
-            .filter(|step| step.enabled && found_result(store, step).is_none())
-            .collect()
+        match self.store_path() {
+            Some(store) => to_run(&self.document, store),
+            None => Vec::new(),
+        }
     }
 
     /// Keeps the canvas's late results those of the document as it is:
@@ -171,52 +168,42 @@ impl Studio {
         let document = self.document.clone();
         let files = self.layer_files_folder();
         self.start_job(None, move |run| {
-            use psf_studio_scene::render::{FilesFolder, LayerFiles, NoFiles, ResultsBeside};
+            use psf_studio_scene::render::{FilesFolder, LayerFiles, NoFiles};
             let files: Box<dyn LayerFiles> = match files {
                 Some(folder) => Box::new(FilesFolder(folder)),
                 None => Box::new(NoFiles),
             };
-            // Each tool's image is rendered from the store and the results
-            // of the tools before it, which are beside the store by then.
-            let results = ResultsBeside(store.clone());
-            let folder = folder(&store);
-            std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-            let stopped = || super::tools::is_stopped(run);
+            let cancel = super::local_tools::cancel_of(run);
             for step in &pending {
-                if stopped() {
+                if super::tools::is_stopped(run) {
                     return Err("stopped".to_string());
                 }
-                // The image the tool takes, as the steps before it leave it.
-                super::tools::set_line(run, &format!("{}: rendering its image", step.words));
-                let (image, not_drawn) = render_input(
+                // The shared crate renders the image the tool takes, as
+                // the steps before it leave it, and runs the tool on it:
+                // what PSF Guard's server does for the same step.
+                run_step(
+                    host.as_ref(),
                     &document,
                     &store,
                     files.as_ref(),
-                    &results,
                     step,
-                    Some(super::local_tools::cancel_of(run)),
+                    Some(&cancel),
+                    &|running| {
+                        let line = match running {
+                            Running::Rendering => format!("{}: rendering its image", step.words),
+                            Running::Without(not_drawn) => format!(
+                                "{}: its image is without {}",
+                                step.words,
+                                not_drawn.join(", ")
+                            ),
+                            Running::Tool(tool, fraction) => {
+                                super::local_tools::progress_line("picture", tool, fraction)
+                            }
+                        };
+                        super::tools::set_line(run, &line);
+                    },
                 )
                 .map_err(|error| format!("{}: {error}", step.words))?;
-                if !not_drawn.is_empty() {
-                    super::tools::set_line(
-                        run,
-                        &format!(
-                            "{}: its image is without {}",
-                            step.words,
-                            not_drawn.join(", ")
-                        ),
-                    );
-                }
-                if stopped() {
-                    return Err("stopped".to_string());
-                }
-                let input = folder.join(format!("{}.input.fits", step.identity));
-                write_fits(&input, &image)?;
-                let ran = run_step(&host, step, &input, &store, &folder, run);
-                if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
-                    let _ = std::fs::remove_file(&input);
-                }
-                ran.map_err(|error| format!("{}: {error}", step.words))?;
             }
             Ok(())
         });
@@ -227,45 +214,4 @@ impl Studio {
     fn show_late_planes(&mut self) {
         self.show_derived_planes();
     }
-}
-
-/// Runs one late step's tool on the image at `input`, on this computer,
-/// and writes its result, and the stars a star removal took out, beside
-/// the store. The run's line shows the tool and how far it has got.
-fn run_step(
-    host: &psf_studio_core::tools::host::LocalHost,
-    step: &LateStep,
-    input: &Path,
-    store: &Path,
-    folder: &Path,
-    run: &Arc<Mutex<super::tools::Run>>,
-) -> Result<(), String> {
-    use psf_studio_core::tools::host::{run_tool, ToolRun};
-    let tool = serde_json::from_value(step.tool.clone())
-        .map_err(|error| format!("the tool is not a step of a tool chain: {error}"))?;
-    let output = result_path(store, &step.identity);
-    let stars = step
-        .removes_stars()
-        .then(|| stars_path(store, &step.identity));
-    let cancel = super::local_tools::cancel_of(run);
-    run_tool(
-        host,
-        &ToolRun {
-            input,
-            tool,
-            output: &output,
-            stars: stars.as_deref(),
-            cache: &folder.join("cache"),
-            shifted: step.shifted(),
-        },
-        &|tool, fraction| {
-            super::tools::set_line(
-                run,
-                &super::local_tools::progress_line("picture", tool, fraction),
-            )
-        },
-        Some(&cancel),
-    )
-    .map(|_| ())
-    .map_err(|error| format!("{error:#}"))
 }

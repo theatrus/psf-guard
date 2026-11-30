@@ -37,6 +37,11 @@ pub struct LateStep {
     /// to the step, and the tool. The same on every computer that has the
     /// same store and document.
     pub identity: String,
+    /// The identity as it was made before the paths of file layers were
+    /// left out of it: the same as [`Self::identity`] for a document with
+    /// no file layer that follows a file. A result under this name is of
+    /// the same store, document and tool, and is still read.
+    pub identity_with_paths: String,
     /// The name PSF Studio gave the result's files before the identity was
     /// made from the store's key: it has the store file's size and
     /// modification time in the key's place. A result under this name is
@@ -115,9 +120,15 @@ fn store_version(store: &Path) -> String {
 /// stage; for an adjustment layer's, the layers beneath it; for a layer's
 /// own step, the inputs and that layer alone with its own steps before the
 /// tool.
-fn upstream(document: &Document, step: &StepRecord, on: LateOn) -> Value {
+///
+/// `paths` keeps what a file layer records of the computer it was added
+/// on, as identities had it before [`without_machine_paths`].
+fn upstream(document: &Document, step: &StepRecord, on: LateOn, paths: bool) -> Value {
     let mut value: Value = serde_json::from_str(&document.to_json()).unwrap_or(Value::Null);
     value["name"] = Value::Null;
+    if !paths {
+        without_machine_paths(&mut value);
+    }
     // Whether a star removal's stars are shown changes no tool's image.
     strip_stars_shown(&mut value);
     let stage = |kind: StageKind| kind as usize;
@@ -178,6 +189,32 @@ fn upstream(document: &Document, step: &StepRecord, on: LateOn) -> Value {
     value
 }
 
+/// Takes out of `value`, a document as JSON, what a file layer records of
+/// the computer it was added on: the file it follows, and that file's
+/// modification time when it was copied. The layer's content is its
+/// SHA-256 and size, which stay. A copy of the document on a PSF Guard
+/// server, or on another computer, then reads the same.
+pub fn without_machine_paths(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let is_file = map
+                .get("stamp")
+                .is_some_and(|stamp| stamp.get("sha256").is_some());
+            if is_file {
+                map.remove("follows");
+                if let Some(stamp) = map.get_mut("stamp").and_then(Value::as_object_mut) {
+                    stamp.remove("modified_nanos");
+                }
+            }
+            for child in map.values_mut() {
+                without_machine_paths(child);
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(without_machine_paths),
+        _ => {}
+    }
+}
+
 /// `value` with every step's `stars_shown` setting left out.
 fn strip_stars_shown(value: &mut Value) {
     match value {
@@ -220,18 +257,19 @@ pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
         if let Some(settings) = made_by.as_object_mut() {
             settings.remove(STARS_SHOWN_KEY);
         }
-        let rest = format!(
-            "{}|{}",
-            upstream(document, step, on),
-            serde_json::to_string(&made_by).unwrap_or_default()
-        );
+        let made_by = serde_json::to_string(&made_by).unwrap_or_default();
+        let rest = format!("{}|{made_by}", upstream(document, step, on, false));
+        // As identities were made before file layers' paths were left
+        // out, so a result PSF Studio has is still found.
+        let with_paths = format!("{}|{made_by}", upstream(document, step, on, true));
         Some(LateStep {
             id: step.id,
             on,
             enabled: step.enabled,
             tool,
             identity: digest(format!("{key}|{rest}")),
-            earlier_identity: digest(format!("{version}|{rest}")),
+            identity_with_paths: digest(format!("{key}|{with_paths}")),
+            earlier_identity: digest(format!("{version}|{with_paths}")),
             words,
         })
     };
@@ -277,19 +315,24 @@ pub struct ResultFiles {
 }
 
 /// The files of `step`'s result in the folder beside `store`, when the
-/// tool has run: under the step's identity, or under the name PSF Studio
-/// gave them before ([`LateStep::earlier_identity`]). `None` when the step
-/// has not run on what it would run on now.
+/// tool has run: under the step's identity, or under a name PSF Studio
+/// gave them before ([`LateStep::identity_with_paths`],
+/// [`LateStep::earlier_identity`]). `None` when the step has not run on
+/// what it would run on now.
 pub fn found_result(store: &Path, step: &LateStep) -> Option<ResultFiles> {
-    [&step.identity, &step.earlier_identity]
-        .into_iter()
-        .find_map(|identity| {
-            let result = result_path(store, identity);
-            result.is_file().then(|| ResultFiles {
-                result,
-                stars: Some(stars_path(store, identity)).filter(|stars| stars.is_file()),
-            })
+    [
+        &step.identity,
+        &step.identity_with_paths,
+        &step.earlier_identity,
+    ]
+    .into_iter()
+    .find_map(|identity| {
+        let result = result_path(store, identity);
+        result.is_file().then(|| ResultFiles {
+            result,
+            stars: Some(stars_path(store, identity)).filter(|stars| stars.is_file()),
         })
+    })
 }
 
 /// The planes of a late step's result, as they are kept beside the store.
@@ -451,6 +494,98 @@ pub fn render_input(
     Ok((image, not_drawn))
 }
 
+/// The document's tool steps after the Linear stage that are on and have
+/// no result beside `store`, in the order they run: what running the tools
+/// would run.
+pub fn to_run(document: &Document, store: &Path) -> Vec<LateStep> {
+    late_steps(document, store)
+        .into_iter()
+        .filter(|step| step.enabled && found_result(store, step).is_none())
+        .collect()
+}
+
+/// Why `host` cannot run `step`'s tool, in words for a person. `None` when
+/// it can.
+pub fn unavailable<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
+    host: &H,
+    step: &LateStep,
+) -> Option<String> {
+    let provider = step.tool["provider"].as_str().unwrap_or("");
+    host.schema(provider).err()
+}
+
+/// What [`run_step`] is doing, told to whoever started it.
+pub enum Running<'a> {
+    /// The image the tool takes is being rendered.
+    Rendering,
+    /// That image is without these parts of the document, by name.
+    Without(&'a [String]),
+    /// The tool, named, with ", shifted" for a shifted pass, and how far
+    /// it has got, from 0 to 1.
+    Tool(&'a str, f32),
+}
+
+/// Runs one tool step after the Linear stage on `host` and keeps its
+/// result beside `store`, under the step's identity, where a render reads
+/// it: the image the step's tool takes is rendered from the store, the
+/// files and the results of the tools before it
+/// ([`render_input`]), written beside the store, given to the tool
+/// ([`psf_studio_core::tools::host::run_tool`]), and removed. `cancel`
+/// ends the render or the tool, with an error. A result is written whole
+/// or not at all.
+///
+/// PSF Studio's Run tools calls this for each step of [`to_run`] on the
+/// tools of this computer, and PSF Guard's server calls it on its workers.
+pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
+    host: &H,
+    document: &Document,
+    store: &Path,
+    files: &dyn crate::render::LayerFiles,
+    step: &LateStep,
+    cancel: Option<&psf_studio_core::tools::host::CancelSignal>,
+    tell: &dyn Fn(Running<'_>),
+) -> Result<(), String> {
+    use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let folder = folder(store);
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    // The results of the tools before this one are beside the store.
+    let results = crate::render::ResultsBeside(store.to_path_buf());
+    tell(Running::Rendering);
+    let (image, not_drawn) = render_input(document, store, files, &results, step, cancel.cloned())?;
+    if !not_drawn.is_empty() {
+        tell(Running::Without(&not_drawn));
+    }
+    if cancel.is_some_and(|cancel| cancel.is_cancelled()) {
+        return Err("stopped".to_string());
+    }
+    let tool = serde_json::from_value(step.tool.clone())
+        .map_err(|error| format!("the tool is not a step of a tool chain: {error}"))?;
+    let input = folder.join(format!("{}.input.fits", step.identity));
+    write_fits(&input, &image)?;
+    drop(image);
+    let output = result_path(store, &step.identity);
+    let stars = step
+        .removes_stars()
+        .then(|| stars_path(store, &step.identity));
+    let ran = run_tool(
+        host,
+        &ToolRun {
+            input: &input,
+            tool,
+            output: &output,
+            stars: stars.as_deref(),
+            cache: &folder.join("cache"),
+            shifted: step.shifted(),
+        },
+        &|tool, fraction| tell(Running::Tool(tool, fraction)),
+        cancel,
+    );
+    if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
+        let _ = std::fs::remove_file(&input);
+    }
+    ran.map(|_| ()).map_err(|error| format!("{error:#}"))
+}
+
 /// An image as a 32-bit FITS file, written beside its place and renamed.
 pub fn write_fits(path: &Path, image: &seiza_stacking_image::Image) -> Result<(), String> {
     let data = match image.channels {
@@ -560,6 +695,91 @@ mod tests {
             format!("Noise reduction on {}", document.layers()[0].name)
         );
         assert!(late[1..].iter().all(|step| step.on == LateOn::Picture));
+    }
+
+    /// A copy of a document on a server, or on another computer, gives a
+    /// tool's result the same name: where a file layer's file was, and
+    /// when it was saved, are not part of it. Its content is.
+    #[test]
+    fn a_late_results_identity_does_not_follow_where_a_layers_file_was() {
+        use crate::studio_model::{FileStamp, LayerFile};
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let file = |follows: Option<&str>, modified_nanos: u64, sha256: &str| LayerFile {
+            name: "Retouched.tif".to_string(),
+            stamp: FileStamp {
+                bytes: 10,
+                modified_nanos,
+                sha256: sha256.to_string(),
+            },
+            follows: follows.map(std::path::PathBuf::from),
+            origin: None,
+        };
+        let with = |file: LayerFile| {
+            let mut document = crate::scene::flow_document(&inputs);
+            document.add_file_layer("Retouched", file);
+            let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
+            let id = noise.id;
+            document
+                .insert_step(StageKind::Finish, usize::MAX, noise)
+                .unwrap();
+            // Two documents made here differ in their ids; the same ids
+            // are given to both so only the file differs.
+            (document, id)
+        };
+        let (on_this_computer, step) = with(file(Some("/Users/me/Retouched.tif"), 5, "aa"));
+        let late_of = |document: &Document| {
+            late_steps(document, Path::new("/nonexistent/picture.pgtiles"))
+                .into_iter()
+                .find(|late| late.id == step)
+                .unwrap()
+        };
+        let here = late_of(&on_this_computer);
+        let moved = |change: &dyn Fn(&mut LayerFile)| {
+            let mut document = on_this_computer.clone();
+            let layer = document
+                .layers()
+                .iter()
+                .find(|layer| layer.source.file().is_some())
+                .unwrap()
+                .id;
+            let mut changed = document
+                .layer_mut(layer)
+                .unwrap()
+                .source
+                .file()
+                .unwrap()
+                .clone();
+            change(&mut changed);
+            document.layer_mut(layer).unwrap().source =
+                crate::studio_model::LayerSource::File { file: changed };
+            late_of(&document)
+        };
+        // On a server the layer follows no file.
+        let on_a_server = moved(&|file| {
+            file.follows = None;
+            file.stamp.modified_nanos = 0;
+        });
+        assert_eq!(on_a_server.identity, here.identity);
+        // The name it had before is still known, so a result PSF Studio
+        // made is found.
+        assert_ne!(here.identity_with_paths, here.identity);
+        assert_ne!(on_a_server.identity_with_paths, here.identity_with_paths);
+        // Other content is another picture.
+        let edited = moved(&|file| file.stamp.sha256 = "bb".to_string());
+        assert_ne!(edited.identity, here.identity);
+        // A document with no file layer keeps the name it had.
+        let plain = crate::scene::flow_document(&inputs);
+        let mut plain = plain;
+        let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
+        let id = noise.id;
+        plain
+            .insert_step(StageKind::Finish, usize::MAX, noise)
+            .unwrap();
+        let late = late_steps(&plain, Path::new("/nonexistent/picture.pgtiles"))
+            .into_iter()
+            .find(|late| late.id == id)
+            .unwrap();
+        assert_eq!(late.identity, late.identity_with_paths);
     }
 
     #[test]

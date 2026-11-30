@@ -11,7 +11,6 @@
 use super::Studio;
 // What an export is made with apart from the render is in
 // `psf-studio-scene`. It keeps its path here.
-use crate::canvas::WORKING_SPACE;
 use crate::studio_model::Place;
 use gpui::Context;
 pub(super) use psf_studio_scene::export::*;
@@ -19,7 +18,6 @@ use psf_studio_scene::render::{
     render_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, RenderRegion,
     Rendered, ResultsBeside,
 };
-use seiza_compose::space::WorkingSpace;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -298,101 +296,26 @@ fn without(not_drawn: &[String]) -> String {
 }
 
 /// Writes a rendered picture to the export's file, in the format its
-/// extension names, and its preview when the export has one.
+/// extension names, and its preview when the export has one. The shared
+/// crate writes the file (`psf_studio_scene::export::write_file`), as PSF
+/// Guard's server does; the ICC profiles a TIFF and a PNG embed are
+/// Studio's.
 fn write(rendered: &Rendered, tiff_float: bool, run: &ExportRun) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
-    let (width, height) = (image.width, image.height);
     if let Some(preview) = &run.preview {
         // A preview that fails costs the list its image, not the export.
-        if let Err(reason) = write_preview(preview, width, height, &image.data, peak) {
+        if let Err(reason) = write_preview(preview, image.width, image.height, &image.data, peak) {
             eprintln!("the preview was not written: {reason}");
         }
     }
-    // The file is written beside its place and renamed over it, so a
-    // failed or stopped export never leaves half a file at the chosen path.
-    let written = temporary_beside(&run.path);
-    // A gray picture is written with one channel where the format has
-    // one: its red, which its green and blue repeat.
-    let mono: Option<Vec<f32>> = (rendered.gray && image.channels == 3).then(|| {
-        image
-            .data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .map(|pixel| pixel[0])
-            .collect()
-    });
-    let one_channel = matches!(
-        extension(&run.path).as_deref(),
-        Some("tif" | "tiff" | "fits" | "fit" | "xisf")
-    );
-    if let (Some(mono), true) = (&mono, one_channel) {
-        let data = seiza_fits::F32ImageData::Mono(mono);
-        let saved = if tiff_float && matches!(extension(&run.path).as_deref(), Some("tif" | "tiff"))
-        {
-            seiza_image_io::save_float_tiff(&written, width, height, data, None)
-                .map_err(|error| error.to_string())
-        } else {
-            seiza_image_io::save_f32_with_profile(
-                &written,
-                width,
-                height,
-                data,
-                &seiza_image_io::SaveOptions {
-                    fits_top_down: true,
-                    ..Default::default()
-                },
-                None,
-            )
-            .map_err(|error| error.to_string())
-        };
-        return finish_written(saved, &written, &run.path);
-    }
-    let saved = match extension(&run.path).as_deref() {
-        Some("avif") => save_hdr(&written, width, height, &image.data),
-        Some("tif" | "tiff") => {
-            let profile = psf_studio_color::space_profile(WORKING_SPACE)?;
-            if tiff_float {
-                // Every value as it is, HDR's above 1 included.
-                seiza_image_io::save_float_tiff(
-                    &written,
-                    width,
-                    height,
-                    seiza_fits::F32ImageData::RgbInterleaved(&image.data),
-                    Some(&profile),
-                )
-                .map_err(|error| error.to_string())
-            } else {
-                save(&written, width, height, &image.data, Some(&profile))
-            }
-        }
-        Some("png") => {
-            let shown = for_display(&image.data, WorkingSpace::DisplayP3);
-            let profile = psf_studio_color::space_profile(WorkingSpace::DisplayP3)?;
-            save(&written, width, height, &shown, Some(&profile))
-        }
-        _ => save(&written, width, height, &image.data, None),
-    };
-    finish_written(saved, &written, &run.path)
-}
-
-/// Writes interleaved RGB in the working space, where 1 is SDR white, as
-/// an HDR AVIF. The working space has Rec. 2020's primaries, so decoding
-/// its extended sRGB curve gives the linear Rec. 2020 light the writer
-/// takes.
-fn save_hdr(path: &Path, width: usize, height: usize, rgb: &[f32]) -> Result<(), String> {
-    let linear: Vec<f32> = rgb
-        .iter()
-        .map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)))
-        .collect();
-    seiza_image_io::save_hdr_avif(
-        path,
-        width,
-        height,
-        &linear,
-        &seiza_image_io::HdrAvifOptions::default(),
+    write_file(
+        rendered,
+        &run.path,
+        &WriteFile {
+            tiff_float,
+            profile: Some(&psf_studio_color::space_profile),
+        },
     )
-    .map_err(|error| error.to_string())
 }
 
 fn file_name(path: &Path) -> String {
