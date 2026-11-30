@@ -723,7 +723,8 @@ The page has three parts:
   then **Combined**, the layers, the masks, the stars and lines, and the
   inputs. A row uses everything below it. An input's row shows the input
   after its steps. Click the arrow beside an input to list its steps, the
-  last to run on top, and its **Stack** row at the bottom.
+  last to run on top, and its **Stack** row at the bottom. Click the arrow
+  again to fold them. Selecting a row does not fold or open an input.
 - **The picture**, in the middle, is the server's render of the selected
   row: the final picture, the layers up to a layer, or an input after one
   of its steps.
@@ -739,13 +740,14 @@ shows the same view.
 1. Click a row in the tree.
 2. Change a control. The page shows **Unsaved changes**, and the server
    renders the picture with the change. The last picture stays on screen
-   meanwhile, with what the server is doing, such as “Rendering. Rendering,
-   40%”. A change to a layer or to a step of the whole picture takes
+   meanwhile, with what the server is doing, such as “Queued” or
+   “Rendering, 40%”. A change to a layer or to a step of the whole picture takes
    seconds. A change to a step of an input, such as a Stretch step's
    settings, has the server prepare the picture again, which takes longer.
 3. Click **Save**. PSF Guard saves the picture as its next revision, and
-   the earlier revisions are kept. **Discard changes** asks first, then
-   returns the picture to the saved revision.
+   the earlier revisions are kept. The controls are disabled until the save
+   is answered. **Discard changes** asks first, then returns the picture to
+   the saved revision.
 
 Nothing is saved until you click **Save**. PSF Guard asks before you leave
 the page with unsaved changes.
@@ -787,10 +789,14 @@ PSF Studio, which adds the tool to each input and runs it.
 
 When a newer revision was saved while the page was open, in PSF Studio or
 on another page, **Save** is refused. The page shows who saved the newer
-revision and when, and keeps your changes on screen. **Open the newer
-version** discards your changes and opens that revision; **Keep editing**
-leaves the page as it is, so you can note your settings first. The page
-also shows a newer revision when it finds one before you save.
+revision and when, and keeps your changes on screen. **Open revision *N***
+discards your changes and opens that revision; **Keep editing** leaves the
+page as it is, so you can note your settings first.
+
+The page also checks for a newer revision while it is open. When it finds
+one, a message over the picture shows who saved it and when, with **Open
+revision *N***. **Save** is disabled from then on, because the server
+refuses a save that starts from an older revision.
 
 #### What the server leaves out
 
@@ -802,8 +808,9 @@ rendered picture is without. See
 
 #### Export a picture from its page
 
-1. Under **Export**, choose a **Format**: 16-bit TIFF, 32-bit float TIFF,
-   16-bit PNG, FITS, XISF or HDR AVIF.
+1. Under **Export**, choose a **Format**: **TIFF, 16-bit**, **TIFF, 32-bit
+   float**, **PNG, 16-bit**, **FITS, 32-bit float**, **XISF, 32-bit float**
+   or **AVIF, HDR**.
 2. Leave **Keep in this picture's exports** on to list the file with the
    picture's revision on the project's stacks page.
 3. Click **Export**, then **Download the export** when the file is ready.
@@ -811,6 +818,10 @@ rendered picture is without. See
 The export is of the final picture. With unsaved changes on the page, the
 export is of the picture as the page shows it and is not kept in the
 picture's exports: save first to keep an export with its revision.
+
+If the server refuses to say where an export stands, for example because
+your session ended, the page shows the reason and **Export** is available
+again.
 
 ### Where the server keeps PSF Studio files
 

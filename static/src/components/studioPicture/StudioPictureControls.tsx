@@ -13,7 +13,9 @@ import {
   RANGE_MASK_CONTROLS,
   controlOf,
   formatSliderValue,
+  isSliderKey,
   sliderPosition,
+  sliderValueAfterKey,
   sliderValueAt,
   stepControl,
 } from '../../api/stepControls';
@@ -42,6 +44,12 @@ interface SliderProps {
  * sliders read. While it moves it shows the value under the thumb; once
  * the server has answered it shows the value the server holds, which may
  * be held to the control's range or to the step's other settings.
+ *
+ * A slider that goes by ratio is a track of 1,000 positions, which the
+ * pointer moves along. Its keys are handled here: a native range input
+ * moves one position on a key, which is often less than the control's step
+ * and rounds back to the value it had. A screen reader is given the value
+ * as the label shows it, not the position.
  */
 function Slider({ control, value, label, shownValue, disabled, busy, onChange }: SliderProps) {
   const id = useId();
@@ -51,11 +59,16 @@ function Slider({ control, value, label, shownValue, disabled, busy, onChange }:
   }, [busy, value]);
   const shown = moved ?? value;
   const byRatio = control.by_ratio && control.min > 0;
+  const words = moved === null && shownValue ? shownValue : formatSliderValue(control, shown);
+  const move = (next: number) => {
+    setMoved(next);
+    onChange(next);
+  };
   return (
     <div className="studio-picture-slider">
       <label htmlFor={id}>
         <span>{label ?? control.label}</span>
-        <output htmlFor={id}>{moved === null && shownValue ? shownValue : formatSliderValue(control, shown)}</output>
+        <output htmlFor={id}>{words}</output>
       </label>
       <input
         id={id}
@@ -64,13 +77,19 @@ function Slider({ control, value, label, shownValue, disabled, busy, onChange }:
         max={byRatio ? 1000 : control.max}
         step={byRatio ? 1 : control.step}
         value={byRatio ? sliderPosition(control, shown) : shown}
+        aria-valuetext={words}
         disabled={disabled}
         onChange={(event) => {
           const raw = Number(event.target.value);
-          const next = byRatio ? sliderValueAt(control, raw) : raw;
-          setMoved(next);
-          onChange(next);
+          move(byRatio ? sliderValueAt(control, raw) : raw);
         }}
+        onKeyDown={byRatio ? (event) => {
+          if (!isSliderKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+          // The browser's own move by one position is replaced.
+          event.preventDefault();
+          const next = sliderValueAfterKey(control, shown, event.key);
+          if (next !== shown) move(next);
+        } : undefined}
       />
     </div>
   );
@@ -139,6 +158,8 @@ interface StudioPictureControlsProps {
   tree: StudioPictureTree;
   row: StudioTreeRow;
   canWrite: boolean;
+  /** Whether no edit is taken for now: a save is on its way. */
+  locked: boolean;
   busy: boolean;
   send: SendEdit;
   /** **Open in PSF Studio**, for what is edited there. */
@@ -152,10 +173,12 @@ interface StudioPictureControlsProps {
  * the controls.
  */
 export default function StudioPictureControls({
-  tree, row, canWrite, busy, send, openInStudio,
+  tree, row, canWrite, locked, busy, send, openInStudio,
 }: StudioPictureControlsProps) {
   const edit = row.edit;
-  const disabled = !canWrite;
+  const disabled = !canWrite || locked;
+  const recipe = tree.recipes.find((offered) => offered.chosen)?.name ?? '';
+  const palette = tree.palettes.find((offered) => offered.chosen)?.name ?? '';
   const [adding, setAdding] = useState(PICTURE_STEPS[0] ?? '');
   const isFinal = row.row === 'final';
   const isCombined = row.row === 'combined';
@@ -328,15 +351,17 @@ export default function StudioPictureControls({
             <label htmlFor="studio-picture-recipe">Recipe</label>
             <select
               id="studio-picture-recipe"
-              value={tree.recipes.find((recipe) => recipe.chosen)?.name ?? ''}
+              value={recipe}
               disabled={disabled || tree.recipes.length === 0}
               onChange={(event) => {
                 if (event.target.value) send({ command: 'choose_recipe', name: event.target.value });
               }}
             >
-              <option value="">None</option>
-              {tree.recipes.map((recipe) => (
-                <option key={recipe.name} value={recipe.name} title={recipe.help}>{recipe.name}</option>
+              {/* Shown only while the picture follows no recipe. It cannot
+                  be chosen: a recipe is replaced by another, not removed. */}
+              {recipe === '' && <option value="" disabled>No recipe chosen</option>}
+              {tree.recipes.map((offered) => (
+                <option key={offered.name} value={offered.name} title={offered.help}>{offered.name}</option>
               ))}
             </select>
           </div>
@@ -347,15 +372,15 @@ export default function StudioPictureControls({
             <label htmlFor="studio-picture-palette">Palette</label>
             <select
               id="studio-picture-palette"
-              value={tree.palettes.find((palette) => palette.chosen)?.name ?? ''}
+              value={palette}
               disabled={disabled || tree.palettes.length === 0}
               onChange={(event) => {
                 if (event.target.value) send({ command: 'choose_palette', name: event.target.value });
               }}
             >
-              <option value="">None</option>
-              {tree.palettes.map((palette) => (
-                <option key={palette.name} value={palette.name}>{palette.name}</option>
+              {palette === '' && <option value="" disabled>No palette chosen</option>}
+              {tree.palettes.map((offered) => (
+                <option key={offered.name} value={offered.name}>{offered.name}</option>
               ))}
             </select>
           </div>
@@ -366,7 +391,12 @@ export default function StudioPictureControls({
       {isFinal && canWrite && (
         <div className="studio-picture-add">
           <label htmlFor="studio-picture-add-step">Step to add</label>
-          <select id="studio-picture-add-step" value={adding} onChange={(event) => setAdding(event.target.value)}>
+          <select
+            id="studio-picture-add-step"
+            value={adding}
+            disabled={disabled}
+            onChange={(event) => setAdding(event.target.value)}
+          >
             {PICTURE_STEPS.map((name) => (
               <option key={name} value={name}>{name}</option>
             ))}
@@ -374,6 +404,7 @@ export default function StudioPictureControls({
           <button
             type="button"
             className="stack-preview-card-action"
+            disabled={disabled}
             onClick={() => send({ command: 'add_picture_step', operation: adding })}
             title="Adds the step on top of every layer, with the settings PSF Studio starts it with."
           >
@@ -386,6 +417,7 @@ export default function StudioPictureControls({
         <button
           type="button"
           className="stack-preview-card-action remove-button"
+          disabled={disabled}
           onClick={() => send({ command: 'remove_picture_step', step: edit.step! })}
           title="Removes the step from the picture. The saved revision keeps it until you save."
         >

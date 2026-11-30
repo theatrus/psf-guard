@@ -26,11 +26,12 @@ import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { useLatestSearchParams, useUrlParams } from '../hooks/useUrlState';
 import { studioLink } from '../utils/studioLink';
 import { useOpenInStudio } from '../utils/useOpenInStudio';
+import Dialog from './Dialog';
 import { withCommand, withCommands } from './studioPicture/edits';
 import StudioPictureControls from './studioPicture/StudioPictureControls';
 import StudioPictureExport from './studioPicture/StudioPictureExport';
 import StudioPictureTreeView from './studioPicture/StudioPictureTree';
-import { isLayerRow, stageWords } from './studioPicture/rows';
+import { isInputHead, isLayerRow, stageWords } from './studioPicture/rows';
 import './studioPicture/StudioPicture.css';
 
 /** How long a slider rests before its value is sent to the server. */
@@ -77,10 +78,9 @@ interface Session {
   commands: StudioEditCommand[];
   draft: string | null;
   tree: StudioPictureTree | null;
-  changed: string[];
 }
 
-const NO_EDITS: Session = { commands: [], draft: null, tree: null, changed: [] };
+const NO_EDITS: Session = { commands: [], draft: null, tree: null };
 
 interface PictureEdits {
   session: Session;
@@ -97,12 +97,21 @@ interface PictureEdits {
   discard: () => void;
 }
 
+/** A caller waiting for the page's edits to be posted again. */
+interface Repost {
+  resolve: (session: Session) => void;
+  reject: (failure: unknown) => void;
+}
+
 /**
- * The page's edits, sent to the server in order. A slider that moves sends
- * its last value once it rests, and a later edit of the same setting takes
- * the place of one not sent yet. Each request starts from the draft the one
- * before it made. When the server no longer has that draft, every edit
- * since the saved revision is posted again, which makes the same draft.
+ * The page's edits, sent to the server in order, one request at a time. A
+ * slider that moves sends its last value once it rests, and a later edit of
+ * the same setting takes the place of one not sent yet. Each request starts
+ * from the draft the one before it made. When the server no longer has that
+ * draft, every edit since the saved revision is posted again, which makes
+ * the same draft. Posting the edits again for a render, a save or an export
+ * takes its turn in the same line, so it never replaces a newer draft.
+ * Discard changes drops the answer of a request that is still on its way.
  */
 function usePictureEdits(dbId: string, documentId: string, revision: number): PictureEdits {
   const [session, setSession] = useState<Session>(NO_EDITS);
@@ -110,8 +119,12 @@ function usePictureEdits(dbId: string, documentId: string, revision: number): Pi
   const [error, setError] = useState('');
   const sessionRef = useRef(session);
   const queue = useRef<StudioEditCommand[]>([]);
+  const reposts = useRef<Repost[]>([]);
   const flight = useRef<Promise<void> | null>(null);
   const timer = useRef<number | null>(null);
+  // Counts the discards. An answer to a request sent before a discard
+  // belongs to edits the person threw away.
+  const discards = useRef(0);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -132,49 +145,88 @@ function usePictureEdits(dbId: string, documentId: string, revision: number): Pi
       timer.current = null;
     }
     if (flight.current) return flight.current;
-    const run = async () => {
-      while (queue.current.length > 0) {
-        const batch = queue.current.splice(0);
-        const before = sessionRef.current;
+
+    /** Sends the edits that wait. */
+    const sendEdits = async () => {
+      const batch = queue.current.splice(0);
+      const before = sessionRef.current;
+      const sentAt = discards.current;
+      const discarded = () => discards.current !== sentAt;
+      try {
+        let answer;
+        let commands;
         try {
-          let answer;
-          let commands;
-          try {
-            answer = await apiClient.editStudioPicture(
-              dbId,
-              documentId,
-              before.draft ? { draft: before.draft } : { revision },
-              batch,
-            );
-            commands = withCommands(before.commands, answer.commands);
-          } catch (failure) {
-            // The server keeps a picture's last few drafts. One it has
-            // forgotten is made again from the saved revision.
-            if (statusOf(failure) !== 404 || !before.draft) throw failure;
-            answer = await apiClient.editStudioPicture(
-              dbId,
-              documentId,
-              { revision },
-              [...before.commands, ...batch],
-            );
-            commands = answer.commands;
-          }
-          commit({ commands, draft: answer.draft, tree: answer.tree, changed: answer.changed });
-          if (live.current) setError('');
+          answer = await apiClient.editStudioPicture(
+            dbId,
+            documentId,
+            before.draft ? { draft: before.draft } : { revision },
+            batch,
+          );
+          commands = withCommands(before.commands, answer.commands);
         } catch (failure) {
-          // The edit is dropped: the controls show the picture as the
-          // server has it.
-          if (live.current) setError(errorMessage(failure));
+          // The server keeps a picture's last few drafts. One it has
+          // forgotten is made again from the saved revision.
+          if (statusOf(failure) !== 404 || !before.draft || discarded()) throw failure;
+          answer = await apiClient.editStudioPicture(
+            dbId,
+            documentId,
+            { revision },
+            [...before.commands, ...batch],
+          );
+          commands = answer.commands;
         }
+        if (discarded()) return;
+        commit({ commands, draft: answer.draft, tree: answer.tree });
+        if (live.current) setError('');
+      } catch (failure) {
+        // The edit is dropped: the controls show the picture as the
+        // server has it.
+        if (live.current && !discarded()) setError(errorMessage(failure));
+      }
+    };
+
+    /** Posts every edit again from the saved revision, for the callers
+     *  that wait for it. */
+    const postAgain = async () => {
+      const waiting = reposts.current.splice(0);
+      const before = sessionRef.current;
+      const sentAt = discards.current;
+      try {
+        if (before.commands.length > 0) {
+          const answer = await apiClient.editStudioPicture(dbId, documentId, { revision }, before.commands);
+          if (discards.current === sentAt) {
+            commit({ commands: answer.commands, draft: answer.draft, tree: answer.tree });
+          }
+        }
+        waiting.forEach((caller) => caller.resolve(sessionRef.current));
+      } catch (failure) {
+        waiting.forEach((caller) => caller.reject(failure));
+      }
+    };
+
+    const run = async () => {
+      // Edits go first: what is posted again includes them.
+      while (queue.current.length > 0 || reposts.current.length > 0) {
+        if (queue.current.length > 0) await sendEdits();
+        else await postAgain();
       }
     };
     const started = run().finally(() => {
       flight.current = null;
       if (live.current) setBusy(queue.current.length > 0);
+      // Work that arrived as the line emptied starts a line of its own. A
+      // slider still moving is sent when it rests.
+      if (reposts.current.length > 0 || (queue.current.length > 0 && timer.current === null)) {
+        void flushAgain.current();
+      }
     });
     flight.current = started;
     return started;
   }, [commit, dbId, documentId, revision]);
+  const flushAgain = useRef(flush);
+  useEffect(() => {
+    flushAgain.current = flush;
+  }, [flush]);
 
   const send = useCallback((command: StudioEditCommand, moving = false) => {
     queue.current = withCommand(queue.current, command);
@@ -198,16 +250,13 @@ function usePictureEdits(dbId: string, documentId: string, revision: number): Pi
     return sessionRef.current;
   }, [flush]);
 
-  const repost = useCallback(async () => {
-    const before = await settled();
-    if (before.commands.length === 0) return before;
-    const answer = await apiClient.editStudioPicture(dbId, documentId, { revision }, before.commands);
-    const next = { commands: answer.commands, draft: answer.draft, tree: answer.tree, changed: before.changed };
-    commit(next);
-    return next;
-  }, [commit, dbId, documentId, revision, settled]);
+  const repost = useCallback(() => new Promise<Session>((resolve, reject) => {
+    reposts.current.push({ resolve, reject });
+    void flush();
+  }), [flush]);
 
   const discard = useCallback(() => {
+    discards.current += 1;
     queue.current = [];
     if (timer.current !== null) {
       window.clearTimeout(timer.current);
@@ -251,32 +300,43 @@ function PictureRender({ dbId, documentId, source, place, alt, onForgotten }: Pi
   // The last picture that loaded, kept on screen while the next renders.
   const [shown, setShown] = useState<string | null>(null);
   const ready = image.state === 'ready';
-  const pending = image.state === 'loading' || image.state === 'generating';
   const statusSource = useMemo<StudioPictureSource>(
     () => (draft !== undefined ? { draft } : { revision: revision ?? 0 }),
     [draft, revision],
   );
-  const status = useQuery({
-    queryKey: ['studioPictureRenderStatus', dbId, documentId, draft ?? revision, place, ready],
+  // What the rendered picture is without, asked once the picture has
+  // loaded. While the server renders, the shared preview poller follows the
+  // picture and gives what the server is doing: nothing here asks on a
+  // timer.
+  const drawn = useQuery({
+    queryKey: ['studioPictureRenderStatus', dbId, documentId, draft ?? revision, place],
     queryFn: () => apiClient.getStudioPictureRenderStatus(dbId, documentId, statusSource, place),
-    enabled: image.state === 'generating' || ready,
-    refetchInterval: image.state === 'generating' ? 1000 : false,
+    enabled: ready,
+    refetchInterval: false,
     retry: false,
   });
 
   // A draft the server has forgotten is posted again, once for each draft.
-  const reposted = useRef<string | null>(null);
+  // Any other refusal is an error to show.
+  const forgotten = image.state === 'error' && draft !== undefined && image.refused === 404;
+  const [repostedFor, setRepostedFor] = useState<string | null>(null);
+  const [reposting, setReposting] = useState(false);
   useEffect(() => {
-    if (image.state !== 'error' || draft === undefined || reposted.current === draft) return;
-    reposted.current = draft;
-    void onForgotten().then((again) => {
-      if (again) setAttempt((count) => count + 1);
-    });
-  }, [image.state, draft, onForgotten]);
+    if (!forgotten || draft === undefined || repostedFor === draft) return;
+    setRepostedFor(draft);
+    setReposting(true);
+    void onForgotten()
+      .then((again) => {
+        if (again) setAttempt((count) => count + 1);
+      })
+      .finally(() => setReposting(false));
+  }, [forgotten, draft, repostedFor, onForgotten]);
+  const recovering = forgotten && (repostedFor !== draft || reposting);
+  const failed = image.state === 'error' && !recovering;
+  const pending = image.state === 'loading' || image.state === 'generating' || recovering;
 
-  const doing = stageWords(status.data);
-  const notDrawn = ready ? status.data?.not_drawn ?? [] : [];
-  const unavailable = ready ? status.data?.tools_unavailable ?? [] : [];
+  const notDrawn = ready ? drawn.data?.not_drawn ?? [] : [];
+  const unavailable = ready ? drawn.data?.tools_unavailable ?? [] : [];
   return (
     <div className="studio-picture-view">
       <div className="studio-picture-canvas" aria-busy={pending} data-testid="studio-picture-canvas">
@@ -303,12 +363,16 @@ function PictureRender({ dbId, documentId, source, place, alt, onForgotten }: Pi
         {pending && (
           <p className="studio-picture-rendering" role="status">
             <span className="loading-spinner" aria-hidden="true" />
-            {doing ? `Rendering. ${doing}` : 'Rendering'}
+            {stageWords(image.progress) || 'Rendering'}
           </p>
         )}
-        {image.state === 'error' && (
+        {failed && (
           <p className="status-message error" role="alert">
-            {image.error ?? 'The server could not render this picture.'}
+            {forgotten
+              // The server's own words for a forgotten draft tell a program
+              // what to do, not a person.
+              ? 'The server could not render the picture with your changes. Change a control to try again.'
+              : image.error ?? 'The server could not render this picture.'}
           </p>
         )}
       </div>
@@ -393,9 +457,23 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
     const rows = tree?.rows ?? [];
     return rows.find((row) => row.key === rowParam) ?? rows[0];
   }, [tree, rowParam]);
+  // The set of open inputs alone decides which inputs list their steps.
+  // When a row inside an input becomes the selected row, as on a reload or
+  // with the browser's Back, its input is added to the set once. The set is
+  // changed while rendering so the rows are right on the first paint.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (selected && openedFor !== selected.key) {
+    setOpenedFor(selected.key);
+    if (selected.input && !isInputHead(selected) && !openInputs.has(selected.input)) {
+      setOpenInputs(new Set([...openInputs, selected.input]));
+    }
+  }
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // The newer revision a refused save found, and whether the page is
+  // asking what to do about it.
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  const [conflictOpen, setConflictOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Set while the page itself moves to another revision, so the move is
   // not held as leaving with unsaved changes.
@@ -455,8 +533,13 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
       const answer = answerOf<StudioDocumentRecord>(failure);
       const record = answer?.status === 409 ? answer.data?.data : undefined;
       const current = record?.revisions[record.revisions.length - 1];
-      if (current) setConflict(current);
-      else setSaveError(errorMessage(failure));
+      if (current) {
+        setConflict(current);
+        setConflictOpen(true);
+        void queryClient.invalidateQueries({ queryKey: ['studioPictureNewest', dbId, documentId] });
+      } else {
+        setSaveError(errorMessage(failure));
+      }
       return false;
     } finally {
       setSaving(false);
@@ -480,8 +563,6 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
     }
   }, [repost]);
 
-  const changed = useMemo(() => new Set(session.changed), [session.changed]);
-
   if (saved.isLoading) return <p className="studio-picture-page muted" role="status">Loading the picture…</p>;
   if (saved.isError || !tree || !selected) {
     return (
@@ -500,7 +581,12 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
     );
   }
 
-  const newer = !conflict && newest.data && newest.data.revision > revision ? newest.data : null;
+  // The newest revision known to be newer than the page's: the one the
+  // page found by asking, or the one a refused save found.
+  const found = newest.data && newest.data.revision > revision ? newest.data : null;
+  const newer: Conflict | null = conflict && (!found || conflict.revision >= found.revision) ? conflict : found;
+  // No edit is taken while a save is on its way: the save would leave it out.
+  const locked = saving;
   const source: StudioPictureSource = session.draft ? { draft: session.draft } : { revision };
   const place = JSON.stringify(selected.place);
   const backSearch = () => {
@@ -509,6 +595,10 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
     params.delete('revision');
     return params.toString();
   };
+  const keepEditing = () => setConflictOpen(false);
+  const saveTitle = newer
+    ? `Save is not available: revision ${newer.revision} is newer than revision ${revision}, which this page shows.`
+    : `Saves the picture as revision ${revision + 1}. Earlier revisions are kept.`;
 
   return (
     <LeaveGuard dirty={dirty && canWrite} leaves={leaves}>
@@ -546,9 +636,9 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                   <button
                     type="button"
                     className="save-button"
-                    disabled={!dirty || saving || conflict !== null}
+                    disabled={!dirty || saving || newer !== null}
                     onClick={() => void save()}
-                    title={`Saves the picture as revision ${revision + 1}. Earlier revisions are kept.`}
+                    title={saveTitle}
                   >
                     {saving ? 'Saving…' : 'Save'}
                   </button>
@@ -557,103 +647,103 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
             </div>
           </header>
 
-          {studio.error && <p className="status-message error" role="alert">{studio.error}</p>}
-          {edits.error && <p className="status-message error" role="alert">{edits.error}</p>}
-          {saveError && <p className="status-message error" role="alert">{saveError}</p>}
-          {tree.stacks_note && <p className="studio-picture-note">{tree.stacks_note}</p>}
+          <Dialog
+            open={confirmDiscard}
+            title="Discard the changes made on this page?"
+            onClose={() => setConfirmDiscard(false)}
+            footer={(
+              <>
+                <button type="button" className="cancel-button" onClick={() => setConfirmDiscard(false)}>
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="stack-preview-card-action remove-button"
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                    setSaveError('');
+                    edits.discard();
+                  }}
+                >
+                  Discard changes
+                </button>
+              </>
+            )}
+          >
+            <p>The picture returns to revision {revision}.</p>
+          </Dialog>
 
-          {confirmDiscard && (
-            <div className="studio-picture-confirm" role="alertdialog" aria-labelledby="studio-picture-discard-text">
-              <p id="studio-picture-discard-text">
-                Discard the changes made on this page? The picture returns to revision {revision}.
-              </p>
-              <button type="button" className="cancel-button" onClick={() => setConfirmDiscard(false)}>
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="stack-preview-card-action remove-button"
-                onClick={() => {
-                  setConfirmDiscard(false);
-                  setConflict(null);
-                  setSaveError('');
-                  edits.discard();
-                }}
-              >
-                Discard changes
-              </button>
-            </div>
-          )}
-
-          {conflict && (
-            <div className="studio-picture-confirm" role="alertdialog" aria-labelledby="studio-picture-conflict-text">
-              <p id="studio-picture-conflict-text">
-                Revision {conflict.revision} was {savedBy(conflict)} on {formatDate(conflict.saved_at)}, after
-                this page opened revision {revision}. Your changes are not saved. Opening the newer version
-                discards them.
-              </p>
-              <button type="button" className="cancel-button" onClick={() => setConflict(null)}>
-                Keep editing
-              </button>
-              <button
-                type="button"
-                className="stack-preview-card-action"
-                onClick={() => {
-                  setConflict(null);
-                  openRevision(conflict.revision);
-                }}
-              >
-                Open the newer version
-              </button>
-            </div>
-          )}
-
-          {newer && (
-            <div className="studio-picture-confirm" role="status">
+          <Dialog
+            open={conflictOpen && conflict !== null}
+            title="Your changes are not saved"
+            onClose={keepEditing}
+            footer={conflict && (
+              <>
+                <button type="button" className="cancel-button" onClick={keepEditing}>
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="stack-preview-card-action"
+                  onClick={() => {
+                    keepEditing();
+                    openRevision(conflict.revision);
+                  }}
+                >
+                  Open revision {conflict.revision}
+                </button>
+              </>
+            )}
+          >
+            {conflict && (
               <p>
-                Revision {newer.revision} is newer: {savedBy(newer)} on {formatDate(newer.saved_at)}.
-                {dirty ? ' A save from this page will not replace it. Opening it discards the changes made here.' : ''}
+                Revision {conflict.revision} was {savedBy(conflict)} on {formatDate(conflict.saved_at)}, after
+                this page opened revision {revision}. Your changes are not saved. Opening
+                revision {conflict.revision} discards them.
               </p>
-              <button type="button" className="stack-preview-card-action" onClick={() => openRevision(newer.revision)}>
-                Open the newer version
-              </button>
-            </div>
-          )}
+            )}
+          </Dialog>
 
-          {blocker?.state === 'blocked' && (
-            <div className="studio-picture-confirm" role="alertdialog" aria-labelledby="studio-picture-leave-text">
-              <p id="studio-picture-leave-text">Leave with unsaved changes to this picture?</p>
-              <button type="button" className="cancel-button" onClick={() => blocker.reset?.()}>
-                Stay
-              </button>
-              <button
-                type="button"
-                className="stack-preview-card-action remove-button"
-                onClick={() => blocker.proceed?.()}
-              >
-                Leave without saving
-              </button>
-              <button
-                type="button"
-                className="save-button"
-                disabled={saving || conflict !== null}
-                onClick={async () => {
-                  if (await save(false)) blocker.proceed?.();
-                  else blocker.reset?.();
-                }}
-              >
-                Save and leave
-              </button>
-            </div>
-          )}
+          <Dialog
+            open={blocker?.state === 'blocked'}
+            title="Leave with unsaved changes to this picture?"
+            onClose={() => blocker?.reset?.()}
+            footer={(
+              <>
+                <button type="button" className="cancel-button" onClick={() => blocker?.reset?.()}>
+                  Stay
+                </button>
+                <button
+                  type="button"
+                  className="stack-preview-card-action remove-button"
+                  onClick={() => blocker?.proceed?.()}
+                >
+                  Leave without saving
+                </button>
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={saving || newer !== null}
+                  title={newer ? saveTitle : undefined}
+                  onClick={async () => {
+                    if (await save(false)) blocker?.proceed?.();
+                    else blocker?.reset?.();
+                  }}
+                >
+                  Save and leave
+                </button>
+              </>
+            )}
+          >
+            <p>Leaving without saving discards the changes made on this page.</p>
+          </Dialog>
 
           <div className="studio-picture-layout">
             <StudioPictureTreeView
               tree={tree}
               selected={selected.key}
               openInputs={openInputs}
-              canWrite={canWrite}
-              changed={changed}
+              disabled={!canWrite || locked}
               onSelect={(row: StudioTreeRow) => updateParams({ row: row.key })}
               onToggleInput={(input) => setOpenInputs((open) => {
                 const next = new Set(open);
@@ -668,20 +758,47 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                 }
               }}
             />
-            <PictureRender
-              dbId={dbId}
-              documentId={documentId}
-              source={source}
-              place={place}
-              alt={`${tree.name}: ${selected.name}`}
-              onForgotten={onForgotten}
-            />
+            {/* Messages that arrive on their own are listed over the
+                picture, in its column: the tree and the controls keep
+                their place under the pointer. */}
+            <div className="studio-picture-middle">
+              {tree.stacks_note && <p className="studio-picture-note">{tree.stacks_note}</p>}
+              {studio.error && <p className="status-message error" role="alert">{studio.error}</p>}
+              {edits.error && <p className="status-message error" role="alert">{edits.error}</p>}
+              {saveError && <p className="status-message error" role="alert">{saveError}</p>}
+              {newer && !conflictOpen && (
+                <div className="studio-picture-confirm" role="status">
+                  <p>
+                    Revision {newer.revision} is newer: {savedBy(newer)} on {formatDate(newer.saved_at)}.
+                    {dirty && canWrite
+                      ? ` Your changes cannot be saved, because they started from revision ${revision}. Opening revision ${newer.revision} discards them.`
+                      : ''}
+                  </p>
+                  <button
+                    type="button"
+                    className="stack-preview-card-action"
+                    onClick={() => openRevision(newer.revision)}
+                  >
+                    Open revision {newer.revision}
+                  </button>
+                </div>
+              )}
+              <PictureRender
+                dbId={dbId}
+                documentId={documentId}
+                source={source}
+                place={place}
+                alt={`${tree.name}: ${selected.name}`}
+                onForgotten={onForgotten}
+              />
+            </div>
             <div className="studio-picture-side">
               <StudioPictureControls
                 key={selected.key}
                 tree={tree}
                 row={selected}
                 canWrite={canWrite}
+                locked={locked}
                 busy={edits.busy}
                 send={edits.send}
                 openInStudio={openInStudio}
@@ -692,6 +809,7 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                 projectId={projectIdOfTree}
                 source={source}
                 canWrite={canWrite}
+                onForgotten={onForgotten}
               />
               <p className="muted studio-picture-editor-only">
                 PSF Studio edits what needs its canvas or a file on your computer: {EDITOR_ONLY.join(', ')}.
@@ -734,7 +852,7 @@ export default function StudioPicture() {
   if (!dbId || !documentId) {
     return (
       <p className="studio-picture-page status-message error" role="alert">
-        This address names no picture. Open a picture from a project's PSF Studio documents, under Stacks.
+        This link does not identify a picture. Open a picture from a project's PSF Studio documents, under Stacks.
       </p>
     );
   }

@@ -5,12 +5,14 @@ import { registerFixtureDb, resetDatabases, waitForCacheReady } from './helpers'
 
 // A PSF Studio picture's page: its tree, the edits that need no canvas,
 // Save, and the address that restores the view. The tree, the edits and the
-// save are the real server's. The render is stubbed: rendering needs the
-// target's channel stacks, which the render's own tests cover.
+// save are the real server's, and so is the render's status, which reads
+// the place and the draft the page sends and needs no stacks. Only the
+// rendered image is stubbed: rendering needs the target's channel stacks,
+// which the render's own tests cover.
 //
 // Runs in Chromium and in WebKit (see playwright.config.ts): WebKit has no
-// CSS scroll anchoring, so the tree keeps its place across an edit only by
-// what the page does.
+// CSS scroll anchoring, so the tree keeps its place across an edit, and
+// when another row is selected, only by what the page does.
 
 /** A new picture of H-alpha and OIII with a Tone and color step, as PSF
  *  Studio writes one. `the_e2e_picture_is_a_document_this_build_reads`
@@ -28,11 +30,9 @@ const PICTURE = Buffer.from(
 let dbId: string;
 let documentId: string;
 
-/** The picture as the page asks for it: the render answers at once. */
+/** The picture as the page asks for it: the image answers at once. The
+ *  status route is left to the server. */
 async function stubRender(page: Page) {
-  await page.route(/\/studio-documents\/[^/]+\/render\/status/, (route) => route.fulfill({
-    json: { success: true, error: null, data: { state: 'ready', not_drawn: [], tools_unavailable: [] } },
-  }));
   await page.route(/\/studio-documents\/[^/]+\/render\?/, (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: PICTURE }));
 }
@@ -97,6 +97,10 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   await expect(exposure).toHaveAttribute('min', '-3');
   await expect(exposure).toHaveAttribute('max', '3');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // Once the draft's picture has loaded, the page asks the server what the
+  // picture is without, with the draft and the selected row's place.
+  const statusOfDraft = page.waitForResponse((response) =>
+    /\/render\/status\?/.test(response.url()) && /draft=[0-9a-f]{64}/.test(response.url()));
   await exposure.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -105,6 +109,12 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   await expect(picture).toHaveAttribute('src', /draft=[0-9a-f]{64}/);
   await expect(exposure).toHaveValue('0.02');
   expect((await record(request)).revisions).toHaveLength(1);
+  // The server read the draft and the place: it answers with a status,
+  // not with a refusal of either.
+  const status = await statusOfDraft;
+  expect(status.status(), await status.text()).toBe(200);
+  expect(JSON.parse(new URL(status.url()).searchParams.get('place')!)).toHaveProperty('layer');
+  expect((await status.json()).data.state).toMatch(/^(ready|generating|error)$/);
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/revision=2/);
@@ -130,7 +140,7 @@ test('Discard changes asks first and returns to the saved revision', async ({ pa
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Discard changes' }).click();
-  const dialog = page.getByRole('alertdialog');
+  const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('The picture returns to revision 1.');
   await dialog.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
@@ -164,4 +174,45 @@ test('the tree keeps its place when an edit refreshes it', async ({ page }) => {
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect(await tree.evaluate((element) => element.scrollTop)).toBe(scrolled);
   expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
+});
+
+test('selecting a row leaves an open input open, so no row moves', async ({ page, request }) => {
+  // A step of Ha, by its key in the server's tree.
+  const res = await request.get(
+    `/api/db/${encodeURIComponent(dbId)}/studio-documents/${documentId}/tree?revision=1`,
+  );
+  const listed = (await res.json()).data.rows as { key: string; name: string; section: string; input?: string }[];
+  const head = listed.find((row) => row.section === 'inputs' && row.name === 'Ha')!;
+  const step = listed.find((row) => row.input === head.input && row.key !== head.key)!;
+
+  // The address names the step, so Ha lists its steps after a reload.
+  await page.goto(pictureUrl(`&revision=1&row=${encodeURIComponent(step.key)}`));
+  const tree = page.getByTestId('studio-picture-tree');
+  const foldHa = page.getByRole('button', { name: 'Hide the steps of Ha' });
+  await expect(foldHa).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Show the steps of OIII' }).click();
+  const rows = tree.getByTestId('studio-picture-tree-row');
+  const last = rows.last();
+  await last.scrollIntoViewIfNeeded();
+  const scrolled = await tree.evaluate((element) => element.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  const offset = () => last.evaluate((element) => {
+    const scroller = element.closest('[data-testid="studio-picture-tree"]')!;
+    return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  const before = await offset();
+
+  // A row below Ha is selected. Ha's steps, above it, stay listed, so the
+  // row clicked is still under the pointer.
+  const name = last.locator('.studio-picture-tree-name');
+  await name.click();
+  await expect(name).toHaveAttribute('aria-current', 'true');
+  await expect(foldHa).toHaveAttribute('aria-expanded', 'true');
+  expect(await tree.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
+
+  // Only the arrow folds an input, whatever row is selected.
+  await tree.getByRole('button', { name: new RegExp(`^${step.name}`) }).first().click();
+  await foldHa.click();
+  await expect(page.getByRole('button', { name: 'Show the steps of Ha' })).toHaveAttribute('aria-expanded', 'false');
 });

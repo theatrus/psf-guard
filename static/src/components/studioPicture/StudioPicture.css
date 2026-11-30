@@ -201,6 +201,19 @@ span.studio-picture-tree-fold {
   opacity: 0.6;
 }
 
+/* The picture's column: the messages that arrive on their own, then the
+   picture. A message moves only the picture down, never the tree or the
+   controls. */
+.studio-picture-middle {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.studio-picture-middle > .status-message {
+  margin: 0;
+}
+
 .studio-picture-view {
   display: grid;
   gap: 0.5rem;

@@ -16,9 +16,9 @@ interface StudioPictureTreeProps {
   selected: string;
   /** The inputs whose steps and stack are listed. */
   openInputs: ReadonlySet<string>;
-  canWrite: boolean;
-  /** The keys of the rows the last edit changed. */
-  changed: ReadonlySet<string>;
+  /** Whether the rows' switches are disabled: for a viewer, and while a
+   *  save is on its way. */
+  disabled: boolean;
   onSelect: (row: StudioTreeRow) => void;
   onToggleInput: (input: string) => void;
   /** Turns a row's step on or off, or shows or hides its layer. */
@@ -29,16 +29,13 @@ interface StudioPictureTreeProps {
  * A picture's tree, in the order the server lists its rows, which is the
  * order PSF Studio lists them in: the final picture on top, then the
  * layers, the masks, the stars and lines, and the inputs. A row uses
- * everything below it. An input's steps are folded until its row is opened
- * or one of them is selected.
+ * everything below it. An input lists its steps while it is in
+ * `openInputs`, and only then: selecting a row folds or opens nothing, so
+ * no row moves under the pointer.
  */
 export default function StudioPictureTreeView({
-  tree, selected, openInputs, canWrite, changed, onSelect, onToggleInput, onSwitch,
+  tree, selected, openInputs, disabled, onSelect, onToggleInput, onSwitch,
 }: StudioPictureTreeProps) {
-  const selectedInput = useMemo(
-    () => tree.rows.find((row) => row.key === selected)?.input,
-    [tree.rows, selected],
-  );
   // The server's order is kept: rows are only grouped under their part's
   // heading and left out while their input is folded.
   const parts = useMemo(() => {
@@ -51,7 +48,7 @@ export default function StudioPictureTreeView({
     return listed;
   }, [tree.rows]);
 
-  const isOpen = (input: string) => openInputs.has(input) || selectedInput === input;
+  const isOpen = (input: string) => openInputs.has(input);
 
   return (
     <nav className="studio-picture-tree" aria-label="Picture tree" data-testid="studio-picture-tree">
@@ -69,7 +66,6 @@ export default function StudioPictureTreeView({
                     key={row.key}
                     className="studio-picture-tree-row"
                     data-depth={Math.min(row.depth, 4)}
-                    data-changed={changed.has(row.key) ? 'true' : undefined}
                     data-testid="studio-picture-tree-row"
                   >
                     {head && row.input ? (
@@ -104,7 +100,7 @@ export default function StudioPictureTreeView({
                         className="studio-picture-switch"
                         aria-checked={row.on}
                         aria-label={isLayerRow(row) ? `Show ${row.name}` : `${row.name} on`}
-                        disabled={!canWrite}
+                        disabled={disabled}
                         onClick={() => onSwitch(row, !row.on)}
                       >
                         {row.on ? 'on' : 'off'}

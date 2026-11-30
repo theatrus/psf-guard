@@ -434,6 +434,20 @@ export type GenerationState = 'ready' | 'generating' | 'error';
 export interface GenerationStatus {
   state: GenerationState;
   error?: string;
+  /** The HTTP status of the answer, when the server refused the status
+   *  request itself: 404 for a draft the server no longer has. */
+  refused?: number;
+  /** What the server is doing while the artifact is generated, for the
+   *  artifacts whose status says: a PSF Studio picture's render. */
+  progress?: GenerationProgress;
+}
+
+/** What the server is doing for a PSF Studio picture that is not rendered
+ *  yet. */
+export interface GenerationProgress {
+  stage?: 'queued' | 'waiting_for_channels' | 'preparing' | 'running_tools' | 'rendering';
+  detail?: string;
+  percent?: number;
 }
 
 // Identifies one artifact for the batch generation-status poll. Mirrors the
@@ -524,7 +538,7 @@ export type PreviewDescriptor =
   | StudioRenderPreviewDescriptor;
 
 /** Where the server's render of a PSF Studio picture stands. */
-export interface StudioRenderStatus {
+export interface StudioRenderStatus extends GenerationProgress {
   state: GenerationState;
   error?: string;
   /** What the document asks for that the rendered picture does not have,
@@ -532,10 +546,6 @@ export interface StudioRenderStatus {
   not_drawn: string[];
   /** The tools the server cannot run, each with the reason. */
   tools_unavailable: string[];
-  /** What the server is doing for the picture while it is not rendered. */
-  stage?: 'queued' | 'waiting_for_channels' | 'preparing' | 'running_tools' | 'rendering';
-  detail?: string;
-  percent?: number;
   revision?: number;
   width?: number;
   height?: number;

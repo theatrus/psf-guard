@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { registerPending } from './previewPoll';
-import type { PreviewDescriptor } from '../api/types';
+import type { GenerationProgress, PreviewDescriptor } from '../api/types';
 
 export type AsyncImageState = 'loading' | 'ready' | 'generating' | 'error';
 
@@ -10,6 +10,11 @@ export interface AsyncImageResult {
   state: AsyncImageState;
   /** Sanitized terminal message returned by the generation-status endpoint. */
   error?: string;
+  /** The HTTP status when the server refused the status request itself. */
+  refused?: number;
+  /** What the server is doing while it generates, from the shared poller,
+   *  for an artifact whose status says. */
+  progress?: GenerationProgress;
   onLoad: () => void;
   onError: () => void;
 }
@@ -19,6 +24,12 @@ interface AsyncImageRecord {
   state: AsyncImageState;
   reloadTick: number;
   error?: string;
+  refused?: number;
+  progress?: GenerationProgress;
+}
+
+function sameProgress(a: GenerationProgress | undefined, b: GenerationProgress | undefined): boolean {
+  return a?.stage === b?.stage && a?.detail === b?.detail && a?.percent === b?.percent;
 }
 
 /**
@@ -99,24 +110,39 @@ export function useAsyncImage(
           error: undefined,
         })); // force <img> to re-fetch (now cached)
       },
-      onError: (message) => {
+      onError: (message, refused) => {
         unregisterRef.current = null;
         setRecord((current) => ({
           baseSrc: src,
           state: 'error',
           reloadTick: current.baseSrc === src ? current.reloadTick : 0,
           error: message,
+          refused,
         }));
+      },
+      onProgress: (progress) => {
+        setRecord((current) =>
+          current.baseSrc !== src || current.state !== 'generating' || sameProgress(current.progress, progress)
+            ? current
+            : { ...current, progress });
       },
     });
   }, [dbId, src]);
 
   const state = record.baseSrc === src ? record.state : 'loading';
   const reloadTick = record.baseSrc === src ? record.reloadTick : 0;
-  const error = record.baseSrc === src ? record.error : undefined;
+  const current = record.baseSrc === src ? record : undefined;
   const displaySrc =
     reloadTick > 0 ? withParam(src, 'v', String(reloadTick)) : src;
-  return { src: displaySrc, state, error, onLoad, onError };
+  return {
+    src: displaySrc,
+    state,
+    error: current?.error,
+    refused: current?.refused,
+    progress: current?.state === 'generating' ? current.progress : undefined,
+    onLoad,
+    onError,
+  };
 }
 
 function withParam(url: string, key: string, value: string): string {

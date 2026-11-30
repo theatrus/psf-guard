@@ -136,3 +136,49 @@ export function sliderValueAt(control: SliderControl, position: number): number 
   const rounded = control.step > 0 ? Math.round(value / control.step) * control.step : value;
   return Number(Math.min(control.max, Math.max(control.min, rounded)).toFixed(6));
 }
+
+/** A key that moves a slider, as the keys of a native range input move it. */
+export type SliderKey =
+  | 'ArrowLeft' | 'ArrowDown' | 'ArrowRight' | 'ArrowUp'
+  | 'PageDown' | 'PageUp' | 'Home' | 'End';
+
+const SLIDER_KEYS: Record<SliderKey, { up: boolean; positions: number }> = {
+  ArrowLeft: { up: false, positions: 1 },
+  ArrowDown: { up: false, positions: 1 },
+  ArrowRight: { up: true, positions: 1 },
+  ArrowUp: { up: true, positions: 1 },
+  // A tenth of the track.
+  PageDown: { up: false, positions: 100 },
+  PageUp: { up: true, positions: 100 },
+  // The ends of the range.
+  Home: { up: false, positions: 1000 },
+  End: { up: true, positions: 1000 },
+};
+
+/** Whether `key` moves a slider. */
+export function isSliderKey(key: string): key is SliderKey {
+  return key in SLIDER_KEYS;
+}
+
+/**
+ * The value a slider that goes by ratio takes when `key` is pressed at
+ * `value`. An arrow moves to the next value the control's step allows, so a
+ * press always changes the value until the end of the range. One position
+ * of the track is often less than one step, and a move by position alone
+ * would round back to the value it started from.
+ */
+export function sliderValueAfterKey(control: SliderControl, value: number, key: SliderKey): number {
+  if (key === 'Home') return control.min;
+  if (key === 'End') return control.max;
+  const { up, positions } = SLIDER_KEYS[key];
+  const from = sliderPosition(control, value);
+  const beyond = (candidate: number) => (up ? candidate > value : candidate < value);
+  const jump = sliderValueAt(control, from + (up ? positions : -positions));
+  if (positions > 1 && beyond(jump)) return jump;
+  for (let position = from + (up ? 1 : -1); position >= 0 && position <= 1000; position += up ? 1 : -1) {
+    const candidate = sliderValueAt(control, position);
+    if (beyond(candidate)) return candidate;
+  }
+  const end = up ? control.max : control.min;
+  return beyond(end) ? end : value;
+}

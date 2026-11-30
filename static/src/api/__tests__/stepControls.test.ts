@@ -8,6 +8,7 @@ import {
   RANGE_MASK_CONTROLS,
   STEP_OPERATIONS,
   formatSliderValue,
+  sliderValueAfterKey,
   sliderPosition,
   sliderValueAt,
   stepControl,
@@ -67,5 +68,59 @@ describe('stepControls', () => {
     const exposure = stepControl('Tone and color', 'exposure') as SliderControl;
     expect(sliderValueAt(exposure, 500)).toBe(0);
     expect(sliderPosition(exposure, exposure.max)).toBe(1000);
+  });
+
+  it('changes every slider that goes by ratio on each arrow key, to the end of its range', () => {
+    const sliders: [string, SliderControl][] = [];
+    const take = (where: string, control: { kind: string }) => {
+      const slider = control as SliderControl;
+      if (slider.kind === 'slider' && slider.by_ratio && slider.min > 0) sliders.push([where, slider]);
+    };
+    for (const operation of STEP_OPERATIONS) {
+      for (const control of stepControls(operation)) take(`${operation} ${control.id}`, control);
+    }
+    for (const control of [...LAYER_CONTROLS, OPACITY_CONTROL, ...PICTURE_CONTROLS, ...RANGE_MASK_CONTROLS]) {
+      take(control.id, control);
+    }
+    expect(sliders.map(([where]) => where)).toEqual(expect.arrayContaining([
+      'Stretch core_compression/scale',
+      'Stretch core_compression/threshold',
+      'Background extraction config/model/scale',
+    ]));
+    for (const [where, control] of sliders) {
+      // Every value the control's step allows is one a key can reach.
+      const steps = Math.round((control.max - control.min) / control.step) + 2;
+      for (const [key, end] of [['ArrowRight', control.max], ['ArrowLeft', control.min]] as const) {
+        let value = key === 'ArrowRight' ? control.min : control.max;
+        let presses = 0;
+        while (value !== end) {
+          const next = sliderValueAfterKey(control, value, key);
+          expect(key === 'ArrowRight' ? next > value : next < value, `${where} ${key} at ${value}`).toBe(true);
+          expect(next).toBeGreaterThanOrEqual(control.min);
+          expect(next).toBeLessThanOrEqual(control.max);
+          value = next;
+          presses += 1;
+          expect(presses, `${where} ${key}`).toBeLessThanOrEqual(steps);
+        }
+        expect(sliderValueAfterKey(control, end, key), `${where} ${key} at the end`).toBe(end);
+      }
+      // A value the server holds between two steps moves off it as well.
+      const between = control.min + control.step * 1.5;
+      expect(sliderValueAfterKey(control, between, 'ArrowUp')).toBeGreaterThan(between);
+      expect(sliderValueAfterKey(control, between, 'ArrowDown')).toBeLessThan(between);
+      expect(sliderValueAfterKey(control, between, 'Home')).toBe(control.min);
+      expect(sliderValueAfterKey(control, between, 'End')).toBe(control.max);
+      const middle = sliderValueAt(control, 500);
+      expect(sliderValueAfterKey(control, middle, 'PageUp')).toBeGreaterThan(sliderValueAfterKey(control, middle, 'ArrowUp'));
+      expect(sliderValueAfterKey(control, middle, 'PageDown')).toBeLessThan(sliderValueAfterKey(control, middle, 'ArrowDown'));
+    }
+  });
+
+  it('shows why a move by one position of the track is not enough', () => {
+    // The fault the keys had: one position on from here is the same value.
+    const size = stepControl('Stretch', 'core_compression/scale') as SliderControl;
+    const at = sliderPosition(size, 8);
+    expect(sliderValueAt(size, at + 1)).toBe(8);
+    expect(sliderValueAfterKey(size, 8, 'ArrowRight')).toBe(9);
   });
 });

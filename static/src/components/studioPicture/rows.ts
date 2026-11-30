@@ -1,4 +1,4 @@
-import type { StudioExportStatus, StudioTreeRow } from '../../api/types';
+import type { GenerationProgress, StudioTreeRow } from '../../api/types';
 
 /** Whether a row is the head of an input's group: the row that folds it. */
 export function isInputHead(row: StudioTreeRow): boolean {
@@ -10,8 +10,10 @@ export function isLayerRow(row: StudioTreeRow): boolean {
   return typeof row.row === 'object' && row.row !== null && 'layer' in row.row;
 }
 
-const STAGES: Record<NonNullable<StudioExportStatus['stage']>, string> = {
-  queued: 'Waiting for its turn',
+// Queued and waiting are different: a queued picture has its place in the
+// job line, and a waiting one needs the channel stacks first.
+const STAGES: Record<NonNullable<GenerationProgress['stage']>, string> = {
+  queued: 'Queued',
   waiting_for_channels: 'Waiting for the channel stacks',
   preparing: 'Preparing the picture',
   running_tools: 'Running tools',
@@ -19,7 +21,7 @@ const STAGES: Record<NonNullable<StudioExportStatus['stage']>, string> = {
 };
 
 /** What the server is doing for a render or an export, in a few words. */
-export function stageWords(status: Pick<StudioExportStatus, 'stage' | 'detail' | 'percent'> | undefined): string {
+export function stageWords(status: GenerationProgress | undefined): string {
   if (!status?.stage) return '';
   const words = status.detail ? `${STAGES[status.stage]}: ${status.detail}` : STAGES[status.stage];
   return status.percent !== undefined ? `${words}, ${status.percent}%` : words;

@@ -4147,7 +4147,11 @@ export const apiClient = {
           d.size,
         )
         : apiClient.getStudioRenderStatus(dbId, d.documentId, d.revision, d.size))
-        .then((status): GenerationStatus => ({ state: status.state, error: status.error }))
+        .then((status): GenerationStatus => ({
+          state: status.state,
+          error: status.error,
+          progress: { stage: status.stage, detail: status.detail, percent: status.percent },
+        }))
         .catch((error: unknown): GenerationStatus => {
           // A refusal with a message reaches here as an Error whose cause
           // is the response: see the response interceptor.
@@ -4156,7 +4160,11 @@ export const apiClient = {
             && cause.response !== undefined
             && cause.response.status >= 400 && cause.response.status < 500;
           return refused
-            ? { state: 'error', error: cause.response?.data?.error ?? cause.message }
+            ? {
+              state: 'error',
+              error: cause.response?.data?.error ?? cause.message,
+              refused: cause.response?.status,
+            }
             : { state: 'generating' };
         })));
     // An unavailable endpoint must not stall unrelated previews in this batch.

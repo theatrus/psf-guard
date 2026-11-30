@@ -88,6 +88,33 @@ describe('previewPoll coordinator', () => {
     expect(b).toHaveBeenCalledTimes(1);
   });
 
+  it('hands what the server is doing to a subscriber on each poll, on the one shared timer', async () => {
+    const picture: PreviewDescriptor = {
+      kind: 'studio_render', documentId: 'doc', draft: 'a'.repeat(64), place: '"final"', size: 'screen',
+    };
+    let percent = 0;
+    respondWith(() => ({ state: 'generating', progress: { stage: 'rendering', percent: (percent += 20) } }));
+    const onProgress = vi.fn();
+    registerPending('db1', picture, { onReady: vi.fn(), onError: vi.fn(), onProgress });
+    // A subscriber without onProgress is left alone.
+    registerPending('db1', picture, { onReady: vi.fn(), onError: vi.fn() });
+
+    await vi.advanceTimersByTimeAsync(50);
+    expect(onProgress).toHaveBeenLastCalledWith({ stage: 'rendering', percent: 20 });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(onProgress).toHaveBeenLastCalledWith({ stage: 'rendering', percent: 40 });
+    // One request for each tick, whoever listens.
+    expect(statusSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells a subscriber which HTTP status refused the status request', async () => {
+    respondWith(() => ({ state: 'error', error: 'gone', refused: 404 }));
+    const onError = vi.fn();
+    registerPending('db1', preview(1), { onReady: vi.fn(), onError });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(onError).toHaveBeenCalledWith('gone', 404);
+  });
+
   it('reports terminal errors via onError', async () => {
     respondWith(() => ({ state: 'error', error: 'source file not found' }));
     const onReady = vi.fn();
