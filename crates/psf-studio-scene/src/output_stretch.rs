@@ -195,7 +195,7 @@ impl ResolvedChains {
 
 /// Whether a stretch needs the whole image, as the layered stretches do:
 /// the store stretches the plane, and the canvas draws it as it is.
-pub(crate) fn needs_image(model: &StretchModel) -> bool {
+pub fn needs_image(model: &StretchModel) -> bool {
     matches!(
         model,
         StretchModel::Layered(_) | StretchModel::LayeredHdr(_)

@@ -4284,6 +4284,9 @@ dependencies = [
  "half",
  "psf-studio-core",
  "seiza-compose",
+ "seiza-stretch",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

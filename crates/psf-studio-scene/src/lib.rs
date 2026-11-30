@@ -16,5 +16,24 @@
 //! `scripts/check-studio-scene-deps.sh` fails when the crate's dependency
 //! tree, with every feature on, contains one of those crates.
 
+// The document model, under the names the modules here were written with.
+use psf_studio_core::{image_steps, studio as studio_model};
+
+/// What the canvas draws, and the Seiza picture it becomes.
+pub mod canvas;
+/// The Color mixer and Color grading steps' settings.
+pub mod color_steps;
+/// Planes worked out from the whole image.
+pub mod derived;
+/// The Multiscale HDR and HDR to SDR steps' settings.
+pub mod multiscale_step;
+/// The output stretches of the combined picture.
+pub mod output_stretch;
+/// A tile store as a source of tiles, and its bands.
+pub mod store_tiles;
 /// The tile pyramid of a document, and a source of its tiles.
 pub mod tiles;
+/// The Tone curve step's settings, and what its editor does to them.
+pub mod tone_curve_step;
+/// The Tone and color step's settings.
+pub mod tone_step;
