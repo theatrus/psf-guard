@@ -292,17 +292,17 @@ impl Studio {
     }
 
     /// The strokes shown over the image while a brush is in hand: the
-    /// selected row's mask.
+    /// selected row's mask. Its gradients are shown by their guides.
     fn selected_strokes(&self) -> Vec<Segment> {
         if let Some(layer) = self.selected_layer() {
-            return layer_strokes(layer);
+            return stroke_segments(layer_strokes(layer));
         }
         if let Some(mask) = self.selected_mask() {
             return mask.touch_ups.iter().flat_map(segments).collect();
         }
         self.selected_step()
             .and_then(|id| self.document.step(id))
-            .map(|(_, step)| step_strokes(step))
+            .map(|(_, step)| stroke_segments(step_strokes(step)))
             .unwrap_or_default()
     }
 
@@ -400,13 +400,11 @@ impl Studio {
             .unwrap_or([0.0, 0.0, width as f32, height as f32]);
         let (patches, size) = picture_patches(rect);
         let size = size as usize;
-        let parts: Vec<seiza_compose::picture::MaskPart> =
-            strokes.iter().copied().map(Into::into).collect();
         let covers: Vec<f32> = patches
             .iter()
             .flat_map(|origin| {
                 seiza_compose::render::paint_mask(
-                    &parts,
+                    &strokes,
                     seiza_compose::ReferenceRegion {
                         x: origin[0] as usize,
                         y: origin[1] as usize,
@@ -656,18 +654,22 @@ impl Studio {
         if let Some((_, step)) = self.selected_step().and_then(|id| self.document.step(id))
             && let StepKind::Heal { offset, .. } = &step.kind
         {
-            overlay.extend(step_strokes(step).into_iter().map(|segment| Segment {
-                from: [
-                    segment.from[0] + offset[0] as f32,
-                    segment.from[1] + offset[1] as f32,
-                ],
-                to: [
-                    segment.to[0] + offset[0] as f32,
-                    segment.to[1] + offset[1] as f32,
-                ],
-                value: 0.5,
-                ..segment
-            }));
+            overlay.extend(
+                stroke_segments(step_strokes(step))
+                    .into_iter()
+                    .map(|segment| Segment {
+                        from: [
+                            segment.from[0] + offset[0] as f32,
+                            segment.from[1] + offset[1] as f32,
+                        ],
+                        to: [
+                            segment.to[0] + offset[0] as f32,
+                            segment.to[1] + offset[1] as f32,
+                        ],
+                        value: 0.5,
+                        ..segment
+                    }),
+            );
         }
         let wipe = (self.split == Split::Wipe).then_some(self.wipe);
         let (crop, turn, crop_marks) = self.crop_shown();
@@ -1996,6 +1998,18 @@ impl Render for Studio {
             .children(view_stretch)
             .children(server_panel)
     }
+}
+
+/// The brush strokes among a mask's parts, as the segments the canvas
+/// draws over the image. A gradient is not a segment.
+fn stroke_segments(parts: Vec<seiza_compose::picture::MaskPart>) -> Vec<Segment> {
+    parts
+        .into_iter()
+        .filter_map(|part| match part {
+            seiza_compose::picture::MaskPart::Stroke(segment) => Some(segment),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -419,10 +419,10 @@ mod tests {
         assert_eq!(clipped.masks[own].len(), 2);
         assert!(clipped.masks[own]
             .iter()
-            .all(|segment| segment.value == 1.0 && segment.blend == SegmentBlend::Raise));
+            .all(|segment| segment.value() == 1.0 && segment.blend() == SegmentBlend::Raise));
         assert!(clipped.masks[base]
             .iter()
-            .all(|segment| segment.value == 0.4 && segment.blend == SegmentBlend::Raise));
+            .all(|segment| segment.value() == 0.4 && segment.blend() == SegmentBlend::Raise));
         // The base's own mask view has its strokes and no clip.
         let base_view = draw(&document, ids[0]);
         assert!(base_view.layers[0].mask.is_some() && base_view.layers[0].clip.is_none());

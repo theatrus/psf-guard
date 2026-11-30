@@ -1,5 +1,6 @@
 use super::{
-    FileStamp, HealSurface, Junction, JunctionState, PaintedMask, Stroke, StrokeMode, StudioError,
+    FileStamp, HealSurface, Junction, JunctionState, MaskGradient, PaintedMask, Stroke, StrokeMode,
+    StudioError,
 };
 use crate::image_steps::{Accepts, Domain};
 use serde::{Deserialize, Serialize};
@@ -1636,7 +1637,7 @@ impl Document {
         let pop = |record: &mut Option<MaskRecord>| match record {
             Some(MaskRecord::Painted(mask)) => {
                 let removed = mask.strokes.pop().is_some();
-                if mask.strokes.is_empty() {
+                if mask.is_empty() {
                     *record = None;
                 }
                 removed
@@ -1654,7 +1655,7 @@ impl Document {
                     // The strokes painted behind a shared mask go first.
                     if let Some(too) = &mut layer.painted_too {
                         let removed = too.strokes.pop().is_some();
-                        if too.strokes.is_empty() {
+                        if too.is_empty() {
                             layer.painted_too = None;
                         }
                         return removed;
@@ -1765,6 +1766,7 @@ impl Document {
                 *mask = Some(MaskRecord::Painted(PaintedMask {
                     strokes: vec![stroke],
                     blur: 0.0,
+                    gradients: Vec::new(),
                 }));
             }
             Some(_) => {
@@ -1867,6 +1869,7 @@ impl Document {
                     *too = Some(PaintedMask {
                         strokes: vec![stroke],
                         blur: 0.0,
+                        gradients: Vec::new(),
                     });
                 }
             },
@@ -1884,10 +1887,153 @@ impl Document {
                 *mask = Some(MaskRecord::Painted(PaintedMask {
                     strokes: vec![stroke],
                     blur: 0.0,
+                    gradients: Vec::new(),
                 }));
             }
         }
         Ok(())
+    }
+
+    /// Changes the painted mask of the layer or the step `id` and returns
+    /// what `edit` returns. With `start`, a layer or a step with no mask
+    /// gets an empty painted mask first. A mask left with neither a
+    /// gradient nor a stroke is removed. Behind a layer's shared mask, the
+    /// mask changed is the one painted as well.
+    fn edit_painted_mask<R>(
+        &mut self,
+        id: Uuid,
+        start: bool,
+        edit: impl FnOnce(&mut PaintedMask) -> R,
+    ) -> Result<R, StudioError> {
+        fn in_record<R>(
+            record: &mut Option<MaskRecord>,
+            start: bool,
+            what: &str,
+            edit: impl FnOnce(&mut PaintedMask) -> R,
+        ) -> Result<R, StudioError> {
+            if record.is_none() && start {
+                *record = Some(MaskRecord::Painted(PaintedMask::default()));
+            }
+            let result = match record {
+                Some(MaskRecord::Painted(mask)) => {
+                    let result = edit(mask);
+                    (result, mask.is_empty())
+                }
+                None => {
+                    return Err(StudioError::Document(format!(
+                        "the {what} has no painted mask"
+                    )))
+                }
+                Some(_) => {
+                    return Err(StudioError::Document(format!(
+                        "the {what} has another kind of mask; remove it before adding a gradient"
+                    )))
+                }
+            };
+            if result.1 {
+                *record = None;
+            }
+            Ok(result.0)
+        }
+        if let Some(layer) = self.layer_mut(id) {
+            if !matches!(layer.mask, Some(MaskRecord::Shared { .. })) {
+                return in_record(&mut layer.mask, start, "layer", edit);
+            }
+            if layer.painted_too.is_none() && !start {
+                return Err(StudioError::Document(
+                    "the layer has no painted mask".to_string(),
+                ));
+            }
+            let mask = layer.painted_too.get_or_insert_with(PaintedMask::default);
+            let result = edit(mask);
+            if mask.is_empty() {
+                layer.painted_too = None;
+            }
+            return Ok(result);
+        }
+        let (stage, step) = self.step_mut(id).ok_or_else(|| {
+            StudioError::Document("the layer or the step is not in the document".to_string())
+        })?;
+        if !stage.allows_manual_edits() {
+            return Err(StudioError::Document(format!(
+                "manual edits are not allowed in the {stage} stage"
+            )));
+        }
+        if matches!(step.kind, StepKind::Heal { .. }) {
+            return Err(StudioError::Document(
+                "a heal is limited by its own stroke and takes no gradient".to_string(),
+            ));
+        }
+        in_record(&mut step.mask, start, "step", edit)
+    }
+
+    /// Adds a gradient to the painted mask of the layer or the step `id`,
+    /// starting the mask if there is none, and returns the gradient's
+    /// place among the mask's gradients. A range mask is refused. A
+    /// gradient that subtracts is refused where there is no mask: the
+    /// layer or the step applies everywhere, and a new mask would start
+    /// empty and hide it.
+    pub fn add_mask_gradient(
+        &mut self,
+        id: Uuid,
+        gradient: MaskGradient,
+    ) -> Result<usize, StudioError> {
+        if gradient.mode == StrokeMode::Subtract && self.mask_gradients(id).is_none() {
+            return Err(StudioError::Document(
+                "there is no painted mask to take a gradient away from".to_string(),
+            ));
+        }
+        self.edit_painted_mask(id, true, |mask| {
+            mask.gradients.push(gradient);
+            mask.gradients.len() - 1
+        })
+    }
+
+    /// Replaces the gradient at `index` of the painted mask of the layer or
+    /// the step `id`.
+    pub fn set_mask_gradient(
+        &mut self,
+        id: Uuid,
+        index: usize,
+        gradient: MaskGradient,
+    ) -> Result<(), StudioError> {
+        self.edit_painted_mask(id, false, |mask| {
+            mask.gradients
+                .get_mut(index)
+                .map(|held| *held = gradient)
+                .ok_or_else(|| StudioError::Document("the mask has no such gradient".to_string()))
+        })?
+    }
+
+    /// Removes the gradient at `index` of the painted mask of the layer or
+    /// the step `id`, and the mask with it when nothing else is painted.
+    pub fn remove_mask_gradient(&mut self, id: Uuid, index: usize) -> Result<(), StudioError> {
+        self.edit_painted_mask(id, false, |mask| {
+            if index < mask.gradients.len() {
+                mask.gradients.remove(index);
+                Ok(())
+            } else {
+                Err(StudioError::Document(
+                    "the mask has no such gradient".to_string(),
+                ))
+            }
+        })?
+    }
+
+    /// The gradients of the painted mask of the layer or the step `id`.
+    /// `None` when it has no painted mask.
+    pub fn mask_gradients(&self, id: Uuid) -> Option<&[MaskGradient]> {
+        if let Some(layer) = self.layers().iter().find(|layer| layer.id == id) {
+            return match (&layer.mask, &layer.painted_too) {
+                (Some(MaskRecord::Painted(mask)), _) => Some(&mask.gradients),
+                (Some(MaskRecord::Shared { .. }), Some(mask)) => Some(&mask.gradients),
+                _ => None,
+            };
+        }
+        match &self.step(id)?.1.mask {
+            Some(MaskRecord::Painted(mask)) => Some(&mask.gradients),
+            _ => None,
+        }
     }
 
     /// Takes a step out of the document and returns it. An adjustment
