@@ -454,6 +454,13 @@ where
 /// Each input's stretches, in order.
 type InputStretches = BTreeMap<StackColorRole, Vec<StackStretchRequest>>;
 
+/// Whether preparing `document` reads the stacks' clipping maps: only its
+/// continuum subtraction does. A document whose setup cannot be read is
+/// taken to need them.
+pub fn subtracts_continuum(document: &Document) -> bool {
+    continuum_and_stretches(document).map_or(true, |(emission, _)| emission.is_some())
+}
+
 /// The document's continuum subtraction, when it has one, and each input's
 /// stretches, as its color setup gives them.
 fn continuum_and_stretches(
@@ -1934,6 +1941,23 @@ mod tests {
         let mut rebuilt = stack.stack();
         rebuilt.key.push_str(":rebuilt");
         assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+    }
+
+    /// Only a picture with continuum subtraction reads the clipping maps,
+    /// so only it needs them downloaded.
+    #[test]
+    fn only_continuum_subtraction_needs_the_clipping_maps() {
+        let with = crate::studio::document_from_color_setup(
+            "Lines",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "oiii"],
+        )
+        .unwrap();
+        assert!(subtracts_continuum(&with));
+        let without =
+            crate::studio::document_from_color_setup("RGB", &serde_json::json!({}), &["red"])
+                .unwrap();
+        assert!(!subtracts_continuum(&without));
     }
 
     /// A clipping map whose file is cut short counts as no map when the

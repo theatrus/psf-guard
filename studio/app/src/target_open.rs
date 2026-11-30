@@ -338,6 +338,16 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     // The stacks downloaded before, which are not downloaded again.
     let kept = kept_identities(&folder);
+    // A stack's clipping map is as large as the stack, and only continuum
+    // subtraction reads it: it is downloaded for a picture that has the
+    // step, also for a stack downloaded before the step was added.
+    let needs_maps = {
+        let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+        let saved = open.document.is_file().then_some(open.document.as_path());
+        picture_document(&title, &roles, saved).map_or(true, |document| {
+            psf_studio_core::prepare::subtracts_continuum(&document)
+        })
+    };
 
     let mut downloaded = 0;
     for (at, stack) in stacks.iter().enumerate() {
@@ -345,38 +355,25 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
             return Err("stopped".to_string());
         }
         let path = folder.join(stack.file());
-        if kept.contains(&stack.identity()) && path.is_file() {
-            continue;
-        }
-        // Another picture's copy of the same build serves as well.
-        if let Some(other) = kept_elsewhere(&folder, stack)
-            && share_file(&other.join(stack.file()), &path).is_ok()
-        {
-            let clipped = stack.clipped_file();
-            if other.join(&clipped).is_file() {
-                let _ = share_file(&other.join(&clipped), &folder.join(&clipped));
-            } else {
-                let _ = std::fs::remove_file(folder.join(&clipped));
+        let clipped = folder.join(stack.clipped_file());
+        let progress_of = |what: String| {
+            move |bytes: u64, total: Option<u64>| {
+                set_line(
+                    run,
+                    &match total {
+                        Some(total) if total > 0 => format!(
+                            "Downloading {what} ({:.0} of {:.0} MB) ({:.0}%)",
+                            megabytes(bytes),
+                            megabytes(total),
+                            bytes as f64 / total as f64 * 100.0
+                        ),
+                        _ => format!("Downloading {what} ({:.0} MB)", megabytes(bytes)),
+                    },
+                );
+                !stopped()
             }
-            continue;
-        }
-        let place = format!("{} stack, {} of {}", stack.filter, at + 1, stacks.len());
-        let progress = |bytes: u64, total: Option<u64>| {
-            set_line(
-                run,
-                &match total {
-                    Some(total) if total > 0 => format!(
-                        "Downloading the {place} ({:.0} of {:.0} MB) ({:.0}%)",
-                        megabytes(bytes),
-                        megabytes(total),
-                        bytes as f64 / total as f64 * 100.0
-                    ),
-                    _ => format!("Downloading the {place} ({:.0} MB)", megabytes(bytes)),
-                },
-            );
-            !stopped()
         };
-        let part = |file: &str, path: &Path| {
+        let part = |file: &str, path: &Path, what: String| {
             client.download_stack_file(
                 &open.database,
                 &stack.job,
@@ -384,19 +381,40 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
                 file,
                 &stack.revision,
                 path,
-                &progress,
+                &progress_of(what),
             )
         };
-        if part("fits", &path).map_err(said)?.is_none() {
-            return Err(format!("the server has no {} stack", stack.filter));
+        let place = format!("{} stack, {} of {}", stack.filter, at + 1, stacks.len());
+        if !(kept.contains(&stack.identity()) && path.is_file()) {
+            // Another picture's copy of the same build serves as well.
+            if let Some(other) = kept_elsewhere(&folder, stack)
+                && share_file(&other.join(stack.file()), &path).is_ok()
+            {
+                let other_map = other.join(stack.clipped_file());
+                if other_map.is_file() {
+                    let _ = share_file(&other_map, &clipped);
+                } else {
+                    let _ = std::fs::remove_file(&clipped);
+                }
+            } else {
+                if part("fits", &path, format!("the {place}"))
+                    .map_err(said)?
+                    .is_none()
+                {
+                    return Err(format!("the server has no {} stack", stack.filter));
+                }
+                // A map kept from an earlier build is not this stack's.
+                let _ = std::fs::remove_file(&clipped);
+                downloaded += 1;
+            }
         }
-        // Where the stack's frames clipped, for continuum subtraction. A
-        // map kept from an earlier build is not this stack's.
-        let clipped = folder.join(stack.clipped_file());
-        if !matches!(part("clipped", &clipped), Ok(Some(_))) {
-            let _ = std::fs::remove_file(&clipped);
+        // Where the stack's frames clipped, for continuum subtraction.
+        if needs_maps && !clipped.is_file() {
+            let what = format!("where the {place} clipped");
+            if !matches!(part("clipped", &clipped, what), Ok(Some(_))) {
+                let _ = std::fs::remove_file(&clipped);
+            }
         }
-        downloaded += 1;
     }
     if stopped() {
         return Err("stopped".to_string());
