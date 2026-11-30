@@ -543,7 +543,7 @@ pub(crate) fn readiness<H: ToolHost + ?Sized>(
     host: &H,
 ) -> Readiness {
     let store_key = prepared_store_key(&plan.store);
-    let late = psf_studio_scene::late_tools::late_steps(document, &plan.store)
+    let steps: Vec<LateStep> = psf_studio_scene::late_tools::late_steps(document, &plan.store)
         .into_iter()
         .filter(|step| step.enabled)
         .collect();

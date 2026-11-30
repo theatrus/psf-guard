@@ -707,6 +707,14 @@ fn prepare(
         let Some(late) = readiness.late.into_iter().find(|late| !late.present) else {
             return Ok(());
         };
+        // The first tool without a result cannot run here: no tool after
+        // it runs either. A later tool's image would be without this
+        // one's result, and `run_step` keeps no result of such an image.
+        // The picture is rendered without them, and the readiness lists
+        // each with the reason.
+        if late.unavailable.is_some() {
+            return Ok(());
+        }
         if tried.contains(&late.step.identity) {
             return Err(format!("{} ran but left no result", late.step.words));
         }
@@ -963,8 +971,8 @@ fn run_tool(
                 Running::Tool(tool, share) => tell(tool, Some(percent_of(share))),
             },
         )
-    })
-}
         // A tool that did not run says why: what stopped it, or which
         // part of its image is missing.
         .map_err(|not_run| not_run.to_string())
+    })
+}
