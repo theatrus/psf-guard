@@ -42,6 +42,9 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// How often Studio asks the server for the open picture's newest revision
 /// while its window is in front.
 const NEWER_CHECK_EVERY: Duration = Duration::from_secs(60);
+/// The shortest time between two such checks, however often Studio's
+/// window comes to the front.
+const NEWER_CHECK_AT_LEAST: Duration = Duration::from_secs(5);
 /// What a revision saved from PSF Guard's web page records as the computer
 /// it was saved from.
 const SAVED_FROM_WEB: &str = "PSF Guard web";
@@ -202,9 +205,88 @@ impl NewerRevision {
     }
 }
 
-/// A check of the server's newest revision of a picture, on its own thread:
-/// the picture's document file, and what the server answered.
-type NewerCheck = (PathBuf, Arc<Mutex<Option<Result<DocumentRecord, Failure>>>>);
+/// A check of the server's newest revision of a picture, on its own thread.
+struct NewerCheck {
+    /// The picture's document file.
+    document: PathBuf,
+    /// How many saves had finished when the check started.
+    saves_finished: u64,
+    /// What the server answered.
+    answer: Arc<Mutex<Option<Result<DocumentRecord, Failure>>>>,
+}
+
+/// When the server is next asked for the open picture's newest revision.
+#[derive(Default)]
+struct NewerSchedule {
+    /// When a check was last due or last answered, whether or not a
+    /// request went out.
+    checked_at: Option<Instant>,
+    /// Whether a check is wanted once [`NEWER_CHECK_AT_LEAST`] has passed:
+    /// the window came to the front, or an answer was dropped.
+    soon: bool,
+    /// Whether Studio's window was in front at the last look.
+    was_in_front: bool,
+}
+
+impl NewerSchedule {
+    /// Notes whether Studio's window is in front now.
+    fn saw_front(&mut self, in_front: bool) {
+        self.soon |= in_front && !self.was_in_front;
+        self.was_in_front = in_front;
+    }
+
+    /// Whether to ask the server now. `busy` is a check or a save under
+    /// way.
+    ///
+    /// A check that is due counts as made from `now`, before the caller
+    /// looks anything up. When the caller then finds nothing to ask with,
+    /// such as no kept token, it looks again after the interval and not at
+    /// every call.
+    fn begin(&mut self, now: Instant, in_front: bool, busy: bool) -> bool {
+        let due = self.checked_at.is_none_or(|at| {
+            let since = now.saturating_duration_since(at);
+            since >= NEWER_CHECK_EVERY || (self.soon && since >= NEWER_CHECK_AT_LEAST)
+        });
+        if !in_front || busy || !due {
+            return false;
+        }
+        self.checked_at = Some(now);
+        self.soon = false;
+        true
+    }
+
+    /// Notes that a check was answered at `now`. The interval runs from
+    /// the answer, and the window coming to the front while the check
+    /// waited asks for no second check: answering a Keychain prompt brings
+    /// the window to the front.
+    fn answered(&mut self, now: Instant) {
+        self.checked_at = Some(now);
+        self.soon = false;
+    }
+
+    /// Asks for another check once [`NEWER_CHECK_AT_LEAST`] has passed.
+    fn ask_again_soon(&mut self) {
+        self.soon = true;
+    }
+}
+
+/// Whether the answer to a check can show a change made elsewhere to the
+/// open picture. An answer taken while a save runs, or after a save
+/// finished since the check started, may hold the revision Studio's own
+/// save made, before that save's result is written to the link.
+///
+/// - `same_picture`: the picture the check was for is still open.
+/// - `save_running`: a save is under way.
+/// - `saves_when_asked`, `saves_now`: how many saves had finished when the
+///   check started, and have now.
+fn answer_stands(
+    same_picture: bool,
+    save_running: bool,
+    saves_when_asked: u64,
+    saves_now: u64,
+) -> bool {
+    same_picture && !save_running && saves_when_asked == saves_now
+}
 
 /// What a save on its own thread came to.
 type Outcome = Result<(DocumentRecord, String), SaveFailure>;
@@ -241,10 +323,11 @@ pub(super) struct ServerSave {
     pub newer: Option<NewerRevision>,
     /// A check of the server's newest revision under way.
     newer_check: Option<NewerCheck>,
-    /// When the server was last asked for the newest revision.
-    newer_checked_at: Option<Instant>,
-    /// Whether Studio's window was in front at the last look.
-    was_in_front: bool,
+    /// When the server is next asked for the newest revision.
+    newer_schedule: NewerSchedule,
+    /// How many saves have finished, so an answer to a check that a save
+    /// overlapped can be told apart.
+    saves_finished: u64,
 }
 
 /// A preview asked of the render thread: its id, when it was asked, and
@@ -633,7 +716,7 @@ impl Studio {
             // Another picture: what the server has newer is asked again.
             save.newer = None;
             save.newer_check = None;
-            save.newer_checked_at = None;
+            save.newer_schedule.checked_at = None;
             if save.preview_asked.take().is_some() {
                 self.canvas.edit(|state| state.preview = None);
             }
@@ -655,12 +738,12 @@ impl Studio {
 
     /// Asks the server for the open picture's newest revision when Studio's
     /// window comes to the front, and every [`NEWER_CHECK_EVERY`] while it
-    /// is there, and takes in the answer. A revision newer than the one
+    /// is there, and takes in the answer. Two checks are at least
+    /// [`NEWER_CHECK_AT_LEAST`] apart. A revision newer than the one
     /// this computer has is kept for the top bar to show. The open picture
     /// is not replaced: a person chooses **Open the newer version**.
     pub(super) fn follow_newer_revision(&mut self, in_front: bool) {
-        let came_to_front = in_front && !self.server_save.was_in_front;
-        self.server_save.was_in_front = in_front;
+        self.server_save.newer_schedule.saw_front(in_front);
         let Some((path, link)) = self.server_save.link.clone() else {
             return;
         };
@@ -676,51 +759,62 @@ impl Studio {
         {
             self.server_save.newer = None;
         }
-        if let Some((checked, slot)) = &self.server_save.newer_check {
-            let Some(answer) = slot.lock().expect("newer revision check").take() else {
+        let save_running = self.server_save.running.is_some();
+        if let Some(check) = &self.server_save.newer_check {
+            let Some(answer) = check.answer.lock().expect("newer revision check").take() else {
                 return;
             };
-            let same_picture = *checked == path;
+            let stands = answer_stands(
+                check.document == path,
+                save_running,
+                check.saves_finished,
+                self.server_save.saves_finished,
+            );
             self.server_save.newer_check = None;
-            // A server that cannot be reached is asked again later; the
-            // save's own state says that it cannot be reached.
-            if let (true, Ok(record)) = (same_picture, answer) {
-                self.server_save.newer = NewerRevision::of(&record, known);
+            self.server_save.newer_schedule.answered(Instant::now());
+            match answer {
+                Ok(record) if stands => {
+                    self.server_save.newer = NewerRevision::of(&record, known);
+                }
+                // The answer may be the revision Studio's own save made.
+                // The server is asked again once the save is over.
+                Ok(_) => self.server_save.newer_schedule.ask_again_soon(),
+                // A server that cannot be reached is asked again later;
+                // the save's own state says that it cannot be reached.
+                Err(_) => {}
             }
             return;
         }
         // A save under way answers with the newest revision itself.
-        if self.server_save.running.is_some() || !in_front {
-            return;
-        }
-        let due = self
+        if !self
             .server_save
-            .newer_checked_at
-            .is_none_or(|at| at.elapsed() >= NEWER_CHECK_EVERY);
-        if !(came_to_front || due) {
+            .newer_schedule
+            .begin(Instant::now(), in_front, save_running)
+        {
             return;
         }
         let Some(record) = self.server_record(&link.server) else {
             return;
         };
-        let token = if record.signs_in {
-            match kept_token(&record.address) {
-                Some(token) => Some(token),
-                None => return,
-            }
-        } else {
-            None
-        };
-        let client = Client::new(&record.address, token);
-        let slot = Arc::new(Mutex::new(None));
-        let filled = slot.clone();
+        let answer = Arc::new(Mutex::new(None));
+        let filled = answer.clone();
         let database = link.database.clone();
+        // The token is read on the thread: the Keychain can take a while
+        // to answer, and can ask the person for access.
         std::thread::spawn(move || {
-            let answer = client.document_record(&database, &id);
+            let token = record.signs_in.then(|| kept_token(&record.address));
+            let answer = match token {
+                Some(None) => Err(Failure::SignedOut),
+                token => Client::new(&record.address, token.flatten())
+                    .document_record(&database, &id),
+            };
             *filled.lock().expect("newer revision check") = Some(answer);
         });
-        self.server_save.newer_check = Some((path, slot));
-        self.server_save.newer_checked_at = Some(Instant::now());
+        self.server_save.newer_check = Some(NewerCheck {
+            document: path,
+            saves_finished: self.server_save.saves_finished,
+            answer,
+        });
     }
 
     /// The line that says the server has a newer revision of the open
@@ -983,6 +1077,7 @@ impl Studio {
         let Some(running) = self.server_save.running.take() else {
             return;
         };
+        self.server_save.saves_finished += 1;
         // The picture open now, not the link kept for the picture open
         // before: the kept link is refreshed later in the same tick.
         let open_now = self.document_path() == Some(running.document.as_path());
@@ -1691,6 +1786,98 @@ mod tests {
         link.revision = Some(1);
         assert!(is_saved(&link, "{}"));
         assert!(!is_saved(&link, "{\"edited\":true}"));
+    }
+
+    /// A check that is due is not due again at the next look, whether or
+    /// not a request went out: a missing token or server record is looked
+    /// up again only after the interval.
+    #[test]
+    fn a_due_check_is_not_due_again_until_the_interval_has_passed() {
+        let start = Instant::now();
+        let tick = Duration::from_millis(250);
+        let mut schedule = NewerSchedule::default();
+        schedule.saw_front(true);
+        assert!(schedule.begin(start, true, false));
+        // Nothing was started, as when Studio keeps no token.
+        for look in 1..20 {
+            schedule.saw_front(true);
+            assert!(!schedule.begin(start + tick * look, true, false));
+        }
+        assert!(schedule.begin(start + NEWER_CHECK_EVERY, true, false));
+        assert!(!schedule.begin(start + NEWER_CHECK_EVERY + tick, true, false));
+    }
+
+    /// The window coming to the front asks at once only when the last
+    /// check is a few seconds old, and asks after that otherwise.
+    #[test]
+    fn coming_to_the_front_asks_no_sooner_than_the_shortest_interval() {
+        let start = Instant::now();
+        let second = Duration::from_secs(1);
+        let mut schedule = NewerSchedule::default();
+        schedule.saw_front(true);
+        assert!(schedule.begin(start, true, false));
+        // To the back and to the front again a second later.
+        schedule.saw_front(false);
+        assert!(!schedule.begin(start + second, false, false));
+        schedule.saw_front(true);
+        assert!(!schedule.begin(start + second, true, false));
+        // The check it asked for goes once the shortest interval is over.
+        schedule.saw_front(true);
+        assert!(schedule.begin(start + NEWER_CHECK_AT_LEAST, true, false));
+        assert!(!schedule.begin(start + NEWER_CHECK_AT_LEAST * 2, true, false));
+        // Long after the last check, coming to the front asks at once.
+        schedule.saw_front(false);
+        schedule.saw_front(true);
+        let later = start + NEWER_CHECK_AT_LEAST * 3;
+        assert!(schedule.begin(later, true, false));
+    }
+
+    /// Nothing is asked while the window is behind, or while a check or a
+    /// save is under way. A check wanted then goes afterwards.
+    #[test]
+    fn no_check_starts_behind_other_windows_or_during_a_save() {
+        let start = Instant::now();
+        let mut schedule = NewerSchedule::default();
+        schedule.saw_front(false);
+        assert!(!schedule.begin(start, false, false));
+        schedule.saw_front(true);
+        assert!(!schedule.begin(start, true, true));
+        assert!(schedule.begin(start, true, false));
+    }
+
+    /// The window coming back to the front while a check waits for its
+    /// answer, as after a Keychain prompt, asks for no second check, and
+    /// the interval runs from the answer.
+    #[test]
+    fn an_answer_is_fresh_for_the_whole_interval() {
+        let start = Instant::now();
+        let mut schedule = NewerSchedule::default();
+        schedule.saw_front(true);
+        assert!(schedule.begin(start, true, false));
+        schedule.saw_front(false);
+        schedule.saw_front(true);
+        let answered = start + NEWER_CHECK_AT_LEAST * 4;
+        schedule.answered(answered);
+        assert!(!schedule.begin(answered + NEWER_CHECK_AT_LEAST, true, false));
+        assert!(!schedule.begin(start + NEWER_CHECK_EVERY, true, false));
+        assert!(schedule.begin(answered + NEWER_CHECK_EVERY, true, false));
+        // An answer that was dropped is asked for again soon.
+        schedule.answered(answered + NEWER_CHECK_EVERY);
+        schedule.ask_again_soon();
+        let again = answered + NEWER_CHECK_EVERY + NEWER_CHECK_AT_LEAST;
+        assert!(!schedule.begin(again - Duration::from_secs(1), true, false));
+        assert!(schedule.begin(again, true, false));
+    }
+
+    /// An answer taken while a save runs, or after a save finished since
+    /// the check started, may be the save's own revision, which is not a
+    /// change made elsewhere.
+    #[test]
+    fn an_answer_that_a_save_overlapped_is_dropped() {
+        assert!(answer_stands(true, false, 2, 2));
+        assert!(!answer_stands(true, true, 2, 2));
+        assert!(!answer_stands(true, false, 2, 3));
+        assert!(!answer_stands(false, false, 2, 2));
     }
 
     #[test]
