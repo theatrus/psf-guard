@@ -132,6 +132,18 @@ mod tests {
     use super::protocol_link;
 
     #[test]
+    fn windows_executable_embeds_the_icon_used_by_gpui() {
+        use windows_sys::Win32::{
+            System::LibraryLoader::FindResourceW, UI::WindowsAndMessaging::RT_GROUP_ICON,
+        };
+
+        // SAFETY: A null module searches this executable. Windows interprets
+        // the small pointer values as resource identifiers.
+        let icon = unsafe { FindResourceW(std::ptr::null_mut(), 1 as _, RT_GROUP_ICON) };
+        assert!(!icon.is_null(), "missing Windows icon resource 1");
+    }
+
+    #[test]
     fn protocol_handler_rejects_extra_arguments() {
         let link = "psf-studio://open?server=http%3A%2F%2Flocalhost&db=local&project=1&target=2";
         assert_eq!(

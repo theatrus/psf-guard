@@ -1,0 +1,2 @@
+// GPUI loads icon resource 1 for the window and taskbar.
+1 ICON "../icons/icon.ico"

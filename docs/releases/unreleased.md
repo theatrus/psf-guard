@@ -43,6 +43,9 @@
   **Setup** stays at the foot of the tree and no longer scrolls with the
   rows. Your pictures are unchanged, and you do not need to do anything.
 
+- PSF Studio shows its own icon in the Windows taskbar, Start menu, and
+  File Explorer.
+
 - A new stretch now starts as **Layered, HDR** in PSF Studio and in the web
   UI. In PSF Studio, a new picture's inputs start with it, where they
   started with **Layered**; with the picture's HDR off it rolls off to SDR
