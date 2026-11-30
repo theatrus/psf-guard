@@ -318,3 +318,33 @@ fn the_stars_part_starts_open_and_stays_folded_once_folded() {
     folds.stars_folded = true;
     assert_eq!(stars(&folds), 0);
 }
+
+/// The selected row is always listed: with a row of the stars selected,
+/// the Stars part is listed although a person folded it, as an input with
+/// a selected row stays open.
+#[test]
+fn the_stars_part_stays_open_while_a_row_of_it_is_selected() {
+    let document = document(&["ha", "oiii", "sii", "ha@stars"]);
+    let folds = TreeFolds {
+        stars_folded: true,
+        ..TreeFolds::default()
+    };
+    for selected in [
+        Row::Input("ha@stars".to_string()),
+        Row::InputStack("ha@stars".to_string()),
+    ] {
+        assert!(!folds.stars_are_folded(&selected));
+        let rows = tree_rows(&document, &selected, &folds);
+        assert!(
+            rows.iter()
+                .any(|listed| listed.section == TreeSection::Stars && listed.row == selected),
+            "{selected:?} is not listed"
+        );
+    }
+    // A selected row of an input leaves the part folded.
+    let selected = Row::InputStack("ha".to_string());
+    assert!(folds.stars_are_folded(&selected));
+    assert!(tree_rows(&document, &selected, &folds)
+        .iter()
+        .all(|listed| listed.section != TreeSection::Stars));
+}

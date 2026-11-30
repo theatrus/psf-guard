@@ -233,7 +233,7 @@ impl Studio {
             let cancel = super::local_tools::cancel_of(run);
             for step in &pending {
                 if super::tools::is_stopped(run) {
-                    return Err("stopped".to_string());
+                    return Err(psf_studio_core::tools::host::STOPPED.to_string());
                 }
                 // The shared crate renders the image the tool takes, as
                 // the steps before it leave it, and runs the tool on it:
@@ -260,7 +260,12 @@ impl Studio {
                         super::tools::set_line(run, &line);
                     },
                 )
-                .map_err(|error| format!("{}: {error}", step.words))?;
+                // A tool that did not run says why: a person stopped it,
+                // or its image lacks a tool's result or a layer's file.
+                .map_err(|not_run| match not_run {
+                    NotRun::Stopped => not_run.to_string(),
+                    _ => format!("{}: {not_run}", step.words),
+                })?;
             }
             Ok(())
         });

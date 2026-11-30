@@ -1122,7 +1122,7 @@ impl StoreTiles {
         let mut y = 0;
         while y < shape.height {
             if stop() {
-                return Err("it was stopped".to_string());
+                return Err(crate::render::STOPPED.to_string());
             }
             let rows = strip.min(shape.height - y);
             let samples = level

@@ -643,6 +643,82 @@ fn not_run(step: &StepRecord, on: Option<&str>) -> String {
     }
 }
 
+/// The words for a layer whose file the canvas does not have.
+fn file_not_there(layer: &LayerRecord, file: &crate::studio_model::LayerFile) -> String {
+    format!("{} ({})", layer.name, file.name)
+}
+
+/// A part of a picture that is left out only until it arrives: its absence
+/// is not recorded in the document or in the store, so the same document
+/// and store draw another picture once it is there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Awaited {
+    /// A tool step after the Linear stage whose result is not there: the
+    /// tool, with the layer it runs on when it is one layer's own step.
+    ToolResult(String),
+    /// A layer whose file is not on this computer, or could not be read:
+    /// the layer, with its file's name.
+    File(String),
+}
+
+impl std::fmt::Display for Awaited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Awaited::ToolResult(tool) => write!(f, "the result of {tool}, which has not run"),
+            Awaited::File(layer) => write!(f, "the file of the layer {layer}"),
+        }
+    }
+}
+
+/// The entries of a scene's left-out list, `omitted`, that are awaited: a
+/// tool after the Linear stage whose result the scene does not have, and a
+/// layer whose file it does not have.
+///
+/// Every other entry is the same for the same document and store: a
+/// stretch Seiza refuses, a step this build does not draw, or a Linear
+/// tool the store was prepared without, which the store's key records. A
+/// step or a layer that is turned off is in no scene and is not listed.
+pub fn awaited(document: &Document, omitted: &[String]) -> Vec<Awaited> {
+    let mut known: Vec<(String, Awaited)> = Vec::new();
+    let mut tool = |step: &StepRecord, on: Option<&str>| {
+        let words = not_run(step, on);
+        let named = words.trim_end_matches(NOT_RUN).to_string();
+        known.push((words, Awaited::ToolResult(named)));
+    };
+    for layer in document.layers() {
+        for step in &layer.steps {
+            if crate::studio_model::is_tool_step(step) {
+                tool(step, Some(&layer.name));
+            }
+        }
+        if let Some(step) = layer.source.adjustment_step()
+            && crate::studio_model::is_tool_step(step)
+        {
+            tool(step, None);
+        }
+    }
+    for step in &document.stage(StageKind::Finish).steps {
+        if crate::studio_model::is_tool_step(step) {
+            tool(step, None);
+        }
+    }
+    for layer in document.layers() {
+        if let LayerSource::File { file } = &layer.source {
+            let words = file_not_there(layer, file);
+            known.push((words.clone(), Awaited::File(words)));
+        }
+    }
+    let mut found = Vec::new();
+    for words in omitted {
+        if let Some((_, awaited)) = known.iter().find(|(known, _)| known == words)
+            && !found.contains(awaited)
+        {
+            found.push(awaited.clone());
+        }
+    }
+    found
+}
+
 /// A pane label's lines for what its scene leaves out: the tools to run,
 /// what else is not drawn, and what only an export draws. `omitted` is the
 /// scene's list, and `gpu_left_out` how many parts the GPU could not draw.
@@ -1763,6 +1839,37 @@ pub fn needs_picture(document: &Document) -> bool {
     })
 }
 
+/// Whether `view` draws a step that reads samples of the picture: an
+/// output stretch resolved from samples, or Tone with Texture. A view that
+/// stops before every such step, as an input's or a mask's does, draws the
+/// same pixels whether the picture was sampled or not.
+pub fn view_reads_picture(document: &Document, view: &View) -> bool {
+    let planned = plan(document, view);
+    let in_stack = |layer: &LayerRecord| {
+        planned
+            .stack
+            .iter()
+            .any(|entry| matches!(entry, StackEntry::Adjustment { layer: id } if *id == layer.id))
+    };
+    document
+        .layers()
+        .iter()
+        .filter(|layer| layer.visible && in_stack(layer))
+        .filter_map(|layer| layer.source.adjustment_step())
+        .chain(
+            document
+                .stage(StageKind::Finish)
+                .steps
+                .iter()
+                .filter(|step| step.enabled && planned.finish.contains(&step.id)),
+        )
+        .any(|step| {
+            has_texture(step)
+                || output_stretch_config(step)
+                    .is_some_and(|config| output_stretch::needs_samples(&config))
+        })
+}
+
 impl Scene {
     /// What the combined picture is made of, as a number that changes when
     /// it does: the store's tiles, the samples of the bands that their
@@ -2113,7 +2220,7 @@ fn scene_sampled_at(
                     LayerSource::File { file } => {
                         let channels = file_planes(bands, made.id);
                         if made.visible && channels.is_empty() {
-                            omitted.push(format!("{} ({})", made.name, file.name));
+                            omitted.push(file_not_there(made, file));
                         }
                         (channels, false)
                     }

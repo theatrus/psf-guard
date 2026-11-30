@@ -511,9 +511,7 @@ fn kept_draft(
         .stack_previews
         .studio_renders
         .draft(database_id, document_id, sha)
-        .ok_or_else(|| {
-            AppError::NotFoundMessage("The server no longer has this draft. Post it again.".into())
-        })
+        .ok_or_else(|| AppError::NotFoundMessage(super::DRAFT_GONE.into()))
 }
 
 /// The picture's record, read under the lock every Studio document

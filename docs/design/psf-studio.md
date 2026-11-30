@@ -883,17 +883,36 @@ the job line and Stop (`src/server/stack_preview/studio_render.rs`):
 - A request is `Interactive` when a person asked (a draft, an export, or a
   page that says so), `Viewed` when a page shows the picture, and
   `Background` when the server renders a picture again after its stacks
-  changed. A person's holds the interactive guard. The others wait for a
+  changed. A page's `priority=interactive` counts only from an account
+  that may write Studio documents; a reader's request is `Viewed`. A
+  person's holds the interactive guard. The others wait for a
   person's work before the store, before each tool and before the render,
   and their row says what they wait for.
 - Workers are leased for each of those steps, and Seiza runs in a
   `ComputePool` of them. A tool's task runs on a worker while the job's
   thread waits and holds the lease.
-- **The newest request wins.** A newer request for the same picture, output
-  and place takes the turn of an older one that waits, and stops one that
-  is rendering. A preparation whose last request left goes on only while it
-  writes the store the new request reads. The older request's status says
-  it was replaced.
+- **The newest request wins, within a slot.** Two requests for the same
+  document (a revision, or a draft by its hash), output and place are one
+  request: the second joins the first and raises its priority. A slot is
+  one output of one picture at one place, for the picture's saved
+  revisions, or for the drafts one person posts. A newer request takes the
+  turn of an older one in its slot that waits, in either job, and stops one
+  that is rendering. The older request's status says it was replaced.
+  - A draft and a saved revision are in different slots, and so are two
+    people's drafts. A person's draft, the picture a page shows and the
+    render after a channel build wait side by side, and all are rendered.
+  - A request never takes the turn of a more urgent one, and never stops
+    it. A page's request for revision 5 waits beside a person's request
+    for revision 4.
+  - Requests are ordered as they were made. A request that reaches the
+    render job late, because its picture had to be prepared, does not take
+    the turn of a newer request that was prepared already: the late
+    request ends as replaced.
+  - A request that repeats one whose job is ending, because it was
+    replaced or stopped, waits for a new turn. It does not end with that
+    job.
+  - A preparation whose last request left goes on only while it writes
+    the store the new request reads.
 - Stop ends a preparation before its store is written, or ends the tool in
   hand; it ends a render before its file is written.
 
@@ -903,15 +922,22 @@ the job line and Stop (`src/server/stack_preview/studio_render.rs`):
 |---|---|
 | `GET /render?revision=&draft=&size=&place=&priority=` | 200 with an sRGB PNG when the cache has it; else queues the request and answers 202, as every preview does while it is generated. `size` is `screen` (1,024 pixels on the long side), `large` (2,048) or `full`. `place` is `final` when left out, a place's word, or a place as JSON. `priority=interactive` when a person asked. |
 | `GET /render/status` with the same query | Where the request stands (`ready`, `generating` or `error`), what the server is doing, and `not_drawn` and `tools_unavailable`. It queues nothing. |
+| `POST /studio-documents/render/generation-status { requests: [{ document_id, revision?, draft?, place?, size? }] }` | Where several pictures' renders stand, in the order asked, for the shared preview poller: at most 200 a call. Each answer has `state`, `error`, `stage`, `detail` and `percent`. A request the status route would refuse is answered in its place with `state: "error"`, `refused` (the HTTP status: 404, 409 or 400) and, when something is missing, `missing: "draft"` or `"document"`. It queues nothing, and a reader may call it. |
 | `POST /render { document, size?, place? }` | Renders a draft: 202, or 200 when it is rendered already, with the draft's hash, which the two routes above take as `draft`. The server keeps a picture's last four drafts in memory. |
 | `POST /export { format, save_to_project?, revision?, draft?, place? }` | Writes the picture as `tiff`, `tiff32`, `png`, `fits`, `xisf` or `avif`: 202 while it is made, 200 once it is. With `save_to_project`, the file goes into the Studio folder and the document's record lists it with its revision, as an export PSF Studio uploads. |
-| `GET /export` and `GET /export/file` with those fields as a query | Where an export stands, and its file. |
+| `GET /export` and `GET /export/file` with those fields as a query | Where an export stands, and its file. With `save_to_project`, the export is `ready` once the document's record lists it for that revision, and an export that could not be kept is an `error` with the reason. Revisions with the same pixels share one rendered file, and each is kept by its own request. |
 
 404: a document, a revision or a draft that is not there. 409: a picture
 whose stacks the server lacks. 400: a place, size or format that cannot be
 read, a revision and a draft together, or a draft's export to keep in the
-project. A reader may read; the two POSTs are writes, which the auth
-middleware allows an editor and an editor's Studio token.
+project. A reader may read, the batch status included; the draft render
+and the export are writes, which the auth middleware allows an editor and
+an editor's Studio token.
+
+A failure's text may quote a folder or a file on the server. An account
+that manages the server reads it in full. Any other account reads that the
+server could not prepare, render or keep the picture, and the full text is
+in the server's log.
 
 **Formats.** A preview is an sRGB PNG at 8 bits. An export is FITS or XISF
 as 32-bit floats in the working space, TIFF at 16 bits or as 32-bit floats
@@ -922,13 +948,22 @@ export says which space its values are in; PSF Studio reads it back as it
 is. The server's PNG is in sRGB, which is what a reader takes a PNG with
 no profile to be, where PSF Studio's is in Display P3 with its profile.
 
-**Cleaning up** (`studio_render/sweep.rs`). When a document's store is
-written, its other stores that no render has read for an hour go, with
-their sources and tool results. A deleted document's folder goes with the
-document. A rendered file nobody asked for in 30 days goes. The storage
-budget culls stores and rendered files not used in the last 15 minutes,
-least recently used first, after image previews and before stack
-checkpoints.
+**Cleaning up** (`studio_render/sweep.rs`). Once an hour, on the storage
+budget's timer, and when a document's store is written, the server sweeps
+the Studio cache. A document's stores other than the one its newest
+revision is prepared into go once no render has read them for an hour,
+with their sources and tool results. A rendered file nobody asked for in
+30 days goes, and a temporary file a stopped server left goes after a day.
+A deleted document's folder goes with the document, and again in each
+sweep. The storage budget culls stores, rendered files and copies of layer
+files not used in the last 15 minutes, least recently used first, after
+image previews and before stack checkpoints. A layer file is a copy only
+when the cache and the Studio folder are on different volumes.
+
+Neither the sweep nor the storage budget removes a store that a request
+waits for or a job works on, in either job, nor that store's sources, tool
+results or its document's layer files. A job also marks its store as used
+before each tool and before the render.
 
 **The web.** A project's stacks page shows the server's render of each
 document's newest revision where it showed the uploaded preview, through

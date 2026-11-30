@@ -213,8 +213,27 @@ pub(crate) struct Picture {
     pub project_id: i32,
     pub target_id: Option<i32>,
     pub stacks: Vec<StackFingerprint>,
+    /// The exports the project keeps of the picture, each with the
+    /// revision it was made from.
+    pub exports: Vec<crate::studio_documents::ExportEntry>,
     pub source: Source,
     pub document: Arc<Document>,
+}
+
+impl Picture {
+    /// Whether the project keeps the rendered file `artifact` as an export
+    /// of the revision this picture was read at. Revisions with the same
+    /// pixels share a rendered file, and each is kept by its own request.
+    pub(crate) fn keeps(&self, artifact: &Artifact) -> bool {
+        let (Source::Revision(revision), Some(sha256)) =
+            (&self.source, artifact.sidecar.saved_sha256.as_deref())
+        else {
+            return false;
+        };
+        self.exports
+            .iter()
+            .any(|export| export.revision == *revision && export.sha256 == sha256)
+    }
 }
 
 /// A database's Studio documents, in the folder in use now.
@@ -280,6 +299,7 @@ pub(crate) fn load(
         project_id: record.project_id,
         target_id: record.target_id,
         stacks: record.stacks,
+        exports: record.exports,
         source,
         document,
     })
@@ -526,19 +546,21 @@ pub(crate) fn readiness<H: ToolHost + ?Sized>(
     let late = psf_studio_scene::late_tools::late_steps(document, &plan.store)
         .into_iter()
         .filter(|step| step.enabled)
-        .map(|step| {
-            let present = store_key.is_some()
-                && psf_studio_scene::late_tools::found_result(&plan.store, &step).is_some();
-            let unavailable = if present {
-                None
-            } else {
-                psf_studio_scene::late_tools::unavailable(host, &step)
-            };
-            Late {
-                step,
-                present,
-                unavailable,
-            }
+        .collect();
+    let has_result = |step: &LateStep| {
+        store_key.is_some()
+            && psf_studio_scene::late_tools::found_result(&plan.store, step).is_some()
+    };
+    // A tool after one the server cannot run is not run either, and is
+    // listed with the tool it waits for.
+    let unavailable = psf_studio_scene::late_tools::unavailable_in_order(host, &steps, &has_result);
+    let late = steps
+        .into_iter()
+        .zip(unavailable)
+        .map(|(step, unavailable)| Late {
+            present: has_result(&step),
+            step,
+            unavailable,
         })
         .collect();
     Readiness { store_key, late }
@@ -594,9 +616,9 @@ pub(crate) fn artifact_key(
     hex(Sha256::digest(described.to_string().as_bytes()))
 }
 
-/// What names one request before its picture is prepared: the document,
-/// the output and the place. A newer request for the same picture, output
-/// and place takes the older one's turn ([`slot`]).
+/// What names one request before its picture is prepared: the document
+/// (a revision, or a draft by its hash), the output and the place. Two
+/// requests with one key are one request.
 pub(crate) fn ask_key(document_id: &str, source: &Source, output: Output, place: &Place) -> String {
     let place = serde_json::to_string(place).unwrap_or_default();
     hex(Sha256::digest(
@@ -609,11 +631,27 @@ pub(crate) fn ask_key(document_id: &str, source: &Source, output: Output, place:
     ))
 }
 
-/// What a newer request replaces an older one in: one picture's output at
-/// one place.
-pub(crate) fn slot(document_id: &str, output: Output, place: &Place) -> String {
+/// The requests among which the newest wins: one output of one picture at
+/// one place, for its saved revisions, or for the drafts one person
+/// posts.
+///
+/// A draft and a revision are in different slots, so a person's draft and
+/// the saved picture a page shows are both rendered. So are two people's
+/// drafts. Within a slot a newer request takes an older one's turn only
+/// when it is at least as urgent: see `Ask::replaces`.
+pub(crate) fn slot(
+    document_id: &str,
+    source: &Source,
+    by: &str,
+    output: Output,
+    place: &Place,
+) -> String {
     let place = serde_json::to_string(place).unwrap_or_default();
-    format!("{document_id}\0{}\0{place}", output.key())
+    let of = match source {
+        Source::Revision(_) => "revision".to_string(),
+        Source::Draft(_) => format!("draft of {by}"),
+    };
+    format!("{document_id}\0{of}\0{}\0{place}", output.key())
 }
 
 /// The id of a job in the job line, which Stop takes.
@@ -641,6 +679,8 @@ pub(crate) struct Sidecar {
     pub store_key: String,
     pub rendered_unix_seconds: i64,
     /// The export in the project this file was saved as, by its SHA-256.
+    /// The document's record says which revisions it was saved for: see
+    /// [`Picture::keeps`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved_sha256: Option<String>,
 }
@@ -722,7 +762,8 @@ impl psf_studio_scene::render::LayerFiles for StoredFiles {
             .and_then(|()| std::fs::rename(&temporary, &named));
         if placed.is_err() {
             let _ = std::fs::remove_file(&temporary);
-            return None;
+            // Another render placed the same file first.
+            return named.is_file().then_some(named);
         }
         Some(named)
     }

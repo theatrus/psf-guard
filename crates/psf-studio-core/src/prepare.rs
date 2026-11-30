@@ -142,22 +142,33 @@ where
         .iter()
         .map(|stack| (stack.role, stack.path.as_path()))
         .collect();
-    let continuum = emission.clone().map(|config| ChannelContinuum {
-        config,
-        clipping: stacks
-            .iter()
-            .filter_map(|stack| {
-                let path = stack.clipping.as_deref()?;
-                match read_clipping_map(path) {
-                    Ok(map) => Some((stack.role, map?)),
-                    Err(error) => {
-                        report(&format!("  Ignoring a clipping map: {error}"));
-                        None
+    // A map counts by the test `planned_key` makes, so the store's key is
+    // the one a cache planned for it.
+    let mut clipping = BTreeMap::new();
+    if emission.is_some() {
+        for stack in stacks {
+            let Some(path) = stack.clipping.as_deref() else {
+                continue;
+            };
+            match clipping_map_usable(path) {
+                Ok(false) => {}
+                Ok(true) => match read_clipping_map(path) {
+                    Ok(Some(map)) => {
+                        clipping.insert(stack.role, map);
                     }
-                }
-            })
-            .collect(),
-    });
+                    Ok(None) => bail!(
+                        "the clipping map {} was removed while the picture was prepared",
+                        path.display()
+                    ),
+                    Err(error) => bail!("the clipping map could not be used: {error}"),
+                },
+                Err(error) => report(&format!("  Ignoring a clipping map: {error}")),
+            }
+        }
+    }
+    let continuum = emission
+        .clone()
+        .map(|config| ChannelContinuum { config, clipping });
     let started = Instant::now();
     let program = LinearProgram {
         tools,
@@ -486,7 +497,8 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
 ///
 /// `tools` says whether tool steps and deconvolutions run, as
 /// [`prepare_store`] decides from its `tools`. A stack counts as having a
-/// clipping map when its map's file is there.
+/// clipping map when [`clipping_map_usable`] says its map's file can be
+/// used, which is the test [`prepare_store`] makes.
 pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) -> Result<String> {
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     let (emission, input_stretches) = continuum_and_stretches(document)?;
@@ -497,7 +509,13 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
     }
     let clipping: Vec<StackColorRole> = stacks
         .iter()
-        .filter(|stack| stack.clipping.as_deref().is_some_and(Path::is_file))
+        .filter(|stack| {
+            emission.is_some()
+                && stack
+                    .clipping
+                    .as_deref()
+                    .is_some_and(|path| clipping_map_usable(path) == Ok(true))
+        })
         .map(|stack| stack.role)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -566,6 +584,52 @@ fn needs_whole_image(stage: &StackStretchRequest) -> bool {
         stage.model,
         seiza_stretch::StretchModel::Layered(_) | seiza_stretch::StretchModel::LayeredHdr(_)
     )
+}
+
+/// Whether the file at `path` can be used as a stack's clipping map, told
+/// from its header and its size without reading its samples: `Ok(false)`
+/// when there is no file, and an error that explains why a file there
+/// cannot be used. A map is one plane, and its file holds every sample the
+/// header declares.
+///
+/// [`planned_key`] and [`prepare_store`] both decide with this whether a
+/// stack has a map, so a store's key is the one planned for it.
+pub fn clipping_map_usable(path: &Path) -> std::result::Result<bool, String> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let unreadable =
+        |error: &dyn std::fmt::Display| format!("{} could not be read: {error}", path.display());
+    let header = seiza_fits::read_header(path).map_err(|error| unreadable(&error))?;
+    let number = |key: &str| {
+        header
+            .iter()
+            .find(|(name, _)| name == key)
+            .and_then(|(_, value)| value.as_i64())
+    };
+    let planes = match number("NAXIS") {
+        Some(2) => 1,
+        Some(3) => number("NAXIS3").unwrap_or(0),
+        _ => 0,
+    };
+    if planes != 1 {
+        return Err(format!("{} has {planes} channels, not one", path.display()));
+    }
+    let samples =
+        number("NAXIS1").unwrap_or(0).max(0) as u64 * number("NAXIS2").unwrap_or(0).max(0) as u64;
+    let bytes = samples * (number("BITPIX").unwrap_or(0).unsigned_abs() / 8);
+    let length = std::fs::metadata(path)
+        .map_err(|error| unreadable(&error))?
+        .len();
+    // The header is at least one FITS block before the samples.
+    const FITS_BLOCK: u64 = 2880;
+    if samples == 0 || length < FITS_BLOCK + bytes {
+        return Err(format!(
+            "{} is cut short: it is {length} bytes, and its header declares {bytes} bytes of samples",
+            path.display()
+        ));
+    }
+    Ok(true)
 }
 
 /// A stack's clipping map: `Ok(None)` when there is none at `path`, and an
@@ -1824,6 +1888,51 @@ mod tests {
         let mut rebuilt = stack.stack();
         rebuilt.key.push_str(":rebuilt");
         assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+    }
+
+    /// A clipping map whose file is cut short counts as no map when the
+    /// key is planned, as it does when the store is prepared: both ask
+    /// [`clipping_map_usable`].
+    #[test]
+    fn a_clipping_map_cut_short_is_not_in_the_planned_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let document = crate::studio::document_from_color_setup(
+            "Lines",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let map = folder.path().join("ha-clipped.fits");
+        let planned = |clipping: Option<&Path>| {
+            let mut ha = StackFile::new(StackColorRole::Ha, &file).unwrap().stack();
+            ha.clipping = clipping.map(Path::to_path_buf);
+            let red = StackFile::new(StackColorRole::Red, &file).unwrap().stack();
+            planned_key(&[ha, red], &document, false).unwrap()
+        };
+        let without = planned(None);
+        assert_eq!(clipping_map_usable(&map), Ok(false));
+        assert_eq!(planned(Some(&map)), without);
+
+        seiza_fits::write_f32_image(
+            &map,
+            64,
+            64,
+            seiza_fits::F32ImageData::Mono(&vec![0.25; 64 * 64]),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(clipping_map_usable(&map), Ok(true));
+        assert!(read_clipping_map(&map).unwrap().is_some());
+        let with = planned(Some(&map));
+        assert_ne!(with, without);
+
+        // The file ends in the middle of its samples.
+        let whole = std::fs::read(&map).unwrap();
+        std::fs::write(&map, &whole[..whole.len() / 2]).unwrap();
+        let refused = clipping_map_usable(&map).unwrap_err();
+        assert!(refused.contains("cut short"), "{refused}");
+        assert_eq!(planned(Some(&map)), without);
     }
 
     use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};

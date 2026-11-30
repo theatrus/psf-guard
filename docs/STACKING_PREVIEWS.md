@@ -705,9 +705,12 @@ The uploaded preview stays when the server cannot render a picture:
 
 What the server prepares and renders is kept in the database's cache
 folder, under `studio/`, and counts toward the cache's storage limit. PSF
-Guard removes it when the document is deleted, and the storage limit
-removes the least recently used first. Nothing there needs a backup: the
-server makes it again.
+Guard removes it when the document is deleted. Once an hour it also
+removes what a picture no longer uses: what it prepared from stacks that
+were built again since, an hour after it was last read, and a rendered
+picture nobody opened in 30 days. The storage limit removes the least
+recently used first, and never what a picture being prepared or rendered
+is using. Nothing there needs a backup: the server makes it again.
 
 ### A picture's page
 

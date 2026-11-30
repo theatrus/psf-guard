@@ -7,6 +7,9 @@
 //!   every preview answers while it is generated.
 //! - `GET …/{id}/render/status` with the same query: where the request
 //!   stands, and what the rendered picture is without. It queues nothing.
+//! - `POST …/render/generation-status` `{ requests: [{ document_id,
+//!   revision?, draft?, place?, size? }] }`: where several pictures' renders
+//!   stand, in the order asked. It queues nothing, and is a read.
 //! - `POST …/{id}/render` `{ document, size?, place? }`: renders a draft,
 //!   a document that is not saved. The answer names the draft by its hash,
 //!   which the two routes above take as `draft`.
@@ -15,8 +18,9 @@
 //!   when asked. `GET …/{id}/export` with the same fields as a query
 //!   answers where it stands, and `GET …/{id}/export/file` the file.
 //!
-//! A reader may read; a draft render and an export are writes, which the
-//! auth middleware allows an editor and an editor's Studio token. No
+//! A reader may read, the batch status route included; a draft render and
+//! an export are writes, which the auth middleware allows an editor and an
+//! editor's Studio token. No
 //! handler renders: each queues a job and answers.
 
 use std::sync::Arc;
@@ -49,7 +53,8 @@ fn asked_by(access: Option<Extension<RequestAccess>>) -> String {
 }
 
 /// The priority a page may claim for a read: work a page shows, unless it
-/// says a person asked.
+/// says a person asked. Only an account that may write Studio documents
+/// is given a person's priority: see [`priority_of`].
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedPriority {
@@ -58,13 +63,23 @@ pub enum AskedPriority {
     Interactive,
 }
 
-impl From<AskedPriority> for Priority {
-    fn from(priority: AskedPriority) -> Self {
-        match priority {
-            AskedPriority::Viewed => Priority::Viewed,
-            AskedPriority::Interactive => Priority::Interactive,
-        }
+/// The priority of a read. A person's work holds the interactive guard,
+/// which every background job waits for, so only a request that may write
+/// Studio documents is given it: an editor's, an editor's Studio token's,
+/// or any request on a server without accounts. A reader's request is work
+/// a page shows, whatever it asks for.
+fn priority_of(asked: Option<AskedPriority>, access: Option<&RequestAccess>) -> Priority {
+    let may_write = access.is_none_or(|access| access.studio_writes);
+    match asked.unwrap_or_default() {
+        AskedPriority::Interactive if may_write => Priority::Interactive,
+        _ => Priority::Viewed,
     }
+}
+
+/// Whether the request may read a failure in full, with the server's
+/// paths: see [`RequestAccess::manages`].
+fn manages(access: &Option<Extension<RequestAccess>>, state: &AppState) -> bool {
+    RequestAccess::manages(access.as_ref().map(|Extension(access)| access), state)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -104,7 +119,7 @@ pub(crate) fn parse_place(text: Option<&str>) -> Result<Place, AppError> {
 }
 
 /// Which document a request names. A draft the server no longer has is
-/// not found: the page posts it again.
+/// not found, and the page posts it again.
 fn wanted(
     state: &AppState,
     database_id: &str,
@@ -129,11 +144,7 @@ fn wanted(
                 .studio_renders
                 .draft(database_id, document_id, sha)
                 .map(Wanted::Draft)
-                .ok_or_else(|| {
-                    AppError::NotFoundMessage(
-                        "The server no longer has this draft. Post it again.".into(),
-                    )
-                })
+                .ok_or_else(|| AppError::NotFoundMessage(super::DRAFT_GONE.into()))
         }
     }
 }
@@ -233,7 +244,10 @@ pub async fn render_route(
         output: Output::Preview(query.size.unwrap_or_default()),
         save_to_project: false,
         place,
-        priority: query.priority.unwrap_or_default().into(),
+        priority: priority_of(
+            query.priority,
+            access.as_ref().map(|Extension(access)| access),
+        ),
         by: asked_by(access),
     };
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
@@ -254,21 +268,199 @@ pub async fn render_route(
 pub async fn render_status_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<RenderQuery>,
 ) -> Result<Json<ApiResponse<RenderStatus>>, AppError> {
+    let manages = manages(&access, &state);
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
     let output = Output::Preview(query.size.unwrap_or_default());
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state
-            .stack_previews
-            .studio_renders
-            .status(&job_state, &job_ctx, &id, &wanted, output, &place)
+        job_state.stack_previews.studio_renders.status(
+            &job_state, &job_ctx, &id, &wanted, output, &place, false, manages,
+        )
     })
     .await?;
     Ok(Json(ApiResponse::success(status)))
+}
+
+/// The most pictures one call of the batch status route asks of.
+pub(crate) const MAX_STATUS_REQUESTS: usize = 200;
+
+/// The body of `POST /studio-documents/render/generation-status`.
+#[derive(Debug, Deserialize)]
+pub struct StatusBatch {
+    pub requests: Vec<StatusItem>,
+}
+
+/// One picture's render in a batch: the fields the status route takes as
+/// its query, with the document's id.
+#[derive(Debug, Deserialize)]
+pub struct StatusItem {
+    pub document_id: String,
+    #[serde(default)]
+    pub revision: Option<u32>,
+    #[serde(default)]
+    pub draft: Option<String>,
+    #[serde(default)]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub size: Option<PreviewSize>,
+}
+
+/// What a batch item's request names that the server does not have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    /// A draft the server no longer keeps: the page posts it again.
+    Draft,
+    /// No document has this id in the database.
+    Document,
+}
+
+/// Where one picture of a batch stands.
+#[derive(Debug, Serialize)]
+pub struct BatchStatus {
+    pub state: GenerationState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u32>,
+    /// The HTTP status the status route answers this request with, when it
+    /// refuses it: 404 for a draft or a document that is not there, 409
+    /// for a picture whose stacks the server lacks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BatchStatuses {
+    pub statuses: Vec<BatchStatus>,
+}
+
+/// The HTTP status an error is answered with.
+fn code_of(error: &AppError) -> u16 {
+    let code = match error {
+        AppError::NotFound | AppError::NotFoundMessage(_) => StatusCode::NOT_FOUND,
+        AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
+        AppError::Conflict(_) => StatusCode::CONFLICT,
+        AppError::Forbidden(_) => StatusCode::FORBIDDEN,
+        AppError::Gone(_) => StatusCode::GONE,
+        AppError::Busy(_) => StatusCode::SERVICE_UNAVAILABLE,
+        AppError::NotImplemented => StatusCode::NOT_IMPLEMENTED,
+        AppError::DatabaseError(_) | AppError::InternalError(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    };
+    code.as_u16()
+}
+
+/// Where one picture of a batch stands, as the status route answers for
+/// the same fields. A refusal is the item's answer, not the batch's.
+fn batch_status(
+    state: &Arc<AppState>,
+    ctx: &Arc<crate::server::database_context::DatabaseContext>,
+    item: &StatusItem,
+    manages: bool,
+) -> BatchStatus {
+    let refused = |error: AppError, missing: Option<Missing>| BatchStatus {
+        state: GenerationState::Error,
+        error: Some(error.message()),
+        stage: None,
+        detail: None,
+        percent: None,
+        refused: Some(code_of(&error)),
+        missing,
+    };
+    if !crate::studio_documents::valid_id(&item.document_id) {
+        return refused(
+            AppError::BadRequest(format!("{:?} is not a document's id", item.document_id)),
+            None,
+        );
+    }
+    let place = match parse_place(item.place.as_deref()) {
+        Ok(place) => place,
+        Err(error) => return refused(error, None),
+    };
+    let wanted = match wanted(
+        state,
+        &ctx.id,
+        &item.document_id,
+        item.revision,
+        item.draft.as_deref(),
+    ) {
+        Ok(wanted) => wanted,
+        Err(error) => {
+            let gone = matches!(error, AppError::NotFoundMessage(_)).then_some(Missing::Draft);
+            return refused(error, gone);
+        }
+    };
+    let status = state.stack_previews.studio_renders.status(
+        state,
+        ctx,
+        &item.document_id,
+        &wanted,
+        Output::Preview(item.size.unwrap_or_default()),
+        &place,
+        false,
+        manages,
+    );
+    match status {
+        Ok(status) => BatchStatus {
+            state: status.state,
+            error: status.error,
+            stage: status.stage,
+            detail: status.detail,
+            percent: status.percent,
+            refused: None,
+            missing: None,
+        },
+        Err(error) => {
+            // Not found is the document or its revision: the record says
+            // which.
+            let no_document = matches!(error, AppError::NotFound)
+                && super::picture::load(state, ctx, &item.document_id, &Wanted::Newest).is_err();
+            refused(error, no_document.then_some(Missing::Document))
+        }
+    }
+}
+
+/// `POST /studio-documents/render/generation-status`: where the renders of
+/// several pictures stand, in the order asked, for the shared preview
+/// poller. A read, although it is a POST: it queues nothing, as the status
+/// route of one picture queues nothing, and the auth middleware allows it
+/// to a reader. At most [`MAX_STATUS_REQUESTS`] pictures a call.
+pub async fn render_status_batch_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
+    Json(body): Json<StatusBatch>,
+) -> Result<Json<ApiResponse<BatchStatuses>>, AppError> {
+    if body.requests.len() > MAX_STATUS_REQUESTS {
+        return Err(AppError::BadRequest(format!(
+            "A call asks of at most {MAX_STATUS_REQUESTS} pictures; this one asks of {}.",
+            body.requests.len()
+        )));
+    }
+    let manages = manages(&access, &state);
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let statuses = off_the_runtime(move || {
+        Ok(body
+            .requests
+            .iter()
+            .map(|item| batch_status(&job_state, &job_ctx, item, manages))
+            .collect())
+    })
+    .await?;
+    Ok(Json(ApiResponse::success(BatchStatuses { statuses })))
 }
 
 /// The body of `POST /studio-documents/{id}/render`.
@@ -388,7 +580,9 @@ fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
 
 /// `POST /studio-documents/{id}/export`: writes the picture as a file. A
 /// person asked, so the work is theirs. 202 while the file is made, 200
-/// once it is in the cache and, when asked, in the project.
+/// once it is in the cache and, when asked, the project lists it for the
+/// revision. An export that could not be kept is answered as an error,
+/// with the reason.
 pub async fn export_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
@@ -399,6 +593,7 @@ pub async fn export_route(
     let place = parse_place(body.place.as_deref())?;
     let wanted = wanted(&state, &ctx.id, &id, body.revision, body.draft.as_deref())?;
     let output = Output::Export(body.format);
+    let manages = manages(&access, &state);
     let by = asked_by(access);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
@@ -416,29 +611,47 @@ pub async fn export_route(
                 by,
             },
         )?;
-        line.status(&job_state, &job_ctx, &id, &wanted, output, &place)
+        line.status(
+            &job_state,
+            &job_ctx,
+            &id,
+            &wanted,
+            output,
+            &place,
+            body.save_to_project,
+            manages,
+        )
     })
     .await?;
     Ok(export_answer(status, body.format))
 }
 
 /// `GET /studio-documents/{id}/export`: where an export stands. It queues
-/// nothing.
+/// nothing. With `save_to_project`, the export is ready once the project
+/// lists it for the revision.
 pub async fn export_status_route(
     State(state): State<Arc<AppState>>,
     ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
     Path((_db, id)): Path<(String, String)>,
     Query(query): Query<ExportRequest>,
 ) -> Result<Response, AppError> {
+    let manages = manages(&access, &state);
     let place = parse_place(query.place.as_deref())?;
     let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
     let output = Output::Export(query.format);
     let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
     let status = off_the_runtime(move || {
-        job_state
-            .stack_previews
-            .studio_renders
-            .status(&job_state, &job_ctx, &id, &wanted, output, &place)
+        job_state.stack_previews.studio_renders.status(
+            &job_state,
+            &job_ctx,
+            &id,
+            &wanted,
+            output,
+            &place,
+            query.save_to_project,
+            manages,
+        )
     })
     .await?;
     Ok(export_answer(status, query.format))

@@ -195,7 +195,7 @@ pub fn work_out(
     let mut y = 0;
     while y < height {
         if stop() {
-            return Err("it was stopped".to_string());
+            return Err(crate::render::STOPPED.to_string());
         }
         let rows = strip.min(height - y);
         let samples = level
@@ -337,7 +337,7 @@ fn stretched_stars(
         let mut y = 0;
         while y < height {
             if stop() {
-                return Err("it was stopped".to_string());
+                return Err(crate::render::STOPPED.to_string());
             }
             let rows = strip.min(height - y);
             let samples = level

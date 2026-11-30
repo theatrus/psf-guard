@@ -1,14 +1,17 @@
 //! Preparing a picture on the server: its tile store, then the processing
 //! tools after the Linear stage. One picture at a time per database.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use psf_studio_core::tools::host::CancelSignal;
 
 use super::picture::{self, Source};
-use super::{rank, sooner, Ask, Looked, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
+use super::{
+    rank, sooner, Ask, Ended, Looked, Rows, Stage, StudioRenderLine, StudioRow, Superseded,
+};
 use crate::concurrency::{ComputePool, Priority, Stop};
 use crate::server::database_context::DatabaseContext;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
@@ -23,6 +26,10 @@ const CHANNELS_LOOK_EVERY: Duration = Duration::from_secs(1);
 pub(super) const REPLACED: &str = "A newer request for this picture replaced this one.";
 /// Why a request ended when a person stopped its job.
 pub(super) const STOPPED: &str = "Stopped before the picture was rendered.";
+/// Why a picture was not prepared, as an account that does not manage the
+/// server reads it.
+const NOT_PREPARED: &str =
+    "The server could not prepare this picture. The server's log has the reason.";
 
 /// One document of a picture to prepare, with the requests that wait for
 /// it. Its requests name the same document, so they need the same store
@@ -36,7 +43,7 @@ pub(super) struct Preparation {
     target_id: Option<i32>,
     source: Source,
     /// The store the document is prepared into.
-    store: std::path::PathBuf,
+    store: PathBuf,
     asks: Vec<Ask>,
 }
 
@@ -73,10 +80,7 @@ impl Preparation {
     /// Adds a request, or raises the priority of the one it repeats.
     fn join(&mut self, ask: Ask) {
         match self.asks.iter_mut().find(|known| known.key == ask.key) {
-            Some(known) => {
-                known.priority = sooner(known.priority, ask.priority);
-                known.save_to_project |= ask.save_to_project;
-            }
+            Some(known) => known.join(&ask),
             None => self.asks.push(ask),
         }
     }
@@ -89,6 +93,38 @@ pub(super) struct RunningPreparation {
     /// Whether it is still writing the store, which a newer request for
     /// the same store waits for.
     storing: bool,
+    /// Whether a person stopped it.
+    stopped: bool,
+}
+
+impl RunningPreparation {
+    /// Whether the preparation is ending with its picture not prepared: a
+    /// request for its document waits for a new turn.
+    fn ending(&self) -> bool {
+        self.stopped || self.superseded.requested()
+    }
+}
+
+/// What becomes of a preparation's requests once its work returns.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    /// The picture is prepared: its requests go on to be rendered.
+    Render,
+    /// The requests end, with the reason.
+    End(Ended),
+}
+
+/// What becomes of a preparation's requests. `outcome` is what the work
+/// returned, and `stopped` whether its Stop was asked for: a Stop that
+/// arrives after the last tool returned still ends the requests.
+pub(super) fn next_of(outcome: Result<(), String>, stopped: bool) -> Next {
+    match outcome {
+        Ok(()) if stopped => Next::End(Ended::said(STOPPED)),
+        Ok(()) => Next::Render,
+        // The server's own words for a halt quote no path.
+        Err(reason) if reason == REPLACED || reason == STOPPED => Next::End(Ended::said(reason)),
+        Err(reason) => Next::End(Ended::failed(reason, NOT_PREPARED)),
+    }
 }
 
 /// One database's pictures to prepare.
@@ -165,6 +201,7 @@ impl CatalogWork for StudioPrepares {
                 preparation,
                 superseded: turn.superseded.clone(),
                 storing: true,
+                stopped: false,
             });
             return Step::Run(turn);
         }
@@ -188,27 +225,61 @@ impl CatalogWork for StudioPrepares {
             state: Arc::clone(state),
         };
         let outcome = prepare(state, job, &turn, &halt);
-        let finished = job.queue().running.take();
-        job.update(|rows| rows.remove(&turn.job_id));
+        // Under the queue's lock, so a request for the same document
+        // either joins this preparation or finds the row as this leaves it.
+        let (finished, asked_again, _in_use) = {
+            let mut queue = job.queue();
+            let finished = queue.running.take();
+            // The same document waits again: it was asked for while this
+            // preparation was ending.
+            let again = queue
+                .pending
+                .iter()
+                .find(|pending| pending.job_id == turn.job_id);
+            let asked_again: Option<Vec<String>> =
+                again.map(|again| again.asks.iter().map(|ask| ask.key.clone()).collect());
+            job.update(|rows| {
+                if asked_again.is_some() {
+                    if let Some(row) = rows.of(&turn.job_id) {
+                        row.stage = Stage::Queued;
+                        row.detail.clear();
+                        row.percent = None;
+                        row.waiting_for = None;
+                    }
+                } else {
+                    rows.remove(&turn.job_id);
+                }
+            });
+            // The store stays in use while its requests go to the render
+            // job.
+            let in_use = finished
+                .as_ref()
+                .map(|finished| line.hold_store(&finished.preparation.store));
+            (finished, asked_again.unwrap_or_default(), in_use)
+        };
         let Some(finished) = finished else {
             return;
         };
-        match outcome {
-            // The picture is prepared: its requests go on to be rendered.
-            Ok(()) => {
+        match next_of(outcome, finished.stopped || stop.requested()) {
+            Next::Render => {
                 for ask in finished.preparation.asks {
                     super::render::request(line, state, ask);
                 }
             }
-            Err(reason) => {
-                if !halt.requested() {
+            Next::End(why) => {
+                if why.without_paths.is_some() {
                     tracing::warn!(
-                        "Could not prepare the Studio picture {}: {reason}",
-                        finished.preparation.document_id
+                        "Could not prepare the Studio picture {}: {}",
+                        finished.preparation.document_id,
+                        why.reason
                     );
                 }
                 for ask in finished.preparation.asks {
-                    line.end(&ask.key, reason.clone());
+                    // A request that waits again is answered by its own
+                    // turn.
+                    if !asked_again.contains(&ask.key) {
+                        line.end(&ask.key, why.clone());
+                    }
                 }
             }
         }
@@ -255,65 +326,122 @@ impl Halt {
     }
 }
 
+/// The id of the job that prepares the document `ask` names.
+fn job_id_of(ask: &Ask) -> String {
+    picture::job_id(
+        "prepare",
+        &ask.ctx.id,
+        &format!("{}\0{}", ask.document_id, ask.source.key()),
+    )
+}
+
+/// Takes out of the line the requests `ask` replaces, and gives their keys
+/// to `replaced` ([`Ask::replaces`]). A preparation that waits with no
+/// request left leaves the line. The running preparation left with no
+/// request ends, unless it is writing the store `ask` needs: it finishes
+/// the store and ends there.
+fn take_turns(
+    job: &CatalogJob<StudioPrepares>,
+    queue: &mut PrepareQueue,
+    ask: &Ask,
+    replaced: &mut Vec<String>,
+) {
+    let job_id = job_id_of(ask);
+    let mut leaves = |asks: &mut Vec<Ask>| {
+        asks.retain(|old| {
+            let replaces = ask.replaces(old);
+            if replaces {
+                replaced.push(old.key.clone());
+            }
+            !replaces
+        });
+    };
+    let mut gone = Vec::new();
+    for preparation in &mut queue.pending {
+        leaves(&mut preparation.asks);
+        if preparation.asks.is_empty() && preparation.job_id != job_id {
+            gone.push(preparation.job_id.clone());
+        }
+    }
+    queue
+        .pending
+        .retain(|preparation| !gone.contains(&preparation.job_id));
+    if let Some(running) = &mut queue.running {
+        leaves(&mut running.preparation.asks);
+        let unwanted = running.preparation.asks.is_empty() && running.preparation.job_id != job_id;
+        let same_store = running.storing && running.preparation.store == ask.store;
+        if unwanted && !same_store {
+            running.superseded.request();
+        }
+    }
+    // A preparation that is ending keeps the row it shares with a request
+    // for the same document.
+    let running = queue
+        .running
+        .as_ref()
+        .map(|running| running.preparation.job_id.clone());
+    job.update(|rows| {
+        for job_id in gone
+            .iter()
+            .filter(|job_id| running.as_ref() != Some(job_id))
+        {
+            rows.remove(job_id);
+        }
+    });
+}
+
 /// Puts a request in the line of pictures to prepare, and sees that the
 /// database's runner prepares it. A request for the document of a
-/// preparation that waits or runs joins it. An older request for the same
-/// picture, output and place leaves the line; a running preparation left
-/// with no request ends, unless it is writing the store the new request
-/// needs.
+/// preparation that waits or runs joins it, unless that preparation is
+/// ending: then the document waits for a new turn. The requests it
+/// replaces leave ([`take_turns`]). A request that a newer one in the line
+/// replaces ends as replaced.
 pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
-    let job_id = picture::job_id(
-        "prepare",
-        &database_id,
-        &format!("{}\0{}", ask.document_id, ask.source.key()),
-    );
-    let store = ask.store.clone();
+    let job_id = job_id_of(&ask);
     let job = line.prepares.job(&database_id);
     let mut replaced = Vec::new();
     line.prepares.request(state, &database_id, |queue| {
-        let mut gone = Vec::new();
-        let mut leaves = |asks: &mut Vec<Ask>| {
-            asks.retain(|old| {
-                let replaces = old.slot == ask.slot && old.key != ask.key;
-                if replaces {
-                    replaced.push(old.key.clone());
-                }
-                !replaces
-            });
-        };
-        for preparation in &mut queue.pending {
-            leaves(&mut preparation.asks);
-            if preparation.asks.is_empty() && preparation.job_id != job_id {
-                gone.push(preparation.job_id.clone());
-            }
-        }
-        queue
-            .pending
-            .retain(|preparation| !gone.contains(&preparation.job_id));
-        if let Some(running) = &mut queue.running {
-            leaves(&mut running.preparation.asks);
-            let unwanted =
-                running.preparation.asks.is_empty() && running.preparation.job_id != job_id;
-            // The store it writes is the one the new request reads: it
-            // finishes the store and ends there.
-            let same_store = running.storing && running.preparation.store == store;
-            if unwanted && !same_store {
-                running.superseded.request();
-            }
-        }
-        let joined = match &mut queue.running {
-            Some(running) if running.preparation.job_id == job_id => Some(&mut running.preparation),
-            _ => queue
-                .pending
+        // The preparations a request may join: one that is ending takes
+        // no request.
+        fn open(queue: &mut PrepareQueue) -> impl Iterator<Item = &mut Preparation> {
+            queue
+                .running
                 .iter_mut()
-                .find(|preparation| preparation.job_id == job_id),
-        };
-        let row = match joined {
-            Some(preparation) => {
+                .filter(|running| !running.ending())
+                .map(|running| &mut running.preparation)
+                .chain(&mut queue.pending)
+        }
+        // The request as it stands once it has joined the one it repeats.
+        let mut ask = ask;
+        let known = open(queue)
+            .flat_map(|preparation| &preparation.asks)
+            .find(|known| known.key == ask.key)
+            .cloned();
+        match known {
+            Some(mut known) => {
+                known.join(&ask);
+                ask = known;
+            }
+            None => {
+                let newer_has_the_turn = open(queue)
+                    .flat_map(|preparation| &preparation.asks)
+                    .any(|newer| newer.replaces(&ask));
+                if newer_has_the_turn {
+                    replaced.push(ask.key.clone());
+                    return;
+                }
+            }
+        }
+        take_turns(&job, queue, &ask, &mut replaced);
+        let joined = open(queue)
+            .find(|preparation| preparation.job_id == job_id)
+            .map(|preparation| {
                 preparation.join(ask.clone());
                 preparation.row()
-            }
+            });
+        let row = match joined {
+            Some(row) => row,
             None => {
                 let preparation = Preparation {
                     job_id: job_id.clone(),
@@ -323,7 +451,7 @@ pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) 
                     project_id: ask.project_id,
                     target_id: ask.target_id,
                     source: ask.source.clone(),
-                    store: store.clone(),
+                    store: ask.store.clone(),
                     asks: vec![ask.clone()],
                 };
                 let row = preparation.row();
@@ -331,18 +459,26 @@ pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) 
                 row
             }
         };
-        job.update(|rows| {
-            for job_id in &gone {
-                rows.remove(job_id);
-            }
-            match rows.of(&row.job_id) {
-                Some(known) => known.priority = row.priority,
-                None => rows.add(row),
-            }
+        job.update(|rows| match rows.of(&row.job_id) {
+            Some(known) => known.priority = sooner(known.priority, row.priority),
+            None => rows.add(row),
         });
     });
     for key in replaced {
-        line.end(&key, REPLACED);
+        line.end(&key, Ended::said(REPLACED));
+    }
+}
+
+/// Takes out of the line of pictures to prepare the requests `ask`
+/// replaces, when `ask` itself joins the render job.
+pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
+    let Some(job) = line.prepares.existing(&ask.ctx.id) else {
+        return;
+    };
+    let mut replaced = Vec::new();
+    take_turns(&job, &mut job.queue(), ask, &mut replaced);
+    for key in replaced {
+        line.end(&key, Ended::said(REPLACED));
     }
 }
 
@@ -365,24 +501,40 @@ pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
                 }
             });
             let waited = queue.pending.len() != waiting;
-            let running = queue
-                .running
-                .as_ref()
-                .is_some_and(|running| running.preparation.job_id == job_id);
+            let running = match &mut queue.running {
+                Some(running) if running.preparation.job_id == job_id => {
+                    running.stopped = true;
+                    true
+                }
+                _ => false,
+            };
             found = waited || running;
-            if waited {
+            if waited && !running {
                 job.update(|rows| rows.remove(job_id));
             }
             running
         });
         for key in ended {
-            line.end(&key, STOPPED);
+            line.end(&key, Ended::said(STOPPED));
         }
         if found {
             return true;
         }
     }
     false
+}
+
+/// Adds the stores the line's pictures are prepared into.
+pub(super) fn stores(queue: &PrepareQueue, stores: &mut HashSet<PathBuf>) {
+    for preparation in queue
+        .running
+        .iter()
+        .map(|running| &running.preparation)
+        .chain(&queue.pending)
+    {
+        stores.insert(preparation.store.clone());
+        stores.extend(preparation.asks.iter().map(|ask| ask.store.clone()));
+    }
 }
 
 /// The preparation that holds the request `key`, by its job id.
@@ -501,6 +653,16 @@ fn prepare(
     };
     let looked = super::look(state, &first.ctx, &first.document_id, &first.wanted)
         .map_err(|error| error.message())?;
+    // The store as planned now, which the stacks may have changed since
+    // the request: the sweep and the storage budget leave it while this
+    // works on it.
+    let _in_use = state
+        .stack_previews
+        .studio_renders
+        .hold_store(&looked.plan.store);
+    if let Some(running) = job.queue().running.as_mut() {
+        running.preparation.store = looked.plan.store.clone();
+    }
     if looked.readiness.store_key.is_none() {
         if !turns.step(first.priority, halt, waits) {
             return Err(halt.reason().to_string());
@@ -542,11 +704,7 @@ fn prepare(
             return Ok(());
         }
         let readiness = picture::readiness(&looked.picture.document, &looked.plan, &state.workers);
-        let Some(late) = readiness
-            .late
-            .into_iter()
-            .find(|late| !late.present && late.unavailable.is_none())
-        else {
+        let Some(late) = readiness.late.into_iter().find(|late| !late.present) else {
             return Ok(());
         };
         if tried.contains(&late.step.identity) {
@@ -782,6 +940,9 @@ fn run_tool(
         cache: picture::document_cache(&ctx.cache_dir_path, &looked.picture.id),
     };
     let cancel = halt.signal();
+    // A tool may run longer than the storage budget's few minutes: the
+    // store it reads is in use.
+    crate::server::cache_budget::note_served(&looked.plan.store);
     let (_lease, pool) = leased_pool(
         state,
         priority,
@@ -804,3 +965,6 @@ fn run_tool(
         )
     })
 }
+        // A tool that did not run says why: what stopped it, or which
+        // part of its image is missing.
+        .map_err(|not_run| not_run.to_string())

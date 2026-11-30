@@ -11,11 +11,12 @@
 //!   drawn last is on top.
 //! - **Masks.** The masks the layers above them are limited by, made from
 //!   the inputs below them.
-//! - **Inputs.** Each input is a group: its own row is the input as the
-//!   layers receive it, its steps follow with the last to run on top, and
-//!   its bottom row is the channel stack before any step.
-//! - **Stars.** The stars and lines the tools took out of the inputs, each
-//!   a group like an input.
+//! - **Stars.** The stars and lines the tools took out of the inputs
+//!   below them. Each is a group: its own row is the input as the layers
+//!   receive it, its steps follow with the last to run on top, and its
+//!   bottom row is what the tool took out, before any step.
+//! - **Inputs.** Each input is a group likewise, and its bottom row is
+//!   the channel stack before any step.
 //!
 //! A person selects a [`Row`]. A canvas pane shows a [`Place`]: the result
 //! up to and including a row. By default the pane shows the selected row's
@@ -312,6 +313,85 @@ impl Place {
         }
     }
 
+    /// What this place is of that `document` no longer has, in words: its
+    /// input, its layer, its mask or its step. `None` when the document
+    /// has all of them.
+    ///
+    /// A view cannot tell a part that is gone from one that is there: a
+    /// view up to a step the document lacks applies every step
+    /// ([`super::plan`]). So whoever renders a place asks this first, and
+    /// does not render a place that is gone.
+    pub fn gone(&self, document: &Document) -> Option<String> {
+        let no_input = |channel: &str| {
+            (!document.channels().iter().any(|known| known == channel))
+                .then(|| format!("the picture has no input named {}", channel_label(channel)))
+        };
+        let layer_of = |id: &Uuid| document.layers().iter().find(|layer| layer.id == *id);
+        let no_layer = || Some("its layer is no longer in the picture".to_string());
+        let no_step = || Some("its step is no longer in the picture".to_string());
+        match self {
+            Place::Input {
+                channel,
+                after: None,
+            }
+            | Place::InputResult(channel) => no_input(channel),
+            Place::Input {
+                channel,
+                after: Some(step),
+            } => no_input(channel).or_else(|| {
+                let listed = input_steps(document, channel)
+                    .iter()
+                    .any(|row| row.id == *step);
+                if listed {
+                    None
+                } else if document.step(*step).is_some() {
+                    Some(format!(
+                        "its step is not one of {}'s steps",
+                        channel_label(channel)
+                    ))
+                } else {
+                    no_step()
+                }
+            }),
+            Place::Layer { layer, .. } | Place::LayerMask(layer) => match layer_of(layer) {
+                Some(_) => None,
+                None => no_layer(),
+            },
+            Place::LayerEdit { layer, after } => match (layer_of(layer), after) {
+                (None, _) => no_layer(),
+                (Some(_), None) => None,
+                (Some(owner), Some(step)) => {
+                    if owner.steps.iter().any(|own| own.id == *step) {
+                        None
+                    } else {
+                        no_step()
+                    }
+                }
+            },
+            Place::Mask(mask) => match document.mask(*mask) {
+                Some(_) => None,
+                None => Some("its mask is no longer in the picture".to_string()),
+            },
+            Place::Finish(step) => {
+                let finish = &document.stage(StageKind::Finish).steps;
+                if finish.iter().any(|other| other.id == *step) {
+                    None
+                } else if document.layer_of_adjustment(*step).is_some() {
+                    // A document that is opened holds each step on the
+                    // picture in a layer: the place after it is the
+                    // stack up to that layer.
+                    Some(
+                        "its step is on a layer of the picture, and is not a Finish step"
+                            .to_string(),
+                    )
+                } else {
+                    no_step()
+                }
+            }
+            Place::Combined | Place::Final => None,
+        }
+    }
+
     /// Which stretch draws this place: the document's Stretch steps, the
     /// view stretch, or both. `None` for a place that draws no input, such
     /// as a mask.
@@ -539,9 +619,10 @@ pub enum TreeSection {
     Picture,
     Layers,
     Masks,
-    Inputs,
-    /// The stars and the lines the tools took out of the inputs.
+    /// The stars and the lines the tools took out of the inputs, which are
+    /// listed below them.
     Stars,
+    Inputs,
 }
 
 /// Which folding parts of the tree a person has open. The choice lasts
@@ -551,7 +632,9 @@ pub struct TreeFolds {
     /// The inputs whose steps and stack are listed. An input with a row of
     /// its own selected is listed too.
     pub open_inputs: HashSet<String>,
-    /// Whether the Stars part is folded. It starts open.
+    /// Whether a person folded the Stars part. It starts open. With a row
+    /// of the part selected it is listed all the same
+    /// ([`Self::stars_are_folded`]).
     pub stars_folded: bool,
 }
 
@@ -568,6 +651,19 @@ impl TreeFolds {
     pub fn input_is_open(&self, channel: &str, selected: &Row) -> bool {
         self.open_inputs.contains(channel) || selected.input() == Some(channel)
     }
+
+    /// Whether the Stars part is left out of the tree while `selected` is
+    /// the selected row: a person folded it, and the selected row is not
+    /// one of its rows. The selected row is always listed.
+    pub fn stars_are_folded(&self, selected: &Row) -> bool {
+        self.stars_folded && !selected.input().is_some_and(is_taken_out)
+    }
+}
+
+/// Whether `channel` is the stars or the line a tool took out of an input,
+/// which the tree lists in its Stars part.
+fn is_taken_out(channel: &str) -> bool {
+    channel.contains('@')
 }
 
 /// One row of the tree and the part it is in.
@@ -597,9 +693,10 @@ impl Row {
 /// 2. The layers, the one drawn last on top, each followed by its own
 ///    edits with the last to run on top.
 /// 3. The masks layers share, then the mask of every layer a mask limits.
-/// 4. The inputs. Each is a group: the input after its steps, its steps
-///    with the last to run on top, and its stack.
-/// 5. The stars and lines taken out of the inputs, each a group likewise.
+/// 4. The stars and lines taken out of the inputs. Each is a group: the
+///    input after its steps, its steps with the last to run on top, and
+///    what the tool took out.
+/// 5. The inputs, each a group likewise, with its stack at the bottom.
 pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     let mut push = |section: TreeSection, row: Row| rows.push(TreeRow { section, row });
@@ -635,12 +732,12 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
     // above them: a row uses the rows below it.
     for section in [TreeSection::Stars, TreeSection::Inputs] {
         let taken_out = section == TreeSection::Stars;
-        if taken_out && folds.stars_folded {
+        if taken_out && folds.stars_are_folded(selected) {
             continue;
         }
         for channel in channels
             .iter()
-            .filter(|channel| channel.contains('@') == taken_out)
+            .filter(|channel| is_taken_out(channel) == taken_out)
         {
             push(section, Row::Input(channel.clone()));
             if !folds.input_is_open(channel, selected) {

@@ -1091,7 +1091,12 @@ fn a_tools_result_is_read_and_a_tool_not_run_is_listed() {
         data: (0..SIZE.0 * SIZE.1).flat_map(|_| color).collect(),
     };
     std::fs::create_dir_all(crate::late_tools::folder(&store)).unwrap();
-    for identity in [&step.earlier_identity, &step.identity] {
+    // A name from before the versions were part of it is read while the
+    // versions are the ones such results were made at.
+    let versions = (crate::SCENE_VERSION, seiza_compose::OUTPUT_VERSION);
+    let earlier =
+        (versions == crate::late_tools::EARLIER_VERSIONS).then_some(&step.earlier_identity);
+    for identity in earlier.into_iter().chain([&step.identity]) {
         let path = result_path(&store, identity);
         write_fits(&path, &image).unwrap();
         let drawn = render(&document, &store, &Place::Final);
@@ -1276,4 +1281,411 @@ fn a_real_picture_renders() {
         )
         .unwrap();
     }
+}
+
+/// A stand-in for the tools of a computer: it offers the providers it is
+/// given, halves every sample, and counts its runs.
+struct Halving {
+    offers: Vec<&'static str>,
+    runs: std::sync::atomic::AtomicUsize,
+}
+
+impl Halving {
+    fn offering(offers: &[&'static str]) -> Self {
+        Self {
+            offers: offers.to_vec(),
+            runs: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    fn runs(&self) -> usize {
+        self.runs.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+impl psf_studio_core::tools::host::ToolHost for Halving {
+    fn schema(
+        &self,
+        provider: &str,
+    ) -> Result<psf_studio_core::tools::host::ExternalToolSchema, String> {
+        if !self.offers.contains(&provider) {
+            return Err(format!("{provider} is not installed here"));
+        }
+        Ok(psf_studio_core::tools::host::ExternalToolSchema {
+            schema_version: 6,
+            cli_version: "halving 1".into(),
+            key: provider.into(),
+            name: "Halving".into(),
+            ml_version: None,
+            licensed: true,
+            license_message: None,
+            parameters: Vec::new(),
+        })
+    }
+
+    fn reads_holes(&self, _provider: &str) -> bool {
+        true
+    }
+
+    fn version(
+        &self,
+        _provider: &str,
+        _schema: &psf_studio_core::tools::host::ExternalToolSchema,
+    ) -> String {
+        "halving 1".into()
+    }
+
+    fn run(
+        &self,
+        _schema: &psf_studio_core::tools::host::ExternalToolSchema,
+        _request: &psf_studio_core::tools::host::ExternalToolRequest,
+        image: &psf_studio_core::tools::host::LinearImage,
+        _headers: &[(String, seiza_fits::HeaderValue)],
+        _cancel: Option<&psf_studio_core::tools::host::CancelSignal>,
+        _progress: &mut dyn FnMut(f32, Option<&str>),
+    ) -> Result<psf_studio_core::tools::host::ProcessedStackImage, String> {
+        self.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mut image = image.clone();
+        image.data.iter_mut().for_each(|sample| *sample *= 0.5);
+        Ok(psf_studio_core::tools::host::ProcessedStackImage {
+            image,
+            stars: None,
+            device: Some("test".into()),
+            warnings: Vec::new(),
+        })
+    }
+}
+
+const NOISE_MODEL: &str = psf_studio_core::tools::steps::NOISE_MODEL;
+
+/// Runs `step` of `document` on `host` with [`crate::late_tools::run_step`].
+fn run_late(
+    host: &Halving,
+    document: &Document,
+    store: &Path,
+    files: &dyn crate::render::LayerFiles,
+    step: &crate::late_tools::LateStep,
+) -> Result<(), crate::late_tools::NotRun> {
+    crate::late_tools::run_step(host, document, store, files, step, None, &|_| {})
+}
+
+/// The names of the files kept in the folder of `store`'s tool results.
+fn kept_beside(store: &Path) -> Vec<String> {
+    std::fs::read_dir(crate::late_tools::folder(store))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().is_file())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A tool whose image would be without the result of a tool before it
+/// does not run and keeps nothing: its identity is the same once that tool
+/// has run, so a result made without it would be read as the step's.
+#[test]
+fn a_tool_does_not_run_on_an_image_without_the_tool_before_it() {
+    use crate::late_tools::{
+        found_result, late_steps, result_path, seiza_stacking_image::Image, unavailable_in_order,
+        write_fits, NotRun,
+    };
+    use crate::scene::Awaited;
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let removal = crate::studio_model::tool_step(json!({ "provider": "sxt" }));
+    let removal_id = removal.id;
+    document
+        .insert_step(StageKind::Finish, usize::MAX, removal)
+        .unwrap();
+    document
+        .insert_step(
+            StageKind::Finish,
+            usize::MAX,
+            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
+        )
+        .unwrap();
+    // This computer has the noise tool, and not the star removal.
+    let host = Halving::offering(&[NOISE_MODEL]);
+    let late = late_steps(&document, &store);
+    let (stars, noise) = (&late[0], &late[1]);
+    assert_eq!(stars.id, removal_id);
+
+    // The star removal cannot run, so the noise reduction is not run
+    // either, and says which tool it waits for.
+    let why = unavailable_in_order(&host, &late, &|step| found_result(&store, step).is_some());
+    assert!(why[0].as_deref().unwrap().contains("not installed"));
+    let waits = why[1].as_deref().unwrap();
+    assert!(waits.contains("Star removal runs before it"), "{waits}");
+
+    // Run all the same, it keeps nothing.
+    let refused = run_late(&host, &document, &store, &NoFiles, noise).unwrap_err();
+    assert_eq!(
+        refused,
+        NotRun::Incomplete(vec![Awaited::ToolResult("Star removal".to_string())])
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("the result of Star removal, which has not run")
+            && words.contains("No result was kept"),
+        "{words}"
+    );
+    assert_eq!(host.runs(), 0);
+    assert_eq!(found_result(&store, noise), None);
+    assert_eq!(kept_beside(&store), Vec::<String>::new());
+
+    // Once the star removal has run, the noise reduction runs on its
+    // result, under the identity it had.
+    let starless = Image {
+        width: SIZE.0,
+        height: SIZE.1,
+        channels: 3,
+        data: vec![0.25; SIZE.0 * SIZE.1 * 3],
+    };
+    write_fits(&result_path(&store, &stars.identity), &starless).unwrap();
+    let again = late_steps(&document, &store);
+    assert_eq!(again[1].identity, noise.identity);
+    let why = unavailable_in_order(&host, &again, &|step| found_result(&store, step).is_some());
+    assert_eq!(why, [None, None]);
+    run_late(&host, &document, &store, &NoFiles, noise).unwrap();
+    assert_eq!(host.runs(), 1);
+    assert!(found_result(&store, noise).is_some());
+    let drawn = render(&document, &store, &Place::Final);
+    assert!(drawn.not_drawn.is_empty(), "{:?}", drawn.not_drawn);
+    assert!(close(at(&drawn, 350, 300), [0.125; 3], 1e-4));
+
+    // A star removal that is turned off is not part of the tool's image:
+    // the tool runs without it.
+    let mut off = document.clone();
+    off.set_step_enabled(removal_id, false);
+    std::fs::remove_dir_all(crate::late_tools::folder(&store)).unwrap();
+    let late = late_steps(&off, &store);
+    assert!(!late[0].enabled);
+    run_late(&host, &off, &store, &NoFiles, &late[1]).unwrap();
+    assert!(found_result(&store, &late[1]).is_some());
+}
+
+/// A tool whose image would be without a layer's file does not run and
+/// keeps nothing: its identity is the same once the file is there.
+#[test]
+fn a_tool_does_not_run_on_an_image_without_a_layers_file() {
+    use crate::late_tools::{found_result, late_steps, NotRun};
+    use crate::render::FilesFolder;
+    use crate::scene::Awaited;
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let files = folder.path().join("picture.files");
+    let layer = document.add_file_layer("Retouched", layer_file(&files, SIZE, [0.25, 0.5, 0.75]));
+    document
+        .insert_step(
+            StageKind::Finish,
+            usize::MAX,
+            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
+        )
+        .unwrap();
+    let host = Halving::offering(&[NOISE_MODEL]);
+    let noise = late_steps(&document, &store).pop().unwrap();
+
+    let refused = run_late(&host, &document, &store, &NoFiles, &noise).unwrap_err();
+    assert_eq!(
+        refused,
+        NotRun::Incomplete(vec![Awaited::File("Retouched (Retouched.tif)".to_string())])
+    );
+    let words = refused.to_string();
+    assert!(
+        words.contains("the file of the layer Retouched (Retouched.tif)"),
+        "{words}"
+    );
+    assert_eq!(host.runs(), 0);
+    assert_eq!(found_result(&store, &noise), None);
+    assert_eq!(kept_beside(&store), Vec::<String>::new());
+
+    // With the file in place the same step runs, under the same identity.
+    assert_eq!(
+        late_steps(&document, &store).pop().unwrap().identity,
+        noise.identity
+    );
+    run_late(&host, &document, &store, &FilesFolder(files), &noise).unwrap();
+    assert_eq!(host.runs(), 1);
+    assert!(found_result(&store, &noise).is_some());
+
+    // A file layer that is hidden is not part of the tool's image.
+    let mut hidden = document.clone();
+    hidden.layer_mut(layer).unwrap().visible = false;
+    let noise = late_steps(&hidden, &store).pop().unwrap();
+    run_late(&host, &hidden, &store, &NoFiles, &noise).unwrap();
+    assert!(found_result(&store, &noise).is_some());
+}
+
+/// A tool stopped while its image is rendered ends as one stopped while
+/// the tool runs does.
+#[test]
+fn a_tool_stopped_during_its_render_ends_as_stopped() {
+    use crate::late_tools::{late_steps, run_step, NotRun};
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    document
+        .insert_step(
+            StageKind::Finish,
+            usize::MAX,
+            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
+        )
+        .unwrap();
+    let host = Halving::offering(&[NOISE_MODEL]);
+    let noise = late_steps(&document, &store).pop().unwrap();
+    let stop = psf_studio_core::tools::host::CancelSignal::new(|| true);
+    let stopped = run_step(
+        &host,
+        &document,
+        &store,
+        &NoFiles,
+        &noise,
+        Some(&stop),
+        &|_| {},
+    );
+    assert_eq!(stopped, Err(NotRun::Stopped));
+    assert_eq!(NotRun::Stopped.to_string(), crate::render::STOPPED);
+    assert_eq!(host.runs(), 0);
+}
+
+/// A place whose step, layer, mask or input the document no longer has is
+/// refused: a view of it would draw another picture, such as the final
+/// one for a Finish step that is gone.
+#[test]
+fn a_place_whose_row_is_gone_is_not_rendered() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let curves = picture_step("Curves", json!({ "amount": 0.3 }));
+    let curves_id = curves.id;
+    document
+        .insert_step(StageKind::Finish, usize::MAX, curves)
+        .unwrap();
+    let layer = document.layers()[0].id;
+    let nowhere = uuid::Uuid::new_v4();
+    let draw = |place: &Place| {
+        render_document(
+            &document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            place,
+            &RenderDocument::default(),
+        )
+    };
+    // The rows the document has are rendered.
+    assert!(draw(&Place::Finish(curves_id)).is_ok());
+    assert!(draw(&Place::LayerMask(layer)).is_ok());
+    let gone = [
+        (Place::Finish(nowhere), "its step is no longer"),
+        (
+            Place::Input {
+                channel: "ha".to_string(),
+                after: Some(nowhere),
+            },
+            "its step is no longer",
+        ),
+        (
+            Place::Input {
+                channel: "ha".to_string(),
+                after: Some(curves_id),
+            },
+            "not one of Ha's steps",
+        ),
+        (Place::InputResult("sii".to_string()), "no input named"),
+        (
+            Place::Layer {
+                layer: nowhere,
+                alone: false,
+            },
+            "its layer is no longer",
+        ),
+        (
+            Place::Layer {
+                layer: nowhere,
+                alone: true,
+            },
+            "its layer is no longer",
+        ),
+        (
+            Place::LayerEdit {
+                layer,
+                after: Some(nowhere),
+            },
+            "its step is no longer",
+        ),
+        (Place::LayerMask(nowhere), "its layer is no longer"),
+        (Place::Mask(nowhere), "its mask is no longer"),
+    ];
+    for (place, words) in gone {
+        match draw(&place) {
+            Ok(_) => panic!("{place:?} was rendered"),
+            Err(error) => assert!(
+                error.starts_with("this place cannot be rendered") && error.contains(words),
+                "{place:?}: {error}"
+            ),
+        }
+    }
+}
+
+/// The picture is rendered whole for the steps that read samples of it
+/// only when the view draws one of them: an input's place and a mask's
+/// stop before them all.
+#[test]
+fn a_place_before_the_pictures_steps_does_not_sample_the_picture() {
+    use crate::render::SAMPLED_PICTURES;
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let before = render(&document, &store, &Place::InputResult("ha".to_string()));
+    let combined_before = render(&document, &store, &Place::Combined);
+    let mut settings = crate::tone_step::new_settings();
+    settings["texture"] = json!(0.8);
+    document.add_picture_step(picture_step(crate::tone_step::OPERATION, settings));
+    document.add_picture_step(automatic_output_stretch());
+    assert!(crate::scene::needs_picture(&document));
+    let sampled = |place: &Place| {
+        let from = SAMPLED_PICTURES.with(|count| count.get());
+        let rendered = render(&document, &store, place);
+        (rendered, SAMPLED_PICTURES.with(|count| count.get()) - from)
+    };
+    let (_, of_final) = sampled(&Place::Final);
+    assert_eq!(of_final, 1);
+    let layer = document.layers()[0].id;
+    for place in [
+        Place::InputResult("ha".to_string()),
+        Place::Input {
+            channel: "oiii".to_string(),
+            after: None,
+        },
+        Place::LayerMask(layer),
+        Place::Layer { layer, alone: true },
+    ] {
+        let (_, count) = sampled(&place);
+        assert_eq!(count, 0, "{place:?}");
+    }
+    // The same pixels as before the steps were added.
+    let (input, _) = sampled(&Place::InputResult("ha".to_string()));
+    assert_eq!(bytes(&input), bytes(&before));
+    // The layers beneath the picture's steps read no samples of it either.
+    let top_band = document
+        .layers()
+        .iter()
+        .rfind(|layer| !layer.source.is_adjustment())
+        .unwrap()
+        .id;
+    let (beneath, count) = sampled(&Place::Layer {
+        layer: top_band,
+        alone: false,
+    });
+    assert_eq!(count, 0);
+    assert_eq!(bytes(&beneath), bytes(&combined_before));
 }

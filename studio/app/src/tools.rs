@@ -1442,7 +1442,7 @@ impl Studio {
                 });
             let stopped = is_stopped(&run);
             run.lock().expect("tool run").done = Some(if stopped {
-                Err("stopped".to_string())
+                Err(psf_studio_core::tools::host::STOPPED.to_string())
             } else {
                 outcome
             });
@@ -1527,7 +1527,7 @@ impl Studio {
                 self.tools.queued = false;
                 self.tools.late_after = false;
                 // A stopped run leaves the store it was writing behind.
-                if error == "stopped"
+                if error == psf_studio_core::tools::host::STOPPED
                     && let Some(store) = store_written(opens.as_ref(), late, ran_on.as_ref())
                 {
                     remove_partial_stores(&store);

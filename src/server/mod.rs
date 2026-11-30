@@ -311,6 +311,11 @@ pub fn api_router(state: Arc<AppState>) -> Router {
                     crate::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
                 )),
         )
+        // A read, although it is a POST: see `auth::STUDIO_RENDER_STATUS_BATCH`.
+        .route(
+            "/studio-documents/render/generation-status",
+            post(stack_preview::studio_render::routes::render_status_batch_route),
+        )
         .route(
             "/studio-documents/{id}/render/status",
             get(stack_preview::studio_render::routes::render_status_route),

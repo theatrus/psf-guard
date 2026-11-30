@@ -51,8 +51,8 @@
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
 use crate::output_stretch::{ExactPicture, Resolved, ResolvedChains};
 use crate::scene::{
-    balance_source, beneath_other_layers, needs_picture, sampled_scene, scene, Scene,
-    SAMPLING_BENEATH,
+    awaited, balance_source, beneath_other_layers, needs_picture, sampled_scene, scene,
+    view_reads_picture, Awaited, Scene, SAMPLING_BENEATH,
 };
 use crate::store_tiles::{open_store, BandState, BandStretch, Bands, StoreSource, StoreTiles};
 use crate::studio_model::{
@@ -61,6 +61,10 @@ use crate::studio_model::{
 };
 use crate::tiles::TileSource;
 use psf_studio_core::tools::host::CancelSignal;
+/// The error of a render that was stopped, and of anything else here that
+/// a person stopped: [`RenderDocument::stop`] was cancelled. A caller
+/// compares an error with this to tell a stop from a failure.
+pub use psf_studio_core::tools::host::STOPPED;
 use seiza_compose::picture::Picture;
 use seiza_compose::render::{render_image, RenderOptions};
 use seiza_compose::{LinearImage, ReferenceRegion};
@@ -189,6 +193,12 @@ pub struct Rendered {
     /// caller shows these, so a person never takes a different picture for
     /// the document's.
     pub not_drawn: Vec<String>,
+    /// What of `not_drawn` is left out only until it arrives: a tool
+    /// whose result is not there, and a layer whose file is not. Nothing
+    /// in the document or the store records that these were absent, so
+    /// what is made from this picture must not be kept as made from the
+    /// document: [`crate::late_tools::run_step`] keeps no result of it.
+    pub awaited: Vec<Awaited>,
 }
 
 /// The part of a document a picture keeps, as left, top, right and bottom:
@@ -417,7 +427,7 @@ impl Work<'_> {
         let mut waiting = Vec::new();
         for _ in 0..SETTLE_ROUNDS {
             if self.stopped() {
-                return Err("it was stopped".to_string());
+                return Err(STOPPED.to_string());
             }
             let bands = self.bands();
             let (mut scene, states) = build(&bands, &mut self.chains);
@@ -442,7 +452,7 @@ impl Work<'_> {
             "the picture's planes did not settle: after {SETTLE_ROUNDS} rounds it still waits for {}",
             waiting
                 .iter()
-                .map(|key| format!("{:?}", key.kind))
+                .map(|key| plane_words(key.kind))
                 .collect::<Vec<_>>()
                 .join(", ")
         ))
@@ -462,7 +472,7 @@ impl Work<'_> {
         let stopped = move || stop.is_some_and(CancelSignal::is_cancelled);
         match crate::derived::work_out(&self.store, key, &reads, &AtomicU32::new(0), &stopped) {
             Ok(plane) => self.planes.push(Arc::new(plane)),
-            Err(_) if stopped() => return Err("it was stopped".to_string()),
+            Err(_) if stopped() => return Err(STOPPED.to_string()),
             Err(error) => {
                 self.not_drawn
                     .push(format!("{} ({error})", plane_words(key.kind)));
@@ -494,7 +504,7 @@ impl Work<'_> {
             },
         )
         .map_err(|error| match error {
-            seiza_compose::Error::Cancelled => "it was stopped".to_string(),
+            seiza_compose::Error::Cancelled => STOPPED.to_string(),
             error => error.to_string(),
         })
     }
@@ -546,6 +556,11 @@ pub fn render_document(
     place: &Place,
     options: &RenderDocument,
 ) -> Result<Rendered, String> {
+    // A view cannot tell a row that is gone from one that is there, and
+    // would draw another picture for it.
+    if let Some(gone) = place.gone(document) {
+        return Err(format!("this place cannot be rendered: {gone}"));
+    }
     let gray = place.is_input()
         || matches!(place, Place::Mask(_) | Place::LayerMask(_))
         || plan(document, &place.view()).gray;
@@ -638,13 +653,16 @@ pub fn render_view(
     }
 
     // The whole picture beneath the steps on top that read samples of it:
-    // the output stretches resolved from the picture, and Texture.
-    let samples = if needs_picture(document) {
+    // the output stretches resolved from the picture, and Texture. A view
+    // that stops before all of them, as an input's does, reads none.
+    let samples = if needs_picture(document) && view_reads_picture(document, view) {
         let (sampled, _) =
             work.settled(&|bands, chains| sampled_scene(document, bands, 0, chains, &[]))?;
         let image = work.render(&sampled.combined(&[]), measured, None)?;
         work.chains.whole = Some((image.width, image.height));
         unit_done(&mut before);
+        #[cfg(test)]
+        SAMPLED_PICTURES.with(|count| count.set(count.get() + 1));
         Some(image.data)
     } else {
         None
@@ -662,6 +680,9 @@ pub fn render_view(
         )
     })?;
     drop(samples);
+    // The last scene is built: the stretches are resolved, and the samples
+    // beneath them, each as large as the picture, are no longer read.
+    work.chains.beneath.clear();
     drawn.note_refused_stretches(&work.base.names);
     let picture = drawn.picture(&[]);
     let peak = picture.peak();
@@ -700,6 +721,7 @@ pub fn render_view(
             0.0
         };
     }
+    let awaited = awaited(document, &drawn.omitted);
     let mut not_drawn = drawn.omitted;
     // A step of an operation this build does not know is in no scene.
     for words in work
@@ -717,7 +739,16 @@ pub fn render_view(
         peak,
         gray: false,
         not_drawn,
+        awaited,
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread rendered the whole picture for the
+    /// steps that read samples of it.
+    pub(crate) static SAMPLED_PICTURES: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
 }
 
 /// Reads the planes that come from files into `work`: the results of the
@@ -866,13 +897,13 @@ pub fn resolve_from_whole_picture(
         },
     )
     .map_err(|error| match error {
-        seiza_compose::Error::Cancelled => "it was stopped".to_string(),
+        seiza_compose::Error::Cancelled => STOPPED.to_string(),
         error => error.to_string(),
     })?;
     chains.whole = Some((image.width, image.height));
     for place in places {
         if stop.is_cancelled() {
-            return Err("it was stopped".to_string());
+            return Err(STOPPED.to_string());
         }
         scene(
             document,

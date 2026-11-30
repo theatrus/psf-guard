@@ -17,6 +17,9 @@
 //! previews and WBPP masters are never culled: they are what the space is
 //! for.
 //!
+//! The same timer sweeps each database's PSF Studio folder once an hour,
+//! whatever the volume holds: what no picture uses any more goes.
+//!
 //! Least recently used means the file's access time. Many mounts do not
 //! update it on read (`noatime`, NFS), so serving a cached preview sets it
 //! explicitly, at most once an hour per file.
@@ -24,7 +27,7 @@
 use crate::server::state::AppState;
 use crate::server::storage::{self, StorageKind, PREVIEW_CATEGORIES};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -46,6 +49,9 @@ const PASS_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// How often serving a preview moves its access time: well inside
 /// [`RECENT`], so a preview on someone's screen always reads as recent.
 const TOUCH_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// How often each database's PSF Studio folder is swept: see
+/// [`crate::server::stack_preview::studio_render::sweep`].
+const STUDIO_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// How long a volume's cache sizes are trusted: walking a large cache over
 /// NFS is slow, and only Settings shows them.
 const SIZES_TTL: Duration = Duration::from_secs(60 * 60);
@@ -73,6 +79,8 @@ pub struct CacheBudget {
     pass: Mutex<()>,
     /// Each volume's cache sizes, by device, with when they were measured.
     sizes: Mutex<HashMap<u64, (Instant, CacheSizes)>>,
+    /// When the databases' PSF Studio folders were last swept.
+    studio_swept: Mutex<Option<Instant>>,
     /// Cache folders a test lets pre-generation fill however full their
     /// volume is.
     #[cfg(test)]
@@ -226,6 +234,7 @@ pub fn spawn(state: &Arc<AppState>) {
             let pass_state = Arc::clone(&state);
             let reports = tokio::task::spawn_blocking(move || {
                 let _work = work;
+                sweep_studio_when_due(&pass_state, Instant::now());
                 pass(&pass_state)
             })
             .await
@@ -233,6 +242,35 @@ pub fn spawn(state: &Arc<AppState>) {
             record(&state.cache_budget, reports);
         },
     );
+}
+
+/// Sweeps every database's PSF Studio folder once an hour, on the storage
+/// pass's timer: the stores a picture no longer uses, rendered files nobody
+/// asked for in 30 days, temporary files a stopped server left, and the
+/// folders of deleted documents. Returns whether it swept.
+pub(crate) fn sweep_studio_when_due(state: &AppState, now: Instant) -> bool {
+    {
+        let mut swept = state
+            .cache_budget
+            .studio_swept
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if swept.is_some_and(|at| now.saturating_duration_since(at) < STUDIO_SWEEP_INTERVAL) {
+            return false;
+        }
+        *swept = Some(now);
+    }
+    for ctx in state.all_databases() {
+        if state.shutdown.is_stopping() {
+            break;
+        }
+        crate::server::stack_preview::studio_render::sweep::sweep_database(
+            state,
+            &ctx,
+            SystemTime::now(),
+        );
+    }
+    true
 }
 
 /// Keep a pass's findings for Settings.
@@ -362,10 +400,20 @@ fn run_pass(state: &AppState, masters: bool) -> Vec<VolumeReport> {
             .then(|| state.stack_previews.try_maintenance_permit())
             .flatten()
     };
+    // Read when a volume is over its limit, just before its candidates are
+    // listed: the stores a PSF Studio picture's job waits for or works on.
+    let studio_in_use = || state.stack_previews.studio_renders.stores_in_use();
     volumes
         .into_iter()
         .filter_map(|(device, folders)| {
-            report_volume(&budget.sizes, device, &folders, limits[&device], &no_build)
+            report_volume(
+                &budget.sizes,
+                device,
+                &folders,
+                limits[&device],
+                &no_build,
+                &studio_in_use,
+            )
         })
         .collect()
 }
@@ -389,6 +437,7 @@ fn report_volume(
     folders: &[Folder],
     limit: u8,
     no_build: &dyn Fn() -> Option<crate::server::job_line::Lease>,
+    studio_in_use: &dyn Fn() -> HashSet<PathBuf>,
 ) -> Option<VolumeReport> {
     let first = &folders.first()?.path;
     let mut usage = volume_usage(first)?;
@@ -413,7 +462,7 @@ fn report_volume(
         let mut _held = None;
         let mut tiers = vec![
             preview_candidates(&caches, now),
-            studio_candidates(&caches, now),
+            studio_candidates(&caches, now, &studio_in_use()),
             checkpoint_candidates(&stacks, now),
         ];
         // Read the catalog only when the cheap tiers cannot free enough, and
@@ -596,11 +645,17 @@ fn preview_candidates(caches: &[&Path], now: SystemTime) -> Vec<Candidate> {
 /// used in the last few minutes, least recently used first: tile stores
 /// with their tool results, and rendered files. A store takes minutes to
 /// prepare again, so these go after the image previews.
-fn studio_candidates(caches: &[&Path], now: SystemTime) -> Vec<Candidate> {
+fn studio_candidates(
+    caches: &[&Path],
+    now: SystemTime,
+    in_use: &HashSet<PathBuf>,
+) -> Vec<Candidate> {
     let mut candidates: Vec<Candidate> = caches
         .iter()
         .flat_map(|cache| {
-            crate::server::stack_preview::studio_render::sweep::candidates(cache, now, RECENT)
+            crate::server::stack_preview::studio_render::sweep::candidates(
+                cache, now, RECENT, in_use,
+            )
         })
         .map(|cullable| Candidate {
             paths: cullable.paths,
@@ -967,7 +1022,15 @@ mod tests {
         let device = device_of(temp.path()).unwrap();
 
         // A limit of 0% asks for everything that may go.
-        let report = report_volume(&Sizes::default(), device, &folders, 0, &|| None).unwrap();
+        let report = report_volume(
+            &Sizes::default(),
+            device,
+            &folders,
+            0,
+            &|| None,
+            &HashSet::new,
+        )
+        .unwrap();
 
         assert_eq!(report.culled_files, 2);
         assert!(!cache.join("previews/old.png").exists());
@@ -1157,7 +1220,7 @@ mod tests {
                 aged(&render);
             }
         }
-        let candidates = studio_candidates(&[cache.path()], SystemTime::now());
+        let candidates = studio_candidates(&[cache.path()], SystemTime::now(), &HashSet::new());
         assert_eq!(candidates.len(), 2);
         let bytes: Vec<u64> = candidates.iter().map(|candidate| candidate.bytes).collect();
         assert!(bytes.contains(&1402) && bytes.contains(&102), "{bytes:?}");
@@ -1170,7 +1233,7 @@ mod tests {
         }
         assert!(!folder.join("old.pgtiles").exists() && !folder.join("old.late").exists());
         assert!(folder.join("in-use.pgtiles").exists() && renders.join("in-use.png").exists());
-        assert!(studio_candidates(&[cache.path()], SystemTime::now()).is_empty());
+        assert!(studio_candidates(&[cache.path()], SystemTime::now(), &HashSet::new()).is_empty());
     }
 
     #[test]

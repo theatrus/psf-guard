@@ -1355,7 +1355,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/symmetry_point",
           "kind": "slider",
           "label": "Symmetry point",
@@ -1372,11 +1372,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/protect_shadows",
           "kind": "slider",
           "label": "Protect below",
@@ -1393,11 +1393,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/protect_highlights",
           "kind": "slider",
           "label": "Protect above",
@@ -1414,11 +1414,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/black",
           "kind": "slider",
           "label": "Black point",
@@ -1435,11 +1435,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/white",
           "kind": "slider",
           "label": "White point",
@@ -1456,11 +1456,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "linear/black",
           "kind": "slider",
           "label": "Black point",
@@ -1477,11 +1477,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "linear/white",
           "kind": "slider",
           "label": "White point",
@@ -1498,11 +1498,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "asinh/black",
           "kind": "slider",
           "label": "Black point",
@@ -1519,11 +1519,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "asinh/white",
           "kind": "slider",
           "label": "White point",
@@ -1540,7 +1540,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
@@ -1628,7 +1628,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/shadows",
           "kind": "slider",
           "label": "Shadows",
@@ -1645,11 +1645,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/midtone",
           "kind": "slider",
           "label": "Midtone",
@@ -1666,11 +1666,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/highlights",
           "kind": "slider",
           "label": "Highlights",
@@ -1687,11 +1687,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/shadows",
           "kind": "slider",
           "label": "Shadows",
@@ -1708,11 +1708,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/midtone",
           "kind": "slider",
           "label": "Midtone",
@@ -1729,11 +1729,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/highlights",
           "kind": "slider",
           "label": "Highlights",
@@ -1750,7 +1750,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         }
       ]
     },
@@ -2053,7 +2053,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/symmetry_point",
           "kind": "slider",
           "label": "Symmetry point",
@@ -2070,11 +2070,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/protect_shadows",
           "kind": "slider",
           "label": "Protect below",
@@ -2091,11 +2091,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/protect_highlights",
           "kind": "slider",
           "label": "Protect above",
@@ -2112,11 +2112,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/black",
           "kind": "slider",
           "label": "Black point",
@@ -2133,11 +2133,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ghs/white",
           "kind": "slider",
           "label": "White point",
@@ -2154,7 +2154,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
@@ -2214,7 +2214,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "linear/black",
           "kind": "slider",
           "label": "Black point",
@@ -2231,11 +2231,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "linear/white",
           "kind": "slider",
           "label": "White point",
@@ -2252,11 +2252,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "asinh/black",
           "kind": "slider",
           "label": "Black point",
@@ -2273,11 +2273,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "asinh/white",
           "kind": "slider",
           "label": "White point",
@@ -2294,7 +2294,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
@@ -2382,7 +2382,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/shadows",
           "kind": "slider",
           "label": "Shadows",
@@ -2399,11 +2399,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/midtone",
           "kind": "slider",
           "label": "Midtone",
@@ -2420,11 +2420,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "mtf/highlights",
           "kind": "slider",
           "label": "Highlights",
@@ -2441,11 +2441,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/shadows",
           "kind": "slider",
           "label": "Shadows",
@@ -2462,11 +2462,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/midtone",
           "kind": "slider",
           "label": "Midtone",
@@ -2483,11 +2483,11 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "ht/highlights",
           "kind": "slider",
           "label": "Highlights",
@@ -2504,7 +2504,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,
@@ -2781,7 +2781,7 @@
         },
         {
           "by_ratio": false,
-          "decimals": 2,
+          "decimals": 4,
           "id": "sky_floor",
           "kind": "slider",
           "label": "Sky floor",
@@ -2799,7 +2799,7 @@
             }
           ],
           "signed": false,
-          "step": 0.01
+          "step": 0.0001
         },
         {
           "by_ratio": false,

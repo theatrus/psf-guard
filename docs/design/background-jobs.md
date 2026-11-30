@@ -329,13 +329,23 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
     A person's holds the guard; the others wait for a person's work before
     the store, before each tool and before the render. Both jobs lease
     their workers for each of those steps and run Seiza in a `ComputePool`.
+  - A request is `Interactive` only from an account that may write Studio
+    documents. A reader's request is `Viewed`, whatever it asks for, so a
+    read-only account cannot hold the guard.
   - A picture that is not prepared goes to the preparing job, which hands
-    its requests on to the render job. A newer request for the same
-    picture, output and place takes an older one's turn, and stops it when
-    it is rendering; see
+    its requests on to the render job. A newer request takes an older
+    one's turn, and stops it when it is rendering, only within a slot: one
+    output of one picture at one place, for its saved revisions or for one
+    person's drafts. A request never takes the turn of a more urgent one,
+    so a channel build's `Background` render and a page's `Viewed` render
+    leave a person's draft render alone. See
+    [Rendering a picture on the server](psf-studio.md#rendering-a-picture-on-the-server-built-2026-11-29)
+    for the rules and
     [Previews](job-line.md#previews-the-newest-request-wins). A request's
     status route queues nothing, so two pages that show different
     revisions of one picture do not take each other's turn for ever.
+  - The sweep of the Studio cache and the storage budget leave a store
+    that a request waits for or a job works on.
 - Backups (`backup_job.rs`) run one at a time server-wide, on one
   `CatalogJobs` runner under the fixed key `backups`; each server state has
   its own `CatalogJobs`, so it is one runner per server. A scheduled run

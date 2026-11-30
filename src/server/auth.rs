@@ -1018,6 +1018,10 @@ pub(crate) fn is_studio_document_path(path: &str) -> bool {
         })
 }
 
+/// The end of the path that answers where several Studio pictures'
+/// renders stand: the one POST below `studio-documents` a reader may make.
+pub(crate) const STUDIO_RENDER_STATUS_BATCH: &str = "/studio-documents/render/generation-status";
+
 /// Where a Studio token revokes itself: the one `/auth/` path it may use.
 pub(crate) const STUDIO_DISCONNECT_PATH: &str = "/auth/studio/disconnect";
 
@@ -1039,6 +1043,10 @@ fn refusal(
 ) -> Option<&'static str> {
     let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
     if is_studio_document_path(path) {
+        // The batch status of pictures' renders is a POST that reads: it
+        // queues nothing, as the status route of one picture queues
+        // nothing.
+        let reads = reads || path.ends_with(STUDIO_RENDER_STATUS_BATCH);
         return (!reads && !studio_writes).then_some(READ_ONLY_REFUSAL);
     }
     if scope == TokenScope::Studio
@@ -1441,6 +1449,15 @@ mod tests {
             assert!(is_studio_document_path(&path));
             assert_eq!(as_viewer(&Method::GET, &path), None, "{path}");
         }
+        // The batch status is a POST that reads; no other POST below a
+        // document is.
+        let batch = "/db/main/studio-documents/render/generation-status";
+        assert!(is_studio_document_path(batch));
+        assert_eq!(as_viewer(&Method::POST, batch), None);
+        assert_eq!(
+            as_viewer(&Method::POST, &format!("{render}/generation-status")),
+            Some(READ_ONLY_REFUSAL)
+        );
         for path in [render, export] {
             assert_eq!(
                 as_viewer(&Method::POST, path),

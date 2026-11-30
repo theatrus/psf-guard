@@ -539,6 +539,26 @@ fn layered_kinds() -> Vec<String> {
     vec!["layered".to_string(), "layered-hdr".to_string()]
 }
 
+/// The settings of Seiza's stretches that are set finely: the points of a
+/// stretch of linear data, where a black point of 0.003 and one of 0.01 are
+/// different pictures. PSF Studio places them to any digit with a fine
+/// drag or a typed value, so their sliders step by [`FINE_DECIMALS`]
+/// decimals, and not by the two that [`decimals_for`] gives their range.
+const FINE_STRETCH_SETTINGS: [&str; 8] = [
+    "black",
+    "white",
+    "shadows",
+    "midtone",
+    "highlights",
+    "symmetry_point",
+    "protect_shadows",
+    "protect_highlights",
+];
+
+/// The decimals a finely set slider steps by and shows: as many as PSF
+/// Studio shows of a value.
+const FINE_DECIMALS: u8 = 4;
+
 /// The controls of a Stretch or an Output stretch step.
 fn stretch_controls(output: bool) -> Vec<Control> {
     let mut kind = Control::choice(STRETCH_KIND, "Stretch", &STRETCHES);
@@ -577,6 +597,9 @@ fn stretch_controls(output: bool) -> Vec<Control> {
                     id: STRETCH_KIND.to_string(),
                     any_of: vec![name.to_string()],
                 });
+            if FINE_STRETCH_SETTINGS.contains(key) {
+                control = control.shown_as(FINE_DECIMALS, "");
+            }
             if hdr {
                 control = control
                     .under("HDR")
@@ -591,8 +614,11 @@ fn stretch_controls(output: bool) -> Vec<Control> {
             id: STRETCH_KIND.to_string(),
             any_of: layered_kinds(),
         };
-        controls
-            .push(Control::slider(SKY_FLOOR, "Sky floor", 0.0, MAX_SKY_FLOOR).when(not_layered()));
+        controls.push(
+            Control::slider(SKY_FLOOR, "Sky floor", 0.0, MAX_SKY_FLOOR)
+                .shown_as(FINE_DECIMALS, "")
+                .when(not_layered()),
+        );
         let core = |key: &str, label: &str, low: f64, high: f64| {
             Control::slider(&format!("{CORE_COMPRESSION}/{key}"), label, low, high)
                 .under("Core compression")
@@ -1120,21 +1146,34 @@ fn refused(operation: &str, reason: impl std::fmt::Display) -> super::StudioErro
 }
 
 /// A slider's value from `value`: a number, held to the slider's range and
-/// rounded to its step.
-fn slider_number(control: &Control, value: &Value) -> Option<f64> {
+/// rounded to its step. `current` is the value the setting has now.
+///
+/// A slider shows `current` rounded to its step, and a page sends that
+/// rounded number back when a person leaves the slider where it is. So a
+/// `value` that rounds to the step `current` rounds to changes nothing:
+/// `current` is kept with every digit it has, such as one typed in PSF
+/// Studio.
+fn slider_number(control: &Control, value: &Value, current: Option<f64>) -> Option<f64> {
     let ControlKind::Slider { min, max, step, .. } = control.kind else {
         return None;
     };
     let number = value.as_f64().filter(|number| number.is_finite())?;
-    let held = number.clamp(min, max);
-    let rounded = if step > 0.0 {
-        (held / step).round() * step
-    } else {
-        held
+    let on_step = |number: f64| {
+        let held = number.clamp(min, max);
+        let rounded = if step > 0.0 {
+            (held / step).round() * step
+        } else {
+            held
+        };
+        // Rounding to a step leaves a tail such as 0.30000000000000004.
+        let tidy = format!("{rounded:.6}").parse().unwrap_or(rounded);
+        f64::clamp(tidy, min, max)
     };
-    // Rounding to a step leaves a tail such as 0.30000000000000004.
-    let tidy = format!("{rounded:.6}").parse().unwrap_or(rounded);
-    Some(f64::clamp(tidy, min, max))
+    let rounded = on_step(number);
+    let unchanged = current
+        .filter(|current| current.is_finite() && (min..=max).contains(current))
+        .filter(|current| on_step(*current) == rounded);
+    Some(unchanged.unwrap_or(rounded))
 }
 
 /// `settings` with the value at `path` set to `value`. Each key on the way
@@ -1190,7 +1229,10 @@ pub fn set_control(
     match &control.kind {
         ControlKind::Switch => {
             let Some(on) = value.as_bool() else {
-                return Err(refused(operation, format!("`{path}` is on or off")));
+                return Err(refused(
+                    operation,
+                    format!("`{path}` takes true (on) or false (off), and was given {value}"),
+                ));
             };
             if operation == op::NARROWBAND && path == BALANCE {
                 let is_on = changed[BALANCE].is_object();
@@ -1210,7 +1252,10 @@ pub fn set_control(
                     choices.iter().map(|choice| choice.value.as_str()).collect();
                 return Err(refused(
                     operation,
-                    format!("`{path}` is one of {}", offered.join(", ")),
+                    format!(
+                        "`{path}` takes one of {}, and was given {value}",
+                        offered.join(", ")
+                    ),
                 ));
             };
             if stretch && path == STRETCH_KIND {
@@ -1234,8 +1279,12 @@ pub fn set_control(
             }
         }
         ControlKind::Slider { .. } => {
-            let Some(number) = slider_number(control, value) else {
-                return Err(refused(operation, format!("`{path}` is a number")));
+            let current = control_value(operation, settings, control, context).as_f64();
+            let Some(number) = slider_number(control, value, current) else {
+                return Err(refused(
+                    operation,
+                    format!("`{path}` takes a number, and was given {value}"),
+                ));
             };
             if stretch && path.starts_with("core_compression/") {
                 // The compression the sliders show, so setting one leaves
@@ -1520,6 +1569,68 @@ mod tests {
         assert!(set(Value::Null).is_err());
         let unknown = set_control(own::TONE, &settings, "no_such", &json!(1), &context);
         assert!(unknown.unwrap_err().to_string().contains("no_such"));
+        // A refusal says what the setting takes and what it was given.
+        let words = set(json!("bright")).unwrap_err().to_string();
+        assert!(
+            words.contains("takes a number") && words.contains("\"bright\""),
+            "{words}"
+        );
+    }
+
+    /// A black point set in PSF Studio to 0.003 is a value the page's
+    /// slider can show and move by a little, and a value the page sends
+    /// back as its slider shows it is left with the digits it had.
+    #[test]
+    fn a_fine_value_is_not_rounded_to_a_coarse_step() {
+        let context = ControlContext::default();
+        let step_of = |operation: &str, id: &str| {
+            let control = step_controls(operation)
+                .list()
+                .into_iter()
+                .find(|control| control.id == id)
+                .unwrap_or_else(|| panic!("no control {id}"));
+            match control.kind {
+                ControlKind::Slider { step, decimals, .. } => (step, decimals),
+                _ => panic!("{id} is not a slider"),
+            }
+        };
+        for id in [
+            "linear/black",
+            "linear/white",
+            "asinh/black",
+            "ghs/black",
+            "ghs/symmetry_point",
+            "mtf/shadows",
+            "mtf/midtone",
+            "ht/highlights",
+            SKY_FLOOR,
+        ] {
+            assert_eq!(step_of(op::STRETCH, id), (0.0001, 4), "{id}");
+        }
+        assert_eq!(step_of(op::OUTPUT_STRETCH, "linear/black"), (0.0001, 4));
+
+        let linear = |black: f64| {
+            let mut settings = starting_settings(op::STRETCH);
+            settings["model"] = json!({ "type": "linear", "black": black, "white": 1.0 });
+            settings
+        };
+        let set = |settings: &Value, path: &str, value: f64| {
+            set_control(op::STRETCH, settings, path, &json!(value), &context).unwrap()
+        };
+        // Moved by one step of the slider.
+        let nudged = set(&linear(0.003), "model/black", 0.0031);
+        assert_eq!(nudged["model"]["black"], 0.0031);
+        // Sent back as the slider shows it: the digits beyond its step stay.
+        let typed = linear(0.00304);
+        let same = set(&typed, "model/black", 0.003);
+        assert_eq!(same["model"]["black"], 0.00304);
+        // A slider of two decimals keeps a value it did not move, too.
+        let mut tone = starting_settings(own::TONE);
+        tone["exposure"] = json!(0.123);
+        let kept = set_control(own::TONE, &tone, "exposure", &json!(0.12), &context).unwrap();
+        assert_eq!(kept["exposure"], 0.123);
+        let moved = set_control(own::TONE, &tone, "exposure", &json!(0.13), &context).unwrap();
+        assert_eq!(moved["exposure"], 0.13);
     }
 
     #[test]

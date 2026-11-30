@@ -544,3 +544,38 @@ fn the_first_stretch_of_an_input_is_the_one_that_is_on() {
     document.set_step_enabled(first, false);
     assert!(document.is_first_stretch(second));
 }
+
+/// An id a request gives a new step or its layer is refused when any row
+/// of the picture has it: a step, a layer or a mask.
+#[test]
+fn a_picture_step_is_not_added_under_an_id_the_picture_has() {
+    let mut document = document(&["ha", "oiii", "sii"]);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+    let a_step = stretch_of(&document, "ha");
+    let a_layer = document.layers()[0].id;
+    let add = |step: Uuid, layer: Uuid| EditCommand::AddPictureStep {
+        operation: step_operations::TONE.to_string(),
+        step: Some(step),
+        layer: Some(layer),
+    };
+    let taken = [
+        // The new layer's id is a step's, a layer's or a mask's.
+        add(Uuid::new_v4(), a_step),
+        add(Uuid::new_v4(), a_layer),
+        add(Uuid::new_v4(), mask),
+        // The new step's id is.
+        add(a_step, Uuid::new_v4()),
+        add(a_layer, Uuid::new_v4()),
+        add(mask, Uuid::new_v4()),
+    ];
+    for command in taken {
+        let words = match edited(&document, command.clone()) {
+            Err(error) => error.to_string(),
+            Ok(_) => panic!("{command:?} was applied"),
+        };
+        assert!(words.contains("already"), "{words}");
+    }
+    let one = Uuid::new_v4();
+    assert!(refusal(&document, add(one, one)).contains("already"));
+    assert!(edited(&document, add(Uuid::new_v4(), Uuid::new_v4())).is_ok());
+}

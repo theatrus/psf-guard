@@ -16,8 +16,9 @@
   is ready. When the target's stacks are built again, the server renders
   the picture again in the background. The server runs the picture's
   processing tools on its own worker or a remote worker. When it has no
-  worker with a tool, it renders the picture without that tool and the list
-  shows **Not drawn on the server:** with what was left out. A picture made
+  worker with a tool, it renders the picture without that tool and the
+  tools that run after it, and the list shows **Not drawn on the server:**
+  with what was left out. A picture made
   from stack files on another computer keeps its uploaded preview. What the
   server prepares and renders is kept under `studio/` in the database's
   cache folder and counts toward the cache's storage limit. See

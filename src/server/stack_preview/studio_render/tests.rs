@@ -316,7 +316,16 @@ impl Server {
         place: &Place,
     ) -> super::RenderStatus {
         self.line()
-            .status(&self.state, &self.ctx, id, wanted, output, place)
+            .status(
+                &self.state,
+                &self.ctx,
+                id,
+                wanted,
+                output,
+                place,
+                false,
+                true,
+            )
             .unwrap()
     }
 
@@ -511,6 +520,7 @@ impl Server {
         let Json(answer) = routes::render_status_route(
             State(self.state.clone()),
             DbContext(self.ctx.clone()),
+            None,
             RoutePath(("test".to_string(), id.to_string())),
             Query(query),
         )
@@ -882,6 +892,7 @@ async fn an_export_is_kept_in_the_project_with_its_revision() {
     let status = routes::export_status_route(
         State(server.state.clone()),
         DbContext(server.ctx.clone()),
+        None,
         RoutePath(("test".to_string(), id.clone())),
         Query(request()),
     )
@@ -957,6 +968,10 @@ fn the_server_renders_every_place_render_document_does() {
     document
         .insert_step(StageKind::Finish, usize::MAX, curves)
         .unwrap();
+    // As the server reads it: a step on the picture is held by a layer,
+    // and the place after it is the stack up to that layer.
+    let document = Document::from_json(&document.to_json()).unwrap();
+    let after_curves = document.layer_of_adjustment(finish).unwrap();
     let layer = document.layers()[0].id;
     let linear = document.stage(StageKind::Linear).steps[0].id;
     let id = server.save(&document);
@@ -985,6 +1000,11 @@ fn the_server_renders_every_place_render_document_does() {
         Place::Mask(uuid::Uuid::new_v4()),
         Place::LayerMask(layer),
         Place::Combined,
+        Place::Layer {
+            layer: after_curves,
+            alone: false,
+        },
+        // Refused: the step is on a layer, and is no Finish step.
         Place::Finish(finish),
         Place::Final,
     ];
@@ -1061,6 +1081,59 @@ fn a_tool_the_server_lacks_is_listed_as_not_drawn() {
     // No tool ran: there is no result beside the store.
     let store = server.stores(&id).remove(0);
     assert!(!psf_studio_scene::late_tools::folder(&store).exists());
+}
+
+/// A tool after one the server cannot run is not run either: its image
+/// would be without the earlier tool's result, and its result would be
+/// read as the step's once the earlier tool runs. Both are listed, the
+/// later one with the tool it waits for, and the picture is rendered
+/// without them.
+#[test]
+fn a_tool_after_one_the_server_lacks_is_not_run() {
+    let server = Server::new(Tools::NoiseModel);
+    let mut document = document();
+    // The server has the noise tool, and not the star removal.
+    for provider in ["sxt", "noise-model"] {
+        document
+            .insert_step(
+                StageKind::Finish,
+                usize::MAX,
+                tool_step(serde_json::json!({ "provider": provider })),
+            )
+            .unwrap();
+    }
+    let id = server.save(&document);
+
+    let preview = server.rendered(&id, PREVIEW);
+
+    let unavailable = &preview.sidecar.tools_unavailable;
+    assert_eq!(unavailable.len(), 2, "{unavailable:?}");
+    assert!(
+        unavailable[0].starts_with("Star removal: "),
+        "{unavailable:?}"
+    );
+    assert!(
+        unavailable[1].starts_with("Noise reduction: Star removal runs before it"),
+        "{unavailable:?}"
+    );
+    let not_drawn = preview.sidecar.not_drawn.join("; ");
+    assert!(not_drawn.contains("Star removal (not run)"), "{not_drawn}");
+    let status = server.status(&id, &Wanted::Newest, PREVIEW, &Place::Final);
+    assert_eq!(status.state, GenerationState::Ready);
+    assert_eq!(status.tools_unavailable, preview.sidecar.tools_unavailable);
+    // The noise reduction did not run on the picture without the star
+    // removal: no result is beside the store.
+    let store = server.stores(&id).remove(0);
+    let late = psf_studio_scene::late_tools::late_steps(&document, &store);
+    assert_eq!(late.len(), 2);
+    for step in &late {
+        assert_eq!(
+            psf_studio_scene::late_tools::found_result(&store, step),
+            None,
+            "{}",
+            step.words
+        );
+    }
 }
 
 /// With the tool on the server, a tool step after the Linear stage runs on
@@ -1312,6 +1385,7 @@ fn a_rendered_file_is_served_only_with_its_record() {
         peak: 1.0,
         gray: false,
         not_drawn: vec!["Noise reduction (not run)".into()],
+        awaited: Vec::new(),
     };
     let key = "ab".repeat(32);
     let path = picture::artifact_path(folder.path(), &id, &key, PREVIEW);
@@ -1418,7 +1492,12 @@ fn the_sweep_removes_stores_and_renders_nothing_uses() {
     let preparing = folder.join("preparing.sources");
     std::fs::create_dir_all(&preparing).unwrap();
 
-    let removed = sweep::prune_document(&folder, Some(&current), SystemTime::now());
+    let removed = sweep::prune_document(
+        &folder,
+        Some(&current),
+        SystemTime::now(),
+        &Default::default(),
+    );
 
     assert!(removed > 0);
     for part in sweep::store_group(&current) {
@@ -1470,6 +1549,7 @@ fn the_storage_budget_is_offered_what_was_not_used_lately() {
         cache.path(),
         SystemTime::now(),
         Duration::from_secs(15 * 60),
+        &Default::default(),
     );
 
     assert_eq!(offered.len(), 2);
@@ -1484,7 +1564,8 @@ fn the_storage_budget_is_offered_what_was_not_used_lately() {
     assert!(sweep::candidates(
         &cache.path().join("no such folder"),
         SystemTime::now(),
-        Duration::ZERO
+        Duration::ZERO,
+        &Default::default(),
     )
     .is_empty());
 }
@@ -1647,8 +1728,11 @@ fn a_newer_request_takes_an_older_ones_turn() {
         row(&server).is_some_and(|row| row.waiting_for.is_some())
     });
     assert!(matches!(ask(&second), Asked::Generating));
-    // One row: the two requests are one job.
-    assert_eq!(server.line().rows().len(), 1);
+    // The first draft's render ends, and the second waits in its place.
+    wait_until("the replaced render has ended", || {
+        let rows = server.line().rows();
+        rows.len() == 1 && rows[0].stage == Stage::Queued
+    });
     drop(person);
     server.wait_idle();
 
@@ -1895,3 +1979,7 @@ fn a_real_picture_is_prepared_and_rendered() {
 // The server's render of a document with everything a picture can hold,
 // against `render_document`, bit for bit.
 mod parity_tests;
+
+// Which request takes whose turn, what the sweep and the storage budget
+// leave alone, and what an export kept in the project answers.
+mod line_tests;

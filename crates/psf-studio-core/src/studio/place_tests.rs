@@ -1322,3 +1322,123 @@ fn a_layers_mask_is_a_row_with_a_place_of_its_own() {
         .label(&document)
         .contains("it applies everywhere"));
 }
+
+/// Every row the tree lists is a place the document has, and a place of a
+/// step, a layer, a mask or an input the document lacks is told apart, so
+/// no one renders another picture for it.
+#[test]
+fn a_place_whose_row_is_gone_is_told_apart() {
+    let mut document = document(&["ha", "oiii", "sii"]);
+    let mask = document.add_mask(SharedMask::new(names(&["ha"])));
+    let layer = document.layers()[0].id;
+    let own = StepRecord::new(StepKind::Operation {
+        operation: "Curves".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({}),
+    });
+    let own_id = own.id;
+    document.insert_layer_step(layer, own).unwrap();
+    let finish = StepRecord::new(StepKind::Operation {
+        operation: "Curves".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({}),
+    });
+    let finish_id = finish.id;
+    document
+        .insert_step(StageKind::Finish, usize::MAX, finish)
+        .unwrap();
+    let folds = TreeFolds {
+        open_inputs: document.channels().into_iter().collect(),
+        stars_folded: false,
+    };
+    for listed in tree_rows(&document, &Row::Final, &folds) {
+        for alone in [false, true] {
+            let place = listed.row.place(alone);
+            assert_eq!(place.gone(&document), None, "{place:?}");
+        }
+    }
+
+    let nowhere = Uuid::new_v4();
+    let ha = || "ha".to_string();
+    let an_input_step = input_steps(&document, "ha")[0].id;
+    let gone = [
+        Place::Finish(nowhere),
+        // A step of an input is not a step on the picture.
+        Place::Finish(an_input_step),
+        Place::Input {
+            channel: ha(),
+            after: Some(nowhere),
+        },
+        // A step on the picture is not one of the input's.
+        Place::Input {
+            channel: ha(),
+            after: Some(finish_id),
+        },
+        Place::Input {
+            channel: "luminance".to_string(),
+            after: None,
+        },
+        Place::InputResult("luminance".to_string()),
+        Place::Layer {
+            layer: nowhere,
+            alone: false,
+        },
+        Place::Layer {
+            layer: nowhere,
+            alone: true,
+        },
+        Place::LayerEdit {
+            layer: nowhere,
+            after: None,
+        },
+        Place::LayerEdit {
+            layer,
+            after: Some(nowhere),
+        },
+        Place::LayerMask(nowhere),
+        Place::Mask(nowhere),
+    ];
+    for place in gone {
+        assert!(place.gone(&document).is_some(), "{place:?}");
+    }
+    // The same places of what the document has.
+    for place in [
+        Place::Finish(finish_id),
+        Place::LayerEdit {
+            layer,
+            after: Some(own_id),
+        },
+        Place::LayerMask(layer),
+        Place::Mask(mask),
+        Place::Combined,
+        Place::Final,
+    ] {
+        assert_eq!(place.gone(&document), None, "{place:?}");
+    }
+    // A step on the picture that a layer holds has no place among the
+    // Finish steps: a view up to it would apply every step.
+    let on_a_layer = StepRecord::new(StepKind::Operation {
+        operation: "Curves".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({}),
+    });
+    let on_a_layer_id = on_a_layer.id;
+    let its_layer = document.add_picture_step(on_a_layer);
+    assert!(Place::Finish(on_a_layer_id)
+        .gone(&document)
+        .is_some_and(|words| words.contains("on a layer")));
+    assert_eq!(
+        Place::Layer {
+            layer: its_layer,
+            alone: false
+        }
+        .gone(&document),
+        None
+    );
+    // Once the step is removed its place is gone.
+    document.remove_step(finish_id);
+    assert_eq!(
+        Place::Finish(finish_id).gone(&document).as_deref(),
+        Some("its step is no longer in the picture")
+    );
+}

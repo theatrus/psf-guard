@@ -5,15 +5,26 @@
 //!
 //! - **A store a document no longer uses.** A document gets a store under
 //!   a new name when its stacks are built again or its Linear steps change.
-//!   Once a new store is written, the document's other stores that no
-//!   render has read for an hour go, with their sources and tool results.
+//!   The document's stores other than the one its newest revision is
+//!   prepared into go once no render has read them for an hour, with their
+//!   sources and tool results.
 //! - **A deleted document's folder**, when its document is deleted, and
 //!   again in each sweep.
 //! - **A rendered file** nobody has asked for in 30 days.
 //! - **A temporary file** a stopped server left, after a day.
 //!
+//! A sweep runs for every database once an hour, on the storage budget's
+//! timer ([`sweep_database`]), and for one document when a store of it is
+//! written ([`after_store`]).
+//!
 //! The storage budget culls from the same folders when a volume is over
 //! its limit, least recently used first ([`candidates`]).
+//!
+//! Neither removes a store a request waits for or a job works on
+//! (`StudioRenderLine::stores_in_use`), nor that store's sources, tool
+//! results or its document's layer files. A file's access time says when
+//! a render last read it, and a tool or a wait behind a person's work can
+//! outlast any age limit.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -114,14 +125,51 @@ fn orphaned_store_parts(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Removes from a document's cache folder the stores other than `keep`
-/// that no render has read for [`STORE_UNUSED`], the rendered files nobody
-/// asked for in [`RENDER_UNUSED`], and old temporary files. Returns how
-/// many it removed.
-pub(crate) fn prune_document(folder: &Path, keep: Option<&Path>, now: SystemTime) -> usize {
+/// Whether a store in use is in `folder`: the document's layer files are
+/// then in use too.
+fn has_store_in_use(folder: &Path, in_use: &HashSet<PathBuf>) -> bool {
+    in_use.iter().any(|store| store.parent() == Some(folder))
+}
+
+/// The store a part of it belongs to: `<name>.sources` is of
+/// `<name>.pgtiles`.
+fn store_of_part(part: &Path) -> Option<PathBuf> {
+    let name = part.file_name()?.to_string_lossy().into_owned();
+    let stem = [".prepared.json", ".sources", ".late"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end))?;
+    Some(part.with_file_name(format!("{stem}.pgtiles")))
+}
+
+/// Removes from a document's cache folder what nothing uses, and returns
+/// how many files and folders it removed:
+///
+/// - the stores other than `keep` that no render has read for
+///   [`STORE_UNUSED`]. `keep` is the store the document's newest revision
+///   is prepared into; with none given, every store stays, because the
+///   sweep cannot tell which one the document uses;
+/// - the rendered files nobody asked for in [`RENDER_UNUSED`];
+/// - old temporary files.
+///
+/// A store in `in_use` stays, with its parts and the document's layer
+/// files.
+pub(crate) fn prune_document(
+    folder: &Path,
+    keep: Option<&Path>,
+    now: SystemTime,
+    in_use: &HashSet<PathBuf>,
+) -> usize {
     let mut removed = 0;
-    for store in stores_in(folder) {
-        if keep == Some(store.as_path()) || !unused_for(&store, now, STORE_UNUSED) {
+    let stores = if keep.is_some() {
+        stores_in(folder)
+    } else {
+        Vec::new()
+    };
+    for store in stores {
+        if keep == Some(store.as_path())
+            || in_use.contains(&store)
+            || !unused_for(&store, now, STORE_UNUSED)
+        {
             continue;
         }
         removed += store_group(&store)
@@ -132,11 +180,16 @@ pub(crate) fn prune_document(folder: &Path, keep: Option<&Path>, now: SystemTime
     for part in orphaned_store_parts(folder) {
         // A preparation under way writes its sources folder before its
         // store.
-        if unused_for(&part, now, TEMPORARY_KEPT) && remove(&part) {
+        let preparing = store_of_part(&part).is_some_and(|store| in_use.contains(&store));
+        if !preparing && unused_for(&part, now, TEMPORARY_KEPT) && remove(&part) {
             removed += 1;
         }
     }
+    let files_in_use = has_store_in_use(folder, in_use);
     for sub in [RENDERS, FILES] {
+        if sub == FILES && files_in_use {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(folder.join(sub)) else {
             continue;
         };
@@ -197,6 +250,19 @@ pub(crate) fn forget(cache_dir: &Path, document_id: &str) {
     }
 }
 
+/// The ids of the database's documents, or none when its Studio folder
+/// cannot be read: that says nothing of which documents are gone.
+fn live_documents(state: &AppState, ctx: &DatabaseContext) -> Option<HashSet<String>> {
+    let _one_at_a_time = state
+        .studio_documents_write
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let listed = picture::documents(state, ctx)
+        .ok()
+        .and_then(|documents| documents.list(None, None).ok())?;
+    Some(listed.into_iter().map(|document| document.id).collect())
+}
+
 /// After a document's store is written: sweeps that document's folder,
 /// keeping the new store, and removes the folders of deleted documents.
 pub(super) fn after_store(
@@ -205,83 +271,146 @@ pub(super) fn after_store(
     document_id: &str,
     store: &Path,
 ) {
-    let now = SystemTime::now();
     prune_document(
         &picture::document_cache(&ctx.cache_dir_path, document_id),
         Some(store),
-        now,
+        SystemTime::now(),
+        &state.stack_previews.studio_renders.stores_in_use(),
     );
-    let live = {
-        let _one_at_a_time = state
-            .studio_documents_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        picture::documents(state, ctx)
-            .ok()
-            .and_then(|documents| documents.list(None, None).ok())
-    };
-    // An unreadable Studio folder says nothing of which documents are
-    // gone, so nothing is removed then.
-    if let Some(live) = live {
-        let live: HashSet<String> = live.into_iter().map(|document| document.id).collect();
+    if let Some(live) = live_documents(state, ctx) {
         prune_deleted(&ctx.cache_dir_path, &live);
     }
 }
 
+/// Sweeps one database's Studio cache: the folders of deleted documents
+/// go, and each document's folder is pruned ([`prune_document`]) with the
+/// store its newest revision is prepared into kept. Returns how many
+/// files and folders it removed. Nothing is removed when the Studio
+/// folder cannot be read.
+///
+/// It reads each document's record, its newest revision and the project's
+/// list of stacks, and renders nothing.
+pub(crate) fn sweep_database(state: &AppState, ctx: &DatabaseContext, now: SystemTime) -> usize {
+    if !ctx.cache_dir_path.join(FOLDER).is_dir() {
+        return 0;
+    }
+    let Some(live) = live_documents(state, ctx) else {
+        return 0;
+    };
+    let mut removed = prune_deleted(&ctx.cache_dir_path, &live);
+    for document_id in &live {
+        let folder = picture::document_cache(&ctx.cache_dir_path, document_id);
+        if !folder.is_dir() {
+            continue;
+        }
+        // A picture the server cannot plan, as when its stacks are gone,
+        // keeps its stores: which one it uses is not known.
+        let current = super::look(state, ctx, document_id, &picture::Wanted::Newest)
+            .ok()
+            .map(|looked| looked.plan.store);
+        // Read for each document: a request may have arrived meanwhile.
+        let in_use = state.stack_previews.studio_renders.stores_in_use();
+        removed += prune_document(&folder, current.as_deref(), now, &in_use);
+    }
+    removed
+}
+
 /// What the storage budget may remove together: a store with its record,
-/// sources and tool results, or a rendered file with its record.
+/// sources and tool results, a rendered file with its record, or a copy of
+/// a layer file.
 pub(crate) struct Cullable {
     pub paths: Vec<PathBuf>,
     pub bytes: u64,
     pub last_used: SystemTime,
 }
 
-/// Every store and rendered file below a database's cache folder that was
-/// not used in the last `recent`, least recently used first. All of it can
-/// be made again.
-pub(crate) fn candidates(cache_dir: &Path, now: SystemTime, recent: Duration) -> Vec<Cullable> {
+/// Whether a layer file in a document's cache folder takes space of its
+/// own. The server links each layer file from the Studio folder, which
+/// takes none, and copies it when the cache is on another volume.
+fn is_copy(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        metadata.nlink() == 1
+    }
+    // Where the link count cannot be read, a link is offered too. Removing
+    // one frees nothing, so the next pass culls more; the next render
+    // links the file again.
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        true
+    }
+}
+
+/// Every store, rendered file and copied layer file below a database's
+/// cache folder that was not used in the last `recent`, least recently
+/// used first. All of it can be made again. A store in `in_use` is left
+/// out, and so are the layer files of its document.
+pub(crate) fn candidates(
+    cache_dir: &Path,
+    now: SystemTime,
+    recent: Duration,
+    in_use: &HashSet<PathBuf>,
+) -> Vec<Cullable> {
     let mut found = Vec::new();
     let Ok(documents) = std::fs::read_dir(cache_dir.join(FOLDER)) else {
         return found;
     };
     let idle = |used: SystemTime| now.duration_since(used).is_ok_and(|age| age >= recent);
+    let offer = |found: &mut Vec<Cullable>, paths: Vec<PathBuf>, used: SystemTime| {
+        found.push(Cullable {
+            bytes: paths
+                .iter()
+                .map(|path| crate::server::cache_budget::tree_bytes(path))
+                .sum(),
+            paths,
+            last_used: used,
+        });
+    };
     for document in documents.flatten() {
         let folder = document.path();
         for store in stores_in(&folder) {
+            if in_use.contains(&store) {
+                continue;
+            }
             let Some(used) = last_used(&store).filter(|used| idle(*used)) else {
                 continue;
             };
-            let paths = store_group(&store);
-            found.push(Cullable {
-                bytes: paths
-                    .iter()
-                    .map(|path| crate::server::cache_budget::tree_bytes(path))
-                    .sum(),
-                paths,
-                last_used: used,
-            });
+            offer(&mut found, store_group(&store), used);
         }
-        let Ok(renders) = std::fs::read_dir(folder.join(RENDERS)) else {
+        if let Ok(renders) = std::fs::read_dir(folder.join(RENDERS)) {
+            for render in renders.flatten() {
+                let path = render.path();
+                let name = render.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".json") || name.starts_with('.') {
+                    continue;
+                }
+                let Some(used) = last_used(&path).filter(|used| idle(*used)) else {
+                    continue;
+                };
+                let sidecar = picture::sidecar_path(&path);
+                offer(&mut found, vec![path, sidecar], used);
+            }
+        }
+        if has_store_in_use(&folder, in_use) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(folder.join(FILES)) else {
             continue;
         };
-        for render in renders.flatten() {
-            let path = render.path();
-            let name = render.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".json") || name.starts_with('.') {
+        for file in files.flatten() {
+            let path = file.path();
+            if file.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if !file.metadata().is_ok_and(|metadata| is_copy(&metadata)) {
                 continue;
             }
             let Some(used) = last_used(&path).filter(|used| idle(*used)) else {
                 continue;
             };
-            let paths = vec![path.clone(), picture::sidecar_path(&path)];
-            found.push(Cullable {
-                bytes: paths
-                    .iter()
-                    .map(|path| crate::server::cache_budget::tree_bytes(path))
-                    .sum(),
-                paths,
-                last_used: used,
-            });
+            offer(&mut found, vec![path], used);
         }
     }
     found.sort_by_key(|cullable| cullable.last_used);

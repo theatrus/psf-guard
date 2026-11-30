@@ -32,20 +32,27 @@ pub struct LateStep {
     pub enabled: bool,
     /// The tool: `{"provider": ..., "parameters": {...}}`.
     pub tool: Value,
-    /// What the result depends on, as a name for its files: the store's
-    /// key, which says what the store was prepared from, the document up
-    /// to the step, and the tool. The same on every computer that has the
-    /// same store and document.
+    /// What the result depends on, as a name for its files: the versions
+    /// of what renders the image the tool takes
+    /// ([`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION`), the
+    /// store's key, which says what the store was prepared from, the
+    /// document up to the step, and the tool. The same on every computer
+    /// that has the same build, store and document.
     pub identity: String,
+    /// The identity as it was made before the versions were part of it. A
+    /// result under this name, or under one of the two names below, is of
+    /// the same store, document and tool, and was made from an image
+    /// rendered at [`EARLIER_VERSIONS`]. It is read only while those are
+    /// the versions in force ([`found_result`]).
+    pub identity_before_versions: String,
     /// The identity as it was made before the paths of file layers were
-    /// left out of it: the same as [`Self::identity`] for a document with
-    /// no file layer that follows a file. A result under this name is of
-    /// the same store, document and tool, and is still read.
+    /// left out of it: the same as [`Self::identity_before_versions`] for
+    /// a document with no file layer that follows a file.
     pub identity_with_paths: String,
     /// The name PSF Studio gave the result's files before the identity was
     /// made from the store's key: it has the store file's size and
     /// modification time in the key's place. A result under this name is
-    /// of the store file as it is now, and is still read.
+    /// of the store file as it is now.
     pub earlier_identity: String,
     /// The step in a few words, for messages: the tool, with the layer or
     /// the group it runs in when it is not the whole picture's, as in
@@ -73,6 +80,20 @@ impl LateStep {
     pub fn shifted(&self) -> bool {
         crate::studio_model::shifted_pass(&self.tool)
     }
+}
+
+/// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` as they
+/// were while a result's name did not record them. Every result under such
+/// a name was made from an image rendered at these versions.
+pub const EARLIER_VERSIONS: (&str, &str) = ("1", "0.3.0");
+
+/// The versions in force, as a result's name records them.
+fn versions() -> String {
+    versions_text(crate::SCENE_VERSION, seiza_compose::OUTPUT_VERSION)
+}
+
+fn versions_text(scene: &str, output: &str) -> String {
+    format!("scene:{scene}|output:{output}")
 }
 
 /// The folder a store's late tool results are kept in.
@@ -242,6 +263,17 @@ pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
 /// open store's key (`TileStore::key`), so the store's file is not opened
 /// again. Pass an empty key for a store that could not be opened.
 pub fn late_steps_with_key(document: &Document, store: &Path, store_key: &str) -> Vec<LateStep> {
+    late_steps_at(document, store, store_key, &versions())
+}
+
+/// [`late_steps_with_key`], with `versions` as the versions in force
+/// ([`versions_text`]).
+fn late_steps_at(
+    document: &Document,
+    store: &Path,
+    store_key: &str,
+    versions: &str,
+) -> Vec<LateStep> {
     use sha2::{Digest, Sha256};
     let version = store_version(store);
     // Only a store PSF Guard prepared has a key made from what it holds
@@ -275,7 +307,8 @@ pub fn late_steps_with_key(document: &Document, store: &Path, store_key: &str) -
             on,
             enabled: step.enabled,
             tool,
-            identity: digest(format!("{key}|{rest}")),
+            identity: digest(format!("{versions}|{key}|{rest}")),
+            identity_before_versions: digest(format!("{key}|{rest}")),
             identity_with_paths: digest(format!("{key}|{with_paths}")),
             earlier_identity: digest(format!("{version}|{with_paths}")),
             words,
@@ -323,24 +356,39 @@ pub struct ResultFiles {
 }
 
 /// The files of `step`'s result in the folder beside `store`, when the
-/// tool has run: under the step's identity, or under a name PSF Studio
-/// gave them before ([`LateStep::identity_with_paths`],
-/// [`LateStep::earlier_identity`]). `None` when the step has not run on
-/// what it would run on now.
+/// tool has run: under the step's identity, or under a name results had
+/// before ([`LateStep::identity_before_versions`],
+/// [`LateStep::identity_with_paths`], [`LateStep::earlier_identity`]).
+/// `None` when the step has not run on what it would run on now.
+///
+/// The earlier names do not record the versions the tool's image was
+/// rendered at. Results under them were made at [`EARLIER_VERSIONS`], so
+/// they are read only while those are the versions in force: after a
+/// release that changes a picture's pixels, the tool runs again.
 pub fn found_result(store: &Path, step: &LateStep) -> Option<ResultFiles> {
-    [
-        &step.identity,
+    found_result_at(
+        store,
+        step,
+        (crate::SCENE_VERSION, seiza_compose::OUTPUT_VERSION),
+    )
+}
+
+/// [`found_result`], with `versions` as the versions in force.
+fn found_result_at(store: &Path, step: &LateStep, versions: (&str, &str)) -> Option<ResultFiles> {
+    let earlier = [
+        &step.identity_before_versions,
         &step.identity_with_paths,
         &step.earlier_identity,
-    ]
-    .into_iter()
-    .find_map(|identity| {
-        let result = result_path(store, identity);
-        result.is_file().then(|| ResultFiles {
-            result,
-            stars: Some(stars_path(store, identity)).filter(|stars| stars.is_file()),
+    ];
+    std::iter::once(&step.identity)
+        .chain(earlier.into_iter().filter(|_| versions == EARLIER_VERSIONS))
+        .find_map(|identity| {
+            let result = result_path(store, identity);
+            result.is_file().then(|| ResultFiles {
+                result,
+                stars: Some(stars_path(store, identity)).filter(|stars| stars.is_file()),
+            })
         })
-    })
 }
 
 /// The planes of a late step's result, as they are kept beside the store.
@@ -404,7 +452,8 @@ pub fn read_result_files(
 /// The image a late step's tool takes, rendered at full resolution over
 /// the whole frame: the layer alone in gray, as one channel, or the
 /// picture in the working space, as three. With it, what the document asks
-/// for there that the image does not have, by name.
+/// for there that the image does not have, by name, and which of those are
+/// awaited ([`crate::render::Rendered::awaited`]).
 ///
 /// [`crate::render::render_view`] renders it, as it renders an export: from
 /// the store, the files and the results of the tools before this one, with
@@ -417,7 +466,7 @@ pub fn render_input(
     late: &dyn crate::render::LateResults,
     step: &LateStep,
     stop: Option<psf_studio_core::tools::host::CancelSignal>,
-) -> Result<(seiza_stacking_image::Image, Vec<String>), String> {
+) -> Result<Input, String> {
     let view = match step.on {
         LateOn::Beneath(layer) => {
             let layers = document.layers();
@@ -482,7 +531,7 @@ pub fn render_input(
             progress: None,
         },
     )?;
-    let (image, not_drawn) = (rendered.image, rendered.not_drawn);
+    let (image, not_drawn, awaited) = (rendered.image, rendered.not_drawn, rendered.awaited);
     let (width, height) = (image.width, image.height);
     let image = match step.on {
         // A layer alone is gray: its first channel is the layer.
@@ -499,7 +548,22 @@ pub fn render_input(
             data: image.data,
         },
     };
-    Ok((image, not_drawn))
+    Ok(Input {
+        image,
+        not_drawn,
+        awaited,
+    })
+}
+
+/// The image a tool step takes, as [`render_input`] rendered it.
+pub struct Input {
+    pub image: seiza_stacking_image::Image,
+    /// What the document asks for at the step's input that the image does
+    /// not have, by name.
+    pub not_drawn: Vec<String>,
+    /// What of `not_drawn` is left out only until it arrives. An image
+    /// with any is not the step's input yet.
+    pub awaited: Vec<crate::scene::Awaited>,
 }
 
 /// The document's tool steps after the Linear stage that are on and have
@@ -522,11 +586,74 @@ pub fn unavailable<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
     host.schema(provider).err()
 }
 
+/// Why each of `steps` cannot run on `host` now, in the order they run, as
+/// [`late_steps`] lists them. `None` for a step that can run, and for one
+/// `has_result` says has run.
+///
+/// A step whose tool `host` lacks cannot run, and neither can any step
+/// after it: a later tool's image is rendered from the results of the
+/// tools before it, and [`run_step`] keeps no result of an image without
+/// one of them. A later step is listed with the earlier one it waits for.
+pub fn unavailable_in_order<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
+    host: &H,
+    steps: &[LateStep],
+    has_result: &dyn Fn(&LateStep) -> bool,
+) -> Vec<Option<String>> {
+    let mut waits_for: Option<String> = None;
+    steps
+        .iter()
+        .map(|step| {
+            if has_result(step) {
+                return None;
+            }
+            if let Some(earlier) = &waits_for {
+                return Some(format!(
+                    "{earlier} runs before it and has not run, so this tool was not run"
+                ));
+            }
+            let why = unavailable(host, step)?;
+            waits_for = Some(step.words.clone());
+            Some(why)
+        })
+        .collect()
+}
+
+/// Why [`run_step`] kept no result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotRun {
+    /// A person stopped it, while the image was rendered or while the
+    /// tool ran.
+    Stopped,
+    /// The image the tool takes was without these parts, which are left
+    /// out only until they arrive. The tool did not run.
+    Incomplete(Vec<crate::scene::Awaited>),
+    /// The render or the tool failed, with the reason.
+    Failed(String),
+}
+
+impl std::fmt::Display for NotRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotRun::Stopped => f.write_str(crate::render::STOPPED),
+            NotRun::Incomplete(awaited) => {
+                let parts: Vec<String> = awaited.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "it did not run, because the image it takes lacks {}. No result was kept.",
+                    parts.join("; ")
+                )
+            }
+            NotRun::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// What [`run_step`] is doing, told to whoever started it.
 pub enum Running<'a> {
     /// The image the tool takes is being rendered.
     Rendering,
-    /// That image is without these parts of the document, by name.
+    /// That image is without these parts of the document, by name, and
+    /// the tool runs on it all the same: none of them is awaited.
     Without(&'a [String]),
     /// The tool, named, with ", shifted" for a shifted pass, and how far
     /// it has got, from 0 to 1.
@@ -539,8 +666,15 @@ pub enum Running<'a> {
 /// files and the results of the tools before it
 /// ([`render_input`]), written beside the store, given to the tool
 /// ([`psf_studio_core::tools::host::run_tool`]), and removed. `cancel`
-/// ends the render or the tool, with an error. A result is written whole
-/// or not at all.
+/// ends the render or the tool, with [`NotRun::Stopped`]. A result is
+/// written whole or not at all.
+///
+/// A result is kept only of the step's whole input. When the rendered
+/// image is without the result of a tool before this one, or without a
+/// layer's file ([`crate::render::Rendered::awaited`]), the tool does not
+/// run and the error lists what is missing: the step's identity does not
+/// record that they were absent, so a result made without them would be
+/// read as the step's once they arrive.
 ///
 /// PSF Studio's Run tools calls this for each step of [`to_run`] on the
 /// tools of this computer, and PSF Guard's server calls it on its workers.
@@ -552,24 +686,40 @@ pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
     step: &LateStep,
     cancel: Option<&psf_studio_core::tools::host::CancelSignal>,
     tell: &dyn Fn(Running<'_>),
-) -> Result<(), String> {
+) -> Result<(), NotRun> {
     use psf_studio_core::tools::host::{run_tool, ToolRun};
+    let stopped = || cancel.is_some_and(|cancel| cancel.is_cancelled());
+    // An error while a person's stop is in force is the stop.
+    let failed = |reason: String| {
+        if stopped() || reason == crate::render::STOPPED {
+            NotRun::Stopped
+        } else {
+            NotRun::Failed(reason)
+        }
+    };
     let folder = folder(store);
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|error| failed(error.to_string()))?;
     // The results of the tools before this one are beside the store.
     let results = crate::render::ResultsBeside(store.to_path_buf());
     tell(Running::Rendering);
-    let (image, not_drawn) = render_input(document, store, files, &results, step, cancel.cloned())?;
+    let Input {
+        image,
+        not_drawn,
+        awaited,
+    } = render_input(document, store, files, &results, step, cancel.cloned()).map_err(failed)?;
+    if stopped() {
+        return Err(NotRun::Stopped);
+    }
+    if !awaited.is_empty() {
+        return Err(NotRun::Incomplete(awaited));
+    }
     if !not_drawn.is_empty() {
         tell(Running::Without(&not_drawn));
     }
-    if cancel.is_some_and(|cancel| cancel.is_cancelled()) {
-        return Err("stopped".to_string());
-    }
     let tool = serde_json::from_value(step.tool.clone())
-        .map_err(|error| format!("the tool is not a step of a tool chain: {error}"))?;
+        .map_err(|error| failed(format!("the tool is not a step of a tool chain: {error}")))?;
     let input = folder.join(format!("{}.input.fits", step.identity));
-    write_fits(&input, &image)?;
+    write_fits(&input, &image).map_err(failed)?;
     drop(image);
     let output = result_path(store, &step.identity);
     let stars = step
@@ -591,7 +741,8 @@ pub fn run_step<H: psf_studio_core::tools::host::ToolHost + ?Sized>(
     if std::env::var_os("PSF_STUDIO_KEEP_TOOL_INPUTS").is_none() {
         let _ = std::fs::remove_file(&input);
     }
-    ran.map(|_| ()).map_err(|error| format!("{error:#}"))
+    ran.map(|_| ())
+        .map_err(|error| failed(format!("{error:#}")))
 }
 
 /// An image as a 32-bit FITS file, written beside its place and renamed.
@@ -770,7 +921,7 @@ mod tests {
         assert_eq!(on_a_server.identity, here.identity);
         // The name it had before is still known, so a result PSF Studio
         // made is found.
-        assert_ne!(here.identity_with_paths, here.identity);
+        assert_ne!(here.identity_with_paths, here.identity_before_versions);
         assert_ne!(on_a_server.identity_with_paths, here.identity_with_paths);
         // Other content is another picture.
         let edited = moved(&|file| file.stamp.sha256 = "bb".to_string());
@@ -787,7 +938,55 @@ mod tests {
             .into_iter()
             .find(|late| late.id == id)
             .unwrap();
-        assert_eq!(late.identity, late.identity_with_paths);
+        assert_eq!(late.identity_before_versions, late.identity_with_paths);
+    }
+
+    /// A result's name records the versions its tool's image was rendered
+    /// at, so a release that changes a picture's pixels runs the tool
+    /// again. A result under a name from before the versions were recorded
+    /// is read only while the versions are the ones it was made at.
+    #[test]
+    fn a_late_result_is_of_the_versions_its_image_was_rendered_at() {
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = crate::scene::flow_document(&inputs);
+        let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
+        document
+            .insert_step(StageKind::Finish, usize::MAX, noise)
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        let at = |scene: &str, output: &str| {
+            late_steps_at(&document, &store, "", &versions_text(scene, output))
+                .pop()
+                .unwrap()
+        };
+        let (earlier_scene, earlier_output) = EARLIER_VERSIONS;
+        let made = at(earlier_scene, earlier_output);
+        let scene_raised = at("next", earlier_output);
+        let seiza_raised = at(earlier_scene, "next");
+        assert_ne!(made.identity, scene_raised.identity);
+        assert_ne!(made.identity, seiza_raised.identity);
+        assert_ne!(scene_raised.identity, seiza_raised.identity);
+        // The names from before do not record them.
+        assert_ne!(made.identity, made.identity_before_versions);
+        assert_eq!(
+            made.identity_before_versions,
+            scene_raised.identity_before_versions
+        );
+
+        std::fs::create_dir_all(super::folder(&store)).unwrap();
+        let write = |identity: &str| std::fs::write(result_path(&store, identity), b"").unwrap();
+        // A result made before the versions were recorded.
+        write(&made.identity_before_versions);
+        assert!(found_result_at(&store, &made, EARLIER_VERSIONS).is_some());
+        assert!(found_result_at(&store, &scene_raised, ("next", earlier_output)).is_none());
+        assert!(found_result_at(&store, &seiza_raised, (earlier_scene, "next")).is_none());
+        // One made at the raised version is found at it, and not at
+        // another.
+        write(&scene_raised.identity);
+        let found = found_result_at(&store, &scene_raised, ("next", earlier_output)).unwrap();
+        assert_eq!(found.result, result_path(&store, &scene_raised.identity));
+        assert!(found_result_at(&store, &seiza_raised, (earlier_scene, "next")).is_none());
     }
 
     #[test]

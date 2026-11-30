@@ -5,7 +5,7 @@
 //! that render, so a step that reads a pixel's neighborhood gives a preview
 //! what it gives an export.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -17,16 +17,32 @@ use sha2::{Digest, Sha256};
 
 use super::picture::{self, ExportFormat, Output, Sidecar, Source};
 use super::prepare::{leased_pool, percent_of, show, Halt, Turns, REPLACED, STOPPED};
-use super::{rank, sooner, Ask, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
+use super::{rank, sooner, Ask, Ended, Rows, Stage, StudioRenderLine, StudioRow, Superseded};
 use crate::concurrency::Stop;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Step};
 use crate::server::state::AppState;
+
+/// The render that runs now.
+pub(super) struct RunningRender {
+    ask: Ask,
+    superseded: Superseded,
+    /// Whether a person stopped it.
+    stopped: bool,
+}
+
+impl RunningRender {
+    /// Whether the render is ending without its file: a request that
+    /// repeats it waits for a new turn.
+    fn ending(&self) -> bool {
+        self.stopped || self.superseded.requested()
+    }
+}
 
 /// One database's pictures to render.
 #[derive(Default)]
 pub(super) struct RenderQueue {
     pending: Vec<Ask>,
-    running: Option<(Ask, Superseded)>,
+    running: Option<RunningRender>,
 }
 
 /// What the runner is handed: the request to render.
@@ -38,10 +54,19 @@ pub(super) struct Turn {
 
 pub(super) struct StudioRenders;
 
-/// The id of the job that renders a picture's output at a place. A newer
-/// request for the same output and place is the same job.
+/// Why a picture was not rendered, as an account that does not manage the
+/// server reads it.
+const NOT_RENDERED: &str =
+    "The server could not render this picture. The server's log has the reason.";
+/// Why an export was not kept, as an account that does not manage the
+/// server reads it.
+const NOT_KEPT: &str = "The export was rendered but not kept in the project. The server's log \
+    has the reason.";
+
+/// The id of the job that renders one request. A request that repeats it
+/// is the same job.
 fn job_id_of(ask: &Ask) -> String {
-    picture::job_id("render", &ask.ctx.id, &ask.slot)
+    picture::job_id("render", &ask.ctx.id, &ask.key)
 }
 
 fn row_of(ask: &Ask) -> StudioRow {
@@ -82,7 +107,11 @@ impl CatalogWork for StudioRenders {
             ask: ask.clone(),
             superseded: Superseded::default(),
         };
-        queue.running = Some((ask, turn.superseded.clone()));
+        queue.running = Some(RunningRender {
+            ask,
+            superseded: turn.superseded.clone(),
+            stopped: false,
+        });
         Step::Run(turn)
     }
 
@@ -98,7 +127,9 @@ impl CatalogWork for StudioRenders {
         // sees this render running or finds the row as this leaves it.
         let (ask, again) = {
             let mut queue = job.queue();
-            let ask = queue.running.take().map(|(ask, _)| ask);
+            let ask = queue.running.take().map(|running| running.ask);
+            // The same request waits again: it was asked for while this
+            // render was ending.
             let again = queue
                 .pending
                 .iter()
@@ -117,7 +148,12 @@ impl CatalogWork for StudioRenders {
             });
             (ask.unwrap_or_else(|| turn.ask.clone()), again)
         };
-        let _ = again;
+        // The request that waits again is answered by its own turn.
+        let end = |why: Ended| {
+            if !again {
+                line.end(&ask.key, why);
+            }
+        };
         match outcome {
             Ok(Outcome::Rendered) => {}
             // The store or a tool's result went since the request was
@@ -132,18 +168,24 @@ impl CatalogWork for StudioRenders {
                     },
                 );
             }
-            Ok(Outcome::NotPrepared) => line.end(
-                &ask.key,
+            Ok(Outcome::NotPrepared) => end(Ended::said(
                 "The picture was prepared, and its store was gone again before it was rendered.",
-            ),
+            )),
+            Ok(Outcome::NotKept(reason)) => {
+                tracing::warn!(
+                    "The export of the Studio picture {} was not kept: {reason}",
+                    ask.document_id
+                );
+                end(Ended::failed(reason, NOT_KEPT));
+            }
+            // The server's own words for a halt quote no path.
+            Err(reason) if reason == REPLACED || reason == STOPPED => end(Ended::said(reason)),
             Err(reason) => {
-                if !halt.requested() {
-                    tracing::warn!(
-                        "Could not render the Studio picture {}: {reason}",
-                        ask.document_id
-                    );
-                }
-                line.end(&ask.key, reason);
+                tracing::warn!(
+                    "Could not render the Studio picture {}: {reason}",
+                    ask.document_id
+                );
+                end(Ended::failed(reason, NOT_RENDERED));
             }
         }
     }
@@ -159,53 +201,116 @@ impl CatalogWork for StudioRenders {
     }
 }
 
+/// Takes out of the line the requests `ask` replaces: the ones that wait
+/// leave, and the one that renders is stopped. Their keys go to
+/// `replaced`. See [`Ask::replaces`].
+fn take_turns(
+    job: &CatalogJob<StudioRenders>,
+    queue: &mut RenderQueue,
+    ask: &Ask,
+    replaced: &mut Vec<String>,
+) {
+    if let Some(running) = &queue.running
+        && ask.replaces(&running.ask)
+    {
+        running.superseded.request();
+    }
+    let mut gone = Vec::new();
+    queue.pending.retain(|old| {
+        let replaces = ask.replaces(old);
+        if replaces {
+            replaced.push(old.key.clone());
+            gone.push(job_id_of(old));
+        }
+        !replaces
+    });
+    // A render that is ending keeps the row it shares with a request that
+    // repeated it.
+    let running = queue
+        .running
+        .as_ref()
+        .map(|running| job_id_of(&running.ask));
+    job.update(|rows| {
+        for job_id in gone
+            .iter()
+            .filter(|job_id| running.as_ref() != Some(job_id))
+        {
+            rows.remove(job_id);
+        }
+    });
+}
+
 /// Puts a request in the line of pictures to render, and sees that the
 /// database's runner renders it. A request that repeats one waiting or
-/// running joins it. A newer request for the same picture, output and
-/// place takes the place of one that waits, and stops one that renders.
+/// rendering joins it, unless that render is ending: then it waits for a
+/// new turn. The requests it replaces leave ([`take_turns`]). A request
+/// that a newer one in the line replaces ends as replaced: its picture
+/// was prepared after the newer one was asked for.
 pub(super) fn request(line: &StudioRenderLine, state: &Arc<AppState>, ask: Ask) {
     let database_id = ask.ctx.id.clone();
     let job = line.renders.job(&database_id);
     let mut replaced = Vec::new();
     line.renders.request(state, &database_id, |queue| {
         let job_id = job_id_of(&ask);
-        if let Some((running, superseded)) = &mut queue.running
-            && running.slot == ask.slot
-        {
-            if running.key == ask.key {
-                running.priority = sooner(running.priority, ask.priority);
-                // A request to keep the export, made while the same
-                // export renders, waits behind it and finds the file.
-                if !ask.save_to_project || running.save_to_project {
-                    return;
-                }
-            } else {
-                superseded.request();
-            }
-        }
-        if let Some(pending) = queue.pending.iter_mut().find(|old| old.key == ask.key) {
-            pending.priority = sooner(pending.priority, ask.priority);
-            pending.save_to_project |= ask.save_to_project;
+        let raise = |ask: &Ask| {
             job.update(|rows| {
                 if let Some(row) = rows.of(&job_id) {
                     row.priority = sooner(row.priority, ask.priority);
                 }
-            });
+            })
+        };
+        if let Some(running) = &mut queue.running
+            && running.ask.key == ask.key
+            && !running.ending()
+        {
+            running.ask.renew(&ask);
+            let renewed = running.ask.clone();
+            raise(&renewed);
+            take_turns(&job, queue, &renewed, &mut replaced);
+            // A request to keep the export, made while the same export
+            // renders, waits behind it and finds the file.
+            if !ask.save_to_project || renewed.save_to_project {
+                return;
+            }
+        }
+        if let Some(pending) = queue.pending.iter_mut().find(|old| old.key == ask.key) {
+            pending.join(&ask);
+            let joined = pending.clone();
+            raise(&joined);
+            take_turns(&job, queue, &joined, &mut replaced);
             return;
         }
-        queue.pending.retain(|old| {
-            let replaces = old.slot == ask.slot;
-            if replaces {
-                replaced.push(old.key.clone());
-            }
-            !replaces
-        });
+        let newer_has_the_turn = queue
+            .running
+            .iter()
+            .filter(|running| !running.ending())
+            .map(|running| &running.ask)
+            .chain(&queue.pending)
+            .any(|newer| newer.replaces(&ask));
+        if newer_has_the_turn {
+            replaced.push(ask.key.clone());
+            return;
+        }
+        take_turns(&job, queue, &ask, &mut replaced);
         let row = row_of(&ask);
         queue.pending.push(ask);
         job.update(|rows| rows.add(row));
     });
     for key in replaced {
-        line.end(&key, REPLACED);
+        line.end(&key, Ended::said(REPLACED));
+    }
+}
+
+/// Takes out of the line of pictures to render the requests `ask`
+/// replaces, when `ask` itself joins the preparing job.
+pub(super) fn give_way(line: &StudioRenderLine, ask: &Ask) {
+    let Some(job) = line.renders.existing(&ask.ctx.id) else {
+        return;
+    };
+    let mut replaced = Vec::new();
+    take_turns(&job, &mut job.queue(), ask, &mut replaced);
+    for key in replaced {
+        line.end(&key, Ended::said(REPLACED));
     }
 }
 
@@ -228,10 +333,13 @@ pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
                 }
             });
             let waited = queue.pending.len() != waiting;
-            let running = queue
-                .running
-                .as_ref()
-                .is_some_and(|(running, _)| job_id_of(running) == job_id);
+            let running = match &mut queue.running {
+                Some(running) if job_id_of(&running.ask) == job_id => {
+                    running.stopped = true;
+                    true
+                }
+                _ => false,
+            };
             found = waited || running;
             if waited && !running {
                 job.update(|rows| rows.remove(job_id));
@@ -239,7 +347,7 @@ pub(super) fn stop(line: &StudioRenderLine, job_id: &str) -> bool {
             running
         });
         for key in ended {
-            line.end(&key, STOPPED);
+            line.end(&key, Ended::said(STOPPED));
         }
         if found {
             return true;
@@ -255,10 +363,22 @@ pub(super) fn job_of_ask(line: &StudioRenderLine, database_id: &str, key: &str) 
     queue
         .running
         .iter()
-        .map(|(ask, _)| ask)
+        .map(|running| &running.ask)
         .chain(&queue.pending)
         .find(|ask| ask.key == key)
         .map(job_id_of)
+}
+
+/// Adds the stores the line's requests are prepared into.
+pub(super) fn stores(queue: &RenderQueue, stores: &mut std::collections::HashSet<PathBuf>) {
+    stores.extend(
+        queue
+            .running
+            .iter()
+            .map(|running| &running.ask)
+            .chain(&queue.pending)
+            .map(|ask| ask.store.clone()),
+    );
 }
 
 #[cfg(test)]
@@ -274,6 +394,9 @@ enum Outcome {
     Rendered,
     /// The picture's store, or a tool's result, is not there.
     NotPrepared,
+    /// The file is in the cache, but the project could not keep it, with
+    /// the reason.
+    NotKept(String),
 }
 
 /// Renders the request's picture and writes its file and the record
@@ -290,7 +413,7 @@ fn render(
         .queue()
         .running
         .as_ref()
-        .map_or(ask.priority, |(running, _)| running.priority);
+        .map_or(ask.priority, |running| running.ask.priority);
     let mut turns = Turns::new(state);
     let waits = |waiting_for: Option<&str>| {
         show(job, &turn.job_id, |row| {
@@ -302,14 +425,30 @@ fn render(
     }
     let looked = super::look(state, &ask.ctx, &ask.document_id, &ask.wanted())
         .map_err(|error| error.message())?;
+    // The sweep and the storage budget leave the store while this reads
+    // it, and its tools' results with it.
+    let _in_use = state
+        .stack_previews
+        .studio_renders
+        .hold_store(&looked.plan.store);
     let Some(key) = looked.artifact_key(state, &ask.ctx, ask.output, &ask.place) else {
         return Ok(Outcome::NotPrepared);
     };
     let cache = &ask.ctx.cache_dir_path;
     let path = picture::artifact_path(cache, &ask.document_id, &key, ask.output);
+    let kept = |saved: Result<(), String>| match saved {
+        Ok(()) => Outcome::Rendered,
+        Err(reason) => Outcome::NotKept(reason),
+    };
     if let Some(artifact) = picture::find_artifact(cache, &ask.document_id, &key, ask.output) {
-        if ask.save_to_project && artifact.sidecar.saved_sha256.is_none() {
-            save_to_project(state, ask, &path, artifact.sidecar, None)?;
+        if ask.save_to_project && !looked.picture.keeps(&artifact) {
+            return Ok(kept(save_to_project(
+                state,
+                ask,
+                &path,
+                artifact.sidecar,
+                None,
+            )));
         }
         return Ok(Outcome::Rendered);
     }
@@ -319,6 +458,9 @@ fn render(
         row.percent = Some(0);
     });
     let store = &looked.plan.store;
+    // The render reads the store from here on: the storage budget culls
+    // it last.
+    crate::server::cache_budget::note_served(store);
     let files = picture::StoredFiles {
         store: picture::documents(state, &ask.ctx).map_err(|error| error.message())?,
         cache: picture::document_cache(cache, &ask.document_id),
@@ -369,7 +511,7 @@ fn render(
     if halt.requested() {
         return Err(halt.reason().to_string());
     }
-    // The store was read just now: the storage budget culls it last.
+    // A long render ends later than the storage budget's few minutes.
     crate::server::cache_budget::note_served(store);
     let mut tools_unavailable = looked.plan.unavailable.clone();
     tools_unavailable.extend(looked.readiness.unavailable());
@@ -388,7 +530,13 @@ fn render(
     };
     write_artifact(&rendered, &path, ask.output, &sidecar)?;
     if ask.save_to_project {
-        save_to_project(state, ask, &path, sidecar, Some(&rendered))?;
+        return Ok(kept(save_to_project(
+            state,
+            ask,
+            &path,
+            sidecar,
+            Some(&rendered),
+        )));
     }
     Ok(Outcome::Rendered)
 }

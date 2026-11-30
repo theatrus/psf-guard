@@ -136,12 +136,14 @@ impl EditCommand {
     }
 }
 
-/// A number a command gives, which must be one.
+/// A number a command gives, which must be finite.
 fn number(value: f64, what: &str) -> Result<f64, StudioError> {
     if value.is_finite() {
         Ok(value)
     } else {
-        Err(refused(format!("{what} is a number")))
+        Err(refused(format!(
+            "{what} takes a finite number, and was given {value}."
+        )))
     }
 }
 
@@ -331,14 +333,16 @@ impl Document {
                     step.unwrap_or_else(Uuid::new_v4),
                     layer.unwrap_or_else(Uuid::new_v4),
                 );
-                let taken = self.step(step).is_some()
-                    || self
-                        .layers()
-                        .iter()
-                        .any(|other| other.id == layer || other.id == step);
-                if taken || step == layer {
+                // A row is found by its id, whatever it is a row of: a
+                // step's, a layer's and a mask's ids are all different.
+                let taken = |id: Uuid| {
+                    self.step(id).is_some()
+                        || self.layers().iter().any(|other| other.id == id)
+                        || self.mask(id).is_some()
+                };
+                if taken(step) || taken(layer) || step == layer {
                     return Err(refused(
-                        "The picture already has a step or a layer with this id.",
+                        "The picture already has a step, a layer or a mask with this id.",
                     ));
                 }
                 let mut record = StepRecord::new(StepKind::Operation {

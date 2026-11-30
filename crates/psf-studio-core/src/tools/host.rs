@@ -14,8 +14,16 @@ use anyhow::{anyhow, bail, Context, Result};
 /// The signal that stops a tool in hand: made from a function that says
 /// whether a person stopped the run.
 pub use seiza_stacking::CancelSignal;
-use seiza_stacking::{
-    ExternalToolRequest, ExternalToolSchema, LinearImage, ProcessedStackImage, RcAstroCli,
+
+/// The error of work that a person stopped, in words. What renders a
+/// picture and what runs a tool on it both end with this, so whoever
+/// started them tells a stop from a failure by one test.
+pub const STOPPED: &str = "it was stopped";
+use seiza_stacking::RcAstroCli;
+/// What a [`ToolHost`]'s methods take and give, so a crate that offers a
+/// host names them without depending on Seiza's stacking crate itself.
+pub use seiza_stacking::{
+    ExternalToolRequest, ExternalToolSchema, LinearImage, ProcessedStackImage,
 };
 
 use super::chain::{
@@ -161,7 +169,7 @@ pub fn run_tool_chain<H: ToolHost + ?Sized>(
         headers,
         observe,
         &mut || match cancel {
-            Some(cancel) if cancel.is_cancelled() => Err("stopped".to_string()),
+            Some(cancel) if cancel.is_cancelled() => Err(STOPPED.to_string()),
             _ => Ok(()),
         },
         &mut HostRun { host, cancel },

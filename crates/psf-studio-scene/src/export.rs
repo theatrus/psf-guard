@@ -538,6 +538,7 @@ mod tests {
             peak: 1.0,
             gray,
             not_drawn: Vec::new(),
+            awaited: Vec::new(),
         };
         for format in ["tif", "png", "fits", "xisf"] {
             for gray in [false, true] {

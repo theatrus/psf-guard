@@ -24,15 +24,38 @@
 //! A request ([`StudioRenderLine::ask`]) answers with the rendered file
 //! when the cache has it. Otherwise it joins the render job when the
 //! picture is prepared, and the preparing job when it is not; a prepared
-//! picture's requests then go on to the render job. A newer request for
-//! the same picture, output and place takes an older one's turn, and stops
-//! it when it is rendering.
+//! picture's requests then go on to the render job.
 //!
 //! A request's priority is `Interactive` when a person asked for it,
 //! `Viewed` when a page shows the picture, and `Background` when the
 //! server renders again after the target's stacks changed. Only
 //! `Interactive` work holds the interactive guard; the others wait for a
 //! person's work before each step.
+//!
+//! # Whose turn it is
+//!
+//! Two requests for the same document, output and place are one request
+//! ([`picture::ask_key`]): the second joins the first and raises its
+//! priority.
+//!
+//! The newest request wins within a slot ([`picture::slot`]): one output
+//! of one picture at one place, for its saved revisions, or for the drafts
+//! one person posts. A newer request takes the turn of an older one in its
+//! slot that waits, in either job, and stops one that is rendering
+//! ([`Ask::replaces`]). Three rules bound that:
+//!
+//! - A draft and a saved revision are in different slots. A person's
+//!   draft, the picture a page shows and the render after a channel build
+//!   wait side by side and are all rendered.
+//! - A request never takes the turn of a more urgent one. A page's request
+//!   for revision 5 waits beside a person's for revision 4.
+//! - The order is the order the requests were made in. A request that
+//!   reaches the render job late, because its picture had to be prepared,
+//!   does not take the turn of a newer one that was prepared already; it
+//!   ends as replaced.
+//!
+//! A request that repeats one whose job is ending, because it was replaced
+//! or stopped, waits for a new turn and does not end with that job.
 //!
 //! # Files
 //!
@@ -61,7 +84,8 @@ pub mod web_edit;
 #[cfg(test)]
 mod web_edit_tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
@@ -80,6 +104,14 @@ const WAITED_FOR: &str = "a PSF Studio picture";
 
 /// How many drafts of one picture the server keeps in memory.
 const DRAFTS_KEPT: usize = 4;
+/// What a status reads when the server has no request for the picture and
+/// no record of how one ended. The page asks again by itself.
+pub(crate) const NOT_ASKED: &str = "The server has no request for this picture: the server \
+    restarted, or the request ended some time ago.";
+/// What a request is answered when it names a draft the server does not
+/// keep any more. The page posts the draft again by itself.
+pub(crate) const DRAFT_GONE: &str = "The server no longer has this draft: it keeps the last \
+    four drafts of a picture, and none after a restart.";
 /// How many ended requests the server remembers the reason of.
 const FAILURES_KEPT: usize = 256;
 
@@ -106,7 +138,9 @@ fn sooner(a: Priority, b: Priority) -> Priority {
 pub(crate) struct Ask {
     /// [`picture::ask_key`]: the document, the output and the place.
     pub key: String,
-    /// [`picture::slot`]: what a newer request replaces this one in.
+    /// [`picture::slot`]: the requests among which the newest wins. A
+    /// request two people share is in a slot of its own, so neither
+    /// person's next request takes its turn.
     pub slot: String,
     pub ctx: Arc<DatabaseContext>,
     pub document_id: String,
@@ -126,7 +160,7 @@ pub(crate) struct Ask {
     pub number: u64,
     /// The store the picture is prepared into, as planned when the
     /// request was made.
-    pub store: std::path::PathBuf,
+    pub store: PathBuf,
     /// Whether the render job found the picture not prepared and sent the
     /// request back to be prepared: it does so once.
     pub sent_back: bool,
@@ -138,6 +172,31 @@ impl Ask {
             Source::Revision(revision) => Wanted::Revision(*revision),
             Source::Draft(draft) => Wanted::Draft(draft.clone()),
         }
+    }
+
+    /// Whether this request takes the turn of `older`: both are in one
+    /// slot, this one was made later, and `older` is not more urgent.
+    pub(crate) fn replaces(&self, older: &Ask) -> bool {
+        self.slot == older.slot
+            && self.key != older.key
+            && self.number > older.number
+            && rank(self.priority) <= rank(older.priority)
+    }
+
+    /// Takes in a request that repeats this one while this one's work is
+    /// under way: this request becomes as urgent and as new as `other`.
+    fn renew(&mut self, other: &Ask) {
+        self.priority = sooner(self.priority, other.priority);
+        self.number = self.number.max(other.number);
+        if self.slot != other.slot {
+            self.slot = format!("shared\0{}", self.key);
+        }
+    }
+
+    /// Takes in a request that repeats this one while this one waits.
+    fn join(&mut self, other: &Ask) {
+        self.renew(other);
+        self.save_to_project |= other.save_to_project;
     }
 }
 
@@ -211,7 +270,60 @@ impl Rows {
 /// Why a request ended without its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ended {
+    /// The whole reason, which may quote a folder or a file on the server.
     pub reason: String,
+    /// What an account that does not manage the server reads, when the
+    /// whole reason may quote a server path.
+    pub without_paths: Option<&'static str>,
+}
+
+impl Ended {
+    /// A reason the server wrote itself, which quotes no path.
+    pub(crate) fn said(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            without_paths: None,
+        }
+    }
+
+    /// A failure whose text comes from the work, and may quote a path:
+    /// `without_paths` is what an account that does not manage the server
+    /// reads. Folders and library paths on the server stay with the
+    /// operator role, as in `noise_model::SeizaInstall::for_viewer`.
+    pub(crate) fn failed(reason: impl Into<String>, without_paths: &'static str) -> Self {
+        Self {
+            reason: reason.into(),
+            without_paths: Some(without_paths),
+        }
+    }
+
+    /// The reason as an account reads it. `manages` is
+    /// `RequestAccess::manages`.
+    pub(crate) fn told_to(&self, manages: bool) -> String {
+        match self.without_paths {
+            Some(plain) if !manages => plain.to_string(),
+            _ => self.reason.clone(),
+        }
+    }
+}
+
+/// What a store is held by while a job works on it or hands its requests
+/// on, so the sweep and the storage budget leave it.
+pub(crate) struct StoreHold<'a> {
+    line: &'a StudioRenderLine,
+    store: PathBuf,
+}
+
+impl Drop for StoreHold<'_> {
+    fn drop(&mut self) {
+        let mut held = self.line.held();
+        if let Some(count) = held.get_mut(&self.store) {
+            *count -= 1;
+            if *count == 0 {
+                held.remove(&self.store);
+            }
+        }
+    }
 }
 
 /// The drafts posted last of each picture, by database and document,
@@ -229,6 +341,8 @@ pub struct StudioRenderLine {
     drafts: Mutex<Drafts>,
     /// By request key, why the request ended, oldest first.
     ended: Mutex<VecDeque<(String, Ended)>>,
+    /// The stores a job works on now, each with how many jobs hold it.
+    held: Mutex<HashMap<PathBuf, usize>>,
     next: std::sync::atomic::AtomicU64,
 }
 
@@ -368,18 +482,48 @@ impl StudioRenderLine {
 
     /// Records why the request `key` ended without its file, for its next
     /// status poll.
-    fn end(&self, key: &str, reason: impl Into<String>) {
+    fn end(&self, key: &str, why: Ended) {
         let mut ended = self.ended();
         ended.retain(|(known, _)| known != key);
-        ended.push_back((
-            key.to_string(),
-            Ended {
-                reason: reason.into(),
-            },
-        ));
+        ended.push_back((key.to_string(), why));
         while ended.len() > FAILURES_KEPT {
             ended.pop_front();
         }
+    }
+
+    fn held(&self) -> MutexGuard<'_, HashMap<PathBuf, usize>> {
+        self.held
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Holds the store at `store` until the hold is dropped: the sweep and
+    /// the storage budget leave a held store.
+    fn hold_store(&self, store: &Path) -> StoreHold<'_> {
+        *self.held().entry(store.to_path_buf()).or_default() += 1;
+        StoreHold {
+            line: self,
+            store: store.to_path_buf(),
+        }
+    }
+
+    /// The stores a request waits for or a job works on, in every
+    /// database: the sweep and the storage budget leave them, with their
+    /// sources, their tool results and their document's layer files.
+    pub(crate) fn stores_in_use(&self) -> HashSet<PathBuf> {
+        let mut stores: HashSet<PathBuf> = HashSet::new();
+        for catalog in self.prepares.catalogs() {
+            if let Some(job) = self.prepares.existing(&catalog) {
+                prepare::stores(&job.queue(), &mut stores);
+            }
+        }
+        for catalog in self.renders.catalogs() {
+            if let Some(job) = self.renders.existing(&catalog) {
+                render::stores(&job.queue(), &mut stores);
+            }
+        }
+        stores.extend(self.held().keys().cloned());
+        stores
     }
 
     fn forget_end(&self, key: &str) {
@@ -462,26 +606,45 @@ impl StudioRenderLine {
                 &key,
                 request.output,
             )
-            // An export to keep that is not in the project yet goes to the
-            // render job, which records it.
-            && (!request.save_to_project || artifact.sidecar.saved_sha256.is_some())
+            // An export to keep that the project does not list for this
+            // revision goes to the render job, which records it.
+            && (!request.save_to_project || looked.picture.keeps(&artifact))
         {
             return Ok(Asked::Ready(artifact));
         }
-        let ask = Ask {
-            key: picture::ask_key(
-                &looked.picture.id,
-                &looked.picture.source,
+        let ask = self.new_ask(ctx, &looked, request);
+        self.forget_end(&ask.key);
+        // The requests this one replaces leave both jobs, whichever job
+        // this one joins.
+        if looked.readiness.complete() {
+            prepare::give_way(self, &ask);
+            self.queue_render(state, ask);
+        } else {
+            render::give_way(self, &ask);
+            self.queue_preparation(state, ask);
+        }
+        Ok(Asked::Generating)
+    }
+
+    /// A request for the picture `looked` read, numbered after every
+    /// request made before it.
+    fn new_ask(&self, ctx: &Arc<DatabaseContext>, looked: &Looked, request: Request) -> Ask {
+        let picture = &looked.picture;
+        Ask {
+            key: picture::ask_key(&picture.id, &picture.source, request.output, &request.place),
+            slot: picture::slot(
+                &picture.id,
+                &picture.source,
+                &request.by,
                 request.output,
                 &request.place,
             ),
-            slot: picture::slot(&looked.picture.id, request.output, &request.place),
             ctx: Arc::clone(ctx),
-            document_id: looked.picture.id.clone(),
-            name: looked.picture.name.clone(),
-            project_id: looked.picture.project_id,
-            target_id: looked.picture.target_id,
-            source: looked.picture.source.clone(),
+            document_id: picture.id.clone(),
+            name: picture.name.clone(),
+            project_id: picture.project_id,
+            target_id: picture.target_id,
+            source: picture.source.clone(),
             output: request.output,
             save_to_project: request.save_to_project,
             place: request.place,
@@ -490,18 +653,15 @@ impl StudioRenderLine {
             number: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             store: looked.plan.store.clone(),
             sent_back: false,
-        };
-        self.forget_end(&ask.key);
-        if looked.readiness.complete() {
-            self.queue_render(state, ask);
-        } else {
-            self.queue_preparation(state, ask);
         }
-        Ok(Asked::Generating)
     }
 
     /// Where a request stands. Queues nothing: a request that is neither
-    /// rendered nor queued reads as ended, with the reason.
+    /// rendered nor queued reads as ended, with the reason. An export to
+    /// keep in the project (`save_to_project`) is ready once the project
+    /// lists it for the revision. `manages` is `RequestAccess::manages`:
+    /// another account reads a failure without the server's paths.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn status(
         &self,
         state: &Arc<AppState>,
@@ -510,6 +670,8 @@ impl StudioRenderLine {
         wanted: &Wanted,
         output: Output,
         place: &Place,
+        save_to_project: bool,
+        manages: bool,
     ) -> Result<RenderStatus, AppError> {
         use crate::server::preview_queue::GenerationState;
         let looked = look(state, ctx, document_id, wanted)?;
@@ -535,6 +697,7 @@ impl StudioRenderLine {
         if let Some(key) = looked.artifact_key(state, ctx, output, place)
             && let Some(artifact) =
                 picture::find_artifact(&ctx.cache_dir_path, &looked.picture.id, &key, output)
+            && (!save_to_project || looked.picture.keeps(&artifact))
         {
             status.state = GenerationState::Ready;
             status.not_drawn = artifact.sidecar.not_drawn;
@@ -553,8 +716,8 @@ impl StudioRenderLine {
         }
         status.state = GenerationState::Error;
         status.error = Some(match self.end_of(&key) {
-            Some(ended) => ended.reason,
-            None => "The server is not rendering this picture. Ask for it again.".to_string(),
+            Some(ended) => ended.told_to(manages),
+            None => NOT_ASKED.to_string(),
         });
         Ok(status)
     }
