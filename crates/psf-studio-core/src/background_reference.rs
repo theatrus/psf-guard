@@ -90,8 +90,7 @@ pub use placing::{place, solve, wcs_of};
 mod placing {
     use super::{files_folder, ReferenceOnGrid};
     use crate::calibration::{
-        carry_wcs, is_mosaic_source, read_solve, solve_stack_file, wcs_from_response, FirstStack,
-        KeptSolve, PointingHint,
+        read_solve, solve_stack_file, wcs_from_response, FirstStack, KeptSolve, PointingHint,
     };
     use crate::studio::LayerFile;
     use seiza_stacking::LinearImage;
@@ -192,22 +191,11 @@ mod placing {
         let layout = first.layout.as_ref().ok_or(
             "the first stack records no sky layout, so a reference image cannot be placed on it",
         )?;
-        if is_mosaic_source(&layout.source) {
-            return Err(
-                "a mosaic needs a solve of its canvas, which is not made yet, so a reference \
-                 image cannot be placed on it"
-                    .into(),
-            );
-        }
         let solve = read_solve::<KeptSolve>(sources, &first.identity).ok_or(
             "the picture has no plate solve of its first stack, which places a reference image \
              on it",
         )?;
-        let to = carry_wcs(
-            &wcs_from_response(&solve.wcs),
-            layout.source_to_output,
-            None,
-        )?;
+        let to = solve.on_stack(layout)?;
         let image = read(&copy)?;
         if !matches!(image.channels, 1 | 3) {
             return Err(format!(

@@ -495,6 +495,32 @@ pub struct KeptSolve {
     pub rms_arcsec: f64,
     #[serde(default)]
     pub pixel_scale_arcsec_per_pixel: f64,
+    /// Whether the solve is of the stack's own pixels: one PSF Studio made
+    /// from the stack file. Otherwise it is of the stack's reference
+    /// frame, and the stack's layout carries it to the stack.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub of_stack: bool,
+}
+
+impl KeptSolve {
+    /// The solution of the stack's own pixels: this solve as it is when it
+    /// was made from the stack, or carried from the reference frame
+    /// through `layout`. A mosaic's stack is its canvas, which the
+    /// reference frame's solve does not cover, so a mosaic needs a solve
+    /// of the stack.
+    pub fn on_stack(&self, layout: &SkyLayout) -> Result<seiza::Wcs, String> {
+        let wcs = wcs_from_response(&self.wcs);
+        if self.of_stack {
+            return Ok(wcs);
+        }
+        if is_mosaic_source(&layout.source) {
+            return Err(
+                "the mosaic's stack has no plate solve of its own; run the tools to solve it"
+                    .into(),
+            );
+        }
+        carry_wcs(&wcs, layout.source_to_output, None)
+    }
 }
 
 /// The first stack of a picture, whose grid every channel is registered
@@ -711,16 +737,14 @@ pub fn calibrate_colors(
     let Some(layout) = first.layout.as_ref() else {
         return skipped("the first stack records no sky layout".into());
     };
-    // A mosaic's grid is the canvas, which its reference frame's solve
-    // does not cover; PSF Guard calibrates a mosaic with the canvas's own
-    // solve, which Studio does not make yet.
-    if is_mosaic_source(&layout.source) {
-        return skipped(
-            "a mosaic needs a solve of its canvas, which Studio does not make yet".into(),
-        );
-    }
     let Some(solve) = read_solve::<KeptSolve>(sources_folder, &first.identity) else {
         return skipped("the sources have no plate solve of the first stack".into());
+    };
+    // A mosaic's grid is its canvas, which a reference frame's solve does
+    // not cover: it is calibrated with a solve of the stack itself.
+    let on_stack = match solve.on_stack(layout) {
+        Ok(wcs) => wcs,
+        Err(why) => return skipped(why),
     };
     let catalog = match gaia.photometry() {
         Ok(catalog) => catalog,
@@ -728,8 +752,11 @@ pub fn calibrate_colors(
     };
     let measured = measure_color_gains(
         [&red, &green, &blue],
-        &wcs_from_response(&solve.wcs),
-        layout,
+        &on_stack,
+        &SkyLayout {
+            source_to_output: AffineTransform::IDENTITY,
+            ..layout.clone()
+        },
         &catalog,
         &settings,
     );
@@ -814,6 +841,7 @@ pub fn solve_stack_file(
             image_height: height,
             matched_stars: solution.matched_stars,
             rms_arcsec: solution.rms_arcsec,
+            of_stack: true,
         }
     };
 
@@ -910,6 +938,7 @@ mod tests {
             matched_stars: 120,
             rms_arcsec: 0.3,
             pixel_scale_arcsec_per_pixel: 0.9,
+            of_stack: false,
         }
     }
 
@@ -1022,7 +1051,7 @@ mod tests {
         let mut prepared = registered();
         let before = prepared.stacked(StackColorRole::Red).unwrap().data;
 
-        // No sky layout, then a mosaic, then no kept solve.
+        // No sky layout, then no kept solve, for a mosaic as for a stack.
         let said = why(calibrate_colors(
             &mut prepared,
             &first(None),
@@ -1038,7 +1067,7 @@ mod tests {
             &document,
             &nowhere,
         ));
-        assert!(said.contains("mosaic"), "{said}");
+        assert!(said.contains("no plate solve"), "{said}");
         let said = why(calibrate_colors(
             &mut prepared,
             &first(layout("file")),
@@ -1047,6 +1076,59 @@ mod tests {
             &nowhere,
         ));
         assert!(said.contains("no plate solve"), "{said}");
+
+        // A mosaic's stack is its canvas, which a solve of the reference
+        // frame does not cover. A solve of the stack itself is used: the
+        // next thing missing is the catalog.
+        write_solve(folder.path(), &identity, &kept()).unwrap();
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout(MOSAIC_CANVAS)),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(
+            said.contains("mosaic's stack has no plate solve of its own"),
+            "{said}"
+        );
+        let of_stack = KeptSolve {
+            of_stack: true,
+            ..kept()
+        };
+        write_solve(folder.path(), &identity, &of_stack).unwrap();
+        let said = why(calibrate_colors(
+            &mut prepared,
+            &first(layout(MOSAIC_CANVAS)),
+            folder.path(),
+            &document,
+            &nowhere,
+        ));
+        assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
+        // A solve of the stack is the stack's solution as it is; one of
+        // the reference frame is carried through the layout.
+        let moved = SkyLayout {
+            source_to_output: AffineTransform {
+                translation_x: 25.0,
+                ..AffineTransform::IDENTITY
+            },
+            ..layout("file").unwrap()
+        };
+        assert_eq!(
+            of_stack.on_stack(&moved).unwrap().crpix,
+            wcs_from_response(&kept().wcs).crpix
+        );
+        let carried = kept().on_stack(&moved).unwrap();
+        assert!((carried.crpix.0 - wcs_from_response(&kept().wcs).crpix.0 - 25.0).abs() < 1e-6);
+        // A solve written before solves said what they are of reads as
+        // one of the reference frame.
+        let old: KeptSolve =
+            serde_json::from_value(serde_json::json!({ "wcs": kept().wcs })).unwrap();
+        assert!(!old.of_stack);
+        assert!(serde_json::to_value(kept())
+            .unwrap()
+            .get("of_stack")
+            .is_none());
 
         // A solve, and no catalog: the reason names the file and the place.
         write_solve(folder.path(), &identity, &kept()).unwrap();

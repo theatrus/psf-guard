@@ -13,9 +13,10 @@
   stacks page, the pictures made from a mosaic are listed under **Mosaic**.
   Before, the panel listed only the project's panels, so the mosaic's
   stacks could be opened only from the stacks page's link. A mosaic has no
-  reference frame, so PSF Studio plate solves the first stack itself for
-  color calibration; the server's own render of a mosaic picture leaves the
-  colors as stacked.
+  reference frame, so PSF Studio and the server's render of the picture
+  plate solve the mosaic's first stack itself, and Color calibration uses
+  that solve. Before, a mosaic's colors were left as stacked with the
+  message "a mosaic needs a solve of its canvas".
 
 - PSF Studio has two more steps for the finished picture, under **Add
   step**. PSF Guard's page for a PSF Studio picture offers them as well,

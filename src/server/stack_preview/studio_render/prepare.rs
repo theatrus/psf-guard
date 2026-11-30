@@ -829,14 +829,26 @@ fn write_store(
     )?;
     pool.install(|| {
         if colors {
-            tell("Finding the reference frame's plate solve", None);
-            keep_solve(
-                state,
-                ctx,
-                first_source.reference_image_id,
-                &first.identity,
-                &folder,
-            );
+            if first_source.reference_image_id.is_some() {
+                tell("Finding the reference frame's plate solve", None);
+                keep_solve(
+                    state,
+                    ctx,
+                    first_source.reference_image_id,
+                    &first.identity,
+                    &folder,
+                );
+            } else {
+                // A mosaic's stack has no reference frame: it is its own
+                // canvas, solved from its own pixels.
+                tell("Plate solving the first stack", None);
+                keep_stack_solve(
+                    state,
+                    &plan.stacks.prepare[0].path,
+                    &first.identity,
+                    &folder,
+                );
+            }
         }
         if halt.requested() {
             return Err(halt.reason().to_string());
@@ -928,6 +940,41 @@ fn keep_solve(
         }
         Ok(None) => {}
         Err(error) => tracing::info!("No plate solve of frame {image_id}: {error}"),
+    }
+}
+
+/// Keeps a plate solve of the stack file `path` itself in the sources
+/// folder, marked as a solve of the stack: what calibrates a mosaic,
+/// whose stack is its canvas and has no reference frame. The solve is the
+/// one PSF Guard keeps beside the stack for its color previews, made now
+/// when there is none. Nothing is kept when the stack cannot be solved.
+fn keep_stack_solve(state: &Arc<AppState>, path: &Path, identity: &str, folder: &Path) {
+    use super::super::canvas_astrometry;
+    use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
+    if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.of_stack) {
+        return;
+    }
+    if let Err(error) = canvas_astrometry::ensure(&state.astrometry, path) {
+        tracing::info!("No plate solve of the stack {}: {error}", path.display());
+        return;
+    }
+    let Some(solution) = canvas_astrometry::solution(path) else {
+        return;
+    };
+    let kept = serde_json::to_value(&solution).map(|mut kept| {
+        kept["of_stack"] = true.into();
+        kept
+    });
+    match kept {
+        Ok(kept) => {
+            if let Err(error) = write_solve(folder, identity, &kept) {
+                tracing::warn!(
+                    "The plate solve of the stack {} was not kept: {error:#}",
+                    path.display()
+                );
+            }
+        }
+        Err(error) => tracing::warn!("The plate solve could not be written: {error}"),
     }
 }
 
