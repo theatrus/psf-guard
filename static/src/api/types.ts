@@ -551,6 +551,19 @@ export interface StudioRenderStatus extends GenerationProgress {
   height?: number;
 }
 
+/** Where one picture's render stands in the answer to the batch status
+ *  request (`POST …/studio-documents/render/generation-status`). */
+export interface StudioRenderBatchStatus extends GenerationProgress {
+  state: GenerationState;
+  error?: string;
+  /** The HTTP status the picture's own status route answers with, when the
+   *  server refuses this picture's request: 404 or 409. */
+  refused?: number;
+  /** What the request names that the server does not have: a draft it no
+   *  longer keeps, which the page posts again, or the document. */
+  missing?: 'draft' | 'document';
+}
+
 /** A place of a picture's tree, as the render route reads it. */
 export type StudioPlace = string | Record<string, unknown>;
 

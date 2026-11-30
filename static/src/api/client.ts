@@ -73,6 +73,7 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   StudioExportStatus,
   StudioPictureSource,
   StudioPictureTree,
+  StudioRenderBatchStatus,
   StudioRenderPreviewDescriptor,
   StudioRenderSize,
   StudioRenderStatus,
@@ -4135,41 +4136,29 @@ export const apiClient = {
           ? { target: 'ratio', earlier: d.earlier, later: d.later, stretch: d.stretch }
           : { target: 'master', id: d.masterId, size: d.size, midtone: d.midtone, shadow: d.shadow }),
     }).then(({ data }) => data.data?.statuses ?? []) : Promise.resolve([]);
-    // A picture's status is a read, so a viewer may poll it: one GET each.
-    // A refusal, as for a picture whose stacks the server lacks, ends the
-    // poll. A request that fails otherwise reads as still generating, and
-    // is asked again.
+    // One request for every PSF Studio picture in the batch. It is a read,
+    // so a viewer may poll it. The server answers each picture as its own
+    // status route would: a refusal, as for a draft the server no longer
+    // has or a picture whose stacks it lacks, ends that picture's poll and
+    // carries the HTTP status the single route answers with.
     const studioRequests = requests.filter((d) => route(d) === 'studio') as StudioRenderPreviewDescriptor[];
-    const studioRequest = Promise.all(studioRequests.map((d) =>
-      (d.draft !== undefined || d.place !== undefined || d.revision === undefined
-        ? apiClient.getStudioPictureRenderStatus(
-          dbId,
-          d.documentId,
-          d.draft !== undefined ? { draft: d.draft } : { revision: d.revision ?? 0 },
-          d.place,
-          d.size,
-        )
-        : apiClient.getStudioRenderStatus(dbId, d.documentId, d.revision, d.size))
-        .then((status): GenerationStatus => ({
-          state: status.state,
-          error: status.error,
-          progress: { stage: status.stage, detail: status.detail, percent: status.percent },
-        }))
-        .catch((error: unknown): GenerationStatus => {
-          // A refusal with a message reaches here as an Error whose cause
-          // is the response: see the response interceptor.
-          const cause = error instanceof Error && axios.isAxiosError(error.cause) ? error.cause : error;
-          const refused = axios.isAxiosError<ApiResponse<unknown>>(cause)
-            && cause.response !== undefined
-            && cause.response.status >= 400 && cause.response.status < 500;
-          return refused
-            ? {
-              state: 'error',
-              error: cause.response?.data?.error ?? cause.message,
-              refused: cause.response?.status,
-            }
-            : { state: 'generating' };
-        })));
+    const studioRequest = studioRequests.length ? apiInstance.post<
+      ApiResponse<{ statuses: StudioRenderBatchStatus[] }>
+    >(dbPath(dbId, '/studio-documents/render/generation-status'), {
+      requests: studioRequests.map((d) => ({
+        document_id: d.documentId,
+        ...(d.draft !== undefined ? { draft: d.draft } : { revision: d.revision }),
+        place: d.place,
+        size: d.size,
+      })),
+    }).then(({ data }) => (data.data?.statuses ?? []).map((status): GenerationStatus => ({
+      state: status.state,
+      error: status.error,
+      ...(status.refused !== undefined ? { refused: status.refused } : {}),
+      ...(status.refused === undefined
+        ? { progress: { stage: status.stage, detail: status.detail, percent: status.percent } }
+        : {}),
+    }))) : Promise.resolve([]);
     // An unavailable endpoint must not stall unrelated previews in this batch.
     const [images, masters, library, studio] = await Promise.allSettled([
       imageRequest, masterRequest, libraryRequest, studioRequest,
