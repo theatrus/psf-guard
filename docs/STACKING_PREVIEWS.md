@@ -658,7 +658,8 @@ new name the next time it saves or opens the document.
 ### A project's Studio documents
 
 A project's stacks page lists its **PSF Studio documents** under **Stacks**,
-above the color stacks. The documents are grouped by target, in the
+in a framed section of their own above the color stacks. The documents are
+listed by target, in the
 project's target order, with each target's newest save first. A document
 whose target is not in the project is listed last, under **Pictures with no
 target in this project**. When the page shows one target, the list shows

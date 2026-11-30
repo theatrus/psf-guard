@@ -54,6 +54,40 @@ fn palettes_are_offered_for_the_inputs_a_document_has() {
         offered(&["ha", "oiii"]),
         ["HOO", "HOO, red and teal", "HOO, Foraxx"]
     );
+    // Three lines are offered in every order, SHO first, which a new
+    // document starts with.
+    let three: Vec<&str> = offered(&["sii", "ha", "oiii"])
+        .into_iter()
+        .filter(|name| name.len() == 3 && *name != "HOO")
+        .collect();
+    assert_eq!(three, ["SHO", "HSO", "SOH", "HOS", "OSH", "OHS"]);
+    assert_eq!(
+        default_palette(&names(&["sii", "ha", "oiii"]))
+            .unwrap()
+            .name,
+        "SHO"
+    );
+    // A palette's name gives the inputs shown as red, green and blue.
+    for palette in PALETTES
+        .iter()
+        .filter(|palette| three.contains(&palette.name))
+    {
+        let letter = |channel: &str| match channel {
+            "sii" => 'S',
+            "ha" => 'H',
+            _ => 'O',
+        };
+        let by_hue = |hue: f32| {
+            let layer = palette
+                .layers
+                .iter()
+                .find(|layer| layer.hue == hue)
+                .unwrap();
+            letter(layer.channel)
+        };
+        let shown: String = [by_hue(0.0), by_hue(120.0), by_hue(240.0)].iter().collect();
+        assert_eq!(shown, palette.name);
+    }
     assert_eq!(
         default_palette(&names(&["luminance", "red", "green", "blue"]))
             .unwrap()

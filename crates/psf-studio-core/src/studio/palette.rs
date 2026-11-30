@@ -82,7 +82,7 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
 
 /// The palettes Studio offers. A document is offered those whose inputs it
 /// has.
-pub const PALETTES: [Palette; 9] = [
+pub const PALETTES: [Palette; 13] = [
     Palette {
         name: "RGB",
         layers: &[
@@ -122,6 +122,40 @@ pub const PALETTES: [Palette; 9] = [
             tint("ha", 0.0, 1.0),
             tint("sii", 120.0, 1.0),
             tint("oiii", 240.0, 1.0),
+        ],
+    },
+    // The other orders of the three lines. A palette's name gives the
+    // inputs shown as red, green and blue, in that order.
+    Palette {
+        name: "SOH",
+        layers: &[
+            tint("sii", 0.0, 1.0),
+            tint("oiii", 120.0, 1.0),
+            tint("ha", 240.0, 1.0),
+        ],
+    },
+    Palette {
+        name: "HOS",
+        layers: &[
+            tint("ha", 0.0, 1.0),
+            tint("oiii", 120.0, 1.0),
+            tint("sii", 240.0, 1.0),
+        ],
+    },
+    Palette {
+        name: "OSH",
+        layers: &[
+            tint("oiii", 0.0, 1.0),
+            tint("sii", 120.0, 1.0),
+            tint("ha", 240.0, 1.0),
+        ],
+    },
+    Palette {
+        name: "OHS",
+        layers: &[
+            tint("oiii", 0.0, 1.0),
+            tint("ha", 120.0, 1.0),
+            tint("sii", 240.0, 1.0),
         ],
     },
     Palette {

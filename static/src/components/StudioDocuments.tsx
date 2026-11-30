@@ -221,8 +221,15 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
   const groups = groupByTarget(list, targets.data ?? []);
 
   return (
-    <section className="studio-documents" aria-label="PSF Studio documents">
-      <h4>PSF Studio documents</h4>
+    <section className="studio-documents" aria-labelledby="studio-documents-title">
+      <div className="studio-documents-heading">
+        <div className="stack-preview-eyebrow">PSF Studio</div>
+        <h3 id="studio-documents-title">PSF Studio documents</h3>
+        <p>
+          Pictures edited in PSF Studio from this project's stacks. The color stacks they
+          were made from are listed after them.
+        </p>
+      </div>
       {studio.error && <span className="status-message error" role="alert">{studio.error}</span>}
       {groups.map((group) => (
       <section
@@ -230,7 +237,7 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
         className="studio-document-group"
         aria-label={group.target ?? 'Pictures with no target in this project'}
       >
-      <h5>{group.target ?? 'Pictures with no target in this project'}</h5>
+      <h4>{group.target ?? 'Pictures with no target in this project'}</h4>
       <ul>
         {group.documents.map((document) => {
           const target = document.target_id;

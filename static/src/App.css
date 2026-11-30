@@ -7522,14 +7522,27 @@
   color: var(--color-error-light) !important;
 }
 
+/* The pictures have a frame and a heading of their own, as the color
+   stacks do, so the two lists read as two kinds of thing. */
 .studio-documents {
   display: grid;
   gap: 0.5rem;
-  margin: 0.75rem 0;
+  margin-top: 1rem;
+  padding: 0.8rem;
+  background: color-mix(in srgb, var(--color-bg-primary) 72%, transparent);
+  border: 1px solid var(--color-primary-alpha-20);
+  border-radius: 8px;
 }
 
-.studio-documents h4 {
+.studio-documents-heading h3 {
+  margin: 0.08rem 0 0.15rem;
+  font-size: 1rem;
+}
+
+.studio-documents-heading p {
   margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
 }
 
 .studio-document-group {
@@ -7537,7 +7550,7 @@
   gap: 0.35rem;
 }
 
-.studio-document-group h5 {
+.studio-document-group h4 {
   margin: 0;
   font-weight: 600;
 }

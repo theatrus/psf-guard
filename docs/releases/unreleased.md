@@ -6,10 +6,17 @@
 
 ## Changes
 
-- On a project's stacks page, **PSF Studio documents** are now listed above
-  the color stacks and grouped by target, each target's newest save first.
-  When the page shows one target, the list shows that target's documents
-  only.
+- On a project's stacks page, **PSF Studio documents** now have a framed
+  section of their own above the color stacks, so the pictures do not read
+  as color stacks. Inside it the documents are listed by target, each
+  target's newest save first. When the page shows one target, the section
+  shows that target's documents only.
+
+- PSF Studio offers the three narrowband lines in every order. Beside
+  **SHO** and **HSO**, a picture with SII, H-alpha and OIII can start from
+  **SOH**, **HOS**, **OSH** or **OHS**; a palette's name gives the inputs
+  shown as red, green and blue. PSF Guard's color previews already had
+  these orders. A new picture still starts as SHO.
 
 - The server now renders PSF Studio pictures itself. On a project's stacks
   page, the preview beside each PSF Studio document is the server's render
