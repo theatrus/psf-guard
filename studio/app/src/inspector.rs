@@ -1596,16 +1596,28 @@ impl Studio {
             .children(Self::help(only_help))
     }
 
-    /// Buttons that move a step that changes an input's samples, such as
-    /// a tool or the background extraction, past the step before or after
-    /// it in the input's list. The store runs them in that order.
+    /// Buttons that move an input's step past the step before or after it
+    /// in the input's list, among the steps of its stage: a tool, the
+    /// background extraction or a deconvolution among those, a stretch
+    /// among the stretches. The store runs them in that order.
     fn linear_order_block(
         &self,
         step: &StepRecord,
         channel: &str,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        if !crate::studio_model::changes_input(step, channel) {
+        let listed = crate::studio_model::input_steps(&self.document, channel);
+        let stage = self.document.step(step.id).map(|(stage, _)| stage)?;
+        let in_stage = listed
+            .iter()
+            .filter(|other| {
+                self.document
+                    .step(other.id)
+                    .is_some_and(|(other_stage, _)| other_stage == stage)
+            })
+            .count();
+        // A step alone in its stage has nowhere to go.
+        if in_stage < 2 || !listed.iter().any(|other| other.id == step.id) {
             return None;
         }
         let id = step.id;
@@ -1623,7 +1635,7 @@ impl Studio {
             column()
                 .child(Self::field("Order", wrap().child(earlier).child(later)))
                 .children(Self::help(
-                    "Moves the step past the one before or after it in this input's list. In the tree, a step that runs later is listed above the steps before it. Preparing the store runs the tools, deconvolution and background extraction in that order: a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
+                    "Moves the step past the one before or after it in this input's list. You can also drag a step onto another step of the same input. In the tree, a step that runs later is listed above the steps before it. Tools, deconvolution and background extraction move among themselves, and stretches among the stretches: every stretch runs after them. Preparing the store runs them in the new order, so a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
                 )),
         )
     }

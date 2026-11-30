@@ -15,6 +15,13 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- In PSF Studio, you can reorder an input's steps, and the steps under
+  **Stars and lines**: drag a step onto another step of the same input, or
+  use **Move earlier** and **Move later**. Stretches now move among the
+  stretches too; before, only tools, deconvolution and background
+  extraction could be moved, and only with the buttons. Every stretch still
+  runs after an input's other steps.
+
 - PSF Studio no longer downloads each stack's clipping map when it opens a
   target from PSF Guard, unless the picture subtracts continuum. The map is
   as large as the stack, so opening a target took about twice as long as it

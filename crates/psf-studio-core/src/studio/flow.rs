@@ -434,10 +434,35 @@ pub fn split_tool_chains(document: &mut Document) {
     }
 }
 
-/// Moves a Linear step one place earlier or later among the steps listed
-/// for `channel`: past the step before or after it there. A store prepared
-/// after the move runs the steps in the new order, so a tool can run
-/// before or after the background extraction. Returns whether the step
+/// The places, in their stage, of the steps listed for `channel` in the
+/// stage `step` is in, and the place of `step` among them.
+fn places_in_stage(
+    document: &Document,
+    step: uuid::Uuid,
+    channel: &str,
+) -> Option<(StageKind, Vec<usize>, usize)> {
+    let (stage, _) = document.step(step)?;
+    let listed: Vec<uuid::Uuid> = super::input_steps(document, channel)
+        .into_iter()
+        .map(|listed| listed.id)
+        .collect();
+    let steps = &document.stage(stage).steps;
+    let positions: Vec<usize> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, other)| listed.contains(&other.id))
+        .map(|(at, _)| at)
+        .collect();
+    let here = positions.iter().position(|at| steps[*at].id == step)?;
+    Some((stage, positions, here))
+}
+
+/// Moves a step one place earlier or later among the steps listed for
+/// `channel` in its stage: past the step before or after it there. A Linear
+/// step stays among the Linear steps and a Stretch step among the
+/// stretches, since every Linear step runs before any stretch. A store
+/// prepared after the move runs the steps in the new order, so a tool can
+/// run before or after the background extraction. Returns whether the step
 /// moved; the first step does not move earlier, nor the last later.
 pub fn move_linear_step(
     document: &mut Document,
@@ -445,18 +470,7 @@ pub fn move_linear_step(
     channel: &str,
     later: bool,
 ) -> bool {
-    let listed: Vec<uuid::Uuid> = super::input_steps(document, channel)
-        .into_iter()
-        .map(|listed| listed.id)
-        .collect();
-    let steps = &document.stage(StageKind::Linear).steps;
-    let positions: Vec<usize> = steps
-        .iter()
-        .enumerate()
-        .filter(|(_, other)| listed.contains(&other.id))
-        .map(|(at, _)| at)
-        .collect();
-    let Some(here) = positions.iter().position(|at| steps[*at].id == step) else {
+    let Some((_, positions, here)) = places_in_stage(document, step, channel) else {
         return false;
     };
     let target = if later {
@@ -468,6 +482,28 @@ pub fn move_linear_step(
         Some(target) => document.move_step(step, target),
         None => false,
     }
+}
+
+/// Moves `step` to where `target` is among the steps listed for `channel`,
+/// as a drop onto `target`'s row does: `target` and the steps between move
+/// one place to make room. Both must be listed for `channel` in one stage.
+/// Returns whether the step moved.
+pub fn move_input_step_to(
+    document: &mut Document,
+    step: uuid::Uuid,
+    channel: &str,
+    target: uuid::Uuid,
+) -> bool {
+    if step == target {
+        return false;
+    }
+    let (Some((stage, positions, _)), Some((target_stage, _, there))) = (
+        places_in_stage(document, step, channel),
+        places_in_stage(document, target, channel),
+    ) else {
+        return false;
+    };
+    stage == target_stage && document.move_step(step, positions[there])
 }
 
 /// The order of what tools do, as one chain runs them: sharpening, noise

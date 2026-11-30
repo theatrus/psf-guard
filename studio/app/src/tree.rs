@@ -27,6 +27,11 @@ use uuid::Uuid;
 struct DragLayer(Uuid);
 /// One layer's own edit being dragged in the tree.
 struct DragStep(Uuid);
+/// An input's step being dragged in the tree, among that input's steps.
+struct DragInputStep {
+    step: Uuid,
+    channel: String,
+}
 
 /// What follows the pointer while a row is dragged.
 struct DragLabel(SharedString);
@@ -253,6 +258,10 @@ impl Studio {
         };
         let enabled = step.enabled;
         let key = self.channel_index(channel) * 64 + at;
+        let label: SharedString = step.kind.name().to_string().into();
+        let own = channel.to_string();
+        let over = channel.to_string();
+        let target = channel.to_string();
         Some(
             self.tree_row(("input-step", key), row, CHILD_INDENT, cx)
                 .child(Self::child_mark())
@@ -269,6 +278,39 @@ impl Studio {
                         this.document.set_step_enabled(id, !enabled);
                     },
                 ))
+                // Dragged onto another step of the same input, it takes that
+                // step's place in the order the steps run.
+                .on_drag(
+                    DragInputStep {
+                        step: id,
+                        channel: own,
+                    },
+                    move |_, _, _, cx| cx.new(|_| DragLabel(label.clone())),
+                )
+                .drag_over::<DragInputStep>(move |style, dragged, _, _| {
+                    if dragged.channel == over && dragged.step != id {
+                        style.bg(rgb(SELECTED))
+                    } else {
+                        style
+                    }
+                })
+                .on_drop(cx.listener(move |this, dragged: &DragInputStep, _, cx| {
+                    if dragged.channel == target
+                        && crate::studio_model::move_input_step_to(
+                            &mut this.document,
+                            dragged.step,
+                            &target,
+                            id,
+                        )
+                    {
+                        this.selected = Row::InputStep {
+                            channel: target.clone(),
+                            step: dragged.step,
+                        };
+                        this.refresh_canvas();
+                    }
+                    cx.notify();
+                }))
                 .into_any_element(),
         )
     }

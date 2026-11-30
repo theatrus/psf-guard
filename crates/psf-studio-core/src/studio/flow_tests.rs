@@ -545,3 +545,63 @@ fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
     document.set_step_enabled(id, false);
     assert_eq!(input_program(&document, "red"), before);
 }
+
+/// A step dropped onto another of the same input takes its place, in its
+/// own stage only: a stretch among the stretches, a tool among the Linear
+/// steps.
+#[test]
+fn an_inputs_step_moves_onto_another_in_its_stage() {
+    let mut document = Document::new("Order");
+    let background = plain_step(op::BACKGROUND, None, json!({ "config": {} }));
+    let sharpen = tool_step(json!({ "provider": "bxt" })).for_band("ha");
+    let noise = tool_step(json!({ "provider": "nxt" })).for_band("ha");
+    let (background_id, sharpen_id, noise_id) = (background.id, sharpen.id, noise.id);
+    for step in [sharpen, background, noise] {
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+    }
+    let first = plain_step(op::STRETCH, Some("ha"), json!({}));
+    let second = plain_step(op::STRETCH, Some("ha"), json!({}));
+    let (first_id, second_id) = (first.id, second.id);
+    for step in [first, second] {
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, step)
+            .unwrap();
+    }
+    let order = |document: &Document, stage: StageKind| -> Vec<uuid::Uuid> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .collect()
+    };
+
+    // The noise reduction dropped onto the sharpening runs first.
+    assert!(move_input_step_to(
+        &mut document,
+        noise_id,
+        "ha",
+        sharpen_id
+    ));
+    assert_eq!(
+        order(&document, StageKind::Linear),
+        [noise_id, sharpen_id, background_id]
+    );
+    // A stretch cannot go among the Linear steps, nor a step onto itself
+    // or onto another input's list.
+    assert!(!move_input_step_to(&mut document, first_id, "ha", noise_id));
+    assert!(!move_input_step_to(&mut document, noise_id, "ha", noise_id));
+    assert!(!move_input_step_to(
+        &mut document,
+        noise_id,
+        "oiii",
+        sharpen_id
+    ));
+    // Stretches reorder among themselves, by drop and by Move later.
+    assert!(move_input_step_to(&mut document, second_id, "ha", first_id));
+    assert_eq!(order(&document, StageKind::Stretch), [second_id, first_id]);
+    assert!(move_linear_step(&mut document, second_id, "ha", true));
+    assert_eq!(order(&document, StageKind::Stretch), [first_id, second_id]);
+}

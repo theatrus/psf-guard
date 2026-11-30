@@ -86,10 +86,10 @@ pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
     adjustment_layer, changes_input, color_group_of, color_setup_from_document,
-    document_from_color_setup, flow_operations, input_program, is_tool_step, move_linear_step,
-    new_tool_step_index, split_tool_chains, stars_channel, stars_follow_star_stretch, stars_layer,
-    step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
-    SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    document_from_color_setup, flow_operations, input_program, is_tool_step, move_input_step_to,
+    move_linear_step, new_tool_step_index, split_tool_chains, stars_channel,
+    stars_follow_star_stretch, stars_layer, step_channel, stretched_channel, tool_of,
+    tool_operation, tool_step, COLOR_GROUPS, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
