@@ -166,6 +166,29 @@ tauri = [
     "dep:tauri-plugin-updater",
 ]
 
+# Seiza from theatrus/seiza#534, which adds seiza-compose's white balance and
+# unsharp mask steps and gradient masks. Every Seiza crate is taken from the
+# same commit so they agree with seiza-compose on their types. Remove this
+# once a Seiza release has #534.
+[patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "4e621eb3f13b4a1f07a980754b7a2cab60e68a64" }
+
 [profile.release]
 # Enable maximum optimizations for performance
 opt-level = 3

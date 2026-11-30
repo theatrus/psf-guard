@@ -248,7 +248,7 @@ impl Studio {
     /// what it waits for. `None` when the histogram is up to date, the
     /// selected row has none, or the sampling stopped: see
     /// [`Self::histogram_failure`].
-    fn histogram_wait(&self) -> Option<String> {
+    pub(super) fn histogram_wait(&self) -> Option<String> {
         if self.final_wanted.is_none()
             || self.final_samples.as_ref().map(|(id, _)| *id) == self.final_wanted
             || self.histogram_failure().is_some()
@@ -277,7 +277,7 @@ impl Studio {
 
     /// Why the histogram's sampling of the final picture stopped, when it
     /// did.
-    fn histogram_failure(&self) -> Option<String> {
+    pub(super) fn histogram_failure(&self) -> Option<String> {
         let wanted = self.final_wanted?;
         self.canvas
             .read(|shared| shared.readout.histogram_failed.clone())

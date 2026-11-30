@@ -17,6 +17,21 @@
   color calibration; the server's own render of a mosaic picture leaves the
   colors as stacked.
 
+- PSF Studio has two more steps for the finished picture, under **Add
+  step**. PSF Guard's page for a PSF Studio picture offers them as well,
+  and the server renders them.
+  - **White balance** has **Temperature** (below 0 bluer, above 0
+    yellower) and **Tint** (below 0 greener, above 0 more magenta). Both at
+    0 leave the picture as it is.
+  - **Unsharp mask** sharpens the picture's brightness and keeps its color.
+    **Amount** is how much detail is added, **Radius** the size of the
+    detail in pixels, **Threshold** the difference left unsharpened so sky
+    noise is not sharpened, and **Masking** limits the step to edges.
+
+- In PSF Studio, the note under the histogram no longer moves the controls
+  beneath it while the picture is read again. The line under the chart
+  shows **Updating…** until the histogram is of the picture as it is now.
+
 - PSF Studio opens a target that has both PSF Guard's stacks and WBPP's
   masters. It opens from PSF Guard's stacks by default. To use WBPP's,
   choose **Stacks WBPP made** in the **Stacks** column of the **PSF Guard**

@@ -266,14 +266,16 @@ pub const ADJUSTMENT_NAMES: [&str; 4] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 9] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 11] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
+    (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
     (own::TONE_CURVE, Accepts::Display),
     (own::COLOR_MIXER, Accepts::Display),
     (own::COLOR_GRADING, Accepts::Display),
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
+    (own::UNSHARP_MASK, Accepts::Display),
     (own::CURVES, Accepts::Display),
     (own::SATURATION, Accepts::Display),
 ];
@@ -803,6 +805,23 @@ pub fn step_controls(operation: &str) -> StepControls {
         own::COLOR_GRADING => Controls(color_controls(true)),
         own::MULTISCALE_HDR => Controls(multiscale_controls(false)),
         own::HDR_TO_SDR => Controls(multiscale_controls(true)),
+        own::WHITE_BALANCE => Controls(
+            seiza_compose::white_balance::CONTROLS
+                .iter()
+                .map(|control| Control::seiza(*control))
+                .collect(),
+        ),
+        own::UNSHARP_MASK => Controls(
+            seiza_compose::sharpen::CONTROLS
+                .iter()
+                .zip(seiza_compose::sharpen::CONTROL_STEPS)
+                .map(|(control, step)| {
+                    let decimals = (-step.log10()).round().max(0.0) as u8;
+                    let slider = Control::seiza(*control);
+                    slider.shown_as(decimals, if control.0 == "radius" { "px" } else { "" })
+                })
+                .collect(),
+        ),
         op::STRETCH => Controls(stretch_controls(false)),
         op::OUTPUT_STRETCH => Controls(stretch_controls(true)),
         op::DECONVOLUTION => Controls(
@@ -1870,9 +1889,11 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 11);
+        assert_eq!(steps.len(), 13);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[4], "Output stretch");
+        assert_eq!(steps[5], "White balance");
+        assert_eq!(steps[12], "Unsharp mask");
         // Each step a person can add has controls.
         for step in steps {
             assert!(

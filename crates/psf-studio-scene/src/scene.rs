@@ -19,7 +19,9 @@ use crate::studio_model::{
     ChannelPlan, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch,
     StackEntry, StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{color_steps, multiscale_step, output_stretch, tone_curve_step, tone_step};
+use crate::{
+    color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
+};
 use seiza_compose::picture::{
     Blend, FinishKind, FinishStep, LayerHeal, Picture, Segment, SegmentBlend, Transfer,
 };
@@ -537,6 +539,7 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 || operation == tone_step::OPERATION
                 || color_steps::is_color_step(operation)
                 || multiscale_step::is_multiscale(operation)
+                || detail_steps::is_detail_step(operation)
                 || operation == tone_curve_step::OPERATION
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
@@ -967,6 +970,7 @@ fn finish_kind(
         } => {
             let kind = color_steps::finish_kind(operation, settings)
                 .or_else(|| multiscale_step::finish_kind(operation, settings))
+                .or_else(|| detail_steps::finish_kind(operation, settings))
                 .or_else(|| {
                     (operation == "Curves")
                         .then(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0)))

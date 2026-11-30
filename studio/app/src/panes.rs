@@ -24,7 +24,7 @@ use crate::studio_model::{
     LayerRecord, LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind,
     StepRecord, Stroke, StrokeMode,
 };
-use crate::{color_steps, multiscale_step, tone_curve_step, tone_step};
+use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
     canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
     Rgba, SharedString, Window,
@@ -400,11 +400,13 @@ impl Studio {
             .unwrap_or([0.0, 0.0, width as f32, height as f32]);
         let (patches, size) = picture_patches(rect);
         let size = size as usize;
+        let parts: Vec<seiza_compose::picture::MaskPart> =
+            strokes.iter().copied().map(Into::into).collect();
         let covers: Vec<f32> = patches
             .iter()
             .flat_map(|origin| {
                 seiza_compose::render::paint_mask(
-                    &strokes,
+                    &parts,
                     seiza_compose::ReferenceRegion {
                         x: origin[0] as usize,
                         y: origin[1] as usize,
@@ -978,6 +980,15 @@ impl Studio {
                     };
                     if !settings.is_object() {
                         settings = multiscale_step::new_settings(operation);
+                    }
+                    settings[control.key] = control.at(position).into();
+                } else if detail_steps::is_detail_step(operation) {
+                    let Some(control) = detail_steps::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = detail_steps::new_settings(operation);
                     }
                     settings[control.key] = control.at(position).into();
                 } else {
