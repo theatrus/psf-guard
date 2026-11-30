@@ -723,7 +723,7 @@ The page has three parts:
   then **Combined**, the layers, the masks, the stars and lines, and the
   inputs. A row uses everything below it. An input's row shows the input
   after its steps. Click the arrow beside an input to list its steps, the
-  last to run on top, and its **stack** row at the bottom.
+  last to run on top, and its **Stack** row at the bottom.
 - **The picture**, in the middle, is the server's render of the selected
   row: the final picture, the layers up to a layer, or an input after one
   of its steps.

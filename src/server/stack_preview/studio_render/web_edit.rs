@@ -227,12 +227,13 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
         edit.in_studio
             .push("A reference image and protected regions are chosen in PSF Studio.".to_string());
     }
-    // A step of an input is applied in full.
+    // A step of an input is applied in full and everywhere: it has no
+    // opacity and no mask.
     if matches!(stage, StageKind::Combine | StageKind::Finish) {
         edit.opacity = Some(step.opacity);
+        edit.range_mask = range_mask(step.id, &step.mask);
+        mask_note(&step.mask, &mut edit.in_studio);
     }
-    edit.range_mask = range_mask(step.id, &step.mask);
-    mask_note(&step.mask, &mut edit.in_studio);
     edit.removable = stage == StageKind::Finish && is_addable(operation);
     edit
 }

@@ -84,7 +84,7 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   await expect(names.nth(2)).toHaveText('Tone and color');
   await expect(names.last()).toHaveText('OIII');
   await page.getByRole('button', { name: 'Show the steps of OIII' }).click();
-  await expect(names.last()).toHaveText(/OIII stack/);
+  await expect(names.last()).toHaveText('Stack');
 
   // The server's render of the selected row.
   await tree.getByRole('button', { name: /^Tone and color/ }).click();
@@ -100,7 +100,7 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   await exposure.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   // The draft's picture takes the place once the edit is answered.
   await expect(picture).toHaveAttribute('src', /draft=[0-9a-f]{64}/);
   await expect(exposure).toHaveValue('0.02');
@@ -108,7 +108,7 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/revision=2/);
-  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
   const saved = await record(request);
   expect(saved.revisions.map((revision) => revision.revision)).toEqual([1, 2]);
   expect(saved.revisions[1].saved_from).toBe('PSF Guard web');
@@ -127,13 +127,13 @@ test('Discard changes asks first and returns to the saved revision', async ({ pa
   await expect(shown).toHaveAttribute('aria-checked', 'true');
   await shown.click();
   await expect(shown).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Discard changes' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('The picture returns to revision 1.');
   await dialog.getByRole('button', { name: 'Discard changes' }).click();
-  await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0);
   await expect(shown).toHaveAttribute('aria-checked', 'true');
   expect((await record(request)).revisions).toHaveLength(1);
 });
@@ -161,7 +161,7 @@ test('the tree keeps its place when an edit refreshes it', async ({ page }) => {
   const toggle = step.getByRole('switch');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
   expect(await tree.evaluate((element) => element.scrollTop)).toBe(scrolled);
   expect(Math.abs((await offset()) - before)).toBeLessThanOrEqual(1);
 });

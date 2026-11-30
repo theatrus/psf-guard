@@ -216,7 +216,9 @@ async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let kind = controls[0]["value"].as_str().unwrap();
     assert!(controls[1]["id"].as_str().unwrap().starts_with(kind));
     assert!(controls[1]["value"].is_number());
+    // A step of an input has no opacity and no mask.
     assert!(stretch["edit"].get("opacity").is_none());
+    assert_eq!(stretch["edit"]["in_studio"], json!([]));
 
     // A layer has its opacity and its blend.
     let layer = &document.layers()[0];
@@ -612,4 +614,135 @@ fn the_e2e_picture_is_a_document_this_build_reads() {
     assert!(rows.iter().any(|row| row.name == "Tone and color"));
     assert!(rows.len() > 12, "{}", rows.len());
     assert!(rows.iter().any(|row| row.edit.blend.is_some()));
+}
+
+/// Gives a scratch server real channel stacks and a picture of them, so
+/// the picture's page can be tried in a browser. Not run by default. Set:
+///
+/// - `PSF_GUARD_STUDIO_SCRATCH_STACKS`: a folder of stack files, one for
+///   each channel, each with its channel in its FILTER header or its name;
+/// - `PSF_GUARD_STUDIO_SCRATCH_STACK_ROOT`: the stack folder of the scratch
+///   server's database (`<stacks root>/<database id>`);
+/// - `PSF_GUARD_STUDIO_SCRATCH_DATABASE`: that database's id;
+/// - `PSF_GUARD_STUDIO_SCRATCH_OUT`: where to write the body to post to
+///   `/api/db/<database>/studio-documents`.
+///
+/// The stacks are copied into the stack folder as project 1's current
+/// stacks of target 1. Never point it at a real server's folder.
+#[test]
+#[ignore = "sets up a scratch server: set PSF_GUARD_STUDIO_SCRATCH_STACKS"]
+fn a_scratch_server_is_given_real_stacks_and_a_picture() {
+    use super::super::{
+        fits_path, latest_path, LatestStackPreviewGroup, LatestStackPreviews, StackSkyOrientation,
+        STACK_PREVIEW_CACHE_VERSION,
+    };
+    let setting = |name: &str| std::env::var(name).ok();
+    let (Some(folder), Some(stack_root), Some(database), Some(out)) = (
+        setting("PSF_GUARD_STUDIO_SCRATCH_STACKS"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_STACK_ROOT"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_DATABASE"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_OUT"),
+    ) else {
+        return;
+    };
+    let stack_root = std::path::PathBuf::from(stack_root);
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "fits")
+        })
+        .collect();
+    files.sort();
+    let mut groups = Vec::new();
+    let mut roles = Vec::new();
+    let mut fingerprints = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        let role = psf_studio_core::prepare::channel_of_file(file).unwrap();
+        let filter = match role {
+            StackColorRole::Red => "R",
+            StackColorRole::Green => "G",
+            StackColorRole::Blue => "B",
+            StackColorRole::Luminance => "L",
+            StackColorRole::Ha => "Ha",
+            StackColorRole::Oiii => "OIII",
+            StackColorRole::Sii => "SII",
+        };
+        let job_id: String = std::iter::repeat_n((b'a' + at as u8) as char, 64).collect();
+        let path = fits_path(&stack_root, &job_id, 0);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(file, &path).unwrap();
+        let header = seiza_image_io::read_header(file).unwrap();
+        let axis = |key: &str| {
+            header
+                .cards
+                .iter()
+                .find(|(name, _)| name == key)
+                .and_then(|(_, value)| value.as_i64())
+                .unwrap() as usize
+        };
+        let (width, height) = (axis("NAXIS1"), axis("NAXIS2"));
+        let group: LatestStackPreviewGroup = serde_json::from_value(json!({
+            "job_id": job_id,
+            "artifact_revision": "rev-1",
+            "accepted_only": false,
+            "created_unix_seconds": 100,
+            "cache_version": STACK_PREVIEW_CACHE_VERSION,
+            "group": {
+                "index": 0,
+                "target_id": 1,
+                "target_name": "M 27",
+                "filter_name": filter,
+                "state": "ready",
+                "phase": "ready",
+                "total_candidates": 2,
+                "eligible_frames": 2,
+                "quality_excluded": 0,
+                "missing_files": 0,
+                "processed_frames": 2,
+                "accepted_frames": 2,
+                "rejected_frames": 0,
+                "output_channels": 1,
+                "sky_orientation": StackSkyOrientation::source_frame(width, height, "test"),
+                "reference_image_id": null,
+                "total_exposure_seconds": 120.0,
+                "calibration": crate::calibration::AppliedCalibration::default(),
+                "input_images": [],
+                "frames": [],
+            },
+        }))
+        .unwrap();
+        fingerprints.push(json!({
+            "filter_name": filter,
+            "job_id": group.job_id,
+            "group_index": 0,
+            "artifact_revision": group.artifact_revision,
+            "width": width,
+            "height": height,
+        }));
+        groups.push(group);
+        roles.push(role);
+    }
+    super::super::stretch::write_json_atomic(
+        &latest_path(&stack_root, 1),
+        &LatestStackPreviews {
+            schema_version: 2,
+            database_id: database,
+            project_id: 1,
+            updated_unix_seconds: 1,
+            groups,
+        },
+    )
+    .unwrap();
+    let document = psf_studio_core::prepare::new_document("M 27", &roles).unwrap();
+    let body = json!({
+        "name": "M 27",
+        "project_id": 1,
+        "target_id": 1,
+        "stacks": fingerprints,
+        "document": serde_json::from_str::<Value>(&document.to_json()).unwrap(),
+    });
+    std::fs::write(out, serde_json::to_string(&body).unwrap()).unwrap();
 }

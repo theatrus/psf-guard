@@ -144,7 +144,7 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
       row({
         row: { input_stack: 'ha' },
         section: 'inputs',
-        name: 'Ha stack',
+        name: 'Stack',
         words: 'as stacked, before any step',
         place: { input: { channel: 'ha', after: null } },
         depth: 1,
@@ -278,7 +278,7 @@ describe('StudioPicture', () => {
     // the stack last.
     fireEvent.click(screen.getByRole('button', { name: 'Show the steps of Ha' }));
     expect(rowNames()).toEqual([
-      'Final picture', 'Combined', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Ha stack',
+      'Final picture', 'Combined', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Stack',
     ]);
     expect(screen.getByText('Tool not run: the server runs it before it renders the picture.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the steps of Ha' }));
