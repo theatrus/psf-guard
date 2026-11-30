@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __resetForTest } from '../../hooks/previewPoll';
 import { server } from '../../test/msw-server';
 import StudioDocuments from '../StudioDocuments';
+import { groupByTarget } from '../studioDocumentGroups';
 import type { StudioDocumentSummary } from '../../api/types';
 
 function wrapper() {
@@ -140,7 +141,9 @@ describe('StudioDocuments', () => {
     server.use(http.get('/api/db/test/studio-documents', () => ok([iris])));
     show(false);
     expect(await screen.findByText('Iris')).toBeInTheDocument();
-    expect(await screen.findByText(/NGC 7023 · Revision 3, saved by ana from Observatory Mac on /)).toBeInTheDocument();
+    // The picture is listed under its target's heading.
+    expect(await screen.findByRole('heading', { name: 'NGC 7023' })).toBeInTheDocument();
+    expect(await screen.findByText(/^Revision 3, saved by ana from Observatory Mac on /)).toBeInTheDocument();
     const exported = screen.getByRole('link', { name: 'Iris.tif' });
     expect(exported.getAttribute('href')).toMatch(/\/api\/db\/test\/studio-documents\/files\/a{64}$/);
     expect(screen.getByText('148 MB, from revision 2')).toBeInTheDocument();
@@ -149,6 +152,38 @@ describe('StudioDocuments', () => {
     // A viewer neither deletes nor saves setups.
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save as a Color setup' })).toBeNull();
+  });
+
+  it('groups the pictures by target in the project\'s order, the newest save first', async () => {
+    const targets = [{ id: 7, name: 'M 31' }, { id: 42, name: 'NGC 7023' }];
+    const older = { ...iris, id: 'older', name: 'Iris, first try', saved_at: iris.saved_at - 600 };
+    const andromeda = { ...iris, id: 'm31', name: 'Andromeda', target_id: 7 };
+    const loose = { ...iris, id: 'loose', name: 'From files', target_id: undefined };
+    const groups = groupByTarget([older, loose, iris, andromeda], targets);
+    expect(groups.map((group) => group.target)).toEqual(['M 31', 'NGC 7023', null]);
+    expect(groups[1].documents.map((document) => document.name)).toEqual(['Iris', 'Iris, first try']);
+    expect(groups[2].documents.map((document) => document.name)).toEqual(['From files']);
+  });
+
+  it('lists only the scoped target\'s pictures, and names a group with no target', async () => {
+    const loose = { ...iris, id: '1a0e0ac0-d7a0-4a79-b361-9ef7086ac5b1', name: 'From files', target_id: undefined };
+    server.use(http.get('/api/db/test/studio-documents', () => ok([iris, loose])));
+    show(false);
+    expect(await screen.findByRole('heading', { name: 'NGC 7023' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pictures with no target in this project' })).toBeInTheDocument();
+    expect(screen.getByText('From files')).toBeInTheDocument();
+  });
+
+  it('lists only the pictures of the target the page is scoped to', async () => {
+    const loose = { ...iris, id: '1a0e0ac0-d7a0-4a79-b361-9ef7086ac5b1', name: 'From files', target_id: undefined };
+    server.use(http.get('/api/db/test/studio-documents', () => ok([iris, loose])));
+    server.use(http.get('/api/db/test/projects/1/targets', () => ok([{
+      id: 42, name: 'NGC 7023', active: true, image_count: 1, accepted_count: 1,
+      rejected_count: 0, has_files: true,
+    }])));
+    render(<StudioDocuments dbId="test" projectId={1} canWrite={false} targetId={42} />, { wrapper: wrapper() });
+    expect(await screen.findByText('Iris')).toBeInTheDocument();
+    expect(screen.queryByText('From files')).toBeNull();
   });
 
   it('links each picture to its page, with the scope the list has and the picture\'s revision', async () => {

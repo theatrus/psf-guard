@@ -6,6 +6,11 @@
 
 ## Changes
 
+- On a project's stacks page, **PSF Studio documents** are now listed above
+  the color stacks and grouped by target, each target's newest save first.
+  When the page shows one target, the list shows that target's documents
+  only.
+
 - The server now renders PSF Studio pictures itself. On a project's stacks
   page, the preview beside each PSF Studio document is the server's render
   of its newest revision, made with the code PSF Studio's export uses from
