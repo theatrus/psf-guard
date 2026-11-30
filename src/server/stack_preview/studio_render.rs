@@ -211,6 +211,10 @@ pub(crate) struct Ended {
     pub reason: String,
 }
 
+/// The drafts posted last of each picture, by database and document,
+/// newest last.
+type Drafts = HashMap<(String, String), VecDeque<Arc<Draft>>>;
+
 /// The server's rendering of Studio pictures: the two jobs of every
 /// database, the drafts posted to be rendered, and the requests that ended
 /// without a file.
@@ -219,7 +223,7 @@ pub struct StudioRenderLine {
     prepares: CatalogJobs<prepare::StudioPrepares>,
     renders: CatalogJobs<render::StudioRenders>,
     /// By database and document, the drafts posted last, newest last.
-    drafts: Mutex<HashMap<(String, String), VecDeque<Arc<Draft>>>>,
+    drafts: Mutex<Drafts>,
     /// By request key, why the request ended, oldest first.
     ended: Mutex<VecDeque<(String, Ended)>>,
     next: std::sync::atomic::AtomicU64,

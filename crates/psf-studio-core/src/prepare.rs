@@ -400,14 +400,14 @@ where
     Ok(shape)
 }
 
+/// Each input's stretches, in order.
+type InputStretches = BTreeMap<StackColorRole, Vec<StackStretchRequest>>;
+
 /// The document's continuum subtraction, when it has one, and each input's
 /// stretches, as its color setup gives them.
 fn continuum_and_stretches(
     document: &Document,
-) -> Result<(
-    Option<EmissionProcessing>,
-    BTreeMap<StackColorRole, Vec<StackStretchRequest>>,
-)> {
+) -> Result<(Option<EmissionProcessing>, InputStretches)> {
     let settings = color_setup_from_document(document)?;
     let emission: Option<EmissionProcessing> = match settings.get("emission") {
         Some(value) if !value.is_null() => Some(
@@ -416,13 +416,12 @@ fn continuum_and_stretches(
         ),
         _ => None,
     };
-    let input_stretches: BTreeMap<StackColorRole, Vec<StackStretchRequest>> =
-        match settings.get("input_stretches") {
-            Some(value) if !value.is_null() => {
-                serde_json::from_value(value.clone()).context("the document's input stretches")?
-            }
-            _ => BTreeMap::new(),
-        };
+    let input_stretches: InputStretches = match settings.get("input_stretches") {
+        Some(value) if !value.is_null() => {
+            serde_json::from_value(value.clone()).context("the document's input stretches")?
+        }
+        _ => BTreeMap::new(),
+    };
     Ok((emission, input_stretches))
 }
 
@@ -471,9 +470,7 @@ fn key_before_calibration(
 
 /// The digest of the stretches a store keeps stretched planes for: the
 /// ones that must see the whole image.
-fn baked_stretches(
-    input_stretches: &BTreeMap<StackColorRole, Vec<StackStretchRequest>>,
-) -> Result<String> {
+fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
     let baked: BTreeMap<&StackColorRole, &Vec<StackStretchRequest>> = input_stretches
         .iter()
         .filter(|(_, stages)| stages.iter().any(needs_whole_image))

@@ -925,8 +925,13 @@ document's newest revision where it showed the uploaded preview, through
 the shared preview poller, and says what the render is without. The page
 with the tree comes next.
 
-**Tried on the M 27 stacks** (2026-11-29, six inputs, 6248 × 4176): see the
-pull request for the times.
+**Tried on the M 27 stacks** (2026-11-29, six inputs of 6248 × 4176, a new
+picture's default document, no tool, an Apple M-series computer): the
+picture is 6089 × 4004. Preparing the store takes about 7 s, and the store
+with its record and sources is 2.3 GB. A render from the prepared store
+takes 2 s. Peak memory of the whole run, a FITS export and a preview, is
+4.6 GB. `a_real_picture_is_prepared_and_rendered` in
+`studio_render/tests.rs` repeats it on any folder of stack files.
 
 ### Remote use
 
@@ -3585,6 +3590,32 @@ one upload of the scene's tables and masks. On the Cat's Eye each call
 takes about 8 ms on the render thread, down from about 64 ms when every
 patch uploaded them again and the thread waited for the copy. Set
 `PSF_STUDIO_TIMING` to print where an edit's time goes.
+
+**The tile cache keeps what a frame needs.** The GPU keeps at most 2 GB of
+tiles. A tile takes 0.5 MB for each band at 16 bits and 1 MB at 32 bits, so
+a picture with 30 bands on a 32-bit canvas has room for 68 tiles, fewer
+than a large window shows with the ring of tiles around it. Until
+2026-11-29 the cache dropped any tile not drawn in the current frame when
+it was over its budget, including tiles the same frame had asked for. The
+ring was then loaded and dropped without end, and a sampling whose tiles
+were dropped before it drew them took a minute or never completed: the
+activity mark listed a changing number of tiles loading and "sampling the
+picture for the histogram". `studio/render/src/plan.rs` now sorts each
+frame's tiles:
+
+- The cache never drops a tile the frame needs: the visible tiles, their
+  coarser fallback, the tiles a sampling holds and the preview's. They may
+  take the cache over its budget. A sampling holds the tiles of the next
+  patches it reads, 16 at most, until it has drawn them.
+- The ring past the view's edge is loaded only while the needed tiles
+  leave room for it in the budget, and is the last thing dropped.
+- Every other tile is dropped first, least recently drawn first.
+
+The activity mark lists the tiles still loading by what waits for them: the
+canvas, the sampling of the picture, the histogram, the loupe or a preview.
+While the histogram waits, its line and the inspector show how many patches
+are read, or that the canvas is not drawing. Set `PSF_STUDIO_TILE_CACHE_MB`
+to try the canvas with a smaller cache.
 
 **Scenes off the UI thread.** An edit hands a copy of the document to the
 scene thread and returns at once. That thread makes each band's stretch
