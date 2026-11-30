@@ -317,7 +317,7 @@ impl Studio {
         // A stack's facts are read from the picture's sources folder when
         // its row is selected, so they are the folder's as it is now.
         if matches!(row, Row::InputStack(_)) {
-            self.stack_facts = Some(self.read_stack_facts());
+            self.read_stack_facts();
         }
         self.selected = row;
         // A slider value being typed for the row selected before is not

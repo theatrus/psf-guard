@@ -973,11 +973,10 @@ impl Studio {
         if width > 0 && height > 0 {
             facts.push(format!("{width} × {height} pixels"));
         }
-        let recorded = self
-            .stack_facts
-            .iter()
-            .flatten()
-            .find(|facts| facts.channel == of);
+        let recorded = self.stack_facts_of(of);
+        // The facts are read within a moment of the row being selected.
+        // Until then nothing is known about the folder's list.
+        let unlisted = recorded.is_none() && self.stack_facts_read();
         if let Some(recorded) = recorded {
             facts.extend(stack_fact_lines(recorded));
         }
@@ -985,7 +984,7 @@ impl Studio {
             .child(Self::title(title, what))
             .child(Self::heading("File"))
             .children(facts.into_iter().map(|line| div().text_xs().child(line)))
-            .when(recorded.is_none(), |pane| {
+            .when(unlisted, |pane| {
                 pane.child(Self::note(
                     "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
                 ))

@@ -1438,8 +1438,9 @@ pub struct Studio {
     /// read when Setup was last shown.
     osc_sources: Vec<psf_studio_core::prepare::OscOrigin>,
     /// What the picture's sources folder records about each input's stack,
-    /// as read when a Stack row was last selected. `None` until then.
-    stack_facts: Option<Vec<psf_studio_core::prepare::StackFacts>>,
+    /// with the store the folder belongs to, as read when a Stack row was
+    /// last selected. `None` until then.
+    stack_facts: Option<setup::ReadStackFacts>,
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
@@ -1778,6 +1779,7 @@ impl Studio {
                 .await;
             let updated = this.update(cx, |this, cx| {
                 this.follow_tools();
+                this.follow_stack_facts();
                 this.follow_links();
                 this.follow_picture();
                 this.follow_scenes();
@@ -1952,6 +1954,8 @@ impl Studio {
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
             studio.selected = row;
+            // A Stack row selected here shows its facts from the start.
+            studio.follow_stack_facts();
         }
         // The patches read as the store opened stand in until every band
         // is sampled over the whole image.

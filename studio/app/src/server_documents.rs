@@ -805,8 +805,9 @@ impl Studio {
             let token = record.signs_in.then(|| kept_token(&record.address));
             let answer = match token {
                 Some(None) => Err(Failure::SignedOut),
-                token => Client::new(&record.address, token.flatten())
-                    .document_record(&database, &id),
+                token => {
+                    Client::new(&record.address, token.flatten()).document_record(&database, &id)
+                }
             };
             *filled.lock().expect("newer revision check") = Some(answer);
         });

@@ -17,7 +17,22 @@ use crate::studio_model::{
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use psf_studio_core::osc::OscMode;
 use psf_studio_core::prepare::{osc_origins, OscOrigin};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+/// What a picture's sources folder records about each input's stack.
+pub(super) struct ReadStackFacts {
+    /// The store of the picture the facts were read for. `None` for a
+    /// picture with no store on this computer.
+    store: Option<PathBuf>,
+    facts: Vec<psf_studio_core::prepare::StackFacts>,
+}
+
+/// Whether the stacks' facts are to be read now: a Stack row is selected,
+/// and `read` holds none for the picture whose store is `store`.
+fn stack_facts_due(selected: &Row, read: Option<&ReadStackFacts>, store: Option<&Path>) -> bool {
+    matches!(selected, Row::InputStack(_)) && read.is_none_or(|read| read.store.as_deref() != store)
+}
 
 fn id(text: String) -> SharedString {
     SharedString::from(text)
@@ -40,16 +55,53 @@ impl Studio {
             .unwrap_or_default()
     }
 
-    /// What the open picture's sources folder records about each input's
-    /// stack. Empty for a picture with no store on this computer.
-    pub(super) fn read_stack_facts(&self) -> Vec<psf_studio_core::prepare::StackFacts> {
-        self.store_path()
+    /// Reads what the open picture's sources folder records about each
+    /// input's stack: two small files. Nothing is recorded for a picture
+    /// with no store on this computer.
+    pub(super) fn read_stack_facts(&mut self) {
+        let store = self.store_path().map(Path::to_path_buf);
+        let facts = store
+            .as_deref()
             .map(|store| {
                 psf_studio_core::prepare::stack_facts(
                     &psf_studio_core::tools::host::sources_folder(store),
                 )
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.stack_facts = Some(ReadStackFacts { store, facts });
+    }
+
+    /// Reads the stacks' facts when a Stack row is selected and they were
+    /// not read for the open picture. [`Self::select`] reads them for a row
+    /// a person selects. This covers a Stack row selected any other way:
+    /// the row remembered from the last run, or a row that stays selected
+    /// while another picture opens.
+    pub(super) fn follow_stack_facts(&mut self) {
+        if stack_facts_due(&self.selected, self.stack_facts.as_ref(), self.store_path()) {
+            self.read_stack_facts();
+        }
+    }
+
+    /// What was read about `channel`'s stack for the open picture. `None`
+    /// when the picture's folder does not list the stack, or nothing was
+    /// read for this picture yet: see [`Self::stack_facts_read`].
+    pub(super) fn stack_facts_of(
+        &self,
+        channel: &str,
+    ) -> Option<&psf_studio_core::prepare::StackFacts> {
+        self.stack_facts
+            .as_ref()
+            .filter(|read| read.store.as_deref() == self.store_path())?
+            .facts
+            .iter()
+            .find(|facts| facts.channel == channel)
+    }
+
+    /// Whether the stacks' facts were read for the open picture.
+    pub(super) fn stack_facts_read(&self) -> bool {
+        self.stack_facts
+            .as_ref()
+            .is_some_and(|read| read.store.as_deref() == self.store_path())
     }
 
     /// The one-shot-color stacks of the picture, each with its mode and the
@@ -397,5 +449,44 @@ impl Studio {
                     )),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod stack_facts_tests {
+    use super::*;
+
+    fn read_for(store: Option<&str>) -> ReadStackFacts {
+        ReadStackFacts {
+            store: store.map(PathBuf::from),
+            facts: Vec::new(),
+        }
+    }
+
+    /// A Stack row selected without a click, as the row remembered from
+    /// the last run is, has its facts read. So has one that stays selected
+    /// while another picture opens.
+    #[test]
+    fn a_stack_row_selected_without_a_click_has_its_facts_read() {
+        let stack = Row::InputStack("ha".to_string());
+        let store = Path::new("/pictures/iris/store");
+        // Selected at launch: nothing read yet.
+        assert!(stack_facts_due(&stack, None, Some(store)));
+        // Read for this picture: not read again at every look.
+        let read = read_for(Some("/pictures/iris/store"));
+        assert!(!stack_facts_due(&stack, Some(&read), Some(store)));
+        // Another picture opened with the row still selected.
+        let other = Path::new("/pictures/veil/store");
+        assert!(stack_facts_due(&stack, Some(&read), Some(other)));
+        // A picture with no store has nothing to read twice.
+        assert!(stack_facts_due(&stack, Some(&read), None));
+        assert!(!stack_facts_due(&stack, Some(&read_for(None)), None));
+        // No other row needs the facts.
+        assert!(!stack_facts_due(&Row::Combined, None, Some(store)));
+        assert!(!stack_facts_due(
+            &Row::Input("ha".to_string()),
+            None,
+            Some(store)
+        ));
     }
 }

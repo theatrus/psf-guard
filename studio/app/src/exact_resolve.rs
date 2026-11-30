@@ -390,11 +390,8 @@ impl Studio {
         // The scenes' version moved; what is resolved did not. A version
         // not looked at yet stays so, and its picture is worked out at the
         // next look.
-        self.exact.seen_version = seen_after_redraw(
-            self.exact.seen_version,
-            before,
-            self.scene_version,
-        );
+        self.exact.seen_version =
+            seen_after_redraw(self.exact.seen_version, before, self.scene_version);
     }
 
     /// Works out what the canvas resolves from samples now, once per
