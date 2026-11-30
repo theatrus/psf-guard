@@ -517,7 +517,7 @@ pub struct AstrometryAnalysis {
     pub image_id: i32,
     /// The camera the frame's FITS file names (`INSTRUME`), when the
     /// request read it: what PSF Studio finds the sensor from for color
-    /// calibration.
+    /// calibration. Empty when the file names none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<String>,
     pub status: AstrometryAnalysisStatus,

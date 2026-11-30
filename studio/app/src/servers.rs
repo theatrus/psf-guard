@@ -793,7 +793,7 @@ impl Client {
             )?
         };
         // The camera rides with the solve: color calibration finds the
-        // sensor from it.
+        // sensor from it. An empty one says the frame names none.
         let mut solution = analysis["solution"].clone();
         if solution.is_object()
             && let Some(camera) = analysis["camera"].as_str()

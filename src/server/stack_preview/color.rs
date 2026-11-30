@@ -2350,6 +2350,18 @@ fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, AppError> {
         hasher.update(COLOR_CHANNEL_TOOLS_VERSION.to_le_bytes());
         hasher.update(input_id.as_bytes());
     }
+    // A build whose red, green or blue loses its stars before calibration
+    // measures its gains on the stacks as loaded, since this version.
+    if identity.color_calibration_basis.is_some()
+        && request.processing.as_ref().is_some_and(|processing| {
+            processing
+                .input_rc_astro
+                .iter()
+                .any(|(role, chain)| RGB_ROLES.contains(role) && chain.removes_stars())
+        })
+    {
+        hasher.update(b"calibrated-before-star-removal-v1");
+    }
     if let Some(id) = identity.color_rc_astro_id {
         hasher.update(b"color-rc-astro");
         hasher.update(id.as_bytes());
@@ -10290,6 +10302,7 @@ mod tests {
             reference_image_id: Some(41),
             solution_fingerprint: Some("solve".into()),
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
+            sensor: None,
             catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
                 name: "gaia_photometry".into(),
                 path: "/catalogs/stars-gaia-photometry.bin".into(),

@@ -49,6 +49,10 @@ pub struct StackColorCalibrationBasis {
     /// Guard recorded it, which is then out of date.
     #[serde(default)]
     pub compose_version: String,
+    /// The sensor whose curve predicts the stars' colors, once an automatic
+    /// sensor is found from the camera; absent without a filter set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensor: Option<psf_studio_core::calibration::CalibrationSensor>,
 }
 
 /// How Gaia stars reach the composition grid: its pixel solve and layout.
@@ -85,6 +89,8 @@ pub(super) fn plan(
         solution_fingerprint,
         catalog: catalog.clone(),
         compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
+        sensor: (settings.filters != psf_studio_core::calibration::CalibrationFilters::None)
+            .then_some(settings.sensor),
     };
     let placement = match (solution, orientation) {
         (None, Some(orientation)) if super::canvas_astrometry::is_mosaic(Some(orientation)) => {
@@ -170,6 +176,7 @@ impl StackCalibrationSource {
             solution_fingerprint: self.solution.as_ref().map(solution_fingerprint),
             catalog: self.catalog.clone(),
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
+            sensor: None,
         }
     }
 
@@ -859,6 +866,7 @@ pub(super) mod tests {
         for version in ["0.0.0", ""] {
             let older = StackColorCalibrationBasis {
                 compose_version: version.into(),
+                sensor: None,
                 ..recorded.clone()
             };
             assert_eq!(

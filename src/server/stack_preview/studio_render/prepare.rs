@@ -937,10 +937,10 @@ fn keep_solve(
     })();
     match solved {
         Ok(Some(solution)) => {
+            // Empty when the frame names no camera, so it is not asked
+            // for again.
             let kept = serde_json::to_value(&solution).map(|mut kept| {
-                if let Some(camera) = camera {
-                    kept["camera"] = camera.into();
-                }
+                kept["camera"] = camera.unwrap_or_default().into();
                 kept
             });
             let written = kept
