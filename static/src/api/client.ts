@@ -1405,17 +1405,20 @@ export const apiClient = {
     return data.data;
   },
 
-  /** Where an export stands. Asks the server to write nothing. */
+  /** Where an export stands. Asks the server to write nothing.
+   *  `saveToProject` is what the export was started with: an export kept
+   *  in the picture's exports is ready only once the project lists it. */
   getStudioExportStatus: async (
     dbId: string,
     id: string,
     source: StudioPictureSource,
     format: StudioExportFormat,
+    saveToProject = false,
   ): Promise<StudioExportStatus> => {
     const apiInstance = await getApi();
     const { data } = await apiInstance.get<ApiResponse<StudioExportStatus>>(
       `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export`,
-      { params: { ...source, format } },
+      { params: { ...source, format, save_to_project: saveToProject } },
     );
     if (!data.data) throw new Error(data.error || 'Failed to load the export\'s status');
     return data.data;

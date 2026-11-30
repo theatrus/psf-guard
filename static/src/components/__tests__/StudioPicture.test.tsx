@@ -841,10 +841,13 @@ describe('StudioPicture export', () => {
   it('stops asking, and offers Export again, when the export\'s status is refused', async () => {
     serve();
     let polls = 0;
+    const asked: (string | null)[] = [];
     server.use(
       http.post(exportUrl, () => ok(status('generating', { stage: 'queued' }))),
-      http.get(exportUrl, () => {
+      http.get(exportUrl, ({ request }) => {
         polls += 1;
+        // The status is asked for as the export was started: kept.
+        asked.push(new URL(request.url).searchParams.get('save_to_project'));
         return HttpResponse.json({ success: false, data: null, error: 'Sign in to continue.' }, { status: 401 });
       }),
     );
@@ -857,9 +860,9 @@ describe('StudioPicture export', () => {
     expect((await within(block).findByRole('alert', undefined, { timeout: 3000 })).textContent)
       .toContain('Sign in to continue.');
     expect(within(block).getByRole('button', { name: 'Export' })).toBeEnabled();
-    const asked = polls;
+    expect(asked).toEqual(['true']);
     await act(() => pause(1300));
-    expect(polls).toBe(asked);
+    expect(polls).toBe(1);
   });
 
   it('posts the edits again and starts the export again when the server has forgotten the draft', async () => {

@@ -143,7 +143,7 @@ export default function StudioPictureExport({
     const ask = async () => {
       timer = null;
       try {
-        const next = await apiClient.getStudioExportStatus(dbId, documentId, source, format);
+        const next = await apiClient.getStudioExportStatus(dbId, documentId, source, format, kept);
         if (stopped) return;
         failures = 0;
         setStarted((before) => (before?.of === of ? { ...before, status: next } : before));
