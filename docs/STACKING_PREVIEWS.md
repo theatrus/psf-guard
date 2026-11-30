@@ -3030,6 +3030,50 @@ source-to-output transform and, for a composition, its edge crop
 that stack's grid (R for RGB, L for LRGB), so the stars land on all three
 channels.
 
+#### Filter and sensor curves
+
+Under **Color calibration**, **Filters** chooses how Seiza predicts each
+star's colors:
+
+- **None: fit the stars' colors** (the default) fits the stars' instrumental
+  colors against Gaia BP−RP, as above. It needs no curves, but a field whose
+  stars are all of similar color gives it little to fit.
+- **Chroma LRGB and 3 nm narrowband** predicts each star's colors through
+  Chroma's measured filter curves and the sensor's quantum efficiency, so
+  the stars only fix each channel's overall scale. Choose the camera's sensor
+  under **Sensor**: **Sony IMX571** (ASI2600MM, QHY268M) or **Sony IMX455**
+  (ASI6200MM, QHY600M). Sony publishes these curves only as graphs, so the
+  sensor curve is a model good to a few per cent.
+
+A star's spectrum is modelled as a black body at the temperature its Gaia
+color gives for a main sequence star. See Seiza's
+[spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).
+
+#### Star removal before calibration
+
+Calibration measures stars, so a channel whose stars a StarXTerminator step
+removed cannot be measured. When a channel's RC-Astro steps remove the stars
+of R, G or B, PSF Guard measures the gains on the stacks as loaded, with
+their stars, put on the reference's grid, and applies them to the starless
+channels. The sky is then made one gray on the starless channels. The card's
+calibration line says `measured before star removal`. PSF Studio does the
+same: its Color calibration step measures the stacks as registered, wherever
+the step sits among the picture's steps.
+
+#### Narrowband lines
+
+In PSF Studio, a Color calibration step with a filter set chosen can also
+calibrate H-alpha, OIII and SII: turn on **Calibrate H-alpha, OIII and SII**.
+It is off by default. The stars' continuum through each 3 nm filter sets the
+gains that make emission lines of equal flux come out equal, with H-alpha's
+gain 1, so the ratios of the lines are physical rather than the filters'
+widths and the sensor's efficiency at each line. A palette still maps the
+lines to colors as it likes. Few stars are bright enough through 3 nm
+filters, so a field needs many bright stars; when there are too few, the
+step says so and leaves the lines as they are. A picture without SII
+calibrates OIII against H-alpha alone. PSF Guard's narrowband color
+previews are not calibrated.
+
 Where calibration runs depends on the stretches:
 
 - **The composed channels share their stretch stages**, as they do by

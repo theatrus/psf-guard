@@ -2057,6 +2057,13 @@ export interface StackColorCalibration {
   neutralize_background: boolean;
   /** The star color rendered white: the Sun's, or a Gaia BP-RP color. */
   white_reference: 'solar' | { bp_rp: number };
+  /** The filters the channels were taken through. With a set, each star's
+   *  colors are predicted through the filters and the sensor. */
+  filters?: 'none' | 'chroma';
+  /** The camera's sensor, for the filters' calibration. */
+  sensor?: 'sony_imx571' | 'sony_imx455';
+  /** Calibrate H-alpha, OIII and SII too, in PSF Studio. Off by default. */
+  narrowband?: boolean;
 }
 
 export type StackColorCalibrationSkipReason =
@@ -2091,6 +2098,12 @@ export type StackColorCalibrationOutcome =
       /** The channels had stretches of their own, applied one by one after
        *  calibration, which undoes most of the balance. */
       stretched_separately?: boolean;
+      /** `spectral` when the filters' and sensor's curves predicted the
+       *  stars' colors; absent when the stars' colors were fitted. */
+      model?: 'photometric' | 'spectral';
+      /** The gains were measured on the stacks as loaded, because a star
+       *  removal ran on the channels first. */
+      measured_before_star_removal?: boolean;
     }
   | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
 

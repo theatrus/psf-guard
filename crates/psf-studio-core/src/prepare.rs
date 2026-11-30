@@ -65,7 +65,36 @@ pub enum Calibration {
         gains: [f32; 3],
         /// The Gaia stars behind the weaker of the two color fits.
         stars: usize,
+        /// The narrowband lines' calibration, when a person asked for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lines: Option<LineCalibration>,
     },
+    /// The narrowband lines alone were calibrated: the picture has no red,
+    /// green and blue, or they could not be.
+    Lines(LineCalibration),
+}
+
+/// The narrowband lines' calibration: the multiplier of each line's
+/// channel, H-alpha's 1, that renders lines of equal flux equal.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LineCalibration {
+    pub gains: Vec<(StackColorRole, f32)>,
+    /// The Gaia stars behind the weaker of the two fits.
+    pub stars: usize,
+}
+
+/// What the report says of a narrowband calibration.
+fn line_words(lines: &LineCalibration) -> String {
+    let gains: Vec<String> = lines
+        .gains
+        .iter()
+        .map(|(role, gain)| format!("{} x{gain:.3}", role.label()))
+        .collect();
+    format!(
+        "  Narrowband lines calibrated against Gaia from {} stars: {}",
+        lines.stars,
+        gains.join(", ")
+    )
 }
 
 /// A picture to prepare.
@@ -193,10 +222,21 @@ where
     match &calibration {
         Calibration::NotAsked => {}
         Calibration::Skipped { why } => report(&format!("  Colors not calibrated: {why}")),
-        Calibration::Done { gains, stars, .. } => report(&format!(
-            "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}",
-            gains[0], gains[2]
-        )),
+        Calibration::Done {
+            gains,
+            stars,
+            lines,
+            ..
+        } => {
+            report(&format!(
+                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}",
+                gains[0], gains[2]
+            ));
+            if let Some(lines) = lines {
+                report(&line_words(lines));
+            }
+        }
+        Calibration::Lines(lines) => report(&line_words(lines)),
     }
     // The largest rectangle every input covers: what the picture keeps
     // unless a person crops it otherwise. Registration leaves empty edges
@@ -2591,6 +2631,7 @@ mod tests {
                 neutral_sky: false,
                 gains: [1.1, 1.0, 0.9],
                 stars: 12,
+                lines: None,
             }
         })
         .unwrap();

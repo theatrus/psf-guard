@@ -853,9 +853,7 @@ pub fn step_controls(operation: &str) -> StepControls {
             }
             Controls(controls)
         }
-        op::COLOR_CALIBRATION => NoControls(
-            "Color calibration has no settings in a picture. Turn the step on or off.",
-        ),
+        op::COLOR_CALIBRATION => Controls(color_calibration_controls()),
         op::EMISSION => NoControls(
             "Continuum subtraction is chosen for Ha, OIII and SII together in PSF Studio, which adds each line as an input.",
         ),
@@ -867,6 +865,37 @@ pub fn step_controls(operation: &str) -> StepControls {
         }
         _ => NoControls("PSF Studio has no controls for this step."),
     }
+}
+
+/// The Color calibration step's controls: the filters and sensor whose
+/// curves predict the stars' colors, and whether the narrowband lines are
+/// calibrated too.
+fn color_calibration_controls() -> Vec<Control> {
+    let with_curves = || Shown::ControlIsNot {
+        id: "filters".into(),
+        any_of: vec!["none".into()],
+    };
+    vec![
+        Control::choice(
+            "filters",
+            "Filters",
+            &[
+                ("none", "None: fit the stars' colors"),
+                ("chroma", "Chroma LRGB and 3 nm narrowband"),
+            ],
+        ),
+        Control::choice(
+            "sensor",
+            "Sensor",
+            &[
+                ("sony_imx571", "Sony IMX571 (ASI2600MM, QHY268M)"),
+                ("sony_imx455", "Sony IMX455 (ASI6200MM, QHY600M)"),
+            ],
+        )
+        .when(with_curves()),
+        Control::switch("narrowband", "Calibrate H-alpha, OIII and SII").when(with_curves()),
+        Control::switch("neutralize_background", "Neutral sky"),
+    ]
 }
 
 /// A layer's controls: its opacity and how it blends.

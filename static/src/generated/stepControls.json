@@ -299,7 +299,70 @@
       "no_controls": "The step has no settings. Turn it on or off."
     },
     "Color calibration": {
-      "no_controls": "Color calibration has no settings in a picture. Turn the step on or off."
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "None: fit the stars' colors",
+              "value": "none"
+            },
+            {
+              "label": "Chroma LRGB and 3 nm narrowband",
+              "value": "chroma"
+            }
+          ],
+          "id": "filters",
+          "kind": "choice",
+          "label": "Filters",
+          "path": "filters"
+        },
+        {
+          "choices": [
+            {
+              "label": "Sony IMX571 (ASI2600MM, QHY268M)",
+              "value": "sony_imx571"
+            },
+            {
+              "label": "Sony IMX455 (ASI6200MM, QHY600M)",
+              "value": "sony_imx455"
+            }
+          ],
+          "id": "sensor",
+          "kind": "choice",
+          "label": "Sensor",
+          "path": "sensor",
+          "shown_when": [
+            {
+              "any_of": [
+                "none"
+              ],
+              "id": "filters",
+              "when": "control_is_not"
+            }
+          ]
+        },
+        {
+          "id": "narrowband",
+          "kind": "switch",
+          "label": "Calibrate H-alpha, OIII and SII",
+          "path": "narrowband",
+          "shown_when": [
+            {
+              "any_of": [
+                "none"
+              ],
+              "id": "filters",
+              "when": "control_is_not"
+            }
+          ]
+        },
+        {
+          "id": "neutralize_background",
+          "kind": "switch",
+          "label": "Neutral sky",
+          "path": "neutralize_background"
+        }
+      ]
     },
     "Color grading": {
       "controls": [

@@ -481,7 +481,10 @@ pub(super) mod tests {
     }
     use seiza_compose::GaiaColorSource;
 
-    fn orientation(width: usize, height: usize) -> StackSkyOrientation {
+    pub(in crate::server::stack_preview) fn orientation(
+        width: usize,
+        height: usize,
+    ) -> StackSkyOrientation {
         StackSkyOrientation {
             convention: seiza_stacking::SKY_ORIENTATION_NAME.into(),
             version: seiza_stacking::SKY_ORIENTATION_VERSION,
@@ -494,7 +497,7 @@ pub(super) mod tests {
 
     /// One arcsecond pixels, north up and east left, (56.75, 24.1) at
     /// pixel (500, 400).
-    fn wcs() -> seiza::Wcs {
+    pub(in crate::server::stack_preview) fn wcs() -> seiza::Wcs {
         seiza::Wcs::from_center_scale_rotation((56.75, 24.1), (500.0, 400.0), 1.0, 0.0, false)
     }
 
@@ -549,7 +552,9 @@ pub(super) mod tests {
     /// Three registered mono channels whose camera records red at 0.6 and
     /// blue at 1.4 times a neutral response for a Sun-colored star, with
     /// redder stars brighter in red, and the Gaia sources for their stars.
-    fn field(placement: &StarPlacement) -> ([LinearImage; 3], Vec<GaiaColorSource>) {
+    pub(in crate::server::stack_preview) fn field(
+        placement: &StarPlacement,
+    ) -> ([LinearImage; 3], Vec<GaiaColorSource>) {
         let (width, height) = (
             placement.orientation.output_width,
             placement.orientation.output_height,
@@ -614,7 +619,7 @@ pub(super) mod tests {
     }
 
     /// A Gaia photometry catalog file holding `sources`.
-    fn catalog(
+    pub(in crate::server::stack_preview) fn catalog(
         directory: &std::path::Path,
         sources: &[GaiaColorSource],
     ) -> seiza::catalog::PhotometryCatalog {

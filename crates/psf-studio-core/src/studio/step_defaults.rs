@@ -412,7 +412,12 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         op::BACKGROUND => serde_json::from_value::<StackBackgroundExtraction>(settings.clone())
             .map(written)
             .unwrap_or_else(|_| default_setup()["background_extraction"].clone()),
-        op::COLOR_CALIBRATION => default_setup()["color_calibration"].clone(),
+        // The setup leaves out what calibrates as before: no filter curves,
+        // so a saved setup reads as it was written. A step shows them.
+        op::COLOR_CALIBRATION => laid_over(
+            json!({ "filters": "none", "sensor": "sony_imx571", "narrowband": false }),
+            &default_setup()["color_calibration"],
+        ),
         op::EMISSION => serde_json::from_value::<EmissionProcessing>(settings.clone())
             .map(written)
             .unwrap_or_else(|_| written(EmissionProcessing::default())),

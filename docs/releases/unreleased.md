@@ -6,6 +6,27 @@
 
 ## Changes
 
+- Color calibration can predict each star's colors through your filters and
+  sensor. Under **Color calibration**, set **Filters** to **Chroma LRGB and
+  3 nm narrowband** and choose the **Sensor**: **Sony IMX571** (ASI2600MM,
+  QHY268M) or **Sony IMX455** (ASI6200MM, QHY600M). The stars then only set
+  each channel's overall scale, so a field of stars of similar color still
+  calibrates. With **Filters** at **None**, the default, calibration fits the
+  stars' colors as before.
+
+- Color calibration now measures stars before StarXTerminator removes them.
+  Before, a color preview whose R, G or B channel had a star removal step
+  was calibrated on the starless channel, and too few stars were left to
+  measure. PSF Guard now measures the gains on the stacks as loaded and
+  applies them to the starless channels; the card says `measured before star
+  removal`. PSF Studio already measured the stacks as registered.
+
+- In PSF Studio, the Color calibration step can calibrate H-alpha, OIII and
+  SII: with a filter set chosen, turn on **Calibrate H-alpha, OIII and SII**.
+  The gains make emission lines of equal flux come out equal, allowing for
+  each filter's width and the sensor's efficiency at each line. It is off by
+  default, and needs a field with many bright stars.
+
 - PSF Studio can open a mosaic project's mosaic. The **PSF Guard** panel
   now lists the mosaic first among the project's targets, by the name the
   server gives it, with its channel stacks: one stack of the whole mosaic

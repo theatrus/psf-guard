@@ -735,11 +735,16 @@ impl Bands {
                 if rgb.len() == 3 {
                     self.linked = rgb;
                 }
-                format!(
+                let rgb = format!(
                     "Calibrated on {} Gaia stars",
                     record["stars"].as_u64().unwrap_or(0)
-                )
+                );
+                match line_words(&record["lines"]) {
+                    Some(lines) => format!("{rgb}. {lines}"),
+                    None => rgb,
+                }
             }
+            Some("lines") => line_words(record).unwrap_or_default(),
             Some("skipped") => format!(
                 "Not calibrated: {}",
                 record["why"].as_str().unwrap_or("no reason given")
@@ -2058,5 +2063,48 @@ mod tests {
             .stages
             .iter()
             .any(|stage| matches!(stage, TransferStage::Curve(_))));
+    }
+}
+
+/// What a record's narrowband calibration says: the lines' gains, H-alpha's
+/// 1, so lines of equal flux come out equal. `None` without one.
+fn line_words(lines: &serde_json::Value) -> Option<String> {
+    let gains = lines["gains"].as_array()?;
+    let words: Vec<String> = gains
+        .iter()
+        .filter_map(|pair| {
+            let role = pair[0].as_str()?;
+            let gain = pair[1].as_f64()?;
+            let name = match role {
+                "ha" => "H-alpha",
+                "oiii" => "OIII",
+                "sii" => "SII",
+                other => other,
+            };
+            Some(format!("{name} x{gain:.2}"))
+        })
+        .collect();
+    Some(format!(
+        "Narrowband lines calibrated on {} Gaia stars: {}",
+        lines["stars"].as_u64().unwrap_or(0),
+        words.join(", ")
+    ))
+}
+
+#[cfg(test)]
+mod line_word_tests {
+    use super::line_words;
+
+    #[test]
+    fn a_narrowband_calibration_reads_as_each_lines_gain() {
+        let record = serde_json::json!({
+            "gains": [["sii", 1.42], ["ha", 1.0], ["oiii", 0.81]],
+            "stars": 31
+        });
+        assert_eq!(
+            line_words(&record).as_deref(),
+            Some("Narrowband lines calibrated on 31 Gaia stars: SII x1.42, H-alpha x1.00, OIII x0.81")
+        );
+        assert_eq!(line_words(&serde_json::Value::Null), None);
     }
 }

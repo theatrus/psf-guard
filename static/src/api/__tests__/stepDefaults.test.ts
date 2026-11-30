@@ -111,7 +111,7 @@ describe('step starting values', () => {
       ]);
     }
     expect(Object.keys(startingColorCalibration()).sort()).toEqual([
-      'enabled', 'neutralize_background', 'white_reference',
+      'enabled', 'filters', 'narrowband', 'neutralize_background', 'sensor', 'white_reference',
     ]);
     expect(startingNarrowbandBalance()).toMatchObject({
       has_sii: expect.any(Boolean),
