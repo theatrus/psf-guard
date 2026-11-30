@@ -163,6 +163,11 @@ describe('StudioDocuments', () => {
     expect(groups.map((group) => group.target)).toEqual(['M 31', 'NGC 7023', null]);
     expect(groups[1].documents.map((document) => document.name)).toEqual(['Iris', 'Iris, first try']);
     expect(groups[2].documents.map((document) => document.name)).toEqual(['From files']);
+    // A mosaic's pictures are listed under Mosaic, first: the server lists
+    // a mosaic under the project's id with a minus sign.
+    const mosaic = { ...iris, id: 'mosaic', name: 'Whole field', target_id: -1 };
+    const withMosaic = groupByTarget([iris, mosaic], targets, 1);
+    expect(withMosaic.map((group) => group.target)).toEqual(['Mosaic', 'NGC 7023']);
   });
 
   it('lists only the scoped target\'s pictures, and names a group with no target', async () => {

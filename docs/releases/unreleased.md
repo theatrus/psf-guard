@@ -6,6 +6,17 @@
 
 ## Changes
 
+- PSF Studio can open a mosaic project's mosaic. The **PSF Guard** panel
+  now lists the mosaic first among the project's targets, by the name the
+  server gives it, with its channel stacks: one stack of the whole mosaic
+  for each filter. Choose it and open it as you open a target. On the
+  stacks page, the pictures made from a mosaic are listed under **Mosaic**.
+  Before, the panel listed only the project's panels, so the mosaic's
+  stacks could be opened only from the stacks page's link. A mosaic has no
+  reference frame, so PSF Studio plate solves the first stack itself for
+  color calibration; the server's own render of a mosaic picture leaves the
+  colors as stacked.
+
 - On a project's stacks page, **PSF Studio documents** now have a framed
   section of their own above the color stacks, so the pictures do not read
   as color stacks. Inside it the documents are listed by target, each

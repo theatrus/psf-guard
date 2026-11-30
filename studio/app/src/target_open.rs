@@ -477,6 +477,25 @@ mod tests {
         assert!(stacks_of_target(&odd, 7).is_err());
     }
 
+    /// A mosaic project's mosaic is listed like a target, under the
+    /// project's id with a minus sign and with no reference frame: its
+    /// stacks are read the same way.
+    #[test]
+    fn a_mosaic_s_stacks_are_read_as_a_target_s_are() {
+        let mut with_mosaic = catalog();
+        let mut ha = listed("ha", "Ha", 'e', "m1");
+        ha.as_object_mut().unwrap().remove("reference_image_id");
+        with_mosaic["targets"].as_array_mut().unwrap().push(json!({
+            "target_id": -21,
+            "target_name": "Heart and Soul mosaic",
+            "source_candidates": [ha, listed("oiii", "OIII", 'f', "m2")],
+        }));
+        let (name, stacks) = stacks_of_target(&with_mosaic, -21).unwrap();
+        assert_eq!(name, "Heart and Soul mosaic");
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].reference_image, None);
+    }
+
     #[test]
     fn a_picture_opens_as_it_is_only_while_every_stack_is_the_same_build() {
         let folder = tempfile::tempdir().unwrap();

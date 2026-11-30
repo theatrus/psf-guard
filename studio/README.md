@@ -69,10 +69,14 @@ the image in SDR sRGB. HDR export is available.
 
 ## Open a picture
 
-Open a picture in any of four ways:
+Open a picture in any of five ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
-  Studio** over the color stacks.
+  Studio** over the color stacks. A mosaic project also lists its mosaic
+  there: the stacks of the whole mosaic, one for each filter.
+- In PSF Studio, click **PSF Guard**, choose a server, a project and a
+  target, and open it. A mosaic project's mosaic is listed first among its
+  targets.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
   its name. A color camera's stack is one file with three planes; see

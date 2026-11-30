@@ -348,6 +348,28 @@ struct TargetList {
     stacks_failed: Option<String>,
 }
 
+/// A project's targets, with what else the server lists channel stacks for
+/// put first: a mosaic project's mosaic, which is no target of its own but
+/// has stacks of the whole mosaic, one per filter. It is opened as a target
+/// is.
+fn with_what_else_has_stacks(targets: Vec<Target>, stacked: &[StackedTarget]) -> Vec<Target> {
+    let others = stacked
+        .iter()
+        .filter(|stacks| !stacks.source_candidates.is_empty())
+        .filter(|stacks| targets.iter().all(|target| target.id != stacks.target_id))
+        .map(|stacks| Target {
+            id: stacks.target_id,
+            name: if stacks.target_name.is_empty() {
+                "Mosaic".to_string()
+            } else {
+                stacks.target_name.clone()
+            },
+            accepted_count: 0,
+        })
+        .collect::<Vec<_>>();
+    others.into_iter().chain(targets).collect()
+}
+
 /// The panel's state.
 pub(super) struct ServerPanel {
     pub open: bool,
@@ -607,7 +629,7 @@ impl Studio {
             let (stacked, stacks_failed) =
                 servers::listed_or_empty(client.stacked_targets(&database, project))?;
             Ok(TargetList {
-                targets,
+                targets: with_what_else_has_stacks(targets, &stacked),
                 stacked,
                 stacks_failed,
             })
@@ -1977,6 +1999,47 @@ fn unknown_server_note(address: &str, kind: LinkServer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mosaic project's mosaic has channel stacks and is no target of
+    /// the project: it is listed first, by the name the server gives it,
+    /// so it can be chosen and opened as a target is.
+    #[test]
+    fn a_mosaic_with_stacks_is_listed_before_the_targets() {
+        let target = |id: i32, name: &str| Target {
+            id,
+            name: name.to_string(),
+            accepted_count: 0,
+        };
+        let stacked = |id: i32, name: &str, stacks: usize| StackedTarget {
+            target_id: id,
+            target_name: name.to_string(),
+            source_candidates: vec![Default::default(); stacks],
+        };
+        let listed = with_what_else_has_stacks(
+            vec![target(4, "Panel 1"), target(5, "Panel 2")],
+            &[
+                stacked(4, "Panel 1", 3),
+                stacked(-21, "Heart and Soul mosaic", 3),
+                // Listed with no stacks: nothing to open.
+                stacked(-22, "Empty", 0),
+            ],
+        );
+        let names: Vec<(i32, &str)> = listed
+            .iter()
+            .map(|target| (target.id, target.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (-21, "Heart and Soul mosaic"),
+                (4, "Panel 1"),
+                (5, "Panel 2")
+            ]
+        );
+        // A project with no mosaic lists its targets as before.
+        let plain = with_what_else_has_stacks(vec![target(4, "M 31")], &[stacked(4, "M 31", 3)]);
+        assert_eq!(plain.len(), 1);
+    }
 
     #[test]
     fn an_origin_is_shown_without_its_token() {

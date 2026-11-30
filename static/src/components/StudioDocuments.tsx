@@ -218,7 +218,7 @@ export default function StudioDocuments({ dbId, projectId, canWrite, targetId }:
     (document) => targetId == null || document.target_id === targetId,
   );
   if (list.length === 0) return null;
-  const groups = groupByTarget(list, targets.data ?? []);
+  const groups = groupByTarget(list, targets.data ?? [], projectId);
 
   return (
     <section className="studio-documents" aria-labelledby="studio-documents-title">
