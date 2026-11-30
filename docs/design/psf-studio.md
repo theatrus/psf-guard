@@ -2690,7 +2690,15 @@ all read that one list. Top to bottom:
    from, which is where the rule puts them. A layer panel keeps a mask
    beside its layer; these rows are that list gathered in one place, so
    they stay next to the layers and not under the inputs.
-4. **Inputs.** Each input is a group. Its own row (`Row::Input`) is the
+4. **Stars and lines.** The stars and the lines the tools took out of the
+   inputs, each a group as an input is. The bottom row of such a group
+   says what was taken from which input: “Stars from Ha”, “Line from
+   OIII” (`stack_label`). This part starts open; a person can fold it, and
+   the choice lasts while the window does, as an input's fold does
+   (`TreeFolds`).
+   They are listed above the inputs, because a row uses the rows below
+   it and these are made from the inputs.
+5. **Inputs.** Each input is a group. Its own row (`Row::Input`) is the
    input as the layers receive it: after every step of its own that is on
    (`Place::InputResult`). Its steps follow, the last to run on top: its
    own steps, and the shared steps it has no own step in place of. A
@@ -2702,12 +2710,6 @@ all read that one list. Top to bottom:
    about the input as a whole: where it goes, its tools and the steps to
    add. An input's steps and its Stack are folded away until a person
    opens them or selects one.
-5. **Stars and lines.** The stars and the lines the tools took out of the
-   inputs, each a group as an input is. The bottom row of such a group
-   says what was taken from which input: “Stars from Ha”, “Line from
-   OIII” (`stack_label`). This part starts open; a person can fold it, and
-   the choice lasts while the window does, as an input's fold does
-   (`TreeFolds`).
 
 A new step or layer runs after the ones its group has, so its row appears
 at the top of the group, and the selection moves to it.

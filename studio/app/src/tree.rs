@@ -1100,8 +1100,8 @@ impl Studio {
             .children(self.layer_rows(&rows, cx))
             .children(self.mask_rows(&rows, cx))
             .child(div().mt_2().h(px(1.0)).bg(rgb(CONTROL)))
-            .child(Self::heading("Inputs"))
-            .children(self.input_rows(&rows, TreeSection::Inputs, cx))
+            // The stars and lines are taken out of the inputs, so they are
+            // listed above them.
             .when(
                 self.document.channels().iter().any(|c| c.contains('@')),
                 |tree| {
@@ -1112,6 +1112,8 @@ impl Studio {
                     ))
                 },
             )
+            .child(Self::heading("Inputs"))
+            .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
             }));
@@ -1237,9 +1239,9 @@ mod tests {
                 .iter()
                 .map(|mask| Row::LayerMask(mask.layer)),
         );
-        expected.extend(["ha", "oiii", "sii"].map(|input| Row::Input(input.to_string())));
-        // The stars' part starts open, after the inputs.
+        // The stars' part starts open, above the inputs it is taken from.
         expected.push(Row::Input("ha@stars".to_string()));
+        expected.extend(["ha", "oiii", "sii"].map(|input| Row::Input(input.to_string())));
         assert_eq!(rows, expected);
         // Setup is not one of the rows: it is fixed at the foot of the pane.
         assert_eq!(stack_words("ha"), "as stacked, before any step");

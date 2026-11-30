@@ -135,11 +135,12 @@ From top to bottom, the tree shows:
    edits are listed under the layer, with the edit that runs last on top.
 3. **Masks.** The masks that limit the layers. A mask is made from the
    inputs below it.
-4. **Inputs.** One group for each input.
-5. **Stars and lines.** One group for the stars, or for the emission line,
-   that a tool took out of an input. This section starts open. Click its
-   heading to fold it; PSF Studio keeps it folded until you open it again
-   or close the window.
+4. **Stars and lines.** One group for the stars, or for the emission line,
+   that a tool took out of an input. They are listed above the inputs
+   they come from. This section starts open. Click its heading to fold
+   it; PSF Studio keeps it folded until you open it again or close the
+   window.
+5. **Inputs.** One group for each input.
 
 A new step or layer goes on top of its group, because it runs after the
 steps the group already has. PSF Studio selects the new row.

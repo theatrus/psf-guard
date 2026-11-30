@@ -631,7 +631,9 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
     }
 
     let channels = document.channels();
-    for section in [TreeSection::Inputs, TreeSection::Stars] {
+    // The stars and lines are taken out of the inputs, so they are listed
+    // above them: a row uses the rows below it.
+    for section in [TreeSection::Stars, TreeSection::Inputs] {
         let taken_out = section == TreeSection::Stars;
         if taken_out && folds.stars_folded {
             continue;

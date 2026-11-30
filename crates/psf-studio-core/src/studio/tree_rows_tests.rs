@@ -227,8 +227,9 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         }
     }
     expected.push(format!("mask of {}", document.layers()[1].name));
-    // The inputs are folded until one is opened; the stars' part is open.
-    expected.extend(["ha", "oiii", "sii", "ha@stars"].map(str::to_string));
+    // The stars' part is open and above the inputs it is taken from; the
+    // inputs are folded until one is opened.
+    expected.extend(["ha@stars", "ha", "oiii", "sii"].map(str::to_string));
     assert_eq!(rows, expected);
 
     // The parts come in one order.
@@ -246,8 +247,8 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
             TreeSection::Picture,
             TreeSection::Layers,
             TreeSection::Masks,
-            TreeSection::Inputs,
-            TreeSection::Stars
+            TreeSection::Stars,
+            TreeSection::Inputs
         ]
     );
 }

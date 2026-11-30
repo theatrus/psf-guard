@@ -8,7 +8,7 @@
 
 - PSF Studio's tree now reads bottom to top, like a layer panel: each row
   uses the rows below it. **Final picture** is at the top, then the layers,
-  the masks, the inputs, and **Stars and lines**, which now starts open.
+  the masks, **Stars and lines** (which now starts open), and the inputs.
   Each input has a new bottom row, **Stack**, which shows the channel stack
   before any step and lists what PSF Studio knows about its file. Selecting
   the input's own row now shows the input after its steps, as the layers
