@@ -7694,11 +7694,12 @@ mod tests {
         // again when color composition moved to seiza-compose (output
         // 0.1.0), and when its star reduction began drawing stars smaller
         // (output 0.3.0), and when seiza-stacking began to read the Bayer
-        // pattern N.I.N.A. writes in an XISF frame (output 0.67.0); each
-        // recomposes every color build.
+        // pattern N.I.N.A. writes in an XISF frame (output 0.67.0), and for
+        // the Seiza 0.59 release (seiza-background 0.5.0); each recomposes
+        // every color build.
         assert_eq!(
             id,
-            "865aac465288f98f52eee35a7e0f82d00f65748259a0ee9391d6d8c40b94db9d"
+            "598992c366acea1c4d5f4ad2bc072c613a1badf5cec1b1c4d15e099d938bc767"
         );
     }
 
