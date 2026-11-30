@@ -57,6 +57,9 @@ pub mod routes;
 pub(crate) mod sweep;
 #[cfg(test)]
 mod tests;
+pub mod web_edit;
+#[cfg(test)]
+mod web_edit_tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};

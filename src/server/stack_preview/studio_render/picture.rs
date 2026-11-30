@@ -368,15 +368,12 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
     Ok(Stacks { prepare, sources })
 }
 
-/// `document` as the server prepares it: with each Linear tool step whose
-/// tool `host` cannot run turned off, and those steps in words with the
-/// reason. A store prepared without a step leaves it for the render to
-/// list as not run, so the picture is never silently another one.
-pub(crate) fn as_the_server_runs<H: ToolHost + ?Sized>(
+/// The Linear tool steps of `document` that are on and whose tool `host`
+/// cannot run, each with the reason.
+pub(crate) fn unavailable_linear_tools<H: ToolHost + ?Sized>(
     document: &Document,
     host: &H,
-) -> (Document, Vec<String>) {
-    let mut runs = document.clone();
+) -> Vec<(uuid::Uuid, String)> {
     let mut unavailable = Vec::new();
     for step in &document.stage(StageKind::Linear).steps {
         if !step.enabled {
@@ -391,14 +388,33 @@ pub(crate) fn as_the_server_runs<H: ToolHost + ?Sized>(
             continue;
         };
         if let Err(why) = host.schema(provider) {
-            runs.set_step_enabled(step.id, false);
-            let on = step
-                .band
-                .as_deref()
-                .map(|band| format!(" ({band})"))
-                .unwrap_or_default();
-            unavailable.push(format!("{}{on}: {why}", step.kind.name()));
+            unavailable.push((step.id, why));
         }
+    }
+    unavailable
+}
+
+/// `document` as the server prepares it: with each Linear tool step whose
+/// tool `host` cannot run turned off, and those steps in words with the
+/// reason. A store prepared without a step leaves it for the render to
+/// list as not run, so the picture is never silently another one.
+pub(crate) fn as_the_server_runs<H: ToolHost + ?Sized>(
+    document: &Document,
+    host: &H,
+) -> (Document, Vec<String>) {
+    let mut runs = document.clone();
+    let mut unavailable = Vec::new();
+    for (id, why) in unavailable_linear_tools(document, host) {
+        let Some((_, step)) = document.step(id) else {
+            continue;
+        };
+        runs.set_step_enabled(id, false);
+        let on = step
+            .band
+            .as_deref()
+            .map(|band| format!(" ({band})"))
+            .unwrap_or_default();
+        unavailable.push(format!("{}{on}: {why}", step.kind.name()));
     }
     (runs, unavailable)
 }

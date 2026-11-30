@@ -124,7 +124,7 @@ pub async fn create_route(
 
 /// A save's answer: the record, or 409 with the record as it is when
 /// another save arrived first.
-fn saved_response(saved: Saved) -> Response {
+pub(crate) fn saved_response(saved: Saved) -> Response {
     match saved {
         Saved::Saved(record) => Json(ApiResponse::success(record)).into_response(),
         Saved::Conflict(record) => (

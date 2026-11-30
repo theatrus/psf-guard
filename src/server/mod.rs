@@ -324,6 +324,19 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/studio-documents/{id}/export/file",
             get(stack_preview::studio_render::routes::export_file_route),
         )
+        // The picture's tree, and the edits a person makes on the web.
+        .route(
+            "/studio-documents/{id}/tree",
+            get(stack_preview::studio_render::web_edit::tree_route),
+        )
+        .route(
+            "/studio-documents/{id}/edit",
+            post(stack_preview::studio_render::web_edit::edit_route),
+        )
+        .route(
+            "/studio-documents/{id}/save",
+            post(stack_preview::studio_render::web_edit::save_route),
+        )
         .route("/studio-home", get(studio_home::get_route))
         .route("/studio-home/preview", post(studio_home::preview_route))
         .route("/studio-home/move", post(studio_home::move_route))

@@ -66,6 +66,13 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   StudioConnectWaiting,
   StudioDocumentSummary,
   StudioHome,
+  StudioDocumentRecord,
+  StudioEditAnswer,
+  StudioEditCommand,
+  StudioExportFormat,
+  StudioExportStatus,
+  StudioPictureSource,
+  StudioPictureTree,
   StudioRenderPreviewDescriptor,
   StudioRenderSize,
   StudioRenderStatus,
@@ -1287,6 +1294,146 @@ export const apiClient = {
     );
     if (!data.data) throw new Error(data.error || 'Failed to load the picture\'s render status');
     return data.data;
+  },
+
+  /** A picture rendered by the server at one place of its tree: a saved
+   *  revision or a draft. `attempt` only makes the address new, so the
+   *  image is asked for again after a draft was posted again. */
+  studioPictureRenderUrl: (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    place: string,
+    size: StudioRenderSize = 'screen',
+    attempt = 0,
+  ): string => {
+    const query = new URLSearchParams();
+    if ('draft' in source) query.set('draft', source.draft);
+    else query.set('revision', String(source.revision));
+    query.set('place', place);
+    query.set('size', size);
+    // A person is looking at this picture and changing it.
+    query.set('priority', 'interactive');
+    if (attempt > 0) query.set('n', String(attempt));
+    return withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render?${query}`,
+    );
+  },
+
+  /** Where the server's render of a picture at a place stands. */
+  getStudioPictureRenderStatus: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    place: string | undefined,
+    size: StudioRenderSize = 'screen',
+  ): Promise<StudioRenderStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioRenderStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render/status`,
+      { params: { ...source, ...(place ? { place } : {}), size } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture\'s render status');
+    return data.data;
+  },
+
+  /** A picture's tree: a saved revision's, the newest when none is given,
+   *  or a draft's. */
+  getStudioPictureTree: async (
+    dbId: string,
+    id: string,
+    source?: StudioPictureSource,
+  ): Promise<StudioPictureTree> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioPictureTree>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/tree`,
+      { params: source ?? {} },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture');
+    return data.data;
+  },
+
+  /** Applies edit commands to a revision or a draft of a picture. The
+   *  server keeps the result as a draft; nothing is saved. */
+  editStudioPicture: async (
+    dbId: string,
+    id: string,
+    base: StudioPictureSource,
+    commands: StudioEditCommand[],
+  ): Promise<StudioEditAnswer> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioEditAnswer>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/edit`,
+      { base, commands },
+    );
+    if (!data.data) throw new Error(data.error || 'The picture was not changed');
+    return data.data;
+  },
+
+  /** Saves a draft of a picture as the revision after `baseRevision`. The
+   *  server answers 409 with the record when a newer revision was saved. */
+  saveStudioPicture: async (
+    dbId: string,
+    id: string,
+    draft: string,
+    baseRevision: number,
+  ): Promise<StudioDocumentRecord> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioDocumentRecord>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/save`,
+      { draft, base_revision: baseRevision },
+    );
+    if (!data.data) throw new Error(data.error || 'The picture was not saved');
+    return data.data;
+  },
+
+  /** Asks the server to write a picture as a file, and to keep it in the
+   *  picture's exports when asked. Answers where the export stands. */
+  exportStudioPicture: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+    saveToProject: boolean,
+  ): Promise<StudioExportStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioExportStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export`,
+      { ...source, format, save_to_project: saveToProject },
+    );
+    if (!data.data) throw new Error(data.error || 'The export did not start');
+    return data.data;
+  },
+
+  /** Where an export stands. Asks the server to write nothing. */
+  getStudioExportStatus: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+  ): Promise<StudioExportStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioExportStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export`,
+      { params: { ...source, format } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the export\'s status');
+    return data.data;
+  },
+
+  /** Where an export's file is downloaded once it is written. */
+  studioExportFileUrl: (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+  ): string => {
+    const query = new URLSearchParams({ format });
+    if ('draft' in source) query.set('draft', source.draft);
+    else query.set('revision', String(source.revision));
+    return withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export/file?${query}`,
+    );
   },
 
   /** Where a file a Studio document uses can be downloaded. */
@@ -3991,14 +4138,25 @@ export const apiClient = {
     // is asked again.
     const studioRequests = requests.filter((d) => route(d) === 'studio') as StudioRenderPreviewDescriptor[];
     const studioRequest = Promise.all(studioRequests.map((d) =>
-      apiClient.getStudioRenderStatus(dbId, d.documentId, d.revision, d.size)
+      (d.draft !== undefined || d.place !== undefined || d.revision === undefined
+        ? apiClient.getStudioPictureRenderStatus(
+          dbId,
+          d.documentId,
+          d.draft !== undefined ? { draft: d.draft } : { revision: d.revision ?? 0 },
+          d.place,
+          d.size,
+        )
+        : apiClient.getStudioRenderStatus(dbId, d.documentId, d.revision, d.size))
         .then((status): GenerationStatus => ({ state: status.state, error: status.error }))
         .catch((error: unknown): GenerationStatus => {
-          const refused = axios.isAxiosError<ApiResponse<unknown>>(error)
-            && error.response !== undefined
-            && error.response.status >= 400 && error.response.status < 500;
+          // A refusal with a message reaches here as an Error whose cause
+          // is the response: see the response interceptor.
+          const cause = error instanceof Error && axios.isAxiosError(error.cause) ? error.cause : error;
+          const refused = axios.isAxiosError<ApiResponse<unknown>>(cause)
+            && cause.response !== undefined
+            && cause.response.status >= 400 && cause.response.status < 500;
           return refused
-            ? { state: 'error', error: error.response?.data?.error ?? error.message }
+            ? { state: 'error', error: cause.response?.data?.error ?? cause.message }
             : { state: 'generating' };
         })));
     // An unavailable endpoint must not stall unrelated previews in this batch.

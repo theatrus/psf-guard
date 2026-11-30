@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __resetForTest } from '../../hooks/previewPoll';
 import { server } from '../../test/msw-server';
@@ -11,7 +12,11 @@ import type { StudioDocumentSummary } from '../../api/types';
 function wrapper() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    return (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stacks?db=test&project=1&target=42']}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
   };
 }
 
@@ -144,6 +149,15 @@ describe('StudioDocuments', () => {
     // A viewer neither deletes nor saves setups.
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save as a Color setup' })).toBeNull();
+  });
+
+  it('links each picture to its page, with the scope the list has and the picture\'s revision', async () => {
+    server.use(http.get('/api/db/test/studio-documents', () => ok([iris])));
+    show(false);
+    const link = await screen.findByRole('link', { name: 'Open in PSF Guard' });
+    expect(link.getAttribute('href')).toBe(
+      `/studio-picture/${iris.id}?db=test&project=1&target=42&revision=3`,
+    );
   });
 
   it('shows a name made from a hash as Untitled picture, and an editor renames it', async () => {

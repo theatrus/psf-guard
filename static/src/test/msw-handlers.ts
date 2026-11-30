@@ -87,6 +87,22 @@ export const handlers = [
   http.get('/api/ts-sync', () => HttpResponse.json({ success: true, data: [], error: null })),
   // A project has no PSF Studio documents unless a test says so.
   http.get('/api/db/:dbId/studio-documents', () => HttpResponse.json({ success: true, data: [], error: null })),
+  // A picture's page: its tree, its edits and its export. A test of the
+  // page gives its own picture; these answer a page that names none.
+  http.get('/api/db/:dbId/studio-documents/:id/tree', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.post('/api/db/:dbId/studio-documents/:id/edit', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.post('/api/db/:dbId/studio-documents/:id/save', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.get('/api/db/:dbId/studio-documents/:id/export', () => HttpResponse.json({
+    success: true, error: null,
+    data: { state: 'error', error: 'This export is not rendered. Ask for it first.', not_drawn: [], tools_unavailable: [], format: 'tiff' },
+  })),
+  http.post('/api/db/:dbId/studio-documents/:id/export', () => HttpResponse.json({
+    success: true, error: null,
+    data: { state: 'generating', not_drawn: [], tools_unavailable: [], stage: 'queued', format: 'tiff' },
+  }, { status: 202 })),
   // A database keeps its PSF Studio files in the default folder, which is
   // empty, unless a test says so.
   http.get('/api/db/:dbId/studio-home', ({ params }) => HttpResponse.json({ success: true, error: null, data: {

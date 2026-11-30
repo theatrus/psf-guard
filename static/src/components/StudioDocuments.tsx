@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
@@ -12,6 +13,7 @@ import { useAsyncImage } from '../hooks/useAsyncImage';
 import { studioLink } from '../utils/studioLink';
 import { useOpenInStudio } from '../utils/useOpenInStudio';
 import { PROCESSING_SETUPS_QUERY_KEY } from './defaultColorSetup';
+import { studioPicturePath } from './studioPicture/rows';
 
 function errorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiResponse<unknown>>(error)) {
@@ -152,6 +154,7 @@ interface StudioDocumentsProps {
  */
 export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDocumentsProps) {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const studio = useOpenInStudio(dbId, projectId);
   const serverOrigin = studio.origin;
   const targets = useQuery({
@@ -313,6 +316,15 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
                 )}
               </div>
               <div className="studio-document-actions">
+                <Link
+                  className="stack-preview-card-action"
+                  to={studioPicturePath(location.search, document.id, document.revision)}
+                  title={canWrite
+                    ? "Opens the picture's page: its tree, the server's render of each row, and the settings that need no canvas."
+                    : "Opens the picture's page: its tree and the server's render of each row."}
+                >
+                  Open in PSF Guard
+                </Link>
                 {serverOrigin && target !== undefined && (
                   <a
                     className="stack-preview-card-action"

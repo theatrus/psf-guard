@@ -1356,6 +1356,66 @@ mod tests {
         );
     }
 
+    /// A reader reads a picture's tree. An edit and a save of a picture on
+    /// the web are writes: an editor makes them, and a viewer does not.
+    #[test]
+    fn a_reader_reads_a_studio_picture_s_tree_and_an_editor_edits_and_saves_it() {
+        let picture = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0";
+        let tree = format!("{picture}/tree");
+        assert!(is_studio_document_path(&tree));
+        assert_eq!(
+            refusal(
+                &Method::GET,
+                &tree,
+                AccessRole::ReadOnly,
+                TokenScope::All,
+                false,
+                true
+            ),
+            None
+        );
+        for path in [format!("{picture}/edit"), format!("{picture}/save")] {
+            assert!(is_studio_document_path(&path));
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadOnly,
+                    TokenScope::All,
+                    false,
+                    true
+                ),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadWrite,
+                    TokenScope::All,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+            // A Studio token of a viewer saves nothing.
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadOnly,
+                    TokenScope::Studio,
+                    false,
+                    true
+                ),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+        }
+    }
+
     /// A reader reads a picture's render and its status; a draft render
     /// and an export are writes, which an editor's Studio token may make.
     #[test]

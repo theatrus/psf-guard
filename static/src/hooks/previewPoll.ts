@@ -62,7 +62,7 @@ export function descriptorKey(d: PreviewDescriptor): string {
     return JSON.stringify([d.kind, d.frameUuid, d.view, d.size, d.stretch]);
   }
   if (d.kind === 'studio_render') {
-    return JSON.stringify([d.kind, d.documentId, d.revision, d.size]);
+    return JSON.stringify([d.kind, d.documentId, d.revision ?? null, d.draft ?? null, d.place ?? null, d.size]);
   }
   return [
     d.kind,
