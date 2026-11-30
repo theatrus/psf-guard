@@ -432,6 +432,23 @@ Guard server keeps its link and can be saved back to that server.
 The format is described in
 [The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
 
+## Open a newer version from the server
+
+A picture on a PSF Guard server can be changed while it is open in Studio:
+on its page in PSF Guard, or in Studio on another computer. When Studio's
+window comes to the front, and every minute while it is there, Studio asks
+the server for the picture's newest revision.
+
+When the server has a newer revision, the top bar shows who saved it, such
+as **Changed in PSF Guard by ana** or **Changed on Dome PC by ana**, with
+**Open the newer version**. Studio does not replace the open picture.
+
+- Click **Open the newer version** to open the server's revision. Edits
+  made on this computer since the last save are discarded.
+- If you keep editing instead, the server refuses Studio's next save.
+  Studio keeps your edits on this computer and offers **Save as a copy**,
+  which saves them as a new document.
+
 ## Install catalogs and models
 
 PSF Studio calibrates colors against Gaia, plate solves a picture made

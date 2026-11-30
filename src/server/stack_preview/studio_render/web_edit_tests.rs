@@ -571,3 +571,45 @@ async fn a_save_writes_the_next_revision_with_the_base_revision_s_files() {
         serde_json::to_value(&files).unwrap()
     );
 }
+
+/// Where the browser tests' picture is, from the repository root.
+const E2E_DOCUMENT_PATH: &str = "static/e2e/fixtures/studio-document.json";
+/// Set to write the browser tests' picture again.
+const WRITE_E2E_DOCUMENT: &str = "PSF_GUARD_WRITE_E2E_STUDIO_DOCUMENT";
+
+/// The picture `static/e2e/studio-picture.spec.ts` saves to its server is
+/// a document this build reads, with a layer to change and an input whose
+/// steps make the tree long enough to scroll. Rewrite it with
+/// `PSF_GUARD_WRITE_E2E_STUDIO_DOCUMENT=1 cargo test -p psf-guard --lib e2e_picture`.
+#[test]
+fn the_e2e_picture_is_a_document_this_build_reads() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(E2E_DOCUMENT_PATH);
+    if std::env::var_os(WRITE_E2E_DOCUMENT).is_some() {
+        let (document, _) = crate::studio::apply_edits(
+            &document(),
+            vec![crate::studio::EditCommand::AddPictureStep {
+                operation: crate::studio::step_operations::TONE.to_string(),
+                step: None,
+                layer: None,
+            }],
+        )
+        .unwrap();
+        let mut text = document.to_json();
+        text.push('\n');
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{E2E_DOCUMENT_PATH} cannot be read: {error}"));
+    let document = Document::from_json(&text).unwrap_or_else(|error| {
+        panic!(
+            "{E2E_DOCUMENT_PATH} is not a document this build reads: {error}. Rewrite it with \
+             {WRITE_E2E_DOCUMENT}=1 cargo test -p psf-guard --lib e2e_picture"
+        )
+    });
+    let rows = web_edit::rows_of(&document, &std::collections::HashMap::new());
+    assert_eq!(rows[0].name, "Final picture");
+    assert!(rows.iter().any(|row| row.name == "Tone and color"));
+    assert!(rows.len() > 12, "{}", rows.len());
+    assert!(rows.iter().any(|row| row.edit.blend.is_some()));
+}

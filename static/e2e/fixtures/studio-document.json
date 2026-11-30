@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "name": "M 27",
+  "stages": [
+    {
+      "kind": "sources",
+      "steps": [
+        {
+          "id": "2f3897a7-0425-48ff-b0ef-444247f1a7e8",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Channel stack",
+          "accepts": "linear",
+          "settings": null,
+          "mask": null,
+          "band": "ha"
+        },
+        {
+          "id": "a08d10f9-0039-4bf5-90b4-2504c82cb9d3",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Channel stack",
+          "accepts": "linear",
+          "settings": null,
+          "mask": null,
+          "band": "oiii"
+        }
+      ],
+      "layers": [],
+      "junction": {
+        "state": "computed"
+      }
+    },
+    {
+      "kind": "linear",
+      "steps": [
+        {
+          "id": "25d86ecc-9e15-41c7-97f8-6b70a2b2ce05",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Inputs follow their channel cards",
+          "accepts": "linear",
+          "settings": "channels",
+          "mask": null
+        },
+        {
+          "id": "bb8c62b7-8567-4e60-a859-24daddfc4858",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Background extraction",
+          "accepts": "linear",
+          "settings": {
+            "config": {
+              "border_fraction": 0.03,
+              "fit_rejection_iterations": 3,
+              "fit_rejection_sigma": 3,
+              "model": {
+                "allow_radial_basis": false,
+                "kind": "automatic",
+                "max_control_points": 192,
+                "max_degree": 2,
+                "minimum_improvement": 0.08,
+                "rbf_smoothing": 0.01,
+                "ridge": 1e-8
+              },
+              "sample_radius": null,
+              "sample_rejection_sigma": 3.5,
+              "samples_per_axis": 12,
+              "search_steps": 4
+            },
+            "correction_mode": "subtract",
+            "protect_catalog_emission": true,
+            "strength": 1
+          },
+          "mask": null
+        },
+        {
+          "id": "65639fa3-1aea-4570-8d68-0e1ae7638a5d",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Color calibration",
+          "accepts": "linear",
+          "settings": {
+            "enabled": true,
+            "neutralize_background": true,
+            "white_reference": "solar"
+          },
+          "mask": null
+        }
+      ],
+      "layers": [],
+      "junction": {
+        "state": "computed"
+      }
+    },
+    {
+      "kind": "stretch",
+      "steps": [
+        {
+          "id": "a76202d5-234d-45fd-8047-7230e9243d28",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "ha"
+        },
+        {
+          "id": "c2f553f0-b9f3-4dba-b35d-5532e80aaa1f",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "oiii"
+        },
+        {
+          "id": "89a2ac1a-c323-46ed-9279-783924f0901a",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "blue"
+        },
+        {
+          "id": "e209d5ab-8c4a-4d8a-bb55-38c3123cf8cb",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "green"
+        },
+        {
+          "id": "a1627f26-e6bf-4450-b4cb-e5e5993f86de",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "luminance"
+        },
+        {
+          "id": "04dff82b-b537-4749-931c-b65f2cc3eee9",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "red"
+        },
+        {
+          "id": "2e384a3a-a15c-4122-b6f9-4f07b5c91d5a",
+          "enabled": true,
+          "kind": "operation",
+          "operation": "Stretch",
+          "accepts": "linear",
+          "settings": {
+            "color_strategy": "linked",
+            "model": {
+              "aggressiveness": 0.5,
+              "contrast_recovery": 0.0,
+              "core_compression": 0.7,
+              "core_scale": 12.0,
+              "core_threshold": 100.0,
+              "dynamic_range_compression": 0.0,
+              "headroom": 2.0,
+              "knee": 0.75,
+              "lightness_mask": true,
+              "saturation_amount": 0.0,
+              "saturation_boost": 0.5,
+              "scale_separation": 256,
+              "sky_floor": 0.0,
+              "target_background": 0.15,
+              "type": "layered-hdr"
+            }
+          },
+          "mask": null,
+          "band": "sii"
+        }
+      ],
+      "layers": [],
+      "junction": {
+        "state": "computed"
+      }
+    },
+    {
+      "kind": "combine",
+      "steps": [],
+      "layers": [
+        {
+          "id": "d8543b50-0b3a-4729-995e-0c0b0ee96cd2",
+          "name": "OIII as teal",
+          "source": {
+            "from": "band",
+            "band": "oiii"
+          },
+          "visible": true,
+          "opacity": 1.0,
+          "blend": "add",
+          "color": [
+            0.0,
+            1.0,
+            1.0
+          ],
+          "steps": [],
+          "mask": null,
+          "slot": "oiii"
+        },
+        {
+          "id": "b7839966-e8db-4490-9193-594c7542544a",
+          "name": "Ha as red",
+          "source": {
+            "from": "band",
+            "band": "ha"
+          },
+          "visible": true,
+          "opacity": 1.0,
+          "blend": "add",
+          "color": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "steps": [],
+          "mask": null,
+          "slot": "ha"
+        },
+        {
+          "id": "adba0072-bb9b-49e8-b0c3-5da9e6f1cf3a",
+          "name": "Tone and color",
+          "source": {
+            "from": "adjust",
+            "step": {
+              "id": "e5adff25-f3fc-4326-a3bd-49945599d7a6",
+              "enabled": true,
+              "kind": "operation",
+              "operation": "Tone and color",
+              "accepts": "display",
+              "settings": {
+                "blacks": 0.0,
+                "clarity": 0.0,
+                "contrast": 0.0,
+                "dehaze": 0.0,
+                "exposure": 0.0,
+                "highlights": 0.0,
+                "saturation": 0.0,
+                "shadows": 0.0,
+                "texture": 0.0,
+                "vibrance": 0.0,
+                "whites": 0.0
+              },
+              "mask": null
+            }
+          },
+          "visible": true,
+          "opacity": 1.0,
+          "blend": "normal",
+          "color": null,
+          "steps": [],
+          "mask": null
+        }
+      ],
+      "junction": {
+        "state": "computed"
+      }
+    },
+    {
+      "kind": "finish",
+      "steps": [],
+      "layers": [],
+      "junction": {
+        "state": "computed"
+      }
+    },
+    {
+      "kind": "export",
+      "steps": [],
+      "layers": [],
+      "junction": {
+        "state": "computed"
+      }
+    }
+  ],
+  "masks": [],
+  "palette": {
+    "name": "HOO",
+    "inputs": {
+      "ha": "ha",
+      "oiii": "oiii"
+    }
+  }
+}

@@ -679,6 +679,16 @@ allows:
 - **A save that started from an older revision** gets 409. Studio keeps the
   person's edits and offers **Save as a copy** or **Open the newer version**,
   which discards this computer's unsaved changes after a confirmation.
+- **A revision saved elsewhere while a picture is open in Studio** is
+  found before the next save. When Studio's window comes to the front, and
+  every minute while it is there (`follow_newer_revision`, on the tick the
+  server save runs on), Studio reads the document's record on its own
+  thread. A newest revision after the link's is kept as
+  `ServerSave::newer`, and the top bar shows `NewerRevision::line()`:
+  “Changed in PSF Guard by ana” for a revision whose `saved_from` is
+  `PSF Guard web`, “Changed on Dome PC by ana” otherwise, with **Open the
+  newer version**. Studio does not replace the open picture. A check that
+  cannot reach the server changes nothing and is made again later.
 - The document list shows when a document was saved from another computer in
   the last few minutes, so two people see that they are both editing it.
   The server does not lock documents.
@@ -932,6 +942,103 @@ with its record and sources is 2.3 GB. A render from the prepared store
 takes 2 s. Peak memory of the whole run, a FITS export and a preview, is
 4.6 GB. `a_real_picture_is_prepared_and_rendered` in
 `studio_render/tests.rs` repeats it on any folder of stack files.
+
+#### Editing a picture on the web (built 2026-11-29)
+
+PSF Guard's page for a picture (`static/src/components/StudioPicture.tsx`,
+at `/studio-picture/{id}`) shows the picture's tree, the server's render
+of the selected row, and the row's controls. The owner's decisions: the
+web edits what needs no canvas tool; the tree has the rows PSF Studio's
+has, in the same order; a web edit is saved on an explicit **Save** as a
+new revision; nothing locks, and a save from an older revision gets the
+409 a save from PSF Studio gets.
+
+**The edit commands.** `crates/psf-studio-core/src/studio/edit.rs` has
+every edit the web makes, as `EditCommand`, and `apply_edits(document,
+commands)` applies them to a copy through the document's own methods:
+
+| Command | What it does |
+|---|---|
+| `set_step_setting { step, path, value }` | Sets the control at `path` of a step: see [One control schema](#one-control-schema-for-studio-and-the-web-2026-11-29). |
+| `set_step_enabled`, `set_step_opacity` | A step on or off; the opacity of a step of a layer or of the picture. |
+| `set_layer_enabled`, `set_layer_opacity`, `set_layer_blend` | A layer or a group shown, its opacity, how it blends. |
+| `add_picture_step { operation, step?, layer? }` | Adds one of `addable_picture_steps()` on top of every layer with `starting_settings`. |
+| `remove_picture_step { step }` | Removes such a step. |
+| `set_hdr`, `set_headroom`, `set_knee` | The picture's HDR switch, headroom and knee. |
+| `choose_recipe`, `choose_palette` | One of the recipes or palettes the inputs can fill. |
+| `set_range_mask { of, from?, to?, softness? }` | The numbers of a mask by brightness. |
+
+A number is held to its control's range. A command that does not apply is
+refused with the reason, and then no command of the request is applied.
+`EditCommand::from_json` refuses a command that is not in the list and
+names the commands there are and what PSF Studio edits (`EDITOR_ONLY`).
+A recipe that shows stars is refused when the picture has no stars input:
+PSF Studio adds the star removal tool and runs it.
+
+The same commands applied to the same document make the same document: a
+command that adds a step is answered with the ids it made, and applying
+it again with those ids makes the same step.
+
+PSF Studio's control socket has commands of its own for some of these
+edits (`set_step`, `set_layer`, `set_headroom`, `use_recipe`,
+`remove_step`). They also change what the window selects and start tools,
+so they still call the document's methods themselves and not
+`apply_edits`. The inspector's blend menu and its first-stretch test call
+the methods the commands use (`Document::set_layer_blend`,
+`Document::is_first_stretch`).
+
+**The routes**, in `src/server/stack_preview/studio_render/web_edit.rs`:
+
+- `GET …/{id}/tree?revision=|draft=` answers the rows of `tree_rows` with
+  every input open; the page folds an input's rows. Each row has its name
+  and words (`Row::name`, `Row::words` in `row_text.rs`, which PSF
+  Studio's tree shows too), the place the render route takes for it, and
+  what it can set: the ids of the controls it shows with their values
+  (`shown_controls`, `control_value`), its opacity and blend, the numbers
+  of its mask by brightness, the picture's HDR settings, and what PSF
+  Studio edits of it. A step whose tool the server cannot run, or has not
+  run yet, has a note. The picture's recipes and palettes are listed with
+  the one in use. 200; 404 for a picture, a revision or a draft the server
+  does not have; 400 for an id that is not one.
+- `POST …/{id}/edit { base: {revision}|{draft}, commands }` applies the
+  commands to the base and keeps the result as a draft in the store the
+  render route's drafts are in, so the render, tree and save routes take
+  its hash. It answers the hash, the commands as applied, the draft's tree
+  and the keys of the rows that changed. It saves and renders nothing: the
+  page asks the render route for the draft. 200; 400 with the reason for a
+  refused command; 404 for a draft the server has forgotten.
+- `POST …/{id}/save { draft, base_revision }` saves the draft through
+  `StudioDocuments::save` as the revision after `base_revision`, by the
+  signed-in user, with `saved_from` `PSF Guard web`
+  (`studio_documents::SAVED_FROM_WEB`). 200 with the record; 409 with the
+  record as it is when another save arrived first; 404 for a forgotten
+  draft.
+
+The tree is a read. An edit and a save are writes, which the auth
+middleware allows an editor.
+
+**A web save keeps the revision's files.** A revision lists the files it
+uses: the picture's history, the files its layers show and a file an
+editor saved. The store deletes a file no revision uses. The web page
+changes none of these files, so the save route gives the new revision the
+`files` list of the base revision, unchanged.
+`a_save_writes_the_next_revision_with_the_base_revision_s_files` holds
+this.
+
+**Drafts.** The server keeps a picture's last four drafts in memory. The
+page keeps the commands it has applied since the saved revision. When the
+server answers 404 for a draft, the page posts those commands again with
+the revision as their base, which makes the same draft under the same
+hash, and goes on.
+
+**The page.** A slider that moves sends its last value once it has rested
+for a quarter of a second, and requests go one at a time, each from the
+draft the one before made. The picture is drawn through the shared preview
+poller with a `studio_render` descriptor that names the draft and the
+place. The picture rendered before stays on screen until the new one has
+loaded. A draft that changes only layers, the picture's steps or the HDR
+settings reuses the prepared store; one that changes an input's step
+prepares the store again.
 
 #### Parity: what is guaranteed, and which tests hold it
 
@@ -3449,6 +3556,77 @@ already exist do not change; only a stretch a person adds starts as
 Layered, HDR. PSF Guard's previews and color builds are SDR, so
 `StackStretchRequest::config()` runs a Layered, HDR model with a headroom
 of 0, as the canvas does with HDR off.
+
+### One control schema for Studio and the web (2026-11-29)
+
+The controls a person sets without a canvas tool are listed once, in
+`crates/psf-studio-core/src/studio/controls.rs`. PSF Studio's inspector
+and PSF Guard's page for a picture both read it, so a control has one
+label and one range.
+
+- `step_controls(operation)` lists an operation's controls, or says why it
+  has none (`StepControls::NoControls`). A control has an id, the key path
+  of its setting (as `step_setting` takes one), a label, a heading, a kind
+  and the conditions it is shown under.
+- The kinds are a slider (`min`, `max`, `step`, the decimals and unit its
+  value is shown with, whether it moves by ratio, whether it is a
+  percentage), a choice (its values and labels) and a switch.
+- A control is shown when every one of its conditions holds: another
+  control of the step has, or has not, one of some values; a slider is
+  above a value; a switch is on; the picture is HDR; the step is its
+  input's first Stretch step. A choice can have conditions too: a layered
+  stretch is offered only for an input's first Stretch step.
+- `layer_controls()`, `opacity_control()`, `picture_controls()` and
+  `range_mask_controls()` list a layer's controls, a step's opacity, the
+  picture's HDR controls and the numbers of a mask by brightness.
+- `shown_controls(operation, settings, context)` gives the controls a step
+  shows now, `control_value` the value each shows, and `set_control` the
+  step's settings after one is set. `set_control` writes a setting as the
+  inspector's sliders write it: a stretch of another kind starts with that
+  kind's values, a generalized hyperbolic stretch stays in the order Seiza
+  asks for, a Deconvolution step is written whole, and the narrowband
+  balance starts with Seiza's values when it is turned on.
+
+The tables PSF Studio's sliders read are in the same file and nowhere
+else: `STRETCHES`, `stretch_settings`, `amount_range`, `BALANCE_CONTROLS`,
+`DECONVOLUTION_SETTINGS`, `COLOR_STRATEGIES`, `CURVE_CHANNELS`,
+`MIXER_GROUPS`, `GRADING_GROUPS`, `HEADROOM`, `HDR_KNEE`, the range mask's
+limits, and `PICTURE_STEPS`. `psf-studio-scene` re-exports them under the
+names the inspector used, so the inspector's code did not change where it
+reads a table. Where Seiza has a table of its own (Tone and color, the
+color mixer and grading, the multiscale steps, a tone curve's regions),
+the schema is built from Seiza's and holds no copy. Background
+extraction's method and model settings come from
+`psf_studio_core::background_method`.
+
+No label changed. The inspector's labels that were written in its own
+code (Opacity, Blend, Channels, Sky floor, the core compression's Amount,
+Threshold and Size, and From, To and Softness) are now read from the
+schema, with the same words.
+
+`every_operation_has_controls_or_a_reason_for_none` fails when an
+operation of `STEP_OPERATIONS` has neither controls nor a reason, and
+`a_new_step_s_values_are_within_their_sliders` when a new step's value is
+outside its slider.
+
+The web reads the schema from `static/src/generated/stepControls.json`,
+which `src/web_step_defaults.rs` writes from `control_schema()` with the
+step defaults file. `the_committed_step_controls_match_the_core` fails
+when the committed file differs, and the same command rewrites both:
+
+```bash
+PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults
+```
+
+The frontend reads the file only through `static/src/api/stepControls.ts`.
+The server lists, for each row, the ids of the controls the row shows and
+their values; the page draws each from its entry in the file and does not
+evaluate the conditions. To give a step a control, add it to
+`step_controls`, teach `set_control` how the setting is written if it is
+not a plain value at its key path, and rewrite the file. Do not write a
+label or a range in the inspector or in a component.
+
+The schema has no color control. A layer's color is set in PSF Studio.
 
 ### Output stretches (2026-11-26)
 

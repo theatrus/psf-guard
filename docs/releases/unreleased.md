@@ -839,3 +839,17 @@
   more things the picture is without: a step from a newer PSF Studio that
   this version does not know, and an **Output stretch** set to a layered
   stretch, which is drawn only as an input's Stretch step.
+- A PSF Studio picture has a page in PSF Guard. **Open in PSF Guard**
+  beside a document under **Stacks** shows the picture's tree in PSF
+  Studio's order, the server's render of the row you select, and that row's
+  controls. An editor can change what needs no canvas: a step's settings,
+  a step or a layer on or off, a layer's opacity and blend, HDR with its
+  headroom and knee, the recipe and the palette, the numbers of a mask by
+  brightness, and adding or removing a step of the whole picture. **Save**
+  writes the next revision, **Discard changes** returns to the saved one,
+  and **Export** writes the picture as a file. The crop, healing, painted
+  masks, file layers and a tone curve's points stay in PSF Studio.
+- PSF Studio says when the server has a newer revision of the open
+  picture. The top bar shows who saved it, such as **Changed in PSF Guard
+  by ana**, with **Open the newer version**. Studio does not replace the
+  open picture by itself.
