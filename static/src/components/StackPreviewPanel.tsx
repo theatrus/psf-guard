@@ -1121,6 +1121,10 @@ export default function StackPreviewPanel({
         )}
         {activeJob?.error && <div className="stack-preview-message error">{activeJob.error}</div>}
 
+        {/* A picture is the finished work, so the pictures come before the
+            color stacks they were made from. */}
+        <StudioDocuments dbId={dbId} projectId={projectId} canWrite={canWrite} targetId={scopedTarget} />
+
         <StackColorPreviewPanel
           dbId={dbId}
           projectId={projectId}
@@ -1131,8 +1135,6 @@ export default function StackPreviewPanel({
           onOpenImage={onOpenImage}
           targetId={scopedTarget}
         />
-
-        <StudioDocuments dbId={dbId} projectId={projectId} canWrite={canWrite} />
 
         {displayKeys.length > 0 && (
           <div

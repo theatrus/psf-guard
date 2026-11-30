@@ -657,9 +657,14 @@ new name the next time it saves or opens the document.
 
 ### A project's Studio documents
 
-A project's stacks page lists its **PSF Studio documents** under **Stacks**:
-each document's name and preview, last revision, who saved it and when, and
-its exports, which you can download. **Open in PSF Studio** opens that
+A project's stacks page lists its **PSF Studio documents** under **Stacks**,
+above the color stacks. The documents are grouped by target, in the
+project's target order, with each target's newest save first. A document
+whose target is not in the project is listed last, under **Pictures with no
+target in this project**. When the page shows one target, the list shows
+that target's documents only. Each document shows its name and preview,
+last revision, who saved it and when, and its exports, which you can
+download. **Open in PSF Studio** opens that
 document, and **Open in PSF Guard** opens its page in the browser: see
 [A picture's page](#a-pictures-page).
 An editor also has:

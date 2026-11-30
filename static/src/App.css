@@ -7532,7 +7532,17 @@
   margin: 0;
 }
 
-.studio-documents > ul,
+.studio-document-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.studio-document-group h5 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.studio-document-group > ul,
 .studio-document-exports {
   margin: 0;
   padding: 0;

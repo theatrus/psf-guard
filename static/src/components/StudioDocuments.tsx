@@ -14,6 +14,7 @@ import { studioLink } from '../utils/studioLink';
 import { useOpenInStudio } from '../utils/useOpenInStudio';
 import { PROCESSING_SETUPS_QUERY_KEY } from './defaultColorSetup';
 import { studioPicturePath } from './studioPicture/rows';
+import { groupByTarget } from './studioDocumentGroups';
 
 function errorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiResponse<unknown>>(error)) {
@@ -145,6 +146,8 @@ interface StudioDocumentsProps {
   dbId: string;
   projectId: number;
   canWrite: boolean;
+  /** The target the page is scoped to. Only its pictures are listed. */
+  targetId?: number | null;
 }
 
 /**
@@ -152,7 +155,7 @@ interface StudioDocumentsProps {
  * exports, and **Open in PSF Studio**. An editor can save a document as a
  * Color processing setup or delete it.
  */
-export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDocumentsProps) {
+export default function StudioDocuments({ dbId, projectId, canWrite, targetId }: StudioDocumentsProps) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const studio = useOpenInStudio(dbId, projectId);
@@ -161,10 +164,6 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
     queryKey: ['studioDocumentTargets', dbId, projectId],
     queryFn: () => apiClient.getTargets(dbId, projectId),
   });
-  const targetNames = useMemo(
-    () => new Map((targets.data ?? []).map((target) => [target.id, target.name])),
-    [targets.data],
-  );
   const queryKey = ['studioDocuments', dbId, projectId];
   const documents = useQuery({
     queryKey,
@@ -215,15 +214,25 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
   if (documents.isError) {
     return <div className="status-message error">{errorMessage(documents.error)}</div>;
   }
-  const list = documents.data ?? [];
+  const list = (documents.data ?? []).filter(
+    (document) => targetId == null || document.target_id === targetId,
+  );
   if (list.length === 0) return null;
+  const groups = groupByTarget(list, targets.data ?? []);
 
   return (
     <section className="studio-documents" aria-label="PSF Studio documents">
       <h4>PSF Studio documents</h4>
       {studio.error && <span className="status-message error" role="alert">{studio.error}</span>}
+      {groups.map((group) => (
+      <section
+        key={group.key}
+        className="studio-document-group"
+        aria-label={group.target ?? 'Pictures with no target in this project'}
+      >
+      <h5>{group.target ?? 'Pictures with no target in this project'}</h5>
       <ul>
-        {list.map((document) => {
+        {group.documents.map((document) => {
           const target = document.target_id;
           return (
             <ServerRendered key={document.id} dbId={dbId} document={document}>
@@ -259,7 +268,6 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
                   <strong>{shownName(document.name)}</strong>
                 )}
                 <span className="muted">
-                  {target !== undefined && targetNames.get(target) ? `${targetNames.get(target)} · ` : ''}
                   Revision {document.revision}, {savedBy(document)} on {formatDate(document.saved_at)}
                 </span>
                 {server.notDrawn.length > 0 && (
@@ -379,6 +387,8 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
           );
         })}
       </ul>
+      </section>
+      ))}
     </section>
   );
 }
