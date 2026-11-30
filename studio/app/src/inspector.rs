@@ -19,18 +19,20 @@ use crate::studio_model::{
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
-/// The steps offered on the combined picture.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = [
-    (flow_operations::OUTPUT_STRETCH, Accepts::Display),
-    (crate::tone_step::OPERATION, Accepts::Display),
-    (crate::tone_curve_step::OPERATION, Accepts::Display),
-    (crate::color_steps::MIXER, Accepts::Display),
-    (crate::color_steps::GRADING, Accepts::Display),
-    (crate::multiscale_step::HDR, Accepts::Display),
-    (crate::multiscale_step::TO_SDR, Accepts::Display),
-    ("Curves", Accepts::Display),
-    ("Saturation", Accepts::Display),
-];
+/// The steps offered on the combined picture: the core crate's list, which
+/// PSF Guard's web page offers too.
+pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = crate::studio_model::PICTURE_STEPS;
+
+/// The label of a layer's or a step's opacity, as the core crate has it.
+fn opacity_label() -> String {
+    crate::studio_model::opacity_control().label
+}
+
+/// The label of one number of a mask by brightness, as the core crate has
+/// it.
+fn range_label(id: &str) -> String {
+    crate::studio_model::control_label(&crate::studio_model::range_mask_controls(), id)
+}
 
 fn column() -> gpui::Div {
     div().flex().flex_col().gap_1()
@@ -340,7 +342,7 @@ impl Studio {
                 matches!(stage, StageKind::Combine | StageKind::Finish),
                 |pane| {
                     pane.child(self.labelled_slider(
-                        format!("Opacity {:.0}%", step.opacity * 100.0),
+                        format!("{} {:.0}%", opacity_label(), step.opacity * 100.0),
                         SliderId::Opacity,
                         step.opacity,
                         cx,
@@ -425,23 +427,11 @@ impl Studio {
             .to_string();
         // Whether this is the first Stretch step of its input: the one
         // that reads the input as stacked.
-        let band = self
-            .document
-            .step(id)
-            .and_then(|(_, step)| step.band.clone());
-        let first = self
-            .document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .find(|other| {
-                other.enabled && other.kind.name() == flow_operations::STRETCH && other.band == band
-            })
-            .is_none_or(|first| first.id == id);
+        let first = output || self.document.is_first_stretch(id);
         // A layered stretch reads maps of the input as stacked. An output
         // stretch is drawn from samples of the picture, and a later Stretch
         // step from what the one before it left, so neither offers one.
-        let layered = |name: &str| matches!(name, "layered" | "layered-hdr");
+        let layered = crate::studio_model::is_layered_stretch;
         let kinds = STRETCHES
             .iter()
             .enumerate()
@@ -522,7 +512,13 @@ impl Studio {
             let floor = super::panes::sky_floor(settings);
             block = block
                 .child(self.labelled_slider(
-                    format!("Sky floor {floor:.2}"),
+                    format!(
+                        "{} {floor:.2}",
+                        crate::studio_model::step_control_label(
+                            flow_operations::STRETCH,
+                            crate::studio_model::SKY_FLOOR
+                        )
+                    ),
                     SliderId::SkyFloor,
                     (floor / MAX_SKY_FLOOR) as f32,
                     cx,
@@ -543,10 +539,16 @@ impl Studio {
         if !output && !kind.starts_with("layered") && first {
             let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::panes::CORE_THRESHOLD;
+            let core_label = |key: &str| {
+                crate::studio_model::step_control_label(
+                    flow_operations::STRETCH,
+                    &format!("{}/{key}", crate::studio_model::CORE_COMPRESSION),
+                )
+            };
             block = block
                 .child(Self::heading("Core compression"))
                 .child(self.labelled_slider(
-                    format!("Amount {:.2}", core.amount),
+                    format!("{} {:.2}", core_label("amount"), core.amount),
                     SliderId::CoreAmount,
                     core.amount as f32,
                     cx,
@@ -554,13 +556,13 @@ impl Studio {
                 .when(core.amount > 0.0, |block| {
                     block
                         .child(self.labelled_slider(
-                            format!("Threshold {:.0}σ", core.threshold),
+                            format!("{} {:.0}σ", core_label("threshold"), core.threshold),
                             SliderId::CoreThreshold,
                             ((core.threshold / low).ln() / (high / low).ln()) as f32,
                             cx,
                         ))
                         .child(self.labelled_slider(
-                            format!("Size {:.0} px", core.scale),
+                            format!("{} {:.0} px", core_label("scale"), core.scale),
                             SliderId::CoreScale,
                             (core.scale.ln() / 256f64.ln()) as f32,
                             cx,
@@ -866,13 +868,9 @@ impl Studio {
             crate::studio_model::filled_settings(flow_operations::OUTPUT_STRETCH, settings);
         let current = filled["color_strategy"].as_str().unwrap_or_default();
         let mut choices = Self::segmented();
-        for (index, (strategy, label)) in [
-            ("linked", "Linked"),
-            ("unlinked", "Each channel"),
-            ("luminance-preserving", "Luminance"),
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, (strategy, label)) in crate::studio_model::COLOR_STRATEGIES
+            .into_iter()
+            .enumerate()
         {
             let settings = settings.clone();
             choices = choices.child(Self::act(
@@ -890,7 +888,10 @@ impl Studio {
         // The three choices do not fit beside a label, so they have a line
         // of their own.
         column()
-            .child(Self::heading("Channels"))
+            .child(Self::heading(crate::studio_model::step_control_label(
+                flow_operations::OUTPUT_STRETCH,
+                "color_strategy",
+            )))
             .child(choices)
             .children(Self::help(
             "Linked: one curve stretches red, green and blue. Each channel: Seiza resolves a separate curve for red, green and blue, which neutralizes a colored background. Luminance: one curve stretches the brightness and each pixel keeps its color.",
@@ -1401,7 +1402,7 @@ impl Studio {
                     ))
             })
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -1540,7 +1541,10 @@ impl Studio {
 
     /// The blend modes, with the layer's own marked.
     fn blend_block(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> gpui::Div {
-        Self::field("Blend", self.blend_menu(layer, cx))
+        Self::field(
+            crate::studio_model::control_label(&crate::studio_model::layer_controls(), "blend"),
+            self.blend_menu(layer, cx),
+        )
     }
 
     /// Whether the canvas shows the stack up to the selected layer, or
@@ -1672,7 +1676,7 @@ impl Studio {
                 "Drag a layer onto the group, or into the gap under one of its layers, to add it. Drag it out to remove it.",
             ))
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -2085,13 +2089,18 @@ impl Studio {
         match mask {
             Some(MaskRecord::Range { low, high, feather }) => {
                 let to = if *high >= super::panes::RANGE_BRIGHTEST {
-                    "To the brightest".to_string()
+                    format!("{} the brightest", range_label("high"))
                 } else {
-                    format!("To {high:.2}")
+                    format!("{} {high:.2}", range_label("high"))
                 };
                 column()
                     .child(
-                        self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx)
+                        self.labelled_slider(
+                            format!("{} {low:.2}", range_label("low")),
+                            SliderId::RangeLow,
+                            *low,
+                            cx,
+                        )
                             .children(self.pick_in_row(SliderId::RangeLow, 100, cx)),
                     )
                     .child(
@@ -2099,7 +2108,7 @@ impl Studio {
                             .children(self.pick_in_row(SliderId::RangeHigh, 101, cx)),
                     )
                     .child(self.labelled_slider(
-                        format!("Softness {feather:.2}"),
+                        format!("{} {feather:.2}", range_label("feather")),
                         SliderId::RangeFeather,
                         feather / super::panes::RANGE_MAX_FEATHER,
                         cx,
@@ -2192,7 +2201,7 @@ impl Studio {
             ))
             .children(slider)
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -2920,7 +2929,7 @@ impl Studio {
                 "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in its default app. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
             ))
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,

@@ -276,19 +276,22 @@ impl Scene {
 /// The adjustments offered in the Combine stage, for one layer or for the
 /// layers beneath: the name and what the canvas does.
 pub const ADJUSTMENTS: [(&str, Adjustment); 4] = [
-    ("Exposure", Adjustment::Exposure),
-    ("Curves", Adjustment::Curves),
-    ("Saturation", Adjustment::Saturation),
-    (GREEN_REDUCTION, Adjustment::GreenReduction),
+    (ADJUSTMENT_NAMES[0], Adjustment::Exposure),
+    (ADJUSTMENT_NAMES[1], Adjustment::Curves),
+    (ADJUSTMENT_NAMES[2], Adjustment::Saturation),
+    (ADJUSTMENT_NAMES[3], Adjustment::GreenReduction),
 ];
 
-/// The narrowband balance's settings a person moves: the key, its label,
-/// and its range.
-pub const BALANCE_CONTROLS: [(&str, &str, f64, f64); 3] = [
-    ("shadow_protection", "Shadow protection", 0.0, 1.0),
-    ("oiii_boost", "OIII boost", 0.25, 4.0),
-    ("sii_boost", "SII boost", 0.25, 4.0),
-];
+use crate::studio_model::{amount_key, ADJUSTMENT_NAMES};
+/// The tables of the controls a person sets, which the core crate holds
+/// for PSF Studio and for PSF Guard's web page: a label or a range is
+/// written once.
+pub use crate::studio_model::{
+    amount_range, ghs_hdr_value, is_hdr_setting, keep_stretch_valid, stretch_settings,
+    BALANCE_CONTROLS, CORE_THRESHOLD, DECONVOLUTION_SETTINGS, GHS_HEADROOM_START,
+    GHS_HEADROOM_STRENGTH, MAX_SKY_FLOOR, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION,
+    STRETCHES,
+};
 
 /// The adjustment that takes green down toward the brighter of red and
 /// blue, as a narrowband palette's green excess is taken out.
@@ -373,17 +376,6 @@ pub fn counted(count: usize, noun: &str) -> String {
     }
 }
 
-/// The settings of a Deconvolution step, as Seiza reads them: the setting,
-/// its label, and the ends of its slider. Seiza takes wider values than
-/// the sliders reach; these are the ones worth trying.
-pub const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
-    ("psf_fwhm_pixels", "Star width", 0.5, 12.0),
-    ("iterations", "Passes", 1.0, 30.0),
-    ("amount", "Amount", 0.0, 1.0),
-    ("noise_fraction", "Noise floor", 0.0, 0.02),
-    ("max_correction", "Max change", 1.0, 5.0),
-];
-
 /// A new Deconvolution step's settings: Seiza's conservative settings at
 /// the star width PSF Guard starts a stack's deconvolution with.
 pub fn new_deconvolution() -> serde_json::Value {
@@ -396,29 +388,6 @@ pub fn new_deconvolution() -> serde_json::Value {
 /// moves. `low` is for a setting with no number.
 pub fn deconvolution_value(settings: &serde_json::Value, key: &str, low: f64) -> f64 {
     crate::studio_model::step_setting(flow_operations::DECONVOLUTION, settings, key).unwrap_or(low)
-}
-
-/// The range of an operation's amount, for the operations the canvas draws.
-pub fn amount_range(operation: &str) -> Option<(f32, f32)> {
-    match operation {
-        "Exposure" => Some((-2.0, 2.0)),
-        "Curves" => Some((-1.0, 1.0)),
-        "Saturation" => Some((0.0, 2.0)),
-        GREEN_REDUCTION => Some((0.0, 1.0)),
-        flow_operations::BACKGROUND => Some((0.0, 1.0)),
-        flow_operations::STAR_STRETCH => Some((0.0, 8.0)),
-        _ => None,
-    }
-}
-
-/// The setting that holds an operation's amount. Background extraction
-/// keeps PSF Guard's settings, where the amount is `strength`.
-fn amount_key(operation: &str) -> &'static str {
-    if operation == flow_operations::BACKGROUND {
-        "strength"
-    } else {
-        "amount"
-    }
 }
 
 /// An operation's amount from its settings, or the amount a step of the
@@ -454,24 +423,6 @@ pub fn with_amount(
     serde_json::Value::Object(settings)
 }
 
-/// Seiza's stretches, as a person chooses between them: Seiza's name for
-/// the stretch, and a label. The two layered stretches need the whole
-/// image, so they are offered for an input, which PSF Guard stretches when
-/// it prepares the store, and not for an output stretch.
-pub const STRETCHES: [(&str, &str); 11] = [
-    ("auto-mtf", "Automatic midtones"),
-    ("median-anchor", "Median anchor"),
-    ("ghs", "Generalized hyperbolic"),
-    ("linear", "Linear"),
-    ("asinh", "Asinh"),
-    ("percentile-asinh", "Asinh, by percentiles"),
-    ("mtf", "Midtones"),
-    ("ht", "Histogram transformation"),
-    ("identity", "None"),
-    ("layered", "Layered"),
-    ("layered-hdr", "Layered, HDR"),
-];
-
 /// The step setting that holds the sky floor of a stretch with none of its
 /// own: beside the stretch's model, which Seiza reads, and which PSF Guard's
 /// settings leave out.
@@ -482,9 +433,6 @@ pub fn sky_floor(settings: &serde_json::Value) -> f64 {
     crate::studio_model::sky_floor(settings)
 }
 
-/// The core compression's threshold, from and to, in noise sigmas.
-pub const CORE_THRESHOLD: (f64, f64) = (5.0, 1000.0);
-
 /// The key of a stretch step's core compression, kept beside its model.
 pub const CORE_COMPRESSION: &str = crate::studio_model::CORE_COMPRESSION;
 
@@ -494,9 +442,6 @@ pub fn core_compression(settings: &serde_json::Value) -> Option<seiza_stretch::C
     let core = crate::studio_model::core_compression(settings);
     (core.amount > 0.0).then_some(core)
 }
-
-/// The highest sky floor, as the layered stretches' own goes.
-pub const MAX_SKY_FLOOR: f64 = 0.5;
 
 /// The stage that takes a stretched sky up to `floor` to black and stretches
 /// the range above it to reach white again: PixInsight's histogram
@@ -515,125 +460,6 @@ pub fn sky_floor_stage(floor: f64) -> Option<StretchModel> {
     })?
 }
 
-/// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
-/// picture's headroom, as Seiza names the setting: a brightness the stretch
-/// receives, between its black point (0) and its white point (1).
-pub const GHS_HEADROOM_START: &str = "headroom_start";
-
-/// The share of the picture's headroom, in stops, that the brightest sample
-/// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
-pub const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
-
-/// Whether `key` is one of a stretch's HDR settings, which have sliders
-/// only on an input's first Stretch step and only while the picture is HDR.
-pub fn is_hdr_setting(key: &str) -> bool {
-    key == GHS_HEADROOM_START || key == GHS_HEADROOM_STRENGTH
-}
-
-/// The value the slider of a generalized hyperbolic stretch's HDR setting
-/// `key` shows. A stretch with no **Headroom from** of its own leaves
-/// its SDR shape at the picture's `knee`, so the slider shows the
-/// brightness where the stretch's curve reaches that knee. **Headroom
-/// strength** is 1 until it is set.
-pub fn ghs_hdr_value(model: &serde_json::Value, key: &str, knee: f64) -> f64 {
-    if let Some(value) = model[key].as_f64() {
-        return value;
-    }
-    if key == GHS_HEADROOM_STRENGTH {
-        return 1.0;
-    }
-    let curve = serde_json::from_value::<StretchModel>(model.clone())
-        .ok()
-        .and_then(|model| {
-            seiza_stretch::StretchConfig {
-                model,
-                color_strategy: Default::default(),
-                max_analysis_samples: 1,
-            }
-            .resolve_explicit(1)
-            .ok()
-        })
-        .map(|plan| plan.curves()[0]);
-    match curve {
-        Some(seiza_stretch::ResolvedCurve::Ghs(ghs)) => ghs.input_at(knee),
-        // With no stretch factor the curve is linear between the black and
-        // white points, and reaches the knee at the knee.
-        _ => knee,
-    }
-}
-
-/// The settings of one of Seiza's stretches that a slider sets: Seiza's
-/// name for the setting, a label, and the range the slider covers.
-pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f64, f64)] {
-    match kind {
-        "layered" => &[
-            ("target_background", "Background", 0.05, 0.5),
-            ("aggressiveness", "Black point", 0.0, 1.0),
-            ("dynamic_range_compression", "Star cores", 0.0, 1.0),
-            ("contrast_recovery", "Contrast", 0.0, 1.0),
-            ("sky_floor", "Sky floor", 0.0, 0.5),
-        ],
-        "layered-hdr" => &[
-            ("target_background", "Background", 0.05, 0.5),
-            ("aggressiveness", "Black point", 0.0, 1.0),
-            ("contrast_recovery", "Contrast", 0.0, 1.0),
-            ("knee", "Knee", 0.5, 0.95),
-            ("core_compression", "Core compression", 0.0, 1.0),
-            ("core_threshold", "Core from, σ", 10.0, 500.0),
-            ("core_scale", "Core size, px", 2.0, 64.0),
-            ("sky_floor", "Sky floor", 0.0, 0.5),
-        ],
-        "auto-mtf" => &[
-            ("target_median", "Background", 0.05, 0.5),
-            ("shadows_clip", "Shadows clip", -5.0, 0.0),
-        ],
-        "median-anchor" => &[
-            ("target_median", "Background", 0.05, 0.5),
-            ("black_point_sigma", "Black point, σ", 0.5, 6.0),
-            ("curves_boost", "Curves boost", 0.0, 0.9),
-            ("hdr_amount", "Highlight compression", 0.0, 1.0),
-            ("hdr_knee", "Compress from", 0.3, 0.95),
-        ],
-        "ghs" => &[
-            ("stretch_factor", "Stretch factor", 0.0, 10.0),
-            ("local_intensity", "Local intensity", -5.0, 15.0),
-            ("symmetry_point", "Symmetry point", 0.0, 1.0),
-            ("protect_shadows", "Protect below", 0.0, 1.0),
-            ("protect_highlights", "Protect above", 0.0, 1.0),
-            ("black", "Black point", 0.0, 0.5),
-            ("white", "White point", 0.5, 1.0),
-            // The HDR settings: see `is_hdr_setting`.
-            (GHS_HEADROOM_START, "Headroom from", 0.0, 1.0),
-            (GHS_HEADROOM_STRENGTH, "Headroom amount", 0.0, 1.0),
-        ],
-        "linear" => &[
-            ("black", "Black point", 0.0, 0.5),
-            ("white", "White point", 0.5, 1.0),
-        ],
-        "asinh" => &[
-            ("black", "Black point", 0.0, 0.5),
-            ("white", "White point", 0.5, 1.0),
-            ("strength", "Strength", 1.0, 500.0),
-        ],
-        "percentile-asinh" => &[
-            ("black_percentile", "Black percentile", 0.0, 0.2),
-            ("white_percentile", "White percentile", 0.9, 1.0),
-            ("strength", "Strength", 1.0, 500.0),
-        ],
-        "mtf" => &[
-            ("shadows", "Shadows", 0.0, 0.5),
-            ("midtone", "Midtone", 0.01, 0.99),
-            ("highlights", "Highlights", 0.5, 1.0),
-        ],
-        "ht" => &[
-            ("shadows", "Shadows", 0.0, 0.5),
-            ("midtone", "Midtone", 0.01, 0.99),
-            ("highlights", "Highlights", 0.5, 1.0),
-        ],
-        _ => &[],
-    }
-}
-
 /// One of Seiza's stretches with the settings a new one starts with. The
 /// values are the core crate's, the one place that has them.
 pub fn new_stretch(kind: &str) -> serde_json::Value {
@@ -645,27 +471,6 @@ pub fn new_stretch(kind: &str) -> serde_json::Value {
 /// stores its kind alone. `low` is for a setting with no number.
 pub fn stretch_value(model: &serde_json::Value, key: &str, low: f64) -> f64 {
     crate::studio_model::stretch_setting(model, key).unwrap_or(low)
-}
-
-/// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
-/// `changed` moved: shadow protection at or below the symmetry point, and
-/// highlight protection at or above it.
-pub fn keep_stretch_valid(model: &mut serde_json::Value, changed: &str) {
-    if model["type"] != "ghs" {
-        return;
-    }
-    let value = |model: &serde_json::Value, key: &str| stretch_value(model, key, 0.0);
-    let symmetry = value(model, "symmetry_point");
-    match changed {
-        "protect_shadows" => model["protect_shadows"] = value(model, changed).min(symmetry).into(),
-        "protect_highlights" => {
-            model["protect_highlights"] = value(model, changed).max(symmetry).into()
-        }
-        _ => {
-            model["protect_shadows"] = value(model, "protect_shadows").min(symmetry).into();
-            model["protect_highlights"] = value(model, "protect_highlights").max(symmetry).into();
-        }
-    }
 }
 
 /// What the canvas does for an adjustment, by its name.
@@ -743,7 +548,13 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                     && output_stretch::config_of(settings)
                         .is_some_and(|config| !needs_image(&config.model)))
         }
-        _ => false,
+        // No step of the Sources or the Export stage is drawn, and a heal
+        // is no step of the Stretch stage.
+        (
+            StepKind::Operation { .. } | StepKind::Heal { .. },
+            StageKind::Sources | StageKind::Export,
+        )
+        | (StepKind::Heal { .. }, StageKind::Stretch) => false,
     }
 }
 
@@ -997,6 +808,13 @@ fn output_stretch_config(step: &StepRecord) -> Option<seiza_stretch::StretchConf
     }
 }
 
+/// What a picture lists for an Output stretch that is a layered stretch. A
+/// layered stretch reads maps of one input as stacked, so it is drawn only
+/// as an input's Stretch step, and neither the canvas nor a render draws
+/// it on the combined picture.
+pub const LAYERED_OUTPUT_STRETCH: &str =
+    "output stretch (a layered stretch is drawn only as an input's Stretch step)";
+
 /// What a Finish step reads besides itself, wherever it sits.
 struct StepContext<'a> {
     bands: &'a Bands,
@@ -1029,9 +847,7 @@ fn finish_kind(
                     output_stretch::NotDrawn::Refused(reason) => {
                         format!("output stretch ({reason})")
                     }
-                    output_stretch::NotDrawn::NeedsImage => {
-                        "output stretch (exports only)".to_string()
-                    }
+                    output_stretch::NotDrawn::NeedsImage => LAYERED_OUTPUT_STRETCH.to_string(),
                 });
                 None
             }
@@ -1077,9 +893,21 @@ fn finish_kind(
             operation,
             settings,
             ..
-        } => color_steps::finish_kind(operation, settings)
-            .or_else(|| multiscale_step::finish_kind(operation, settings))
-            .unwrap_or_else(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0))),
+        } => {
+            let kind = color_steps::finish_kind(operation, settings)
+                .or_else(|| multiscale_step::finish_kind(operation, settings))
+                .or_else(|| {
+                    (operation == "Curves")
+                        .then(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0)))
+                });
+            // `is_drawn` lets through only the operations above. One it
+            // lets through that none of them draws is listed, not drawn as
+            // another step.
+            if kind.is_none() {
+                omitted.push(format!("{operation} (no Finish step draws it)"));
+            }
+            kind?
+        }
     })
 }
 
@@ -1164,6 +992,11 @@ fn push_step_layer(
         return Pushed::Channels(parts.layers.len() - first);
     }
     if !is_drawn(StageKind::Finish, step, bands) {
+        // A layered stretch of the combined picture is drawn nowhere, so
+        // the picture says so.
+        if output_stretch_config(step).is_some_and(|config| needs_image(&config.model)) {
+            omitted.push(LAYERED_OUTPUT_STRETCH.to_string());
+        }
         return Pushed::Nothing;
     }
     // Every kind of mask on a layer is drawn: painted and shared here, a
@@ -1283,14 +1116,6 @@ fn draws_step_mask(mask: &Option<MaskRecord>) -> bool {
     )
 }
 
-/// The high end of a range mask that selects up to the brightest, however
-/// far above SDR white an HDR picture goes.
-pub const RANGE_BRIGHTEST: f32 = 1.0e6;
-/// Where the To slider means the brightest.
-pub const RANGE_TOP_POSITION: f32 = 0.995;
-/// The widest feather the Softness slider gives.
-pub const RANGE_MAX_FEATHER: f32 = 0.5;
-
 /// A record's range mask as Seiza draws it.
 fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMask> {
     match mask {
@@ -1299,7 +1124,7 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
             high: *high,
             feather: *feather,
         }),
-        _ => None,
+        Some(MaskRecord::Painted(_) | MaskRecord::Shared { .. }) | None => None,
     }
 }
 
@@ -1488,7 +1313,7 @@ fn mask_strokes(mask: &Option<MaskRecord>) -> Vec<Segment> {
             .drawn_strokes()
             .flat_map(|stroke| segments(&stroke))
             .collect(),
-        _ => Vec::new(),
+        Some(MaskRecord::Range { .. } | MaskRecord::Shared { .. }) | None => Vec::new(),
     }
 }
 
@@ -1599,7 +1424,7 @@ fn push_own_adjustments(
         // A shared mask is computed from its inputs.
         let behind = match &step.mask {
             Some(MaskRecord::Shared { mask, inverted }) => Some((*mask, *inverted)),
-            _ => None,
+            Some(MaskRecord::Painted(_) | MaskRecord::Range { .. }) | None => None,
         };
         if !draws_step_mask(&step.mask) && behind.is_none() {
             omitted.push(format!(
@@ -2323,7 +2148,12 @@ fn scene_sampled_at(
                         }
                         (channels, false)
                     }
-                    _ => continue,
+                    // A layer of an input, a group or an adjustment is no
+                    // image made beside the store.
+                    LayerSource::Band { .. }
+                    | LayerSource::Adjust { .. }
+                    | LayerSource::Adjustment { .. }
+                    | LayerSource::Group => continue,
                 };
                 if !made.visible || channels.is_empty() {
                     continue;
@@ -2466,7 +2296,12 @@ fn scene_sampled_at(
                     }
                     continue;
                 }
-                _ => continue,
+                // A layer with pixels of its own, or a group, adjusts
+                // nothing beneath it.
+                LayerSource::Band { .. }
+                | LayerSource::Step { .. }
+                | LayerSource::Group
+                | LayerSource::File { .. } => continue,
             };
             let Some(kind) = adjustment_kind(operation) else {
                 continue;
@@ -2992,7 +2827,7 @@ fn scene_sampled_at(
             Some(MaskRecord::Shared { mask, inverted }) => {
                 Some((at, *mask, *inverted, layer.name.clone()))
             }
-            _ => None,
+            Some(MaskRecord::Painted(_) | MaskRecord::Range { .. }) | None => None,
         })
         .chain(shared_wanted)
         .collect();

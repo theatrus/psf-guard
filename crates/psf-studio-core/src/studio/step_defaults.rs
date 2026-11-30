@@ -224,7 +224,7 @@ fn tidy(value: Value) -> Value {
 }
 
 /// A type as JSON, with its numbers as a person wrote them.
-fn written(settings: impl Serialize) -> Value {
+pub(super) fn written(settings: impl Serialize) -> Value {
     tidy(serde_json::to_value(settings).unwrap_or(Value::Null))
 }
 

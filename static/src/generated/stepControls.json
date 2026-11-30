@@ -1,0 +1,3152 @@
+{
+  "editor_only": [
+    "the crop and the rotation",
+    "healing",
+    "painting a mask",
+    "making a mask or an input",
+    "adding an input",
+    "a layer that shows a file",
+    "a reference image",
+    "a tone curve's points",
+    "the eyedropper"
+  ],
+  "generated": "Written from crates/psf-studio-core/src/studio/controls.rs by src/web_step_defaults.rs. Do not edit: run PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults",
+  "layer": [
+    {
+      "by_ratio": false,
+      "decimals": 2,
+      "id": "opacity",
+      "kind": "slider",
+      "label": "Opacity",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "opacity",
+      "percent": true,
+      "signed": false,
+      "step": 0.01
+    },
+    {
+      "choices": [
+        {
+          "label": "normal",
+          "value": "normal"
+        },
+        {
+          "label": "screen",
+          "value": "screen"
+        },
+        {
+          "label": "add",
+          "value": "add"
+        },
+        {
+          "label": "multiply",
+          "value": "multiply"
+        },
+        {
+          "label": "lighten",
+          "value": "lighten"
+        },
+        {
+          "label": "darken",
+          "value": "darken"
+        },
+        {
+          "label": "luminance",
+          "value": "luminance"
+        }
+      ],
+      "id": "blend",
+      "kind": "choice",
+      "label": "Blend",
+      "path": "blend"
+    }
+  ],
+  "picture": [
+    {
+      "id": "hdr",
+      "kind": "switch",
+      "label": "HDR",
+      "path": "hdr"
+    },
+    {
+      "by_ratio": false,
+      "decimals": 1,
+      "id": "headroom",
+      "kind": "slider",
+      "label": "Headroom",
+      "max": 4.0,
+      "min": 0.5,
+      "path": "headroom",
+      "shown_when": [
+        {
+          "id": "hdr",
+          "when": "control_on"
+        }
+      ],
+      "signed": false,
+      "step": 0.1,
+      "unit": "stops"
+    },
+    {
+      "by_ratio": false,
+      "decimals": 2,
+      "id": "hdr_knee",
+      "kind": "slider",
+      "label": "Knee",
+      "max": 0.95,
+      "min": 0.3,
+      "path": "hdr_knee",
+      "shown_when": [
+        {
+          "id": "hdr",
+          "when": "control_on"
+        }
+      ],
+      "signed": false,
+      "step": 0.01
+    }
+  ],
+  "picture_steps": [
+    "Exposure",
+    "Curves",
+    "Saturation",
+    "Green reduction",
+    "Output stretch",
+    "Tone and color",
+    "Tone curve",
+    "Color mixer",
+    "Color grading",
+    "Multiscale HDR",
+    "HDR to SDR"
+  ],
+  "range_brightest": 1000000.0,
+  "range_mask": [
+    {
+      "by_ratio": false,
+      "decimals": 2,
+      "id": "low",
+      "kind": "slider",
+      "label": "From",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "low",
+      "signed": false,
+      "step": 0.01
+    },
+    {
+      "by_ratio": false,
+      "decimals": 2,
+      "id": "high",
+      "kind": "slider",
+      "label": "To",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "high",
+      "signed": false,
+      "step": 0.01
+    },
+    {
+      "by_ratio": false,
+      "decimals": 2,
+      "id": "feather",
+      "kind": "slider",
+      "label": "Softness",
+      "max": 0.5,
+      "min": 0.0,
+      "path": "feather",
+      "signed": false,
+      "step": 0.01
+    }
+  ],
+  "step_opacity": {
+    "by_ratio": false,
+    "decimals": 2,
+    "id": "opacity",
+    "kind": "slider",
+    "label": "Opacity",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "opacity",
+    "percent": true,
+    "signed": false,
+    "step": 0.01
+  },
+  "steps": {
+    "Background extraction": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "strength",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "strength",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "choices": [
+            {
+              "label": "Surface",
+              "value": "Surface"
+            },
+            {
+              "label": "Multiscale",
+              "value": "Multiscale"
+            },
+            {
+              "label": "GraXpert",
+              "value": "GraXpert"
+            }
+          ],
+          "id": "method",
+          "kind": "choice",
+          "label": "Method",
+          "path": "method"
+        },
+        {
+          "by_ratio": true,
+          "decimals": 2,
+          "id": "config/model/scale",
+          "kind": "slider",
+          "label": "Scale",
+          "max": 0.5,
+          "min": 0.015625,
+          "path": "config/model/scale",
+          "shown_when": [
+            {
+              "any_of": [
+                "Multiscale"
+              ],
+              "id": "method",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "config/model/smoothness",
+          "kind": "slider",
+          "label": "Smoothness",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "config/model/smoothness",
+          "shown_when": [
+            {
+              "any_of": [
+                "Multiscale"
+              ],
+              "id": "method",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "config/model/protection",
+          "kind": "slider",
+          "label": "Object protection",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "config/model/protection",
+          "shown_when": [
+            {
+              "any_of": [
+                "Multiscale"
+              ],
+              "id": "method",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "tool/parameters/smoothing",
+          "kind": "slider",
+          "label": "Smoothing",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "tool/parameters/smoothing",
+          "shown_when": [
+            {
+              "any_of": [
+                "GraXpert"
+              ],
+              "id": "method",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Channel stack": {
+      "no_controls": "The step has no settings. Turn it on or off."
+    },
+    "Color calibration": {
+      "no_controls": "Color calibration has no settings in a picture. Turn the step on or off."
+    },
+    "Color grading": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "heading": "Shadows",
+          "id": "shadows_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 360.0,
+          "min": 0.0,
+          "path": "shadows_hue",
+          "signed": false,
+          "step": 1.0,
+          "unit": "°"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Shadows",
+          "id": "shadows_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "shadows_saturation",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Shadows",
+          "id": "shadows_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "shadows_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "heading": "Midtones",
+          "id": "midtones_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 360.0,
+          "min": 0.0,
+          "path": "midtones_hue",
+          "signed": false,
+          "step": 1.0,
+          "unit": "°"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Midtones",
+          "id": "midtones_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "midtones_saturation",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Midtones",
+          "id": "midtones_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "midtones_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "heading": "Highlights",
+          "id": "highlights_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 360.0,
+          "min": 0.0,
+          "path": "highlights_hue",
+          "signed": false,
+          "step": 1.0,
+          "unit": "°"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Highlights",
+          "id": "highlights_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "highlights_saturation",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Highlights",
+          "id": "highlights_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "highlights_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "heading": "Whole picture",
+          "id": "global_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 360.0,
+          "min": 0.0,
+          "path": "global_hue",
+          "signed": false,
+          "step": 1.0,
+          "unit": "°"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Whole picture",
+          "id": "global_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "global_saturation",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Whole picture",
+          "id": "global_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "global_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "blending",
+          "kind": "slider",
+          "label": "Blending",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "blending",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "balance",
+          "kind": "slider",
+          "label": "Balance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "balance",
+          "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Color mixer": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Red",
+          "id": "red_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "red_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Red",
+          "id": "red_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "red_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Red",
+          "id": "red_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "red_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Orange",
+          "id": "orange_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "orange_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Orange",
+          "id": "orange_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "orange_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Orange",
+          "id": "orange_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "orange_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Yellow",
+          "id": "yellow_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "yellow_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Yellow",
+          "id": "yellow_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "yellow_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Yellow",
+          "id": "yellow_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "yellow_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Green",
+          "id": "green_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "green_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Green",
+          "id": "green_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "green_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Green",
+          "id": "green_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "green_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Aqua",
+          "id": "aqua_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "aqua_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Aqua",
+          "id": "aqua_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "aqua_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Aqua",
+          "id": "aqua_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "aqua_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Blue",
+          "id": "blue_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "blue_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Blue",
+          "id": "blue_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "blue_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Blue",
+          "id": "blue_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "blue_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Purple",
+          "id": "purple_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "purple_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Purple",
+          "id": "purple_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "purple_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Purple",
+          "id": "purple_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "purple_luminance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Magenta",
+          "id": "magenta_hue",
+          "kind": "slider",
+          "label": "Hue",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "magenta_hue",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Magenta",
+          "id": "magenta_saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "magenta_saturation",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Magenta",
+          "id": "magenta_luminance",
+          "kind": "slider",
+          "label": "Luminance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "magenta_luminance",
+          "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Curves": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "amount",
+          "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Deconvolution": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "psf_fwhm_pixels",
+          "kind": "slider",
+          "label": "Star width",
+          "max": 12.0,
+          "min": 0.5,
+          "path": "psf_fwhm_pixels",
+          "signed": false,
+          "step": 0.1,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "iterations",
+          "kind": "slider",
+          "label": "Passes",
+          "max": 30.0,
+          "min": 1.0,
+          "path": "iterations",
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 4,
+          "id": "noise_fraction",
+          "kind": "slider",
+          "label": "Noise floor",
+          "max": 0.02,
+          "min": 0.0,
+          "path": "noise_fraction",
+          "signed": false,
+          "step": 0.0001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "max_correction",
+          "kind": "slider",
+          "label": "Max change",
+          "max": 5.0,
+          "min": 1.0,
+          "path": "max_correction",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Exposure": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 2.0,
+          "min": -2.0,
+          "path": "amount",
+          "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Green reduction": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "HDR to SDR": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "starts_at",
+          "kind": "slider",
+          "label": "Starts at",
+          "max": 0.98,
+          "min": 0.0,
+          "path": "starts_at",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "scale",
+          "kind": "slider",
+          "label": "Scale",
+          "max": 256.0,
+          "min": 4.0,
+          "path": "scale",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "detail",
+          "kind": "slider",
+          "label": "Detail",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "detail",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Inputs follow their channel cards": {
+      "no_controls": "The step has no settings. Turn it on or off."
+    },
+    "Multiscale HDR": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "starts_at",
+          "kind": "slider",
+          "label": "Starts at",
+          "max": 0.98,
+          "min": 0.0,
+          "path": "starts_at",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "scale",
+          "kind": "slider",
+          "label": "Scale",
+          "max": 256.0,
+          "min": 4.0,
+          "path": "scale",
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "detail",
+          "kind": "slider",
+          "label": "Detail",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "detail",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "into_headroom",
+          "kind": "slider",
+          "label": "Into headroom",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "into_headroom",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Narrowband balance and stars": {
+      "controls": [
+        {
+          "id": "balance",
+          "kind": "switch",
+          "label": "Balance",
+          "path": "balance"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Balance",
+          "id": "balance/shadow_protection",
+          "kind": "slider",
+          "label": "Shadow protection",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "balance/shadow_protection",
+          "shown_when": [
+            {
+              "id": "balance",
+              "when": "control_on"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Balance",
+          "id": "balance/oiii_boost",
+          "kind": "slider",
+          "label": "OIII boost",
+          "max": 4.0,
+          "min": 0.25,
+          "path": "balance/oiii_boost",
+          "shown_when": [
+            {
+              "id": "balance",
+              "when": "control_on"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Balance",
+          "id": "balance/sii_boost",
+          "kind": "slider",
+          "label": "SII boost",
+          "max": 4.0,
+          "min": 0.25,
+          "path": "balance/sii_boost",
+          "shown_when": [
+            {
+              "id": "balance",
+              "when": "control_on"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Noise reduction": {
+      "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."
+    },
+    "Other settings": {
+      "no_controls": "The step has no settings. Turn it on or off."
+    },
+    "Output stretch": {
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "Automatic midtones",
+              "value": "auto-mtf"
+            },
+            {
+              "label": "Median anchor",
+              "value": "median-anchor"
+            },
+            {
+              "label": "Generalized hyperbolic",
+              "value": "ghs"
+            },
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Asinh",
+              "value": "asinh"
+            },
+            {
+              "label": "Asinh, by percentiles",
+              "value": "percentile-asinh"
+            },
+            {
+              "label": "Midtones",
+              "value": "mtf"
+            },
+            {
+              "label": "Histogram transformation",
+              "value": "ht"
+            },
+            {
+              "label": "None",
+              "value": "identity"
+            }
+          ],
+          "id": "model/type",
+          "kind": "choice",
+          "label": "Stretch",
+          "path": "model/type"
+        },
+        {
+          "choices": [
+            {
+              "label": "Linked",
+              "value": "linked"
+            },
+            {
+              "label": "Each channel",
+              "value": "unlinked"
+            },
+            {
+              "label": "Luminance",
+              "value": "luminance-preserving"
+            }
+          ],
+          "id": "color_strategy",
+          "kind": "choice",
+          "label": "Channels",
+          "path": "color_strategy"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "auto-mtf/target_median",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_median",
+          "shown_when": [
+            {
+              "any_of": [
+                "auto-mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "auto-mtf/shadows_clip",
+          "kind": "slider",
+          "label": "Shadows clip",
+          "max": 0.0,
+          "min": -5.0,
+          "path": "model/shadows_clip",
+          "shown_when": [
+            {
+              "any_of": [
+                "auto-mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/target_median",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_median",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/black_point_sigma",
+          "kind": "slider",
+          "label": "Black point, σ",
+          "max": 6.0,
+          "min": 0.5,
+          "path": "model/black_point_sigma",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/curves_boost",
+          "kind": "slider",
+          "label": "Curves boost",
+          "max": 0.9,
+          "min": 0.0,
+          "path": "model/curves_boost",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/hdr_amount",
+          "kind": "slider",
+          "label": "Highlight compression",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/hdr_amount",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/hdr_knee",
+          "kind": "slider",
+          "label": "Compress from",
+          "max": 0.95,
+          "min": 0.3,
+          "path": "model/hdr_knee",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/stretch_factor",
+          "kind": "slider",
+          "label": "Stretch factor",
+          "max": 10.0,
+          "min": 0.0,
+          "path": "model/stretch_factor",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "ghs/local_intensity",
+          "kind": "slider",
+          "label": "Local intensity",
+          "max": 15.0,
+          "min": -5.0,
+          "path": "model/local_intensity",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": true,
+          "step": 0.1
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/symmetry_point",
+          "kind": "slider",
+          "label": "Symmetry point",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/symmetry_point",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/protect_shadows",
+          "kind": "slider",
+          "label": "Protect below",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/protect_shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/protect_highlights",
+          "kind": "slider",
+          "label": "Protect above",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/protect_highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "linear/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "linear"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "linear/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "linear"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "asinh/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "asinh/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "asinh/strength",
+          "kind": "slider",
+          "label": "Strength",
+          "max": 500.0,
+          "min": 1.0,
+          "path": "model/strength",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 4,
+          "id": "percentile-asinh/black_percentile",
+          "kind": "slider",
+          "label": "Black percentile",
+          "max": 0.2,
+          "min": 0.0,
+          "path": "model/black_percentile",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.0001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 4,
+          "id": "percentile-asinh/white_percentile",
+          "kind": "slider",
+          "label": "White percentile",
+          "max": 1.0,
+          "min": 0.9,
+          "path": "model/white_percentile",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.0001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "percentile-asinh/strength",
+          "kind": "slider",
+          "label": "Strength",
+          "max": 500.0,
+          "min": 1.0,
+          "path": "model/strength",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/midtone",
+          "kind": "slider",
+          "label": "Midtone",
+          "max": 0.99,
+          "min": 0.01,
+          "path": "model/midtone",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/midtone",
+          "kind": "slider",
+          "label": "Midtone",
+          "max": 0.99,
+          "min": 0.01,
+          "path": "model/midtone",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Processing tool": {
+      "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."
+    },
+    "Processing tools": {
+      "no_controls": "The step has no settings. Turn it on or off."
+    },
+    "Saturation": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 2.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Sharpening": {
+      "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."
+    },
+    "Star removal": {
+      "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."
+    },
+    "Star stretch": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 8.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "Stretch": {
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "Automatic midtones",
+              "value": "auto-mtf"
+            },
+            {
+              "label": "Median anchor",
+              "value": "median-anchor"
+            },
+            {
+              "label": "Generalized hyperbolic",
+              "value": "ghs"
+            },
+            {
+              "label": "Linear",
+              "value": "linear"
+            },
+            {
+              "label": "Asinh",
+              "value": "asinh"
+            },
+            {
+              "label": "Asinh, by percentiles",
+              "value": "percentile-asinh"
+            },
+            {
+              "label": "Midtones",
+              "value": "mtf"
+            },
+            {
+              "label": "Histogram transformation",
+              "value": "ht"
+            },
+            {
+              "label": "None",
+              "value": "identity"
+            },
+            {
+              "label": "Layered",
+              "shown_when": [
+                {
+                  "when": "first_stretch"
+                }
+              ],
+              "value": "layered"
+            },
+            {
+              "label": "Layered, HDR",
+              "shown_when": [
+                {
+                  "when": "first_stretch"
+                }
+              ],
+              "value": "layered-hdr"
+            }
+          ],
+          "id": "model/type",
+          "kind": "choice",
+          "label": "Stretch",
+          "path": "model/type"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "auto-mtf/target_median",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_median",
+          "shown_when": [
+            {
+              "any_of": [
+                "auto-mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "auto-mtf/shadows_clip",
+          "kind": "slider",
+          "label": "Shadows clip",
+          "max": 0.0,
+          "min": -5.0,
+          "path": "model/shadows_clip",
+          "shown_when": [
+            {
+              "any_of": [
+                "auto-mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/target_median",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_median",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/black_point_sigma",
+          "kind": "slider",
+          "label": "Black point, σ",
+          "max": 6.0,
+          "min": 0.5,
+          "path": "model/black_point_sigma",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/curves_boost",
+          "kind": "slider",
+          "label": "Curves boost",
+          "max": 0.9,
+          "min": 0.0,
+          "path": "model/curves_boost",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/hdr_amount",
+          "kind": "slider",
+          "label": "Highlight compression",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/hdr_amount",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "median-anchor/hdr_knee",
+          "kind": "slider",
+          "label": "Compress from",
+          "max": 0.95,
+          "min": 0.3,
+          "path": "model/hdr_knee",
+          "shown_when": [
+            {
+              "any_of": [
+                "median-anchor"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/stretch_factor",
+          "kind": "slider",
+          "label": "Stretch factor",
+          "max": 10.0,
+          "min": 0.0,
+          "path": "model/stretch_factor",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "ghs/local_intensity",
+          "kind": "slider",
+          "label": "Local intensity",
+          "max": 15.0,
+          "min": -5.0,
+          "path": "model/local_intensity",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": true,
+          "step": 0.1
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/symmetry_point",
+          "kind": "slider",
+          "label": "Symmetry point",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/symmetry_point",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/protect_shadows",
+          "kind": "slider",
+          "label": "Protect below",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/protect_shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/protect_highlights",
+          "kind": "slider",
+          "label": "Protect above",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/protect_highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ghs/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "HDR",
+          "id": "ghs/headroom_start",
+          "kind": "slider",
+          "label": "Headroom from",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/headroom_start",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            },
+            {
+              "when": "picture_hdr"
+            },
+            {
+              "when": "first_stretch"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "HDR",
+          "id": "ghs/headroom_strength",
+          "kind": "slider",
+          "label": "Headroom amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/headroom_strength",
+          "shown_when": [
+            {
+              "any_of": [
+                "ghs"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            },
+            {
+              "when": "picture_hdr"
+            },
+            {
+              "when": "first_stretch"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "linear/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "linear"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "linear/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "linear"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "asinh/black",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/black",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "asinh/white",
+          "kind": "slider",
+          "label": "White point",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/white",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "asinh/strength",
+          "kind": "slider",
+          "label": "Strength",
+          "max": 500.0,
+          "min": 1.0,
+          "path": "model/strength",
+          "shown_when": [
+            {
+              "any_of": [
+                "asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 4,
+          "id": "percentile-asinh/black_percentile",
+          "kind": "slider",
+          "label": "Black percentile",
+          "max": 0.2,
+          "min": 0.0,
+          "path": "model/black_percentile",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.0001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 4,
+          "id": "percentile-asinh/white_percentile",
+          "kind": "slider",
+          "label": "White percentile",
+          "max": 1.0,
+          "min": 0.9,
+          "path": "model/white_percentile",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.0001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "percentile-asinh/strength",
+          "kind": "slider",
+          "label": "Strength",
+          "max": 500.0,
+          "min": 1.0,
+          "path": "model/strength",
+          "shown_when": [
+            {
+              "any_of": [
+                "percentile-asinh"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/midtone",
+          "kind": "slider",
+          "label": "Midtone",
+          "max": 0.99,
+          "min": 0.01,
+          "path": "model/midtone",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "mtf/highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "mtf"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/shadows",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/midtone",
+          "kind": "slider",
+          "label": "Midtone",
+          "max": 0.99,
+          "min": 0.01,
+          "path": "model/midtone",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ht/highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": 0.5,
+          "path": "model/highlights",
+          "shown_when": [
+            {
+              "any_of": [
+                "ht"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered/target_background",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_background",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered/aggressiveness",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/aggressiveness",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered/dynamic_range_compression",
+          "kind": "slider",
+          "label": "Star cores",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/dynamic_range_compression",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered/contrast_recovery",
+          "kind": "slider",
+          "label": "Contrast",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/contrast_recovery",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered/sky_floor",
+          "kind": "slider",
+          "label": "Sky floor",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/sky_floor",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/target_background",
+          "kind": "slider",
+          "label": "Background",
+          "max": 0.5,
+          "min": 0.05,
+          "path": "model/target_background",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/aggressiveness",
+          "kind": "slider",
+          "label": "Black point",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/aggressiveness",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/contrast_recovery",
+          "kind": "slider",
+          "label": "Contrast",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/contrast_recovery",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/knee",
+          "kind": "slider",
+          "label": "Knee",
+          "max": 0.95,
+          "min": 0.5,
+          "path": "model/knee",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/core_compression",
+          "kind": "slider",
+          "label": "Core compression",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "model/core_compression",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 0,
+          "id": "layered-hdr/core_threshold",
+          "kind": "slider",
+          "label": "Core from, σ",
+          "max": 500.0,
+          "min": 10.0,
+          "path": "model/core_threshold",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 1.0
+        },
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "layered-hdr/core_scale",
+          "kind": "slider",
+          "label": "Core size, px",
+          "max": 64.0,
+          "min": 2.0,
+          "path": "model/core_scale",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.1
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "layered-hdr/sky_floor",
+          "kind": "slider",
+          "label": "Sky floor",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "model/sky_floor",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "sky_floor",
+          "kind": "slider",
+          "label": "Sky floor",
+          "max": 0.5,
+          "min": 0.0,
+          "path": "sky_floor",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered",
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is_not"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Core compression",
+          "id": "core_compression/amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "core_compression/amount",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered",
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is_not"
+            },
+            {
+              "when": "first_stretch"
+            }
+          ],
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": true,
+          "decimals": 0,
+          "heading": "Core compression",
+          "id": "core_compression/threshold",
+          "kind": "slider",
+          "label": "Threshold",
+          "max": 1000.0,
+          "min": 5.0,
+          "path": "core_compression/threshold",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered",
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is_not"
+            },
+            {
+              "when": "first_stretch"
+            },
+            {
+              "id": "core_compression/amount",
+              "value": 0.0,
+              "when": "control_above"
+            }
+          ],
+          "signed": false,
+          "step": 1.0,
+          "unit": "σ"
+        },
+        {
+          "by_ratio": true,
+          "decimals": 0,
+          "heading": "Core compression",
+          "id": "core_compression/scale",
+          "kind": "slider",
+          "label": "Size",
+          "max": 256.0,
+          "min": 1.0,
+          "path": "core_compression/scale",
+          "shown_when": [
+            {
+              "any_of": [
+                "layered",
+                "layered-hdr"
+              ],
+              "id": "model/type",
+              "when": "control_is_not"
+            },
+            {
+              "when": "first_stretch"
+            },
+            {
+              "id": "core_compression/amount",
+              "value": 0.0,
+              "when": "control_above"
+            }
+          ],
+          "signed": false,
+          "step": 1.0,
+          "unit": "px"
+        }
+      ]
+    },
+    "Subtract continuum": {
+      "no_controls": "Continuum subtraction is chosen for Ha, OIII and SII together in PSF Studio, which adds each line as an input."
+    },
+    "Tone and color": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "exposure",
+          "kind": "slider",
+          "label": "Exposure",
+          "max": 3.0,
+          "min": -3.0,
+          "path": "exposure",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "contrast",
+          "kind": "slider",
+          "label": "Contrast",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "contrast",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "highlights",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "shadows",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "whites",
+          "kind": "slider",
+          "label": "Whites",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "whites",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "blacks",
+          "kind": "slider",
+          "label": "Blacks",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "blacks",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Presence",
+          "id": "texture",
+          "kind": "slider",
+          "label": "Texture",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "texture",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Presence",
+          "id": "clarity",
+          "kind": "slider",
+          "label": "Clarity",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "clarity",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Presence",
+          "id": "dehaze",
+          "kind": "slider",
+          "label": "Dehaze",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "dehaze",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Presence",
+          "id": "vibrance",
+          "kind": "slider",
+          "label": "Vibrance",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "vibrance",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Presence",
+          "id": "saturation",
+          "kind": "slider",
+          "label": "Saturation",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "saturation",
+          "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Tone curve": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Regions",
+          "id": "shadows",
+          "kind": "slider",
+          "label": "Shadows",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "shadows",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Regions",
+          "id": "darks",
+          "kind": "slider",
+          "label": "Darks",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "darks",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Regions",
+          "id": "lights",
+          "kind": "slider",
+          "label": "Lights",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "lights",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Regions",
+          "id": "highlights",
+          "kind": "slider",
+          "label": "Highlights",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "highlights",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Where the regions meet",
+          "id": "splits/0",
+          "kind": "slider",
+          "label": "Shadows end",
+          "max": 0.95,
+          "min": 0.05,
+          "path": "splits/0",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Where the regions meet",
+          "id": "splits/1",
+          "kind": "slider",
+          "label": "Darks end",
+          "max": 0.95,
+          "min": 0.05,
+          "path": "splits/1",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Where the regions meet",
+          "id": "splits/2",
+          "kind": "slider",
+          "label": "Lights end",
+          "max": 0.95,
+          "min": 0.05,
+          "path": "splits/2",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "choices": [
+            {
+              "label": "Luminance",
+              "value": "luminance"
+            },
+            {
+              "label": "RGB",
+              "value": "rgb"
+            }
+          ],
+          "id": "channels",
+          "kind": "choice",
+          "label": "Applies to",
+          "path": "channels"
+        }
+      ]
+    }
+  }
+}

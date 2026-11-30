@@ -1,0 +1,546 @@
+//! Every edit command: what it changes, what it holds to a range, and what
+//! it refuses.
+
+use super::*;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+fn document(channels: &[&str]) -> Document {
+    let settings: Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS).unwrap();
+    document_from_color_setup("Default", &settings, channels).unwrap()
+}
+
+fn edited(document: &Document, command: EditCommand) -> Result<Document, StudioError> {
+    apply_edits(document, vec![command]).map(|(document, _)| document)
+}
+
+fn refusal(document: &Document, command: EditCommand) -> String {
+    edited(document, command).unwrap_err().to_string()
+}
+
+fn settings_of(document: &Document, step: Uuid) -> Value {
+    match &document.step(step).unwrap().1.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => Value::Null,
+    }
+}
+
+/// The first Stretch step of `channel`.
+fn stretch_of(document: &Document, channel: &str) -> Uuid {
+    input_steps(document, channel)
+        .into_iter()
+        .map(|step| step.id)
+        .find(|id| document.step(*id).unwrap().1.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+}
+
+/// A document with a Tone and color step on the picture, and the step.
+fn with_tone(document: &Document) -> (Document, Uuid, Uuid) {
+    let (document, applied) = apply_edits(
+        document,
+        vec![EditCommand::AddPictureStep {
+            operation: step_operations::TONE.to_string(),
+            step: None,
+            layer: None,
+        }],
+    )
+    .unwrap();
+    let EditCommand::AddPictureStep {
+        step: Some(step),
+        layer: Some(layer),
+        ..
+    } = applied[0]
+    else {
+        panic!("the applied command has the ids it made");
+    };
+    (document, step, layer)
+}
+
+#[test]
+fn a_step_s_setting_is_set_and_held_to_its_range() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let stretch = stretch_of(&document, "ha");
+    let kind = settings_of(&document, stretch)["model"]["type"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (key, _, low, high) = stretch_settings(&kind)[0];
+    let before = document.to_json();
+    let set = |value: f64| {
+        edited(
+            &document,
+            EditCommand::SetStepSetting {
+                step: stretch,
+                path: format!("model/{key}"),
+                value: json!(value),
+            },
+        )
+        .unwrap()
+    };
+    let middle = ((low + high) / 2.0 * 100.0).round() / 100.0;
+    assert_eq!(settings_of(&set(middle), stretch)["model"][key], middle);
+    assert_eq!(settings_of(&set(1.0e9), stretch)["model"][key], high);
+    assert_eq!(settings_of(&set(-1.0e9), stretch)["model"][key], low);
+    // The document given is not changed.
+    assert_eq!(document.to_json(), before);
+
+    let unknown = refusal(
+        &document,
+        EditCommand::SetStepSetting {
+            step: stretch,
+            path: "model/no_such".to_string(),
+            value: json!(1),
+        },
+    );
+    assert!(unknown.contains("no_such"), "{unknown}");
+    let not_a_number = refusal(
+        &document,
+        EditCommand::SetStepSetting {
+            step: stretch,
+            path: format!("model/{key}"),
+            value: json!("high"),
+        },
+    );
+    assert!(not_a_number.contains("number"), "{not_a_number}");
+    let gone = refusal(
+        &document,
+        EditCommand::SetStepSetting {
+            step: Uuid::nil(),
+            path: "amount".to_string(),
+            value: json!(1),
+        },
+    );
+    assert!(gone.contains("no step"), "{gone}");
+}
+
+#[test]
+fn a_step_and_a_layer_are_turned_on_and_off() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let stretch = stretch_of(&document, "ha");
+    let off = edited(
+        &document,
+        EditCommand::SetStepEnabled {
+            step: stretch,
+            enabled: false,
+        },
+    )
+    .unwrap();
+    assert!(!off.step(stretch).unwrap().1.enabled);
+    assert!(refusal(
+        &document,
+        EditCommand::SetStepEnabled {
+            step: Uuid::nil(),
+            enabled: false
+        }
+    )
+    .contains("no step"));
+
+    let layer = document.layers()[0].id;
+    let hidden = edited(
+        &document,
+        EditCommand::SetLayerEnabled {
+            layer,
+            enabled: false,
+        },
+    )
+    .unwrap();
+    assert!(!hidden.layers()[0].visible);
+    assert!(refusal(
+        &document,
+        EditCommand::SetLayerEnabled {
+            layer: Uuid::nil(),
+            enabled: true
+        }
+    )
+    .contains("no layer"));
+
+    // An adjustment layer's step is on while its layer is shown.
+    let (document, step, layer) = with_tone(&document);
+    let off = edited(
+        &document,
+        EditCommand::SetStepEnabled {
+            step,
+            enabled: false,
+        },
+    )
+    .unwrap();
+    assert!(!off.layers().iter().find(|l| l.id == layer).unwrap().visible);
+}
+
+#[test]
+fn a_layer_s_opacity_and_blend_are_set() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let layer = document.layers()[0].id;
+    let half = edited(
+        &document,
+        EditCommand::SetLayerOpacity {
+            layer,
+            opacity: 0.5,
+        },
+    )
+    .unwrap();
+    assert_eq!(half.layers()[0].opacity, 0.5);
+    let over = edited(
+        &document,
+        EditCommand::SetLayerOpacity {
+            layer,
+            opacity: 7.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(over.layers()[0].opacity, 1.0);
+    assert!(refusal(
+        &document,
+        EditCommand::SetLayerOpacity {
+            layer,
+            opacity: f64::NAN
+        }
+    )
+    .contains("number"));
+
+    let screened = edited(
+        &document,
+        EditCommand::SetLayerBlend {
+            layer,
+            blend: "screen".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(screened.layers()[0].blend, BlendMode::Screen);
+    // A layer that shows an input is named after its blend.
+    if let LayerSource::Band { band } = &screened.layers()[0].source {
+        assert_eq!(
+            screened.layers()[0].name,
+            layer_name(
+                band,
+                screened.layers()[0].color.unwrap_or([1.0; 3]),
+                BlendMode::Screen
+            )
+        );
+    }
+    let unknown = refusal(
+        &document,
+        EditCommand::SetLayerBlend {
+            layer,
+            blend: "dissolve".to_string(),
+        },
+    );
+    assert!(
+        unknown.contains("dissolve") && unknown.contains("screen"),
+        "{unknown}"
+    );
+}
+
+#[test]
+fn a_picture_step_is_added_with_its_starting_settings_and_removed() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let layers = document.layers().len();
+    let (added, step, layer) = with_tone(&document);
+    assert_eq!(added.layers().len(), layers + 1);
+    assert_eq!(added.layers().last().unwrap().id, layer);
+    assert_eq!(added.layer_of_adjustment(step), Some(layer));
+    assert_eq!(
+        settings_of(&added, step),
+        starting_settings(step_operations::TONE)
+    );
+
+    // The same commands applied again make the same document.
+    let again = edited(
+        &document,
+        EditCommand::AddPictureStep {
+            operation: step_operations::TONE.to_string(),
+            step: Some(step),
+            layer: Some(layer),
+        },
+    )
+    .unwrap();
+    assert_eq!(again.to_json(), added.to_json());
+    let twice = refusal(
+        &added,
+        EditCommand::AddPictureStep {
+            operation: step_operations::TONE.to_string(),
+            step: Some(step),
+            layer: Some(Uuid::new_v4()),
+        },
+    );
+    assert!(twice.contains("already"), "{twice}");
+
+    // A step's opacity is its adjustment layer's.
+    let faded = edited(
+        &added,
+        EditCommand::SetStepOpacity {
+            step,
+            opacity: 0.25,
+        },
+    )
+    .unwrap();
+    assert_eq!(faded.layers().last().unwrap().opacity, 0.25);
+    let input_step = stretch_of(&added, "ha");
+    assert!(refusal(
+        &added,
+        EditCommand::SetStepOpacity {
+            step: input_step,
+            opacity: 0.5
+        }
+    )
+    .contains("applied in full"));
+
+    let removed = edited(&added, EditCommand::RemovePictureStep { step }).unwrap();
+    assert_eq!(removed.to_json(), document.to_json());
+
+    // A step that needs a tool or the canvas is not added here, and a
+    // step of an input is not removed here.
+    let tool = refusal(
+        &document,
+        EditCommand::AddPictureStep {
+            operation: flow_operations::NOISE_REDUCTION.to_string(),
+            step: None,
+            layer: None,
+        },
+    );
+    assert!(
+        tool.contains("PSF Studio") && tool.contains("Tone and color"),
+        "{tool}"
+    );
+    let of_input = refusal(&added, EditCommand::RemovePictureStep { step: input_step });
+    assert!(of_input.contains("PSF Studio"), "{of_input}");
+}
+
+#[test]
+fn hdr_its_headroom_and_its_knee() {
+    let document = document(&["ha", "oiii", "sii"]);
+    assert!(document.headroom.is_none());
+    let needs_hdr = refusal(&document, EditCommand::SetHeadroom { stops: 3.0 });
+    assert!(needs_hdr.contains("Turn on HDR"), "{needs_hdr}");
+    assert!(refusal(&document, EditCommand::SetKnee { knee: 0.5 }).contains("Turn on HDR"));
+
+    let hdr = edited(&document, EditCommand::SetHdr { on: true }).unwrap();
+    assert_eq!(hdr.headroom, Some(DEFAULT_HEADROOM));
+    let more = edited(&hdr, EditCommand::SetHeadroom { stops: 99.0 }).unwrap();
+    assert_eq!(more.headroom, Some(HEADROOM.3));
+    let less = edited(&hdr, EditCommand::SetHeadroom { stops: 0.0 }).unwrap();
+    assert_eq!(less.headroom, Some(HEADROOM.2));
+    // Turning HDR on again keeps the headroom.
+    assert_eq!(
+        edited(&more, EditCommand::SetHdr { on: true })
+            .unwrap()
+            .headroom,
+        more.headroom
+    );
+    let knee = edited(&hdr, EditCommand::SetKnee { knee: 0.1 }).unwrap();
+    assert_eq!(knee.hdr_knee, Some(HDR_KNEE.2));
+    let sdr = edited(&knee, EditCommand::SetHdr { on: false }).unwrap();
+    assert!(sdr.headroom.is_none());
+}
+
+#[test]
+fn a_recipe_and_a_palette_are_chosen_from_the_ones_that_fit() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let inputs = document.inputs();
+    let palettes = palettes_for(&inputs);
+    let other = palettes
+        .iter()
+        .find(|palette| !document.uses_palette(palette))
+        .unwrap();
+    let chosen = edited(
+        &document,
+        EditCommand::ChoosePalette {
+            name: other.name.to_string(),
+        },
+    )
+    .unwrap();
+    assert!(chosen.uses_palette(other));
+    let unknown = refusal(
+        &document,
+        EditCommand::ChoosePalette {
+            name: "Sepia".to_string(),
+        },
+    );
+    assert!(
+        unknown.contains("Sepia") && unknown.contains(palettes[0].name),
+        "{unknown}"
+    );
+
+    let recipe = edited(
+        &document,
+        EditCommand::ChooseRecipe {
+            name: "Narrowband".to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(recipe.recipe.as_deref(), Some("Narrowband"));
+    assert_eq!(recipe.parts().len(), 1);
+    let no_fit = refusal(
+        &document,
+        EditCommand::ChooseRecipe {
+            name: "LRGB".to_string(),
+        },
+    );
+    assert!(no_fit.contains("Narrowband"), "{no_fit}");
+    // A recipe that shows stars needs a star removal tool, which PSF
+    // Studio adds and runs.
+    let stars = refusal(
+        &document,
+        EditCommand::ChooseRecipe {
+            name: "Narrowband with its own stars".to_string(),
+        },
+    );
+    assert!(stars.contains("PSF Studio"), "{stars}");
+}
+
+#[test]
+fn a_mask_by_brightness_takes_its_numbers() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let (mut document, step, layer) = with_tone(&document);
+    let none = refusal(
+        &document,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: Some(0.2),
+            to: None,
+            softness: None,
+        },
+    );
+    assert!(none.contains("no mask by brightness"), "{none}");
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Range {
+        low: 0.5,
+        high: RANGE_BRIGHTEST,
+        feather: 0.1,
+    });
+    // The mask is named by its layer, or by the layer's step.
+    for of in [layer, step] {
+        let set = edited(
+            &document,
+            EditCommand::SetRangeMask {
+                of,
+                from: Some(0.2),
+                to: Some(0.8),
+                softness: Some(9.0),
+            },
+        )
+        .unwrap();
+        let mask = set.layers().last().unwrap().mask.clone();
+        assert_eq!(
+            mask,
+            Some(MaskRecord::Range {
+                low: 0.2,
+                high: 0.8,
+                feather: RANGE_MAX_FEATHER,
+            })
+        );
+    }
+    // A number left out stays, and the top of To is the brightest.
+    let top = edited(
+        &document,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: None,
+            to: Some(1.0),
+            softness: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        top.layers().last().unwrap().mask,
+        Some(MaskRecord::Range {
+            low: 0.5,
+            high: RANGE_BRIGHTEST,
+            feather: 0.1,
+        })
+    );
+}
+
+#[test]
+fn a_refused_command_changes_nothing_and_an_unknown_one_says_what_there_is() {
+    let document = document(&["ha", "oiii", "sii"]);
+    let layer = document.layers()[0].id;
+    let result = apply_edits(
+        &document,
+        vec![
+            EditCommand::SetLayerOpacity {
+                layer,
+                opacity: 0.3,
+            },
+            EditCommand::SetHeadroom { stops: 2.0 },
+        ],
+    );
+    assert!(result.is_err());
+
+    let read = EditCommand::from_json(&json!({
+        "command": "set_layer_opacity", "layer": layer, "opacity": 0.3,
+    }))
+    .unwrap();
+    assert_eq!(
+        read,
+        EditCommand::SetLayerOpacity {
+            layer,
+            opacity: 0.3
+        }
+    );
+    let crop = EditCommand::from_json(&json!({ "command": "crop", "angle": 3 }))
+        .unwrap_err()
+        .to_string();
+    assert!(crop.contains("`crop`"), "{crop}");
+    assert!(
+        crop.contains("set_step_setting") && crop.contains("the crop"),
+        "{crop}"
+    );
+    let unreadable = EditCommand::from_json(&json!({ "command": "set_hdr" }))
+        .unwrap_err()
+        .to_string();
+    assert!(unreadable.contains("set_hdr"), "{unreadable}");
+    // Every command is one a request can name.
+    for command in [
+        json!({ "command": "set_step_setting", "step": Uuid::nil(), "path": "a", "value": 1 }),
+        json!({ "command": "set_step_enabled", "step": Uuid::nil(), "enabled": true }),
+        json!({ "command": "set_step_opacity", "step": Uuid::nil(), "opacity": 1 }),
+        json!({ "command": "set_layer_enabled", "layer": Uuid::nil(), "enabled": true }),
+        json!({ "command": "set_layer_blend", "layer": Uuid::nil(), "blend": "add" }),
+        json!({ "command": "add_picture_step", "operation": "Curves" }),
+        json!({ "command": "remove_picture_step", "step": Uuid::nil() }),
+        json!({ "command": "set_hdr", "on": true }),
+        json!({ "command": "set_headroom", "stops": 2 }),
+        json!({ "command": "set_knee", "knee": 0.7 }),
+        json!({ "command": "choose_recipe", "name": "RGB" }),
+        json!({ "command": "choose_palette", "name": "SHO" }),
+        json!({ "command": "set_range_mask", "of": Uuid::nil(), "from": 0.1 }),
+    ] {
+        let read = EditCommand::from_json(&command).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read).unwrap()["command"],
+            command["command"]
+        );
+    }
+}
+
+#[test]
+fn the_first_stretch_of_an_input_is_the_one_that_is_on() {
+    let mut document = document(&["ha", "oiii", "sii"]);
+    let first = stretch_of(&document, "ha");
+    assert!(document.is_first_stretch(first));
+    let band = document.step(first).unwrap().1.band.clone();
+    let mut later = StepRecord::new(StepKind::Operation {
+        operation: flow_operations::STRETCH.to_string(),
+        accepts: crate::image_steps::Accepts::Linear,
+        settings: document.new_stretch_settings(band.as_deref()),
+    });
+    later.band = band;
+    let second = later.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, later)
+        .unwrap();
+    assert!(document.is_first_stretch(first));
+    assert!(!document.is_first_stretch(second));
+    // A layered kind is not offered for the later stretch.
+    let layered = refusal(
+        &document,
+        EditCommand::SetStepSetting {
+            step: second,
+            path: "model/type".to_string(),
+            value: json!("layered"),
+        },
+    );
+    assert!(layered.contains("model/type"), "{layered}");
+    document.set_step_enabled(first, false);
+    assert!(document.is_first_stretch(second));
+}

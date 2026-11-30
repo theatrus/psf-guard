@@ -10,8 +10,8 @@
 use super::panes::{swatch, CONTROL};
 use super::Studio;
 use crate::studio_model::{
-    channel_label, layer_name, palettes_for, recipes_for, stars_channel, BlendMode, Document,
-    LayerRecord, LayerSource, PartKind, Row,
+    channel_label, palettes_for, recipes_for, stars_channel, BlendMode, Document, LayerRecord,
+    PartKind, Row,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use std::collections::BTreeMap;
@@ -57,13 +57,7 @@ impl Studio {
                     layer.blend == mode,
                     cx,
                     move |this| {
-                        if let Some(layer) = this.document.layer_mut(layer_id) {
-                            layer.blend = mode;
-                            if let LayerSource::Band { band } = &layer.source {
-                                layer.name =
-                                    layer_name(band, layer.color.unwrap_or([1.0; 3]), layer.blend);
-                            }
-                        }
+                        this.document.set_layer_blend(layer_id, mode);
                     },
                 )
             })

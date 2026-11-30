@@ -17,11 +17,13 @@
 //! reduced levels, and reads any region of any level.
 
 mod budget;
+mod controls;
 mod crop;
 #[cfg(test)]
 mod crop_tests;
 mod describe;
 mod document;
+mod edit;
 mod error;
 mod flow;
 mod junction;
@@ -41,6 +43,8 @@ mod view;
 #[cfg(test)]
 mod describe_tests;
 #[cfg(test)]
+mod edit_tests;
+#[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
 mod place_tests;
@@ -58,6 +62,17 @@ mod tree_rows_tests;
 mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
+pub use controls::{
+    addable_picture_steps, amount_key, amount_range, control_label, control_schema, control_value,
+    ghs_hdr_value, is_hdr_setting, is_layered_stretch, keep_stretch_valid, layer_controls,
+    opacity_control, picture_controls, range_mask_controls, set_control, shown_controls,
+    step_control_label, step_controls, stretch_settings, Choice, Control, ControlContext,
+    ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES,
+    CORE_SCALE, CORE_THRESHOLD, CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE,
+    DEFAULT_HEADROOM, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
+    HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER,
+    RANGE_TOP_POSITION, SPLIT_LABELS, STRETCHES,
+};
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub use document::{
@@ -66,6 +81,7 @@ pub use document::{
     Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH,
     UNTITLED_PICTURE,
 };
+pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
     adjustment_layer, changes_input, color_group_of, color_setup_from_document,

@@ -1,0 +1,1782 @@
+//! The controls a person sets without a canvas tool, in one place.
+//!
+//! PSF Studio's inspector and PSF Guard's web page for a picture both show
+//! a step's sliders, choices and switches. This module is the one place
+//! that says which controls a step has, each control's label and range,
+//! and when a control is shown. [`step_controls`] lists the controls of an
+//! operation, [`layer_controls`], [`picture_controls`] and
+//! [`range_mask_controls`] those of a layer, of the picture and of a mask
+//! by brightness.
+//!
+//! The tables PSF Studio's sliders read are here too ([`stretch_settings`],
+//! [`amount_range`], [`BALANCE_CONTROLS`], [`DECONVOLUTION_SETTINGS`] and
+//! the others), so a label or a range cannot differ between PSF Studio and
+//! the web page. Where Seiza has a table of its own, this module reads
+//! Seiza's and holds no copy.
+//!
+//! [`control_value`] gives the value a control shows and
+//! [`set_control`] the settings after a control is set: validated against
+//! the control, and held to its range.
+
+use super::flow_operations as op;
+use super::step_defaults::{
+    core_compression, filled_settings, sky_floor, starting_balance, starting_settings,
+    step_operations as own, BALANCE, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
+};
+use super::stretch_defaults::{starting_stretch, stretch_setting};
+use super::BlendMode;
+use crate::background_method::{self, Method};
+use crate::image_steps::Accepts;
+use seiza_compose::curve::{ToneCurve, REGION_CONTROLS, SPLIT_GAP, SPLIT_RANGE};
+use seiza_stretch::StretchModel;
+use serde::Serialize;
+use serde_json::{json, Value};
+
+/// Seiza's stretches, as a person chooses between them: Seiza's name for
+/// the stretch, and a label. The two layered stretches need the whole
+/// image, so they are offered for an input's first Stretch step, and not
+/// for a later one or an output stretch.
+pub const STRETCHES: [(&str, &str); 11] = [
+    ("auto-mtf", "Automatic midtones"),
+    ("median-anchor", "Median anchor"),
+    ("ghs", "Generalized hyperbolic"),
+    ("linear", "Linear"),
+    ("asinh", "Asinh"),
+    ("percentile-asinh", "Asinh, by percentiles"),
+    ("mtf", "Midtones"),
+    ("ht", "Histogram transformation"),
+    ("identity", "None"),
+    ("layered", "Layered"),
+    ("layered-hdr", "Layered, HDR"),
+];
+
+/// Whether a stretch of this kind reads maps of the input as stacked.
+pub fn is_layered_stretch(kind: &str) -> bool {
+    matches!(kind, "layered" | "layered-hdr")
+}
+
+/// Where a generalized hyperbolic stretch leaves its SDR shape for an HDR
+/// picture's headroom, as Seiza names the setting: a brightness the stretch
+/// receives, between its black point (0) and its white point (1).
+pub const GHS_HEADROOM_START: &str = "headroom_start";
+
+/// The share of the picture's headroom, in stops, that the brightest sample
+/// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
+pub const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
+
+/// Whether `key` is one of a stretch's HDR settings, which have sliders
+/// only on an input's first Stretch step and only while the picture is HDR.
+pub fn is_hdr_setting(key: &str) -> bool {
+    key == GHS_HEADROOM_START || key == GHS_HEADROOM_STRENGTH
+}
+
+/// The settings of one of Seiza's stretches that a slider sets: Seiza's
+/// name for the setting, a label, and the range the slider covers.
+pub fn stretch_settings(kind: &str) -> &'static [(&'static str, &'static str, f64, f64)] {
+    match kind {
+        "layered" => &[
+            ("target_background", "Background", 0.05, 0.5),
+            ("aggressiveness", "Black point", 0.0, 1.0),
+            ("dynamic_range_compression", "Star cores", 0.0, 1.0),
+            ("contrast_recovery", "Contrast", 0.0, 1.0),
+            ("sky_floor", "Sky floor", 0.0, 0.5),
+        ],
+        "layered-hdr" => &[
+            ("target_background", "Background", 0.05, 0.5),
+            ("aggressiveness", "Black point", 0.0, 1.0),
+            ("contrast_recovery", "Contrast", 0.0, 1.0),
+            ("knee", "Knee", 0.5, 0.95),
+            ("core_compression", "Core compression", 0.0, 1.0),
+            ("core_threshold", "Core from, σ", 10.0, 500.0),
+            ("core_scale", "Core size, px", 2.0, 64.0),
+            ("sky_floor", "Sky floor", 0.0, 0.5),
+        ],
+        "auto-mtf" => &[
+            ("target_median", "Background", 0.05, 0.5),
+            ("shadows_clip", "Shadows clip", -5.0, 0.0),
+        ],
+        "median-anchor" => &[
+            ("target_median", "Background", 0.05, 0.5),
+            ("black_point_sigma", "Black point, σ", 0.5, 6.0),
+            ("curves_boost", "Curves boost", 0.0, 0.9),
+            ("hdr_amount", "Highlight compression", 0.0, 1.0),
+            ("hdr_knee", "Compress from", 0.3, 0.95),
+        ],
+        "ghs" => &[
+            ("stretch_factor", "Stretch factor", 0.0, 10.0),
+            ("local_intensity", "Local intensity", -5.0, 15.0),
+            ("symmetry_point", "Symmetry point", 0.0, 1.0),
+            ("protect_shadows", "Protect below", 0.0, 1.0),
+            ("protect_highlights", "Protect above", 0.0, 1.0),
+            ("black", "Black point", 0.0, 0.5),
+            ("white", "White point", 0.5, 1.0),
+            // The HDR settings: see `is_hdr_setting`.
+            (GHS_HEADROOM_START, "Headroom from", 0.0, 1.0),
+            (GHS_HEADROOM_STRENGTH, "Headroom amount", 0.0, 1.0),
+        ],
+        "linear" => &[
+            ("black", "Black point", 0.0, 0.5),
+            ("white", "White point", 0.5, 1.0),
+        ],
+        "asinh" => &[
+            ("black", "Black point", 0.0, 0.5),
+            ("white", "White point", 0.5, 1.0),
+            ("strength", "Strength", 1.0, 500.0),
+        ],
+        "percentile-asinh" => &[
+            ("black_percentile", "Black percentile", 0.0, 0.2),
+            ("white_percentile", "White percentile", 0.9, 1.0),
+            ("strength", "Strength", 1.0, 500.0),
+        ],
+        "mtf" => &[
+            ("shadows", "Shadows", 0.0, 0.5),
+            ("midtone", "Midtone", 0.01, 0.99),
+            ("highlights", "Highlights", 0.5, 1.0),
+        ],
+        "ht" => &[
+            ("shadows", "Shadows", 0.0, 0.5),
+            ("midtone", "Midtone", 0.01, 0.99),
+            ("highlights", "Highlights", 0.5, 1.0),
+        ],
+        _ => &[],
+    }
+}
+
+/// How an output stretch treats the channels: Seiza's name for the
+/// treatment, and a label.
+pub const COLOR_STRATEGIES: [(&str, &str); 3] = [
+    ("linked", "Linked"),
+    ("unlinked", "Each channel"),
+    ("luminance-preserving", "Luminance"),
+];
+
+/// What a tone curve applies to: Seiza's name, and a label.
+pub const CURVE_CHANNELS: [(&str, &str); 2] = [("luminance", "Luminance"), ("rgb", "RGB")];
+
+/// The labels of a tone curve's splits, in order: where each region ends.
+pub const SPLIT_LABELS: [&str; 3] = ["Shadows end", "Darks end", "Lights end"];
+
+/// The highest sky floor, as the layered stretches' own goes.
+pub const MAX_SKY_FLOOR: f64 = 0.5;
+
+/// The core compression's threshold, from and to, in noise sigmas.
+pub const CORE_THRESHOLD: (f64, f64) = (5.0, 1000.0);
+
+/// The core compression's size, from and to, in pixels.
+pub const CORE_SCALE: (f64, f64) = (1.0, 256.0);
+
+/// The narrowband balance's settings a person moves: the key, its label,
+/// and its range.
+pub const BALANCE_CONTROLS: [(&str, &str, f64, f64); 3] = [
+    ("shadow_protection", "Shadow protection", 0.0, 1.0),
+    ("oiii_boost", "OIII boost", 0.25, 4.0),
+    ("sii_boost", "SII boost", 0.25, 4.0),
+];
+
+/// A Deconvolution step's settings, as Seiza names them, each with a label
+/// and the range its slider covers.
+pub const DECONVOLUTION_SETTINGS: [(&str, &str, f64, f64); 5] = [
+    ("psf_fwhm_pixels", "Star width", 0.5, 12.0),
+    ("iterations", "Passes", 1.0, 30.0),
+    ("amount", "Amount", 0.0, 1.0),
+    ("noise_fraction", "Noise floor", 0.0, 0.02),
+    ("max_correction", "Max change", 1.0, 5.0),
+];
+
+/// The range of an operation's amount, for the operations with one.
+pub fn amount_range(operation: &str) -> Option<(f32, f32)> {
+    match operation {
+        own::EXPOSURE => Some((-2.0, 2.0)),
+        own::CURVES => Some((-1.0, 1.0)),
+        own::SATURATION => Some((0.0, 2.0)),
+        op::GREEN_REDUCTION => Some((0.0, 1.0)),
+        op::BACKGROUND => Some((0.0, 1.0)),
+        op::STAR_STRETCH => Some((0.0, 8.0)),
+        _ => None,
+    }
+}
+
+/// The setting that holds an operation's amount. Background extraction
+/// keeps PSF Guard's settings, where the amount is `strength`.
+pub fn amount_key(operation: &str) -> &'static str {
+    if operation == op::BACKGROUND {
+        "strength"
+    } else {
+        super::AMOUNT
+    }
+}
+
+/// The color mixer's groups, one per range of hue, in Seiza's order: the
+/// start of each group's keys in the settings, and its label.
+pub const MIXER_GROUPS: [(&str, &str); 8] = [
+    ("red", "Red"),
+    ("orange", "Orange"),
+    ("yellow", "Yellow"),
+    ("green", "Green"),
+    ("aqua", "Aqua"),
+    ("blue", "Blue"),
+    ("purple", "Purple"),
+    ("magenta", "Magenta"),
+];
+
+/// The color grading's groups: the three tonal ranges, then every pixel.
+pub const GRADING_GROUPS: [(&str, &str); 4] = [
+    ("shadows", "Shadows"),
+    ("midtones", "Midtones"),
+    ("highlights", "Highlights"),
+    ("global", "Whole picture"),
+];
+
+/// The picture's HDR headroom control: how far above SDR white an HDR
+/// picture reaches, in stops. The least is half a stop: with none, an HDR
+/// picture is an SDR one, which the HDR switch turned off says.
+pub const HEADROOM: (&str, &str, f32, f32) = (
+    "headroom",
+    "Headroom",
+    0.5,
+    seiza_compose::tone::MAX_HEADROOM,
+);
+
+/// The picture's HDR knee control: where each stretch's continuation into
+/// the headroom starts, as the stretch's output.
+pub const HDR_KNEE: (&str, &str, f32, f32) = ("hdr_knee", "Knee", 0.3, 0.95);
+
+/// The HDR knee of a picture that sets none: three quarters of white.
+pub const DEFAULT_HDR_KNEE: f32 = 0.75;
+
+/// The headroom a picture has when HDR is first turned on: two stops, four
+/// times SDR white's light.
+pub const DEFAULT_HEADROOM: f32 = 2.0;
+
+/// The high end of a range mask that selects up to the brightest, however
+/// far above SDR white an HDR picture goes.
+pub const RANGE_BRIGHTEST: f32 = 1.0e6;
+/// Where the To slider means the brightest.
+pub const RANGE_TOP_POSITION: f32 = 0.995;
+/// The widest feather the Softness slider gives.
+pub const RANGE_MAX_FEATHER: f32 = 0.5;
+
+/// The canvas's adjustments a person adds above a layer or on the picture.
+pub const ADJUSTMENT_NAMES: [&str; 4] = [
+    own::EXPOSURE,
+    own::CURVES,
+    own::SATURATION,
+    op::GREEN_REDUCTION,
+];
+
+/// The steps offered on the combined picture, each with the samples it
+/// works on.
+pub const PICTURE_STEPS: [(&str, Accepts); 9] = [
+    (op::OUTPUT_STRETCH, Accepts::Display),
+    (own::TONE, Accepts::Display),
+    (own::TONE_CURVE, Accepts::Display),
+    (own::COLOR_MIXER, Accepts::Display),
+    (own::COLOR_GRADING, Accepts::Display),
+    (own::MULTISCALE_HDR, Accepts::Display),
+    (own::HDR_TO_SDR, Accepts::Display),
+    (own::CURVES, Accepts::Display),
+    (own::SATURATION, Accepts::Display),
+];
+
+/// The steps a person can add to the picture without a canvas tool, in the
+/// order PSF Studio's menu lists them: the adjustments, then the steps of
+/// the whole picture that are not plain adjustments. Each with the samples
+/// it works on.
+pub fn addable_picture_steps() -> Vec<(&'static str, Accepts)> {
+    let mut steps: Vec<(&str, Accepts)> = ADJUSTMENT_NAMES
+        .iter()
+        .map(|name| (*name, Accepts::Display))
+        .collect();
+    for (name, accepts) in PICTURE_STEPS {
+        if !ADJUSTMENT_NAMES.contains(&name) {
+            steps.push((name, accepts));
+        }
+    }
+    steps
+}
+
+/// A 32-bit number of Seiza's as the number a person wrote: 0.95, not
+/// 0.949999988079071.
+fn plain(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
+/// One choice of a [`ControlKind::Choice`].
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Choice {
+    /// The value the settings hold.
+    pub value: String,
+    pub label: String,
+    /// When the choice is offered. Always, when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shown_when: Vec<Shown>,
+}
+
+/// What kind of control a setting has.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ControlKind {
+    Slider {
+        min: f64,
+        max: f64,
+        /// The least change the slider makes. A value is rounded to it.
+        step: f64,
+        /// The decimals a value is shown with.
+        decimals: u8,
+        /// What follows the number, such as `px`. Empty for none.
+        #[serde(skip_serializing_if = "str::is_empty")]
+        unit: &'static str,
+        /// Whether a value above 0 is shown with a plus sign.
+        signed: bool,
+        /// Whether the slider moves the value by ratio, not by difference.
+        by_ratio: bool,
+        /// Whether the value is shown as a percentage: 0.4 as 40%.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        percent: bool,
+    },
+    Choice {
+        choices: Vec<Choice>,
+    },
+    Switch,
+}
+
+/// When a control, or a choice, is shown. Every condition of a list must
+/// hold.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "when", rename_all = "snake_case")]
+pub enum Shown {
+    /// The control `id` of the same step has one of these values.
+    ControlIs { id: String, any_of: Vec<String> },
+    /// The control `id` of the same step has none of these values.
+    ControlIsNot { id: String, any_of: Vec<String> },
+    /// The slider `id` of the same step is above `value`.
+    ControlAbove { id: String, value: f64 },
+    /// The switch `id` of the same step is on.
+    ControlOn { id: String },
+    /// The picture is HDR.
+    PictureHdr,
+    /// The step is the first Stretch step of its input that is on: the
+    /// one that reads the input as stacked.
+    FirstStretch,
+}
+
+/// One control: a setting a person sets without a canvas tool.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Control {
+    /// The control's name among its step's controls.
+    pub id: String,
+    /// The keys down to the setting in the step's settings, joined by `/`,
+    /// as [`super::step_setting`] takes them.
+    pub path: String,
+    pub label: String,
+    /// The heading the control is listed under, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
+    #[serde(flatten)]
+    pub kind: ControlKind,
+    /// When the control is shown. Always, when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shown_when: Vec<Shown>,
+}
+
+/// The decimals a slider over `span` shows its value with.
+fn decimals_for(span: f64) -> u8 {
+    if span >= 100.0 {
+        0
+    } else if span >= 20.0 {
+        1
+    } else if span > 0.25 {
+        2
+    } else {
+        4
+    }
+}
+
+impl Control {
+    /// A slider from `min` to `max`, whose id is its path.
+    fn slider(path: &str, label: &str, min: f64, max: f64) -> Self {
+        let decimals = decimals_for(max - min);
+        Self {
+            id: path.to_string(),
+            path: path.to_string(),
+            label: label.to_string(),
+            heading: None,
+            kind: ControlKind::Slider {
+                min,
+                max,
+                step: 10f64.powi(-i32::from(decimals)),
+                decimals,
+                unit: "",
+                signed: min < 0.0,
+                by_ratio: false,
+                percent: false,
+            },
+            shown_when: Vec::new(),
+        }
+    }
+
+    /// One of Seiza's controls: a key, a label and a 32-bit range.
+    fn seiza((key, label, low, high): (&str, &str, f32, f32)) -> Self {
+        Self::slider(key, label, plain(low), plain(high))
+    }
+
+    fn choice(path: &str, label: &str, choices: &[(&str, &str)]) -> Self {
+        Self {
+            id: path.to_string(),
+            path: path.to_string(),
+            label: label.to_string(),
+            heading: None,
+            kind: ControlKind::Choice {
+                choices: choices
+                    .iter()
+                    .map(|(value, label)| Choice {
+                        value: value.to_string(),
+                        label: label.to_string(),
+                        shown_when: Vec::new(),
+                    })
+                    .collect(),
+            },
+            shown_when: Vec::new(),
+        }
+    }
+
+    fn switch(path: &str, label: &str) -> Self {
+        Self {
+            id: path.to_string(),
+            path: path.to_string(),
+            label: label.to_string(),
+            heading: None,
+            kind: ControlKind::Switch,
+            shown_when: Vec::new(),
+        }
+    }
+
+    fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = id.into();
+        self
+    }
+
+    fn under(mut self, heading: &str) -> Self {
+        self.heading = Some(heading.to_string());
+        self
+    }
+
+    fn when(mut self, shown: Shown) -> Self {
+        self.shown_when.push(shown);
+        self
+    }
+
+    /// The slider with a unit after its number, shown with `decimals`.
+    fn shown_as(mut self, decimals: u8, unit: &'static str) -> Self {
+        if let ControlKind::Slider {
+            decimals: shown,
+            unit: after,
+            step,
+            ..
+        } = &mut self.kind
+        {
+            *shown = decimals;
+            *after = unit;
+            *step = 10f64.powi(-i32::from(decimals));
+        }
+        self
+    }
+
+    /// The slider with its value shown as a percentage, to the percent.
+    fn percent(mut self) -> Self {
+        if let ControlKind::Slider { percent, .. } = &mut self.kind {
+            *percent = true;
+        }
+        self.shown_as(2, "")
+    }
+
+    fn by_ratio(mut self) -> Self {
+        if let ControlKind::Slider { by_ratio, .. } = &mut self.kind {
+            *by_ratio = true;
+        }
+        self
+    }
+
+    /// The slider's range, when the control is one.
+    pub fn range(&self) -> Option<(f64, f64)> {
+        match self.kind {
+            ControlKind::Slider { min, max, .. } => Some((min, max)),
+            _ => None,
+        }
+    }
+}
+
+/// The controls of a step's operation, or why it has none.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepControls {
+    Controls(Vec<Control>),
+    /// The operation has no control here, and why.
+    NoControls(&'static str),
+}
+
+impl StepControls {
+    /// The controls, none for an operation without any.
+    pub fn list(self) -> Vec<Control> {
+        match self {
+            Self::Controls(controls) => controls,
+            Self::NoControls(_) => Vec::new(),
+        }
+    }
+}
+
+const NO_SETTINGS: &str = "The step has no settings. Turn it on or off.";
+const TOOL_SETTINGS: &str =
+    "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio.";
+
+/// The id of a stretch's kind.
+const STRETCH_KIND: &str = "model/type";
+/// The id of a Background extraction step's method.
+const BACKGROUND_METHOD: &str = "method";
+/// The id of the core compression's amount.
+const CORE_AMOUNT: &str = "core_compression/amount";
+
+fn layered_kinds() -> Vec<String> {
+    vec!["layered".to_string(), "layered-hdr".to_string()]
+}
+
+/// The controls of a Stretch or an Output stretch step.
+fn stretch_controls(output: bool) -> Vec<Control> {
+    let mut kind = Control::choice(STRETCH_KIND, "Stretch", &STRETCHES);
+    if let ControlKind::Choice { choices } = &mut kind.kind {
+        for choice in choices.iter_mut() {
+            if is_layered_stretch(&choice.value) {
+                choice.shown_when.push(Shown::FirstStretch);
+            }
+        }
+        // A layered stretch of the whole picture is not drawn.
+        if output {
+            choices.retain(|choice| !is_layered_stretch(&choice.value));
+        }
+    }
+    let mut controls = vec![kind];
+    if output {
+        controls.push(Control::choice(
+            "color_strategy",
+            "Channels",
+            &COLOR_STRATEGIES,
+        ));
+    }
+    for (name, _) in STRETCHES {
+        if output && is_layered_stretch(name) {
+            continue;
+        }
+        for (key, label, low, high) in stretch_settings(name) {
+            let hdr = is_hdr_setting(key);
+            // An output stretch reaches no headroom of its own.
+            if hdr && output {
+                continue;
+            }
+            let mut control = Control::slider(&format!("model/{key}"), label, *low, *high)
+                .id(format!("{name}/{key}"))
+                .when(Shown::ControlIs {
+                    id: STRETCH_KIND.to_string(),
+                    any_of: vec![name.to_string()],
+                });
+            if hdr {
+                control = control
+                    .under("HDR")
+                    .when(Shown::PictureHdr)
+                    .when(Shown::FirstStretch);
+            }
+            controls.push(control);
+        }
+    }
+    if !output {
+        let not_layered = || Shown::ControlIsNot {
+            id: STRETCH_KIND.to_string(),
+            any_of: layered_kinds(),
+        };
+        controls
+            .push(Control::slider(SKY_FLOOR, "Sky floor", 0.0, MAX_SKY_FLOOR).when(not_layered()));
+        let core = |key: &str, label: &str, low: f64, high: f64| {
+            Control::slider(&format!("{CORE_COMPRESSION}/{key}"), label, low, high)
+                .under("Core compression")
+                .when(not_layered())
+                .when(Shown::FirstStretch)
+        };
+        let above = || Shown::ControlAbove {
+            id: CORE_AMOUNT.to_string(),
+            value: 0.0,
+        };
+        controls.push(core("amount", "Amount", 0.0, 1.0));
+        controls.push(
+            core("threshold", "Threshold", CORE_THRESHOLD.0, CORE_THRESHOLD.1)
+                .shown_as(0, "σ")
+                .by_ratio()
+                .when(above()),
+        );
+        controls.push(
+            core("scale", "Size", CORE_SCALE.0, CORE_SCALE.1)
+                .shown_as(0, "px")
+                .by_ratio()
+                .when(above()),
+        );
+    }
+    controls
+}
+
+/// The controls of a Color mixer or a Color grading step: each group's
+/// three, under the group's label, then a grading's Blending and Balance.
+fn color_controls(grading: bool) -> Vec<Control> {
+    use seiza_compose::grade::{
+        BALANCE as GRADE_BALANCE, BLENDING, GRADE_CONTROLS, MIXER_CONTROLS,
+    };
+    let (groups, each): (&[(&str, &str)], _) = if grading {
+        (&GRADING_GROUPS, GRADE_CONTROLS)
+    } else {
+        (&MIXER_GROUPS, MIXER_CONTROLS)
+    };
+    let mut controls = Vec::new();
+    for (group, heading) in groups {
+        for (key, label, low, high) in each {
+            let control =
+                Control::slider(&format!("{group}_{key}"), label, plain(low), plain(high))
+                    .under(heading);
+            // A hue in degrees around the color wheel.
+            controls.push(if high > 2.0 {
+                control.shown_as(0, "°")
+            } else {
+                control
+            });
+        }
+    }
+    if grading {
+        controls.push(Control::seiza(BLENDING));
+        controls.push(Control::seiza(GRADE_BALANCE));
+    }
+    controls
+}
+
+/// The controls of a Multiscale HDR or an HDR to SDR step. HDR to SDR has
+/// no Amount and no Into headroom.
+fn multiscale_controls(to_sdr: bool) -> Vec<Control> {
+    seiza_compose::multiscale::CONTROLS
+        .iter()
+        .filter(|(key, ..)| !(to_sdr && matches!(*key, "amount" | "into_headroom")))
+        .map(|control| {
+            let slider = Control::seiza(*control);
+            if control.0 == "scale" {
+                slider.shown_as(0, "px")
+            } else {
+                slider.shown_as(2, "")
+            }
+        })
+        .collect()
+}
+
+/// The controls of a Tone curve step: its regions, where they meet, and
+/// what it applies to. The curve's points are drawn on the canvas.
+fn curve_controls() -> Vec<Control> {
+    let mut controls: Vec<Control> = REGION_CONTROLS
+        .iter()
+        .map(|control| Control::seiza(*control).under("Regions"))
+        .collect();
+    for (at, label) in SPLIT_LABELS.iter().enumerate() {
+        controls.push(
+            Control::slider(
+                &format!("splits/{at}"),
+                label,
+                plain(SPLIT_RANGE.0),
+                plain(SPLIT_RANGE.1),
+            )
+            .under("Where the regions meet"),
+        );
+    }
+    controls.push(Control::choice("channels", "Applies to", &CURVE_CHANNELS));
+    controls
+}
+
+/// The controls of a Background extraction step: its amount, its method,
+/// and the method's settings. A reference image is chosen in PSF Studio.
+fn background_controls() -> Vec<Control> {
+    let (low, high) = amount_range(op::BACKGROUND).unwrap_or((0.0, 1.0));
+    let methods: Vec<(&str, &str)> = Method::ALL
+        .iter()
+        .map(|method| (method.label(), method.label()))
+        .collect();
+    let is = |method: Method| Shown::ControlIs {
+        id: BACKGROUND_METHOD.to_string(),
+        any_of: vec![method.label().to_string()],
+    };
+    let mut controls = vec![
+        Control::slider(
+            amount_key(op::BACKGROUND),
+            "Amount",
+            plain(low),
+            plain(high),
+        ),
+        Control::choice(BACKGROUND_METHOD, "Method", &methods),
+    ];
+    for setting in background_method::SETTINGS {
+        let mut control = Control::slider(
+            &format!("config/model/{}", setting.key),
+            setting.label,
+            setting.low,
+            setting.high,
+        )
+        .when(is(Method::Multiscale));
+        if setting.by_ratio {
+            control = control.by_ratio();
+        }
+        controls.push(control);
+    }
+    let smoothing = background_method::GRAXPERT_SMOOTHING;
+    controls.push(
+        Control::slider(
+            &format!(
+                "{}/parameters/{}",
+                background_method::TOOL_KEY,
+                smoothing.key
+            ),
+            smoothing.label,
+            smoothing.low,
+            smoothing.high,
+        )
+        .when(is(Method::GraXpert)),
+    );
+    controls
+}
+
+/// The controls of a step of `operation`: every control a person sets
+/// without a canvas tool, or why the operation has none. A test fails when
+/// an operation of [`STEP_OPERATIONS`] is not answered here.
+pub fn step_controls(operation: &str) -> StepControls {
+    use StepControls::{Controls, NoControls};
+    if let Some((low, high)) = amount_range(operation).filter(|_| operation != op::BACKGROUND) {
+        return Controls(vec![Control::slider(
+            amount_key(operation),
+            "Amount",
+            plain(low),
+            plain(high),
+        )]);
+    }
+    match operation {
+        own::TONE => Controls(
+            seiza_compose::tone::CONTROLS
+                .iter()
+                .enumerate()
+                .map(|(at, control)| {
+                    let slider = Control::seiza(*control);
+                    // Camera Raw's Presence group: Texture, Clarity and
+                    // Dehaze, then Vibrance and Saturation.
+                    if at >= 6 {
+                        slider.under("Presence")
+                    } else {
+                        slider
+                    }
+                })
+                .collect(),
+        ),
+        own::TONE_CURVE => Controls(curve_controls()),
+        own::COLOR_MIXER => Controls(color_controls(false)),
+        own::COLOR_GRADING => Controls(color_controls(true)),
+        own::MULTISCALE_HDR => Controls(multiscale_controls(false)),
+        own::HDR_TO_SDR => Controls(multiscale_controls(true)),
+        op::STRETCH => Controls(stretch_controls(false)),
+        op::OUTPUT_STRETCH => Controls(stretch_controls(true)),
+        op::DECONVOLUTION => Controls(
+            DECONVOLUTION_SETTINGS
+                .iter()
+                .map(|(key, label, low, high)| {
+                    let slider = Control::slider(key, label, *low, *high);
+                    match *key {
+                        "psf_fwhm_pixels" => slider.shown_as(1, "px"),
+                        "iterations" => slider.shown_as(0, ""),
+                        "noise_fraction" => slider.shown_as(4, ""),
+                        _ => slider.shown_as(2, ""),
+                    }
+                })
+                .collect(),
+        ),
+        op::BACKGROUND => Controls(background_controls()),
+        op::NARROWBAND => {
+            let mut controls = vec![Control::switch(BALANCE, "Balance")];
+            for (key, label, low, high) in BALANCE_CONTROLS {
+                controls.push(
+                    Control::slider(&format!("{BALANCE}/{key}"), label, low, high)
+                        .shown_as(2, "")
+                        .under("Balance")
+                        .when(Shown::ControlOn {
+                            id: BALANCE.to_string(),
+                        }),
+                );
+            }
+            Controls(controls)
+        }
+        op::COLOR_CALIBRATION => NoControls(
+            "Color calibration has no settings in a picture. Turn the step on or off.",
+        ),
+        op::EMISSION => NoControls(
+            "Continuum subtraction is chosen for Ha, OIII and SII together in PSF Studio, which adds each line as an input.",
+        ),
+        op::SHARPENING | op::NOISE_REDUCTION | op::STAR_REMOVAL | op::PROCESSING_TOOL => {
+            NoControls(TOOL_SETTINGS)
+        }
+        op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
+            NoControls(NO_SETTINGS)
+        }
+        _ => NoControls("PSF Studio has no controls for this step."),
+    }
+}
+
+/// A layer's controls: its opacity and how it blends.
+pub fn layer_controls() -> Vec<Control> {
+    let blends: Vec<(String, String)> = BlendMode::ALL
+        .iter()
+        .map(|mode| (mode.to_string(), mode.to_string()))
+        .collect();
+    let blends: Vec<(&str, &str)> = blends
+        .iter()
+        .map(|(value, label)| (value.as_str(), label.as_str()))
+        .collect();
+    vec![
+        opacity_control(),
+        Control::choice("blend", "Blend", &blends),
+    ]
+}
+
+/// The opacity of a layer, or of a step of a layer or of the picture.
+pub fn opacity_control() -> Control {
+    Control::slider("opacity", "Opacity", 0.0, 1.0).percent()
+}
+
+/// The label of the control `id` of a step of `operation`: the words PSF
+/// Studio's inspector and the web page both show. Empty for a control the
+/// operation does not have.
+pub fn step_control_label(operation: &str, id: &str) -> String {
+    step_controls(operation)
+        .list()
+        .into_iter()
+        .find(|control| control.id == id)
+        .map(|control| control.label)
+        .unwrap_or_default()
+}
+
+/// The label of the control `id` among `controls`. Empty when it is not
+/// there.
+pub fn control_label(controls: &[Control], id: &str) -> String {
+    controls
+        .iter()
+        .find(|control| control.id == id)
+        .map(|control| control.label.clone())
+        .unwrap_or_default()
+}
+
+/// The picture's controls: whether it is HDR, its headroom and its knee.
+pub fn picture_controls() -> Vec<Control> {
+    let on = || Shown::ControlOn {
+        id: "hdr".to_string(),
+    };
+    vec![
+        Control::switch("hdr", "HDR"),
+        Control::seiza(HEADROOM).shown_as(1, "stops").when(on()),
+        Control::seiza(HDR_KNEE).when(on()),
+    ]
+}
+
+/// The numbers of a mask by brightness: From, To and Softness.
+pub fn range_mask_controls() -> Vec<Control> {
+    vec![
+        Control::slider("low", "From", 0.0, 1.0),
+        Control::slider("high", "To", 0.0, 1.0),
+        Control::slider("feather", "Softness", 0.0, plain(RANGE_MAX_FEATHER)),
+    ]
+}
+
+/// What a step's controls need to know of the picture around the step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlContext {
+    /// Whether the picture is HDR.
+    pub picture_hdr: bool,
+    /// The picture's HDR knee.
+    pub knee: f64,
+    /// Whether the step is its input's first Stretch step that is on.
+    pub first_stretch: bool,
+}
+
+impl Default for ControlContext {
+    fn default() -> Self {
+        Self {
+            picture_hdr: false,
+            knee: f64::from(DEFAULT_HDR_KNEE),
+            first_stretch: true,
+        }
+    }
+}
+
+/// The value at `path` in `settings`. A key that is a whole number reads
+/// that item of a list.
+fn at_path<'a>(settings: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('/')
+        .try_fold(settings, |value, key| match value {
+            Value::Array(list) => list.get(key.parse::<usize>().ok()?),
+            _ => value.get(key),
+        })
+}
+
+/// The value the slider of a generalized hyperbolic stretch's HDR setting
+/// `key` shows. A stretch with no **Headroom from** of its own leaves
+/// its SDR shape at the picture's `knee`, so the slider shows the
+/// brightness where the stretch's curve reaches that knee. **Headroom
+/// strength** is 1 until it is set.
+pub fn ghs_hdr_value(model: &Value, key: &str, knee: f64) -> f64 {
+    if let Some(value) = model[key].as_f64() {
+        return value;
+    }
+    if key == GHS_HEADROOM_STRENGTH {
+        return 1.0;
+    }
+    let curve = serde_json::from_value::<StretchModel>(model.clone())
+        .ok()
+        .and_then(|model| {
+            seiza_stretch::StretchConfig {
+                model,
+                color_strategy: Default::default(),
+                max_analysis_samples: 1,
+            }
+            .resolve_explicit(1)
+            .ok()
+        })
+        .map(|plan| plan.curves()[0]);
+    match curve {
+        Some(seiza_stretch::ResolvedCurve::Ghs(ghs)) => ghs.input_at(knee),
+        // With no stretch factor the curve is linear between the black and
+        // white points, and reaches the knee at the knee.
+        _ => knee,
+    }
+}
+
+/// Keeps a generalized hyperbolic stretch in the order Seiza asks for after
+/// `changed` moved: shadow protection at or below the symmetry point, and
+/// highlight protection at or above it.
+pub fn keep_stretch_valid(model: &mut Value, changed: &str) {
+    if model["type"] != "ghs" {
+        return;
+    }
+    let value = |model: &Value, key: &str| stretch_setting(model, key).unwrap_or(0.0);
+    let symmetry = value(model, "symmetry_point");
+    match changed {
+        "protect_shadows" => model["protect_shadows"] = value(model, changed).min(symmetry).into(),
+        "protect_highlights" => {
+            model["protect_highlights"] = value(model, changed).max(symmetry).into()
+        }
+        _ => {
+            model["protect_shadows"] = value(model, "protect_shadows").min(symmetry).into();
+            model["protect_highlights"] = value(model, "protect_highlights").max(symmetry).into();
+        }
+    }
+}
+
+/// The tone curve a step's settings hold, held to what a curve can draw.
+fn curve_of(settings: &Value) -> ToneCurve {
+    serde_json::from_value::<ToneCurve>(filled_settings(own::TONE_CURVE, settings))
+        .unwrap_or_default()
+        .held()
+}
+
+/// The value `control` shows for a step of `operation` with `settings`:
+/// the step's own, or the one the step runs with when it leaves the
+/// setting out. A number for a slider, a word for a choice, and true or
+/// false for a switch.
+pub fn control_value(
+    operation: &str,
+    settings: &Value,
+    control: &Control,
+    context: &ControlContext,
+) -> Value {
+    let stretch = operation == op::STRETCH || operation == op::OUTPUT_STRETCH;
+    let filled = || filled_settings(operation, settings);
+    match &control.kind {
+        ControlKind::Switch => {
+            // The narrowband balance is on while its key holds an object.
+            let value = at_path(settings, &control.path);
+            json!(value.is_some_and(|value| value.is_object() || value.as_bool() == Some(true)))
+        }
+        ControlKind::Choice { .. } => {
+            if operation == op::BACKGROUND && control.id == BACKGROUND_METHOD {
+                return json!(background_method::method(settings).label());
+            }
+            if operation == own::TONE_CURVE {
+                return json!(curve_of(settings).channels.to_string());
+            }
+            at_path(settings, &control.path)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    at_path(&filled(), &control.path)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .map_or(Value::Null, Value::String)
+        }
+        ControlKind::Slider { min, .. } => {
+            let number = if stretch && control.path.starts_with("core_compression/") {
+                let core = core_compression(settings);
+                match control.path.as_str() {
+                    CORE_AMOUNT => Some(core.amount),
+                    "core_compression/threshold" => Some(core.threshold),
+                    _ => Some(core.scale),
+                }
+            } else if stretch && control.path == SKY_FLOOR {
+                Some(sky_floor(settings))
+            } else if let Some(key) = control.path.strip_prefix("model/").filter(|_| stretch) {
+                if is_hdr_setting(key) {
+                    Some(ghs_hdr_value(&settings["model"], key, context.knee))
+                } else {
+                    stretch_setting(&settings["model"], key)
+                }
+            } else if operation == op::BACKGROUND && control.path.starts_with("config/model/") {
+                background_method::SETTINGS
+                    .iter()
+                    .find(|setting| control.path.ends_with(setting.key))
+                    .map(|setting| background_method::value(settings, setting))
+            } else if operation == op::BACKGROUND
+                && control.path.starts_with(background_method::TOOL_KEY)
+            {
+                Some(background_method::smoothing(settings))
+            } else if operation == own::TONE_CURVE {
+                serde_json::to_value(curve_of(settings))
+                    .ok()
+                    .and_then(|curve| at_path(&curve, &control.path).and_then(Value::as_f64))
+            } else {
+                at_path(settings, &control.path)
+                    .and_then(Value::as_f64)
+                    .or_else(|| at_path(&filled(), &control.path).and_then(Value::as_f64))
+            };
+            json!(number.unwrap_or(*min))
+        }
+    }
+}
+
+/// Whether every condition of `shown` holds for a step.
+fn holds(
+    operation: &str,
+    settings: &Value,
+    all: &[Control],
+    shown: &[Shown],
+    context: &ControlContext,
+) -> bool {
+    let value_of = |id: &str| {
+        all.iter()
+            .find(|control| control.id == id)
+            .map(|control| control_value(operation, settings, control, context))
+    };
+    shown.iter().all(|condition| match condition {
+        Shown::ControlIs { id, any_of } => value_of(id)
+            .and_then(|value| {
+                value
+                    .as_str()
+                    .map(|word| any_of.iter().any(|one| one == word))
+            })
+            .unwrap_or(false),
+        Shown::ControlIsNot { id, any_of } => value_of(id)
+            .and_then(|value| {
+                value
+                    .as_str()
+                    .map(|word| any_of.iter().all(|one| one != word))
+            })
+            .unwrap_or(true),
+        Shown::ControlAbove { id, value } => value_of(id)
+            .and_then(|shown| shown.as_f64())
+            .is_some_and(|shown| shown > *value),
+        Shown::ControlOn { id } => value_of(id) == Some(Value::Bool(true)),
+        Shown::PictureHdr => context.picture_hdr,
+        Shown::FirstStretch => context.first_stretch,
+    })
+}
+
+/// The controls of a step of `operation` that are shown for `settings`, in
+/// order, each choice with only the choices offered. The kind a stretch
+/// has now stays among its choices, so the control shows it.
+pub fn shown_controls(operation: &str, settings: &Value, context: &ControlContext) -> Vec<Control> {
+    let all = step_controls(operation).list();
+    all.iter()
+        .filter(|control| holds(operation, settings, &all, &control.shown_when, context))
+        .cloned()
+        .map(|mut control| {
+            let current = control_value(operation, settings, &control, context);
+            if let ControlKind::Choice { choices } = &mut control.kind {
+                choices.retain(|choice| {
+                    current.as_str() == Some(choice.value.as_str())
+                        || holds(operation, settings, &all, &choice.shown_when, context)
+                });
+            }
+            control
+        })
+        .collect()
+}
+
+/// Why a control could not be set.
+fn refused(operation: &str, reason: impl std::fmt::Display) -> super::StudioError {
+    super::StudioError::Step {
+        step: operation.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+/// A slider's value from `value`: a number, held to the slider's range and
+/// rounded to its step.
+fn slider_number(control: &Control, value: &Value) -> Option<f64> {
+    let ControlKind::Slider { min, max, step, .. } = control.kind else {
+        return None;
+    };
+    let number = value.as_f64().filter(|number| number.is_finite())?;
+    let held = number.clamp(min, max);
+    let rounded = if step > 0.0 {
+        (held / step).round() * step
+    } else {
+        held
+    };
+    // Rounding to a step leaves a tail such as 0.30000000000000004.
+    let tidy = format!("{rounded:.6}").parse().unwrap_or(rounded);
+    Some(f64::clamp(tidy, min, max))
+}
+
+/// `settings` with the value at `path` set to `value`. Each key on the way
+/// that holds no object becomes one.
+fn set_at_path(settings: &mut Value, path: &str, value: Value) {
+    let mut at = settings;
+    for key in path.split('/') {
+        if !at.is_object() {
+            *at = json!({});
+        }
+        at = &mut at[key];
+    }
+    *at = value;
+}
+
+/// The settings of a step of `operation` after the control at `path` is set
+/// to `value`: the step's `settings` with the one change, as PSF Studio's
+/// own controls write it. The control must be one the step shows for
+/// `settings`; a number is held to the slider's range, and a word must be
+/// one of the choices offered. Anything else is refused, with the reason.
+pub fn set_control(
+    operation: &str,
+    settings: &Value,
+    path: &str,
+    value: &Value,
+    context: &ControlContext,
+) -> Result<Value, super::StudioError> {
+    let shown = shown_controls(operation, settings, context);
+    let Some(control) = shown.iter().find(|control| control.path == path) else {
+        let listed = step_controls(operation)
+            .list()
+            .iter()
+            .any(|control| control.path == path);
+        return Err(refused(
+            operation,
+            if listed {
+                format!("the setting `{path}` does not apply to this step as it is set now")
+            } else {
+                format!("`{path}` is not a setting this step has a control for")
+            },
+        ));
+    };
+    let stretch = operation == op::STRETCH || operation == op::OUTPUT_STRETCH;
+    // A step with no settings starts as a new one.
+    let mut changed = if settings.is_object() {
+        settings.clone()
+    } else {
+        match starting_settings(operation) {
+            Value::Null => json!({}),
+            starting => starting,
+        }
+    };
+    match &control.kind {
+        ControlKind::Switch => {
+            let Some(on) = value.as_bool() else {
+                return Err(refused(operation, format!("`{path}` is on or off")));
+            };
+            if operation == op::NARROWBAND && path == BALANCE {
+                let is_on = changed[BALANCE].is_object();
+                if on != is_on {
+                    changed[BALANCE] = if on { starting_balance() } else { Value::Null };
+                }
+            } else {
+                set_at_path(&mut changed, path, on.into());
+            }
+        }
+        ControlKind::Choice { choices } => {
+            let Some(word) = value
+                .as_str()
+                .filter(|word| choices.iter().any(|choice| choice.value == *word))
+            else {
+                let offered: Vec<&str> =
+                    choices.iter().map(|choice| choice.value.as_str()).collect();
+                return Err(refused(
+                    operation,
+                    format!("`{path}` is one of {}", offered.join(", ")),
+                ));
+            };
+            if stretch && path == STRETCH_KIND {
+                // A stretch of another kind starts with that kind's values.
+                if changed["model"]["type"] != word {
+                    changed["model"] = starting_stretch(word);
+                }
+            } else if operation == op::BACKGROUND && path == BACKGROUND_METHOD {
+                if let Some(method) = Method::ALL
+                    .into_iter()
+                    .find(|method| method.label() == word)
+                {
+                    background_method::set_method(&mut changed, method);
+                }
+            } else if operation == own::TONE_CURVE {
+                let mut curve = serde_json::to_value(curve_of(settings)).unwrap_or(Value::Null);
+                set_at_path(&mut curve, path, word.into());
+                changed = written_curve(curve, settings);
+            } else {
+                set_at_path(&mut changed, path, word.into());
+            }
+        }
+        ControlKind::Slider { .. } => {
+            let Some(number) = slider_number(control, value) else {
+                return Err(refused(operation, format!("`{path}` is a number")));
+            };
+            if stretch && path.starts_with("core_compression/") {
+                // The compression the sliders show, so setting one leaves
+                // the others where they are.
+                let mut core = core_compression(settings);
+                match path {
+                    CORE_AMOUNT => core.amount = number,
+                    "core_compression/threshold" => core.threshold = number,
+                    _ => core.scale = number,
+                }
+                changed[CORE_COMPRESSION] = serde_json::to_value(core).unwrap_or(Value::Null);
+            } else if let Some(key) = path.strip_prefix("model/").filter(|_| stretch) {
+                changed["model"][key] = number.into();
+                keep_stretch_valid(&mut changed["model"], key);
+            } else if operation == op::DECONVOLUTION {
+                // Every setting written out: Seiza refuses a step that
+                // leaves one out. The number of passes is whole.
+                changed = filled_settings(operation, &changed);
+                changed[path] = if path == "iterations" {
+                    (number.round() as u64).into()
+                } else {
+                    number.into()
+                };
+            } else if operation == op::NARROWBAND {
+                // The step holds every balance setting once one is set.
+                changed = filled_settings(operation, &changed);
+                set_at_path(&mut changed, path, number.into());
+            } else if operation == op::BACKGROUND && path.starts_with("config/model/") {
+                if let Some(setting) = background_method::SETTINGS
+                    .iter()
+                    .find(|setting| path.ends_with(setting.key))
+                {
+                    background_method::set_value(&mut changed, setting, number);
+                }
+            } else if operation == op::BACKGROUND && path.starts_with(background_method::TOOL_KEY) {
+                background_method::set_smoothing(&mut changed, number);
+            } else if operation == own::TONE_CURVE {
+                let mut curve = curve_of(settings);
+                match path
+                    .strip_prefix("splits/")
+                    .and_then(|at| at.parse::<usize>().ok())
+                {
+                    // A split stops short of the splits beside it, so
+                    // setting one leaves the others where they are.
+                    Some(at) if at < curve.splits.len() => {
+                        let low = if at == 0 {
+                            SPLIT_RANGE.0
+                        } else {
+                            curve.splits[at - 1] + SPLIT_GAP
+                        };
+                        let high = if at + 1 == curve.splits.len() {
+                            SPLIT_RANGE.1
+                        } else {
+                            curve.splits[at + 1] - SPLIT_GAP
+                        };
+                        curve.splits[at] = (number as f32).clamp(low, high.max(low));
+                        changed = written_curve(
+                            serde_json::to_value(curve).unwrap_or(Value::Null),
+                            settings,
+                        );
+                    }
+                    _ => {
+                        let mut curve = serde_json::to_value(curve).unwrap_or(Value::Null);
+                        set_at_path(&mut curve, path, number.into());
+                        changed = written_curve(curve, settings);
+                    }
+                }
+            } else {
+                set_at_path(&mut changed, path, number.into());
+            }
+        }
+    }
+    Ok(changed)
+}
+
+/// A tone curve as a step's settings hold it: the curve Seiza reads from
+/// `curve`, held to what a curve can draw, with its numbers as a person
+/// wrote them. `before` is kept when Seiza cannot read `curve`.
+fn written_curve(curve: Value, before: &Value) -> Value {
+    match serde_json::from_value::<ToneCurve>(curve) {
+        Ok(curve) => filled_settings(
+            own::TONE_CURVE,
+            &super::step_defaults::written(curve.held()),
+        ),
+        Err(_) => before.clone(),
+    }
+}
+
+/// One operation's entry in [`control_schema`].
+fn schema_entry(operation: &str) -> Value {
+    match step_controls(operation) {
+        StepControls::Controls(controls) => json!({ "controls": controls }),
+        StepControls::NoControls(reason) => json!({ "no_controls": reason }),
+    }
+}
+
+/// Every control, as JSON: each operation's under `steps`, a layer's, a
+/// step's opacity, the picture's and a mask by brightness's, and the steps
+/// a person can add to the picture. PSF Guard's web page reads this from a
+/// file written from here.
+pub fn control_schema() -> Value {
+    let steps: serde_json::Map<String, Value> = STEP_OPERATIONS
+        .iter()
+        .map(|(operation, _)| (operation.to_string(), schema_entry(operation)))
+        .collect();
+    let addable: Vec<&str> = addable_picture_steps()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    json!({
+        "steps": steps,
+        "layer": layer_controls(),
+        "step_opacity": opacity_control(),
+        "picture": picture_controls(),
+        "range_mask": range_mask_controls(),
+        "range_brightest": RANGE_BRIGHTEST,
+        "picture_steps": addable,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn controls(operation: &str) -> Vec<Control> {
+        step_controls(operation).list()
+    }
+
+    /// Every operation a document's step can have has controls, or says
+    /// why it has none.
+    #[test]
+    fn every_operation_has_controls_or_a_reason_for_none() {
+        for (operation, _) in STEP_OPERATIONS {
+            match step_controls(operation) {
+                StepControls::Controls(controls) => {
+                    assert!(!controls.is_empty(), "{operation}");
+                    // An id names one control of the step.
+                    let mut ids: Vec<&str> =
+                        controls.iter().map(|control| control.id.as_str()).collect();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    assert_eq!(ids.len(), controls.len(), "{operation}");
+                    for control in &controls {
+                        assert!(!control.label.is_empty(), "{operation} {}", control.id);
+                        if let Some((min, max)) = control.range() {
+                            assert!(min < max, "{operation} {}", control.id);
+                        }
+                    }
+                }
+                StepControls::NoControls(reason) => {
+                    assert!(reason.len() > 20, "{operation}: {reason}");
+                    assert_ne!(
+                        reason, "PSF Studio has no controls for this step.",
+                        "{operation} is not answered"
+                    );
+                }
+            }
+        }
+        // An operation this build does not know has none.
+        assert_eq!(controls("No such step"), Vec::new());
+    }
+
+    /// A new step's value for every slider it shows is within the slider's
+    /// range, so a slider never starts off its track.
+    #[test]
+    fn a_new_step_s_values_are_within_their_sliders() {
+        let context = ControlContext {
+            picture_hdr: true,
+            ..ControlContext::default()
+        };
+        for (operation, _) in STEP_OPERATIONS {
+            let settings = starting_settings(operation);
+            for control in shown_controls(operation, &settings, &context) {
+                let Some((min, max)) = control.range() else {
+                    continue;
+                };
+                let value = control_value(operation, &settings, &control, &context)
+                    .as_f64()
+                    .unwrap();
+                assert!(
+                    (min..=max).contains(&value),
+                    "{operation} {}: {value} is outside {min} to {max}",
+                    control.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stretch_shows_its_kind_s_sliders() {
+        let context = ControlContext::default();
+        let settings = starting_settings(op::STRETCH);
+        let shown = shown_controls(op::STRETCH, &settings, &context);
+        let labels: Vec<&str> = shown.iter().map(|control| control.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Stretch",
+                "Background",
+                "Black point",
+                "Contrast",
+                "Knee",
+                "Core compression",
+                "Core from, σ",
+                "Core size, px",
+                "Sky floor",
+            ]
+        );
+        // Every kind is offered for an input's first stretch.
+        let ControlKind::Choice { choices } = &shown[0].kind else {
+            panic!("the kind is a choice");
+        };
+        assert_eq!(choices.len(), STRETCHES.len());
+
+        // A later stretch is offered no layered kind, and has no core
+        // compression.
+        let later = ControlContext {
+            first_stretch: false,
+            ..context
+        };
+        let settings = super::super::starting_later_stretch_settings();
+        let shown = shown_controls(op::STRETCH, &settings, &later);
+        let ControlKind::Choice { choices } = &shown[0].kind else {
+            panic!("the kind is a choice");
+        };
+        assert!(choices
+            .iter()
+            .all(|choice| !is_layered_stretch(&choice.value)));
+        assert!(shown.iter().any(|control| control.path == SKY_FLOOR));
+        assert!(shown.iter().all(|control| control.path != CORE_AMOUNT));
+        // The HDR sliders need an HDR picture and the first stretch.
+        assert!(shown
+            .iter()
+            .all(|control| !control.path.contains("headroom")));
+        let hdr = ControlContext {
+            picture_hdr: true,
+            ..context
+        };
+        let shown = shown_controls(op::STRETCH, &settings, &hdr);
+        assert_eq!(
+            shown
+                .iter()
+                .filter(|control| control.heading.as_deref() == Some("HDR"))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn an_output_stretch_has_channels_and_no_layered_kind() {
+        let settings = starting_settings(op::OUTPUT_STRETCH);
+        let shown = shown_controls(op::OUTPUT_STRETCH, &settings, &ControlContext::default());
+        assert_eq!(shown[1].label, "Channels");
+        assert_eq!(
+            control_value(
+                op::OUTPUT_STRETCH,
+                &settings,
+                &shown[1],
+                &ControlContext::default()
+            ),
+            "linked"
+        );
+        let ControlKind::Choice { choices } = &shown[0].kind else {
+            panic!("the kind is a choice");
+        };
+        assert_eq!(choices.len(), STRETCHES.len() - 2);
+        assert!(shown.iter().all(|control| control.path != SKY_FLOOR));
+    }
+
+    #[test]
+    fn a_slider_is_held_to_its_range_and_rounded() {
+        let context = ControlContext::default();
+        let settings = starting_settings(own::TONE);
+        let set = |value: Value| set_control(own::TONE, &settings, "exposure", &value, &context);
+        assert_eq!(set(json!(0.5)).unwrap()["exposure"], 0.5);
+        assert_eq!(set(json!(99)).unwrap()["exposure"], 3.0);
+        assert_eq!(set(json!(-99)).unwrap()["exposure"], -3.0);
+        assert_eq!(set(json!(0.123456)).unwrap()["exposure"], 0.12);
+        // The other settings stay.
+        assert_eq!(set(json!(1)).unwrap()["contrast"], settings["contrast"]);
+        assert!(set(json!("bright")).is_err());
+        assert!(set(Value::Null).is_err());
+        let unknown = set_control(own::TONE, &settings, "no_such", &json!(1), &context);
+        assert!(unknown.unwrap_err().to_string().contains("no_such"));
+    }
+
+    #[test]
+    fn a_stretch_s_kind_starts_with_that_kind_s_values() {
+        let context = ControlContext::default();
+        let settings = starting_settings(op::STRETCH);
+        let ghs = set_control(
+            op::STRETCH,
+            &settings,
+            STRETCH_KIND,
+            &json!("ghs"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(ghs["model"], starting_stretch("ghs"));
+        assert_eq!(ghs["color_strategy"], settings["color_strategy"]);
+        // A setting of another kind is refused.
+        let refused = set_control(
+            op::STRETCH,
+            &ghs,
+            "model/aggressiveness",
+            &json!(0.2),
+            &context,
+        );
+        assert!(refused.is_err());
+        // A generalized hyperbolic stretch stays in the order Seiza asks.
+        let moved = set_control(
+            op::STRETCH,
+            &ghs,
+            "model/symmetry_point",
+            &json!(0.6),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(moved["model"]["symmetry_point"], 0.6);
+        assert_eq!(moved["model"]["protect_highlights"], 1.0);
+        let low = set_control(
+            op::STRETCH,
+            &moved,
+            "model/protect_highlights",
+            &json!(0.1),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(low["model"]["protect_highlights"], 0.6);
+        assert!(serde_json::from_value::<StretchModel>(low["model"].clone()).is_ok());
+        // A layered kind is refused after another stretch.
+        let later = ControlContext {
+            first_stretch: false,
+            ..context
+        };
+        assert!(set_control(op::STRETCH, &ghs, STRETCH_KIND, &json!("layered"), &later).is_err());
+        assert!(set_control(op::STRETCH, &ghs, STRETCH_KIND, &json!("warp"), &context).is_err());
+    }
+
+    #[test]
+    fn core_compression_and_the_sky_floor_are_set_beside_the_model() {
+        let context = ControlContext::default();
+        let ghs = json!({ "model": starting_stretch("ghs") });
+        let floor = set_control(op::STRETCH, &ghs, SKY_FLOOR, &json!(0.9), &context).unwrap();
+        assert_eq!(floor[SKY_FLOOR], MAX_SKY_FLOOR);
+        // The threshold is shown once the amount is above 0.
+        assert!(set_control(
+            op::STRETCH,
+            &ghs,
+            "core_compression/threshold",
+            &json!(50),
+            &context
+        )
+        .is_err());
+        let on = set_control(op::STRETCH, &ghs, CORE_AMOUNT, &json!(0.4), &context).unwrap();
+        assert_eq!(on[CORE_COMPRESSION]["amount"], 0.4);
+        let threshold = set_control(
+            op::STRETCH,
+            &on,
+            "core_compression/threshold",
+            &json!(50),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(threshold[CORE_COMPRESSION]["threshold"], 50.0);
+        assert_eq!(threshold[CORE_COMPRESSION]["amount"], 0.4);
+        assert_eq!(core_compression(&threshold).threshold, 50.0);
+    }
+
+    #[test]
+    fn a_deconvolution_step_is_written_whole_with_whole_passes() {
+        let context = ControlContext::default();
+        let partial = json!({ "amount": 0.6 });
+        let set = set_control(
+            op::DECONVOLUTION,
+            &partial,
+            "iterations",
+            &json!(7.4),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(set["iterations"], 7);
+        assert!(set["iterations"].is_u64());
+        assert_eq!(set["amount"], 0.6);
+        assert!(serde_json::from_value::<seiza_deconvolution::DeconvolutionConfig>(set).is_ok());
+    }
+
+    #[test]
+    fn the_narrowband_balance_turns_on_with_its_starting_values() {
+        let context = ControlContext::default();
+        let off = json!({ "palette": "sho" });
+        assert!(set_control(
+            op::NARROWBAND,
+            &off,
+            "balance/oiii_boost",
+            &json!(2),
+            &context
+        )
+        .is_err());
+        let on = set_control(op::NARROWBAND, &off, BALANCE, &json!(true), &context).unwrap();
+        assert_eq!(on[BALANCE], starting_balance());
+        assert_eq!(on["palette"], "sho");
+        let boosted = set_control(
+            op::NARROWBAND,
+            &on,
+            "balance/oiii_boost",
+            &json!(9),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(boosted[BALANCE]["oiii_boost"], 4.0);
+        let back = set_control(op::NARROWBAND, &boosted, BALANCE, &json!(false), &context).unwrap();
+        assert!(back[BALANCE].is_null());
+        assert!(set_control(op::NARROWBAND, &on, BALANCE, &json!("yes"), &context).is_err());
+    }
+
+    #[test]
+    fn a_background_step_s_method_and_its_settings() {
+        let context = ControlContext::default();
+        let settings = starting_settings(op::BACKGROUND);
+        let shown = shown_controls(op::BACKGROUND, &settings, &context);
+        let labels: Vec<&str> = shown.iter().map(|control| control.label.as_str()).collect();
+        assert_eq!(labels, ["Amount", "Method"]);
+        let multiscale = set_control(
+            op::BACKGROUND,
+            &settings,
+            BACKGROUND_METHOD,
+            &json!("Multiscale"),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(multiscale["config"]["model"]["kind"], "multiscale");
+        let shown = shown_controls(op::BACKGROUND, &multiscale, &context);
+        assert_eq!(shown.len(), 5);
+        let scale = set_control(
+            op::BACKGROUND,
+            &multiscale,
+            "config/model/scale",
+            &json!(9),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(scale["config"]["model"]["scale"], 0.5);
+        let amount = set_control(
+            op::BACKGROUND,
+            &settings,
+            "strength",
+            &json!(0.25),
+            &context,
+        )
+        .unwrap();
+        assert_eq!(amount["strength"], 0.25);
+        assert_eq!(amount["config"], settings["config"]);
+    }
+
+    #[test]
+    fn a_tone_curve_s_regions_and_splits_keep_its_points() {
+        let context = ControlContext::default();
+        let mut settings = starting_settings(own::TONE_CURVE);
+        settings["points"] = json!([[0.25, 0.3], [0.75, 0.8]]);
+        let lifted =
+            set_control(own::TONE_CURVE, &settings, "shadows", &json!(0.4), &context).unwrap();
+        assert_eq!(lifted["shadows"], 0.4);
+        assert_eq!(lifted["points"], settings["points"]);
+        // A split stops short of the one after it.
+        let split =
+            set_control(own::TONE_CURVE, &lifted, "splits/0", &json!(0.9), &context).unwrap();
+        let splits: Vec<f64> = split["splits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|split| split.as_f64().unwrap())
+            .collect();
+        assert!(splits[0] < splits[1] && splits[1] < splits[2], "{splits:?}");
+        assert_eq!(splits[1], settings["splits"][1].as_f64().unwrap());
+        let rgb =
+            set_control(own::TONE_CURVE, &split, "channels", &json!("rgb"), &context).unwrap();
+        assert_eq!(rgb["channels"], "rgb");
+        assert_eq!(rgb["points"], settings["points"]);
+        assert!(set_control(own::TONE_CURVE, &split, "points", &json!([]), &context).is_err());
+    }
+
+    #[test]
+    fn color_steps_have_a_slider_for_each_group_s_setting() {
+        assert_eq!(controls(own::COLOR_MIXER).len(), 24);
+        let grading = controls(own::COLOR_GRADING);
+        assert_eq!(grading.len(), 14);
+        assert_eq!(grading[0].id, "shadows_hue");
+        assert_eq!(grading[0].range(), Some((0.0, 360.0)));
+        assert_eq!(grading[0].heading.as_deref(), Some("Shadows"));
+        assert_eq!(grading[9].heading.as_deref(), Some("Whole picture"));
+        assert_eq!(grading[13].label, "Balance");
+        // Every control's value comes from the step's starting settings.
+        let starting = starting_settings(own::COLOR_GRADING);
+        for control in &grading {
+            assert!(
+                starting[control.path.as_str()].is_number(),
+                "{}",
+                control.id
+            );
+        }
+        assert_eq!(controls(own::HDR_TO_SDR).len(), 3);
+        assert_eq!(controls(own::MULTISCALE_HDR).len(), 5);
+        assert_eq!(controls(own::TONE).len(), 11);
+        assert_eq!(controls(own::TONE)[6].heading.as_deref(), Some("Presence"));
+    }
+
+    #[test]
+    fn the_schema_lists_every_operation_and_the_steps_to_add() {
+        let schema = control_schema();
+        for (operation, _) in STEP_OPERATIONS {
+            let entry = &schema["steps"][operation];
+            assert!(
+                entry["controls"].is_array() || entry["no_controls"].is_string(),
+                "{operation}: {entry}"
+            );
+        }
+        assert_eq!(schema["layer"][0]["label"], "Opacity");
+        assert_eq!(schema["layer"][1]["choices"][0]["value"], "normal");
+        assert_eq!(schema["picture"][1]["unit"], "stops");
+        assert_eq!(schema["picture"][1]["max"], 4.0);
+        assert_eq!(schema["range_mask"][2]["max"], 0.5);
+        let steps = schema["picture_steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 11);
+        assert_eq!(steps[0], "Exposure");
+        assert_eq!(steps[4], "Output stretch");
+        // Each step a person can add has controls.
+        for step in steps {
+            assert!(
+                schema["steps"][step.as_str().unwrap()]["controls"].is_array(),
+                "{step}"
+            );
+        }
+        // A slider that moves by ratio says so, and a unit follows a number.
+        let stretch = schema["steps"]["Stretch"]["controls"].as_array().unwrap();
+        let threshold = stretch
+            .iter()
+            .find(|control| control["id"] == "core_compression/threshold")
+            .unwrap();
+        assert_eq!(threshold["by_ratio"], true);
+        assert_eq!(threshold["unit"], "σ");
+        assert_eq!(threshold["shown_when"][2]["when"], "control_above");
+    }
+}

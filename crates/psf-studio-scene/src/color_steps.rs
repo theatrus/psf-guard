@@ -25,27 +25,35 @@ pub struct Group {
 }
 
 /// The color mixer's groups, one per range of hue, in the order of
-/// [`HueRange::ALL`].
+/// [`HueRange::ALL`]. Their keys and labels are the core crate's.
 pub const MIXER_GROUPS: [Group; 8] = [
-    group("red", "Red", "mixer-red"),
-    group("orange", "Orange", "mixer-orange"),
-    group("yellow", "Yellow", "mixer-yellow"),
-    group("green", "Green", "mixer-green"),
-    group("aqua", "Aqua", "mixer-aqua"),
-    group("blue", "Blue", "mixer-blue"),
-    group("purple", "Purple", "mixer-purple"),
-    group("magenta", "Magenta", "mixer-magenta"),
+    group(0, false, "mixer-red"),
+    group(1, false, "mixer-orange"),
+    group(2, false, "mixer-yellow"),
+    group(3, false, "mixer-green"),
+    group(4, false, "mixer-aqua"),
+    group(5, false, "mixer-blue"),
+    group(6, false, "mixer-purple"),
+    group(7, false, "mixer-magenta"),
 ];
 
 /// The color grading's groups: the three tonal ranges, then every pixel.
+/// Their keys and labels are the core crate's.
 pub const GRADING_GROUPS: [Group; 4] = [
-    group("shadows", "Shadows", "grading-shadows"),
-    group("midtones", "Midtones", "grading-midtones"),
-    group("highlights", "Highlights", "grading-highlights"),
-    group("global", "Whole picture", "grading-global"),
+    group(0, true, "grading-shadows"),
+    group(1, true, "grading-midtones"),
+    group(2, true, "grading-highlights"),
+    group(3, true, "grading-global"),
 ];
 
-const fn group(key: &'static str, label: &'static str, section: &'static str) -> Group {
+/// Group `at` of the color grading, or of the color mixer, as the core
+/// crate lists it, with the key of its section in the inspector.
+const fn group(at: usize, grading: bool, section: &'static str) -> Group {
+    let (key, label) = if grading {
+        crate::studio_model::GRADING_GROUPS[at]
+    } else {
+        crate::studio_model::MIXER_GROUPS[at]
+    };
     Group {
         key,
         label,
