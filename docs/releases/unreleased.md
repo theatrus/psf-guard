@@ -48,6 +48,9 @@
   - PSF Guard's server renders a picture's gradients. Its page for a
     picture does not add or change them.
 
+- PSF Studio's **Settings** shows the version and the commit the program
+  was built from, under **About PSF Studio**.
+
 - In PSF Studio, the note under the histogram no longer moves the controls
   beneath it while the picture is read again. The line under the chart
   shows **Updating…** until the histogram is of the picture as it is now.
