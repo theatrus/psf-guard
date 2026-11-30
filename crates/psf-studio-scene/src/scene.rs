@@ -2950,7 +2950,10 @@ fn scene_sampled_at(
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
-            power_of_inverse: shared.shape == MaskShape::PowerOfInverse,
+            power_of_inverse: match shared.shape {
+                MaskShape::PowerOfInverse => true,
+                MaskShape::Value => false,
+            },
             reach: shared.reach,
             smoothing: shared.smoothing,
             added,
