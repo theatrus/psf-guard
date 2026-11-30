@@ -23,6 +23,16 @@
   cache folder and counts toward the cache's storage limit. See
   [The picture the server renders](../STACKING_PREVIEWS.md#the-picture-the-server-renders).
 
+- PSF Studio no longer loads the same tiles over and over on a picture
+  with many inputs or in a large window. Before, the activity mark could
+  list a changing number of tiles loading and "sampling the picture for
+  the histogram" for a minute or without end, because tiles were dropped
+  to make room while the canvas still needed them. The activity mark now
+  lists the tiles loading by what waits for them, such as the canvas or
+  the histogram. While the histogram is read again, the inspector shows
+  how many patches are read and that the chart is of the picture before
+  the last change.
+
 - PSF Studio's tree now reads bottom to top, like a layer panel: each row
   uses the rows below it. **Final picture** is at the top, then the layers,
   the masks, **Stars and lines** (which now starts open), and the inputs.
