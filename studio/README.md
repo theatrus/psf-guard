@@ -77,6 +77,11 @@ Open a picture in any of five ways:
 - In PSF Studio, click **PSF Guard**, choose a server, a project and a
   target, and open it. A mosaic project's mosaic is listed first among its
   targets.
+  When the target has stacks PSF Guard made and stacks WBPP made, the panel
+  shows a **Stacks** column. **Stacks PSF Guard made** is selected; choose
+  **Stacks WBPP made** to open the picture from WBPP's masters instead. A
+  channel that only one of the two has a stack for opens from that stack.
+  A picture you open again reads the stacks it was first opened from.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
   its name. A color camera's stack is one file with three planes; see

@@ -1017,6 +1017,9 @@ editor, like starting a run.
 - A color preview built from WBPP channels is kept apart from one built from
   PSF Guard's stacks of the same filters, and a rebuilt PSF Guard stack never
   takes a WBPP channel's place in a remembered preview.
+- PSF Studio opens a target from PSF Guard's stacks when a channel has a
+  stack from each. Choose **Stacks WBPP made** in PSF Studio's **PSF Guard**
+  panel to open it from WBPP's masters.
 - **Combine channel stacks** shows a card marked *WBPP* that composes the
   masters when they cover the channels a preview needs (Hα and OIII at least
   for narrowband). It appears in a project that splits stacks by exposure,

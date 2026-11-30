@@ -17,6 +17,14 @@
   color calibration; the server's own render of a mosaic picture leaves the
   colors as stacked.
 
+- PSF Studio opens a target that has both PSF Guard's stacks and WBPP's
+  masters. It opens from PSF Guard's stacks by default. To use WBPP's,
+  choose **Stacks WBPP made** in the **Stacks** column of the **PSF Guard**
+  panel before you open the target. Before, PSF Studio refused such a
+  target because each channel had two stacks. **Open *target* in PSF
+  Studio** on the stacks page and the server's render of a picture also use
+  PSF Guard's stack when a filter has both.
+
 - On a project's stacks page, **PSF Studio documents** now have a framed
   section of their own above the color stacks, so the pictures do not read
   as color stacks. Inside it the documents are listed by target, each

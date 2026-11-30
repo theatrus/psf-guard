@@ -351,9 +351,17 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
         let found = match exact {
             Some(source) => source,
             None => {
-                let mut same_filter = candidates
-                    .iter()
-                    .filter(|source| source.filter_name == fingerprint.filter_name);
+                // The filter's current stack, when the build the picture
+                // was made from is gone. Where the filter has a stack PSF
+                // Guard made and a stack WBPP made, PSF Guard's is taken,
+                // as PSF Studio opens a target.
+                let of_filter = || {
+                    candidates
+                        .iter()
+                        .filter(|source| source.filter_name == fingerprint.filter_name)
+                };
+                let own = of_filter().any(|source| !source.wbpp);
+                let mut same_filter = of_filter().filter(|source| !own || !source.wbpp);
                 match (same_filter.next(), same_filter.next()) {
                     (Some(source), None) => source,
                     _ => return Err(gone(&fingerprint.filter_name)),

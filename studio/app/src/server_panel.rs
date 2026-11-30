@@ -370,6 +370,12 @@ fn with_what_else_has_stacks(targets: Vec<Target>, stacked: &[StackedTarget]) ->
     others.into_iter().chain(targets).collect()
 }
 
+/// Whether a target has stacks PSF Guard made and stacks WBPP made, so a
+/// person can choose which a picture is opened from.
+fn has_both_makers(stacks: &[servers::ChannelStack]) -> bool {
+    stacks.iter().any(|stack| stack.wbpp) && stacks.iter().any(|stack| !stack.wbpp)
+}
+
 /// The panel's state.
 pub(super) struct ServerPanel {
     pub open: bool,
@@ -385,6 +391,11 @@ pub(super) struct ServerPanel {
     project: Option<i32>,
     targets: Load<TargetList>,
     target: Option<i32>,
+    /// Which maker's stacks the chosen target is opened from, where it has
+    /// stacks PSF Guard made and stacks WBPP made: `Some(true)` for WBPP's.
+    /// `None` until a person chooses, which opens a picture from the maker
+    /// it was opened from before, and a new one from PSF Guard's.
+    pub(super) stacks_from_wbpp: Option<bool>,
     /// The chosen target's Studio documents on the server.
     documents: Load<Vec<DocumentSummary>>,
     document: Which,
@@ -429,6 +440,7 @@ impl Default for ServerPanel {
             project: None,
             targets: Load::Idle,
             target: None,
+            stacks_from_wbpp: None,
             documents: Load::Idle,
             document: Which::Latest,
             revisions: Load::Idle,
@@ -650,6 +662,7 @@ impl Studio {
             return;
         };
         panel.target = Some(target);
+        panel.stacks_from_wbpp = None;
         panel.document = Which::Latest;
         panel.revisions = Load::Idle;
         panel.revisions_of = None;
@@ -1518,6 +1531,39 @@ impl Studio {
             Load::Loading(..) => vec![Self::note("Loading…").into_any_element()],
             Load::Done(Err(_)) => vec![Self::note("Not loaded").into_any_element()],
         };
+        // A target with stacks of both makers offers the choice. PSF Guard's
+        // are opened unless WBPP's are chosen.
+        let from_wbpp = panel.stacks_from_wbpp;
+        let maker_rows: Vec<gpui::AnyElement> = chosen_target
+            .and_then(|id| stacked.iter().find(|stacks| stacks.target_id == id))
+            .filter(|stacks| has_both_makers(&stacks.source_candidates))
+            .map(|_| {
+                [
+                    (false, "Stacks PSF Guard made", "maker-psf-guard"),
+                    (true, "Stacks WBPP made", "maker-wbpp"),
+                ]
+                .into_iter()
+                .map(|(wbpp, title, id)| {
+                    Self::panel_row(
+                        id,
+                        from_wbpp.unwrap_or(false) == wbpp,
+                        title,
+                        Some(
+                            if wbpp {
+                                "PixInsight's WBPP stacks, which PSF Guard read in"
+                            } else {
+                                "The stacks PSF Guard built from the frames"
+                            }
+                            .to_string(),
+                        ),
+                        cx,
+                        move |this| this.servers.stacks_from_wbpp = Some(wbpp),
+                    )
+                    .into_any_element()
+                })
+                .collect()
+            })
+            .unwrap_or_default();
         let chosen_document = panel.document.clone();
         let mut document_rows = vec![Self::panel_row(
             "document-new",
@@ -1750,6 +1796,9 @@ impl Studio {
                     .child(Self::panel_column("targets", "Targets", target_rows))
                     .when(chosen_target.is_some(), |columns| {
                         columns.child(Self::panel_column("documents", "Documents", document_rows))
+                    })
+                    .when(!maker_rows.is_empty(), |columns| {
+                        columns.child(Self::panel_column("stacks", "Stacks", maker_rows))
                     }),
             )
             .child(
@@ -1939,6 +1988,10 @@ impl Studio {
         }
         if let Some(target) = params["target"].as_i64() {
             self.choose_target(target as i32);
+        }
+        // After the target, which forgets the choice of the one before.
+        if let Some(wbpp) = params["wbpp"].as_bool() {
+            self.servers.stacks_from_wbpp = Some(wbpp);
         }
         match params["document"].as_str() {
             Some("latest") => self.servers.document = Which::Latest,

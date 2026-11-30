@@ -152,6 +152,7 @@ impl Studio {
             project: link.project,
             target: link.target,
             token,
+            wbpp: self.servers.stacks_from_wbpp,
             store: folder.join(format!("{name}.pgtiles")),
             document: folder.join(format!("{name}.json")),
             host: self.tool_host(),
