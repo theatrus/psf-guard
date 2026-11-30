@@ -1154,10 +1154,6 @@ fn a_tool_after_one_the_server_lacks_is_not_run() {
 /// store under the step's identity.
 #[test]
 fn a_late_tool_runs_on_the_servers_workers() {
-    let _ = tracing_subscriber::fmt()
-        .with_test_writer()
-        .with_env_filter("debug")
-        .try_init();
     let server = Server::new(Tools::NoiseModel);
     let mut document = document();
     let noise = tool_step(serde_json::json!({ "provider": "noise-model" }));
@@ -1448,11 +1444,30 @@ fn set_used(path: &Path, ago: Duration) {
         .set_accessed(when)
         .set_modified(when);
     let file = if path.is_dir() {
-        std::fs::File::open(path).unwrap()
+        open_folder(path)
     } else {
         std::fs::File::options().write(true).open(path).unwrap()
     };
     file.set_times(times).unwrap();
+}
+
+/// A folder opened so its times can be set: Windows opens a folder only
+/// with backup semantics, and sets its times only with write access.
+fn open_folder(path: &Path) -> std::fs::File {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path).unwrap()
+    }
 }
 
 /// Writes what a store keeps in `folder` under `name`, last used `ago`.
