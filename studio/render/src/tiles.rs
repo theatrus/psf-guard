@@ -1,7 +1,7 @@
 //! Tile production on worker threads and the GPU tile cache.
 
-use crate::source::TileSamples;
 use crate::synth::{TileKey, TILE};
+use crate::TileSamples;
 use crate::TileSource;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};

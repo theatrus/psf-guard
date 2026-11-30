@@ -4192,6 +4192,7 @@ dependencies = [
  "psf-studio-color",
  "psf-studio-core",
  "psf-studio-render",
+ "psf-studio-scene",
  "raw-window-handle",
  "security-framework",
  "seiza-compose",
@@ -4271,8 +4272,18 @@ dependencies = [
  "bytemuck",
  "half",
  "naga 30.0.2",
+ "psf-studio-scene",
  "seiza-compose",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "psf-studio-scene"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "psf-studio-core",
+ "seiza-compose",
 ]
 
 [[package]]

@@ -18,7 +18,7 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner"]
+members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner"]
 default-members = ["."]
 resolver = "3"
 
@@ -71,6 +71,9 @@ seiza-stretch = "0.5.0"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
+# A Studio document and its tile store as a Seiza picture: the scene PSF
+# Studio draws and exports. Built here without Seiza's GPU compositor.
+psf-studio-scene = { path = "crates/psf-studio-scene" }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf = "0.11.0"

@@ -1,0 +1,28 @@
+[package]
+name = "psf-studio-scene"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "A PSF Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports, with no window toolkit"
+
+# PSF Guard builds this crate in its workspace, and PSF Studio builds it from
+# its own workspace by path, so a picture is built by the same code in both.
+#
+# The crate must not depend on GPUI, on a windowing crate, on
+# psf-studio-render or on psf-studio-color: PSF Guard's server builds it and
+# has no window to draw in. `scripts/check-studio-scene-deps.sh` checks this.
+
+[features]
+# What Seiza's GPU compositor reads of a store's bands
+# (`Bands::gpu_inputs`). It turns on Seiza's `gpu` feature, which brings
+# wgpu with no window. PSF Studio turns it on. PSF Guard builds
+# seiza-compose without its GPU, so the crate must build with this off.
+gpu = ["seiza-compose/gpu"]
+
+[dependencies]
+psf-studio-core = { path = "../psf-studio-core" }
+# Pinned to the Seiza commit PSF Guard and PSF Studio pin it to.
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2", default-features = false }
+half = "2"

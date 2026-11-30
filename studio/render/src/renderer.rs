@@ -1766,7 +1766,7 @@ fn load_coarsest(
                 x,
                 y,
             };
-            let samples = crate::source::TileSamples::read(source, key, float);
+            let samples = crate::TileSamples::read(source, key, float);
             cache.insert(device, queue, layout, key, &samples, frame);
             cache.pin(key);
         }

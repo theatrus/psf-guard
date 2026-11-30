@@ -4531,6 +4531,7 @@ dependencies = [
  "psf-guard-director-meta",
  "psf-guard-ts-planner",
  "psf-studio-core",
+ "psf-studio-scene",
  "quick-xml",
  "rand 0.10.3",
  "rayon",
@@ -4700,6 +4701,15 @@ dependencies = [
  "tracing",
  "uuid",
  "zip",
+]
+
+[[package]]
+name = "psf-studio-scene"
+version = "0.1.0"
+dependencies = [
+ "half",
+ "psf-studio-core",
+ "seiza-compose",
 ]
 
 [[package]]
@@ -5616,6 +5626,9 @@ name = "seiza-compose"
 version = "0.2.0"
 source = "git+https://github.com/theatrus/seiza?rev=072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2#072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2"
 dependencies = [
+ "bytemuck",
+ "half",
+ "pollster",
  "rayon",
  "seiza",
  "seiza-fits",
@@ -5624,6 +5637,7 @@ dependencies = [
  "seiza-stats",
  "seiza-stretch",
  "serde",
+ "wgpu",
 ]
 
 [[package]]

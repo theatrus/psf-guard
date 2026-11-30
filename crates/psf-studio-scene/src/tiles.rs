@@ -1,6 +1,15 @@
 //! Where the canvas gets its tiles.
 
-use crate::synth::{TileKey, TILE};
+/// The side of a tile, in pixels.
+pub const TILE: u32 = 512;
+
+/// One tile of the pyramid. Level 0 is full resolution; each level halves it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TileKey {
+    pub level: u8,
+    pub x: u16,
+    pub y: u16,
+}
 
 /// The size of a document and the number of levels in its pyramid. Level 0
 /// is full resolution, and each further level halves the one before it,

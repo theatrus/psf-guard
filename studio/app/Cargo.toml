@@ -27,6 +27,9 @@ png = "0.17"
 # `downloads` is what Settings installs catalogs and models with: the code
 # PSF Guard's own installer runs.
 psf-studio-core = { path = "../../crates/psf-studio-core", features = ["noise-model", "calibration", "downloads", "workspace"] }
+# A document and its store as a Seiza picture, shared with PSF Guard's
+# server. `gpu` is what Seiza's GPU compositor reads of a store's bands.
+psf-studio-scene = { path = "../../crates/psf-studio-scene", features = ["gpu"] }
 serde = { version = "1", features = ["derive"] }
 half = "2"
 sha2 = "0.11"
