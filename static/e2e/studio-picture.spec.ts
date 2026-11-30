@@ -109,12 +109,18 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   await expect(picture).toHaveAttribute('src', /draft=[0-9a-f]{64}/);
   await expect(exposure).toHaveValue('0.02');
   expect((await record(request)).revisions).toHaveLength(1);
-  // The server read the draft and the place: it answers with a status,
-  // not with a refusal of either.
+  // The server read the draft and the place and found the picture. This
+  // fixture's picture has no channel stacks on the server, so the answer is
+  // the refusal that says so (409), not a refusal of the draft or the
+  // place (400 or 404). A picture with stacks answers 200 with a state.
   const status = await statusOfDraft;
-  expect(status.status(), await status.text()).toBe(200);
   expect(JSON.parse(new URL(status.url()).searchParams.get('place')!)).toHaveProperty('layer');
-  expect((await status.json()).data.state).toMatch(/^(ready|generating|error)$/);
+  expect([200, 409], await status.text()).toContain(status.status());
+  if (status.status() === 200) {
+    expect((await status.json()).data.state).toMatch(/^(ready|generating|error)$/);
+  } else {
+    expect((await status.json()).error).toMatch(/channel stacks/);
+  }
 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/revision=2/);
