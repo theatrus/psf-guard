@@ -1,0 +1,481 @@
+//! `/api/db/{db}/studio-documents/{id}/render` and `/export`: a PSF Studio
+//! picture rendered on the server.
+//!
+//! - `GET …/{id}/render?revision=&draft=&size=&place=&priority=`: the
+//!   picture as an sRGB PNG. 200 with the image when the cache has it;
+//!   otherwise the request is queued and the answer is 202 in the shape
+//!   every preview answers while it is generated.
+//! - `GET …/{id}/render/status` with the same query: where the request
+//!   stands, and what the rendered picture is without. It queues nothing.
+//! - `POST …/{id}/render` `{ document, size?, place? }`: renders a draft,
+//!   a document that is not saved. The answer names the draft by its hash,
+//!   which the two routes above take as `draft`.
+//! - `POST …/{id}/export` `{ format, save_to_project?, revision?, draft?,
+//!   place? }`: writes the picture as a file, and keeps it in the project
+//!   when asked. `GET …/{id}/export` with the same fields as a query
+//!   answers where it stands, and `GET …/{id}/export/file` the file.
+//!
+//! A reader may read; a draft render and an export are writes, which the
+//! auth middleware allows an editor and an editor's Studio token. No
+//! handler renders: each queues a job and answers.
+
+use std::sync::Arc;
+
+use axum::{
+    extract::{Extension, Path, Query, State},
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+
+use super::picture::{Draft, ExportFormat, Output, PreviewSize, Wanted};
+use super::{Asked, RenderStatus, Request};
+use crate::concurrency::Priority;
+use crate::server::api::ApiResponse;
+use crate::server::auth::RequestAccess;
+use crate::server::extract::DbContext;
+use crate::server::handlers::AppError;
+use crate::server::preview_queue::GenerationState;
+use crate::server::state::AppState;
+use crate::studio::{Document, Place};
+
+/// Who a request is from, for a row of work it started: "this computer"
+/// on a server without accounts, as a saved revision records it.
+fn asked_by(access: Option<Extension<RequestAccess>>) -> String {
+    access
+        .and_then(|Extension(access)| access.username)
+        .unwrap_or_else(|| "this computer".to_string())
+}
+
+/// The priority a page may claim for a read: work a page shows, unless it
+/// says a person asked.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AskedPriority {
+    #[default]
+    Viewed,
+    Interactive,
+}
+
+impl From<AskedPriority> for Priority {
+    fn from(priority: AskedPriority) -> Self {
+        match priority {
+            AskedPriority::Viewed => Priority::Viewed,
+            AskedPriority::Interactive => Priority::Interactive,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RenderQuery {
+    /// The revision to render: the newest when neither this nor `draft`
+    /// is given.
+    #[serde(default)]
+    pub revision: Option<u32>,
+    /// A draft posted before, by its hash.
+    #[serde(default)]
+    pub draft: Option<String>,
+    #[serde(default)]
+    pub size: Option<PreviewSize>,
+    /// What to render: `final` when left out, another place's word, such
+    /// as `combined`, or a place as JSON, such as `{"finish":"<step id>"}`.
+    #[serde(default)]
+    pub place: Option<String>,
+    /// Any other field is read past, as the `v` a page adds to load the
+    /// image again.
+    #[serde(default)]
+    pub priority: Option<AskedPriority>,
+}
+
+/// Reads a place from a query or a body: a word, or JSON.
+pub(crate) fn parse_place(text: Option<&str>) -> Result<Place, AppError> {
+    let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+        return Ok(Place::Final);
+    };
+    serde_json::from_str::<Place>(text)
+        .or_else(|_| serde_json::from_value(serde_json::Value::String(text.to_string())))
+        .map_err(|_| {
+            AppError::BadRequest(format!(
+                "{text:?} is not a place of a picture. Give `final`, `combined`, or a place as \
+                 JSON, such as {{\"finish\":\"<step id>\"}}."
+            ))
+        })
+}
+
+/// Which document a request names. A draft the server no longer has is
+/// not found: the page posts it again.
+fn wanted(
+    state: &AppState,
+    database_id: &str,
+    document_id: &str,
+    revision: Option<u32>,
+    draft: Option<&str>,
+) -> Result<Wanted, AppError> {
+    match (revision, draft) {
+        (Some(_), Some(_)) => Err(AppError::BadRequest(
+            "Give a revision or a draft, not both.".into(),
+        )),
+        (Some(revision), None) => Ok(Wanted::Revision(revision)),
+        (None, None) => Ok(Wanted::Newest),
+        (None, Some(sha)) => {
+            if !crate::studio_documents::valid_sha256(sha) {
+                return Err(AppError::BadRequest(format!(
+                    "{sha:?} is not a draft's hash"
+                )));
+            }
+            state
+                .stack_previews
+                .studio_renders
+                .draft(database_id, document_id, sha)
+                .map(Wanted::Draft)
+                .ok_or_else(|| {
+                    AppError::NotFoundMessage(
+                        "The server no longer has this draft. Post it again.".into(),
+                    )
+                })
+        }
+    }
+}
+
+/// Runs the look at a picture's record, document and stack list on the
+/// blocking pool: it reads files, and renders nothing.
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::InternalError(format!("Studio render task failed: {error}")))?
+}
+
+/// The answer while a picture is prepared or rendered: 202, as every
+/// preview answers while it is generated, with the draft's hash when the
+/// request posted one.
+fn generating(draft: Option<String>) -> Response {
+    (
+        StatusCode::ACCEPTED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ApiResponse::success(Queued {
+            state: GenerationState::Generating,
+            draft,
+        })),
+    )
+        .into_response()
+}
+
+#[derive(Debug, Serialize)]
+struct Queued {
+    state: GenerationState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    draft: Option<String>,
+}
+
+/// A rendered file, served from the cache.
+async fn serve(
+    path: &std::path::Path,
+    content_type: &str,
+    key: &str,
+    download: Option<String>,
+) -> Result<Response, AppError> {
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|_| AppError::NotFound)?;
+    let length = file
+        .metadata()
+        .await
+        .map_err(|error| AppError::InternalError(error.to_string()))?
+        .len();
+    // The storage budget culls the least recently served first.
+    crate::server::cache_budget::note_served_soon(path);
+    let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, length)
+        // The same address gives another picture once the document or its
+        // stacks change, so a browser asks each time.
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header(header::ETAG, format!("\"{key}\""));
+    if let Some(name) = download {
+        // Only letters a header takes: the picture's name is a person's.
+        let name: String = name
+            .chars()
+            .map(|letter| {
+                if letter.is_ascii_alphanumeric() || " ._-".contains(letter) {
+                    letter
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        response = response.header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        );
+    }
+    response
+        .body(crate::server::file_body::file_body(file))
+        .map_err(|error| AppError::InternalError(error.to_string()))
+}
+
+/// `GET /studio-documents/{id}/render`
+pub async fn render_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
+    Path((_db, id)): Path<(String, String)>,
+    Query(query): Query<RenderQuery>,
+) -> Result<Response, AppError> {
+    let place = parse_place(query.place.as_deref())?;
+    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let request = Request {
+        document_id: id,
+        wanted,
+        output: Output::Preview(query.size.unwrap_or_default()),
+        save_to_project: false,
+        place,
+        priority: query.priority.unwrap_or_default().into(),
+        by: asked_by(access),
+    };
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let asked = off_the_runtime(move || {
+        job_state
+            .stack_previews
+            .studio_renders
+            .ask(&job_state, &job_ctx, request)
+    })
+    .await?;
+    match asked {
+        Asked::Ready(artifact) => serve(&artifact.path, "image/png", &artifact.key, None).await,
+        Asked::Generating => Ok(generating(None)),
+    }
+}
+
+/// `GET /studio-documents/{id}/render/status`
+pub async fn render_status_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db, id)): Path<(String, String)>,
+    Query(query): Query<RenderQuery>,
+) -> Result<Json<ApiResponse<RenderStatus>>, AppError> {
+    let place = parse_place(query.place.as_deref())?;
+    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let output = Output::Preview(query.size.unwrap_or_default());
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let status = off_the_runtime(move || {
+        job_state
+            .stack_previews
+            .studio_renders
+            .status(&job_state, &job_ctx, &id, &wanted, output, &place)
+    })
+    .await?;
+    Ok(Json(ApiResponse::success(status)))
+}
+
+/// The body of `POST /studio-documents/{id}/render`.
+#[derive(Debug, Deserialize)]
+pub struct DraftRender {
+    /// The document to render, as PSF Studio writes one.
+    pub document: serde_json::Value,
+    #[serde(default)]
+    pub size: Option<PreviewSize>,
+    #[serde(default)]
+    pub place: Option<String>,
+}
+
+/// What `POST /studio-documents/{id}/render` answers.
+#[derive(Debug, Serialize)]
+pub struct DraftAnswer {
+    pub state: GenerationState,
+    /// The draft's hash: `draft` in the render and status routes.
+    pub draft: String,
+}
+
+/// `POST /studio-documents/{id}/render`: renders a draft. A person asked,
+/// so the work is theirs. 200 when the picture is in the cache and 202
+/// while it is made; either way the answer names the draft, and the image
+/// is read with `GET …/render?draft=`.
+pub async fn render_draft_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
+    Path((_db, id)): Path<(String, String)>,
+    Json(body): Json<DraftRender>,
+) -> Result<Response, AppError> {
+    let place = parse_place(body.place.as_deref())?;
+    // Read as a saved document is, which refuses one from a newer build.
+    let document = Document::from_json(&body.document.to_string())
+        .map_err(|error| AppError::BadRequest(format!("The document cannot be read: {error}")))?;
+    let by = asked_by(access);
+    let size = body.size.unwrap_or_default();
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let (asked, sha) = off_the_runtime(move || {
+        let line = &job_state.stack_previews.studio_renders;
+        // The picture must be there before its draft is kept.
+        super::picture::load(&job_state, &job_ctx, &id, &Wanted::Newest)?;
+        let draft = line.keep_draft(&job_ctx.id, &id, Draft::new(document));
+        let sha = draft.sha.clone();
+        let asked = line.ask(
+            &job_state,
+            &job_ctx,
+            Request {
+                document_id: id,
+                wanted: Wanted::Draft(draft),
+                output: Output::Preview(size),
+                save_to_project: false,
+                place,
+                priority: Priority::Interactive,
+                by,
+            },
+        )?;
+        Ok((asked, sha))
+    })
+    .await?;
+    Ok(match asked {
+        Asked::Ready(_) => Json(ApiResponse::success(DraftAnswer {
+            state: GenerationState::Ready,
+            draft: sha,
+        }))
+        .into_response(),
+        Asked::Generating => generating(Some(sha)),
+    })
+}
+
+/// The body of `POST /studio-documents/{id}/export`, and the query of the
+/// two export reads.
+#[derive(Debug, Deserialize)]
+pub struct ExportRequest {
+    pub format: ExportFormat,
+    /// Whether the export is kept in the project, where the picture's
+    /// page lists it with its revision.
+    #[serde(default)]
+    pub save_to_project: bool,
+    #[serde(default)]
+    pub revision: Option<u32>,
+    #[serde(default)]
+    pub draft: Option<String>,
+    #[serde(default)]
+    pub place: Option<String>,
+}
+
+/// Where an export stands.
+#[derive(Debug, Serialize)]
+pub struct ExportAnswer {
+    #[serde(flatten)]
+    pub status: RenderStatus,
+    pub format: ExportFormat,
+    /// What a person should know of the file's colors, when the file
+    /// differs from the one PSF Studio exports in this format.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
+}
+
+fn export_answer(status: RenderStatus, format: ExportFormat) -> Response {
+    let code = match status.state {
+        GenerationState::Generating => StatusCode::ACCEPTED,
+        _ => StatusCode::OK,
+    };
+    (
+        code,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(ApiResponse::success(ExportAnswer {
+            status,
+            format,
+            note: format.note(),
+        })),
+    )
+        .into_response()
+}
+
+/// `POST /studio-documents/{id}/export`: writes the picture as a file. A
+/// person asked, so the work is theirs. 202 while the file is made, 200
+/// once it is in the cache and, when asked, in the project.
+pub async fn export_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    access: Option<Extension<RequestAccess>>,
+    Path((_db, id)): Path<(String, String)>,
+    Json(body): Json<ExportRequest>,
+) -> Result<Response, AppError> {
+    let place = parse_place(body.place.as_deref())?;
+    let wanted = wanted(&state, &ctx.id, &id, body.revision, body.draft.as_deref())?;
+    let output = Output::Export(body.format);
+    let by = asked_by(access);
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let status = off_the_runtime(move || {
+        let line = &job_state.stack_previews.studio_renders;
+        line.ask(
+            &job_state,
+            &job_ctx,
+            Request {
+                document_id: id.clone(),
+                wanted: wanted.clone(),
+                output,
+                save_to_project: body.save_to_project,
+                place: place.clone(),
+                priority: Priority::Interactive,
+                by,
+            },
+        )?;
+        line.status(&job_state, &job_ctx, &id, &wanted, output, &place)
+    })
+    .await?;
+    Ok(export_answer(status, body.format))
+}
+
+/// `GET /studio-documents/{id}/export`: where an export stands. It queues
+/// nothing.
+pub async fn export_status_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db, id)): Path<(String, String)>,
+    Query(query): Query<ExportRequest>,
+) -> Result<Response, AppError> {
+    let place = parse_place(query.place.as_deref())?;
+    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let output = Output::Export(query.format);
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let status = off_the_runtime(move || {
+        job_state
+            .stack_previews
+            .studio_renders
+            .status(&job_state, &job_ctx, &id, &wanted, output, &place)
+    })
+    .await?;
+    Ok(export_answer(status, query.format))
+}
+
+/// `GET /studio-documents/{id}/export/file`: an export's file, once it is
+/// rendered. Not found until then: the export is asked for with a POST.
+pub async fn export_file_route(
+    State(state): State<Arc<AppState>>,
+    ctx: DbContext,
+    Path((_db, id)): Path<(String, String)>,
+    Query(query): Query<ExportRequest>,
+) -> Result<Response, AppError> {
+    let place = parse_place(query.place.as_deref())?;
+    let wanted = wanted(&state, &ctx.id, &id, query.revision, query.draft.as_deref())?;
+    let output = Output::Export(query.format);
+    let (job_state, job_ctx) = (Arc::clone(&state), Arc::clone(&ctx.0));
+    let found = off_the_runtime(move || {
+        let looked = super::look(&job_state, &job_ctx, &id, &wanted)?;
+        let artifact = looked
+            .artifact_key(&job_state, &job_ctx, output, &place)
+            .and_then(|key| {
+                super::picture::find_artifact(&job_ctx.cache_dir_path, &id, &key, output)
+            });
+        Ok(artifact.map(|artifact| (artifact, looked.picture.name)))
+    })
+    .await?;
+    let Some((artifact, name)) = found else {
+        return Err(AppError::NotFoundMessage(
+            "This export is not rendered. Ask for it first.".into(),
+        ));
+    };
+    serve(
+        &artifact.path,
+        query.format.content_type(),
+        &artifact.key,
+        Some(format!("{name}.{}", query.format.extension())),
+    )
+    .await
+}

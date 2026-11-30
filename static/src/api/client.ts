@@ -66,6 +66,9 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   StudioConnectWaiting,
   StudioDocumentSummary,
   StudioHome,
+  StudioRenderPreviewDescriptor,
+  StudioRenderSize,
+  StudioRenderStatus,
   StudioHomeMovePreview,
   AuthUserSummary,
   CreateAuthTokenRequest,
@@ -1253,6 +1256,36 @@ export const apiClient = {
       `/db/${encodeURIComponent(dbId)}/studio-home/move/undo`
     );
     if (!data.data) throw new Error(data.error || 'The move was not undone');
+    return data.data;
+  },
+
+  /** A revision of a PSF Studio picture as the server renders it: an sRGB
+   *  PNG. The server answers 202 while it prepares and renders the picture. */
+  studioRenderUrl: (
+    dbId: string,
+    id: string,
+    revision: number,
+    size: StudioRenderSize = 'screen',
+  ): string =>
+    withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render`
+        + `?revision=${revision}&size=${size}`,
+    ),
+
+  /** Where the server's render of a revision stands, and what the rendered
+   *  picture is without. Asks the server to render nothing. */
+  getStudioRenderStatus: async (
+    dbId: string,
+    id: string,
+    revision: number,
+    size: StudioRenderSize = 'screen',
+  ): Promise<StudioRenderStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioRenderStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render/status`,
+      { params: { revision, size } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture\'s render status');
     return data.data;
   },
 
@@ -3895,13 +3928,16 @@ export const apiClient = {
     requests: PreviewDescriptor[]
   ): Promise<GenerationStatus[]> => {
     const apiInstance = await getApi();
-    // Three endpoints answer: light previews, a stack's masters, and the
-    // calibration library's frames and masters.
+    // Four endpoints answer: light previews, a stack's masters, the
+    // calibration library's frames and masters, and a PSF Studio picture's
+    // render.
     const route = (d: PreviewDescriptor) =>
-      d.kind === 'calibration_frame' || d.kind === 'flat_ratio'
-        || (d.kind === 'calibration_master' && d.source.kind === 'library')
-        ? 'library'
-        : d.kind === 'calibration_master' ? 'stack' : 'image';
+      d.kind === 'studio_render'
+        ? 'studio'
+        : d.kind === 'calibration_frame' || d.kind === 'flat_ratio'
+          || (d.kind === 'calibration_master' && d.source.kind === 'library')
+          ? 'library'
+          : d.kind === 'calibration_master' ? 'stack' : 'image';
     const imageRequests = requests.filter((d) => route(d) === 'image') as ImagePreviewDescriptor[];
     const masterRequests = requests.filter((d) => route(d) === 'stack') as (
       CalibrationMasterPreviewDescriptor & { source: StackMasterSource }
@@ -3949,14 +3985,33 @@ export const apiClient = {
           ? { target: 'ratio', earlier: d.earlier, later: d.later, stretch: d.stretch }
           : { target: 'master', id: d.masterId, size: d.size, midtone: d.midtone, shadow: d.shadow }),
     }).then(({ data }) => data.data?.statuses ?? []) : Promise.resolve([]);
+    // A picture's status is a read, so a viewer may poll it: one GET each.
+    // A refusal, as for a picture whose stacks the server lacks, ends the
+    // poll. A request that fails otherwise reads as still generating, and
+    // is asked again.
+    const studioRequests = requests.filter((d) => route(d) === 'studio') as StudioRenderPreviewDescriptor[];
+    const studioRequest = Promise.all(studioRequests.map((d) =>
+      apiClient.getStudioRenderStatus(dbId, d.documentId, d.revision, d.size)
+        .then((status): GenerationStatus => ({ state: status.state, error: status.error }))
+        .catch((error: unknown): GenerationStatus => {
+          const refused = axios.isAxiosError<ApiResponse<unknown>>(error)
+            && error.response !== undefined
+            && error.response.status >= 400 && error.response.status < 500;
+          return refused
+            ? { state: 'error', error: error.response?.data?.error ?? error.message }
+            : { state: 'generating' };
+        })));
     // An unavailable endpoint must not stall unrelated previews in this batch.
-    const [images, masters, library] = await Promise.allSettled([imageRequest, masterRequest, libraryRequest]);
+    const [images, masters, library, studio] = await Promise.allSettled([
+      imageRequest, masterRequest, libraryRequest, studioRequest,
+    ]);
     const statuses = {
       image: images.status === 'fulfilled' ? images.value : [],
       stack: masters.status === 'fulfilled' ? masters.value : [],
       library: library.status === 'fulfilled' ? library.value : [],
+      studio: studio.status === 'fulfilled' ? studio.value : [],
     };
-    const next = { image: 0, stack: 0, library: 0 };
+    const next = { image: 0, stack: 0, library: 0, studio: 0 };
     return requests.map((d) => {
       const kind = route(d);
       return statuses[kind][next[kind]++] ?? { state: 'generating' };

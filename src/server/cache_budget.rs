@@ -9,6 +9,8 @@
 //! folder uses the lowest of their limits. Every few minutes this module
 //! reads each volume as `df` does and, when one is over, deletes from what
 //! lives on that volume only: image previews least recently used first, then
+//! what the server prepared and rendered of PSF Studio pictures (see
+//! [`crate::server::stack_preview::studio_render`]), then
 //! stack resume checkpoints a day old or more, then calibration masters
 //! unused for a week whose frames can build them again (see
 //! [`crate::server::master_cleanup`]), while no build runs. Stacks, color
@@ -411,6 +413,7 @@ fn report_volume(
         let mut _held = None;
         let mut tiers = vec![
             preview_candidates(&caches, now),
+            studio_candidates(&caches, now),
             checkpoint_candidates(&stacks, now),
         ];
         // Read the catalog only when the cheap tiers cannot free enough, and
@@ -585,6 +588,26 @@ fn preview_candidates(caches: &[&Path], now: SystemTime) -> Vec<Candidate> {
             }
         }
     }
+    candidates.sort_by_key(|candidate| candidate.last_used);
+    candidates
+}
+
+/// What the server prepared and rendered of PSF Studio pictures and has not
+/// used in the last few minutes, least recently used first: tile stores
+/// with their tool results, and rendered files. A store takes minutes to
+/// prepare again, so these go after the image previews.
+fn studio_candidates(caches: &[&Path], now: SystemTime) -> Vec<Candidate> {
+    let mut candidates: Vec<Candidate> = caches
+        .iter()
+        .flat_map(|cache| {
+            crate::server::stack_preview::studio_render::sweep::candidates(cache, now, RECENT)
+        })
+        .map(|cullable| Candidate {
+            paths: cullable.paths,
+            bytes: cullable.bytes,
+            last_used: cullable.last_used,
+        })
+        .collect();
     candidates.sort_by_key(|candidate| candidate.last_used);
     candidates
 }
@@ -1089,6 +1112,65 @@ mod tests {
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].paths.len(), 2);
         assert_eq!(candidates[0].bytes, 200);
+    }
+
+    /// A PSF Studio picture's store goes with its record, sources and tool
+    /// results, and a rendered file with its record; what a render read in
+    /// the last few minutes stays.
+    #[test]
+    fn a_studio_pictures_store_and_renders_are_culled_once_unused() {
+        let cache = tempfile::tempdir().unwrap();
+        let folder = cache
+            .path()
+            .join("studio")
+            .join("0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0");
+        let renders = folder.join("renders");
+        std::fs::create_dir_all(&renders).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3 * 86_400);
+        let aged = |path: &Path| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_times(
+                    std::fs::FileTimes::new()
+                        .set_modified(old)
+                        .set_accessed(old),
+                )
+                .unwrap();
+        };
+        for (name, used) in [("old", true), ("in-use", false)] {
+            let store = folder.join(format!("{name}.pgtiles"));
+            std::fs::write(&store, vec![0u8; 1000]).unwrap();
+            std::fs::write(folder.join(format!("{name}.prepared.json")), b"{}").unwrap();
+            std::fs::create_dir_all(folder.join(format!("{name}.late"))).unwrap();
+            std::fs::write(
+                folder.join(format!("{name}.late/result.fits")),
+                vec![0u8; 400],
+            )
+            .unwrap();
+            let render = renders.join(format!("{name}.png"));
+            std::fs::write(&render, vec![0u8; 100]).unwrap();
+            std::fs::write(renders.join(format!("{name}.json")), b"{}").unwrap();
+            if used {
+                aged(&store);
+                aged(&render);
+            }
+        }
+        let candidates = studio_candidates(&[cache.path()], SystemTime::now());
+        assert_eq!(candidates.len(), 2);
+        let bytes: Vec<u64> = candidates.iter().map(|candidate| candidate.bytes).collect();
+        assert!(bytes.contains(&1402) && bytes.contains(&102), "{bytes:?}");
+        for candidate in &candidates {
+            assert!(candidate
+                .paths
+                .iter()
+                .all(|path| path.to_string_lossy().contains("old")));
+            assert!(candidate.paths.iter().filter(|path| remove(path)).count() >= 2);
+        }
+        assert!(!folder.join("old.pgtiles").exists() && !folder.join("old.late").exists());
+        assert!(folder.join("in-use.pgtiles").exists() && renders.join("in-use.png").exists());
+        assert!(studio_candidates(&[cache.path()], SystemTime::now()).is_empty());
     }
 
     #[test]

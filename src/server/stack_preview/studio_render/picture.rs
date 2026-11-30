@@ -1,0 +1,718 @@
+//! A PSF Studio picture on the server as something to prepare and render:
+//! its record and document, the channel stacks it is made from, the store
+//! it is prepared into, and the name of each file rendered from it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use psf_studio_core::prepare::PrepareStack;
+use psf_studio_core::tools::host::ToolHost;
+use psf_studio_scene::late_tools::LateStep;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::super::color::{self, StackColorSource};
+use crate::server::database_context::DatabaseContext;
+use crate::server::handlers::AppError;
+use crate::server::state::AppState;
+use crate::server::studio_home;
+use crate::studio::{Document, Place, StageKind, StepKind};
+use crate::studio_documents::{StackFingerprint, StudioDocuments};
+
+/// The folder below a database's cache folder that holds what the server
+/// prepares and renders of its Studio pictures, one folder per document.
+pub(crate) const FOLDER: &str = "studio";
+/// The folder in a document's cache folder that holds its rendered files.
+pub(crate) const RENDERS: &str = "renders";
+/// The folder in a document's cache folder that holds its layer files
+/// under names with the extension their reader needs.
+pub(crate) const FILES: &str = "files";
+
+/// Where the server keeps what it prepares and renders of one document.
+pub(crate) fn document_cache(cache_dir: &Path, document_id: &str) -> PathBuf {
+    cache_dir.join(FOLDER).join(document_id)
+}
+
+fn hex(digest: impl AsRef<[u8]>) -> String {
+    digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// A document a person has not saved, posted to be rendered.
+#[derive(Debug)]
+pub(crate) struct Draft {
+    /// The SHA-256 of the document as the server writes it, which names
+    /// the draft in later requests.
+    pub sha: String,
+    pub document: Arc<Document>,
+}
+
+impl Draft {
+    pub(crate) fn new(document: Document) -> Self {
+        let sha = hex(Sha256::digest(document.to_json().as_bytes()));
+        Self {
+            sha,
+            document: Arc::new(document),
+        }
+    }
+}
+
+/// Which document of a picture a request renders.
+#[derive(Debug, Clone)]
+pub(crate) enum Source {
+    /// A saved revision.
+    Revision(u32),
+    Draft(Arc<Draft>),
+}
+
+impl Source {
+    /// The source in a few characters, for a key.
+    pub(crate) fn key(&self) -> String {
+        match self {
+            Self::Revision(revision) => format!("r{revision}"),
+            Self::Draft(draft) => format!("d{}", draft.sha),
+        }
+    }
+}
+
+/// How large a preview is: the most pixels on its long side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewSize {
+    /// 1,024 pixels, as the preview PSF Studio uploads.
+    #[default]
+    Screen,
+    /// 2,048 pixels.
+    Large,
+    /// Every pixel of the picture.
+    Full,
+}
+
+impl PreviewSize {
+    pub(crate) fn side(self) -> usize {
+        match self {
+            Self::Screen => psf_studio_scene::export::PREVIEW_SIDE,
+            Self::Large => 2 * psf_studio_scene::export::PREVIEW_SIDE,
+            Self::Full => usize::MAX,
+        }
+    }
+}
+
+/// The file formats the server writes an export in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormat {
+    /// TIFF at 16 bits per channel, in the working space.
+    Tiff,
+    /// TIFF as 32-bit floats, in the working space.
+    Tiff32,
+    /// PNG at 16 bits per channel, in sRGB.
+    Png,
+    /// FITS as 32-bit floats, in the working space.
+    Fits,
+    /// XISF as 32-bit floats, in the working space.
+    Xisf,
+    /// AVIF as HDR, Rec. 2020 with PQ.
+    Avif,
+}
+
+impl ExportFormat {
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Tiff,
+        Self::Tiff32,
+        Self::Png,
+        Self::Fits,
+        Self::Xisf,
+        Self::Avif,
+    ];
+
+    /// The extension of the file, which picks its writer.
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Tiff | Self::Tiff32 => "tif",
+            Self::Png => "png",
+            Self::Fits => "fits",
+            Self::Xisf => "xisf",
+            Self::Avif => "avif",
+        }
+    }
+
+    /// The format's name in the API and in an export's record.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Tiff => "tiff",
+            Self::Tiff32 => "tiff32",
+            Self::Png => "png",
+            Self::Fits => "fits",
+            Self::Xisf => "xisf",
+            Self::Avif => "avif",
+        }
+    }
+
+    pub(crate) fn content_type(self) -> &'static str {
+        match self {
+            Self::Tiff | Self::Tiff32 => "image/tiff",
+            Self::Png => "image/png",
+            Self::Fits => "application/fits",
+            Self::Xisf => "application/octet-stream",
+            Self::Avif => "image/avif",
+        }
+    }
+
+    /// What a person should know of the file's colors, when it differs
+    /// from the file PSF Studio exports in the same format.
+    pub(crate) fn note(self) -> Option<&'static str> {
+        match self {
+            Self::Tiff | Self::Tiff32 => Some(
+                "The file has no color profile. Its values are in PSF Studio's working \
+                 space: Rec. 2020 primaries on the sRGB curve. PSF Studio reads it as it \
+                 is; in another program, assign that profile.",
+            ),
+            Self::Png => Some(
+                "The file is in sRGB and has no color profile. PSF Studio's own PNG \
+                 export is in Display P3.",
+            ),
+            Self::Fits | Self::Xisf | Self::Avif => None,
+        }
+    }
+}
+
+/// What a request makes of a picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Output {
+    /// An sRGB PNG at 8 bits, reduced from the full render.
+    Preview(PreviewSize),
+    Export(ExportFormat),
+}
+
+impl Output {
+    pub(crate) fn extension(self) -> &'static str {
+        match self {
+            Self::Preview(_) => "png",
+            Self::Export(format) => format.extension(),
+        }
+    }
+
+    fn key(self) -> String {
+        match self {
+            Self::Preview(size) => format!("preview:{size:?}"),
+            Self::Export(format) => format!("export:{}", format.name()),
+        }
+    }
+}
+
+/// A picture as the server reads it for one request.
+#[derive(Debug, Clone)]
+pub(crate) struct Picture {
+    pub id: String,
+    pub name: String,
+    pub project_id: i32,
+    pub target_id: Option<i32>,
+    pub stacks: Vec<StackFingerprint>,
+    pub source: Source,
+    pub document: Arc<Document>,
+}
+
+/// A database's Studio documents, in the folder in use now.
+pub(crate) fn documents(
+    state: &AppState,
+    ctx: &DatabaseContext,
+) -> Result<StudioDocuments, AppError> {
+    Ok(StudioDocuments::at(studio_home::usable_folder(
+        state,
+        &ctx.id,
+        &ctx.studio_home,
+    )?))
+}
+
+/// Which document of a picture a request names, before it is read.
+#[derive(Debug, Clone)]
+pub(crate) enum Wanted {
+    /// The newest revision.
+    Newest,
+    Revision(u32),
+    Draft(Arc<Draft>),
+}
+
+/// Reads the picture `id` and the document `wanted` names from the
+/// database's Studio folder. Not found when the document or the revision
+/// is not there.
+pub(crate) fn load(
+    state: &AppState,
+    ctx: &DatabaseContext,
+    id: &str,
+    wanted: &Wanted,
+) -> Result<Picture, AppError> {
+    // The lock every Studio document request takes, so a folder move
+    // switches between two reads, never inside one.
+    let _one_at_a_time = state
+        .studio_documents_write
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let store = documents(state, ctx)?;
+    let record = store
+        .record(id)
+        .map_err(|error| AppError::BadRequest(error.to_string()))?
+        .ok_or(AppError::NotFound)?;
+    let (source, document) = match wanted {
+        Wanted::Draft(draft) => (Source::Draft(draft.clone()), draft.document.clone()),
+        Wanted::Newest | Wanted::Revision(_) => {
+            let revision = match wanted {
+                Wanted::Revision(revision) => *revision,
+                _ => record.current().revision,
+            };
+            let text = store
+                .revision(id, revision)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?
+                .ok_or(AppError::NotFound)?;
+            let document = Document::from_json(&text)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?;
+            (Source::Revision(revision), Arc::new(document))
+        }
+    };
+    Ok(Picture {
+        id: record.id,
+        name: record.name,
+        project_id: record.project_id,
+        target_id: record.target_id,
+        stacks: record.stacks,
+        source,
+        document,
+    })
+}
+
+/// The channel stacks a picture is prepared from, as the server has them
+/// now.
+pub(crate) struct Stacks {
+    pub prepare: Vec<PrepareStack>,
+    /// The same stacks as the color stack list gives them, the first of
+    /// which says how the picture lies on the sky.
+    pub sources: Vec<StackColorSource>,
+}
+
+/// Finds the stacks a picture's record lists among the target's current
+/// channel stacks, one-shot-color channels and WBPP masters included.
+///
+/// A stack is found by its job and group. One whose job is gone, because
+/// the channel was built again, is taken to be the target's one current
+/// stack of the same filter. The stack's revision is the current one, so a
+/// rebuilt stack gives the store a new key. A picture that records no
+/// stack, or one this server no longer has, is refused with a conflict.
+pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result<Stacks, AppError> {
+    if picture.stacks.is_empty() {
+        return Err(AppError::Conflict(
+            "This picture records no channel stacks of this server, so the server cannot \
+             render it. It was made from stack files on another computer."
+                .into(),
+        ));
+    }
+    let latest = color::load_latest_stacks(ctx, picture.project_id)?;
+    let targets = color::collect_sources(&ctx.stack_root, &latest);
+    let candidates: Vec<&StackColorSource> = targets
+        .iter()
+        .filter(|(target_id, _)| picture.target_id.is_none_or(|wanted| wanted == **target_id))
+        .flat_map(|(_, target)| target.by_role.values().flatten())
+        .collect();
+    let gone = |filter: &str| {
+        AppError::Conflict(format!(
+            "The {filter} stack this picture was made from is no longer on this server. Open \
+             the picture in PSF Studio to use the target's current stacks."
+        ))
+    };
+    let mut sources: Vec<StackColorSource> = Vec::new();
+    for fingerprint in &picture.stacks {
+        let exact = candidates.iter().find(|source| {
+            source.job_id == fingerprint.job_id && source.group_index == fingerprint.group_index
+        });
+        let found = match exact {
+            Some(source) => source,
+            None => {
+                let mut same_filter = candidates
+                    .iter()
+                    .filter(|source| source.filter_name == fingerprint.filter_name);
+                match (same_filter.next(), same_filter.next()) {
+                    (Some(source), None) => source,
+                    _ => return Err(gone(&fingerprint.filter_name)),
+                }
+            }
+        };
+        if sources.iter().any(|known| known.role == found.role) {
+            return Err(AppError::Conflict(format!(
+                "This picture lists two stacks for {}. A picture takes one stack per channel.",
+                found.role.label()
+            )));
+        }
+        sources.push((*found).clone());
+    }
+    let prepare = sources
+        .iter()
+        .map(|source| {
+            PrepareStack::of_job(
+                source.role,
+                super::super::fits_path(&ctx.stack_root, &source.job_id, source.group_index),
+                &source.job_id,
+                source.group_index as u64,
+                &source.artifact_revision,
+                Some(super::super::clipped_path(
+                    &ctx.stack_root,
+                    &source.job_id,
+                    source.group_index,
+                )),
+            )
+        })
+        .collect();
+    Ok(Stacks { prepare, sources })
+}
+
+/// `document` as the server prepares it: with each Linear tool step whose
+/// tool `host` cannot run turned off, and those steps in words with the
+/// reason. A store prepared without a step leaves it for the render to
+/// list as not run, so the picture is never silently another one.
+pub(crate) fn as_the_server_runs<H: ToolHost + ?Sized>(
+    document: &Document,
+    host: &H,
+) -> (Document, Vec<String>) {
+    let mut runs = document.clone();
+    let mut unavailable = Vec::new();
+    for step in &document.stage(StageKind::Linear).steps {
+        if !step.enabled {
+            continue;
+        }
+        let StepKind::Operation { settings, .. } = &step.kind else {
+            continue;
+        };
+        let tool = crate::studio::tool_of(step)
+            .or_else(|| psf_studio_core::background_method::tool(settings));
+        let Some(provider) = tool.and_then(|tool| tool["provider"].as_str()) else {
+            continue;
+        };
+        if let Err(why) = host.schema(provider) {
+            runs.set_step_enabled(step.id, false);
+            let on = step
+                .band
+                .as_deref()
+                .map(|band| format!(" ({band})"))
+                .unwrap_or_default();
+            unavailable.push(format!("{}{on}: {why}", step.kind.name()));
+        }
+    }
+    (runs, unavailable)
+}
+
+/// What the server prepares a picture into.
+pub(crate) struct Plan {
+    pub stacks: Stacks,
+    /// The document with the Linear tools the server lacks turned off.
+    pub runs: Document,
+    /// Those tools, in words, with why each cannot run.
+    pub unavailable: Vec<String>,
+    /// The picture's tile store. Its record, its sources folder and the
+    /// results of its late tools are beside it.
+    pub store: PathBuf,
+}
+
+/// Plans a picture's store. The store's file is named by the digest of the
+/// store's planned key (`psf_studio_core::prepare::planned_key`: the
+/// stacks' revisions, the Linear steps that run, continuum subtraction and
+/// the stretches kept in the store) and of the Gaia photometry catalog
+/// color calibration reads, so a store under a name is the store the
+/// document needs.
+pub(crate) fn plan(
+    state: &AppState,
+    ctx: &DatabaseContext,
+    picture: &Picture,
+    stacks: Stacks,
+) -> Result<Plan, AppError> {
+    let (runs, unavailable) = as_the_server_runs(&picture.document, &state.workers);
+    let planned = psf_studio_core::prepare::planned_key(&stacks.prepare, &runs, true)
+        .map_err(|error| AppError::BadRequest(format!("{error:#}")))?;
+    let catalog = state
+        .astrometry
+        .gaia_photometry_signature()
+        .and_then(|signature| serde_json::to_string(&signature).ok())
+        .unwrap_or_default();
+    let mut hasher = Sha256::new();
+    hasher.update(b"studio-store-v1\0");
+    hasher.update(planned.as_bytes());
+    hasher.update([0]);
+    hasher.update(catalog.as_bytes());
+    let digest = hex(hasher.finalize());
+    let store =
+        document_cache(&ctx.cache_dir_path, &picture.id).join(format!("{}.pgtiles", &digest[..32]));
+    Ok(Plan {
+        stacks,
+        runs,
+        unavailable,
+        store,
+    })
+}
+
+/// One tool step after the Linear stage, as the server finds it.
+pub(crate) struct Late {
+    pub step: LateStep,
+    /// Whether its result is beside the store.
+    pub present: bool,
+    /// Why the server cannot run its tool, when it cannot.
+    pub unavailable: Option<String>,
+}
+
+/// How far a picture is prepared.
+pub(crate) struct Readiness {
+    /// The store's key, when the store and its record are written.
+    pub store_key: Option<String>,
+    /// The document's tool steps after the Linear stage that are on.
+    pub late: Vec<Late>,
+}
+
+impl Readiness {
+    /// Whether nothing is left to prepare: the store is written, and every
+    /// late tool the server can run has run.
+    pub(crate) fn complete(&self) -> bool {
+        self.store_key.is_some()
+            && self
+                .late
+                .iter()
+                .all(|late| late.present || late.unavailable.is_some())
+    }
+
+    /// The tools the server cannot run, in words with the reason.
+    pub(crate) fn unavailable(&self) -> Vec<String> {
+        self.late
+            .iter()
+            .filter(|late| !late.present)
+            .filter_map(|late| {
+                late.unavailable
+                    .as_ref()
+                    .map(|why| format!("{}: {why}", late.step.words))
+            })
+            .collect()
+    }
+}
+
+/// The key of the store at `store`, when the store is written and the
+/// record beside it is that store's.
+pub(crate) fn prepared_store_key(store: &Path) -> Option<String> {
+    let record = psf_studio_core::prepare::read_prepared_record(store)?;
+    let key = record.get("store_key")?.as_str()?.to_string();
+    Some(key)
+}
+
+pub(crate) fn readiness<H: ToolHost + ?Sized>(
+    document: &Document,
+    plan: &Plan,
+    host: &H,
+) -> Readiness {
+    let store_key = prepared_store_key(&plan.store);
+    let late = psf_studio_scene::late_tools::late_steps(document, &plan.store)
+        .into_iter()
+        .filter(|step| step.enabled)
+        .map(|step| {
+            let present = store_key.is_some()
+                && psf_studio_scene::late_tools::found_result(&plan.store, &step).is_some();
+            let unavailable = if present {
+                None
+            } else {
+                psf_studio_scene::late_tools::unavailable(host, &step)
+            };
+            Late {
+                step,
+                present,
+                unavailable,
+            }
+        })
+        .collect();
+    Readiness { store_key, late }
+}
+
+/// The SHA-256 of each file a visible file layer of `document` shows, in
+/// the layers' order.
+pub(crate) fn layer_files(document: &Document) -> Vec<String> {
+    document
+        .layers()
+        .iter()
+        .filter(|layer| layer.visible)
+        .filter_map(|layer| layer.source.file())
+        .map(|file| file.stamp.sha256.clone())
+        .collect()
+}
+
+/// Everything a rendered file depends on, as the name of the file.
+///
+/// It is the SHA-256 of: the store's key; the document with what changes
+/// no pixel taken out (its name and, for a preview, its Export stage);
+/// each layer file's hash and whether the server has it; each late tool's
+/// result identity and whether it has run; Seiza's compositor version and
+/// this server's scene version; the output; and the place.
+pub(crate) fn artifact_key(
+    store_key: &str,
+    document: &Document,
+    files: &[(String, bool)],
+    late: &[(String, bool)],
+    output: Output,
+    place: &Place,
+) -> String {
+    let mut pixels = psf_studio_scene::render::pixel_document(document);
+    if matches!(output, Output::Preview(_))
+        && let Some(export) = pixels["stages"]
+            .as_array_mut()
+            .and_then(|stages| stages.get_mut(StageKind::Export as usize))
+    {
+        // A preview is the picture, whatever its export is set to be.
+        export["steps"] = serde_json::Value::Array(Vec::new());
+    }
+    let described = serde_json::json!({
+        "version": 1,
+        "store": store_key,
+        "document": pixels,
+        "files": files,
+        "late": late,
+        "compose": seiza_compose::OUTPUT_VERSION,
+        "scene": psf_studio_scene::SCENE_VERSION,
+        "output": output.key(),
+        "place": place,
+    });
+    hex(Sha256::digest(described.to_string().as_bytes()))
+}
+
+/// What names one request before its picture is prepared: the document,
+/// the output and the place. A newer request for the same picture, output
+/// and place takes the older one's turn ([`slot`]).
+pub(crate) fn ask_key(document_id: &str, source: &Source, output: Output, place: &Place) -> String {
+    let place = serde_json::to_string(place).unwrap_or_default();
+    hex(Sha256::digest(
+        format!(
+            "studio-ask-v1\0{document_id}\0{}\0{}\0{place}",
+            source.key(),
+            output.key()
+        )
+        .as_bytes(),
+    ))
+}
+
+/// What a newer request replaces an older one in: one picture's output at
+/// one place.
+pub(crate) fn slot(document_id: &str, output: Output, place: &Place) -> String {
+    let place = serde_json::to_string(place).unwrap_or_default();
+    format!("{document_id}\0{}\0{place}", output.key())
+}
+
+/// The id of a job in the job line, which Stop takes.
+pub(crate) fn job_id(kind: &str, database_id: &str, rest: &str) -> String {
+    hex(Sha256::digest(
+        format!("studio-{kind}-v1\0{database_id}\0{rest}").as_bytes(),
+    ))
+}
+
+/// What is kept beside a rendered file: what the picture is without, and
+/// what it was made from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Sidecar {
+    pub width: usize,
+    pub height: usize,
+    /// What the document asks for that the picture does not have, by name.
+    #[serde(default)]
+    pub not_drawn: Vec<String>,
+    /// The tools the server could not run, each with the reason.
+    #[serde(default)]
+    pub tools_unavailable: Vec<String>,
+    /// The revision rendered; none for a draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u32>,
+    pub store_key: String,
+    pub rendered_unix_seconds: i64,
+    /// The export in the project this file was saved as, by its SHA-256.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_sha256: Option<String>,
+}
+
+/// A rendered file in the cache.
+#[derive(Debug, Clone)]
+pub(crate) struct Artifact {
+    pub key: String,
+    pub path: PathBuf,
+    pub sidecar: Sidecar,
+}
+
+pub(crate) fn artifact_path(
+    cache_dir: &Path,
+    document_id: &str,
+    key: &str,
+    output: Output,
+) -> PathBuf {
+    document_cache(cache_dir, document_id)
+        .join(RENDERS)
+        .join(format!("{key}.{}", output.extension()))
+}
+
+pub(crate) fn sidecar_path(artifact: &Path) -> PathBuf {
+    artifact.with_extension("json")
+}
+
+/// The rendered file under `key`, when it and its record are both there.
+pub(crate) fn find_artifact(
+    cache_dir: &Path,
+    document_id: &str,
+    key: &str,
+    output: Output,
+) -> Option<Artifact> {
+    let path = artifact_path(cache_dir, document_id, key, output);
+    if !path.is_file() {
+        return None;
+    }
+    let sidecar = serde_json::from_slice(&std::fs::read(sidecar_path(&path)).ok()?).ok()?;
+    Some(Artifact {
+        key: key.to_string(),
+        path,
+        sidecar,
+    })
+}
+
+/// Where a render reads a picture's layer files on the server: the Studio
+/// folder keeps each under its SHA-256 alone, and Seiza picks a file's
+/// reader by its extension, so each is linked (or, across volumes, copied)
+/// into the document's cache folder under its hash with the extension of
+/// the layer's file name.
+pub(crate) struct StoredFiles {
+    pub store: StudioDocuments,
+    /// The document's cache folder.
+    pub cache: PathBuf,
+}
+
+impl psf_studio_scene::render::LayerFiles for StoredFiles {
+    fn path(&self, file: &crate::studio::LayerFile) -> Option<PathBuf> {
+        // `file_path` refuses a hash that is not 64 hex digits, and the
+        // stored name's extension is letters and digits only.
+        let kept = self.store.file_path(&file.stamp.sha256).ok()?;
+        if !kept.is_file() {
+            return None;
+        }
+        let folder = self.cache.join(FILES);
+        let named = folder.join(file.stored_name());
+        if named.is_file() {
+            return Some(named);
+        }
+        std::fs::create_dir_all(&folder).ok()?;
+        let temporary = folder.join(format!(
+            ".{}.{}",
+            uuid::Uuid::new_v4().simple(),
+            file.stored_name()
+        ));
+        let placed = std::fs::hard_link(&kept, &temporary)
+            .or_else(|_| std::fs::copy(&kept, &temporary).map(|_| ()))
+            .and_then(|()| std::fs::rename(&temporary, &named));
+        if placed.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+            return None;
+        }
+        Some(named)
+    }
+}
+
+/// Whether the server has the file with the hash `sha256`.
+pub(crate) fn has_file(store: &StudioDocuments, sha256: &str) -> bool {
+    store.has_file(sha256).unwrap_or(false)
+}

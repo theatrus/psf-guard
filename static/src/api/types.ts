@@ -497,11 +497,42 @@ export interface FlatRatioPreviewDescriptor {
   stretch: CalibrationFrameStretch;
 }
 
+/** How large the server renders a PSF Studio picture: at most 1,024 or
+ *  2,048 pixels on the long side, or every pixel. */
+export type StudioRenderSize = 'screen' | 'large' | 'full';
+
+/** A PSF Studio picture rendered on the server: one revision of a document. */
+export interface StudioRenderPreviewDescriptor {
+  kind: 'studio_render';
+  documentId: string;
+  revision: number;
+  size: StudioRenderSize;
+}
+
 export type PreviewDescriptor =
   | ImagePreviewDescriptor
   | CalibrationMasterPreviewDescriptor
   | CalibrationFramePreviewDescriptor
-  | FlatRatioPreviewDescriptor;
+  | FlatRatioPreviewDescriptor
+  | StudioRenderPreviewDescriptor;
+
+/** Where the server's render of a PSF Studio picture stands. */
+export interface StudioRenderStatus {
+  state: GenerationState;
+  error?: string;
+  /** What the document asks for that the rendered picture does not have,
+   *  by name, such as "Noise reduction (not run)". */
+  not_drawn: string[];
+  /** The tools the server cannot run, each with the reason. */
+  tools_unavailable: string[];
+  /** What the server is doing for the picture while it is not rendered. */
+  stage?: 'queued' | 'waiting_for_channels' | 'preparing' | 'running_tools' | 'rendering';
+  detail?: string;
+  percent?: number;
+  revision?: number;
+  width?: number;
+  height?: number;
+}
 
 export interface StackCalibrationMaster {
   id: string;

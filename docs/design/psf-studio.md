@@ -793,6 +793,141 @@ it. A Studio build that is not signed with the same identity, such as each
 development build, asks for Keychain access to the token the last build
 kept. Signed releases keep access.
 
+#### Rendering a picture on the server (built 2026-11-29)
+
+PSF Guard's server renders a Studio document with the code PSF Studio's
+export uses. The owner's decisions: the server runs the tools itself,
+through its workers; a tool it lacks is left out and listed, never drawn
+differently in silence; the CPU render is the reference, and a preview is
+that render reduced; the newest request for a preview wins.
+
+**What the server runs, and what it cannot.**
+
+- **The store**: `psf_studio_core::prepare::prepare_store`, in process, as
+  `psf-guard studio-sources` runs it. The stacks are read where they are in
+  the stack store: the record's stack fingerprints are found among the
+  target's current channel stacks (one-shot-color channels and WBPP masters
+  among them) by job and group, or by filter when the channel was built
+  again as another job. The Linear tools and deconvolutions run on the
+  server's workers (`WorkerTools`). Red, green and blue are calibrated
+  against Gaia from the reference frame's plate solve, which the job takes
+  from the server's cache or solves.
+- **Tools after the Linear stage**: `late_tools::run_step` on the server's
+  workers, each on the image the tools before it leave. RC-Astro's tools,
+  GraXpert and Seiza's models run where a worker offers them.
+- **The render**: `render::render_document` on the CPU, at full size.
+- **A tool no worker offers** is not run. A Linear tool step is turned off
+  in the copy of the document the store is prepared from, so the store's
+  record leaves it out and the render lists it as “(not run)”. A late tool
+  with no result is listed the same way. The rendered file's record keeps
+  both lists: `not_drawn`, what the picture is without, and
+  `tools_unavailable`, each tool with the reason. The server takes no tool
+  result from PSF Studio.
+- **A picture whose stacks the server lacks** cannot be rendered: one made
+  from stack files on another computer, or one whose channel was removed.
+  The routes answer 409 with the reason.
+- **The GPU.** The server has nowhere to draw a live canvas. Seiza's GPU
+  compositor needs no window, and the server's Seiza already uses wgpu for
+  stacks; the scene crate's `gpu` feature is not turned on in PSF Guard
+  yet. It would take turning on `seiza-compose/gpu` in the root crate,
+  uploading the store's tiles as the canvas does (`Bands::gpu_inputs`, now
+  driven by `studio/render`), and holding the result to the CPU render as
+  the parity report does. An export and a preview stay on the CPU render
+  either way.
+
+**Where the files are.** Below `<cache>/<database>/studio/<document id>/`,
+all of it made again when it is gone:
+
+| File | What it is | Named by |
+|---|---|---|
+| `<store>.pgtiles`, `<store>.prepared.json` | The tile store and its record | The first 32 hex digits of the SHA-256 of the store's planned key (`planned_key`: each stack's job, group and revision, the Linear steps that run with their settings, continuum subtraction, the stretches kept in the store) and the Gaia photometry catalog's signature |
+| `<store>.sources/` | Fitted backgrounds, the plate solve, the Linear tools' results | The store |
+| `<store>.late/` | The late tools' results | Each by its step's identity |
+| `renders/<key>.png`, `.tif`, `.fits`, `.xisf`, `.avif` with `<key>.json` | A rendered file and its record | The SHA-256 of: the store's key, the document without its name and without what a file layer records of another computer (for a preview, without its Export stage too), each layer file's hash and whether the server has it, each late tool's identity and whether it has run, `seiza_compose::OUTPUT_VERSION`, `psf_studio_scene::SCENE_VERSION`, the output (preview size or export format) and the place |
+| `files/<sha256>.<extension>` | A layer file under a name its reader needs: a link to the Studio folder's copy, or a copy across volumes | Its content |
+
+The store's name is not a second key: it is the store's own key without
+what color calibration did, which is not known until the store is
+prepared. The store's full key is read from the store and is part of each
+rendered file's name. A tool's version is not part of a rendered file's
+name; a tool's result is, by its identity and by whether it is there.
+
+Every file is written beside its place and renamed. A rendered file is
+served only with its record, which is written after it.
+
+**Jobs.** Two per database, each a runner on `CatalogJobs` with a row in
+the job line and Stop (`src/server/stack_preview/studio_render.rs`):
+
+| Job | Does | Row |
+|---|---|---|
+| Preparing | The store when the cache has none, then each late tool without a result | **Preparing *picture***, then **Running *tool* on *picture*** |
+| Rendering | One render of a prepared picture, and its file | **Rendering *picture*** |
+
+- A request for a file the cache has is answered with it. Otherwise it
+  joins the render job when the picture is prepared, and the preparing job
+  when it is not; a prepared picture's requests go on to the render job.
+- One picture is prepared at a time per database, and one is rendered at a
+  time. A render does not wait for another picture's preparation.
+- A preparation waits while builds of the target's channels are queued,
+  running or being prepared, as a color composition does.
+- A request is `Interactive` when a person asked (a draft, an export, or a
+  page that says so), `Viewed` when a page shows the picture, and
+  `Background` when the server renders a picture again after its stacks
+  changed. A person's holds the interactive guard. The others wait for a
+  person's work before the store, before each tool and before the render,
+  and their row says what they wait for.
+- Workers are leased for each of those steps, and Seiza runs in a
+  `ComputePool` of them. A tool's task runs on a worker while the job's
+  thread waits and holds the lease.
+- **The newest request wins.** A newer request for the same picture, output
+  and place takes the turn of an older one that waits, and stops one that
+  is rendering. A preparation whose last request left goes on only while it
+  writes the store the new request reads. The older request's status says
+  it was replaced.
+- Stop ends a preparation before its store is written, or ends the tool in
+  hand; it ends a render before its file is written.
+
+**Routes**, below `/api/db/{db}/studio-documents/{id}`:
+
+| Route | Answers |
+|---|---|
+| `GET /render?revision=&draft=&size=&place=&priority=` | 200 with an sRGB PNG when the cache has it; else queues the request and answers 202, as every preview does while it is generated. `size` is `screen` (1,024 pixels on the long side), `large` (2,048) or `full`. `place` is `final` when left out, a place's word, or a place as JSON. `priority=interactive` when a person asked. |
+| `GET /render/status` with the same query | Where the request stands (`ready`, `generating` or `error`), what the server is doing, and `not_drawn` and `tools_unavailable`. It queues nothing. |
+| `POST /render { document, size?, place? }` | Renders a draft: 202, or 200 when it is rendered already, with the draft's hash, which the two routes above take as `draft`. The server keeps a picture's last four drafts in memory. |
+| `POST /export { format, save_to_project?, revision?, draft?, place? }` | Writes the picture as `tiff`, `tiff32`, `png`, `fits`, `xisf` or `avif`: 202 while it is made, 200 once it is. With `save_to_project`, the file goes into the Studio folder and the document's record lists it with its revision, as an export PSF Studio uploads. |
+| `GET /export` and `GET /export/file` with those fields as a query | Where an export stands, and its file. |
+
+404: a document, a revision or a draft that is not there. 409: a picture
+whose stacks the server lacks. 400: a place, size or format that cannot be
+read, a revision and a draft together, or a draft's export to keep in the
+project. A reader may read; the two POSTs are writes, which the auth
+middleware allows an editor and an editor's Studio token.
+
+**Formats.** A preview is an sRGB PNG at 8 bits. An export is FITS or XISF
+as 32-bit floats in the working space, TIFF at 16 bits or as 32-bit floats
+in the working space, PNG at 16 bits, or AVIF as HDR. The server has no
+ICC profiles: PSF Studio builds its own with Little CMS, which the server
+does not link. So the server's TIFF has no profile, and the answer to the
+export says which space its values are in; PSF Studio reads it back as it
+is. The server's PNG is in sRGB, which is what a reader takes a PNG with
+no profile to be, where PSF Studio's is in Display P3 with its profile.
+
+**Cleaning up** (`studio_render/sweep.rs`). When a document's store is
+written, its other stores that no render has read for an hour go, with
+their sources and tool results. A deleted document's folder goes with the
+document. A rendered file nobody asked for in 30 days goes. The storage
+budget culls stores and rendered files not used in the last 15 minutes,
+least recently used first, after image previews and before stack
+checkpoints.
+
+**The web.** A project's stacks page shows the server's render of each
+document's newest revision where it showed the uploaded preview, through
+the shared preview poller, and says what the render is without. The page
+with the tree comes next.
+
+**Tried on the M 27 stacks** (2026-11-29, six inputs, 6248 × 4176): see the
+pull request for the times.
+
 ### Remote use
 
 The server serves tiles; Studio computes locally. For a large remote mosaic,
@@ -3608,7 +3743,7 @@ export uses. It has:
   `tone_curve_step`, `color_steps`, `multiscale_step`);
 - a document rendered from its store on the calling thread, with every
   stretch resolved from the whole image (`render`): what PSF Studio's
-  export calls, and what PSF Guard's server will call;
+  export and PSF Guard's server call;
 - the image a late tool takes and the result it leaves (`late_tools`);
 - a layer's image file as planes (`file_layers`);
 - an export's region, file name, written file and preview (`export`);
@@ -3624,18 +3759,38 @@ checks the rule.
 
 PSF Studio's app keeps what needs a window or a person: the GPUI panes,
 the canvas and its samples read back from the GPU, the threads that build
-scenes and work out planes while a person edits, running a tool on a tool
-host, and writing an export's file, which embeds an ICC profile from
-`studio/color` and writes AVIF. The export's pixels come from
-`render_document`, and so does the image a late tool takes. Not built yet:
-rendering a document on PSF Guard's server.
+scenes and work out planes while a person edits, and the ICC profiles a
+TIFF and a PNG embed, which `studio/color` builds with Little CMS. The
+export's pixels come from `render_document`, and so does the image a late
+tool takes.
+
+Three more pieces moved from the app into the shared crates on 2026-11-29,
+so PSF Guard's server runs them too:
+
+- `late_tools::run_step` renders the image one late tool takes, runs the
+  tool on a tool host (`psf_studio_core::tools::host::ToolHost`: this
+  computer's tools in PSF Studio, the server's workers in PSF Guard) and
+  keeps the result beside the store. PSF Studio's Run tools calls it for
+  each step of `late_tools::to_run`. The app's own `run_step` is gone.
+- `export::write_file` writes a rendered picture in each export format,
+  one channel for a gray picture where the format has one. The caller
+  passes a function that builds a space's ICC profile, or none.
+  `export::save_hdr_avif` writes the HDR AVIF, behind the crate's `avif`
+  feature, which both programs turn on.
+- `prepare::planned_key` in `psf-studio-core` gives the parts of a store's
+  key that are known before color calibration runs. It is built from the
+  helpers `prepare_store` builds the key with, so the two cannot differ.
 
 A late tool's result is named by what it depends on: the store's key,
 which says what the store was prepared from, the document up to the step,
-and the tool. The name no longer holds the store file's size and
-modification time, so a server with a copy of the store gives a result the
-same name. A result PSF Studio wrote under the earlier name is still read
-while the store file is the one it was made from.
+and the tool. The name does not hold the store file's size and
+modification time, nor what a file layer records of the computer it was
+added on: the path of the file it follows and that file's modification
+time (`late_tools::without_machine_paths`). A file layer's content, its
+SHA-256 and size, stays in the name. So a server's copy of a store and of a
+document gives a result the same name. A result PSF Studio wrote under
+either earlier name is still read (`LateStep::identity_with_paths`,
+`LateStep::earlier_identity`).
 
 **One renderer, not two.** PSF Guard's color previews and PSF Studio must
 end up drawing a picture the same way. Seiza's `combine_*` functions now

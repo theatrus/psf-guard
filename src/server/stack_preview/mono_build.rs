@@ -370,6 +370,9 @@ pub(super) fn publish_build(state: &Arc<AppState>, output: BuildOutput) {
         && let Some(ctx) = state.get_database(&database_id)
     {
         automatic::compose_colors_after(state, &ctx, &job);
+        // The project's Studio pictures the server has rendered are
+        // rendered again from the new stacks, as background work.
+        super::studio_render::after_stacks_changed(state, &ctx, job.project_id);
     }
     state.stack_previews.prune_cache(&stack_root);
 }

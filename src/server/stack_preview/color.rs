@@ -637,9 +637,9 @@ pub struct StackColorCatalog {
 }
 
 #[derive(Default)]
-struct TargetSources {
-    target_name: String,
-    by_role: BTreeMap<StackColorRole, Vec<StackColorSource>>,
+pub(super) struct TargetSources {
+    pub(super) target_name: String,
+    pub(super) by_role: BTreeMap<StackColorRole, Vec<StackColorSource>>,
     unmapped_filters: Vec<String>,
 }
 
@@ -5421,7 +5421,7 @@ fn validate_mono(image: &LinearImage, role: StackColorRole) -> Result<(), String
     }
 }
 
-fn load_latest_stacks(
+pub(super) fn load_latest_stacks(
     ctx: &crate::server::database_context::DatabaseContext,
     project_id: i32,
 ) -> Result<LatestStackPreviews, AppError> {
@@ -5816,7 +5816,7 @@ fn first_composite(
     })
 }
 
-fn collect_sources(
+pub(super) fn collect_sources(
     stack_root: &FsPath,
     latest: &LatestStackPreviews,
 ) -> BTreeMap<i32, TargetSources> {

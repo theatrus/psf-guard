@@ -61,6 +61,9 @@ export function descriptorKey(d: PreviewDescriptor): string {
   if (d.kind === 'calibration_frame') {
     return JSON.stringify([d.kind, d.frameUuid, d.view, d.size, d.stretch]);
   }
+  if (d.kind === 'studio_render') {
+    return JSON.stringify([d.kind, d.documentId, d.revision, d.size]);
+  }
   return [
     d.kind,
     d.imageId,

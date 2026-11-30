@@ -6,6 +6,23 @@
 
 ## Changes
 
+- The server now renders PSF Studio pictures itself. On a project's stacks
+  page, the preview beside each PSF Studio document is the server's render
+  of its newest revision, made with the code PSF Studio's export uses from
+  the target's current channel stacks. You do not need to do anything: the
+  server prepares and renders a picture the first time the list shows it,
+  the header's job list shows **Preparing *picture*** and **Rendering
+  *picture*** with Stop, and the uploaded preview is shown until the render
+  is ready. When the target's stacks are built again, the server renders
+  the picture again in the background. The server runs the picture's
+  processing tools on its own worker or a remote worker. When it has no
+  worker with a tool, it renders the picture without that tool and the list
+  shows **Not drawn on the server:** with what was left out. A picture made
+  from stack files on another computer keeps its uploaded preview. What the
+  server prepares and renders is kept under `studio/` in the database's
+  cache folder and counts toward the cache's storage limit. See
+  [The picture the server renders](../STACKING_PREVIEWS.md#the-picture-the-server-renders).
+
 - PSF Studio's tree now reads bottom to top, like a layer panel: each row
   uses the rows below it. **Final picture** is at the top, then the layers,
   the masks, **Stars and lines** (which now starts open), and the inputs.

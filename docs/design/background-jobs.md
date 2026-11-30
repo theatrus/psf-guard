@@ -2,7 +2,7 @@
 
 Status: **Current contract** for new long or compute-heavy work. Older jobs
 follow most of it; the gaps are listed at the end.
-Last updated: 2026-10-18
+Last updated: 2026-11-29
 
 A task that reads many frames, measures pixels or runs for more than a
 moment is a **job**. A job:
@@ -311,6 +311,31 @@ listed in `PausableJob` (`src/server/catalog_jobs.rs`).
   splits the stacks of one filter, leases workers for each stack, shows in
   the job line with Stop, and stops between stacks, keeping the channels
   written. A build still splits its own stack as its last step.
+- PSF Studio pictures rendered on the server
+  (`stack_preview/studio_render.rs`) follow it with two jobs, each one
+  runner per catalog on `CatalogJobs`, each with a row and Stop:
+  - **Preparing a picture** (`StudioPrepares`) writes the picture's tile
+    store, then runs each processing tool after the Linear stage that has
+    no result, on the server's workers. One picture at a time per catalog.
+    It waits while builds of the target's channels are queued or running,
+    as a color composition does. Stop ends it before the store is written,
+    or ends the tool in hand; a tool's result is written whole or not at
+    all.
+  - **Rendering a picture** (`StudioRenders`) renders one prepared picture
+    and writes the file. Stop ends it before the file is written.
+  - A request takes its tier with it: `Interactive` for a draft or an
+    export a person asked for, `Viewed` for a picture a page shows, and
+    `Background` for a picture rendered again after its stacks changed.
+    A person's holds the guard; the others wait for a person's work before
+    the store, before each tool and before the render. Both jobs lease
+    their workers for each of those steps and run Seiza in a `ComputePool`.
+  - A picture that is not prepared goes to the preparing job, which hands
+    its requests on to the render job. A newer request for the same
+    picture, output and place takes an older one's turn, and stops it when
+    it is rendering; see
+    [Previews](job-line.md#previews-the-newest-request-wins). A request's
+    status route queues nothing, so two pages that show different
+    revisions of one picture do not take each other's turn for ever.
 - Backups (`backup_job.rs`) run one at a time server-wide, on one
   `CatalogJobs` runner under the fixed key `backups`; each server state has
   its own `CatalogJobs`, so it is one runner per server. A scheduled run

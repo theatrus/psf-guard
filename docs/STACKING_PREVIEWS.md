@@ -660,6 +660,43 @@ An editor also has:
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.
 
+#### The picture the server renders
+
+The preview beside a document is the server's own render of its newest
+revision. You do not need to do anything: the server prepares and renders
+the picture the first time the list shows it, and the header's job list
+shows **Preparing *picture*** and then **Rendering *picture***. Preparing a
+picture takes minutes for a large one; later renders of the same stacks
+take seconds. The preview PSF Studio uploaded is shown until the render is
+ready.
+
+The server renders the picture with the code PSF Studio's export uses, from
+the target's current channel stacks. When the stacks are built again, the
+server renders the pictures it has rendered before again, in the
+background.
+
+The server runs a picture's processing tools on its own worker or on a
+remote worker: RC-Astro's tools, GraXpert and Seiza's models. When the
+server has no worker with a tool, it renders the picture without that tool
+and the list shows **Not drawn on the server:** with each part left out,
+such as “Noise reduction (not run)”. Point at the line to read why each
+tool could not run. To have the server run the tool, set it up on the
+server or on a worker; **Settings › Workers** lists what each can run. The
+next render includes it.
+
+The uploaded preview stays when the server cannot render a picture:
+
+- a picture made from stack files on another computer, which the server
+  does not have;
+- a picture whose channel stack is no longer on the server. Open the
+  picture in PSF Studio to use the target's current stacks.
+
+What the server prepares and renders is kept in the database's cache
+folder, under `studio/`, and counts toward the cache's storage limit. PSF
+Guard removes it when the document is deleted, and the storage limit
+removes the least recently used first. Nothing there needs a backup: the
+server makes it again.
+
 ### Where the server keeps PSF Studio files
 
 Each database has one folder on the server for the files PSF Studio saves
@@ -672,7 +709,8 @@ to it. The folder holds what PSF Studio cannot make again:
 - exports, and the small preview of each picture.
 
 Tile stores and tool results are not kept there. PSF Studio makes them
-again when it opens a picture.
+again when it opens a picture, and the server keeps its own in the cache
+folder; see [The picture the server renders](#the-picture-the-server-renders).
 
 To see the folder, open **Settings**, choose the database, open **Database
 & files** and click **Edit database**. **PSF Studio files** shows the

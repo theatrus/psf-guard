@@ -428,6 +428,9 @@ pub struct Snapshot {
     pub artifact_searches: Vec<(ArtifactSearchJob, Option<usize>)>,
     /// Splits of one-shot-color stacks into channel stacks that run now.
     pub osc_splits: Vec<crate::server::stack_preview::osc_bands::OscSplitStatus>,
+    /// PSF Studio pictures the server prepares or renders, and the ones
+    /// that wait.
+    pub studio_pictures: Vec<crate::server::stack_preview::studio_render::StudioRow>,
     /// Peers the director is resending planning to, by name.
     pub planning_pushes: Vec<String>,
     /// Moves of a database's PSF Studio files to another folder, with the
@@ -462,6 +465,7 @@ impl Default for Snapshot {
             previews: Vec::new(),
             artifact_searches: Vec::new(),
             osc_splits: Vec::new(),
+            studio_pictures: Vec::new(),
             planning_pushes: Vec::new(),
             studio_moves: Vec::new(),
             interactive: None,
@@ -1619,6 +1623,73 @@ fn osc_split_row(
     })
 }
 
+/// A PSF Studio picture the server prepares, runs a processing tool on, or
+/// renders. A person's is theirs; one a page shows or the server renders
+/// again after the stacks changed is automatic. Stop ends it and leaves no
+/// part of a file.
+fn studio_picture_row(
+    picture: &crate::server::stack_preview::studio_render::StudioRow,
+    names: &HashMap<&str, &str>,
+) -> JobRow {
+    use crate::concurrency::Priority;
+    use crate::server::stack_preview::studio_render::{Stage, Work};
+    let database = names
+        .get(picture.database_id.as_str())
+        .copied()
+        .unwrap_or(&picture.database_id);
+    let name = &picture.name;
+    let title = match &picture.stage {
+        Stage::Tool(tool) => format!("Running {tool} on {name}"),
+        Stage::Rendering => format!("Rendering {name}"),
+        Stage::Queued | Stage::WaitingForChannels | Stage::Preparing => {
+            format!("Preparing {name}")
+        }
+    };
+    // A render that waits its turn reads as a render, not a preparation.
+    let title = if picture.work == Work::Render {
+        format!("Rendering {name}")
+    } else {
+        title
+    };
+    let automatic = picture.priority != Priority::Interactive;
+    let (status, detail) = match (&picture.stage, picture.waiting_for.as_deref()) {
+        (Stage::Queued, _) => (
+            RowStatus::Waiting,
+            "Waiting for the picture ahead".to_string(),
+        ),
+        (Stage::WaitingForChannels, _) => (
+            RowStatus::Waiting,
+            "Waiting for the channel builds to finish".to_string(),
+        ),
+        (_, Some(waiting_for)) => (
+            RowStatus::Waiting,
+            waiting_detail(Some(waiting_for), &picture.detail),
+        ),
+        _ => (RowStatus::Running, picture.detail.clone()),
+    };
+    JobRow {
+        detail,
+        status,
+        percent: picture
+            .percent
+            .filter(|_| status == RowStatus::Running)
+            .map(|percent| f64::from(percent.min(100))),
+        automatic,
+        background: automatic,
+        control: Some(RowControl::Stack {
+            job_id: picture.job_id.clone(),
+        }),
+        stoppable: true,
+        link: Some(stacks_link(&picture.database_id, picture.project_id, None)),
+        ..JobRow::new(
+            format!("studio-picture:{}", picture.job_id),
+            RowKind::Processing,
+            title,
+            format!("{database} · {name}"),
+        )
+    }
+}
+
 /// A preview: one a person waits for, or one the server started on its
 /// own. It runs at once and Stop ends it.
 fn preview_row(run: &PreviewRun, names: &HashMap<&str, &str>) -> JobRow {
@@ -1984,6 +2055,12 @@ pub fn rows(snapshot: &Snapshot, project_of: ProjectOf) -> Vec<JobRow> {
             .iter()
             .filter_map(|split| osc_split_row(split, &names)),
     );
+    rows.extend(
+        snapshot
+            .studio_pictures
+            .iter()
+            .map(|picture| studio_picture_row(picture, &names)),
+    );
     // A stable sort: rows that compare equal keep the order above.
     rows.sort_by(compare);
     rows
@@ -2091,6 +2168,7 @@ fn snapshot(state: &Arc<AppState>, transfers: Vec<Value>, manages: bool) -> Snap
         previews: state.previews.running(),
         artifact_searches: state.stack_previews.artifact_searches_under_way(),
         osc_splits: state.stack_previews.osc_splits_under_way(),
+        studio_pictures: state.stack_previews.studio_rows(),
         planning_pushes: if manages {
             crate::server::director::resends_under_way(state)
         } else {

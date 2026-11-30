@@ -1356,6 +1356,65 @@ mod tests {
         );
     }
 
+    /// A reader reads a picture's render and its status; a draft render
+    /// and an export are writes, which an editor's Studio token may make.
+    #[test]
+    fn a_reader_reads_a_studio_render_and_an_editor_asks_for_a_draft_or_an_export() {
+        let render = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0/render";
+        let export = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0/export";
+        let as_viewer = |method: &Method, path: &str| {
+            refusal(
+                method,
+                path,
+                AccessRole::ReadOnly,
+                TokenScope::All,
+                false,
+                true,
+            )
+        };
+        for path in [
+            render.to_string(),
+            format!("{render}/status"),
+            export.to_string(),
+            format!("{export}/file"),
+        ] {
+            assert!(is_studio_document_path(&path));
+            assert_eq!(as_viewer(&Method::GET, &path), None, "{path}");
+        }
+        for path in [render, export] {
+            assert_eq!(
+                as_viewer(&Method::POST, path),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+            // An editor's Studio token, read-only everywhere else.
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    path,
+                    AccessRole::ReadOnly,
+                    TokenScope::Studio,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    path,
+                    AccessRole::ReadWrite,
+                    TokenScope::All,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+        }
+    }
+
     #[test]
     fn read_only_rules_allow_derived_views_but_block_catalog_changes() {
         // Night plans compute a preview and write nothing; marking a night

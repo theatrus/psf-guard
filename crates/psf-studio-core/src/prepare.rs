@@ -654,13 +654,39 @@ pub fn listed_stack(
                 path
             }
         });
-    PrepareStack {
+    PrepareStack::of_job(
         role,
         path,
-        source: format!("mono:{job_id}:{group_index}"),
-        revision: revision.to_string(),
-        key: format!("{job_id}:{group_index}:{revision}"),
-        clipping: Some(folder.join(clipped_file_name(job_id, group_index))),
+        job_id,
+        group_index,
+        revision,
+        Some(folder.join(clipped_file_name(job_id, group_index))),
+    )
+}
+
+impl PrepareStack {
+    /// A channel stack PSF Guard built, as group `group_index` of the
+    /// stack job `job_id` at `revision`, read from `path`. Its tools'
+    /// results and the store are keyed by the job, the group and the
+    /// revision, so a store PSF Guard's server prepares from the stack in
+    /// place and one PSF Studio prepares from a download of it have the
+    /// same key.
+    pub fn of_job(
+        role: StackColorRole,
+        path: PathBuf,
+        job_id: &str,
+        group_index: u64,
+        revision: &str,
+        clipping: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            role,
+            path,
+            source: format!("mono:{job_id}:{group_index}"),
+            revision: revision.to_string(),
+            key: format!("{job_id}:{group_index}:{revision}"),
+            clipping,
+        }
     }
 }
 

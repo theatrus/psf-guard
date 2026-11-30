@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { __resetForTest } from '../../hooks/previewPoll';
 import { server } from '../../test/msw-server';
 import StudioDocuments from '../StudioDocuments';
 import type { StudioDocumentSummary } from '../../api/types';
@@ -40,7 +41,88 @@ function show(canWrite: boolean) {
   render(<StudioDocuments dbId="test" projectId={1} canWrite={canWrite} />, { wrapper: wrapper() });
 }
 
+afterEach(() => __resetForTest());
+
 describe('StudioDocuments', () => {
+  it('shows the uploaded preview until the server has rendered the picture', async () => {
+    let state: 'generating' | 'ready' = 'generating';
+    const polled: string[] = [];
+    server.use(
+      http.get('/api/db/test/studio-documents', () => ok([iris])),
+      http.get('/api/db/test/studio-documents/:id/render/status', ({ request }) => {
+        polled.push(new URL(request.url).search);
+        return ok({
+          state,
+          not_drawn: state === 'ready' ? ['Noise reduction (not run)', 'Sharpening of Ha (not run)'] : [],
+          tools_unavailable: state === 'ready' ? ['Noise reduction: NoiseXTerminator is not installed'] : [],
+          revision: 3,
+        });
+      }),
+    );
+    show(false);
+    // The server's render of the newest revision is asked for at once.
+    const rendered = await screen.findByTestId('studio-server-render');
+    expect(rendered.getAttribute('src')).toMatch(
+      new RegExp(`/api/db/test/studio-documents/${iris.id}/render\\?revision=3&size=screen$`),
+    );
+    expect(rendered).not.toBeVisible();
+    expect(screen.getByTestId('studio-uploaded-preview').getAttribute('src'))
+      .toMatch(/\/studio-documents\/files\/b{64}$/);
+
+    // The server answers 202 while it prepares and renders: the image
+    // fails to load, and the shared poller follows the picture's status.
+    fireEvent.error(rendered);
+    await waitFor(() => expect(polled.length).toBeGreaterThan(0));
+    expect(polled[0]).toBe('?revision=3&size=screen');
+    expect(screen.getByTestId('studio-uploaded-preview')).toBeInTheDocument();
+    expect(screen.queryByText(/Not drawn on the server/)).toBeNull();
+
+    // Once it is rendered the image is loaded again and takes the place.
+    state = 'ready';
+    await waitFor(() => expect(screen.getByTestId('studio-server-render').getAttribute('src')).toMatch(/&v=1$/), {
+      timeout: 3000,
+    });
+    fireEvent.load(screen.getByTestId('studio-server-render'));
+    await waitFor(() => expect(screen.queryByTestId('studio-uploaded-preview')).toBeNull());
+    expect(screen.getByTestId('studio-server-render')).toBeVisible();
+    const note = await screen.findByText(
+      'Not drawn on the server: Noise reduction (not run), Sharpening of Ha (not run)',
+    );
+    expect(note.getAttribute('title')).toBe('Noise reduction: NoiseXTerminator is not installed');
+  });
+
+  it('keeps the uploaded preview when the server cannot render the picture', async () => {
+    server.use(
+      http.get('/api/db/test/studio-documents', () => ok([iris, { ...iris, id: 'b'.repeat(36), preview: undefined }])),
+      http.get('/api/db/test/studio-documents/:id/render/status', () => HttpResponse.json(
+        { success: false, data: null, error: 'This picture records no channel stacks of this server' },
+        { status: 409 },
+      )),
+    );
+    show(false);
+    const [first, second] = await screen.findAllByTestId('studio-server-render');
+    // A 409 fails the image and every poll of its status: the uploaded
+    // preview, or the empty frame, stays.
+    fireEvent.error(first);
+    fireEvent.error(second);
+    expect(screen.getAllByTestId('studio-uploaded-preview')).toHaveLength(1);
+    expect(document.querySelectorAll('.studio-document-no-preview')).toHaveLength(1);
+    expect(screen.queryByText(/Not drawn on the server/)).toBeNull();
+  });
+
+  it('shows nothing under a picture the server rendered in full', async () => {
+    server.use(
+      http.get('/api/db/test/studio-documents', () => ok([iris])),
+      http.get('/api/db/test/studio-documents/:id/render/status', () => ok({
+        state: 'ready', not_drawn: [], tools_unavailable: [], revision: 3,
+      })),
+    );
+    show(false);
+    fireEvent.load(await screen.findByTestId('studio-server-render'));
+    await waitFor(() => expect(screen.queryByTestId('studio-uploaded-preview')).toBeNull());
+    expect(screen.queryByText(/Not drawn on the server/)).toBeNull();
+  });
+
   it('words a save on a server without accounts by the computer it came from', async () => {
     server.use(http.get('/api/db/test/studio-documents', () => ok([
       { ...iris, saved_by: 'this computer', saved_from: 'Observatory Mac' },

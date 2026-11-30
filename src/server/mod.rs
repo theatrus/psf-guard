@@ -301,6 +301,29 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             "/studio-documents/{id}/processing",
             get(studio_documents::processing_route),
         )
+        // The picture rendered on the server. A draft render and an export
+        // are writes; the auth middleware allows them to an editor.
+        .route(
+            "/studio-documents/{id}/render",
+            get(stack_preview::studio_render::routes::render_route)
+                .post(stack_preview::studio_render::routes::render_draft_route)
+                .layer(DefaultBodyLimit::max(
+                    crate::studio_documents::MAX_DOCUMENT_BYTES + 1024 * 1024,
+                )),
+        )
+        .route(
+            "/studio-documents/{id}/render/status",
+            get(stack_preview::studio_render::routes::render_status_route),
+        )
+        .route(
+            "/studio-documents/{id}/export",
+            get(stack_preview::studio_render::routes::export_status_route)
+                .post(stack_preview::studio_render::routes::export_route),
+        )
+        .route(
+            "/studio-documents/{id}/export/file",
+            get(stack_preview::studio_render::routes::export_file_route),
+        )
         .route("/studio-home", get(studio_home::get_route))
         .route("/studio-home/preview", post(studio_home::preview_route))
         .route("/studio-home/move", post(studio_home::move_route))

@@ -7568,6 +7568,11 @@
   overflow-wrap: anywhere;
 }
 
+.studio-document-not-drawn {
+  color: var(--state-attention-fg);
+  overflow-wrap: anywhere;
+}
+
 .studio-document-setup {
   display: flex;
   flex-wrap: wrap;

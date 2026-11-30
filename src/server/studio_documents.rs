@@ -272,11 +272,18 @@ pub async fn delete_route(
     ctx: DbContext,
     Path((_db, id)): Path<(String, String)>,
 ) -> Result<Response, AppError> {
+    let deleted = id.clone();
     if with_store(&state, &ctx, Access::Write, move |store| {
         store.delete(&id, unix_now())
     })
     .await?
     {
+        // What the server prepared and rendered of the picture goes too.
+        let cache = ctx.cache_dir_path.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::server::stack_preview::studio_render::sweep::forget(&cache, &deleted)
+        })
+        .await;
         Ok(Json(ApiResponse::success(())).into_response())
     } else {
         Err(AppError::NotFound)
