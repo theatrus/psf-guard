@@ -1604,6 +1604,13 @@ impl Studio {
             .flex_none()
             .h(px(44.0))
             .w_full()
+            .relative()
+            // The list of problems and of what is under way, over the
+            // canvas.
+            .children(
+                self.problems_panel(cx)
+                    .map(|panel| gpui::deferred(panel).with_priority(2)),
+            )
             .flex()
             .items_center()
             .gap_2()
@@ -1725,6 +1732,7 @@ impl Studio {
                     ))
                 },
             )
+            .when(self.has_picture(), |bar| bar.child(self.problems_mark(cx)))
             .child(self.settings_button(cx))
             .child(Self::help_button(cx))
     }
@@ -1872,8 +1880,12 @@ impl Render for Studio {
                 let closes = escape
                     && (this.layer_menu.is_some()
                         || this.picking.is_some()
-                        || this.view_stretch_open);
-                if escape && this.layer_menu.take().is_some() {
+                        || this.view_stretch_open
+                        || this.problems_open);
+                if escape && this.problems_open {
+                    // The list of problems closes first.
+                    this.problems_open = false;
+                } else if escape && this.layer_menu.take().is_some() {
                     // The layer menu closes first.
                 } else if escape && this.picking.is_some() {
                     this.arm_pick(None);
@@ -1987,7 +1999,7 @@ impl Render for Studio {
                                                         )
                                                         .children(self.pane_labels(cx))
                                                         .children(self.loupe_panel())
-                                                        .children(self.opening_note()),
+                                                        .children(self.canvas_progress()),
                                                 )
                                                 .when(self.setup_open, |area| {
                                                     area.child(self.setup_view(cx))

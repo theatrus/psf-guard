@@ -364,6 +364,22 @@ impl Studio {
         }
     }
 
+    /// The file layers whose file could not be read, each with the
+    /// layer's name and why.
+    pub(super) fn file_layer_failures(&self) -> Vec<(String, String)> {
+        self.document
+            .file_layers()
+            .filter_map(
+                |(layer, file)| match self.file_layers.failed.get(&layer.id) {
+                    Some((sha256, why)) if *sha256 == file.stamp.sha256 => {
+                        Some((layer.name.clone(), why.clone()))
+                    }
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
     /// Whether a file layer's file is being added, copied or read, or
     /// waits to be read.
     pub(super) fn file_layers_working(&self) -> bool {

@@ -1509,6 +1509,8 @@ pub struct Studio {
     /// Whether a picture has just opened and the canvas has not yet shown
     /// it as the document has it.
     opening: bool,
+    /// Whether the list of problems and of what is under way is open.
+    problems_open: bool,
     /// The canvas's settings, as chosen: they apply from the next start.
     canvas_settings: canvas_settings::CanvasSettings,
     /// Whether the loupe was on before the eyedropper was armed, to put it
@@ -1954,6 +1956,7 @@ impl Studio {
             slider_search_from: None,
             entry_focus: None,
             opening: false,
+            problems_open: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
             loupe_before_pick: None,
             view_stretch_button: Rc::default(),
@@ -2814,6 +2817,8 @@ mod open;
 mod panes;
 #[path = "parts.rs"]
 mod parts;
+#[path = "problems.rs"]
+mod problems;
 #[path = "protect.rs"]
 mod protect;
 #[path = "scene_worker.rs"]

@@ -258,6 +258,22 @@ impl Studio {
             "info" => Ok(self.control_info()),
             "state" => Ok(self.control_state()),
             "busy" => Ok(json!({ "busy": self.busy() })),
+            // The problems the ⚠ mark counts; `open` opens or closes their
+            // list.
+            "problems" => {
+                if let Some(open) = params["open"].as_bool() {
+                    self.problems_open = open;
+                }
+                Ok(json!({
+                    "open": self.problems_open,
+                    "opening_another_picture": self.opening_another_picture(),
+                    "problems": self
+                        .problems()
+                        .into_iter()
+                        .map(|problem| json!({ "what": problem.what, "detail": problem.detail }))
+                        .collect::<Vec<_>>(),
+                }))
+            }
             // How far what the canvas resolved from patches of the picture
             // was from what the whole picture gives, and whether the canvas
             // draws with the whole picture's values.

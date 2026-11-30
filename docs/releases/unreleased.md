@@ -22,6 +22,17 @@
   extraction could be moved, and only with the buttons. Every stretch still
   runs after an input's other steps.
 
+- PSF Studio lists what went wrong in one place. The **⚠** mark at the
+  right of the top bar counts the problems: colors not calibrated, tool
+  steps whose tool this computer cannot run, a run that did not finish, a
+  layer's file that was not read, a picture not saved to the server. Click
+  it to see each with why, and what Studio is doing with how far it has
+  got. Escape closes the list.
+
+- PSF Studio shows a run's progress on the canvas as well as in the top
+  bar. While another picture opens, the canvas shows that picture's
+  progress instead of the picture before it.
+
 - PSF Studio no longer downloads each stack's clipping map when it opens a
   target from PSF Guard, unless the picture subtracts continuum. The map is
   as large as the stack, so opening a target took about twice as long as it

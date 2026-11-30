@@ -851,10 +851,63 @@ impl Studio {
         }
     }
 
+    /// The document's tool steps that are on but whose tool this computer
+    /// cannot run, each with its words and why. Empty until the tools are
+    /// listed.
+    pub(super) fn unavailable_tools(&self) -> Vec<(String, String)> {
+        if self.tools.tools.is_empty() {
+            return Vec::new();
+        }
+        let mut steps: Vec<(&crate::studio_model::StepRecord, String)> = Vec::new();
+        for stage in [
+            crate::studio_model::StageKind::Linear,
+            crate::studio_model::StageKind::Stretch,
+            crate::studio_model::StageKind::Finish,
+        ] {
+            for step in &self.document.stage(stage).steps {
+                let on = step
+                    .band
+                    .as_deref()
+                    .map(|band| format!(" on {}", crate::studio_model::channel_label(band)))
+                    .unwrap_or_default();
+                steps.push((step, on));
+            }
+        }
+        for layer in self.document.layers() {
+            for step in &layer.steps {
+                steps.push((step, format!(" on {}", layer.name)));
+            }
+        }
+        steps
+            .into_iter()
+            .filter(|(step, _)| step.enabled && crate::studio_model::is_tool_step(step))
+            .filter_map(|(step, on)| {
+                let provider = crate::studio_model::tool_of(step)?["provider"].as_str()?;
+                let why = match self.tools.tools.iter().find(|tool| tool.key == provider) {
+                    None => format!("{provider} is not on this computer"),
+                    Some(tool) => tool.unavailable.clone()?,
+                };
+                Some((format!("{}{on}", step.kind.name()), why))
+            })
+            .collect()
+    }
+
+    /// Whether the run under way prepares a picture other than the one
+    /// shown, which it opens when it ends.
+    pub(super) fn run_opens_another_picture(&self) -> bool {
+        let Some(run) = &self.tools.run else {
+            return false;
+        };
+        let opens = run.lock().expect("tool run").opens.clone();
+        opens.is_some_and(|(store, document)| {
+            !opens_same_picture(&store, Some(&document), &self.picture_id())
+        })
+    }
+
     /// Whether a picture other than the one shown is opening. The store of
     /// the picture shown opens again after every run, and a run asked for
     /// then waits for it.
-    fn other_picture_opening(&self) -> bool {
+    pub(super) fn other_picture_opening(&self) -> bool {
         self.store_opening.as_ref().is_some_and(|opening| {
             !opens_same_picture(
                 &opening.path,
