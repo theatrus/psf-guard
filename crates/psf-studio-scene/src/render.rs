@@ -701,7 +701,12 @@ pub fn render_view(
         };
     }
     let mut not_drawn = drawn.omitted;
-    for words in work.not_drawn {
+    // A step of an operation this build does not know is in no scene.
+    for words in work
+        .not_drawn
+        .into_iter()
+        .chain(crate::rendered::unknown_steps(document))
+    {
         if !not_drawn.contains(&words) {
             not_drawn.push(words);
         }

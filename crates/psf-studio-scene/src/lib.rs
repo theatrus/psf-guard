@@ -48,7 +48,11 @@ pub mod output_stretch;
 /// Studio's export and PSF Guard's server call.
 pub mod render;
 #[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
 mod render_tests;
+/// How a render draws each operation a document's step can have.
+pub mod rendered;
 /// Samples a scene's stretches are resolved from, worked out on the CPU.
 pub mod sampling;
 /// A document as the scene the canvas draws and an export renders.

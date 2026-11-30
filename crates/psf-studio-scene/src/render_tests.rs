@@ -11,7 +11,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 /// A noise value from 0 to 1 that depends only on the pixel and channel.
-fn noise(channel: usize, x: usize, y: usize) -> f32 {
+pub(crate) fn noise(channel: usize, x: usize, y: usize) -> f32 {
     let mut value = (x as u64)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add((y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F))
@@ -24,7 +24,7 @@ fn noise(channel: usize, x: usize, y: usize) -> f32 {
 
 /// A sky with noise and a nebula in the middle, and a few stars, as two
 /// parts: dimmer in each later channel, as OIII is beside H-alpha.
-fn sky_parts(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> (f32, f32) {
+pub(crate) fn sky_parts(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> (f32, f32) {
     move |channel, x, y| {
         let (fx, fy) = (x as f32 / width as f32, y as f32 / height as f32);
         let nebula = (-((fx - 0.5).powi(2) + (fy - 0.5).powi(2)) / 0.03).exp();
@@ -42,7 +42,7 @@ fn sky_parts(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> (f3
 }
 
 /// The sky with its stars.
-fn sky(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> f32 {
+pub(crate) fn sky(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> f32 {
     let parts = sky_parts(width, height);
     move |channel, x, y| {
         let (sky, stars) = parts(channel, x, y);
@@ -52,7 +52,7 @@ fn sky(width: usize, height: usize) -> impl Fn(usize, usize, usize) -> f32 {
 
 /// The sky as a star removal leaves it: `inputs` channels without their
 /// stars, then the stars of each on a noise too faint to see.
-fn starless_and_stars(
+pub(crate) fn starless_and_stars(
     width: usize,
     height: usize,
     inputs: usize,
@@ -69,7 +69,7 @@ fn starless_and_stars(
 
 /// Writes a store of `names` channels, each pixel from `pixel`, and
 /// returns its path.
-fn write_store(
+pub(crate) fn write_store(
     folder: &Path,
     width: usize,
     height: usize,
@@ -100,7 +100,7 @@ fn write_store(
     path
 }
 
-fn render(document: &Document, store: &Path, place: &Place) -> Rendered {
+pub(crate) fn render(document: &Document, store: &Path, place: &Place) -> Rendered {
     render_document(
         document,
         store,
@@ -114,7 +114,7 @@ fn render(document: &Document, store: &Path, place: &Place) -> Rendered {
 
 /// A document over `inputs` with no Linear steps, which a store written
 /// here has not run.
-fn document(inputs: &[&str]) -> Document {
+pub(crate) fn document(inputs: &[&str]) -> Document {
     let inputs: Vec<String> = inputs.iter().map(|name| name.to_string()).collect();
     let mut document = crate::scene::flow_document(&inputs);
     let linear: Vec<_> = document
@@ -152,7 +152,7 @@ fn planes_wanted(document: &Document, store: &Path) -> Vec<crate::derived::Deriv
 
 /// `document` with every adjustment layer taken off the stack, so the
 /// picture is its layers alone.
-fn bare(mut document: Document) -> Document {
+pub(crate) fn bare(mut document: Document) -> Document {
     let adjustments: Vec<_> = document
         .layers()
         .iter()
@@ -167,7 +167,7 @@ fn bare(mut document: Document) -> Document {
 
 /// Gives every input's Stretch step the stretch `kind` at its starting
 /// settings.
-fn stretch_inputs_with(document: &mut Document, kind: &str) {
+pub(crate) fn stretch_inputs_with(document: &mut Document, kind: &str) {
     let steps: Vec<_> = document
         .stage(StageKind::Stretch)
         .steps
@@ -183,7 +183,7 @@ fn stretch_inputs_with(document: &mut Document, kind: &str) {
     }
 }
 
-fn picture_step(operation: &str, settings: serde_json::Value) -> StepRecord {
+pub(crate) fn picture_step(operation: &str, settings: serde_json::Value) -> StepRecord {
     StepRecord::new(StepKind::Operation {
         operation: operation.to_string(),
         accepts: Accepts::Display,
@@ -191,14 +191,14 @@ fn picture_step(operation: &str, settings: serde_json::Value) -> StepRecord {
     })
 }
 
-fn automatic_output_stretch() -> StepRecord {
+pub(crate) fn automatic_output_stretch() -> StepRecord {
     picture_step(
         flow_operations::OUTPUT_STRETCH,
         json!({ "color_strategy": "linked", "model": crate::scene::new_stretch("auto-mtf") }),
     )
 }
 
-fn at(rendered: &Rendered, x: usize, y: usize) -> [f32; 3] {
+pub(crate) fn at(rendered: &Rendered, x: usize, y: usize) -> [f32; 3] {
     let from = (y * rendered.image.width + x) * 3;
     [
         rendered.image.data[from],
@@ -207,11 +207,11 @@ fn at(rendered: &Rendered, x: usize, y: usize) -> [f32; 3] {
     ]
 }
 
-fn close(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
+pub(crate) fn close(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).abs() <= within)
 }
 
-fn bytes(rendered: &Rendered) -> Vec<u8> {
+pub(crate) fn bytes(rendered: &Rendered) -> Vec<u8> {
     rendered
         .image
         .data
@@ -640,7 +640,7 @@ fn a_painted_mask_and_a_heal_in_the_document_are_drawn() {
 
 /// Writes a flat picture of `color` as a 16-bit TIFF into `folder` under
 /// the name a layer's file is kept by, and returns the layer's record.
-fn layer_file(
+pub(crate) fn layer_file(
     folder: &Path,
     size: (usize, usize),
     color: [f32; 3],
