@@ -18,8 +18,9 @@
 use super::Studio;
 use crate::derived::{DerivedKind, DerivedPlane};
 pub(super) use psf_studio_scene::late_tools::*;
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -33,9 +34,55 @@ struct Reading {
     done: ReadPlanes,
 }
 
+/// A store file's size and modification time, which change when the store
+/// is prepared again. `None` when the file cannot be looked at.
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+fn stamp_of(store: &Path) -> Stamp {
+    let metadata = std::fs::metadata(store).ok()?;
+    Some((metadata.len(), metadata.modified().ok()?))
+}
+
+/// The key a store was written with, kept with the file it was read from
+/// as that file then was. Late tool steps are named from the key, and are
+/// listed several times a second: the store's file is opened for its key
+/// once, and again only when the file has changed.
+#[derive(Default)]
+struct KeptStoreKey(RefCell<Option<(PathBuf, Stamp, String)>>);
+
+impl KeptStoreKey {
+    /// The key of `store`, whose file is as `stamp` says. `open` reads the
+    /// key from the file, and is called only when no key is kept for this
+    /// file as it is now.
+    fn key(&self, store: &Path, stamp: Stamp, open: impl FnOnce() -> String) -> String {
+        let mut kept = self.0.borrow_mut();
+        if let Some((path, at, key)) = kept.as_ref()
+            && path == store
+            && *at == stamp
+            && stamp.is_some()
+        {
+            return key.clone();
+        }
+        let key = open();
+        *kept = Some((store.to_path_buf(), stamp, key.clone()));
+        key
+    }
+
+    /// The key of `store`: empty when the store cannot be opened.
+    fn of(&self, store: &Path) -> String {
+        self.key(store, stamp_of(store), || {
+            crate::studio_model::TileStore::open(store)
+                .map(|store| store.key().to_string())
+                .unwrap_or_default()
+        })
+    }
+}
+
 /// The late tool steps' results the canvas has, and the one being read.
 #[derive(Default)]
 pub(super) struct Late {
+    /// The open store's key.
+    store_key: KeptStoreKey,
     /// Each step whose result the canvas draws, with the result's identity.
     shown: HashMap<Uuid, String>,
     reading: Option<Reading>,
@@ -58,18 +105,28 @@ impl Studio {
         let Some(store) = self.store_path() else {
             return false;
         };
-        late_steps(&self.document, store).iter().any(|step| {
+        self.late_steps(store).iter().any(|step| {
             step.enabled && !self.late.has(step.id) && found_result(store, step).is_some()
         })
+    }
+
+    /// The document's late tool steps for the open store, named from the
+    /// store's kept key, so the store's file is not opened at every call.
+    fn late_steps(&self, store: &Path) -> Vec<LateStep> {
+        late_steps_with_key(&self.document, store, &self.late.store_key.of(store))
     }
 
     /// The late tool steps whose result is missing or out of date, which
     /// Run tools would run.
     pub(super) fn late_to_run(&self) -> Vec<LateStep> {
-        match self.store_path() {
-            Some(store) => to_run(&self.document, store),
-            None => Vec::new(),
-        }
+        let Some(store) = self.store_path() else {
+            return Vec::new();
+        };
+        // As `to_run` lists them, from the kept key.
+        self.late_steps(store)
+            .into_iter()
+            .filter(|step| step.enabled && found_result(store, step).is_none())
+            .collect()
     }
 
     /// Keeps the canvas's late results those of the document as it is:
@@ -79,7 +136,7 @@ impl Studio {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return;
         };
-        let steps = late_steps(&self.document, &store);
+        let steps = self.late_steps(&store);
         let current = |id: Uuid| {
             steps
                 .iter()
@@ -213,5 +270,56 @@ impl Studio {
     /// tools' results.
     fn show_late_planes(&mut self) {
         self.show_derived_planes();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::{Duration, SystemTime};
+
+    /// The store's file is opened for its key once, not at every look, and
+    /// again when the file has changed or another store is open.
+    #[test]
+    fn a_store_s_file_is_opened_for_its_key_only_when_it_has_changed() {
+        let kept = KeptStoreKey::default();
+        let opened = Cell::new(0);
+        let key = |store: &str, stamp: Stamp, key: &str| {
+            kept.key(Path::new(store), stamp, || {
+                opened.set(opened.get() + 1);
+                key.to_string()
+            })
+        };
+        let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let first = Some((4096, written));
+        for _ in 0..8 {
+            assert_eq!(
+                key("/pictures/iris.pgtiles", first, "channels:a"),
+                "channels:a"
+            );
+        }
+        assert_eq!(opened.get(), 1);
+        // Prepared again: the file's time changed, and so may its key.
+        let again = Some((4096, written + Duration::from_secs(60)));
+        assert_eq!(
+            key("/pictures/iris.pgtiles", again, "channels:b"),
+            "channels:b"
+        );
+        assert_eq!(
+            key("/pictures/iris.pgtiles", again, "channels:c"),
+            "channels:b"
+        );
+        assert_eq!(opened.get(), 2);
+        // Another store with the same size and time.
+        assert_eq!(
+            key("/pictures/veil.pgtiles", again, "channels:v"),
+            "channels:v"
+        );
+        assert_eq!(opened.get(), 3);
+        // A file that cannot be looked at keeps no key for a later look.
+        assert_eq!(key("/pictures/veil.pgtiles", None, ""), "");
+        assert_eq!(key("/pictures/veil.pgtiles", None, ""), "");
+        assert_eq!(opened.get(), 5);
     }
 }
