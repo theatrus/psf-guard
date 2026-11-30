@@ -44,7 +44,7 @@ anyhow = "1.0"
 thiserror = "2"
 half = "2"
 argon2 = "0.6.0"
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 regex = "1.12"
 # N.I.N.A. profile import. Already in the tree; read with DTDs refused.
