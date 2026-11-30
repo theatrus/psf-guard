@@ -19,20 +19,25 @@ fn fixture(frames: usize) -> Fixture {
     let root = dir.path().to_path_buf();
     let catalog = root.join("rig").join("schedulerdb.sqlite");
     std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
-    let connection = Connection::open(&catalog).unwrap();
+    let mut connection = Connection::open(&catalog).unwrap();
     connection
         .execute_batch(
             "PRAGMA user_version = 21;
              CREATE TABLE acquiredimage (Id INTEGER PRIMARY KEY, payload BLOB);",
         )
         .unwrap();
-    let mut insert = connection
-        .prepare("INSERT INTO acquiredimage (payload) VALUES (?1)")
-        .unwrap();
-    for _ in 0..frames {
-        insert.execute([vec![3u8; 2048]]).unwrap();
+    // One transaction: a commit per row flushes the disk each time, which
+    // took Windows CI about ten minutes for 4000 rows.
+    let rows = connection.transaction().unwrap();
+    {
+        let mut insert = rows
+            .prepare("INSERT INTO acquiredimage (payload) VALUES (?1)")
+            .unwrap();
+        for _ in 0..frames {
+            insert.execute([vec![3u8; 2048]]).unwrap();
+        }
     }
-    drop(insert);
+    rows.commit().unwrap();
     drop(connection);
     let registry = root.join("config").join("config.json");
     let mut entries = DbRegistry::default();

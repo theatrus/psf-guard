@@ -301,10 +301,23 @@ impl Server {
         self.wait_idle();
         match self.ask(request()).unwrap() {
             Asked::Ready(artifact) => artifact,
-            Asked::Generating => panic!(
-                "the picture was not rendered: {:?}",
-                self.status(id, &Wanted::Newest, output, place).error
-            ),
+            Asked::Generating => {
+                fn walk(folder: &Path, into: &mut Vec<String>) {
+                    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                        let path = entry.path();
+                        into.push(path.display().to_string());
+                        if path.is_dir() {
+                            walk(&path, into);
+                        }
+                    }
+                }
+                let mut files = Vec::new();
+                walk(self.temp.path(), &mut files);
+                panic!(
+                    "the picture was not rendered: {:#?}\nfiles: {files:#?}",
+                    self.status(id, &Wanted::Newest, output, place)
+                )
+            }
         }
     }
 
@@ -1141,6 +1154,10 @@ fn a_tool_after_one_the_server_lacks_is_not_run() {
 /// store under the step's identity.
 #[test]
 fn a_late_tool_runs_on_the_servers_workers() {
+    let _ = tracing_subscriber::fmt()
+        .with_test_writer()
+        .with_env_filter("debug")
+        .try_init();
     let server = Server::new(Tools::NoiseModel);
     let mut document = document();
     let noise = tool_step(serde_json::json!({ "provider": "noise-model" }));
