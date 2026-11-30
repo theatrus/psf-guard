@@ -13,7 +13,7 @@ struct Setup {
 
 fn catalog(path: &Path, frames: usize) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let connection = Connection::open(path).unwrap();
+    let mut connection = Connection::open(path).unwrap();
     connection
         .execute_batch(
             "PRAGMA user_version = 21;
@@ -23,11 +23,13 @@ fn catalog(path: &Path, frames: usize) {
              INSERT INTO psf_guard_calibration_schema VALUES (1, 9);",
         )
         .unwrap();
+    // One transaction, not a disk flush per row.
+    let rows = connection.transaction().unwrap();
     for _ in 0..frames {
-        connection
-            .execute("INSERT INTO acquiredimage (projectId) VALUES (1)", [])
+        rows.execute("INSERT INTO acquiredimage (projectId) VALUES (1)", [])
             .unwrap();
     }
+    rows.commit().unwrap();
 }
 
 /// A registry with two catalogs (one gone), a peer key, accounts, a

@@ -301,10 +301,23 @@ impl Server {
         self.wait_idle();
         match self.ask(request()).unwrap() {
             Asked::Ready(artifact) => artifact,
-            Asked::Generating => panic!(
-                "the picture was not rendered: {:?}",
-                self.status(id, &Wanted::Newest, output, place).error
-            ),
+            Asked::Generating => {
+                fn walk(folder: &Path, into: &mut Vec<String>) {
+                    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                        let path = entry.path();
+                        into.push(path.display().to_string());
+                        if path.is_dir() {
+                            walk(&path, into);
+                        }
+                    }
+                }
+                let mut files = Vec::new();
+                walk(self.temp.path(), &mut files);
+                panic!(
+                    "the picture was not rendered: {:#?}\nfiles: {files:#?}",
+                    self.status(id, &Wanted::Newest, output, place)
+                )
+            }
         }
     }
 
@@ -1431,11 +1444,30 @@ fn set_used(path: &Path, ago: Duration) {
         .set_accessed(when)
         .set_modified(when);
     let file = if path.is_dir() {
-        std::fs::File::open(path).unwrap()
+        open_folder(path)
     } else {
         std::fs::File::options().write(true).open(path).unwrap()
     };
     file.set_times(times).unwrap();
+}
+
+/// A folder opened so its times can be set: Windows opens a folder only
+/// with backup semantics, and sets its times only with write access.
+fn open_folder(path: &Path) -> std::fs::File {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path).unwrap()
+    }
 }
 
 /// Writes what a store keeps in `folder` under `name`, last used `ago`.
