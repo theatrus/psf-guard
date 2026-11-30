@@ -2476,15 +2476,15 @@ impl Studio {
     /// the inspector.
     fn histogram_block(&self, cx: &mut Context<Self>) -> gpui::Div {
         // While the picture is read again, the chart is of the picture
-        // before the last change, and a note says how far the reading is.
-        let wait = self
-            .histogram_wait()
-            .map(|wait| format!("Reading the picture: {wait}."));
+        // before the last change, and a note says how far the reading is,
+        // or why it stopped.
         let Some(histogram) = self.histogram.clone() else {
             return column().child(Self::note(
-                wait.unwrap_or_else(|| "Reading the picture…".to_string()),
+                self.histogram_note(false)
+                    .unwrap_or_else(|| "Reading the picture…".to_string()),
             ));
         };
+        let stale = self.histogram_note(true);
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
         let empty = histogram.masked && histogram.pixels == 0;
@@ -2559,11 +2559,7 @@ impl Studio {
                         cx.notify();
                     })),
             )
-            .children(wait.map(|wait| {
-                Self::note(format!(
-                    "{wait} Until then the chart shows the picture before the last change."
-                ))
-            }))
+            .children(stale.map(Self::note))
             .child(Self::note(format!(
                 "{} scale · click the chart to change",
                 if log { "Log" } else { "Linear" }

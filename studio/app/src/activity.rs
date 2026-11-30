@@ -58,19 +58,14 @@ fn tiles_loading(stats: &psf_studio_render::FrameStats) -> Vec<String> {
     lines
 }
 
-/// How far the histogram's sampling has got, or what stops it. `failed` is
-/// why the sampling stopped for good, `error` why the canvas drew no
-/// frame, `patches` the patches read and how many there are, and `loading`
-/// the tiles the sampling waits for.
+/// How far the histogram's sampling has got, or what it waits for. `error`
+/// is why the canvas drew no frame, `patches` the patches read and how
+/// many there are, and `loading` the tiles the sampling waits for.
 fn histogram_wait_words(
-    failed: Option<&str>,
     error: Option<&str>,
     patches: Option<(usize, usize)>,
     loading: u32,
 ) -> String {
-    if let Some(why) = failed {
-        return format!("stopped, because {why}");
-    }
     // The picture is read between the canvas's frames.
     if let Some(error) = error {
         return format!("waiting for the canvas, which is not drawing: {error}");
@@ -84,6 +79,52 @@ fn histogram_wait_words(
     }
 }
 
+/// The note beside the histogram while it is not of the picture as it is
+/// now. `None` when it is.
+///
+/// - `failed`: why the sampling stopped for good.
+/// - `wait`: how far a sampling under way has got
+///   ([`histogram_wait_words`]).
+/// - `has_chart`: whether a chart of the picture before the last change
+///   is shown.
+fn histogram_note_words(
+    failed: Option<&str>,
+    wait: Option<&str>,
+    has_chart: bool,
+) -> Option<String> {
+    // A sampling that stopped is not under way, and no chart follows it.
+    if let Some(why) = failed {
+        return Some(histogram_failure_words(why, has_chart));
+    }
+    let wait = wait?;
+    Some(if has_chart {
+        format!(
+            "Reading the picture: {wait}. Until it is read, the chart shows the picture before \
+             the last change."
+        )
+    } else {
+        format!("Reading the picture: {wait}.")
+    })
+}
+
+/// Why the histogram is not of the picture as it is now, for a sampling
+/// that stopped because of `why`, and what reads the picture again.
+/// `has_chart` is whether a chart of the picture before the last change is
+/// shown.
+fn histogram_failure_words(why: &str, has_chart: bool) -> String {
+    if has_chart {
+        format!(
+            "The histogram is of the picture before the last change, because {why}. Change the \
+             picture to read it again."
+        )
+    } else {
+        format!(
+            "The picture was not read for the histogram, because {why}. Change the picture to \
+             read it again."
+        )
+    }
+}
+
 /// The sentences for samplings that stopped: of the combined picture, for
 /// `picture`, and of the final picture for the histogram, for `histogram`.
 fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec<String> {
@@ -91,15 +132,12 @@ fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec
     if let Some(why) = picture {
         words.push(format!(
             "The picture was not sampled, because {why}. Output stretches resolved from the \
-             picture and Texture are drawn from the samples before, or not drawn. A change to \
-             the picture samples it again."
+             picture and Texture are drawn from the samples before, or not drawn. Change the \
+             picture to sample it again."
         ));
     }
     if let Some(why) = histogram {
-        words.push(format!(
-            "The histogram is of the picture before the last change, because {why}. A change \
-             to the picture reads it again."
-        ));
+        words.push(histogram_failure_words(why, true));
     }
     words
 }
@@ -124,9 +162,7 @@ impl Studio {
                 shared.dirty,
             )
         });
-        let wait = self
-            .histogram_wait()
-            .filter(|_| self.histogram_failure().is_none());
+        let wait = self.histogram_wait();
         if drawn.len() != self.places.len()
             || drawn
                 .iter()
@@ -195,12 +231,27 @@ impl Studio {
         busy
     }
 
-    /// Why the histogram is not of the picture as it is now: how far the
-    /// sampling of the picture has got, or what stops it. `None` when the
-    /// histogram is up to date, or the selected row has none.
-    pub(super) fn histogram_wait(&self) -> Option<String> {
+    /// The note beside the histogram while it is not of the picture as it
+    /// is now: how far the sampling of the picture has got, or why it
+    /// stopped and what reads the picture again. `None` when the histogram
+    /// is up to date. `has_chart` is whether a chart of the picture before
+    /// the last change is shown.
+    pub(super) fn histogram_note(&self, has_chart: bool) -> Option<String> {
+        histogram_note_words(
+            self.histogram_failure().as_deref(),
+            self.histogram_wait().as_deref(),
+            has_chart,
+        )
+    }
+
+    /// How far the sampling of the picture for the histogram has got, or
+    /// what it waits for. `None` when the histogram is up to date, the
+    /// selected row has none, or the sampling stopped: see
+    /// [`Self::histogram_failure`].
+    fn histogram_wait(&self) -> Option<String> {
         if self.final_wanted.is_none()
             || self.final_samples.as_ref().map(|(id, _)| *id) == self.final_wanted
+            || self.histogram_failure().is_some()
         {
             return None;
         }
@@ -211,12 +262,7 @@ impl Studio {
                 shared.readout.stats.tiles_loading_for_samplings[HISTOGRAM_SAMPLING],
             )
         });
-        Some(histogram_wait_words(
-            self.histogram_failure().as_deref(),
-            error.as_deref(),
-            patches,
-            loading,
-        ))
+        Some(histogram_wait_words(error.as_deref(), patches, loading))
     }
 
     /// Why the sampling of the combined picture the scenes ask for
@@ -440,32 +486,58 @@ mod tests {
     #[test]
     fn the_histogram_s_wait_says_how_far_it_is_or_what_stops_it() {
         assert_eq!(
-            histogram_wait_words(None, None, Some((12, 64)), 0),
+            histogram_wait_words(None, Some((12, 64)), 0),
             "12 of 64 patches read"
         );
         assert_eq!(
-            histogram_wait_words(None, None, Some((12, 64)), 3),
+            histogram_wait_words(None, Some((12, 64)), 3),
             "12 of 64 patches read, 3 tiles loading"
         );
         // A canvas that draws no frame reads no patch, whatever it read
         // before.
         assert_eq!(
-            histogram_wait_words(None, Some("the surface had no texture"), Some((12, 64)), 3),
+            histogram_wait_words(Some("the surface had no texture"), Some((12, 64)), 3),
             "waiting for the canvas, which is not drawing: the surface had no texture"
         );
         assert_eq!(
-            histogram_wait_words(None, None, None, 0),
+            histogram_wait_words(None, None, 0),
             "waiting for the canvas to start"
         );
-        // A sampling that stopped is not waited for.
+    }
+
+    /// While the picture is read, the note says how far the reading is. A
+    /// reading that stopped is not said to be under way: the note says why
+    /// the chart is not of this picture and what reads the picture again.
+    #[test]
+    fn the_histogram_s_note_says_what_the_chart_shows_and_what_to_do() {
+        assert_eq!(histogram_note_words(None, None, true), None);
         assert_eq!(
-            histogram_wait_words(
-                Some("the GPU did not return the patches drawn, 3 times in a row (lost)"),
-                None,
-                Some((12, 64)),
-                3
-            ),
-            "stopped, because the GPU did not return the patches drawn, 3 times in a row (lost)"
+            histogram_note_words(None, Some("12 of 64 patches read"), false).as_deref(),
+            Some("Reading the picture: 12 of 64 patches read.")
+        );
+        assert_eq!(
+            histogram_note_words(None, Some("12 of 64 patches read"), true).as_deref(),
+            Some(
+                "Reading the picture: 12 of 64 patches read. Until it is read, the chart \
+                 shows the picture before the last change."
+            )
+        );
+        let why = "the GPU did not return the patches drawn, 3 times in a row (lost)";
+        assert_eq!(
+            histogram_note_words(Some(why), Some("12 of 64 patches read"), true).as_deref(),
+            Some(
+                "The histogram is of the picture before the last change, because the GPU did \
+                 not return the patches drawn, 3 times in a row (lost). Change the picture to \
+                 read it again."
+            )
+        );
+        assert_eq!(
+            histogram_note_words(Some(why), None, false).as_deref(),
+            Some(
+                "The picture was not read for the histogram, because the GPU did not return \
+                 the patches drawn, 3 times in a row (lost). Change the picture to read it \
+                 again."
+            )
         );
     }
 
@@ -476,7 +548,8 @@ mod tests {
         let words = sampling_failure_words(Some(why), Some(why));
         assert_eq!(words.len(), 2);
         assert!(words[0].starts_with(&format!("The picture was not sampled, because {why}.")));
-        assert!(words[0].ends_with("A change to the picture samples it again."));
+        assert!(words[0].ends_with("Change the picture to sample it again."));
         assert!(words[1].starts_with("The histogram is of the picture before the last change"));
+        assert!(words[1].ends_with("Change the picture to read it again."));
     }
 }
