@@ -154,7 +154,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-filetime = "0.2"
 
 [features]
 default = []

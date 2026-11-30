@@ -3302,23 +3302,25 @@ mod tests {
         complete_selection(&path, &stretch_id).unwrap();
         let no_active_sources = std::collections::HashMap::new();
         assert!(selected_rc_astro_ids(cache.path(), &no_active_sources).contains(&rc_id));
-        let old = filetime::FileTime::from_system_time(
-            std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600),
-        );
-        filetime::set_file_mtime(&path, old).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600);
+        std::fs::set_times(&path, std::fs::FileTimes::new().set_modified(old)).unwrap();
         assert!(
             selected_rc_astro_ids(cache.path(), &no_active_sources).contains(&rc_id),
             "a durable matching source stays pinned beyond the grace period"
         );
-        filetime::set_file_mtime(&path, filetime::FileTime::now()).unwrap();
+        std::fs::set_times(
+            &path,
+            std::fs::FileTimes::new().set_modified(std::time::SystemTime::now()),
+        )
+        .unwrap();
         write_json_atomic(&source_manifest, &serde_json::json!({"artifact_revision": "rev2", "groups": [{"index":0,"state":"ready"}]})).unwrap();
         assert!(
             selected_rc_astro_ids(cache.path(), &no_active_sources).contains(&rc_id),
             "an in-memory ready group can precede the whole-job manifest"
         );
-        filetime::set_file_mtime(
+        std::fs::set_times(
             &path,
-            filetime::FileTime::from_system_time(
+            std::fs::FileTimes::new().set_modified(
                 std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600),
             ),
         )

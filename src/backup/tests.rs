@@ -372,8 +372,8 @@ fn pruning_touches_only_the_schedules_own_archives() {
     // Work in progress: an old one from a dead run, and a fresh one.
     let stale = destination.join(format!("{TEMP_PREFIX}dead.zip.partial"));
     std::fs::write(&stale, "partial").unwrap();
-    let old = filetime::FileTime::from_unix_time(1_000_000_000, 0);
-    filetime::set_file_mtime(&stale, old).unwrap();
+    let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    std::fs::set_times(&stale, std::fs::FileTimes::new().set_modified(old)).unwrap();
     let fresh = destination.join(format!("{TEMP_PREFIX}running.zip.partial"));
     std::fs::write(&fresh, "partial").unwrap();
 

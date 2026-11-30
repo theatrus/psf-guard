@@ -791,10 +791,14 @@ mod tests {
     }
 
     fn age(path: &Path, seconds_ago: u64) {
-        let stamp = filetime::FileTime::from_system_time(
-            SystemTime::now() - Duration::from_secs(seconds_ago),
-        );
-        filetime::set_file_times(path, stamp, stamp).unwrap();
+        let stamp = SystemTime::now() - Duration::from_secs(seconds_ago);
+        std::fs::set_times(
+            path,
+            std::fs::FileTimes::new()
+                .set_accessed(stamp)
+                .set_modified(stamp),
+        )
+        .unwrap();
     }
 
     fn keep(mono: &[&str]) -> KeepSet {
