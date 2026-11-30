@@ -2,3 +2,6 @@
 tools/director-sidecar/*.cs text eol=lf
 tools/director-sidecar/*.csproj text eol=lf
 tools/director-sidecar/.editorconfig text eol=lf
+
+# The generated defaults check compares the file with the generator byte for byte.
+static/src/generated/stepDefaults.json text eol=lf

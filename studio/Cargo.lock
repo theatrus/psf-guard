@@ -4181,6 +4181,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "dirs 6.0.0",
+ "embed-resource",
  "flate2",
  "gpui",
  "gpui_platform",
