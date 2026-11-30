@@ -690,11 +690,13 @@ background.
 The server runs a picture's processing tools on its own worker or on a
 remote worker: RC-Astro's tools, GraXpert and Seiza's models. When the
 server has no worker with a tool, it renders the picture without that tool
-and the list shows **Not drawn on the server:** with each part left out,
-such as “Noise reduction (not run)”. Point at the line to read why each
-tool could not run. To have the server run the tool, set it up on the
-server or on a worker; **Settings › Workers** lists what each can run. The
-next render includes it.
+and without the tools that run after it, because each tool runs on the
+result of the tools before it. The list shows **Not drawn on the server:**
+with each part left out, such as “Noise reduction (not run)”. Point at the
+line to read why each tool could not run; a tool that waits for an earlier
+one shows which. To have the server run the tools, set the missing tool up
+on the server or on a worker; **Settings › Workers** lists what each can
+run. The next render includes them.
 
 The uploaded preview stays when the server cannot render a picture:
 

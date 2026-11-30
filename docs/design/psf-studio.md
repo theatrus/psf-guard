@@ -4136,16 +4136,32 @@ so PSF Guard's server runs them too:
   key that are known before color calibration runs. It is built from the
   helpers `prepare_store` builds the key with, so the two cannot differ.
 
-A late tool's result is named by what it depends on: the store's key,
-which says what the store was prepared from, the document up to the step,
-and the tool. The name does not hold the store file's size and
-modification time, nor what a file layer records of the computer it was
-added on: the path of the file it follows and that file's modification
-time (`late_tools::without_machine_paths`). A file layer's content, its
-SHA-256 and size, stays in the name. So a server's copy of a store and of a
-document gives a result the same name. A result PSF Studio wrote under
-either earlier name is still read (`LateStep::identity_with_paths`,
-`LateStep::earlier_identity`).
+A late tool's result is named by what it depends on: the versions of what
+renders the tool's image (`SCENE_VERSION` and
+`seiza_compose::OUTPUT_VERSION`), the store's key, which says what the
+store was prepared from, the document up to the step, and the tool. The
+name does not hold the store file's size and modification time, nor what a
+file layer records of the computer it was added on: the path of the file it
+follows and that file's modification time
+(`late_tools::without_machine_paths`). A file layer's content, its SHA-256
+and size, stays in the name. So a server's copy of a store and of a
+document gives a result the same name.
+
+A result under one of the three earlier names
+(`LateStep::identity_before_versions`, `LateStep::identity_with_paths`,
+`LateStep::earlier_identity`) is read only while the two versions are the
+ones such results were made at (`late_tools::EARLIER_VERSIONS`). Those
+names do not record the versions, so after a release that raises either
+version the tool runs again.
+
+The name does not record whether an earlier tool's result or a layer's
+file was there when the tool's image was rendered. So `run_step` keeps a
+result only of the step's whole input: when the image is without a tool's
+result or a layer's file (`Rendered::awaited`), the tool does not run and
+the error lists what is missing (`NotRun::Incomplete`). PSF Studio's Run
+tools shows that error. PSF Guard's server stops at the first tool it has
+no worker for and lists each later tool with the tool it waits for
+(`late_tools::unavailable_in_order`).
 
 **One renderer, not two.** PSF Guard's color previews and PSF Studio must
 end up drawing a picture the same way. Seiza's `combine_*` functions now
