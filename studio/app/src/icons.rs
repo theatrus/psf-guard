@@ -85,6 +85,12 @@ pub(super) const TOOL_PROTECT: &str = icon!(
     r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
 );
 
+/// A square shaded by lines that thin out to one side: the tool that
+/// draws a gradient of a mask.
+pub(super) const TOOL_GRADIENT: &str = icon!(
+    r#"<rect x="3.25" y="4.25" width="13.5" height="11.5" rx="1.5"/><path d="M6 4.5v11M8.5 4.5v11" stroke-width="1.6"/><path d="M11 4.5v11"/><path d="M13.5 4.5v11" stroke-width="0.6"/>"#
+);
+
 /// A cloud with a tick: the picture is saved to its server.
 pub(super) const CLOUD_SAVED: &str = icon!(
     r#"<path d="M6 15.5h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 5.4 9.6 3 3 0 0 0 6 15.5z"/><path d="M7.8 11.6l1.7 1.7 3-3.3"/>"#
@@ -142,6 +148,7 @@ mod tests {
             super::TOOL_HEAL,
             super::TOOL_CROP,
             super::TOOL_PROTECT,
+            super::TOOL_GRADIENT,
             super::STRETCH,
             super::EYEDROPPER,
             super::EYE,

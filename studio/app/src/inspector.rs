@@ -3154,6 +3154,7 @@ impl Studio {
             Row::Final => self.inspect_final(cx),
         };
         let brushing = self.tool == Tool::Brush;
+        let gradients_first = self.tool == Tool::Gradient;
         div()
             .id("inspector")
             .flex_none()
@@ -3171,8 +3172,14 @@ impl Studio {
             // painting, and after the row's other controls otherwise.
             .children(self.histogram_section(cx))
             .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .when(gradients_first, |pane| {
+                pane.children(self.gradient_block(cx))
+            })
             .child(controls)
             .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .when(!gradients_first, |pane| {
+                pane.children(self.gradient_block(cx))
+            })
             .children(self.export_row_section(cx))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {

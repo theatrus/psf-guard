@@ -213,9 +213,10 @@ fn layout_icon(split: Split) -> &'static str {
 }
 
 /// Every tool, in the strip's order.
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 6] = [
     Tool::Pan,
     Tool::Brush,
+    Tool::Gradient,
     Tool::Heal,
     Tool::Crop,
     Tool::Protect,
@@ -230,6 +231,7 @@ impl Tool {
             Tool::Heal => "Heal",
             Tool::Crop => "Crop",
             Tool::Protect => "Protect",
+            Tool::Gradient => "Mask gradient",
         }
     }
 
@@ -240,6 +242,7 @@ impl Tool {
             Tool::Heal => icons::TOOL_HEAL,
             Tool::Crop => icons::TOOL_CROP,
             Tool::Protect => icons::TOOL_PROTECT,
+            Tool::Gradient => icons::TOOL_GRADIENT,
         }
     }
 
@@ -256,6 +259,9 @@ impl Tool {
             Tool::Crop => {
                 "Shows the whole picture with a frame over it. Drag a handle to resize the frame, inside it to move it, and outside it to rotate the picture. Studio crops the picture when you commit: press Return or click Commit crop. Escape cancels."
             }
+            Tool::Gradient => {
+                "Drag to add a gradient to the selected row's mask, which limits where the row applies. For a linear gradient, press where the row starts to apply and drag to where it applies in full. For a radial gradient, press at the centre and drag out to set its width and height. Shape and Gradient are in the bar above the canvas."
+            }
             Tool::Protect => {
                 "Press at a region's centre and drag out to set its width and height. The selected background extraction keeps the region out of the sky it measures."
             }
@@ -268,7 +274,7 @@ impl Studio {
     pub(super) fn pick_tool(&mut self, tool: Tool) {
         self.tool = tool;
         // A person who picks the mask brush wants to see the mask.
-        if tool == Tool::Brush {
+        if matches!(tool, Tool::Brush | Tool::Gradient) {
             self.mask_shown = true;
         }
     }
@@ -278,6 +284,9 @@ impl Studio {
         match tool {
             Tool::Brush if !self.can_mask() => Some(
                 "Not available for the selected row, which has no mask to paint. Select a layer, a layer's adjustment, a Finish step or a shared mask.",
+            ),
+            Tool::Gradient if self.gradient_target().is_none() => Some(
+                "Not available for the selected row, which takes no gradient. Select a layer, a layer's adjustment or a Finish step.",
             ),
             Tool::Protect if self.selected_background_step().is_none() => Some(
                 "Not available until a Background extraction step is selected: the regions drawn are the ones that step keeps out of the sky it measures.",
@@ -748,7 +757,17 @@ mod tests {
             assert!(layout_icon(split).starts_with("<svg "));
         }
         let names: Vec<&str> = TOOLS.iter().map(|tool| tool.name()).collect();
-        assert_eq!(names, ["Pan", "Mask brush", "Heal", "Crop", "Protect"]);
+        assert_eq!(
+            names,
+            [
+                "Pan",
+                "Mask brush",
+                "Mask gradient",
+                "Heal",
+                "Crop",
+                "Protect"
+            ]
+        );
         for tool in TOOLS {
             assert!(tool.what().ends_with('.'));
             assert!(tool.icon().starts_with("<svg "));

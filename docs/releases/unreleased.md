@@ -29,6 +29,25 @@
     detail in pixels, **Threshold** the difference left unsharpened so sky
     noise is not sharpened, and **Masking** limits the step to edges.
 
+- PSF Studio has a **Mask gradient** tool. It adds a linear or a radial
+  gradient to the mask of the selected layer, layer's adjustment or Finish
+  step, so the row applies in part of the picture and fades out.
+  - For a linear gradient, press where the row starts to apply and drag to
+    where it applies in full.
+  - For a radial gradient, choose **Radial** in the bar above the canvas,
+    press at the centre and drag out to set the width and height.
+    **Feather** in the inspector sets how much of the ellipse the fade
+    takes.
+  - **Subtract** takes a gradient away from the mask. **Invert** exchanges
+    where a gradient applies and where it does not, and **Remove** deletes
+    it. Gradients are drawn beneath the mask's brush strokes, so you can
+    paint or erase over one.
+  - The canvas shows a gradient's guide lines while the tool is in hand or
+    the mask's overlay is on. To move a gradient, remove it and draw it
+    again: its guides cannot be dragged yet.
+  - PSF Guard's server renders a picture's gradients. Its page for a
+    picture does not add or change them.
+
 - In PSF Studio, the note under the histogram no longer moves the controls
   beneath it while the picture is read again. The line under the chart
   shows **Updating…** until the histogram is of the picture as it is now.

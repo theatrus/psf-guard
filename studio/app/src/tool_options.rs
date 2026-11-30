@@ -242,6 +242,46 @@ impl Studio {
         ]
     }
 
+    /// The Gradient tool's settings: the shape it draws, and whether its
+    /// gradients add to the mask or take away from it.
+    fn gradient_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (radial, removes) = (self.gradient_radial, self.gradient_removes);
+        vec![
+            Self::bar_choice(
+                "tool-gradient-shape",
+                "Shape",
+                "Linear covers the picture past a line. Radial covers the inside of an ellipse.",
+                Self::segmented()
+                    .child(Self::act(
+                        "Linear",
+                        "gradient-linear",
+                        !radial,
+                        cx,
+                        |this| this.gradient_radial = false,
+                    ))
+                    .child(Self::act("Radial", "gradient-radial", radial, cx, |this| {
+                        this.gradient_radial = true
+                    })),
+            ),
+            Self::bar_choice(
+                "tool-gradient-mode",
+                "Gradient",
+                "Add raises the mask, so what the mask limits applies there. Subtract lowers it.",
+                Self::segmented()
+                    .child(Self::act("Add", "gradient-adds", !removes, cx, |this| {
+                        this.gradient_removes = false
+                    }))
+                    .child(Self::act(
+                        "Subtract",
+                        "gradient-subtracts",
+                        removes,
+                        cx,
+                        |this| this.gradient_removes = true,
+                    )),
+            ),
+        ]
+    }
+
     /// The tool options bar: the tool in hand, then its settings. It is
     /// always there, so the canvas keeps its size when the tool changes.
     pub(super) fn tool_options_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -260,6 +300,11 @@ impl Studio {
             // The row selected after the brush was taken has no mask.
             Tool::Brush => vec![Self::note(
                 "Select a layer, a layer's adjustment, a Finish step or a mask to paint.",
+            )
+            .into_any_element()],
+            Tool::Gradient if self.gradient_target().is_some() => self.gradient_settings(cx),
+            Tool::Gradient => vec![Self::note(
+                "Select a layer, a layer's adjustment or a Finish step to add a gradient to its mask.",
             )
             .into_any_element()],
             Tool::Crop => self.crop_settings(cx),

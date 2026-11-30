@@ -570,7 +570,8 @@ cargo run --release -p psf-studio
 
 Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
 tools are icons at the canvas's left edge: choose the Mask brush there and
-drag to paint the selected row's mask, or choose Crop to
+drag to paint the selected row's mask, choose Mask gradient and drag to
+add a linear or a radial gradient to that mask, or choose Crop to
 [crop and rotate the picture](#crop-and-rotate-a-picture). The bar above the canvas shows the
 settings of the tool in hand, such as the brush's Size, Feather and
 Opacity. Hold the pointer over an icon in the

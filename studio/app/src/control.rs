@@ -428,7 +428,11 @@ impl Studio {
                     Some("brush") if self.can_mask() => Ok(Some(super::Tool::Brush)),
                     Some("brush") => Err("the selected row has no mask to paint".to_string()),
                     Some("heal") => Ok(Some(super::Tool::Heal)),
-                    Some(other) => Err(format!("`{other}` is not pan, brush or heal")),
+                    Some("gradient") if self.gradient_target().is_some() => {
+                        Ok(Some(super::Tool::Gradient))
+                    }
+                    Some("gradient") => Err("the selected row takes no gradient".to_string()),
+                    Some(other) => Err(format!("`{other}` is not pan, brush, heal or gradient")),
                     None => Ok(None),
                 };
                 match tool {
@@ -696,6 +700,33 @@ impl Studio {
             // the brush paints it: `points` in document pixels, `radius`,
             // `hardness`, `opacity` (1 when not given) and `erase`.
             "paint" => self.control_paint(params),
+            // A gradient of the selected row's mask, as the Gradient tool
+            // draws it: `shape` ("linear" or "radial"), `from` and `to` in
+            // document pixels (a linear gradient's start and end, or a
+            // radial one's centre and a corner of its box), and
+            // `subtract`.
+            "gradient" => {
+                let point = |key: &str| -> Option<[f64; 2]> {
+                    Some([params[key].get(0)?.as_f64()?, params[key].get(1)?.as_f64()?])
+                };
+                let (Some(from), Some(to)) = (point("from"), point("to")) else {
+                    return Some(Err("`from` and `to` (each [x, y]) are needed".to_string()));
+                };
+                if self.gradient_target().is_none() {
+                    return Some(Err("the selected row takes no gradient".to_string()));
+                }
+                self.gradient_radial = params["shape"].as_str() == Some("radial");
+                self.gradient_removes = params["subtract"].as_bool().unwrap_or(false);
+                self.add_drawn_gradient(from, to);
+                self.refresh_canvas();
+                match self.stroke_refused.clone() {
+                    Some(refused) => Err(refused),
+                    None => Ok(json!({
+                        "selected": self.selected,
+                        "gradients": self.selected_gradients(),
+                    })),
+                }
+            }
             // A heal stroke, as the Heal tool paints it where the selection
             // is: `points` in document pixels, `radius`, `hardness` (where
             // the stroke's edge starts to fade, as a share of the radius),
@@ -1099,6 +1130,7 @@ impl Studio {
                 super::Tool::Heal => "heal",
                 super::Tool::Crop => "crop",
                 super::Tool::Protect => "protect",
+                super::Tool::Gradient => "gradient",
             },
             "size": self.brush_size,
             "feather": self.brush_feather,

@@ -636,6 +636,12 @@ impl Studio {
         } else {
             Vec::new()
         };
+        // The selected row's gradients show by their guides while the
+        // mask's overlay is on, or the Gradient tool is in hand.
+        if self.mask_shown || self.tool == Tool::Gradient {
+            let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+            overlay.extend(self.gradient_outlines((1.5 * self.scale_factor as f64 / zoom) as f32));
+        }
         // A selected background extraction's protected regions show as
         // outlines.
         if self.selected_background_step().is_some() {
@@ -730,7 +736,7 @@ impl Studio {
     /// input, of the selected layer, or of the combined picture.
     pub(super) fn commit_stroke(&mut self, stroke: Stroke) {
         match self.tool {
-            Tool::Pan | Tool::Crop | Tool::Protect => {}
+            Tool::Pan | Tool::Crop | Tool::Protect | Tool::Gradient => {}
             Tool::Brush => {
                 // The brush adds to a mask, or erases from it, as the
                 // person chose.
@@ -1141,6 +1147,7 @@ impl Studio {
             SliderId::CropRatioHeight => {
                 self.set_crop_custom(1, Self::crop_custom_at(position));
             }
+            SliderId::GradientFeather(index) => self.set_gradient_feather(index, position),
             SliderId::MaskBlur => {
                 // From none to 64 document pixels. A row with no painted
                 // mask yet keeps the blur for its first stroke.
@@ -1420,6 +1427,10 @@ impl Studio {
             (Tool::Protect, _) => {
                 Some("Drag a region for the background fit to leave out".to_string())
             }
+            (Tool::Gradient, _) if self.gradient_removes => {
+                Some("Gradient takes away from its mask".to_string())
+            }
+            (Tool::Gradient, _) => Some("Gradient limits where it applies".to_string()),
         };
         let marked = on_a_mask || self.tool == Tool::Brush;
         div()
