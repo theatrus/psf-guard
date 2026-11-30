@@ -800,11 +800,9 @@ fn a_server_start_removes_only_stale_task_files_it_made() {
     // Someone's own folder beside PSF Guard's is never touched.
     let theirs = dir.path().join("tasks");
     std::fs::create_dir_all(&theirs).unwrap();
-    let a_day_ago = filetime::FileTime::from_system_time(
-        std::time::SystemTime::now() - Duration::from_secs(24 * 3600),
-    );
+    let a_day_ago = std::time::SystemTime::now() - Duration::from_secs(24 * 3600);
     for path in [&old, &other, &old_probe, &theirs] {
-        filetime::set_file_mtime(path, a_day_ago).unwrap();
+        std::fs::set_times(path, std::fs::FileTimes::new().set_modified(a_day_ago)).unwrap();
     }
     board.remove_stale_files();
     assert!(!old.exists());

@@ -4549,7 +4549,6 @@ dependencies = [
  "clap",
  "dirs",
  "dunce",
- "filetime",
  "flate2",
  "globset",
  "half",

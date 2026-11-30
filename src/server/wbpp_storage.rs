@@ -786,7 +786,12 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, [42; 100]).unwrap();
         let at = chrono::Utc::now().timestamp() - days * 86400;
-        filetime::set_file_mtime(path, filetime::FileTime::from_unix_time(at, 0)).unwrap();
+        std::fs::set_times(
+            path,
+            std::fs::FileTimes::new()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at as u64)),
+        )
+        .unwrap();
     }
     fn pass(state: &Arc<AppState>, usage: &UsageProbe<'_>) {
         cleanup_with_usage(
