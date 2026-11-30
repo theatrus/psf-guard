@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The formats an export writes, by extension, with their names.
-pub const EXPORT_FORMATS: [(&str, &str); 5] = [
+pub const EXPORT_FORMATS: [(&str, &str); 6] = [
     ("tif", "TIFF"),
     ("png", "PNG"),
+    ("jpg", "JPEG"),
     ("avif", "AVIF, HDR"),
     ("fits", "FITS"),
     ("xisf", "XISF"),
@@ -32,6 +33,7 @@ pub fn with_format(mut path: PathBuf, format: &str) -> PathBuf {
             .iter()
             .any(|(known, _)| known.eq_ignore_ascii_case(extension))
             || extension.eq_ignore_ascii_case("tiff")
+            || extension.eq_ignore_ascii_case("jpeg")
     };
     let extension = path
         .extension()
@@ -261,6 +263,10 @@ pub struct WriteFile<'a> {
     /// Whether a TIFF holds 32-bit floats, with every value as it is, in
     /// place of 16 bits within 0 to 1.
     pub tiff_float: bool,
+    /// Whether a JPEG of an HDR picture is its SDR rendition alone. With
+    /// this off, such a JPEG also carries a gain map, which an HDR reader
+    /// shows the picture's highlights above SDR white with.
+    pub jpeg_sdr_only: bool,
     /// The ICC profile of a space, to embed in a TIFF (the working space)
     /// or a PNG (Display P3). PSF Studio builds them. With none, as on
     /// PSF Guard's server, a TIFF is written in the working space with no
@@ -271,7 +277,8 @@ pub struct WriteFile<'a> {
 
 /// Writes a rendered picture to `path`, in the format its extension names:
 /// TIFF at 16 bits or as 32-bit floats in the working space, PNG at 16
-/// bits, AVIF as HDR (with the `avif` feature), or FITS or XISF as 32-bit
+/// bits, JPEG at 8 bits (with a gain map for an HDR picture, unless
+/// `how.jpeg_sdr_only`), AVIF as HDR (with the `avif` feature), or FITS or XISF as 32-bit
 /// floats in the working space. A gray picture is written with one channel
 /// where the format has one. The file is written beside its place and
 /// renamed over it, so a write that fails leaves no part of a file there.
@@ -343,6 +350,25 @@ pub fn write_file(
                 save(&written, width, height, &image.data, profile.as_deref())
             }
         }),
+        Some("jpg" | "jpeg") => {
+            // With a profile to say so, Display P3; with none, sRGB.
+            let space = if how.profile.is_some() {
+                WorkingSpace::DisplayP3
+            } else {
+                WorkingSpace::Srgb
+            };
+            profile_of(space).and_then(|profile| {
+                let shown = for_display(&image.data, space);
+                save_jpeg(
+                    &written,
+                    (width, height),
+                    &shown,
+                    rendered.peak > 1.0,
+                    how.jpeg_sdr_only,
+                    profile.as_deref(),
+                )
+            })
+        }
         Some("png") => {
             // With a profile to say so, Display P3; with none, sRGB.
             let space = if how.profile.is_some() {
@@ -358,6 +384,61 @@ pub fn write_file(
         _ => save(&written, width, height, &image.data, None),
     };
     finish_written(saved, &written, path)
+}
+
+/// The quality PSF Studio's JPEGs are written at, from 1 to 100.
+pub const JPEG_QUALITY: u8 = 90;
+
+/// Writes `shown`, interleaved RGB on a display space's extended sRGB
+/// curve where 1 is SDR white, as a JPEG with `profile` embedded.
+///
+/// A picture that is not HDR is written as it is. An HDR picture is
+/// written as the SDR rendition Seiza makes of it, which is the same
+/// beneath four fifths of SDR white and compresses what is brighter
+/// under white with each pixel's hue kept. Unless `sdr_only`, the JPEG
+/// also carries a gain map, with which an HDR reader shows the picture as
+/// it is.
+pub fn save_jpeg(
+    path: &Path,
+    (width, height): (usize, usize),
+    shown: &[f32],
+    hdr: bool,
+    sdr_only: bool,
+    profile: Option<&[u8]>,
+) -> Result<(), String> {
+    let options = seiza_image_io::JpegOptions {
+        quality: JPEG_QUALITY,
+        profile,
+    };
+    if !hdr {
+        return seiza_image_io::save_jpeg(path, width, height, shown, &options)
+            .map_err(|error| error.to_string());
+    }
+    let linear: Vec<f32> = shown
+        .iter()
+        .map(|value| seiza_compose::tone::extended_srgb_decode(value.max(0.0)))
+        .collect();
+    if sdr_only {
+        let rendition: Vec<f32> = seiza_image_io::SdrRendition::of(&linear)
+            .sdr
+            .into_iter()
+            .map(seiza_image_io::jpeg::srgb_encode)
+            .collect();
+        return seiza_image_io::save_jpeg(path, width, height, &rendition, &options)
+            .map_err(|error| error.to_string());
+    }
+    seiza_image_io::save_gain_map_jpeg(
+        path,
+        width,
+        height,
+        &linear,
+        &seiza_image_io::GainMapJpegOptions {
+            base: options,
+            ..Default::default()
+        },
+    )
+    .map(|_| ())
+    .map_err(|error| error.to_string())
 }
 
 /// Writes interleaved RGB in the working space, where 1 is SDR white, as
@@ -560,7 +641,7 @@ mod tests {
             &path,
             &WriteFile {
                 tiff_float: true,
-                profile: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -577,8 +658,8 @@ mod tests {
             &rendered(false),
             &refused,
             &WriteFile {
-                tiff_float: false,
                 profile: Some(&build),
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -590,6 +671,90 @@ mod tests {
             .filter(|name| name.starts_with('.') || name.starts_with("refused"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A JPEG of a picture that is not HDR is one image. An HDR picture's
+    /// has a gain map after its SDR rendition, unless the export leaves
+    /// it out, and both hold the same SDR rendition.
+    #[test]
+    fn a_jpeg_of_an_hdr_picture_has_a_gain_map_unless_left_out() {
+        use crate::render::Rendered;
+        let folder = tempfile::tempdir().unwrap();
+        let rendered = |peak: f32| Rendered {
+            image: seiza_compose::LinearImage {
+                width: 32,
+                height: 16,
+                channels: 3,
+                data: (0..32 * 16 * 3)
+                    .map(|at| {
+                        seiza_compose::tone::extended_srgb_encode(
+                            peak * ((at / 3) % 32) as f32 / 31.0,
+                        )
+                    })
+                    .collect(),
+            },
+            peak,
+            gray: false,
+            not_drawn: Vec::new(),
+            awaited: Vec::new(),
+        };
+        // How many JPEG images a file holds: each starts after the end of
+        // the one before it.
+        let images = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            let read = seiza_image_io::open(path).unwrap();
+            assert_eq!((read.width, read.height), (32, 16));
+            1 + bytes
+                .windows(4)
+                .filter(|window| *window == [0xFF, 0xD9, 0xFF, 0xD8])
+                .count()
+        };
+        let sdr = folder.path().join("sdr.jpg");
+        write_file(&rendered(1.0), &sdr, &WriteFile::default()).unwrap();
+        assert_eq!(images(&sdr), 1);
+        let hdr = folder.path().join("hdr.jpeg");
+        write_file(&rendered(4.0), &hdr, &WriteFile::default()).unwrap();
+        assert_eq!(images(&hdr), 2);
+        let bytes = std::fs::read(&hdr).unwrap();
+        let holds = |text: &[u8]| bytes.windows(text.len()).any(|window| window == text);
+        assert!(holds(b"hdrgm:GainMapMax") && holds(b"urn:iso:std:iso:ts:21496:-1"));
+        let base_only = folder.path().join("base.jpg");
+        write_file(
+            &rendered(4.0),
+            &base_only,
+            &WriteFile {
+                jpeg_sdr_only: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(images(&base_only), 1);
+        // The SDR rendition is the same with and without the gain map: it
+        // rises across the picture and ends near white.
+        let row = |path: &Path| -> Vec<u8> {
+            let read = seiza_image_io::open(path).unwrap();
+            (0..32)
+                .map(|x| (read.samples[(8 * 32 + x) * read.channels] * 255.0).round() as u8)
+                .collect()
+        };
+        let (with_map, alone) = (row(&hdr), row(&base_only));
+        assert!(with_map
+            .iter()
+            .zip(&alone)
+            .all(|(a, b)| a.abs_diff(*b) <= 2));
+        assert!(alone
+            .windows(2)
+            .all(|pair| pair[1].saturating_add(2) >= pair[0]));
+        assert!(alone[31] > 245, "{}", alone[31]);
+        // A name with either spelling of the extension keeps it.
+        assert_eq!(
+            with_format(PathBuf::from("/p/M31.jpeg"), "jpg"),
+            PathBuf::from("/p/M31.jpeg")
+        );
+        assert_eq!(
+            with_format(PathBuf::from("/p/M31"), "jpg"),
+            PathBuf::from("/p/M31.jpg")
+        );
     }
 
     #[cfg(feature = "avif")]

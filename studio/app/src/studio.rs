@@ -1458,6 +1458,9 @@ pub struct Studio {
     rename_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
+    /// Whether a JPEG of an HDR picture is exported as its SDR rendition
+    /// alone, with no gain map.
+    jpeg_sdr_only: bool,
     /// The export's format, by extension; `None` is AVIF for an HDR picture
     /// and TIFF otherwise.
     export_format: Option<&'static str>,
@@ -1927,6 +1930,7 @@ impl Studio {
             settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
+            jpeg_sdr_only: false,
             export_format: None,
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),

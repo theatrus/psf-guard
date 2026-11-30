@@ -820,8 +820,10 @@ rendered picture is without. See
 #### Export a picture from its page
 
 1. Under **Export**, choose a **Format**: **TIFF, 16-bit**, **TIFF, 32-bit
-   float**, **PNG, 16-bit**, **FITS, 32-bit float**, **XISF, 32-bit float**
-   or **AVIF, HDR**.
+   float**, **PNG, 16-bit**, **JPEG, 8-bit**, **FITS, 32-bit float**,
+   **XISF, 32-bit float** or **AVIF, HDR**. A JPEG of an HDR picture
+   carries a gain map, which an HDR display shows the picture's brightest
+   areas with.
 2. Leave **Keep in this picture's exports** on to list the file with the
    picture's revision on the project's stacks page.
 3. Click **Export**, then **Download the export** when the file is ready.

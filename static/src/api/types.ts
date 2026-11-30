@@ -692,7 +692,14 @@ export interface StudioDocumentRecord {
 }
 
 /** The file formats the server exports a picture in. */
-export type StudioExportFormat = 'tiff' | 'tiff32' | 'png' | 'fits' | 'xisf' | 'avif';
+export type StudioExportFormat =
+  | 'tiff'
+  | 'tiff32'
+  | 'png'
+  | 'jpeg'
+  | 'fits'
+  | 'xisf'
+  | 'avif';
 
 /** Where an export stands. */
 export interface StudioExportStatus extends StudioRenderStatus {

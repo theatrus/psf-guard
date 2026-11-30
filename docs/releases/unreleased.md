@@ -48,6 +48,21 @@
   - PSF Guard's server renders a picture's gradients. Its page for a
     picture does not add or change them.
 
+- PSF Studio exports JPEG. Choose **JPEG** under **Format** in the Final
+  picture's **Export**.
+  - A picture that is not HDR is written as an 8-bit JPEG in Display P3,
+    with its color profile.
+  - An HDR picture is written **With a gain map** by default: the file
+    holds an SDR rendition, which any program shows, and a gain map, with
+    which an HDR display shows the brightest areas above SDR white. macOS,
+    iOS, Android and Chrome read such files. Choose **SDR only** to leave
+    the gain map out.
+  - The SDR rendition is the picture as it is up to four fifths of SDR
+    white. Brighter areas are compressed beneath white, and each pixel
+    keeps its hue.
+  - PSF Guard's page for a PSF Studio picture exports JPEG too, in sRGB,
+    with a gain map for an HDR picture.
+
 - PSF Studio's **Settings** shows the version and the commit the program
   was built from, under **About PSF Studio**.
 

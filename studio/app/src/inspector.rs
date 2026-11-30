@@ -2764,6 +2764,27 @@ impl Studio {
                         })),
                 ))
             })
+            .when(
+                self.export_format() == "jpg" && self.document.headroom.is_some(),
+                |block| {
+                    let sdr_only = self.jpeg_sdr_only;
+                    block.child(Self::field(
+                        "JPEG",
+                        gpui::div()
+                            .flex()
+                            .child(Self::act(
+                                "With a gain map",
+                                "jpeg-gain-map",
+                                !sdr_only,
+                                cx,
+                                |this| this.jpeg_sdr_only = false,
+                            ))
+                            .child(Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
+                                this.jpeg_sdr_only = true
+                            })),
+                    ))
+                },
+            )
             .when(self.server_save.linked() && of_final, |block| {
                 block.child(Self::field(
                     "Project",
@@ -2782,7 +2803,7 @@ impl Studio {
                 block.child(Self::note(self.export_line.clone()))
             })
             .children(Self::help(
-                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. When Studio was started with a working space's ICC profile, a TIFF or PNG carries it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
+                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. When Studio was started with a working space's ICC profile, a TIFF, PNG or JPEG carries it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
             ))
     }
 

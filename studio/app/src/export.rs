@@ -173,6 +173,7 @@ impl Studio {
         };
         // An editor reads 16 bits.
         let tiff_float = self.tiff_float && for_editor.is_none();
+        let jpeg_sdr_only = self.jpeg_sdr_only;
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
         let of_final = place == Place::Final;
@@ -220,7 +221,7 @@ impl Studio {
             )
             .and_then(|rendered| {
                 let not_drawn = rendered.not_drawn.clone();
-                write(&rendered, tiff_float, &run).map(|()| not_drawn)
+                write(&rendered, tiff_float, jpeg_sdr_only, &run).map(|()| not_drawn)
             });
             *run.done.lock().expect("export result") = Some(result);
         });
@@ -300,7 +301,12 @@ fn without(not_drawn: &[String]) -> String {
 /// crate writes the file (`psf_studio_scene::export::write_file`), as PSF
 /// Guard's server does; the ICC profiles a TIFF and a PNG embed are
 /// Studio's.
-fn write(rendered: &Rendered, tiff_float: bool, run: &ExportRun) -> Result<(), String> {
+fn write(
+    rendered: &Rendered,
+    tiff_float: bool,
+    jpeg_sdr_only: bool,
+    run: &ExportRun,
+) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
     if let Some(preview) = &run.preview {
         // A preview that fails costs the list its image, not the export.
@@ -313,6 +319,7 @@ fn write(rendered: &Rendered, tiff_float: bool, run: &ExportRun) -> Result<(), S
         &run.path,
         &WriteFile {
             tiff_float,
+            jpeg_sdr_only,
             profile: Some(&psf_studio_color::space_profile),
         },
     )

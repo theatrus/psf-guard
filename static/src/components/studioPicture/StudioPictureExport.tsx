@@ -15,6 +15,7 @@ const FORMATS: { value: StudioExportFormat; label: string }[] = [
   { value: 'tiff', label: 'TIFF, 16-bit' },
   { value: 'tiff32', label: 'TIFF, 32-bit float' },
   { value: 'png', label: 'PNG, 16-bit' },
+  { value: 'jpeg', label: 'JPEG, 8-bit' },
   { value: 'fits', label: 'FITS, 32-bit float' },
   { value: 'xisf', label: 'XISF, 32-bit float' },
   { value: 'avif', label: 'AVIF, HDR' },

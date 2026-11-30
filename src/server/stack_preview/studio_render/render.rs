@@ -573,6 +573,7 @@ pub(super) fn write_artifact(
             path,
             &WriteFile {
                 tiff_float: format == ExportFormat::Tiff32,
+                jpeg_sdr_only: false,
                 // The server has no ICC profiles: see `ExportFormat::note`.
                 profile: None,
             },
