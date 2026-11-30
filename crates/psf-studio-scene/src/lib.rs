@@ -44,11 +44,11 @@ pub mod late_tools;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;
+#[cfg(test)]
+mod parity_tests;
 /// A document rendered from its store on the calling thread: what PSF
 /// Studio's export and PSF Guard's server call.
 pub mod render;
-#[cfg(test)]
-mod parity_tests;
 #[cfg(test)]
 mod render_tests;
 /// How a render draws each operation a document's step can have.

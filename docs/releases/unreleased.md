@@ -826,3 +826,16 @@
   after you stop when the two differ visibly.
 - **Run tools** in PSF Studio no longer asks you to wait for the canvas
   before it runs a tool on a layer or on the picture.
+- Selecting another row in PSF Studio no longer measures the whole picture
+  again. Studio measures a picture once and compares the rows you select
+  with that measure, which takes milliseconds.
+- A picture with more than eight Output stretches that have layers above
+  them no longer keeps PSF Studio sampling without end.
+- When the GPU does not return the patches PSF Studio samples the picture
+  from, Studio stops after three tries. The activity mark reads **Not up
+  to date** with the reason, and a change to the picture samples it again.
+  Before, Studio drew the patches again without end and said nothing.
+- A PSF Studio export and a picture rendered on the server now list two
+  more things the picture is without: a step from a newer PSF Studio that
+  this version does not know, and an **Output stretch** set to a layered
+  stretch, which is drawn only as an input's Stretch step.

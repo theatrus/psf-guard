@@ -933,6 +933,82 @@ takes 2 s. Peak memory of the whole run, a FITS export and a preview, is
 4.6 GB. `a_real_picture_is_prepared_and_rendered` in
 `studio_render/tests.rs` repeats it on any folder of stack files.
 
+#### Parity: what is guaranteed, and which tests hold it
+
+The same document must give the same pixels in PSF Studio's export and on
+the server, and nothing may be drawn differently without being listed.
+
+**Guaranteed.** On one computer and one build:
+
+- The same stacks and the same document prepare the same store: every
+  plane of every level holds the same samples, bit for bit, under the same
+  key.
+- The same store bytes, the same document, the same layer files and the
+  same tool results give the same 32-bit float output from
+  `render_document`, bit for bit, each time, with any number of threads,
+  and for any place of the tree.
+- The server writes what `render_document` returns. Its FITS export has
+  those samples, and its preview is those samples reduced by
+  `export::write_preview_of_side`.
+- Whatever the document asks for that the picture lacks is in
+  `Rendered::not_drawn`, and so in the rendered file's record: a tool that
+  has not run, a layer whose file is missing, a stretch Seiza refused, an
+  Output stretch that is a layered stretch, and a step of an operation
+  this build does not know, which a newer PSF Studio may have written.
+
+**Not guaranteed.**
+
+- *Across computers, processors or operating systems.* Another processor,
+  another set of CPU features or another system's mathematics library may
+  round differently, so a store or a render made elsewhere may differ in
+  the last bits. A store is not compared across computers; the server
+  renders from the store it prepared.
+- *Across builds.* A release that changes a picture's pixels raises
+  `psf_studio_scene::SCENE_VERSION`, or takes a Seiza release with another
+  `seiza_compose::OUTPUT_VERSION`. Both are part of a rendered file's
+  name, so the server renders the picture again.
+- *With tools of another version.* An external tool (RC-Astro's, GraXpert,
+  Seiza's models) may give another result in another version or on another
+  computer. The server runs its own tools and takes no result from PSF
+  Studio, so a picture with tool steps can differ between the two.
+- *The canvas against an export.* The canvas is Seiza's GPU render of
+  tiles held as half floats, with Output stretches and Texture resolved
+  from 64 patches until the whole-picture measure corrects them. Seiza's
+  tests hold its GPU render to its CPU render within their tolerance, the
+  parity report measures the two on a real store (7e-4 at most on
+  Sh2-157), and the correction's thresholds are 1/255 for a stretch and
+  10% for the noise. The canvas is never bit for bit the export.
+- *An export's file against the render.* A 16-bit TIFF or PNG, an AVIF and
+  an 8-bit preview quantize the samples. FITS, XISF and a 32-bit TIFF
+  hold them as they are.
+
+**The tests.**
+
+| Test | Holds |
+|---|---|
+| `rendered::tests::every_operation_of_a_document_has_a_drawing` (`crates/psf-studio-scene`) | `RENDERED` lists what a render does for each of `STEP_OPERATIONS`: drawn, prepared into the store, a tool whose result is read, or not drawn with the reason. Adding an operation to PSF Studio without an entry fails. |
+| `parity_tests::each_drawn_operation_changes_the_picture` | For each operation marked Drawn, a document with one such step renders to other bytes than with the step off, with nothing listed as not drawn. |
+| `parity_tests::a_step_that_draws_nothing_is_silent_only_when_it_is_known` | An unknown operation and a layered Output stretch are listed as not drawn. |
+| `parity_tests::every_part_of_the_document_with_everything_changes_the_picture` | One document with every drawn operation, every blend mode, a group, a group that passes through, a clipped layer, painted, shared and range masks, heals (one with a stored match), a file layer, headroom, a turned crop, and stretched and reduced stars: each part changes the picture when it is taken away. |
+| `parity_tests::the_document_with_everything_renders_to_the_pinned_bytes` | That document's render has the SHA-256 pinned for the kind of computer it runs on (`PINNED`), and a few pixels within 2e-3 on every computer. The digest changes only with a deliberate change to rendering, together with `SCENE_VERSION` or Seiza's `OUTPUT_VERSION`. |
+| `render_tests::a_render_gives_the_same_bytes_each_time`, `…_with_any_number_of_threads` | The same bytes each time, and with thread pools of one, two and seven threads. |
+| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`src/server/stack_preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
+| `…::a_store_prepared_twice_holds_the_same_planes` | Two preparations of the same stacks and document hold the same samples. `a_real_store_prepared_twice_holds_the_same_planes` (ignored; set `PSF_GUARD_STUDIO_RENDER_STACKS`) repeats it on real stacks and prints what differs. |
+| The scene builder's matches on `LayerSource`, `MaskRecord`, `BlendMode`, `StrokeMode` and the stage of a step | Each lists every variant, so a new one does not compile until someone decides how it is drawn. |
+
+PSF Studio's export is not run in these tests: it calls `render_document`
+with the store PSF Studio prepared, and the server's tests call the same
+function with the server's. What the two programs can still differ in is
+the store, when each prepared its own from the same stacks with tools of
+different versions.
+
+**Tried on the M 27 stacks** (2026-11-29, six inputs of 6248 × 4176, a new
+picture's default document, no tool, an Apple M-series computer): the
+server prepared the store twice in 13 s. The two stores hold the same
+samples, bit for bit, in each of their 18 planes (six inputs, each after
+background extraction, and each stretched) at each of five levels, under
+the same key, and their records are equal.
+
 ### Remote use
 
 The server serves tiles; Studio computes locally. For a large remote mosaic,
@@ -3724,6 +3800,41 @@ picture that has changed since is stopped. The control socket's
 `resolve_parity` reports the last comparison. Not corrected yet: an Output
 stretch with layers above it, whose canvas samples are already rendered on
 the CPU, at the patches.
+
+A measure belongs to what was measured: the sampled picture, the
+picture's steps and the bands' samples. Which rows the panes show is not
+part of it, so selecting another row does not render the whole picture
+again. Studio keeps the measures of the last four pictures:
+
+- When the panes change, a thread builds their scenes from the patches and
+  from the kept measure and compares the two. This takes milliseconds, and
+  the activity mark says “comparing the patches with the whole picture's
+  measure”.
+- Panes compared before, such as a row selected a second time, need no
+  thread: the kept comparison stands.
+- The whole picture is rendered again only when a pane asks for a resolve
+  the kept measure lacks, such as the chain of Output stretches up to a
+  step no pane showed before. What that render gives is added to the kept
+  measure.
+- A picture returned to, as after Undo, is compared with its kept measure.
+
+**A sampling that the GPU does not return stops.** The canvas reads each
+sampling's patches back from the GPU. A readback that fails is drawn
+again; after three failures in a row, or three waits of 10 s with no
+answer, the sampling stops (`Sampled::Failed` in
+`studio/render/src/renderer.rs`) and the render thread draws nothing more
+for it. The activity mark then reads **Not up to date** with the reason,
+the histogram's note says why it is of the picture before the last
+change, and the control socket's state lists it in `sampling_failed`. A
+change to the picture starts a new sampling.
+
+**More sampled stretches than the sampler keeps.** The scene worker
+samples what is beneath each Output stretch that has layers above it, one
+sampling at a time, and keeps the last eight samplings for a picture
+returned to. The scenes' chains hold the samples a document draws with
+now, however many, and the worker asks them first. A document with more
+than eight such stretches therefore settles; before, it sampled its first
+stretch again once the ninth was done, and never stopped.
 
 The two renders of one picture must agree. Seiza's tests hold its GPU
 render to its CPU render. `psf-studio --parity-report <file>` also checks

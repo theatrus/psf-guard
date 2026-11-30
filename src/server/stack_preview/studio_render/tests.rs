@@ -1770,21 +1770,13 @@ async fn deleting_a_document_removes_what_the_server_made_of_it() {
     );
 }
 
-/// Prepares and renders a picture from real channel stacks, and prints how
-/// long each step took and how large the store is. Not run by default:
-/// set `PSF_GUARD_STUDIO_RENDER_STACKS` to a folder of stack files, one per
-/// channel, each with its channel in its FILTER header or its name, and
-/// optionally `PSF_GUARD_STUDIO_RENDER_DOCUMENT` to a Studio document for
-/// them. The files are copied into a temporary stack store; nothing else
-/// is read or written.
-#[test]
-#[ignore = "needs real stacks: set PSF_GUARD_STUDIO_RENDER_STACKS"]
-fn a_real_picture_is_prepared_and_rendered() {
-    let Some(folder) = std::env::var_os("PSF_GUARD_STUDIO_RENDER_STACKS") else {
-        return;
-    };
+/// A server whose target has the stack files of `folder` as its channel
+/// stacks, one per channel, each with its channel in its FILTER header or
+/// its name; the channels; and how many files there are. The files are
+/// copied into the server's temporary stack store.
+fn server_of_real_stacks(folder: &Path) -> (Server, Vec<StackColorRole>, usize) {
     let mut server = Server::new(Tools::None);
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
         .unwrap()
         .flatten()
         .map(|entry| entry.path())
@@ -1834,6 +1826,23 @@ fn a_real_picture_is_prepared_and_rendered() {
         roles.push(role);
     }
     server.publish();
+    (server, roles, files.len())
+}
+
+/// Prepares and renders a picture from real channel stacks, and prints how
+/// long each step took and how large the store is. Not run by default:
+/// set `PSF_GUARD_STUDIO_RENDER_STACKS` to a folder of stack files, one per
+/// channel, each with its channel in its FILTER header or its name, and
+/// optionally `PSF_GUARD_STUDIO_RENDER_DOCUMENT` to a Studio document for
+/// them. The files are copied into a temporary stack store; nothing else
+/// is read or written.
+#[test]
+#[ignore = "needs real stacks: set PSF_GUARD_STUDIO_RENDER_STACKS"]
+fn a_real_picture_is_prepared_and_rendered() {
+    let Some(folder) = std::env::var_os("PSF_GUARD_STUDIO_RENDER_STACKS") else {
+        return;
+    };
+    let (server, roles, files) = server_of_real_stacks(Path::new(&folder));
     let document = match std::env::var_os("PSF_GUARD_STUDIO_RENDER_DOCUMENT") {
         Some(path) => Document::from_json(&std::fs::read_to_string(path).unwrap()).unwrap(),
         None => psf_studio_core::prepare::new_document("Real picture", &roles).unwrap(),
@@ -1853,9 +1862,7 @@ fn a_real_picture_is_prepared_and_rendered() {
     let render = started.elapsed();
     println!(
         "picture: {} x {} from {} stacks",
-        export.sidecar.width,
-        export.sidecar.height,
-        files.len()
+        export.sidecar.width, export.sidecar.height, files
     );
     println!(
         "prepare and first render (FITS export): {:.1} s",
@@ -1884,3 +1891,7 @@ fn a_real_picture_is_prepared_and_rendered() {
         std::fs::copy(&preview.path, keep).unwrap();
     }
 }
+
+// The server's render of a document with everything a picture can hold,
+// against `render_document`, bit for bit.
+mod parity_tests;
