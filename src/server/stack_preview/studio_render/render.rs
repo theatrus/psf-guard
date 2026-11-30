@@ -576,6 +576,7 @@ pub(super) fn write_artifact(
                 jpeg_sdr_only: false,
                 // The server has no ICC profiles: see `ExportFormat::note`.
                 profile: None,
+                display: None,
             },
         )?,
     }

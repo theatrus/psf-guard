@@ -52,6 +52,9 @@
   picture's **Export**.
   - A picture that is not HDR is written as an 8-bit JPEG in Display P3,
     with its color profile.
+  - To write PNGs and JPEGs in another color space, open **Settings** and
+    choose **sRGB** or **Rec. 2020** under **Export**. PSF Studio keeps
+    the choice. PNG exports were always Display P3 before.
   - An HDR picture is written **With a gain map** by default: the file
     holds an SDR rendition, which any program shows, and a gain map, with
     which an HDR display shows the brightest areas above SDR white. macOS,

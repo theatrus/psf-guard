@@ -273,6 +273,11 @@ pub struct WriteFile<'a> {
     /// profile, and a PNG is written in sRGB, which is what a reader takes
     /// a PNG with no profile to be.
     pub profile: Option<&'a dyn Fn(WorkingSpace) -> Result<Vec<u8>, String>>,
+    /// The space a PNG or a JPEG is written in when there is a profile to
+    /// embed: Display P3 when `None`. With no profile the file is sRGB
+    /// whatever this is, since a reader takes a file with no profile to
+    /// be sRGB.
+    pub display: Option<WorkingSpace>,
 }
 
 /// Writes a rendered picture to `path`, in the format its extension names:
@@ -351,12 +356,7 @@ pub fn write_file(
             }
         }),
         Some("jpg" | "jpeg") => {
-            // With a profile to say so, Display P3; with none, sRGB.
-            let space = if how.profile.is_some() {
-                WorkingSpace::DisplayP3
-            } else {
-                WorkingSpace::Srgb
-            };
+            let space = display_space(how);
             profile_of(space).and_then(|profile| {
                 let shown = for_display(&image.data, space);
                 save_jpeg(
@@ -370,12 +370,7 @@ pub fn write_file(
             })
         }
         Some("png") => {
-            // With a profile to say so, Display P3; with none, sRGB.
-            let space = if how.profile.is_some() {
-                WorkingSpace::DisplayP3
-            } else {
-                WorkingSpace::Srgb
-            };
+            let space = display_space(how);
             profile_of(space).and_then(|profile| {
                 let shown = for_display(&image.data, space);
                 save(&written, width, height, &shown, profile.as_deref())
@@ -384,6 +379,16 @@ pub fn write_file(
         _ => save(&written, width, height, &image.data, None),
     };
     finish_written(saved, &written, path)
+}
+
+/// The space a PNG or a JPEG is written in: the one chosen, or Display P3,
+/// with a profile to say so; sRGB with none.
+fn display_space(how: &WriteFile<'_>) -> WorkingSpace {
+    if how.profile.is_some() {
+        how.display.unwrap_or(WorkingSpace::DisplayP3)
+    } else {
+        WorkingSpace::Srgb
+    }
 }
 
 /// The quality PSF Studio's JPEGs are written at, from 1 to 100.
@@ -664,7 +669,33 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "no profile");
-        assert_eq!(*asked.lock().unwrap(), [WorkingSpace::DisplayP3]);
+        // The profile asked for is of the space chosen for a PNG or a
+        // JPEG, and of the working space for a TIFF.
+        for (name, display) in [
+            ("refused.jpg", Some(WorkingSpace::Rec2020)),
+            ("refused.png", Some(WorkingSpace::Srgb)),
+            ("refused.tif", Some(WorkingSpace::Srgb)),
+        ] {
+            let refused = write_file(
+                &rendered(false),
+                &folder.path().join(name),
+                &WriteFile {
+                    profile: Some(&build),
+                    display,
+                    ..Default::default()
+                },
+            );
+            assert!(refused.is_err(), "{name}");
+        }
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [
+                WorkingSpace::DisplayP3,
+                WorkingSpace::Rec2020,
+                WorkingSpace::Srgb,
+                WORKING_SPACE
+            ]
+        );
         let left: Vec<String> = std::fs::read_dir(folder.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

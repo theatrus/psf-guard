@@ -174,6 +174,7 @@ impl Studio {
         // An editor reads 16 bits.
         let tiff_float = self.tiff_float && for_editor.is_none();
         let jpeg_sdr_only = self.jpeg_sdr_only;
+        let display = self.canvas_settings.export_space.space();
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
         let of_final = place == Place::Final;
@@ -221,7 +222,7 @@ impl Studio {
             )
             .and_then(|rendered| {
                 let not_drawn = rendered.not_drawn.clone();
-                write(&rendered, tiff_float, jpeg_sdr_only, &run).map(|()| not_drawn)
+                write(&rendered, tiff_float, jpeg_sdr_only, display, &run).map(|()| not_drawn)
             });
             *run.done.lock().expect("export result") = Some(result);
         });
@@ -305,6 +306,7 @@ fn write(
     rendered: &Rendered,
     tiff_float: bool,
     jpeg_sdr_only: bool,
+    display: psf_studio_render::WorkingSpace,
     run: &ExportRun,
 ) -> Result<(), String> {
     let (image, peak) = (&rendered.image, rendered.peak);
@@ -321,6 +323,7 @@ fn write(
             tiff_float,
             jpeg_sdr_only,
             profile: Some(&psf_studio_color::space_profile),
+            display: Some(display),
         },
     )
 }

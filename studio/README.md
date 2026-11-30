@@ -384,7 +384,9 @@ exported from Studio is in the working space.
    at full resolution and writes the file.
 
 To share a picture, choose **JPEG**. A picture that is not HDR is written
-as an 8-bit JPEG in Display P3. For an HDR picture, choose under **JPEG**:
+as an 8-bit JPEG. A PNG or a JPEG is written in Display P3 with its color
+profile; to use sRGB or Rec. 2020, open **Settings** and choose it under
+**Export**. For an HDR picture, choose under **JPEG**:
 
 - **With a gain map** writes an SDR rendition and a gain map in one file.
   Any program shows the SDR rendition. A program that reads gain maps, on
