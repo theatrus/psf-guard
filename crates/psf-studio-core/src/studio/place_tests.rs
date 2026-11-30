@@ -34,6 +34,7 @@ fn a_narrowband_document_gets_narrowband_layers() {
         .map(|layer| layer.name.as_str())
         .collect();
     assert_eq!(layers, ["OIII as blue", "Ha as green", "SII as red"]);
+    assert_eq!(PALETTES[2].name, "SHO");
     assert!(document.uses_palette(&PALETTES[2]));
 }
 
@@ -52,7 +53,12 @@ fn palettes_are_offered_for_the_inputs_a_document_has() {
     );
     assert_eq!(
         offered(&["ha", "oiii"]),
-        ["HOO", "HOO, red and teal", "HOO, Foraxx"]
+        [
+            "HOO",
+            "HOO, red and teal",
+            "HOO, orange and blue",
+            "HOO, Foraxx"
+        ]
     );
     // Three lines are offered in every order, SHO first, which a new
     // document starts with.
@@ -133,7 +139,11 @@ fn another_palette_keeps_a_layers_mask_and_the_layers_above() {
     document
         .insert_layer(usize::MAX, adjustment("Exposure"))
         .unwrap();
-    document.apply_palette(&PALETTES[4]);
+    let hso = PALETTES
+        .iter()
+        .find(|palette| palette.name == "HSO")
+        .unwrap();
+    document.apply_palette(hso);
     let layers = document.layers();
     assert_eq!(layers.len(), 4);
     // HSO reads Ha, SII, OIII from the top.

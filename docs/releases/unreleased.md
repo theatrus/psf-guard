@@ -16,7 +16,18 @@
   **SHO** and **HSO**, a picture with SII, H-alpha and OIII can start from
   **SOH**, **HOS**, **OSH** or **OHS**; a palette's name gives the inputs
   shown as red, green and blue. PSF Guard's color previews already had
-  these orders. A new picture still starts as SHO.
+  these orders. A new picture still starts as SHO. Two tinted palettes are
+  new as well: **SHO, orange and blue** and **HOO, orange and blue**.
+
+- A new PSF Studio picture made from red, green and blue together with
+  narrowband lines (SII, H-alpha and OIII, or H-alpha and OIII) now starts
+  as **Narrowband with RGB stars**: the nebula from the lines, with the
+  stars of red, green and blue over it. Before, it started as an RGB
+  picture and the lines were not used. PSF Studio removes the stars with
+  your star removal tool as the picture opens; without one, the picture
+  opens and the status line says a star removal tool is needed. A
+  luminance input beside them is not used at the start. Pictures you
+  already have keep their recipe.
 
 - The server now renders PSF Studio pictures itself. On a project's stacks
   page, the preview beside each PSF Studio document is the server's render

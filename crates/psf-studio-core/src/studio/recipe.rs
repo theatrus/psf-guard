@@ -186,6 +186,24 @@ pub fn recipes_for(inputs: &[String]) -> Vec<&'static Recipe> {
     offered
 }
 
+/// The recipe a new picture starts from when its inputs call for one: a
+/// picture with red, green and blue and with narrowband lines a palette
+/// fits starts as the narrowband nebula with the stars of red, green and
+/// blue over it. `None` for any other inputs, which start from the palette
+/// that uses the most of them.
+pub fn starting_recipe(inputs: &[String]) -> Option<&'static Recipe> {
+    let has_color = COLOR
+        .iter()
+        .all(|name| inputs.iter().any(|input| input == name));
+    let has_lines = default_palette(&narrowband(inputs)).is_some();
+    (has_color && has_lines).then(|| {
+        RECIPES
+            .iter()
+            .find(|recipe| recipe.parts == [PartKind::Nebula, PartKind::ColorStars])
+            .expect("the recipe of a narrowband nebula with RGB stars is in the table")
+    })
+}
+
 /// One layer that shows an input: where the input goes in the picture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Route {

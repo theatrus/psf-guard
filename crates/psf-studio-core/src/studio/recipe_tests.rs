@@ -474,3 +474,26 @@ fn a_color_recipe_brings_back_the_stars_a_star_removal_took() {
         .unwrap();
     assert_eq!(lines.opacity, 0.5);
 }
+
+/// Broadband color with narrowband lines starts as the nebula from the
+/// lines with the stars of red, green and blue. Any other inputs start
+/// from the palette that uses the most of them.
+#[test]
+fn color_with_narrowband_lines_starts_as_narrowband_with_rgb_stars() {
+    let starts = |channels: &[&str]| starting_recipe(&names(channels)).map(|recipe| recipe.name);
+    assert_eq!(starts(&["red", "green", "blue"]), None);
+    assert_eq!(starts(&["sii", "ha", "oiii"]), None);
+    assert_eq!(starts(&["luminance", "red", "green", "blue"]), None);
+    // One line alone fills no palette.
+    assert_eq!(starts(&["red", "green", "blue", "ha"]), None);
+    let both = Some("Narrowband with RGB stars");
+    assert_eq!(starts(&["red", "green", "blue", "sii", "ha", "oiii"]), both);
+    // Two lines are enough: a color camera's broadband set with a
+    // dual-band set.
+    assert_eq!(starts(&["red", "green", "blue", "ha", "oiii"]), both);
+    // Luminance beside them is left for a person to add.
+    assert_eq!(
+        starts(&["luminance", "red", "green", "blue", "sii", "ha", "oiii"]),
+        both
+    );
+}

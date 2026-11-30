@@ -82,7 +82,7 @@ const LUMINANCE: PaletteLayer = PaletteLayer {
 
 /// The palettes Studio offers. A document is offered those whose inputs it
 /// has.
-pub const PALETTES: [Palette; 13] = [
+pub const PALETTES: [Palette; 15] = [
     Palette {
         name: "RGB",
         layers: &[
@@ -114,6 +114,16 @@ pub const PALETTES: [Palette; 13] = [
             tint("sii", 18.0, 1.0),
             tint("ha", 45.0, 0.9),
             tint("oiii", 195.0, 1.0),
+        ],
+    },
+    // Orange for the hydrogen and sulfur, blue for the oxygen: the other
+    // common tinted look of SHO beside gold and teal.
+    Palette {
+        name: "SHO, orange and blue",
+        layers: &[
+            tint("sii", 12.0, 1.0),
+            tint("ha", 35.0, 0.9),
+            tint("oiii", 215.0, 1.0),
         ],
     },
     Palette {
@@ -165,6 +175,10 @@ pub const PALETTES: [Palette; 13] = [
     Palette {
         name: "HOO, red and teal",
         layers: &[tint("ha", 8.0, 1.0), tint("oiii", 190.0, 0.9)],
+    },
+    Palette {
+        name: "HOO, orange and blue",
+        layers: &[tint("ha", 22.0, 1.0), tint("oiii", 212.0, 0.95)],
     },
     // The Foraxx palettes mix inputs by their signal at each pixel. Red of
     // SHO is SII where OIII is strong and Ha elsewhere; green is Ha where

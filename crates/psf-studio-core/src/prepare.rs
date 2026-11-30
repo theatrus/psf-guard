@@ -1237,6 +1237,12 @@ pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
         .collect::<Result<Vec<_>, _>>()?;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut document = crate::studio::document_from_color_setup(title, &settings, &names)?;
+    // Broadband color with narrowband lines starts as the narrowband nebula
+    // with the stars of red, green and blue: see `starting_recipe`.
+    let inputs = document.channels();
+    if let Some(recipe) = crate::studio::starting_recipe(&inputs) {
+        document.use_recipe(recipe, &inputs);
+    }
     document.use_starting_stretch();
     Ok(document)
 }
@@ -2881,6 +2887,58 @@ mod tests {
             .collect();
         assert!(recipes.contains(&"Narrowband"), "{recipes:?}");
         assert!(!recipes.contains(&"RGB"), "{recipes:?}");
+    }
+
+    /// A new picture of red, green and blue with the three lines starts as
+    /// the SHO nebula with the stars of red, green and blue over it, as the
+    /// recipe does when a person chooses it. Without the lines it starts as
+    /// before.
+    #[test]
+    fn a_new_picture_of_color_and_lines_starts_as_narrowband_with_rgb_stars() {
+        use crate::studio::LayerSource;
+        use StackColorRole::{Blue, Green, Ha, Oiii, Red, Sii};
+        let shown = |document: &Document| -> Vec<String> {
+            document
+                .layers()
+                .iter()
+                .filter_map(|layer| match &layer.source {
+                    LayerSource::Band { band } => Some(band.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let both = new_document("NGC 7000", &[Red, Green, Blue, Sii, Ha, Oiii]).unwrap();
+        assert_eq!(both.recipe.as_deref(), Some("Narrowband with RGB stars"));
+        let layers = shown(&both);
+        for band in [
+            "sii",
+            "ha",
+            "oiii",
+            "red@stars",
+            "green@stars",
+            "blue@stars",
+        ] {
+            assert!(
+                layers.iter().any(|shown| shown == band),
+                "{band}: {layers:?}"
+            );
+        }
+        // The broadband inputs are shown only as stars.
+        assert!(!layers.iter().any(|band| band == "red"), "{layers:?}");
+        // Every input still starts with the Layered, HDR stretch.
+        let stretches = both
+            .stage(crate::studio::StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| step.kind.name() == crate::studio::flow_operations::STRETCH)
+            .count();
+        assert!(stretches >= 6, "{stretches}");
+
+        let color = new_document("M 31", &[Red, Green, Blue]).unwrap();
+        assert_eq!(color.recipe, None);
+        assert_eq!(shown(&color), ["blue", "green", "red"]);
+        let lines = new_document("NGC 2238", &[Sii, Ha, Oiii]).unwrap();
+        assert_eq!(lines.recipe, None);
     }
 
     /// A stack with no dual-band filter opens as red, green and blue, the

@@ -533,6 +533,21 @@ impl Studio {
         }
     }
 
+    /// Separates the stars of a picture that shows stars apart and has no
+    /// star removal on any input it shows: a new picture whose recipe has
+    /// a stars part. A picture with star removal already set is left as it
+    /// is, so opening it starts no run.
+    pub(super) fn separate_stars_never_separated(&mut self) {
+        if stars_await_separation(
+            self.stars_missing(),
+            self.shown_inputs()
+                .iter()
+                .any(|input| self.removes_stars(input)),
+        ) {
+            self.separate_stars();
+        }
+    }
+
     // ---- star removal on a color group ----------------------------------
 
     /// The color group an input belongs to, when the document has at least
@@ -1653,6 +1668,10 @@ impl Studio {
         // The edits of earlier sessions, kept beside the document.
         self.restore_history();
         self.fit_new_picture();
+        // A picture that starts with its stars apart, as one of red, green
+        // and blue with narrowband lines does, has them separated as it
+        // opens: Studio's change, which Undo does not take back.
+        self.studio_change(Self::separate_stars_never_separated);
     }
 
     /// Fits the picture just opened to its pane, now and again once the
@@ -2537,9 +2556,26 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
     }
 }
 
+/// Whether an opening picture's stars are separated for it: its layers
+/// show stars the store does not have, and no input it shows has a star
+/// removal yet.
+fn stars_await_separation(stars_missing: bool, any_removal: bool) -> bool {
+    stars_missing && !any_removal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stars are separated as a picture opens only the first time: once an
+    /// input has a star removal, opening the picture starts nothing, even
+    /// while its stars have not been made yet.
+    #[test]
+    fn a_picture_s_stars_are_separated_as_it_opens_only_the_first_time() {
+        assert!(stars_await_separation(true, false));
+        assert!(!stars_await_separation(true, true));
+        assert!(!stars_await_separation(false, false));
+    }
 
     #[test]
     fn a_source_with_renumbered_planes_waits_for_its_scenes() {
