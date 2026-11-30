@@ -600,6 +600,12 @@ struct Readout {
     /// How far the sampling for the histogram has got: the patches read
     /// and how many there are. `None` when none is under way.
     histogram_patches: Option<(usize, usize)>,
+    /// The sampling of the combined picture that stopped, by its id, and
+    /// why: the GPU did not return its patches. `None` once another
+    /// sampling is asked for.
+    picture_failed: Option<(u64, String)>,
+    /// The same for the histogram's sampling of the final picture.
+    histogram_failed: Option<(u64, String)>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
     /// Whether the canvas holds its tiles as 32-bit floats.
@@ -745,6 +751,10 @@ fn render_thread(
     let mut probe_scene: Option<(u64, GpuScene, [f64; MAX_LAYERS])> = None;
     let mut final_scene: Option<(u64, GpuScene)> = None;
     let mut final_sampled: Option<u64> = None;
+    // The samplings that stopped because the GPU did not return their
+    // patches, each with why. They are not asked for again.
+    let mut picture_failed: Option<(u64, String)> = None;
+    let mut histogram_failed: Option<(u64, String)> = None;
     let mut preview_scene: Option<(u64, GpuScene)> = None;
     let mut previewed: Option<u64> = None;
     // The loupe's reading last delivered, by its sampling's id.
@@ -1030,6 +1040,13 @@ fn render_thread(
                     histogram_patches = Some((done, of));
                     animate = true;
                 }
+                // Nothing more is drawn for it. The window says why the
+                // histogram is not of this picture.
+                Sampled::Failed(why) => {
+                    final_sampled = Some(request.id);
+                    eprintln!("the picture was not read for the histogram: {why}");
+                    histogram_failed = Some((request.id, why));
+                }
             }
         }
         // The pixels under the pointer, for the loupe: a square of the
@@ -1098,6 +1115,13 @@ fn render_thread(
                             shared.loupe_readings += 1;
                         }
                         Sampled::Pending { .. } => animate = true,
+                        // The loupe shows nothing for this reading.
+                        Sampled::Failed(_) => {
+                            loupe_read = Some(id);
+                            let mut shared = lock.lock().expect("canvas state");
+                            shared.loupe = None;
+                            shared.loupe_readings += 1;
+                        }
                     }
                 }
             }
@@ -1133,6 +1157,14 @@ fn render_thread(
                     }));
                 }
                 Sampled::Pending { .. } => animate = true,
+                // Nothing more is drawn for it. The window says that the
+                // picture was not sampled; a change to the picture asks
+                // for a new sampling.
+                Sampled::Failed(why) => {
+                    sampled = Some(request.id);
+                    eprintln!("the picture was not sampled: {why}");
+                    picture_failed = Some((request.id, why));
+                }
             }
         }
         if let Some(bench) = &mut bench {
@@ -1165,6 +1197,18 @@ fn render_thread(
         readout.error = None;
         readout.stats = stats;
         readout.histogram_patches = histogram_patches;
+        // A failure is of one sampling: it is dropped once the canvas asks
+        // for another, or for none.
+        let of_request = |failed: &mut Option<(u64, String)>,
+                          request: &Option<Arc<PictureRequest>>| {
+            let asked = request.as_ref().map(|request| request.id);
+            if failed.as_ref().map(|(id, _)| *id) != asked {
+                *failed = None;
+            }
+            failed.clone()
+        };
+        readout.picture_failed = of_request(&mut picture_failed, &canvas.probe);
+        readout.histogram_failed = of_request(&mut histogram_failed, &canvas.final_probe);
         readout.float_tiles = renderer.float_tiles();
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {

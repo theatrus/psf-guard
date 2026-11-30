@@ -1316,6 +1316,9 @@ impl Studio {
                 .collect::<Vec<_>>(),
             "histogram": histogram,
             "busy": self.busy(),
+            // Samplings of the picture that stopped: not under way, so not
+            // in `busy`, and the canvas is not up to date.
+            "sampling_failed": self.sampling_failures(),
         })
     }
 

@@ -94,6 +94,12 @@ struct BeneathSampler {
     fresh: std::sync::atomic::AtomicBool,
 }
 
+/// How many samplings the sampler keeps after the scenes have taken them,
+/// so a picture returned to, as after Undo, is not sampled again. What a
+/// document draws with now is held by the scenes' chains
+/// ([`beneath_in_hand`]), however many samplings that is.
+const SAMPLINGS_KEPT: usize = 8;
+
 #[derive(Default)]
 struct BeneathState {
     /// Samplings done, newest first, by the id of what they sampled.
@@ -120,6 +126,15 @@ impl BeneathSampler {
             .iter()
             .find(|(known, _)| *known == id)
             .map(|(_, samples)| samples.clone())
+    }
+
+    /// Keeps the samples of `id`, now done, and notes that the scenes are
+    /// to be built again with them.
+    fn finished(&self, id: u64, samples: Vec<f32>) {
+        let mut state = self.state.lock().expect("beneath samples");
+        state.ready.insert(0, (id, Arc::new(samples)));
+        state.ready.truncate(SAMPLINGS_KEPT);
+        self.fresh.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// Starts sampling `job`, or keeps it to start next: the newest asked
@@ -153,12 +168,10 @@ impl BeneathSampler {
                     started.elapsed().as_secs_f64() * 1e3
                 );
             }
-            let mut state = self.state.lock().expect("beneath samples");
             if let Some(samples) = samples {
-                state.ready.insert(0, (id, Arc::new(samples)));
-                state.ready.truncate(8);
-                self.fresh.store(true, std::sync::atomic::Ordering::Release);
+                self.finished(id, samples);
             }
+            let mut state = self.state.lock().expect("beneath samples");
             match state.queued.take() {
                 Some(next) => {
                     state.running = Some(next.id);
@@ -380,23 +393,46 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         );
         std::hash::Hash::hash(&beneath.finish_words(), &mut hasher);
         let id = std::hash::Hasher::finish(&hasher);
-        match sampler.ready(id) {
-            Some(samples) => {
-                caches.chains.beneath.insert(step, (id, samples));
-            }
-            None => {
-                let (patches, size) = picture_patches(patch_rect(job));
-                let picture = beneath.picture(&[]);
-                let planes = job.planes.clone();
-                sampler.request(BeneathJob {
-                    id,
-                    work: Box::new(move || {
-                        sample_patches(&picture, &store, planes, &patches, size)
-                    }),
-                });
-                return;
-            }
+        if !beneath_in_hand(&mut caches.chains, sampler, step, id) {
+            let (patches, size) = picture_patches(patch_rect(job));
+            let picture = beneath.picture(&[]);
+            let planes = job.planes.clone();
+            sampler.request(BeneathJob {
+                id,
+                work: Box::new(move || sample_patches(&picture, &store, planes, &patches, size)),
+            });
+            return;
         }
+    }
+}
+
+/// Whether the chains hold the samples of sampling `id` for the stretch
+/// `step`, taking them from the sampler when it has them. When neither
+/// has them, the sampling is yet to be done.
+///
+/// The chains are asked first. The sampler keeps only the last few
+/// samplings, so a document with more stretches than that would otherwise
+/// find its first sampling gone, sample it again, build the scenes again
+/// and never settle.
+fn beneath_in_hand(
+    chains: &mut ResolvedChains,
+    sampler: &BeneathSampler,
+    step: uuid::Uuid,
+    id: u64,
+) -> bool {
+    if chains
+        .beneath
+        .get(&step)
+        .is_some_and(|(known, _)| *known == id)
+    {
+        return true;
+    }
+    match sampler.ready(id) {
+        Some(samples) => {
+            chains.beneath.insert(step, (id, samples));
+            true
+        }
+        None => false,
     }
 }
 
@@ -648,6 +684,45 @@ mod tests {
         assert!(pending.busy());
         pending.outcome.take();
         assert!(!pending.busy());
+    }
+
+    /// A document with more stretches sampled from beneath than the
+    /// sampler keeps settles: each is sampled once, and a job that finds
+    /// every sampling in hand asks for none. `prepare_beneath` asks for
+    /// the first sampling not in hand and stops, and a sampling that
+    /// finishes builds the scenes again.
+    #[test]
+    fn more_samplings_than_the_sampler_keeps_settle() {
+        let steps: Vec<(uuid::Uuid, u64)> = (0..SAMPLINGS_KEPT as u64 + 4)
+            .map(|id| (uuid::Uuid::new_v4(), 100 + id))
+            .collect();
+        let sampler = BeneathSampler::default();
+        let mut chains = ResolvedChains::default();
+        let mut sampled = 0;
+        let mut settled = false;
+        for _job in 0..steps.len() * 4 {
+            let waiting = steps
+                .iter()
+                .find(|(step, id)| !beneath_in_hand(&mut chains, &sampler, *step, *id));
+            match waiting {
+                // The sampler's thread samples it, and the scenes are
+                // built again.
+                Some((_, id)) => {
+                    sampler.finished(*id, vec![0.0; 3]);
+                    sampled += 1;
+                }
+                None => {
+                    settled = true;
+                    break;
+                }
+            }
+        }
+        assert!(settled, "still sampling after {sampled} samplings");
+        assert_eq!(sampled, steps.len());
+        assert_eq!(chains.beneath.len(), steps.len());
+        // A stretch whose picture beneath changed is sampled again.
+        let (step, id) = steps[0];
+        assert!(!beneath_in_hand(&mut chains, &sampler, step, id + 1_000));
     }
 
     /// New samples of the bands make the analyses and the balance again;

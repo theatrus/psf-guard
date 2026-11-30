@@ -375,6 +375,10 @@ pub enum Sampled {
     /// The picture's samples, red, green and blue interleaved, patch after
     /// patch.
     Ready(Vec<f32>),
+    /// The sampling stopped: the GPU did not return the patches drawn,
+    /// for the reason given. Calls with the same `id` draw nothing more
+    /// and give this again; a new `id` starts a new sampling.
+    Failed(String),
 }
 
 /// How far [`Renderer::preview_picture`] has got.
@@ -492,6 +496,42 @@ struct PictureProbe {
     targets: GpuTargets,
     /// Patches drawn and copied out, while the GPU finishes them.
     reading: Option<ProbeReading>,
+    readbacks: Readbacks,
+}
+
+/// How many times in a row the GPU may fail to return a sampling's patches
+/// before the sampling stops. A failed readback is drawn again, which
+/// recovers from a failure that does not last.
+const READBACK_ATTEMPTS: u32 = 3;
+
+/// How long the GPU may take to return the patches of one readback.
+const READBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The readbacks of one sampling that failed, so a GPU that never returns
+/// the patches does not have them drawn again for ever.
+#[derive(Default)]
+struct Readbacks {
+    failed_in_a_row: u32,
+    /// Why the sampling stopped, once it has.
+    stopped: Option<String>,
+}
+
+impl Readbacks {
+    /// Notes that a readback returned its patches.
+    fn returned(&mut self) {
+        self.failed_in_a_row = 0;
+    }
+
+    /// Notes that a readback failed for `reason`. The sampling stops after
+    /// [`READBACK_ATTEMPTS`] failures in a row.
+    fn failed(&mut self, reason: &str) {
+        self.failed_in_a_row += 1;
+        if self.failed_in_a_row >= READBACK_ATTEMPTS {
+            self.stopped = Some(format!(
+                "the GPU did not return the patches drawn, {READBACK_ATTEMPTS} times in a row ({reason})"
+            ));
+        }
+    }
 }
 
 /// Patches copied into a buffer that is being mapped for reading. The
@@ -503,6 +543,8 @@ struct ProbeReading {
     drawn: Vec<usize>,
     /// Set once the buffer is mapped, or failed to map.
     mapped: Arc<std::sync::Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>,
+    /// When the GPU was asked to map the buffer.
+    asked: std::time::Instant,
     row_bytes: u32,
     patch_bytes: u64,
 }
@@ -1335,6 +1377,11 @@ impl Renderer {
     /// Each call draws the patches whose tiles are loaded, a few at a time,
     /// and asks for the tiles of the others. Calls with the same `id` carry
     /// on one sampling; a new `id` starts again.
+    ///
+    /// Patches the GPU does not return are drawn again. After
+    /// [`READBACK_ATTEMPTS`] such failures in a row the sampling stops with
+    /// [`Sampled::Failed`], and further calls with the same `id` draw
+    /// nothing.
     pub fn sample_picture(
         &mut self,
         slot: ProbeSlot,
@@ -1356,9 +1403,14 @@ impl Renderer {
                 samples: vec![None; patches.len()],
                 targets: self.compositor.targets(size, size),
                 reading: None,
+                readbacks: Readbacks::default(),
             });
         }
         let mut probe = self.probes[at].take().expect("a sampling");
+        if let Some(why) = probe.readbacks.stopped.clone() {
+            self.probes[at] = Some(probe);
+            return Sampled::Failed(why);
+        }
         probe.samples.resize(patches.len(), None);
         // Patches already drawn are taken once the GPU has finished them;
         // until then nothing more is drawn.
@@ -1366,6 +1418,14 @@ impl Renderer {
             let _ = self.device.poll(wgpu::PollType::Poll);
             let mapped = reading.mapped.lock().expect("probe mapping").take();
             match mapped {
+                // The GPU has not answered for too long: the readback has
+                // failed, and its buffer is dropped.
+                None if reading.asked.elapsed() > READBACK_WAIT => {
+                    probe.readbacks.failed(&format!(
+                        "no answer within {} seconds",
+                        READBACK_WAIT.as_secs()
+                    ));
+                }
                 None => {
                     probe.reading = Some(reading);
                     let done = probe
@@ -1379,9 +1439,18 @@ impl Renderer {
                         of: patches.len(),
                     };
                 }
-                Some(Ok(())) => take_patches(&mut probe, &reading, size),
-                // A buffer that could not be mapped is drawn again.
-                Some(Err(_)) => {}
+                Some(Ok(())) => {
+                    take_patches(&mut probe, &reading, size);
+                    probe.readbacks.returned();
+                }
+                // A buffer that could not be mapped is drawn again, a few
+                // times.
+                Some(Err(error)) => probe.readbacks.failed(&error.to_string()),
+            }
+            if let Some(why) = probe.readbacks.stopped.clone() {
+                self.probe_held[at].clear();
+                self.probes[at] = Some(probe);
+                return Sampled::Failed(why);
             }
         }
         // The patches not read yet, each with its tiles. The sampling holds
@@ -1486,6 +1555,7 @@ impl Renderer {
                 buffer,
                 drawn,
                 mapped,
+                asked: std::time::Instant::now(),
                 row_bytes,
                 patch_bytes,
             });
@@ -1904,7 +1974,33 @@ fn center_distance(pyramid: &Pyramid, key: TileKey, center: [f64; 2]) -> f64 {
 
 #[cfg(test)]
 mod shader_tests {
-    use super::{picture_on_surface, present_source, preview_fit, View};
+    use super::{
+        picture_on_surface, present_source, preview_fit, Readbacks, View, READBACK_ATTEMPTS,
+    };
+
+    /// A sampling whose patches the GPU never returns stops, and says why.
+    /// A readback that works in between starts the count again.
+    #[test]
+    fn a_sampling_stops_after_its_readbacks_fail_in_a_row() {
+        let mut readbacks = Readbacks::default();
+        for _ in 1..READBACK_ATTEMPTS {
+            readbacks.failed("the buffer was not mapped");
+            assert_eq!(readbacks.stopped, None);
+        }
+        readbacks.returned();
+        for _ in 1..READBACK_ATTEMPTS {
+            readbacks.failed("the buffer was not mapped");
+            assert_eq!(readbacks.stopped, None);
+        }
+        readbacks.failed("the buffer was not mapped");
+        assert_eq!(
+            readbacks.stopped.as_deref(),
+            Some(
+                "the GPU did not return the patches drawn, 3 times in a row \
+                 (the buffer was not mapped)"
+            )
+        );
+    }
 
     #[test]
     fn a_picture_covers_the_part_of_its_pane_the_view_puts_it_on() {

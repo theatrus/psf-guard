@@ -58,14 +58,19 @@ fn tiles_loading(stats: &psf_studio_render::FrameStats) -> Vec<String> {
     lines
 }
 
-/// How far the histogram's sampling has got, or what stops it. `error` is
-/// why the canvas drew no frame, `patches` the patches read and how many
-/// there are, and `loading` the tiles the sampling waits for.
+/// How far the histogram's sampling has got, or what stops it. `failed` is
+/// why the sampling stopped for good, `error` why the canvas drew no
+/// frame, `patches` the patches read and how many there are, and `loading`
+/// the tiles the sampling waits for.
 fn histogram_wait_words(
+    failed: Option<&str>,
     error: Option<&str>,
     patches: Option<(usize, usize)>,
     loading: u32,
 ) -> String {
+    if let Some(why) = failed {
+        return format!("stopped, because {why}");
+    }
     // The picture is read between the canvas's frames.
     if let Some(error) = error {
         return format!("waiting for the canvas, which is not drawing: {error}");
@@ -77,6 +82,26 @@ fn histogram_wait_words(
         }
         (None, _) => "waiting for the canvas to start".to_string(),
     }
+}
+
+/// The sentences for samplings that stopped: of the combined picture, for
+/// `picture`, and of the final picture for the histogram, for `histogram`.
+fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec<String> {
+    let mut words = Vec::new();
+    if let Some(why) = picture {
+        words.push(format!(
+            "The picture was not sampled, because {why}. Output stretches resolved from the \
+             picture and Texture are drawn from the samples before, or not drawn. A change to \
+             the picture samples it again."
+        ));
+    }
+    if let Some(why) = histogram {
+        words.push(format!(
+            "The histogram is of the picture before the last change, because {why}. A change \
+             to the picture reads it again."
+        ));
+    }
+    words
 }
 
 impl Studio {
@@ -99,7 +124,9 @@ impl Studio {
                 shared.dirty,
             )
         });
-        let wait = self.histogram_wait();
+        let wait = self
+            .histogram_wait()
+            .filter(|_| self.histogram_failure().is_none());
         if drawn.len() != self.places.len()
             || drawn
                 .iter()
@@ -151,13 +178,16 @@ impl Studio {
         if self.export.is_some() {
             busy.push(self.export_line.clone());
         }
+        // A sampling that stopped is not under way: see
+        // `sampling_failures`.
         if self.picture_wanted.is_some()
             && self.picture_samples.as_ref().map(|(id, _)| *id) != self.picture_wanted
+            && self.picture_failure().is_none()
         {
             busy.push("sampling the picture".to_string());
         }
-        if self.exact.pending() {
-            busy.push("measuring the whole picture".to_string());
+        if let Some(words) = self.exact.busy_words() {
+            busy.push(words.to_string());
         }
         if let Some(wait) = wait {
             busy.push(format!("sampling the picture for the histogram ({wait})"));
@@ -181,7 +211,43 @@ impl Studio {
                 shared.readout.stats.tiles_loading_for_samplings[HISTOGRAM_SAMPLING],
             )
         });
-        Some(histogram_wait_words(error.as_deref(), patches, loading))
+        Some(histogram_wait_words(
+            self.histogram_failure().as_deref(),
+            error.as_deref(),
+            patches,
+            loading,
+        ))
+    }
+
+    /// Why the sampling of the combined picture the scenes ask for
+    /// stopped, when it did: the GPU did not return its patches.
+    fn picture_failure(&self) -> Option<String> {
+        let wanted = self.picture_wanted?;
+        self.canvas
+            .read(|shared| shared.readout.picture_failed.clone())
+            .filter(|(id, _)| *id == wanted)
+            .map(|(_, why)| why)
+    }
+
+    /// Why the histogram's sampling of the final picture stopped, when it
+    /// did.
+    fn histogram_failure(&self) -> Option<String> {
+        let wanted = self.final_wanted?;
+        self.canvas
+            .read(|shared| shared.readout.histogram_failed.clone())
+            .filter(|(id, _)| *id == wanted)
+            .map(|(_, why)| why)
+    }
+
+    /// What the canvas does not show as the document has it because a
+    /// sampling of the picture stopped, as sentences. Empty when every
+    /// sampling asked for was read or is under way. Studio is not working
+    /// on these: a change to the picture starts a new sampling.
+    pub(super) fn sampling_failures(&self) -> Vec<String> {
+        sampling_failure_words(
+            self.picture_failure().as_deref(),
+            self.histogram_failure().as_deref(),
+        )
     }
 
     /// What is under way, in a sentence for a tooltip or the canvas.
@@ -220,7 +286,17 @@ impl Studio {
     /// the document asks for.
     pub(super) fn activity_mark(&self) -> AnyElement {
         let busy = self.busy();
-        if busy.is_empty() {
+        let failures = self.sampling_failures();
+        if busy.is_empty() && !failures.is_empty() {
+            Self::bar_mark(
+                "activity",
+                icons::ACTIVITY,
+                TEXT,
+                Some(WARNING),
+                "Not up to date",
+                failures.join(" "),
+            )
+        } else if busy.is_empty() {
             Self::bar_mark(
                 "activity",
                 icons::ACTIVITY,
@@ -236,7 +312,10 @@ impl Studio {
                 TEXT,
                 Some(super::panes::SELECTED),
                 "Working",
-                Self::busy_words(&busy),
+                std::iter::once(Self::busy_words(&busy))
+                    .chain(failures)
+                    .collect::<Vec<_>>()
+                    .join(" "),
             )
         }
     }
@@ -361,22 +440,43 @@ mod tests {
     #[test]
     fn the_histogram_s_wait_says_how_far_it_is_or_what_stops_it() {
         assert_eq!(
-            histogram_wait_words(None, Some((12, 64)), 0),
+            histogram_wait_words(None, None, Some((12, 64)), 0),
             "12 of 64 patches read"
         );
         assert_eq!(
-            histogram_wait_words(None, Some((12, 64)), 3),
+            histogram_wait_words(None, None, Some((12, 64)), 3),
             "12 of 64 patches read, 3 tiles loading"
         );
         // A canvas that draws no frame reads no patch, whatever it read
         // before.
         assert_eq!(
-            histogram_wait_words(Some("the surface had no texture"), Some((12, 64)), 3),
+            histogram_wait_words(None, Some("the surface had no texture"), Some((12, 64)), 3),
             "waiting for the canvas, which is not drawing: the surface had no texture"
         );
         assert_eq!(
-            histogram_wait_words(None, None, 0),
+            histogram_wait_words(None, None, None, 0),
             "waiting for the canvas to start"
         );
+        // A sampling that stopped is not waited for.
+        assert_eq!(
+            histogram_wait_words(
+                Some("the GPU did not return the patches drawn, 3 times in a row (lost)"),
+                None,
+                Some((12, 64)),
+                3
+            ),
+            "stopped, because the GPU did not return the patches drawn, 3 times in a row (lost)"
+        );
+    }
+
+    #[test]
+    fn a_sampling_that_stopped_is_reported_with_its_reason_and_what_starts_it_again() {
+        assert!(sampling_failure_words(None, None).is_empty());
+        let why = "the GPU did not return the patches drawn, 3 times in a row (lost)";
+        let words = sampling_failure_words(Some(why), Some(why));
+        assert_eq!(words.len(), 2);
+        assert!(words[0].starts_with(&format!("The picture was not sampled, because {why}.")));
+        assert!(words[0].ends_with("A change to the picture samples it again."));
+        assert!(words[1].starts_with("The histogram is of the picture before the last change"));
     }
 }
