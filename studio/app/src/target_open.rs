@@ -423,11 +423,17 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
     // The plate solve of the first stack's reference frame, which color
     // calibration needs. One kept for this build of the stack is kept.
     let first = &stacks[0];
-    let solved_for = std::fs::read_to_string(folder.join(SOLVE_FILE))
+    let kept_solve = std::fs::read_to_string(folder.join(SOLVE_FILE))
         .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let solved_for = kept_solve
+        .as_ref()
         .and_then(|record| record["stack"].as_str().map(str::to_string));
-    if solved_for.as_deref() != Some(first.identity().as_str()) {
+    // A solve kept before the server said the camera is asked for again.
+    let has_camera = kept_solve
+        .as_ref()
+        .is_some_and(|record| record["solution"]["camera"].is_string());
+    if solved_for.as_deref() != Some(first.identity().as_str()) || !has_camera {
         let _ = std::fs::remove_file(folder.join(SOLVE_FILE));
         if let Some(image) = first.reference_image {
             set_line(

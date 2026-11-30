@@ -792,7 +792,15 @@ impl Client {
                     .send_empty(),
             )?
         };
-        Ok(Some(analysis["solution"].clone()).filter(|solution| !solution.is_null()))
+        // The camera rides with the solve: color calibration finds the
+        // sensor from it.
+        let mut solution = analysis["solution"].clone();
+        if solution.is_object()
+            && let Some(camera) = analysis["camera"].as_str()
+        {
+            solution["camera"] = camera.into();
+        }
+        Ok(Some(solution).filter(|solution| !solution.is_null()))
     }
 }
 

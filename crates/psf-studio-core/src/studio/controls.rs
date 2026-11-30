@@ -882,14 +882,20 @@ fn color_calibration_controls() -> Vec<Control> {
             &[
                 ("none", "None: fit the stars' colors"),
                 ("chroma", "Chroma LRGB and 3 nm narrowband"),
+                ("antlia", "Antlia LRGB-V Pro and 3 nm Pro"),
+                ("astronomik", "Astronomik Deep-Sky RGB and MaxFR 6 nm"),
+                ("baader", "Baader LRGB CMOS and Ultra-Narrowband 3.5 nm"),
+                ("chroma_sloan", "Chroma Sloan: i' red, r' green, g' blue"),
             ],
         ),
         Control::choice(
             "sensor",
             "Sensor",
             &[
+                ("auto", "From the camera's name"),
                 ("sony_imx571", "Sony IMX571 (ASI2600MM, QHY268M)"),
                 ("sony_imx455", "Sony IMX455 (ASI6200MM, QHY600M)"),
+                ("sony_imx585", "Sony IMX585 (ASI585MM, Uranus-M)"),
             ],
         )
         .when(with_curves()),

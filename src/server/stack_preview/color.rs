@@ -2236,6 +2236,18 @@ fn plan_color_calibration(
             })
             .and_then(|analysis| analysis.solution)
     };
+    // An automatic sensor is the reference frame's camera's.
+    let settings = if settings.filters != psf_studio_core::calibration::CalibrationFilters::None
+        && settings.sensor == psf_studio_core::calibration::CalibrationSensor::Auto
+    {
+        settings.for_camera(
+            reference_image_id
+                .and_then(|image_id| reference_camera(ctx, image_id))
+                .as_deref(),
+        )
+    } else {
+        settings
+    };
     let mut plan = color_calibration::plan(
         settings,
         reference_image_id,
@@ -2256,6 +2268,38 @@ fn plan_color_calibration(
         skip.detail = format!("The mosaic canvas could not be plate solved: {error}");
     }
     plan
+}
+
+/// The camera a frame's FITS file names, read once per frame: the plan is
+/// made again each time a card checks whether it is out of date.
+fn reference_camera(
+    ctx: &crate::server::database_context::DatabaseContext,
+    image_id: i32,
+) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    /// Each frame's camera, by database and frame.
+    type Cameras = HashMap<(String, i32), Option<String>>;
+    static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
+    let key = (ctx.id.clone(), image_id);
+    if let Some(known) = CAMERAS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+    {
+        return known.clone();
+    }
+    let camera = crate::server::handlers::resolve_image_meta(ctx, image_id)
+        .ok()
+        .and_then(|(image, file, target)| {
+            crate::server::handlers::find_fits_file(ctx, &image, &target, &file).ok()
+        })
+        .and_then(|path| crate::image_analysis::FitsImage::extract_camera_model(&path));
+    CAMERAS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, camera.clone());
+    camera
 }
 
 /// Everything a color job's pixels depend on: its cache identity.

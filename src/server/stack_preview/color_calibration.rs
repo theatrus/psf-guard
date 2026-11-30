@@ -174,6 +174,13 @@ impl StackCalibrationSource {
     }
 
     pub(super) fn plan(&self, settings: StackColorCalibration) -> ColorCalibrationPlan {
+        // A color camera's Bayer filters are not curves PSF Guard has: its
+        // stars' colors are fitted, whatever filters the settings name.
+        let settings = StackColorCalibration {
+            filters: psf_studio_core::calibration::CalibrationFilters::None,
+            narrowband: false,
+            ..settings
+        };
         let mut plan = plan(
             settings,
             self.reference_image_id,

@@ -37,6 +37,7 @@ fn write_stack(cache: &std::path::Path, project_row: i64, target_id: i64, solved
     }
     // A north-up, east-left solve one arcsecond per pixel, centered near the panel.
     let analysis = AstrometryAnalysis {
+        camera: None,
         image_id: 42,
         status: AstrometryAnalysisStatus::Solved,
         mode: Some(AstrometrySolveMode::Hinted),
@@ -355,6 +356,7 @@ pub(super) fn persist_solve(
     let s = scale / 3600.0;
     let (sin, cos) = angle.to_radians().sin_cos();
     let analysis = AstrometryAnalysis {
+        camera: None,
         image_id,
         status: AstrometryAnalysisStatus::Solved,
         mode: Some(AstrometrySolveMode::Hinted),

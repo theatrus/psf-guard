@@ -898,12 +898,14 @@ fn keep_solve(
     folder: &Path,
 ) {
     use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
-    if read_solve::<KeptSolve>(folder, identity).is_some() {
+    // A solve kept before PSF Guard kept the camera is kept again with it.
+    if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.camera.is_some()) {
         return;
     }
     let (Some(image_id), Some(runtime)) = (image_id, state.runtime()) else {
         return;
     };
+    let mut camera = None;
     let solved = (|| -> Result<Option<crate::astrometry::AstrometrySolutionResponse>, String> {
         // One solve of a frame at a time, as the frame's own route does.
         let _one_solve = runtime.block_on(ctx.astrometry_solve_mutex.lock());
@@ -912,6 +914,7 @@ fn keep_solve(
                 ctx, image_id,
             ))
             .map_err(|error| error.message())?;
+        camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
         let astrometry = &state.astrometry;
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
         let known = astrometry.with_cached_solution(&ctx.cache_dir_path, fresh);
@@ -934,7 +937,16 @@ fn keep_solve(
     })();
     match solved {
         Ok(Some(solution)) => {
-            if let Err(error) = write_solve(folder, identity, &solution) {
+            let kept = serde_json::to_value(&solution).map(|mut kept| {
+                if let Some(camera) = camera {
+                    kept["camera"] = camera.into();
+                }
+                kept
+            });
+            let written = kept
+                .map_err(anyhow::Error::from)
+                .and_then(|kept| write_solve(folder, identity, &kept));
+            if let Err(error) = written {
                 tracing::warn!("The plate solve of frame {image_id} was not kept: {error:#}");
             }
         }

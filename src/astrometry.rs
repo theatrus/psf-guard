@@ -515,6 +515,11 @@ pub struct PixelSolveHint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AstrometryAnalysis {
     pub image_id: i32,
+    /// The camera the frame's FITS file names (`INSTRUME`), when the
+    /// request read it: what PSF Studio finds the sensor from for color
+    /// calibration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
     pub status: AstrometryAnalysisStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<AstrometrySolveMode>,
@@ -1001,6 +1006,7 @@ impl AstrometryContext {
         };
 
         Ok(AstrometryAnalysis {
+            camera: None,
             image_id,
             status,
             mode: solution.as_ref().map(|_| AstrometrySolveMode::EmbeddedWcs),
@@ -3132,6 +3138,7 @@ mod tests {
         std::fs::write(&source_path, b"pixels").unwrap();
 
         let failure = AstrometryAnalysis {
+            camera: None,
             image_id: 7,
             status: AstrometryAnalysisStatus::Failed,
             mode: None,
@@ -3209,6 +3216,7 @@ mod tests {
     #[test]
     fn analysis_contract_keeps_hint_expected_and_solution_separate() {
         let analysis = AstrometryAnalysis {
+            camera: None,
             image_id: 42,
             status: AstrometryAnalysisStatus::CatalogOnly,
             mode: None,

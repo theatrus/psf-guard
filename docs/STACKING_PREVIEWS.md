@@ -3038,12 +3038,28 @@ star's colors:
 - **None: fit the stars' colors** (the default) fits the stars' instrumental
   colors against Gaia BP−RP, as above. It needs no curves, but a field whose
   stars are all of similar color gives it little to fit.
-- **Chroma LRGB and 3 nm narrowband** predicts each star's colors through
-  Chroma's measured filter curves and the sensor's quantum efficiency, so
-  the stars only fix each channel's overall scale. Choose the camera's sensor
-  under **Sensor**: **Sony IMX571** (ASI2600MM, QHY268M) or **Sony IMX455**
-  (ASI6200MM, QHY600M). Sony publishes these curves only as graphs, so the
-  sensor curve is a model good to a few per cent.
+- A filter set predicts each star's colors through the filters' curves and
+  the sensor's quantum efficiency, so the stars only fix each channel's
+  overall scale. The sets are **Chroma LRGB and 3 nm narrowband**, **Antlia
+  LRGB-V Pro and 3 nm Pro**, **Astronomik Deep-Sky RGB and MaxFR 6 nm**,
+  **Baader LRGB CMOS and Ultra-Narrowband 3.5 nm**, and **Chroma Sloan**,
+  which takes i′ as red, r′ as green and g′ as blue.
+- **Sensor** is **From the camera's name** by default: PSF Guard reads the
+  camera from the reference frame's FITS header (`INSTRUME`) and knows the
+  monochrome ZWO, QHY, Player One, ToupTek, Altair and Atik cameras with a
+  Sony IMX571, IMX455 or IMX585. Choose the sensor when the card says it is
+  not known; until then the stars' colors are fitted without curves. A color
+  camera's stack is always fitted without curves: PSF Guard has no curves
+  for its Bayer filters.
+
+Chroma publishes measured curves. Antlia, Astronomik and Baader publish
+charts, which Seiza digitized; their narrowband filters are modelled from
+the stated centre and width. Sony publishes its sensor curves only as
+graphs. Checked against Siril's SPCC database, the Antlia, IMX585 and IMX571
+curves agree within about 1 % in the gains they give. Astronomik's and
+Baader's current charts differ from the older curves Siril holds by 4 to 6 nm
+at some edges, which moves the gains by 7 to 12 %; the charts match the
+makers' stated passbands.
 
 A star's spectrum is modelled as a black body at the temperature its Gaia
 color gives for a main sequence star. See Seiza's

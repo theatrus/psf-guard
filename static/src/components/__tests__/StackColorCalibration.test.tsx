@@ -26,7 +26,7 @@ describe('color calibration defaults', () => {
   it('calibrates RGB and LRGB by default and never a narrowband palette', () => {
     expect(defaultColorProcessing([...rgb]).color_calibration).toEqual({
       enabled: true, neutralize_background: true, white_reference: 'solar',
-      filters: 'none', sensor: 'sony_imx571', narrowband: false,
+      filters: 'none', sensor: 'auto', narrowband: false,
     });
     expect(defaultColorProcessing(['luminance', ...rgb]).color_calibration?.enabled).toBe(true);
     expect(defaultColorProcessing(['ha', 'oiii', 'sii'])).not.toHaveProperty('color_calibration');
@@ -81,7 +81,11 @@ describe('Color calibration switch', () => {
     expect(screen.queryByRole('combobox', { name: 'Sensor' })).not.toBeInTheDocument();
 
     await user.selectOptions(filters, 'chroma');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Sensor' }), 'sony_imx455');
+    const sensor = screen.getByRole('combobox', { name: 'Sensor' });
+    expect(sensor).toHaveValue('auto');
+    expect(screen.getByRole('option', { name: 'Baader LRGB CMOS and Ultra-Narrowband 3.5 nm' }))
+      .toBeInTheDocument();
+    await user.selectOptions(sensor, 'sony_imx455');
     await user.click(screen.getByRole('button', { name: 'Apply processing stack' }));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
       color_calibration: expect.objectContaining({
@@ -141,6 +145,14 @@ describe('StackColorCalibrationLine', () => {
     expect(screen.getByText(
       'Calibrated on 143 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · measured before star removal',
     )).toBeInTheDocument();
+  });
+
+  it('says when the chosen filters\u2019 curves could not be used', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, without_curves: 'the camera\u2019s sensor is not known; choose it under Sensor',
+    }} />);
+    expect(screen.getByText(/without the filter curves: the camera’s sensor is not known/))
+      .toBeInTheDocument();
   });
 
   it('says when channels stretched one by one undid the balance', () => {
@@ -224,6 +236,14 @@ describe('Color calibration of a one-shot-color stack', () => {
       expect.any(Function),
       expect.anything()
     );
+  });
+
+  it('offers no filter curves for a color camera\u2019s stack', async () => {
+    const user = userEvent.setup();
+    renderWithQueries(<StackStretchControls label="Caldwell 23 L" channels={3} {...props} />);
+    await user.click(screen.getByText('View processing'));
+    expect(screen.getByRole('switch', { name: 'Color calibration' })).toBeChecked();
+    expect(screen.queryByRole('combobox', { name: 'Filters' })).not.toBeInTheDocument();
   });
 
   it('is absent for a mono stack', async () => {

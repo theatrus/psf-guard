@@ -2059,9 +2059,10 @@ export interface StackColorCalibration {
   white_reference: 'solar' | { bp_rp: number };
   /** The filters the channels were taken through. With a set, each star's
    *  colors are predicted through the filters and the sensor. */
-  filters?: 'none' | 'chroma';
-  /** The camera's sensor, for the filters' calibration. */
-  sensor?: 'sony_imx571' | 'sony_imx455';
+  filters?: 'none' | 'chroma' | 'antlia' | 'astronomik' | 'baader' | 'chroma_sloan';
+  /** The camera's sensor, for the filters' calibration: `auto` finds it
+   *  from the camera the reference frame names. */
+  sensor?: 'auto' | 'sony_imx571' | 'sony_imx455' | 'sony_imx585';
   /** Calibrate H-alpha, OIII and SII too, in PSF Studio. Off by default. */
   narrowband?: boolean;
 }
@@ -2104,6 +2105,8 @@ export type StackColorCalibrationOutcome =
       /** The gains were measured on the stacks as loaded, because a star
        *  removal ran on the channels first. */
       measured_before_star_removal?: boolean;
+      /** Why the chosen filters' curves were not used. */
+      without_curves?: string;
     }
   | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
 

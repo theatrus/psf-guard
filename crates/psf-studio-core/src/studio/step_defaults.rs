@@ -415,7 +415,7 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         // The setup leaves out what calibrates as before: no filter curves,
         // so a saved setup reads as it was written. A step shows them.
         op::COLOR_CALIBRATION => laid_over(
-            json!({ "filters": "none", "sensor": "sony_imx571", "narrowband": false }),
+            json!({ "filters": "none", "sensor": "auto", "narrowband": false }),
             &default_setup()["color_calibration"],
         ),
         op::EMISSION => serde_json::from_value::<EmissionProcessing>(settings.clone())

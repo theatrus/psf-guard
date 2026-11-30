@@ -54,7 +54,7 @@
     "filters": "none",
     "narrowband": false,
     "neutralize_background": true,
-    "sensor": "sony_imx571",
+    "sensor": "auto",
     "white_reference": "solar"
   },
   "deconvolution": {

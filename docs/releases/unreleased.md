@@ -7,12 +7,18 @@
 ## Changes
 
 - Color calibration can predict each star's colors through your filters and
-  sensor. Under **Color calibration**, set **Filters** to **Chroma LRGB and
-  3 nm narrowband** and choose the **Sensor**: **Sony IMX571** (ASI2600MM,
-  QHY268M) or **Sony IMX455** (ASI6200MM, QHY600M). The stars then only set
-  each channel's overall scale, so a field of stars of similar color still
+  sensor. Under **Color calibration**, set **Filters** to your filters:
+  Chroma, Antlia, Astronomik or Baader LRGB and narrowband, or Chroma Sloan.
+  **Sensor** finds the Sony IMX571, IMX455 or IMX585 from the camera's name
+  in the reference frame, or you can choose it. The stars then only set each
+  channel's overall scale, so a field of stars of similar color still
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
+
+- PSF Studio no longer downloads each stack's clipping map when it opens a
+  target from PSF Guard, unless the picture subtracts continuum. The map is
+  as large as the stack, so opening a target took about twice as long as it
+  needed to.
 
 - Color calibration now measures stars before StarXTerminator removes them.
   Before, a color preview whose R, G or B channel had a star removal step
