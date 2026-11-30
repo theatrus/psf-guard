@@ -61,6 +61,12 @@ struct Pending {
     building: bool,
 }
 
+impl Pending {
+    fn busy(&self) -> bool {
+        self.job.is_some() || self.building || self.outcome.is_some()
+    }
+}
+
 /// The thread that builds scenes, and what passes between it and the UI.
 pub(super) struct SceneWorker {
     shared: Arc<(Mutex<Pending>, Condvar)>,
@@ -217,10 +223,11 @@ impl SceneWorker {
         wake.notify_one();
     }
 
-    /// Whether a request waits or is being built.
+    /// Whether a request waits or is being built, or the UI thread has not
+    /// yet taken what the last one asks for: until it has, it does not
+    /// know which samplings the scenes wait for.
     pub fn busy(&self) -> bool {
-        let pending = self.shared.0.lock().expect("scene worker");
-        pending.job.is_some() || pending.building
+        self.shared.0.lock().expect("scene worker").busy()
     }
 
     /// What the worker last built, once.
@@ -627,6 +634,21 @@ fn picture_request(job: &SceneJob, caches: &mut Caches) -> Option<Option<Arc<Pic
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Studio is not idle between the worker finishing scenes and the UI
+    /// thread learning which samplings they ask for.
+    #[test]
+    fn the_worker_is_busy_until_its_outcome_is_taken() {
+        let mut pending = Pending::default();
+        assert!(!pending.busy());
+        pending.building = true;
+        assert!(pending.busy());
+        pending.building = false;
+        pending.outcome = Some(SceneOutcome::default());
+        assert!(pending.busy());
+        pending.outcome.take();
+        assert!(!pending.busy());
+    }
 
     /// New samples of the bands make the analyses and the balance again;
     /// a new store also drops the balance and the samples beneath

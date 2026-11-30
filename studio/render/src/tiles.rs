@@ -1,5 +1,6 @@
 //! Tile production on worker threads and the GPU tile cache.
 
+use crate::plan::{tiles_to_drop, FramePlan};
 use crate::synth::{TileKey, TILE};
 use crate::TileSamples;
 use crate::TileSource;
@@ -290,24 +291,32 @@ impl TileCache {
         );
     }
 
-    /// Drops the least recently drawn tiles until the cache fits its budget.
-    /// A tile drawn in `frame` is kept even when the cache is over budget.
-    pub fn evict(&mut self, frame: u64) -> usize {
-        let over = self.bytes().saturating_sub(self.budget_bytes);
-        if over == 0 {
-            return 0;
-        }
-        let mut candidates: Vec<(u64, TileKey)> = self
-            .tiles
-            .iter()
-            .filter(|(key, tile)| tile.last_used < frame && !self.pinned.contains(key))
-            .map(|(key, tile)| (tile.last_used, *key))
-            .collect();
-        candidates.sort_unstable();
-        let count = (over.div_ceil(self.tile_bytes()) as usize).min(candidates.len());
-        for (_, key) in &candidates[..count] {
+    /// The tiles that are never dropped.
+    pub fn pinned(&self) -> &HashSet<TileKey> {
+        &self.pinned
+    }
+
+    /// How many tiles the budget holds.
+    pub fn budget_tiles(&self) -> usize {
+        (self.budget_bytes / self.tile_bytes().max(1)) as usize
+    }
+
+    /// Drops tiles until the cache fits its budget, as far as `plan`
+    /// allows: a tile the frame needs, a pinned tile and a tile drawn in
+    /// `frame` are kept even when the cache is over budget. See
+    /// [`crate::plan::tiles_to_drop`].
+    pub fn evict(&mut self, frame: u64, plan: &FramePlan) -> usize {
+        let over = self.tiles.len().saturating_sub(self.budget_tiles());
+        let drop = tiles_to_drop(
+            self.tiles.iter().map(|(key, tile)| (*key, tile.last_used)),
+            frame,
+            over,
+            plan,
+            &self.pinned,
+        );
+        for key in &drop {
             self.tiles.remove(key);
         }
-        count
+        drop.len()
     }
 }

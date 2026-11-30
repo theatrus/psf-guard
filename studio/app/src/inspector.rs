@@ -2467,8 +2467,15 @@ impl Studio {
     /// logarithmic, and the pointer over it shows the larger chart beside
     /// the inspector.
     fn histogram_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        // While the picture is read again, the chart is of the picture
+        // before the last change, and a note says how far the reading is.
+        let wait = self
+            .histogram_wait()
+            .map(|wait| format!("Reading the picture: {wait}."));
         let Some(histogram) = self.histogram.clone() else {
-            return column().child(Self::note("Reading the picture…"));
+            return column().child(Self::note(
+                wait.unwrap_or_else(|| "Reading the picture…".to_string()),
+            ));
         };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
@@ -2544,6 +2551,11 @@ impl Studio {
                         cx.notify();
                     })),
             )
+            .children(wait.map(|wait| {
+                Self::note(format!(
+                    "{wait} Until then the chart shows the picture before the last change."
+                ))
+            }))
             .child(Self::note(format!(
                 "{} scale · click the chart to change",
                 if log { "Log" } else { "Linear" }

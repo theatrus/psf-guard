@@ -21,6 +21,64 @@ use super::top_bar::{icon, tip};
 use super::{icons, Studio};
 use gpui::{div, prelude::*, px, rgb, AnyElement};
 
+/// Which of the renderer's samplings reads the picture for the histogram:
+/// `ProbeSlot::Second`.
+const HISTOGRAM_SAMPLING: usize = 1;
+
+/// "1 tile" or "3 tiles".
+fn tiles(count: u32) -> String {
+    if count == 1 {
+        "1 tile".to_string()
+    } else {
+        format!("{count} tiles")
+    }
+}
+
+/// The tiles still loading, by what waits for them: the canvas, the
+/// sampling of the picture that the output stretches are resolved from, the
+/// histogram's sampling, the loupe and the preview. A tile two of them wait
+/// for is counted for each.
+fn tiles_loading(stats: &psf_studio_render::FrameStats) -> Vec<String> {
+    let [picture, histogram, loupe] = stats.tiles_loading_for_samplings;
+    let mut lines: Vec<String> = [
+        (stats.tiles_loading_for_view, "for the canvas"),
+        (picture, "to sample the picture"),
+        (histogram, "for the histogram"),
+        (loupe, "for the loupe"),
+        (stats.tiles_loading_for_preview, "for a preview"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, reader)| format!("{} loading {reader}", tiles(count)))
+    .collect();
+    // Tiles the workers started that nothing asks for any more.
+    if lines.is_empty() && stats.tiles_in_flight > 0 {
+        lines.push(format!("{} loading", tiles(stats.tiles_in_flight)));
+    }
+    lines
+}
+
+/// How far the histogram's sampling has got, or what stops it. `error` is
+/// why the canvas drew no frame, `patches` the patches read and how many
+/// there are, and `loading` the tiles the sampling waits for.
+fn histogram_wait_words(
+    error: Option<&str>,
+    patches: Option<(usize, usize)>,
+    loading: u32,
+) -> String {
+    // The picture is read between the canvas's frames.
+    if let Some(error) = error {
+        return format!("waiting for the canvas, which is not drawing: {error}");
+    }
+    match (patches, loading) {
+        (Some((done, of)), 0) => format!("{done} of {of} patches read"),
+        (Some((done, of)), loading) => {
+            format!("{done} of {of} patches read, {} loading", tiles(loading))
+        }
+        (None, _) => "waiting for the canvas to start".to_string(),
+    }
+}
+
 impl Studio {
     /// What Studio is still doing before the canvas shows the document as
     /// it is: empty when it is idle.
@@ -41,6 +99,7 @@ impl Studio {
                 shared.dirty,
             )
         });
+        let wait = self.histogram_wait();
         if drawn.len() != self.places.len()
             || drawn
                 .iter()
@@ -52,10 +111,7 @@ impl Studio {
         if dirty {
             busy.push("drawing a frame".to_string());
         }
-        let loading = stats.tiles_coarse + stats.tiles_in_flight;
-        if loading > 0 {
-            busy.push(format!("{loading} tiles loading"));
-        }
+        busy.extend(tiles_loading(&stats));
         if let Some((what, _, _)) = self.run_progress() {
             busy.push(what);
         }
@@ -103,12 +159,29 @@ impl Studio {
         if self.exact.pending() {
             busy.push("measuring the whole picture".to_string());
         }
-        if self.final_wanted.is_some()
-            && self.final_samples.as_ref().map(|(id, _)| *id) != self.final_wanted
-        {
-            busy.push("sampling the picture for the histogram".to_string());
+        if let Some(wait) = wait {
+            busy.push(format!("sampling the picture for the histogram ({wait})"));
         }
         busy
+    }
+
+    /// Why the histogram is not of the picture as it is now: how far the
+    /// sampling of the picture has got, or what stops it. `None` when the
+    /// histogram is up to date, or the selected row has none.
+    pub(super) fn histogram_wait(&self) -> Option<String> {
+        if self.final_wanted.is_none()
+            || self.final_samples.as_ref().map(|(id, _)| *id) == self.final_wanted
+        {
+            return None;
+        }
+        let (error, patches, loading) = self.canvas.read(|shared| {
+            (
+                shared.readout.error.clone(),
+                shared.readout.histogram_patches,
+                shared.readout.stats.tiles_loading_for_samplings[HISTOGRAM_SAMPLING],
+            )
+        });
+        Some(histogram_wait_words(error.as_deref(), patches, loading))
     }
 
     /// What is under way, in a sentence for a tooltip or the canvas.
@@ -253,5 +326,57 @@ impl Studio {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use psf_studio_render::FrameStats;
+
+    #[test]
+    fn tiles_loading_are_listed_by_what_waits_for_them() {
+        assert!(tiles_loading(&FrameStats::default()).is_empty());
+        let stats = FrameStats {
+            tiles_loading_for_view: 1,
+            tiles_loading_for_samplings: [0, 7, 0],
+            tiles_in_flight: 5,
+            ..Default::default()
+        };
+        assert_eq!(
+            tiles_loading(&stats),
+            [
+                "1 tile loading for the canvas",
+                "7 tiles loading for the histogram"
+            ]
+        );
+        // Tiles a worker started for a view since left are still loading.
+        let stats = FrameStats {
+            tiles_in_flight: 2,
+            ..Default::default()
+        };
+        assert_eq!(tiles_loading(&stats), ["2 tiles loading"]);
+    }
+
+    #[test]
+    fn the_histogram_s_wait_says_how_far_it_is_or_what_stops_it() {
+        assert_eq!(
+            histogram_wait_words(None, Some((12, 64)), 0),
+            "12 of 64 patches read"
+        );
+        assert_eq!(
+            histogram_wait_words(None, Some((12, 64)), 3),
+            "12 of 64 patches read, 3 tiles loading"
+        );
+        // A canvas that draws no frame reads no patch, whatever it read
+        // before.
+        assert_eq!(
+            histogram_wait_words(Some("the surface had no texture"), Some((12, 64)), 3),
+            "waiting for the canvas, which is not drawing: the surface had no texture"
+        );
+        assert_eq!(
+            histogram_wait_words(None, None, 0),
+            "waiting for the canvas to start"
+        );
     }
 }

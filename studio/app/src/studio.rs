@@ -552,6 +552,15 @@ pub(super) fn timing() -> bool {
     *ON.get_or_init(|| std::env::var_os("PSF_STUDIO_TIMING").is_some())
 }
 
+/// The most bytes of tiles the canvas keeps on the GPU: 2 GiB. Set
+/// `PSF_STUDIO_TILE_CACHE_MB` to try the canvas with a smaller cache.
+fn tile_cache_bytes() -> u64 {
+    std::env::var("PSF_STUDIO_TILE_CACHE_MB")
+        .ok()
+        .and_then(|megabytes| megabytes.parse::<u64>().ok())
+        .map_or(2 << 30, |megabytes| megabytes << 20)
+}
+
 /// A task sampling every band over the whole image.
 pub(super) struct WholeSampling {
     done: Arc<Mutex<Option<WholeSamples>>>,
@@ -588,6 +597,9 @@ struct Readout {
     input_to_submit_ms: VecDeque<f32>,
     bench: Option<String>,
     error: Option<String>,
+    /// How far the sampling for the histogram has got: the patches read
+    /// and how many there are. `None` when none is under way.
+    histogram_patches: Option<(usize, usize)>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
     /// Whether the canvas holds its tiles as 32-bit floats.
@@ -946,7 +958,18 @@ fn render_thread(
             Err(error) => {
                 // The surface has no texture while the window is covered.
                 lock.lock().expect("canvas state").readout.error = Some(error);
-                animate |= preview_pending;
+                // A sampling asked for while the surface has no texture is
+                // read once the surface has one again, which nothing else
+                // tells this thread.
+                let sampling_waits = canvas
+                    .probe
+                    .as_ref()
+                    .is_some_and(|request| sampled != Some(request.id))
+                    || canvas
+                        .final_probe
+                        .as_ref()
+                        .is_some_and(|request| final_sampled != Some(request.id));
+                animate |= preview_pending || sampling_waits;
                 std::thread::sleep(Duration::from_millis(16));
                 continue;
             }
@@ -954,6 +977,9 @@ fn render_thread(
         animate = stats.tiles_coarse > 0
             || stats.tiles_in_flight > 0
             || stats.tiles_uploaded > 0
+            || stats.tiles_loading_for_view > 0
+            || stats.tiles_loading_for_preview > 0
+            || stats.tiles_loading_for_samplings != [0; 3]
             || preview_pending;
         // A sampling no document asks for any more is stopped.
         if canvas.probe.is_none() && probe_scene.take().is_some() {
@@ -966,6 +992,8 @@ fn render_thread(
         }
         // The final picture, every Finish step drawn by the GPU, is sampled
         // the same way for the histogram.
+        // How far that sampling has got, for the window to show.
+        let mut histogram_patches: Option<(usize, usize)> = None;
         if let Some(request) = canvas.final_probe.clone()
             && final_sampled != Some(request.id)
         {
@@ -998,7 +1026,10 @@ fn render_thread(
                     lock.lock().expect("canvas state").final_picture =
                         Some((request.id, Arc::new(samples)));
                 }
-                Sampled::Pending { .. } => animate = true,
+                Sampled::Pending { done, of } => {
+                    histogram_patches = Some((done, of));
+                    animate = true;
+                }
             }
         }
         // The pixels under the pointer, for the loupe: a square of the
@@ -1133,6 +1164,7 @@ fn render_thread(
         let readout = &mut shared.readout;
         readout.error = None;
         readout.stats = stats;
+        readout.histogram_patches = histogram_patches;
         readout.float_tiles = renderer.float_tiles();
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {
@@ -1560,7 +1592,7 @@ impl Studio {
                 pollster::block_on(Renderer::new(
                     &instance,
                     surface,
-                    2 << 30,
+                    tile_cache_bytes(),
                     workers,
                     source,
                     output,

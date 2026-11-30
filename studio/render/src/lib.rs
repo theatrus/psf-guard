@@ -3,6 +3,7 @@
 //! toolkit. It draws either to a surface or to a captured image.
 
 pub mod display;
+mod plan;
 mod renderer;
 pub mod synth;
 mod tiles;
