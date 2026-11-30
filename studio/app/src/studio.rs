@@ -552,6 +552,20 @@ pub(super) fn timing() -> bool {
     *ON.get_or_init(|| std::env::var_os("PSF_STUDIO_TIMING").is_some())
 }
 
+/// How long the render thread waits before it tries the surface again
+/// while the surface has no texture, as when the window is covered.
+///
+/// A preview is drawn without the surface, so the thread keeps its pace
+/// while one is under way. A sampling waits for the surface, which may be
+/// covered for hours: the thread then looks a few times a second.
+fn covered_pause(preview_pending: bool) -> Duration {
+    if preview_pending {
+        Duration::from_millis(16)
+    } else {
+        Duration::from_millis(250)
+    }
+}
+
 /// The most bytes of tiles the canvas keeps on the GPU: 2 GiB. Set
 /// `PSF_STUDIO_TILE_CACHE_MB` to try the canvas with a smaller cache.
 fn tile_cache_bytes() -> u64 {
@@ -980,7 +994,17 @@ fn render_thread(
                         .as_ref()
                         .is_some_and(|request| final_sampled != Some(request.id));
                 animate |= preview_pending || sampling_waits;
-                std::thread::sleep(Duration::from_millis(16));
+                let pause = covered_pause(preview_pending);
+                if preview_pending {
+                    std::thread::sleep(pause);
+                } else {
+                    // A new request from the window ends the wait early.
+                    let shared = lock.lock().expect("canvas state");
+                    if !shared.dirty {
+                        drop(wake.wait_timeout(shared, pause).expect("canvas state"));
+                    }
+                    last_frame = None;
+                }
                 continue;
             }
         };
@@ -1057,7 +1081,10 @@ fn render_thread(
             .and_then(|request| Some((request, gpu_scenes.get(request.pane)?)))
         {
             None => {
-                if loupe_read.take().is_some() {
+                // A reading the pointer left before it was complete is
+                // stopped too, so that its tiles are no longer kept.
+                loupe_read = None;
+                if renderer.is_sampling(ProbeSlot::Third) {
                     renderer.stop_sampling(ProbeSlot::Third);
                 }
                 let mut shared = lock.lock().expect("canvas state");
@@ -2798,6 +2825,20 @@ mod output_tests {
         // to it.
         assert_eq!(output_for(&[sdr, wide]), "p3-8");
         assert_eq!(output_for(&[sdr, hdr]), "p3-extended");
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::covered_pause;
+    use std::time::Duration;
+
+    /// A covered window with only a sampling waiting is looked at a few
+    /// times a second, not at every frame.
+    #[test]
+    fn a_covered_window_is_looked_at_a_few_times_a_second() {
+        assert!(covered_pause(false) >= Duration::from_millis(200));
+        assert!(covered_pause(true) <= Duration::from_millis(20));
     }
 }
 

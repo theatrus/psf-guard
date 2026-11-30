@@ -1762,6 +1762,14 @@ impl Renderer {
         self.preview_held.clear();
     }
 
+    /// Whether a sampling of the picture is kept for `slot`: one under way,
+    /// one that is complete, or one that stopped. Each stays until
+    /// [`Self::stop_sampling`], and one under way keeps its next tiles in
+    /// the cache until then.
+    pub fn is_sampling(&self, slot: ProbeSlot) -> bool {
+        self.probes[slot.index()].is_some() || !self.probe_held[slot.index()].is_empty()
+    }
+
     /// Stops a sampling of the picture: forgets the patches read and asks
     /// for no more of its tiles.
     pub fn stop_sampling(&mut self, slot: ProbeSlot) {
