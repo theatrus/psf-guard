@@ -66,6 +66,17 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   StudioConnectWaiting,
   StudioDocumentSummary,
   StudioHome,
+  StudioDocumentRecord,
+  StudioEditAnswer,
+  StudioEditCommand,
+  StudioExportFormat,
+  StudioExportStatus,
+  StudioPictureSource,
+  StudioPictureTree,
+  StudioRenderBatchStatus,
+  StudioRenderPreviewDescriptor,
+  StudioRenderSize,
+  StudioRenderStatus,
   StudioHomeMovePreview,
   AuthUserSummary,
   CreateAuthTokenRequest,
@@ -1254,6 +1265,179 @@ export const apiClient = {
     );
     if (!data.data) throw new Error(data.error || 'The move was not undone');
     return data.data;
+  },
+
+  /** A revision of a PSF Studio picture as the server renders it: an sRGB
+   *  PNG. The server answers 202 while it prepares and renders the picture. */
+  studioRenderUrl: (
+    dbId: string,
+    id: string,
+    revision: number,
+    size: StudioRenderSize = 'screen',
+  ): string =>
+    withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render`
+        + `?revision=${revision}&size=${size}`,
+    ),
+
+  /** Where the server's render of a revision stands, and what the rendered
+   *  picture is without. Asks the server to render nothing. */
+  getStudioRenderStatus: async (
+    dbId: string,
+    id: string,
+    revision: number,
+    size: StudioRenderSize = 'screen',
+  ): Promise<StudioRenderStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioRenderStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render/status`,
+      { params: { revision, size } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture\'s render status');
+    return data.data;
+  },
+
+  /** A picture rendered by the server at one place of its tree: a saved
+   *  revision or a draft. `attempt` only makes the address new, so the
+   *  image is asked for again after a draft was posted again. */
+  studioPictureRenderUrl: (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    place: string,
+    size: StudioRenderSize = 'screen',
+    attempt = 0,
+  ): string => {
+    const query = new URLSearchParams();
+    if ('draft' in source) query.set('draft', source.draft);
+    else query.set('revision', String(source.revision));
+    query.set('place', place);
+    query.set('size', size);
+    // A person is looking at this picture and changing it.
+    query.set('priority', 'interactive');
+    if (attempt > 0) query.set('n', String(attempt));
+    return withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render?${query}`,
+    );
+  },
+
+  /** Where the server's render of a picture at a place stands. */
+  getStudioPictureRenderStatus: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    place: string | undefined,
+    size: StudioRenderSize = 'screen',
+  ): Promise<StudioRenderStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioRenderStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/render/status`,
+      { params: { ...source, ...(place ? { place } : {}), size } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture\'s render status');
+    return data.data;
+  },
+
+  /** A picture's tree: a saved revision's, the newest when none is given,
+   *  or a draft's. */
+  getStudioPictureTree: async (
+    dbId: string,
+    id: string,
+    source?: StudioPictureSource,
+  ): Promise<StudioPictureTree> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioPictureTree>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/tree`,
+      { params: source ?? {} },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the picture');
+    return data.data;
+  },
+
+  /** Applies edit commands to a revision or a draft of a picture. The
+   *  server keeps the result as a draft; nothing is saved. */
+  editStudioPicture: async (
+    dbId: string,
+    id: string,
+    base: StudioPictureSource,
+    commands: StudioEditCommand[],
+  ): Promise<StudioEditAnswer> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioEditAnswer>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/edit`,
+      { base, commands },
+    );
+    if (!data.data) throw new Error(data.error || 'The picture was not changed');
+    return data.data;
+  },
+
+  /** Saves a draft of a picture as the revision after `baseRevision`. The
+   *  server answers 409 with the record when a newer revision was saved. */
+  saveStudioPicture: async (
+    dbId: string,
+    id: string,
+    draft: string,
+    baseRevision: number,
+  ): Promise<StudioDocumentRecord> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioDocumentRecord>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/save`,
+      { draft, base_revision: baseRevision },
+    );
+    if (!data.data) throw new Error(data.error || 'The picture was not saved');
+    return data.data;
+  },
+
+  /** Asks the server to write a picture as a file, and to keep it in the
+   *  picture's exports when asked. Answers where the export stands. */
+  exportStudioPicture: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+    saveToProject: boolean,
+  ): Promise<StudioExportStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<StudioExportStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export`,
+      { ...source, format, save_to_project: saveToProject },
+    );
+    if (!data.data) throw new Error(data.error || 'The export did not start');
+    return data.data;
+  },
+
+  /** Where an export stands. Asks the server to write nothing.
+   *  `saveToProject` is what the export was started with: an export kept
+   *  in the picture's exports is ready only once the project lists it. */
+  getStudioExportStatus: async (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+    saveToProject = false,
+  ): Promise<StudioExportStatus> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<StudioExportStatus>>(
+      `/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export`,
+      { params: { ...source, format, save_to_project: saveToProject } },
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to load the export\'s status');
+    return data.data;
+  },
+
+  /** Where an export's file is downloaded once it is written. */
+  studioExportFileUrl: (
+    dbId: string,
+    id: string,
+    source: StudioPictureSource,
+    format: StudioExportFormat,
+  ): string => {
+    const query = new URLSearchParams({ format });
+    if ('draft' in source) query.set('draft', source.draft);
+    else query.set('revision', String(source.revision));
+    return withServerUrl(
+      `/api/db/${encodeURIComponent(dbId)}/studio-documents/${encodeURIComponent(id)}/export/file?${query}`,
+    );
   },
 
   /** Where a file a Studio document uses can be downloaded. */
@@ -3895,13 +4079,16 @@ export const apiClient = {
     requests: PreviewDescriptor[]
   ): Promise<GenerationStatus[]> => {
     const apiInstance = await getApi();
-    // Three endpoints answer: light previews, a stack's masters, and the
-    // calibration library's frames and masters.
+    // Four endpoints answer: light previews, a stack's masters, the
+    // calibration library's frames and masters, and a PSF Studio picture's
+    // render.
     const route = (d: PreviewDescriptor) =>
-      d.kind === 'calibration_frame' || d.kind === 'flat_ratio'
-        || (d.kind === 'calibration_master' && d.source.kind === 'library')
-        ? 'library'
-        : d.kind === 'calibration_master' ? 'stack' : 'image';
+      d.kind === 'studio_render'
+        ? 'studio'
+        : d.kind === 'calibration_frame' || d.kind === 'flat_ratio'
+          || (d.kind === 'calibration_master' && d.source.kind === 'library')
+          ? 'library'
+          : d.kind === 'calibration_master' ? 'stack' : 'image';
     const imageRequests = requests.filter((d) => route(d) === 'image') as ImagePreviewDescriptor[];
     const masterRequests = requests.filter((d) => route(d) === 'stack') as (
       CalibrationMasterPreviewDescriptor & { source: StackMasterSource }
@@ -3949,14 +4136,40 @@ export const apiClient = {
           ? { target: 'ratio', earlier: d.earlier, later: d.later, stretch: d.stretch }
           : { target: 'master', id: d.masterId, size: d.size, midtone: d.midtone, shadow: d.shadow }),
     }).then(({ data }) => data.data?.statuses ?? []) : Promise.resolve([]);
+    // One request for every PSF Studio picture in the batch. It is a read,
+    // so a viewer may poll it. The server answers each picture as its own
+    // status route would: a refusal, as for a draft the server no longer
+    // has or a picture whose stacks it lacks, ends that picture's poll and
+    // carries the HTTP status the single route answers with.
+    const studioRequests = requests.filter((d) => route(d) === 'studio') as StudioRenderPreviewDescriptor[];
+    const studioRequest = studioRequests.length ? apiInstance.post<
+      ApiResponse<{ statuses: StudioRenderBatchStatus[] }>
+    >(dbPath(dbId, '/studio-documents/render/generation-status'), {
+      requests: studioRequests.map((d) => ({
+        document_id: d.documentId,
+        ...(d.draft !== undefined ? { draft: d.draft } : { revision: d.revision }),
+        place: d.place,
+        size: d.size,
+      })),
+    }).then(({ data }) => (data.data?.statuses ?? []).map((status): GenerationStatus => ({
+      state: status.state,
+      error: status.error,
+      ...(status.refused !== undefined ? { refused: status.refused } : {}),
+      ...(status.refused === undefined
+        ? { progress: { stage: status.stage, detail: status.detail, percent: status.percent } }
+        : {}),
+    }))) : Promise.resolve([]);
     // An unavailable endpoint must not stall unrelated previews in this batch.
-    const [images, masters, library] = await Promise.allSettled([imageRequest, masterRequest, libraryRequest]);
+    const [images, masters, library, studio] = await Promise.allSettled([
+      imageRequest, masterRequest, libraryRequest, studioRequest,
+    ]);
     const statuses = {
       image: images.status === 'fulfilled' ? images.value : [],
       stack: masters.status === 'fulfilled' ? masters.value : [],
       library: library.status === 'fulfilled' ? library.value : [],
+      studio: studio.status === 'fulfilled' ? studio.value : [],
     };
-    const next = { image: 0, stack: 0, library: 0 };
+    const next = { image: 0, stack: 0, library: 0, studio: 0 };
     return requests.map((d) => {
       const kind = route(d);
       return statuses[kind][next[kind]++] ?? { state: 'generating' };

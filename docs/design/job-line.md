@@ -493,6 +493,12 @@ The director's activation preview stays as it is: it runs on in-memory
 copies in moments, and the dialog already keeps only the reply for its
 current inputs.
 
+A PSF Studio picture rendered on the server follows the same rule on jobs
+of its own, since preparing one takes minutes and its file is kept: a
+newer request for the same picture, output and place takes the turn of an
+older one that waits, and stops one that is rendering. See
+[Jobs today](background-jobs.md#jobs-today-and-the-gaps).
+
 ## Timers
 
 Work the server does on a timer runs through `schedule::every`: automatic

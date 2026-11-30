@@ -427,6 +427,37 @@ impl Studio {
                 .into_any_element(),
             );
         }
+        // The server has a newer revision of this picture, saved in PSF
+        // Guard or on another computer: said before the person edits
+        // further, with the way to it. The open picture stays until then.
+        if let Some(line) = self.newer_revision_line() {
+            bar.push(
+                div()
+                    .id("server-newer-line")
+                    .flex_none()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(rgb(super::panes::WARNING))
+                    .text_xs()
+                    .child(line)
+                    .tooltip(tip(
+                        "A newer version is on the server",
+                        "This picture was saved on the server after this computer opened it. Open the newer version to go on from it; edits made here since are discarded. If you keep editing, the next save here is refused and Studio offers Save as a copy.",
+                    ))
+                    .into_any_element(),
+            );
+            bar.push(
+                Self::act(
+                    "Open the newer version",
+                    "server-newer-open",
+                    false,
+                    cx,
+                    |this| this.open_newer_version(),
+                )
+                .into_any_element(),
+            );
+        }
         bar.push(
             // Settings covers the start page, so Open is lit only while the
             // start page is the one in front.

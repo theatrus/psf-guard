@@ -8,8 +8,10 @@ built and what is not.
 PSF-Studio is its own Cargo workspace. It is not part of the PSF Guard
 build: GPUI is a git dependency on Zed and needs Rust 1.100. The document
 model, the tile store and frame reading come from `crates/psf-studio-core`,
-which both workspaces build, so both programs read and write the same
-documents.
+and the code that turns a document into the picture that is drawn comes
+from `crates/psf-studio-scene`. Both workspaces build the two crates, so
+both programs read and write the same documents and build the same picture
+from one.
 
 ## Build PSF Studio
 
@@ -118,6 +120,60 @@ server splits the stack. Choose the mode with **Split into** on the stack's
 card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
 split and what its defaults assume.
+
+## Read the tree
+
+The left pane lists everything the picture is made of. Read it from the
+bottom up, as you read a layer panel: each row uses the rows below it.
+From top to bottom, the tree shows:
+
+1. **Picture.** **Final picture** is the picture with every step.
+   **Combined** is every layer blended. A document saved by an older
+   version may list Finish steps between them, with the step that runs
+   last on top.
+2. **Combine.** The layers. The layer drawn last is on top. A layer's own
+   edits are listed under the layer, with the edit that runs last on top.
+3. **Masks.** The masks that limit the layers. A mask is made from the
+   inputs below it.
+4. **Stars and lines.** One group for the stars, or for the emission line,
+   that a tool took out of an input. They are listed above the inputs
+   they come from. This section starts open. Click its heading to fold
+   it; PSF Studio keeps it folded until you open it again or close the
+   window.
+5. **Inputs.** One group for each input.
+
+A new step or layer goes on top of its group, because it runs after the
+steps the group already has. PSF Studio selects the new row.
+
+### Rows of an input
+
+Click the mark in front of an input, or select the input, to list its
+rows:
+
+- The input's own row shows the input as the layers receive it: after
+  every step of the input that is on. Its controls show which layers use
+  the input, its tools and whether they need to run, and the steps you can
+  add.
+- The input's steps follow, with the step that runs last on top.
+- **Stack**, the bottom row, shows the channel stack before any step. Its
+  controls list what PSF Studio knows about the file: the filter, the size
+  in pixels, the frames and exposure when the stack records them, the
+  file's path, and for a channel of a one-shot-color stack, the stack file
+  and its split mode. You cannot turn off, move or remove **Stack**.
+
+The bottom row of a group under **Stars and lines** has the name of what
+the tool took out, such as **Stars from Ha** or **Line from OIII**.
+
+An input with no steps shows the same picture on its own row and on
+**Stack**.
+
+### Setup
+
+**Setup** stays at the foot of the tree and does not scroll with the rows.
+Setup does not draw anything, so it is not a row of the picture. Click
+**Setup** to show the recipe, where each input goes and the picture's
+parts over the canvas. Select any row of the tree to show the canvas
+again.
 
 ## Extract the background
 
@@ -310,6 +366,27 @@ above 1 for an HDR picture. Studio does not read a color profile from the
 file, so a file in another color space shows the wrong colors. A TIFF
 exported from Studio is in the working space.
 
+## Export a picture
+
+1. Select **Final picture** and click **Export**. To export what another
+   row shows, such as one input after a step, select the row and use its
+   **Export** section.
+2. Choose a name and a format. Studio renders the document from its store
+   at full resolution and writes the file.
+
+You can export as soon as a picture is open: an export does not wait for
+the canvas and does not depend on which row is selected. When the picture
+lacks something the document asks for, the line under the button lists it,
+as in “Exported M 27.tif, without Noise reduction (not run).” Click **Run
+tools** and export again to get the full picture.
+
+An automatic **Output stretch** and **Texture** are measured over the whole
+picture for an export. While you edit, the canvas measures 64 patches of
+the picture, which is faster. About a second after you stop, Studio
+measures the whole picture in the background and redraws the canvas with
+its values when they differ visibly from the patches', so the canvas can
+shift slightly once.
+
 ## Edit a picture in another app
 
 1. Select **Final picture**, or any row, and click **Open in external
@@ -354,6 +431,23 @@ Guard server keeps its link and can be saved back to that server.
 
 The format is described in
 [The workspace file](../docs/design/psf-studio.md#the-workspace-file-2026-11-29).
+
+## Open a newer version from the server
+
+A picture on a PSF Guard server can be changed while it is open in Studio:
+on its page in PSF Guard, or in Studio on another computer. When Studio's
+window comes to the front, and every minute while it is there, Studio asks
+the server for the picture's newest revision.
+
+When the server has a newer revision, the top bar shows who saved it, such
+as **Changed in PSF Guard by ana** or **Changed on Dome PC by ana**, with
+**Open the newer version**. Studio does not replace the open picture.
+
+- Click **Open the newer version** to open the server's revision. Edits
+  made on this computer since the last save are discarded.
+- If you keep editing instead, the server refuses Studio's next save.
+  Studio keeps your edits on this computer and offers **Save as a copy**,
+  which saves them as a new document.
 
 ## Install catalogs and models
 
@@ -418,8 +512,10 @@ pictures and settings.
 
 | Path | Contents |
 |---|---|
-| `render/` | The canvas: a GPU tile cache and three passes: masks from strokes, layers blended into one image, then the finish steps and the display transform. It depends on wgpu only. |
+| `render/` | The canvas: a GPU tile cache and three passes: masks from strokes, layers blended into one image, then the finish steps and the display transform. It depends on wgpu and on `psf-studio-scene` for the tile pyramid. |
 | `app/` | The GPUI window, canvas, layer tree, inspector and tools for macOS and Windows. |
+| `../crates/psf-studio-scene/` | A document and its tile store as a Seiza picture: the scene, a store's bands and stretches, the planes worked out from the whole image, step settings, and what an export and a late tool need apart from a window. PSF Guard's server builds it too, so it depends on no window toolkit. Its tests run from the repository's root: `cargo nextest run -p psf-studio-scene`. |
+| `../crates/psf-studio-core/` | The document model, the tile store, image steps, frame reading and the processing tools, shared with PSF Guard. |
 | `color/` | ICC profiles for export, plus a macOS test utility that compares the display transform with Little CMS and ColorSync. |
 | `experiments/crop/` | Seiza deconvolution previewed on a crop, and `store_bench`, which measures PSF Guard's tile store. |
 | `experiments/web/` | The canvas as it was when the web comparison was measured, in WebGPU. |
@@ -530,7 +626,9 @@ cancels, and can send a drag of the pointer or a press of Return or Escape
 to the window.
 
 The server's tools open a window on a copy of a document (`studio_open`),
-read what it shows (`studio_state`), select rows and change settings
+read what it shows (`studio_state`, whose `tree` lists every row in the
+order the left pane shows it, and whose `inputs` list each input's **Stack**
+row), select rows and change settings
 (`studio_select`, `studio_set_step`, `studio_set_layer`), paint a stroke
 of the mask brush or the Heal tool (`studio_paint`, `studio_heal`), wait until the
 canvas has caught up (`studio_wait_idle`, which also waits for a heal's match
@@ -547,6 +645,11 @@ true, so a test can write the file itself. `studio_export_workspace` and
 `studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.
+
+The control socket's `resolve_parity` reports how far the canvas's Output
+stretch and Texture noise, measured from patches, were from the whole
+picture's, the thresholds, and whether the canvas now draws with the whole
+picture's values.
 
 ## Run the measurements
 

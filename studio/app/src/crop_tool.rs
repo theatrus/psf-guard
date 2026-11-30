@@ -553,9 +553,12 @@ impl Studio {
     /// picture ends on the canvas and in an export. `None` for an upright
     /// crop, which [`Self::crop_rect`] gives.
     pub(super) fn turned_crop(&self) -> Option<CropFrame> {
-        (self.document.crop.angle() != 0.0)
-            .then(|| CropFrame::of_record(self.document.crop, self.crop_limit()))
-            .filter(|frame| frame.angle != 0.0)
+        let size = self.canvas.read(|shared| shared.canvas.document_size);
+        psf_studio_scene::render::turned_crop(
+            self.document.crop,
+            self.band_info.automatic_crop,
+            size,
+        )
     }
 
     /// The ratio the frame is kept to, as a width over a height.

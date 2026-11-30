@@ -4,23 +4,9 @@
 
 use seiza_compose::tone::{Tone, CONTROLS, MAX_HEADROOM};
 
-/// The picture's HDR headroom control: how far above SDR white an HDR
-/// picture reaches, in stops. The document holds it for the whole picture;
-/// every Tone and color step takes it from there.
-/// The least is half a stop: with none, an HDR picture is an SDR one, which
-/// the HDR switch turned off says.
-pub const HEADROOM: (&str, &str, f32, f32) = ("headroom", "Headroom", 0.5, MAX_HEADROOM);
-
-/// The picture's HDR knee control: where each stretch's continuation into
-/// the headroom starts, as the stretch's output.
-pub const HDR_KNEE: (&str, &str, f32, f32) = ("hdr_knee", "Knee", 0.3, 0.95);
-
-/// The HDR knee of a picture that sets none: three quarters of white.
-pub const DEFAULT_HDR_KNEE: f32 = 0.75;
-
-/// The headroom a picture has when HDR is first turned on: two stops, four
-/// times SDR white's light.
-pub const DEFAULT_HEADROOM: f32 = 2.0;
+/// The picture's HDR controls, which the core crate holds for PSF Studio
+/// and for PSF Guard's web page.
+pub use crate::studio_model::{DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, HDR_KNEE, HEADROOM};
 
 /// Control `index` of a Tone and color step: one of [`CONTROLS`].
 pub fn control(index: usize) -> Option<(&'static str, &'static str, f32, f32)> {

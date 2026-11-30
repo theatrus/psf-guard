@@ -221,6 +221,20 @@ pub fn channel_label(channel: &str) -> String {
     }
 }
 
+/// The name of the bottom row of an input's group in the tree: the input
+/// before any step. For a channel stack that is "Stack"; for the stars or
+/// the line a tool took out of an input, it says what was taken from which
+/// input, such as "Stars from Ha".
+pub fn stack_label(channel: &str) -> String {
+    if let Some(input) = channel.strip_suffix("@stars") {
+        return format!("Stars from {}", channel_label(input));
+    }
+    if let Some(input) = channel.strip_suffix("@line") {
+        return format!("Line from {}", channel_label(input));
+    }
+    "Stack".to_string()
+}
+
 /// The color with this hue in degrees, saturation and brightest component.
 pub fn color_from_hue(hue: f32, saturation: f32, value: f32) -> [f32; 3] {
     let sector = hue.rem_euclid(360.0) / 60.0;

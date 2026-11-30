@@ -679,6 +679,16 @@ allows:
 - **A save that started from an older revision** gets 409. Studio keeps the
   person's edits and offers **Save as a copy** or **Open the newer version**,
   which discards this computer's unsaved changes after a confirmation.
+- **A revision saved elsewhere while a picture is open in Studio** is
+  found before the next save. When Studio's window comes to the front, and
+  every minute while it is there (`follow_newer_revision`, on the tick the
+  server save runs on), Studio reads the document's record on its own
+  thread. A newest revision after the link's is kept as
+  `ServerSave::newer`, and the top bar shows `NewerRevision::line()`:
+  “Changed in PSF Guard by ana” for a revision whose `saved_from` is
+  `PSF Guard web`, “Changed on Dome PC by ana” otherwise, with **Open the
+  newer version**. Studio does not replace the open picture. A check that
+  cannot reach the server changes nothing and is made again later.
 - The document list shows when a document was saved from another computer in
   the last few minutes, so two people see that they are both editing it.
   The server does not lock documents.
@@ -792,6 +802,354 @@ Found while testing: macOS ties a Keychain item to the program that wrote
 it. A Studio build that is not signed with the same identity, such as each
 development build, asks for Keychain access to the token the last build
 kept. Signed releases keep access.
+
+#### Rendering a picture on the server (built 2026-11-29)
+
+PSF Guard's server renders a Studio document with the code PSF Studio's
+export uses. The owner's decisions: the server runs the tools itself,
+through its workers; a tool it lacks is left out and listed, never drawn
+differently in silence; the CPU render is the reference, and a preview is
+that render reduced; the newest request for a preview wins.
+
+**What the server runs, and what it cannot.**
+
+- **The store**: `psf_studio_core::prepare::prepare_store`, in process, as
+  `psf-guard studio-sources` runs it. The stacks are read where they are in
+  the stack store: the record's stack fingerprints are found among the
+  target's current channel stacks (one-shot-color channels and WBPP masters
+  among them) by job and group, or by filter when the channel was built
+  again as another job. The Linear tools and deconvolutions run on the
+  server's workers (`WorkerTools`). Red, green and blue are calibrated
+  against Gaia from the reference frame's plate solve, which the job takes
+  from the server's cache or solves.
+- **Tools after the Linear stage**: `late_tools::run_step` on the server's
+  workers, each on the image the tools before it leave. RC-Astro's tools,
+  GraXpert and Seiza's models run where a worker offers them.
+- **The render**: `render::render_document` on the CPU, at full size.
+- **A tool no worker offers** is not run. A Linear tool step is turned off
+  in the copy of the document the store is prepared from, so the store's
+  record leaves it out and the render lists it as “(not run)”. A late tool
+  with no result is listed the same way. The rendered file's record keeps
+  both lists: `not_drawn`, what the picture is without, and
+  `tools_unavailable`, each tool with the reason. The server takes no tool
+  result from PSF Studio.
+- **A picture whose stacks the server lacks** cannot be rendered: one made
+  from stack files on another computer, or one whose channel was removed.
+  The routes answer 409 with the reason.
+- **The GPU.** The server has nowhere to draw a live canvas. Seiza's GPU
+  compositor needs no window, and the server's Seiza already uses wgpu for
+  stacks; the scene crate's `gpu` feature is not turned on in PSF Guard
+  yet. It would take turning on `seiza-compose/gpu` in the root crate,
+  uploading the store's tiles as the canvas does (`Bands::gpu_inputs`, now
+  driven by `studio/render`), and holding the result to the CPU render as
+  the parity report does. An export and a preview stay on the CPU render
+  either way.
+
+**Where the files are.** Below `<cache>/<database>/studio/<document id>/`,
+all of it made again when it is gone:
+
+| File | What it is | Named by |
+|---|---|---|
+| `<store>.pgtiles`, `<store>.prepared.json` | The tile store and its record | The first 32 hex digits of the SHA-256 of the store's planned key (`planned_key`: each stack's job, group and revision, the Linear steps that run with their settings, continuum subtraction, the stretches kept in the store) and the Gaia photometry catalog's signature |
+| `<store>.sources/` | Fitted backgrounds, the plate solve, the Linear tools' results | The store |
+| `<store>.late/` | The late tools' results | Each by its step's identity |
+| `renders/<key>.png`, `.tif`, `.fits`, `.xisf`, `.avif` with `<key>.json` | A rendered file and its record | The SHA-256 of: the store's key, the document without its name and without what a file layer records of another computer (for a preview, without its Export stage too), each layer file's hash and whether the server has it, each late tool's identity and whether it has run, `seiza_compose::OUTPUT_VERSION`, `psf_studio_scene::SCENE_VERSION`, the output (preview size or export format) and the place |
+| `files/<sha256>.<extension>` | A layer file under a name its reader needs: a link to the Studio folder's copy, or a copy across volumes | Its content |
+
+The store's name is not a second key: it is the store's own key without
+what color calibration did, which is not known until the store is
+prepared. The store's full key is read from the store and is part of each
+rendered file's name. A tool's version is not part of a rendered file's
+name; a tool's result is, by its identity and by whether it is there.
+
+Every file is written beside its place and renamed. A rendered file is
+served only with its record, which is written after it.
+
+**Jobs.** Two per database, each a runner on `CatalogJobs` with a row in
+the job line and Stop (`src/server/stack_preview/studio_render.rs`):
+
+| Job | Does | Row |
+|---|---|---|
+| Preparing | The store when the cache has none, then each late tool without a result | **Preparing *picture***, then **Running *tool* on *picture*** |
+| Rendering | One render of a prepared picture, and its file | **Rendering *picture*** |
+
+- A request for a file the cache has is answered with it. Otherwise it
+  joins the render job when the picture is prepared, and the preparing job
+  when it is not; a prepared picture's requests go on to the render job.
+- One picture is prepared at a time per database, and one is rendered at a
+  time. A render does not wait for another picture's preparation.
+- A preparation waits while builds of the target's channels are queued,
+  running or being prepared, as a color composition does.
+- A request is `Interactive` when a person asked (a draft, an export, or a
+  page that says so), `Viewed` when a page shows the picture, and
+  `Background` when the server renders a picture again after its stacks
+  changed. A page's `priority=interactive` counts only from an account
+  that may write Studio documents; a reader's request is `Viewed`. A
+  person's holds the interactive guard. The others wait for a
+  person's work before the store, before each tool and before the render,
+  and their row says what they wait for.
+- Workers are leased for each of those steps, and Seiza runs in a
+  `ComputePool` of them. A tool's task runs on a worker while the job's
+  thread waits and holds the lease.
+- **The newest request wins, within a slot.** Two requests for the same
+  document (a revision, or a draft by its hash), output and place are one
+  request: the second joins the first and raises its priority. A slot is
+  one output of one picture at one place, for the picture's saved
+  revisions, or for the drafts one person posts. A newer request takes the
+  turn of an older one in its slot that waits, in either job, and stops one
+  that is rendering. The older request's status says it was replaced.
+  - A draft and a saved revision are in different slots, and so are two
+    people's drafts. A person's draft, the picture a page shows and the
+    render after a channel build wait side by side, and all are rendered.
+  - A request never takes the turn of a more urgent one, and never stops
+    it. A page's request for revision 5 waits beside a person's request
+    for revision 4.
+  - Requests are ordered as they were made. A request that reaches the
+    render job late, because its picture had to be prepared, does not take
+    the turn of a newer request that was prepared already: the late
+    request ends as replaced.
+  - A request that repeats one whose job is ending, because it was
+    replaced or stopped, waits for a new turn. It does not end with that
+    job.
+  - A preparation whose last request left goes on only while it writes
+    the store the new request reads.
+- Stop ends a preparation before its store is written, or ends the tool in
+  hand; it ends a render before its file is written.
+
+**Routes**, below `/api/db/{db}/studio-documents/{id}`:
+
+| Route | Answers |
+|---|---|
+| `GET /render?revision=&draft=&size=&place=&priority=` | 200 with an sRGB PNG when the cache has it; else queues the request and answers 202, as every preview does while it is generated. `size` is `screen` (1,024 pixels on the long side), `large` (2,048) or `full`. `place` is `final` when left out, a place's word, or a place as JSON. `priority=interactive` when a person asked. |
+| `GET /render/status` with the same query | Where the request stands (`ready`, `generating` or `error`), what the server is doing, and `not_drawn` and `tools_unavailable`. It queues nothing. |
+| `POST /studio-documents/render/generation-status { requests: [{ document_id, revision?, draft?, place?, size? }] }` | Where several pictures' renders stand, in the order asked, for the shared preview poller: at most 200 a call. Each answer has `state`, `error`, `stage`, `detail` and `percent`. A request the status route would refuse is answered in its place with `state: "error"`, `refused` (the HTTP status: 404, 409 or 400) and, when something is missing, `missing: "draft"` or `"document"`. It queues nothing, and a reader may call it. |
+| `POST /render { document, size?, place? }` | Renders a draft: 202, or 200 when it is rendered already, with the draft's hash, which the two routes above take as `draft`. The server keeps a picture's last four drafts in memory. |
+| `POST /export { format, save_to_project?, revision?, draft?, place? }` | Writes the picture as `tiff`, `tiff32`, `png`, `fits`, `xisf` or `avif`: 202 while it is made, 200 once it is. With `save_to_project`, the file goes into the Studio folder and the document's record lists it with its revision, as an export PSF Studio uploads. |
+| `GET /export` and `GET /export/file` with those fields as a query | Where an export stands, and its file. With `save_to_project`, the export is `ready` once the document's record lists it for that revision, and an export that could not be kept is an `error` with the reason. Revisions with the same pixels share one rendered file, and each is kept by its own request. |
+
+404: a document, a revision or a draft that is not there. 409: a picture
+whose stacks the server lacks. 400: a place, size or format that cannot be
+read, a revision and a draft together, or a draft's export to keep in the
+project. A reader may read, the batch status included; the draft render
+and the export are writes, which the auth middleware allows an editor and
+an editor's Studio token.
+
+A failure's text may quote a folder or a file on the server. An account
+that manages the server reads it in full. Any other account reads that the
+server could not prepare, render or keep the picture, and the full text is
+in the server's log.
+
+**Formats.** A preview is an sRGB PNG at 8 bits. An export is FITS or XISF
+as 32-bit floats in the working space, TIFF at 16 bits or as 32-bit floats
+in the working space, PNG at 16 bits, or AVIF as HDR. The server has no
+ICC profiles: PSF Studio builds its own with Little CMS, which the server
+does not link. So the server's TIFF has no profile, and the answer to the
+export says which space its values are in; PSF Studio reads it back as it
+is. The server's PNG is in sRGB, which is what a reader takes a PNG with
+no profile to be, where PSF Studio's is in Display P3 with its profile.
+
+**Cleaning up** (`studio_render/sweep.rs`). Once an hour, on the storage
+budget's timer, and when a document's store is written, the server sweeps
+the Studio cache. A document's stores other than the one its newest
+revision is prepared into go once no render has read them for an hour,
+with their sources and tool results. A rendered file nobody asked for in
+30 days goes, and a temporary file a stopped server left goes after a day.
+A deleted document's folder goes with the document, and again in each
+sweep. The storage budget culls stores, rendered files and copies of layer
+files not used in the last 15 minutes, least recently used first, after
+image previews and before stack checkpoints. A layer file is a copy only
+when the cache and the Studio folder are on different volumes.
+
+Neither the sweep nor the storage budget removes a store that a request
+waits for or a job works on, in either job, nor that store's sources, tool
+results or its document's layer files. A job also marks its store as used
+before each tool and before the render.
+
+**The web.** A project's stacks page shows the server's render of each
+document's newest revision where it showed the uploaded preview, through
+the shared preview poller, and says what the render is without. The page
+with the tree comes next.
+
+**Tried on the M 27 stacks** (2026-11-29, six inputs of 6248 × 4176, a new
+picture's default document, no tool, an Apple M-series computer): the
+picture is 6089 × 4004. Preparing the store takes about 7 s, and the store
+with its record and sources is 2.3 GB. A render from the prepared store
+takes 2 s. Peak memory of the whole run, a FITS export and a preview, is
+4.6 GB. `a_real_picture_is_prepared_and_rendered` in
+`studio_render/tests.rs` repeats it on any folder of stack files.
+
+#### Editing a picture on the web (built 2026-11-29)
+
+PSF Guard's page for a picture (`static/src/components/StudioPicture.tsx`,
+at `/studio-picture/{id}`) shows the picture's tree, the server's render
+of the selected row, and the row's controls. The owner's decisions: the
+web edits what needs no canvas tool; the tree has the rows PSF Studio's
+has, in the same order; a web edit is saved on an explicit **Save** as a
+new revision; nothing locks, and a save from an older revision gets the
+409 a save from PSF Studio gets.
+
+**The edit commands.** `crates/psf-studio-core/src/studio/edit.rs` has
+every edit the web makes, as `EditCommand`, and `apply_edits(document,
+commands)` applies them to a copy through the document's own methods:
+
+| Command | What it does |
+|---|---|
+| `set_step_setting { step, path, value }` | Sets the control at `path` of a step: see [One control schema](#one-control-schema-for-studio-and-the-web-2026-11-29). |
+| `set_step_enabled`, `set_step_opacity` | A step on or off; the opacity of a step of a layer or of the picture. |
+| `set_layer_enabled`, `set_layer_opacity`, `set_layer_blend` | A layer or a group shown, its opacity, how it blends. |
+| `add_picture_step { operation, step?, layer? }` | Adds one of `addable_picture_steps()` on top of every layer with `starting_settings`. |
+| `remove_picture_step { step }` | Removes such a step. |
+| `set_hdr`, `set_headroom`, `set_knee` | The picture's HDR switch, headroom and knee. |
+| `choose_recipe`, `choose_palette` | One of the recipes or palettes the inputs can fill. |
+| `set_range_mask { of, from?, to?, softness? }` | The numbers of a mask by brightness. |
+
+A number is held to its control's range. A command that does not apply is
+refused with the reason, and then no command of the request is applied.
+`EditCommand::from_json` refuses a command that is not in the list and
+names the commands there are and what PSF Studio edits (`EDITOR_ONLY`).
+A recipe that shows stars is refused when the picture has no stars input:
+PSF Studio adds the star removal tool and runs it.
+
+The same commands applied to the same document make the same document: a
+command that adds a step is answered with the ids it made, and applying
+it again with those ids makes the same step.
+
+PSF Studio's control socket has commands of its own for some of these
+edits (`set_step`, `set_layer`, `set_headroom`, `use_recipe`,
+`remove_step`). They also change what the window selects and start tools,
+so they still call the document's methods themselves and not
+`apply_edits`. The inspector's blend menu and its first-stretch test call
+the methods the commands use (`Document::set_layer_blend`,
+`Document::is_first_stretch`).
+
+**The routes**, in `src/server/stack_preview/studio_render/web_edit.rs`:
+
+- `GET …/{id}/tree?revision=|draft=` answers the rows of `tree_rows` with
+  every input open; the page folds an input's rows. Each row has its name
+  and words (`Row::name`, `Row::words` in `row_text.rs`, which PSF
+  Studio's tree shows too), the place the render route takes for it, and
+  what it can set: the ids of the controls it shows with their values
+  (`shown_controls`, `control_value`), its opacity and blend, the numbers
+  of its mask by brightness, the picture's HDR settings, and what PSF
+  Studio edits of it. A step whose tool the server cannot run, or has not
+  run yet, has a note. The picture's recipes and palettes are listed with
+  the one in use. 200; 404 for a picture, a revision or a draft the server
+  does not have; 400 for an id that is not one.
+- `POST …/{id}/edit { base: {revision}|{draft}, commands }` applies the
+  commands to the base and keeps the result as a draft in the store the
+  render route's drafts are in, so the render, tree and save routes take
+  its hash. It answers the hash, the commands as applied, the draft's tree
+  and the keys of the rows that changed. It saves and renders nothing: the
+  page asks the render route for the draft. 200; 400 with the reason for a
+  refused command; 404 for a draft the server has forgotten.
+- `POST …/{id}/save { draft, base_revision }` saves the draft through
+  `StudioDocuments::save` as the revision after `base_revision`, by the
+  signed-in user, with `saved_from` `PSF Guard web`
+  (`studio_documents::SAVED_FROM_WEB`). 200 with the record; 409 with the
+  record as it is when another save arrived first; 404 for a forgotten
+  draft.
+
+The tree is a read. An edit and a save are writes, which the auth
+middleware allows an editor.
+
+**A web save keeps the revision's files.** A revision lists the files it
+uses: the picture's history, the files its layers show and a file an
+editor saved. The store deletes a file no revision uses. The web page
+changes none of these files, so the save route gives the new revision the
+`files` list of the base revision, unchanged.
+`a_save_writes_the_next_revision_with_the_base_revision_s_files` holds
+this.
+
+**Drafts.** The server keeps a picture's last four drafts in memory. The
+page keeps the commands it has applied since the saved revision. When the
+server answers 404 for a draft, the page posts those commands again with
+the revision as their base, which makes the same draft under the same
+hash, and goes on.
+
+**The page.** A slider that moves sends its last value once it has rested
+for a quarter of a second, and requests go one at a time, each from the
+draft the one before made. The picture is drawn through the shared preview
+poller with a `studio_render` descriptor that names the draft and the
+place. The picture rendered before stays on screen until the new one has
+loaded. A draft that changes only layers, the picture's steps or the HDR
+settings reuses the prepared store; one that changes an input's step
+prepares the store again.
+
+#### Parity: what is guaranteed, and which tests hold it
+
+The same document must give the same pixels in PSF Studio's export and on
+the server, and nothing may be drawn differently without being listed.
+
+**Guaranteed.** On one computer and one build:
+
+- The same stacks and the same document prepare the same store: every
+  plane of every level holds the same samples, bit for bit, under the same
+  key.
+- The same store bytes, the same document, the same layer files and the
+  same tool results give the same 32-bit float output from
+  `render_document`, bit for bit, each time, with any number of threads,
+  and for any place of the tree.
+- The server writes what `render_document` returns. Its FITS export has
+  those samples, and its preview is those samples reduced by
+  `export::write_preview_of_side`.
+- Whatever the document asks for that the picture lacks is in
+  `Rendered::not_drawn`, and so in the rendered file's record: a tool that
+  has not run, a layer whose file is missing, a stretch Seiza refused, an
+  Output stretch that is a layered stretch, and a step of an operation
+  this build does not know, which a newer PSF Studio may have written.
+
+**Not guaranteed.**
+
+- *Across computers, processors or operating systems.* Another processor,
+  another set of CPU features or another system's mathematics library may
+  round differently, so a store or a render made elsewhere may differ in
+  the last bits. A store is not compared across computers; the server
+  renders from the store it prepared.
+- *Across builds.* A release that changes a picture's pixels raises
+  `psf_studio_scene::SCENE_VERSION`, or takes a Seiza release with another
+  `seiza_compose::OUTPUT_VERSION`. Both are part of a rendered file's
+  name, so the server renders the picture again.
+- *With tools of another version.* An external tool (RC-Astro's, GraXpert,
+  Seiza's models) may give another result in another version or on another
+  computer. The server runs its own tools and takes no result from PSF
+  Studio, so a picture with tool steps can differ between the two.
+- *The canvas against an export.* The canvas is Seiza's GPU render of
+  tiles held as half floats, with Output stretches and Texture resolved
+  from 64 patches until the whole-picture measure corrects them. Seiza's
+  tests hold its GPU render to its CPU render within their tolerance, the
+  parity report measures the two on a real store (7e-4 at most on
+  Sh2-157), and the correction's thresholds are 1/255 for a stretch and
+  10% for the noise. The canvas is never bit for bit the export.
+- *An export's file against the render.* A 16-bit TIFF or PNG, an AVIF and
+  an 8-bit preview quantize the samples. FITS, XISF and a 32-bit TIFF
+  hold them as they are.
+
+**The tests.**
+
+| Test | Holds |
+|---|---|
+| `rendered::tests::every_operation_of_a_document_has_a_drawing` (`crates/psf-studio-scene`) | `RENDERED` lists what a render does for each of `STEP_OPERATIONS`: drawn, prepared into the store, a tool whose result is read, or not drawn with the reason. Adding an operation to PSF Studio without an entry fails. |
+| `parity_tests::each_drawn_operation_changes_the_picture` | For each operation marked Drawn, a document with one such step renders to other bytes than with the step off, with nothing listed as not drawn. |
+| `parity_tests::a_step_that_draws_nothing_is_silent_only_when_it_is_known` | An unknown operation and a layered Output stretch are listed as not drawn. |
+| `parity_tests::every_part_of_the_document_with_everything_changes_the_picture` | One document with every drawn operation, every blend mode, a group, a group that passes through, a clipped layer, painted, shared and range masks, heals (one with a stored match), a file layer, headroom, a turned crop, and stretched and reduced stars: each part changes the picture when it is taken away. |
+| `parity_tests::the_document_with_everything_renders_to_the_pinned_bytes` | That document's render has the SHA-256 pinned for the kind of computer it runs on (`PINNED`), and a few pixels within 2e-3 on every computer. The digest changes only with a deliberate change to rendering, together with `SCENE_VERSION` or Seiza's `OUTPUT_VERSION`. |
+| `render_tests::a_render_gives_the_same_bytes_each_time`, `…_with_any_number_of_threads` | The same bytes each time, and with thread pools of one, two and seven threads. |
+| `studio_render::tests::parity_tests::the_server_renders_a_full_document_as_render_document_does` (`src/server/stack_preview`) | The server's FITS export and preview of a document with all of the above equal `render_document` called on the server's store, bit for bit, for the final picture, an input after a Linear step, a layer, a shared mask and a layer's mask. |
+| `…::a_store_prepared_twice_holds_the_same_planes` | Two preparations of the same stacks and document hold the same samples. `a_real_store_prepared_twice_holds_the_same_planes` (ignored; set `PSF_GUARD_STUDIO_RENDER_STACKS`) repeats it on real stacks and prints what differs. |
+| The scene builder's matches on `LayerSource`, `MaskRecord`, `BlendMode`, `StrokeMode` and the stage of a step | Each lists every variant, so a new one does not compile until someone decides how it is drawn. |
+
+PSF Studio's export is not run in these tests: it calls `render_document`
+with the store PSF Studio prepared, and the server's tests call the same
+function with the server's. What the two programs can still differ in is
+the store, when each prepared its own from the same stacks with tools of
+different versions.
+
+**Tried on the M 27 stacks** (2026-11-29, six inputs of 6248 × 4176, a new
+picture's default document, no tool, an Apple M-series computer): the
+server prepared the store twice in 13 s. The two stores hold the same
+samples, bit for bit, in each of their 18 planes (six inputs, each after
+background extraction, and each stretched) at each of five levels, under
+the same key, and their records are equal.
 
 ### Remote use
 
@@ -2360,7 +2718,7 @@ the stack, so there is one way to adjust and not two.
 on Lightroom's Tone Curve. Seiza's `seiza_compose::curve::ToneCurve` draws
 it; the step's settings are the curve as Seiza serializes it (`shadows`,
 `darks`, `lights`, `highlights`, `splits`, `points`, `channels`), read and
-written by `studio/app/src/tone_curve_step.rs`.
+written by `crates/psf-studio-scene/src/tone_curve_step.rs`.
 
 - **Regions:** Shadows, Darks, Lights and Highlights, each from -1 to 1,
   bend the curve within one part of the range, and three splits set where
@@ -2401,7 +2759,7 @@ of this kind, modeled on Lightroom's color panels. Seiza's
 `seiza_compose::grade` does the work on the CPU and the GPU; Studio keeps
 each control as one number in the step's settings, keyed by group and
 name (`green_hue`, `shadows_saturation`, `blending`), in
-`studio/app/src/color_steps.rs`.
+`crates/psf-studio-scene/src/color_steps.rs`.
 
 - **Color mixer:** Hue, Saturation and Luminance, each from -1 to 1, for
   red, orange, yellow, green, aqua, blue, purple and magenta. A color
@@ -2427,7 +2785,7 @@ that change the large-scale brightness of the picture and keep its fine
 detail. Seiza's `seiza_compose::multiscale` does the work on the CPU and
 the GPU as one operator with two modes; Studio keeps each control as one
 number in the step's settings (`amount`, `starts_at`, `scale`, `detail`,
-`into_headroom`), in `studio/app/src/multiscale_step.rs`.
+`into_headroom`), in `crates/psf-studio-scene/src/multiscale_step.rs`.
 
 - **Multiscale HDR:** where the large-scale brightness is above **Starts
   at** (0 to 0.98, default 0.6), it moves by **Amount** (0 to 1, default
@@ -2672,18 +3030,71 @@ and not the picture itself.
 
 ### One tree
 
-The left pane is one tree, in the order the picture is made:
+The left pane is one tree. Since 2026-11-29 the whole tree reads bottom to
+top, as a layer panel does, under one rule: **a row uses everything below
+it.** `tree_rows` in `studio/place.rs` gives the rows in the order they are
+on screen, and the app's tree, its tests and the control socket's `tree`
+all read that one list. Top to bottom:
 
-1. **Inputs.** Each input, with the steps that apply to it indented under
-   it: its own steps, and the shared steps it has no own step in place of.
-   A shared step's row reads “every input”; an own step's reads “Ha only.”
-   An input's steps are folded away until a person opens them or selects
-   one.
+1. **Picture.** The final picture; the Finish steps of a document from
+   before steps on the picture were layers, the last to run on top; then a
+   row for the combined picture, right above the layers it combines.
 2. **Combine.** The layers, top first. An edit that belongs to one layer
    (an adjustment or a heal) is indented under that layer and reads
-   “Ha as gold only.” An adjustment layer sits between layers and reads
-   “every layer beneath.” Then a row for the combined picture.
-3. **Finish.** Steps on the whole picture, then the final picture.
+   “Ha as gold only”; a layer's edits are listed with the last to run on
+   top. An adjustment layer sits between layers and reads “every layer
+   beneath.”
+3. **Masks.** Between the layers they limit and the inputs they are made
+   from, which is where the rule puts them. A layer panel keeps a mask
+   beside its layer; these rows are that list gathered in one place, so
+   they stay next to the layers and not under the inputs.
+4. **Stars and lines.** The stars and the lines the tools took out of the
+   inputs, each a group as an input is. The bottom row of such a group
+   says what was taken from which input: “Stars from Ha”, “Line from
+   OIII” (`stack_label`). This part starts open; a person can fold it, and
+   the choice lasts while the window does, as an input's fold does
+   (`TreeFolds`).
+   They are listed above the inputs, because a row uses the rows below
+   it and these are made from the inputs.
+5. **Inputs.** Each input is a group. Its own row (`Row::Input`) is the
+   input as the layers receive it: after every step of its own that is on
+   (`Place::InputResult`). Its steps follow, the last to run on top: its
+   own steps, and the shared steps it has no own step in place of. A
+   shared step's row reads “every input”; an own step's reads “Ha only.”
+   Its bottom row, **Stack** (`Row::InputStack`), is the channel stack
+   before any step. Stack has no switch and cannot be moved or removed:
+   every step of the group starts from it. Its inspector shows what is
+   known of the file (`prepare::stack_facts`); the input's own row is
+   about the input as a whole: where it goes, its tools and the steps to
+   add. An input's steps and its Stack are folded away until a person
+   opens them or selects one.
+
+A new step or layer runs after the ones its group has, so its row appears
+at the top of the group, and the selection moves to it.
+
+**Setup is not in this order.** It draws nothing, so it is not a row that
+uses the rows below it. Its row is fixed at the foot of the pane and does
+not scroll with the tree.
+
+A selection stored before the Stack row existed, `{"input": "ha"}`, still
+reads as the head of the input's group, which now shows the input after
+its steps. A pane pinned to an input as stacked,
+`{"input": {"channel": "ha", "after": null}}`, still shows the stack.
+
+Two other orders were considered and rejected:
+
+- **Inputs top to bottom, layers bottom to top.** This is what the tree
+  had until 2026-11-29, with each input's steps turned over on 2026-11-28.
+  The tree then read downward from the inputs to the layers, upward within
+  the layers, and downward again to the final picture. A person had to
+  know which part they were in to know which way “above” ran.
+- **Everything top to bottom**, the first row first and the final picture
+  last. One rule, but the layers would read against every layer panel a
+  person knows, where the layer drawn last is on top.
+
+Reading everything bottom to top keeps the layer panel's order and gives
+the rest of the tree the same one. Its cost is that Setup, where a person
+starts, is no longer the first row, which is why Setup left the order.
 
 A person selects a `Row`. The right pane shows that row's controls, and
 starts with the row's name and one line that says what the row applies to.
@@ -2767,7 +3178,7 @@ gray, white where the layer applies, as the compositor applies it: the
 layer's own painted strokes with their blur, times its shared mask, times
 the painted and shared masks of the layer it is clipped to. The pane draws
 it with the compositor itself, as one white layer over black with the same
-mask entries the layer has (`Subject::LayerMask`, in `panes.rs`), so the
+mask entries the layer has (`Subject::LayerMask`, in `psf-studio-scene`'s `scene.rs`), so the
 canvas and the engine agree and a clip is drawn as the product it is. A
 brightness range follows the picture beneath the layer and is not drawn in
 this view; the pane's "Not drawn" note lists it. **Picture** in the row's
@@ -2803,8 +3214,11 @@ A canvas pane shows a `Place`: the result up to and including a row. A
 pane follows the selected row unless it is pinned, so there is one choice
 to make, not one for what to edit and another for what to look at.
 
-- An input row shows the input as stacked; a step row shows the input
-  after that step.
+- An input's own row shows the input after every step of its own that is
+  on (`Place::InputResult`); a step row shows the input after that step;
+  the input's Stack row shows it as stacked (`Place::Input` with no step).
+  An input with no steps is drawn the same on its own row and on Stack.
+  The row before an input's own row, for a before and after, is its Stack.
 - A layer row shows the stack up to that layer, or that layer alone.
   **Show: Stack | Only**, first in the layer's inspector, chooses which.
   A layer of one input shown alone is drawn in gray at full strength,
@@ -3178,6 +3592,77 @@ Layered, HDR. PSF Guard's previews and color builds are SDR, so
 `StackStretchRequest::config()` runs a Layered, HDR model with a headroom
 of 0, as the canvas does with HDR off.
 
+### One control schema for Studio and the web (2026-11-29)
+
+The controls a person sets without a canvas tool are listed once, in
+`crates/psf-studio-core/src/studio/controls.rs`. PSF Studio's inspector
+and PSF Guard's page for a picture both read it, so a control has one
+label and one range.
+
+- `step_controls(operation)` lists an operation's controls, or says why it
+  has none (`StepControls::NoControls`). A control has an id, the key path
+  of its setting (as `step_setting` takes one), a label, a heading, a kind
+  and the conditions it is shown under.
+- The kinds are a slider (`min`, `max`, `step`, the decimals and unit its
+  value is shown with, whether it moves by ratio, whether it is a
+  percentage), a choice (its values and labels) and a switch.
+- A control is shown when every one of its conditions holds: another
+  control of the step has, or has not, one of some values; a slider is
+  above a value; a switch is on; the picture is HDR; the step is its
+  input's first Stretch step. A choice can have conditions too: a layered
+  stretch is offered only for an input's first Stretch step.
+- `layer_controls()`, `opacity_control()`, `picture_controls()` and
+  `range_mask_controls()` list a layer's controls, a step's opacity, the
+  picture's HDR controls and the numbers of a mask by brightness.
+- `shown_controls(operation, settings, context)` gives the controls a step
+  shows now, `control_value` the value each shows, and `set_control` the
+  step's settings after one is set. `set_control` writes a setting as the
+  inspector's sliders write it: a stretch of another kind starts with that
+  kind's values, a generalized hyperbolic stretch stays in the order Seiza
+  asks for, a Deconvolution step is written whole, and the narrowband
+  balance starts with Seiza's values when it is turned on.
+
+The tables PSF Studio's sliders read are in the same file and nowhere
+else: `STRETCHES`, `stretch_settings`, `amount_range`, `BALANCE_CONTROLS`,
+`DECONVOLUTION_SETTINGS`, `COLOR_STRATEGIES`, `CURVE_CHANNELS`,
+`MIXER_GROUPS`, `GRADING_GROUPS`, `HEADROOM`, `HDR_KNEE`, the range mask's
+limits, and `PICTURE_STEPS`. `psf-studio-scene` re-exports them under the
+names the inspector used, so the inspector's code did not change where it
+reads a table. Where Seiza has a table of its own (Tone and color, the
+color mixer and grading, the multiscale steps, a tone curve's regions),
+the schema is built from Seiza's and holds no copy. Background
+extraction's method and model settings come from
+`psf_studio_core::background_method`.
+
+No label changed. The inspector's labels that were written in its own
+code (Opacity, Blend, Channels, Sky floor, the core compression's Amount,
+Threshold and Size, and From, To and Softness) are now read from the
+schema, with the same words.
+
+`every_operation_has_controls_or_a_reason_for_none` fails when an
+operation of `STEP_OPERATIONS` has neither controls nor a reason, and
+`a_new_step_s_values_are_within_their_sliders` when a new step's value is
+outside its slider.
+
+The web reads the schema from `static/src/generated/stepControls.json`,
+which `src/web_step_defaults.rs` writes from `control_schema()` with the
+step defaults file. `the_committed_step_controls_match_the_core` fails
+when the committed file differs, and the same command rewrites both:
+
+```bash
+PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults
+```
+
+The frontend reads the file only through `static/src/api/stepControls.ts`.
+The server lists, for each row, the ids of the controls the row shows and
+their values; the page draws each from its entry in the file and does not
+evaluate the conditions. To give a step a control, add it to
+`step_controls`, teach `set_control` how the setting is written if it is
+not a plain value at its key path, and rewrite the file. Do not write a
+label or a range in the inspector or in a component.
+
+The schema has no color control. A layer's color is set in PSF Studio.
+
 ### Output stretches (2026-11-26)
 
 PSF Guard's output stretches stretch the combined picture, after the
@@ -3395,6 +3880,32 @@ takes about 8 ms on the render thread, down from about 64 ms when every
 patch uploaded them again and the thread waited for the copy. Set
 `PSF_STUDIO_TIMING` to print where an edit's time goes.
 
+**The tile cache keeps what a frame needs.** The GPU keeps at most 2 GB of
+tiles. A tile takes 0.5 MB for each band at 16 bits and 1 MB at 32 bits, so
+a picture with 30 bands on a 32-bit canvas has room for 68 tiles, fewer
+than a large window shows with the ring of tiles around it. Until
+2026-11-29 the cache dropped any tile not drawn in the current frame when
+it was over its budget, including tiles the same frame had asked for. The
+ring was then loaded and dropped without end, and a sampling whose tiles
+were dropped before it drew them took a minute or never completed: the
+activity mark listed a changing number of tiles loading and "sampling the
+picture for the histogram". `studio/render/src/plan.rs` now sorts each
+frame's tiles:
+
+- The cache never drops a tile the frame needs: the visible tiles, their
+  coarser fallback, the tiles a sampling holds and the preview's. They may
+  take the cache over its budget. A sampling holds the tiles of the next
+  patches it reads, 16 at most, until it has drawn them.
+- The ring past the view's edge is loaded only while the needed tiles
+  leave room for it in the budget, and is the last thing dropped.
+- Every other tile is dropped first, least recently drawn first.
+
+The activity mark lists the tiles still loading by what waits for them: the
+canvas, the sampling of the picture, the histogram, the loupe or a preview.
+While the histogram waits, its line and the inspector show how many patches
+are read, or that the canvas is not drawing. Set `PSF_STUDIO_TILE_CACHE_MB`
+to try the canvas with a smaller cache.
+
 **Scenes off the UI thread.** An edit hands a copy of the document to the
 scene thread and returns at once. That thread makes each band's stretch
 analysis, a layered stretch's maps, Texture's noise measure and the output
@@ -3432,6 +3943,112 @@ no seams. A cropped picture ends at the crop: smoothing and heals near
 its edge see the picture reflected there, not the document beyond it,
 which the automatic crop leaves out because some input does not cover it.
 
+An export takes nothing from the canvas. `render_document` in
+`crates/psf-studio-scene` (`render`) opens the store, builds the scene and
+renders it on the export's thread, so an export is the same whatever the
+canvas shows and however long the picture has been open. Everything the
+picture's steps read of the image is measured from the whole image, on the
+CPU:
+
+- Each band's stretch analysis reads an even sample of the band over the
+  region every input covers, about 600,000 samples, of which Seiza
+  analyses at most 300,000. A layered stretch's maps and the narrowband
+  balance read the store's quarter-resolution level.
+- The planes worked out from the image (luminance, the fine blur, reduced
+  and stretched stars) are worked out before the render: the scene is
+  built, the planes it waits for are worked out, and it is built again
+  until it waits for none. The render fails with a message when that does
+  not settle in eight rounds.
+- An Output stretch resolved from the picture reads every pixel of the
+  picture beneath it, inside the crop. Seiza analyses at most 300,000
+  samples of them, every `n`-th pixel in reading order. Texture's noise is
+  Seiza's `luminance_noise` of the same pixels. An Output stretch with
+  layers above it reads every pixel of what is beneath it.
+- The results of tools after the Linear stage and the files of file
+  layers are read from disk. The render runs no tool.
+
+The canvas resolves the same stretches from 64 patches of 128 pixels,
+which it reads back from the GPU: fast enough to follow a slider. See
+“The canvas corrects itself from the whole picture”.
+
+What the document asks for and the picture does not have is returned by
+name: a tool that has not run, a layer whose file is missing, a stretch
+Seiza refused. The export ends with “Exported M 27.tif, without Noise
+reduction (not run).”, so a file is never silently a different picture.
+
+The same store and the same document give the same samples, bit for bit,
+on one computer and one build, with any number of threads: Seiza renders
+in tiles whose pixels do not depend on the thread that renders them, and
+every measure reads its samples in a fixed order. The crate's tests render
+a document twice and with thread pools of one, two and seven threads and
+compare the bytes.
+
+Tried on an M 27 picture of 6089 × 4004 pixels (2026-11-29, six inputs,
+stretched planes kept in the store): the render takes 6 s, and the file
+is identical, sample for sample, to the export of the build before this
+change. With an automatic Output stretch and a Tone step with Texture at
+0.5 added, it takes 9 s and differs from that build's export by 0.0038 on
+average and 0.0085 at the 99.9th percentile, because the stretch and the
+noise are now measured from the whole picture.
+
+**The canvas corrects itself from the whole picture.** The canvas keeps
+its fast samples while a person edits. Once the picture and its steps
+have stayed as they are for 0.7 s, Studio measures the whole picture in
+the background (`studio/app/src/exact_resolve.rs`): the shared crate
+renders the picture beneath the steps on the CPU and resolves the same
+Output stretches and Texture's noise from every pixel. It then compares
+the two:
+
+- two resolutions of a stretch, by the largest difference between what
+  they give for 4,096 grays from 0 to 1;
+- two measures of the noise, by their difference as a share of the whole
+  picture's.
+
+When a stretch differs by more than 1/255, one step of an 8-bit display,
+or the noise by more than 10%, the canvas draws with the whole picture's
+values. They stay until the sampled picture or a step of the picture
+changes, so the canvas does not go back and forth. Otherwise the canvas
+keeps what the patches gave and nothing on screen changes. A measure for a
+picture that has changed since is stopped. The control socket's
+`resolve_parity` reports the last comparison. Not corrected yet: an Output
+stretch with layers above it, whose canvas samples are already rendered on
+the CPU, at the patches.
+
+A measure belongs to what was measured: the sampled picture, the
+picture's steps and the bands' samples. Which rows the panes show is not
+part of it, so selecting another row does not render the whole picture
+again. Studio keeps the measures of the last four pictures:
+
+- When the panes change, a thread builds their scenes from the patches and
+  from the kept measure and compares the two. This takes milliseconds, and
+  the activity mark says “comparing the patches with the whole picture's
+  measure”.
+- Panes compared before, such as a row selected a second time, need no
+  thread: the kept comparison stands.
+- The whole picture is rendered again only when a pane asks for a resolve
+  the kept measure lacks, such as the chain of Output stretches up to a
+  step no pane showed before. What that render gives is added to the kept
+  measure.
+- A picture returned to, as after Undo, is compared with its kept measure.
+
+**A sampling that the GPU does not return stops.** The canvas reads each
+sampling's patches back from the GPU. A readback that fails is drawn
+again; after three failures in a row, or three waits of 10 s with no
+answer, the sampling stops (`Sampled::Failed` in
+`studio/render/src/renderer.rs`) and the render thread draws nothing more
+for it. The activity mark then reads **Not up to date** with the reason,
+the histogram's note says why it is of the picture before the last
+change, and the control socket's state lists it in `sampling_failed`. A
+change to the picture starts a new sampling.
+
+**More sampled stretches than the sampler keeps.** The scene worker
+samples what is beneath each Output stretch that has layers above it, one
+sampling at a time, and keeps the last eight samplings for a picture
+returned to. The scenes' chains hold the samples a document draws with
+now, however many, and the worker asks them first. A document with more
+than eight such stretches therefore settles; before, it sampled its first
+stretch again once the ninth was done, and never stopped.
+
 The two renders of one picture must agree. Seiza's tests hold its GPU
 render to its CPU render. `psf-studio --parity-report <file>` also checks
 them on a real store: once the canvas has sampled the picture, it writes
@@ -3455,7 +4072,7 @@ canvas's working-space values without one.
 the description of a picture (`Picture`: layers reading inputs through
 transfers, masks, heals and Finish steps), its tiled CPU render, and its
 GPU render with the shaders. PSF Studio keeps its own view of a document
-(`studio/app/src/canvas.rs`): layers that name a band and a stretch the
+(`crates/psf-studio-scene/src/canvas.rs`): layers that name a band and a stretch the
 document resolves later. Once each band's stretch is known, Studio turns
 that view into a Seiza `Picture`, with each stretch as a Seiza transfer.
 The canvas (`studio/render`) chooses and uploads tiles, draws each pane
@@ -3464,6 +4081,87 @@ presents. An export and the parity report render the same `Picture` with
 Seiza's CPU render. Studio has no shaders or CPU render of its own. Until
 a Seiza release has `seiza-compose`, Studio's workspace pins Seiza to the
 pull request's commit.
+
+**One piece of code builds the picture.** `crates/psf-studio-scene` holds
+what turns a document and its tile store into a Seiza `Picture`. PSF
+Studio's workspace and PSF Guard's workspace both build the crate, so PSF
+Guard's server can render a Studio picture with the code PSF Studio's
+export uses. It has:
+
+- the scene a view of a document becomes (`scene`): layers, masks, heals,
+  steps, and what is left out by name;
+- the Seiza picture a scene becomes (`canvas`);
+- a store's bands and their stretches, and the store as the source Seiza's
+  CPU render reads (`store_tiles`);
+- the planes worked out from the whole image (`derived`);
+- each step's settings as Seiza's types (`output_stretch`, `tone_step`,
+  `tone_curve_step`, `color_steps`, `multiscale_step`);
+- a document rendered from its store on the calling thread, with every
+  stretch resolved from the whole image (`render`): what PSF Studio's
+  export and PSF Guard's server call;
+- the image a late tool takes and the result it leaves (`late_tools`);
+- a layer's image file as planes (`file_layers`);
+- an export's region, file name, written file and preview (`export`);
+- the samples the stretches are resolved from, worked out on the CPU
+  (`sampling`);
+- the tile pyramid and the source of tiles (`tiles`).
+
+The crate depends on no window toolkit: not GPUI, not a windowing crate,
+not `studio/render` and not `studio/color`. Seiza's GPU compositor needs no
+window, so the crate's `gpu` feature may turn it on; PSF Studio does, and
+PSF Guard builds the crate without it. `scripts/check-studio-scene-deps.sh`
+checks the rule.
+
+PSF Studio's app keeps what needs a window or a person: the GPUI panes,
+the canvas and its samples read back from the GPU, the threads that build
+scenes and work out planes while a person edits, and the ICC profiles a
+TIFF and a PNG embed, which `studio/color` builds with Little CMS. The
+export's pixels come from `render_document`, and so does the image a late
+tool takes.
+
+Three more pieces moved from the app into the shared crates on 2026-11-29,
+so PSF Guard's server runs them too:
+
+- `late_tools::run_step` renders the image one late tool takes, runs the
+  tool on a tool host (`psf_studio_core::tools::host::ToolHost`: this
+  computer's tools in PSF Studio, the server's workers in PSF Guard) and
+  keeps the result beside the store. PSF Studio's Run tools calls it for
+  each step of `late_tools::to_run`. The app's own `run_step` is gone.
+- `export::write_file` writes a rendered picture in each export format,
+  one channel for a gray picture where the format has one. The caller
+  passes a function that builds a space's ICC profile, or none.
+  `export::save_hdr_avif` writes the HDR AVIF, behind the crate's `avif`
+  feature, which both programs turn on.
+- `prepare::planned_key` in `psf-studio-core` gives the parts of a store's
+  key that are known before color calibration runs. It is built from the
+  helpers `prepare_store` builds the key with, so the two cannot differ.
+
+A late tool's result is named by what it depends on: the versions of what
+renders the tool's image (`SCENE_VERSION` and
+`seiza_compose::OUTPUT_VERSION`), the store's key, which says what the
+store was prepared from, the document up to the step, and the tool. The
+name does not hold the store file's size and modification time, nor what a
+file layer records of the computer it was added on: the path of the file it
+follows and that file's modification time
+(`late_tools::without_machine_paths`). A file layer's content, its SHA-256
+and size, stays in the name. So a server's copy of a store and of a
+document gives a result the same name.
+
+A result under one of the three earlier names
+(`LateStep::identity_before_versions`, `LateStep::identity_with_paths`,
+`LateStep::earlier_identity`) is read only while the two versions are the
+ones such results were made at (`late_tools::EARLIER_VERSIONS`). Those
+names do not record the versions, so after a release that raises either
+version the tool runs again.
+
+The name does not record whether an earlier tool's result or a layer's
+file was there when the tool's image was rendered. So `run_step` keeps a
+result only of the step's whole input: when the image is without a tool's
+result or a layer's file (`Rendered::awaited`), the tool does not run and
+the error lists what is missing (`NotRun::Incomplete`). PSF Studio's Run
+tools shows that error. PSF Guard's server stops at the first tool it has
+no worker for and lists each later tool with the tool it waits for
+(`late_tools::unavailable_in_order`).
 
 **One renderer, not two.** PSF Guard's color previews and PSF Studio must
 end up drawing a picture the same way. Seiza's `combine_*` functions now
@@ -3943,8 +4641,9 @@ The rules that keep it so:
 - **Setup is part of the workspace, not a page.** A separate Setup page
   was built first and dropped the same day: it hid the tree, so a person
   lost sight of what they were building. What goes where is shown in the
-  tree and the inspector, and since 2026-11-27 also in Setup, the first
-  row of the tree, which covers the canvas but leaves the tree in view.
+  tree and the inspector, and since 2026-11-27 also in Setup, a row of the
+  tree's pane (fixed at its foot since 2026-11-29), which covers the
+  canvas but leaves the tree in view.
 - **Routes are read from the layers.** Where an input goes is read from
   the layers as they are (`Document::routes`), however they were made.
   No plan is stored beside them, so there is no state in which a document
@@ -4391,7 +5090,9 @@ opening.
   runs: registration, the document's tools and deconvolutions on this
   computer, background extraction, continuum subtraction and the layered
   stretches. The colors stay uncalibrated, with a note that says why.
-- **Shared code.** `crates/psf-studio-core` holds what both programs run:
+- **Shared code.** `crates/psf-studio-scene` holds what turns a document
+  and its store into the Seiza picture that is drawn; see “Where the code
+  lives”. `crates/psf-studio-core` holds what both programs run:
   the document model and tile store, image steps, frame reading
   (`image_io`), the color steps (registration, background extraction,
   display stretches, continuum fits, the filter classifier), registered
@@ -4885,7 +5586,9 @@ Gaps to fix, roughly in the order they got in the way:
   junction, until Use Studio's result. Choosing a server target and
   signing in from Studio were built later the same day (“What is built,
   and how it differs”). Setup was built the same evening as the user
-  chose: **Setup** is the first row of the tree, and choosing it covers
+  chose: **Setup** is a row of the tree's pane (the first row then; fixed
+  at the foot of the pane since 2026-11-29, see “One tree”), and choosing
+  it covers
   the canvas, not the tree, with the recipes that fit (the one the layers
   started from marked), each input's tools and where it goes (with **Add
   to**), and a card per top-level part with its blend, palette slots,

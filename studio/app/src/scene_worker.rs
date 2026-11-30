@@ -13,6 +13,7 @@ use super::{picture_patches, CanvasHandle, PictureRequest, Scene};
 use crate::output_stretch::ResolvedChains;
 use crate::store_tiles::{BandState, BandStretch, Bands};
 use crate::studio_model::{Document, Place};
+use psf_studio_scene::sampling::{balance_id, balance_quarter, sample_patches};
 use seiza_stretch::StretchModel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
@@ -60,6 +61,12 @@ struct Pending {
     building: bool,
 }
 
+impl Pending {
+    fn busy(&self) -> bool {
+        self.job.is_some() || self.building || self.outcome.is_some()
+    }
+}
+
 /// The thread that builds scenes, and what passes between it and the UI.
 pub(super) struct SceneWorker {
     shared: Arc<(Mutex<Pending>, Condvar)>,
@@ -67,7 +74,15 @@ pub(super) struct SceneWorker {
     /// What the worker resolved in the background, for scenes built
     /// elsewhere: a sampling, an export, a tool's image.
     published: Arc<Mutex<crate::output_stretch::Resolved>>,
+    /// What the whole picture gave for one sampling of it, which the
+    /// scenes are drawn with in place of that sampling's patches: see
+    /// `exact_resolve.rs`.
+    exact: ExactSlot,
 }
+
+/// The whole picture's values the scenes are drawn with, when there are
+/// any.
+type ExactSlot = Arc<Mutex<Option<Arc<crate::output_stretch::ExactPicture>>>>;
 
 /// Samples of the picture beneath output stretches that have other layers
 /// above them, rendered on the CPU at the patches the canvas samples, one
@@ -78,6 +93,12 @@ struct BeneathSampler {
     /// Set when a sampling is done, until the UI rebuilds the scenes.
     fresh: std::sync::atomic::AtomicBool,
 }
+
+/// How many samplings the sampler keeps after the scenes have taken them,
+/// so a picture returned to, as after Undo, is not sampled again. What a
+/// document draws with now is held by the scenes' chains
+/// ([`beneath_in_hand`]), however many samplings that is.
+const SAMPLINGS_KEPT: usize = 8;
 
 #[derive(Default)]
 struct BeneathState {
@@ -105,6 +126,15 @@ impl BeneathSampler {
             .iter()
             .find(|(known, _)| *known == id)
             .map(|(_, samples)| samples.clone())
+    }
+
+    /// Keeps the samples of `id`, now done, and notes that the scenes are
+    /// to be built again with them.
+    fn finished(&self, id: u64, samples: Vec<f32>) {
+        let mut state = self.state.lock().expect("beneath samples");
+        state.ready.insert(0, (id, Arc::new(samples)));
+        state.ready.truncate(SAMPLINGS_KEPT);
+        self.fresh.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// Starts sampling `job`, or keeps it to start next: the newest asked
@@ -138,12 +168,10 @@ impl BeneathSampler {
                     started.elapsed().as_secs_f64() * 1e3
                 );
             }
-            let mut state = self.state.lock().expect("beneath samples");
             if let Some(samples) = samples {
-                state.ready.insert(0, (id, Arc::new(samples)));
-                state.ready.truncate(8);
-                self.fresh.store(true, std::sync::atomic::Ordering::Release);
+                self.finished(id, samples);
             }
+            let mut state = self.state.lock().expect("beneath samples");
             match state.queued.take() {
                 Some(next) => {
                     state.running = Some(next.id);
@@ -158,57 +186,34 @@ impl BeneathSampler {
     }
 }
 
-/// `picture` at `patches`, rendered on the CPU from the store: red, green
-/// and blue interleaved, patch after patch, as the canvas samples them.
-/// `None` when the store cannot be read.
-fn sample_patches(
-    picture: &seiza_compose::picture::Picture,
-    store: &std::path::Path,
-    planes: Vec<Arc<crate::derived::DerivedPlane>>,
-    patches: &[[u32; 2]],
-    size: u32,
-) -> Option<Vec<f32>> {
-    use seiza_compose::render::{render_image, RenderOptions};
-    let (tiles, _) = crate::store_tiles::open_store(store).ok()?;
-    let source = crate::store_tiles::StoreSource::new(tiles).with_planes(planes);
-    let size = size as usize;
-    let mut samples = Vec::with_capacity(patches.len() * size * size * 3);
-    for origin in patches {
-        let region = seiza_compose::ReferenceRegion {
-            x: origin[0] as usize,
-            y: origin[1] as usize,
-            width: size,
-            height: size,
-        };
-        let image = render_image(picture, &source, region, &RenderOptions::default()).ok()?;
-        if image.channels == 3 {
-            samples.extend_from_slice(&image.data);
-        } else {
-            samples.extend(image.data.iter().flat_map(|value| [*value; 3]));
-        }
-    }
-    Some(samples)
-}
-
 impl SceneWorker {
     pub fn start(canvas: CanvasHandle) -> Self {
         let shared = Arc::new((Mutex::new(Pending::default()), Condvar::new()));
         let worker = shared.clone();
         let beneath = Arc::new(BeneathSampler::default());
         let published = Arc::new(Mutex::new(crate::output_stretch::Resolved::default()));
+        let exact = ExactSlot::default();
         std::thread::Builder::new()
             .name("scenes".into())
             .spawn({
                 let beneath = beneath.clone();
                 let published = published.clone();
-                move || run(&worker, &canvas, &beneath, &published)
+                let exact = exact.clone();
+                move || run(&worker, &canvas, &beneath, &published, &exact)
             })
             .expect("spawning the scene worker");
         Self {
             shared,
             beneath,
             published,
+            exact,
         }
+    }
+
+    /// Draws the scenes built from now on with `exact` in place of what
+    /// the patches of its sampling give.
+    pub fn set_exact(&self, exact: Option<Arc<crate::output_stretch::ExactPicture>>) {
+        *self.exact.lock().expect("exact values") = exact;
     }
 
     /// What the worker resolved in the background, as it was last.
@@ -231,10 +236,11 @@ impl SceneWorker {
         wake.notify_one();
     }
 
-    /// Whether a request waits or is being built.
+    /// Whether a request waits or is being built, or the UI thread has not
+    /// yet taken what the last one asks for: until it has, it does not
+    /// know which samplings the scenes wait for.
     pub fn busy(&self) -> bool {
-        let pending = self.shared.0.lock().expect("scene worker");
-        pending.job.is_some() || pending.building
+        self.shared.0.lock().expect("scene worker").busy()
     }
 
     /// What the worker last built, once.
@@ -302,6 +308,7 @@ fn run(
     canvas: &CanvasHandle,
     beneath: &Arc<BeneathSampler>,
     published: &Mutex<crate::output_stretch::Resolved>,
+    exact: &ExactSlot,
 ) {
     let mut caches = Caches {
         final_peak: 1.0,
@@ -324,6 +331,7 @@ fn run(
         // store the canvas no longer shows.
         let superseded = || shared.0.lock().expect("scene worker").job.is_some();
         caches.follow_generations(job.bands_generation, job.source_generation);
+        caches.chains.exact = exact.lock().expect("exact values").clone();
         prepare_beneath(&job, &mut caches, beneath);
         prepare_balance(&job, &mut caches, beneath);
         *published.lock().expect("published") = caches.chains.resolved();
@@ -354,42 +362,7 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
     let Some(store) = job.store.clone() else {
         return;
     };
-    let layers = job.document.layers();
-    for (at, layer) in layers.iter().enumerate() {
-        let Some(step) = layer.source.adjustment_step() else {
-            continue;
-        };
-        if !wanted.contains(&step.id) {
-            continue;
-        }
-        let needs = match &step.kind {
-            crate::studio_model::StepKind::Operation { settings, .. } => {
-                crate::output_stretch::config_of(settings)
-                    .is_some_and(|config| crate::output_stretch::needs_samples(&config))
-            }
-            _ => false,
-        };
-        if !needs {
-            continue;
-        }
-        // What is beneath it: the layers up to the one below it, or in a
-        // group its members up to the one below it.
-        let Some(below) = at
-            .checked_sub(1)
-            .filter(|below| layers[*below].group == layer.group)
-        else {
-            continue;
-        };
-        let subject = match layer.group {
-            Some(_) => crate::studio_model::Subject::MembersUpTo(layers[below].id),
-            None => crate::studio_model::Subject::LayersUpTo(layers[below].id),
-        };
-        let view = crate::studio_model::View {
-            subject,
-            up_to: crate::studio_model::UpTo::EndOf(crate::studio_model::StageKind::Combine),
-            stretch: crate::studio_model::DisplayStretch::Document,
-            own_until: None,
-        };
+    for (step, view) in psf_studio_scene::render::beneath_views(&job.document) {
         let (mut beneath, states) = scene(
             &job.document,
             &job.band_info,
@@ -420,23 +393,46 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         );
         std::hash::Hash::hash(&beneath.finish_words(), &mut hasher);
         let id = std::hash::Hasher::finish(&hasher);
-        match sampler.ready(id) {
-            Some(samples) => {
-                caches.chains.beneath.insert(step.id, (id, samples));
-            }
-            None => {
-                let (patches, size) = picture_patches(patch_rect(job));
-                let picture = beneath.picture(&[]);
-                let planes = job.planes.clone();
-                sampler.request(BeneathJob {
-                    id,
-                    work: Box::new(move || {
-                        sample_patches(&picture, &store, planes, &patches, size)
-                    }),
-                });
-                return;
-            }
+        if !beneath_in_hand(&mut caches.chains, sampler, step, id) {
+            let (patches, size) = picture_patches(patch_rect(job));
+            let picture = beneath.picture(&[]);
+            let planes = job.planes.clone();
+            sampler.request(BeneathJob {
+                id,
+                work: Box::new(move || sample_patches(&picture, &store, planes, &patches, size)),
+            });
+            return;
         }
+    }
+}
+
+/// Whether the chains hold the samples of sampling `id` for the stretch
+/// `step`, taking them from the sampler when it has them. When neither
+/// has them, the sampling is yet to be done.
+///
+/// The chains are asked first. The sampler keeps only the last few
+/// samplings, so a document with more stretches than that would otherwise
+/// find its first sampling gone, sample it again, build the scenes again
+/// and never settle.
+fn beneath_in_hand(
+    chains: &mut ResolvedChains,
+    sampler: &BeneathSampler,
+    step: uuid::Uuid,
+    id: u64,
+) -> bool {
+    if chains
+        .beneath
+        .get(&step)
+        .is_some_and(|(known, _)| *known == id)
+    {
+        return true;
+    }
+    match sampler.ready(id) {
+        Some(samples) => {
+            chains.beneath.insert(step, (id, samples));
+            true
+        }
+        None => false,
     }
 }
 
@@ -479,16 +475,7 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         return;
     }
     if let Some(found) = sampler.ready(id) {
-        // Background then midtone for each balanced band, NaN for one
-        // left as it is.
-        let list = source
-            .channels
-            .iter()
-            .zip(found.chunks(2))
-            .skip(1)
-            .filter(|(_, curve)| curve.iter().all(|value| value.is_finite()))
-            .map(|((band, _), curve)| (*band, curve[0], curve[1]))
-            .collect();
+        let list = psf_studio_scene::render::balance_curves(&source.channels, &found);
         caches.chains.balance = Some((source.id, list));
         caches.balance_id = Some(id);
         return;
@@ -514,53 +501,6 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         id,
         work: Box::new(move || balance_quarter(&reads, width, height, &options)),
     });
-}
-
-/// The id of a narrowband balance resolved from `source` with the bands'
-/// samples of `bands_generation`.
-fn balance_id(source: u64, bands_generation: u64) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    std::hash::Hash::hash(&(source, bands_generation), &mut hasher);
-    std::hash::Hasher::finish(&hasher)
-}
-
-/// The narrowband balance of H-alpha, OIII and maybe SII, each at a quarter
-/// of the resolution through its stretch: for each band, the background
-/// and midtone of its curve, or NaN for a band left as it is.
-fn balance_quarter(
-    reads: &[(Vec<f32>, seiza_compose::picture::Transfer)],
-    width: usize,
-    height: usize,
-    options: &seiza_compose::NarrowbandBalanceOptions,
-) -> Option<Vec<f32>> {
-    let pixels = width * height;
-    let mut data = vec![0.0_f32; pixels * 3];
-    for (channel, (quarter, transfer)) in reads.iter().enumerate().take(3) {
-        for (at, value) in quarter.iter().enumerate().take(pixels) {
-            // Each sample where it is at full resolution, for a layered
-            // stretch's maps.
-            let (x, y) = ((at % width) as i64 * 4 + 2, (at / width) as i64 * 4 + 2);
-            let mut sample = [*value];
-            transfer.apply_guided(&mut sample, [x, y], 1, &|_| None);
-            data[at * 3 + channel] = if sample[0].is_finite() {
-                sample[0].clamp(0.0, 1.0)
-            } else {
-                f32::NAN
-            };
-        }
-    }
-    let mut image = seiza_compose::LinearImage::new(width, height, 3, data).ok()?;
-    let report = seiza_compose::balance_narrowband(&mut image, options).ok()?;
-    Some(
-        report
-            .channels
-            .iter()
-            .flat_map(|channel| match (channel.background, channel.midtone) {
-                (Some(background), Some(midtone)) => [background as f32, midtone as f32],
-                _ => [f32::NAN; 2],
-            })
-            .collect(),
-    )
 }
 
 /// The scenes of `job`'s places, written to the canvas with the samplings
@@ -731,6 +671,60 @@ fn picture_request(job: &SceneJob, caches: &mut Caches) -> Option<Option<Arc<Pic
 mod tests {
     use super::*;
 
+    /// Studio is not idle between the worker finishing scenes and the UI
+    /// thread learning which samplings they ask for.
+    #[test]
+    fn the_worker_is_busy_until_its_outcome_is_taken() {
+        let mut pending = Pending::default();
+        assert!(!pending.busy());
+        pending.building = true;
+        assert!(pending.busy());
+        pending.building = false;
+        pending.outcome = Some(SceneOutcome::default());
+        assert!(pending.busy());
+        pending.outcome.take();
+        assert!(!pending.busy());
+    }
+
+    /// A document with more stretches sampled from beneath than the
+    /// sampler keeps settles: each is sampled once, and a job that finds
+    /// every sampling in hand asks for none. `prepare_beneath` asks for
+    /// the first sampling not in hand and stops, and a sampling that
+    /// finishes builds the scenes again.
+    #[test]
+    fn more_samplings_than_the_sampler_keeps_settle() {
+        let steps: Vec<(uuid::Uuid, u64)> = (0..SAMPLINGS_KEPT as u64 + 4)
+            .map(|id| (uuid::Uuid::new_v4(), 100 + id))
+            .collect();
+        let sampler = BeneathSampler::default();
+        let mut chains = ResolvedChains::default();
+        let mut sampled = 0;
+        let mut settled = false;
+        for _job in 0..steps.len() * 4 {
+            let waiting = steps
+                .iter()
+                .find(|(step, id)| !beneath_in_hand(&mut chains, &sampler, *step, *id));
+            match waiting {
+                // The sampler's thread samples it, and the scenes are
+                // built again.
+                Some((_, id)) => {
+                    sampler.finished(*id, vec![0.0; 3]);
+                    sampled += 1;
+                }
+                None => {
+                    settled = true;
+                    break;
+                }
+            }
+        }
+        assert!(settled, "still sampling after {sampled} samplings");
+        assert_eq!(sampled, steps.len());
+        assert_eq!(chains.beneath.len(), steps.len());
+        // A stretch whose picture beneath changed is sampled again.
+        let (step, id) = steps[0];
+        assert!(!beneath_in_hand(&mut chains, &sampler, step, id + 1_000));
+    }
+
     /// New samples of the bands make the analyses and the balance again;
     /// a new store also drops the balance and the samples beneath
     /// stretches, which are of the store before.
@@ -758,36 +752,5 @@ mod tests {
         assert!(caches.chains.beneath.is_empty());
         // The balance's id differs for the samples of each generation.
         assert_ne!(balance_id(3, 0), balance_id(3, 1));
-    }
-
-    /// H-alpha bright, OIII faint: OIII gets a curve, through each band's
-    /// transfer, and H-alpha, the reference, none.
-    #[test]
-    fn the_balance_is_resolved_from_the_stretched_quarters() {
-        let (width, height) = (120, 90);
-        let plane = |level: f32, gain: f32| -> Vec<f32> {
-            (0..width * height)
-                .map(|at| {
-                    let (x, y) = ((at % width) as f32, (at / width) as f32);
-                    let wave = ((x * 0.09).sin() * (y * 0.07).cos()).max(0.0);
-                    level + gain * wave + ((at * 7919) % 97) as f32 / 97.0 * 0.01
-                })
-                .collect()
-        };
-        let identity = seiza_compose::picture::Transfer::identity();
-        let reads = vec![
-            (plane(0.15, 0.6), identity.clone()),
-            (plane(0.1, 0.15), identity.clone()),
-        ];
-        let options = seiza_compose::NarrowbandBalanceOptions {
-            has_sii: false,
-            ..Default::default()
-        };
-        let curves = balance_quarter(&reads, width, height, &options).unwrap();
-        assert!(curves[0].is_nan() && curves[1].is_nan(), "{curves:?}");
-        assert!(
-            curves[2].is_finite() && curves[3] > 0.0 && curves[3] < 0.5,
-            "{curves:?}"
-        );
     }
 }

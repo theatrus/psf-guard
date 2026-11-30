@@ -37,6 +37,7 @@ mod resume;
 pub mod snr;
 pub mod stack_image;
 pub mod stretch;
+pub mod studio_render;
 pub mod wbpp_stacks;
 
 use crate::concurrency::Stop;
@@ -1161,6 +1162,8 @@ pub struct StackPreviewManager {
     /// Splits of one-shot-color stacks a person started by choosing a mode,
     /// and the projects whose build is publishing its cards.
     osc_splits: osc_bands::OscSplitLine,
+    /// PSF Studio pictures the server prepares and renders.
+    pub(crate) studio_renders: studio_render::StudioRenderLine,
     /// The longest the next turn is kept for a person's re-apply that has
     /// not joined the line yet, once that turn holds anything up.
     turn_held_for: std::time::Duration,
@@ -1184,6 +1187,7 @@ impl StackPreviewManager {
             yielded: Mutex::new(HashSet::new()),
             preparing: build_set::PreparationLine::default(),
             osc_splits: osc_bands::OscSplitLine::default(),
+            studio_renders: studio_render::StudioRenderLine::default(),
             turn_held_for: reapply::TURN_HELD_FOR,
         }
     }
@@ -1334,6 +1338,10 @@ impl StackPreviewManager {
         if self.osc_splits.stop(job_id) {
             return true;
         }
+        // So do a Studio picture's preparation and its render.
+        if self.studio_renders.stop(job_id) {
+            return true;
+        }
         // A build that has ended has nothing to stop, though its flag may
         // not be forgotten yet.
         if matches!(
@@ -1380,6 +1388,12 @@ impl StackPreviewManager {
         // A build still waiting sees it at once and leaves the line.
         self.line.changed();
         true
+    }
+
+    /// The Studio pictures the server prepares or renders, and the ones
+    /// that wait, for the job line.
+    pub fn studio_rows(&self) -> Vec<studio_render::StudioRow> {
+        self.studio_renders.rows()
     }
 
     /// The splits of one-shot-color stacks that run now, for the job line.

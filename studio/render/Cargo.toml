@@ -12,6 +12,8 @@ bytemuck.workspace = true
 half = "2"
 # Seiza's compositor draws the canvas.
 seiza-compose.workspace = true
+# The tile pyramid and the source of tiles, shared with PSF Guard's server.
+psf-studio-scene = { path = "../../crates/psf-studio-scene" }
 
 [dev-dependencies]
 # Checks the shaders in tests, as wgpu does when the canvas starts.

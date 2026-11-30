@@ -6,14 +6,19 @@
 //! layer, and a row is moved by dragging it. An adjustment dropped on a
 //! layer becomes that layer's own; dropped between layers, it changes every
 //! layer beneath it.
+//!
+//! The whole tree reads the same way, bottom to top: a row uses everything
+//! below it. The final picture is at the top, then the layers, the masks,
+//! the inputs and the stars taken out of the inputs. In every group the
+//! step that runs last is on top. `tree_rows` in the core gives the rows in
+//! that order, and [`Studio::tree`] draws them from it. Setup is not part
+//! of that order: its row is fixed at the foot of the pane.
 
-use super::panes::{
-    counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, STRETCHES, TEXT,
-};
+use super::panes::{counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::Studio;
 use crate::studio_model::{
-    channel_label, input_steps, palettes_for, LayerRecord, LayerSource, Row, StageKind, StepKind,
-    StepRecord,
+    channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
+    StepKind, StepRecord, TreeRow, TreeSection,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, DragMoveEvent, SharedString, Window};
 use uuid::Uuid;
@@ -185,108 +190,126 @@ impl Studio {
 
     // ---- inputs ---------------------------------------------------------
 
-    /// The rows of the inputs, or of the stars the tools took out of them.
-    fn input_rows(&self, stars: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
-        let to_run = self.inputs_to_run();
-        for (index, channel) in self.document.channels().into_iter().enumerate() {
-            if channel.contains('@') != stars {
-                continue;
-            }
-            let label = channel_label(&channel);
-            // An input's steps are folded away until a person opens them or
-            // selects one, so the layers stay in sight.
-            let selected_here = matches!(
-                &self.selected,
-                Row::Input(own) | Row::InputStep { channel: own, .. } if *own == channel
-            );
-            let folded = !selected_here && !self.unfolded.contains(&channel);
-            let steps = input_steps(&self.document, &channel);
-            let fold = {
-                let channel = channel.clone();
-                div()
-                    .id(("fold", index))
-                    .w(px(14.0))
-                    .text_color(rgb(QUIET))
-                    .child(if folded { "▸" } else { "▾" })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.unfolded.remove(&channel) {
-                            this.unfolded.insert(channel.clone());
-                        }
-                        cx.stop_propagation();
-                        cx.notify();
-                    }))
-            };
-            rows.push(
-                self.tree_row(("input", index), Row::Input(channel.clone()), 0.0, cx)
-                    .child(fold)
-                    .child(Self::named(label.clone(), {
-                        let mut words = match self.goes_to(&channel) {
-                            Some(goes) => format!("{} {goes}", counted(steps.len(), "step")),
-                            None => format!("{} · not used", counted(steps.len(), "step")),
-                        };
-                        // Its tools changed since the store was prepared.
-                        if to_run.contains(&channel) {
-                            words.push_str(" · tools not run");
-                        }
-                        words
-                    }))
-                    .into_any_element(),
-            );
-            if folded {
-                continue;
-            }
-            // The steps are listed as the layers are: the first to run at
-            // the bottom, each later step above the one it follows.
-            for (at, listed) in steps.into_iter().enumerate().rev() {
-                let Some((stage, step)) = self.document.step(listed.id) else {
-                    continue;
-                };
-                let id = listed.id;
-                let mut applies_to = if let Some(group) = self.group_applies_to(step) {
-                    group
-                } else if listed.shared {
-                    "every input".to_string()
-                } else {
-                    format!("{label} only")
-                };
-                // Which stretch a Stretch step is, so two of them are told
-                // apart.
-                if let Some((_, stretch)) = super::panes::stretch_model(step)
-                    .and_then(|model| serde_json::to_value(model).ok())
-                    .and_then(|model| {
-                        let kind = model["type"].as_str()?.to_string();
-                        STRETCHES.iter().find(|(name, _)| *name == kind)
-                    })
-                {
-                    applies_to = format!("{stretch} · {applies_to}");
-                }
-                let row = Row::InputStep {
-                    channel: channel.clone(),
-                    step: id,
-                };
-                let enabled = step.enabled;
-                rows.push(
-                    self.tree_row(("input-step", index * 64 + at), row, CHILD_INDENT, cx)
-                        .child(Self::child_mark())
-                        .child(Self::named(
-                            step.kind.name().to_string(),
-                            self.step_words(stage, step, applies_to),
-                        ))
-                        .child(Self::switch(
-                            ("input-step-on", index * 64 + at),
-                            enabled,
-                            ("on", "off"),
-                            cx,
-                            move |this| {
-                                this.document.set_step_enabled(id, !enabled);
-                            },
-                        ))
-                        .into_any_element(),
-                );
-            }
+    /// The head of an input's group: the input as the layers receive it,
+    /// with the mark that folds its steps and its stack away.
+    fn input_row(&self, channel: &str, to_run: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let index = self.channel_index(channel);
+        let steps = input_steps(&self.document, channel).len();
+        // An input's steps are folded away until a person opens them or
+        // selects one, so the layers stay in sight.
+        let folded = !self.folds.input_is_open(channel, &self.selected);
+        let fold = {
+            let channel = channel.to_string();
+            div()
+                .id(("fold", index))
+                .w(px(14.0))
+                .text_color(rgb(QUIET))
+                .child(if folded { "▸" } else { "▾" })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.folds.toggle_input(&channel);
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        let mut words = match self.goes_to(channel) {
+            Some(goes) => format!("{} {goes}", counted(steps, "step")),
+            None => format!("{} · not used", counted(steps, "step")),
+        };
+        // Its tools changed since the store was prepared.
+        if to_run.iter().any(|input| input == channel) {
+            words.push_str(" · tools not run");
         }
-        rows
+        self.tree_row(("input", index), Row::Input(channel.to_string()), 0.0, cx)
+            .child(fold)
+            .child(Self::named(channel_label(channel), words))
+            .into_any_element()
+    }
+
+    /// Where `channel` is among the document's inputs, for its rows' ids.
+    fn channel_index(&self, channel: &str) -> usize {
+        self.document
+            .channels()
+            .iter()
+            .position(|own| own == channel)
+            .unwrap_or(0)
+    }
+
+    /// One step of an input, in its group.
+    fn input_step_row(
+        &self,
+        channel: &str,
+        id: Uuid,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (stage, step) = self.document.step(id)?;
+        let listed = input_steps(&self.document, channel);
+        let at = listed.iter().position(|listed| listed.id == id)?;
+        // What it applies to, and which stretch a Stretch step is: the
+        // core crate's words, which PSF Guard's web page shows too.
+        let applies_to = crate::studio_model::input_step_applies_to(&self.document, channel, step);
+        let row = Row::InputStep {
+            channel: channel.to_string(),
+            step: id,
+        };
+        let enabled = step.enabled;
+        let key = self.channel_index(channel) * 64 + at;
+        Some(
+            self.tree_row(("input-step", key), row, CHILD_INDENT, cx)
+                .child(Self::child_mark())
+                .child(Self::named(
+                    step.kind.name().to_string(),
+                    self.step_words(stage, step, applies_to),
+                ))
+                .child(Self::switch(
+                    ("input-step-on", key),
+                    enabled,
+                    ("on", "off"),
+                    cx,
+                    move |this| {
+                        this.document.set_step_enabled(id, !enabled);
+                    },
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// The bottom row of an input's group: the input before any step. It
+    /// has no switch and is not moved or removed: every step of the group
+    /// starts from it.
+    fn input_stack_row(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
+        let row = Row::InputStack(channel.to_string());
+        self.tree_row(
+            ("input-stack", self.channel_index(channel)),
+            row.clone(),
+            CHILD_INDENT,
+            cx,
+        )
+        .child(Self::child_mark())
+        .child(Self::named(
+            row.name(&self.document).unwrap_or_default(),
+            row.words(&self.document),
+        ))
+        .into_any_element()
+    }
+
+    /// The rows of the inputs, or of the stars and lines the tools took out
+    /// of them, as `rows` lists them.
+    fn input_rows(
+        &self,
+        rows: &[TreeRow],
+        section: TreeSection,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let to_run = self.inputs_to_run();
+        rows.iter()
+            .filter(|listed| listed.section == section)
+            .filter_map(|listed| match &listed.row {
+                Row::Input(channel) => Some(self.input_row(channel, &to_run, cx)),
+                Row::InputStep { channel, step } => self.input_step_row(channel, *step, cx),
+                Row::InputStack(channel) => Some(self.input_stack_row(channel, cx)),
+                _ => None,
+            })
+            .collect()
     }
 
     // ---- layers ---------------------------------------------------------
@@ -574,42 +597,13 @@ impl Studio {
             .into_any_element()
     }
 
-    /// The layer a clipped layer is clipped to: the nearest layer beneath
-    /// it in the same group that is not clipped and not an adjustment.
-    fn clipped_to(&self, index: usize) -> Option<&LayerRecord> {
-        let layers = self.document.layers();
-        let layer = layers.get(index).filter(|layer| layer.clipped)?;
-        layers[..index]
-            .iter()
-            .rev()
-            .filter(|other| other.group == layer.group)
-            .find(|other| !other.clipped && !other.source.is_adjustment())
-    }
-
     fn layer_row(&self, index: usize, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
         let id = layer.id;
         let visible = layer.visible;
         let is_adjustment = layer.source.is_adjustment();
         let is_group = layer.source == LayerSource::Group;
-        let in_group = layer.group.is_some();
-        let mut words = Vec::new();
-        if is_group {
-            words.push(format!(
-                "group of {}",
-                counted(self.document.group_members(id).count(), "layer")
-            ));
-        }
-        words.push(if is_adjustment && in_group {
-            "every member beneath".to_string()
-        } else if is_adjustment {
-            "every layer beneath".to_string()
-        } else {
-            format!("{} · {:.0}%", layer.blend, layer.opacity * 100.0)
-        });
-        if let Some(base) = self.clipped_to(index) {
-            words.push(format!("clipped to {}", base.name));
-        }
-        words.extend(mask_words(&self.document, &layer.mask));
+        // The core crate's words, which PSF Guard's web page shows too.
+        let words = crate::studio_model::layer_words(&self.document, layer);
         let name = layer.name.clone();
         let label: SharedString = name.clone().into();
         // A member is indented once for each group it is in.
@@ -635,7 +629,7 @@ impl Studio {
             .when(is_group, |row| {
                 row.child(div().w(px(14.0)).text_color(rgb(QUIET)).child("▾"))
             })
-            .child(Self::named(name, words.join(" · ")))
+            .child(Self::named(name, words))
             .child(Self::eye(
                 ("layer-shown", index),
                 visible,
@@ -811,59 +805,111 @@ impl Studio {
             .into_any_element()
     }
 
-    fn layer_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The gaps beneath the layer at `index`, where a dragged row can be
+    /// dropped: inside each group the layer closes, innermost first, and
+    /// outside them all at the bottom of the stack or of a top-level group.
+    fn slots_beneath(&self, index: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let layers = self.document.layers();
-        let mut rows = vec![self.drop_slot(layers.len(), None, cx)];
-        // The top layer is listed first, as layer lists are read. A group
-        // is above its members, so its members follow it, indented.
-        for (index, layer) in layers.iter().enumerate().rev() {
-            rows.push(self.layer_row(index, layer, cx));
-            for (at, step) in layer.steps.iter().enumerate() {
-                rows.push(self.layer_step_row(index * 64 + at, layer, step, cx));
-                let indent = (self.document.ancestors(layer.id).len() + 2) as f32 * CHILD_INDENT;
-                rows.extend(self.stars_row(step, indent, 1000 + index * 64 + at, cx));
-            }
-            // The groups this row is in, or is, outermost first.
-            let mut around = self.document.ancestors(layer.id);
-            if layer.source == LayerSource::Group {
-                around.push(layer.id);
-            }
-            // The groups the layer beneath is in too.
-            let below: Vec<Uuid> = index
-                .checked_sub(1)
-                .map(|below| self.document.ancestors(layers[below].id))
-                .unwrap_or_default();
-            // Beneath this row, inside each group it closes, innermost
-            // first, and outside them all at the bottom of the stack or of
-            // a top-level group.
-            let mut outside = true;
-            for group in around.iter().rev() {
-                rows.push(self.drop_slot(index, Some(*group), cx));
-                if below.contains(group) {
-                    outside = false;
-                    break;
-                }
-            }
-            if outside {
-                rows.push(self.drop_slot(index, None, cx));
+        let layer = &layers[index];
+        let mut slots = Vec::new();
+        // The groups this row is in, or is, outermost first.
+        let mut around = self.document.ancestors(layer.id);
+        if layer.source == LayerSource::Group {
+            around.push(layer.id);
+        }
+        // The groups the layer beneath is in too.
+        let below: Vec<Uuid> = index
+            .checked_sub(1)
+            .map(|below| self.document.ancestors(layers[below].id))
+            .unwrap_or_default();
+        let mut outside = true;
+        for group in around.iter().rev() {
+            slots.push(self.drop_slot(index, Some(*group), cx));
+            if below.contains(group) {
+                outside = false;
+                break;
             }
         }
-        rows
+        if outside {
+            slots.push(self.drop_slot(index, None, cx));
+        }
+        slots
     }
 
-    /// The document's masks, each a row of its own. First the masks layers
+    /// The layers as `rows` lists them: the top layer first, as layer lists
+    /// are read, each followed by its own edits with the last to run on
+    /// top. A group is above its members, so its members follow it,
+    /// indented.
+    fn layer_rows(&self, rows: &[TreeRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let layers = self.document.layers();
+        let mut drawn = vec![self.drop_slot(layers.len(), None, cx)];
+        // The layer whose rows are being drawn: the gaps beneath it follow
+        // its last own edit.
+        let mut open: Option<usize> = None;
+        for listed in rows
+            .iter()
+            .filter(|listed| listed.section == TreeSection::Layers)
+        {
+            match &listed.row {
+                Row::Layer(id) => {
+                    if let Some(above) = open.take() {
+                        drawn.extend(self.slots_beneath(above, cx));
+                    }
+                    let Some(index) = layers.iter().position(|layer| layer.id == *id) else {
+                        continue;
+                    };
+                    drawn.push(self.layer_row(index, &layers[index], cx));
+                    open = Some(index);
+                }
+                Row::LayerStep { layer, step } => {
+                    let found = layers
+                        .iter()
+                        .enumerate()
+                        .find(|(_, own)| own.id == *layer)
+                        .and_then(|(index, own)| {
+                            let at = own.steps.iter().position(|own| own.id == *step)?;
+                            Some((index, own, at))
+                        });
+                    let Some((index, layer, at)) = found else {
+                        continue;
+                    };
+                    let step = &layer.steps[at];
+                    drawn.push(self.layer_step_row(index * 64 + at, layer, step, cx));
+                    let indent =
+                        (self.document.ancestors(layer.id).len() + 2) as f32 * CHILD_INDENT;
+                    drawn.extend(self.stars_row(step, indent, 1000 + index * 64 + at, cx));
+                }
+                _ => {}
+            }
+        }
+        if let Some(above) = open {
+            drawn.extend(self.slots_beneath(above, cx));
+        }
+        drawn
+    }
+
+    /// The document's masks, each a row of its own, between the layers
+    /// they limit and the inputs they are made from. First the masks layers
     /// share: such a mask is changed in one place, for every layer behind
     /// it. Then every layer or group a mask limits, by its own mask or by
     /// the mask of the layer it is clipped to: selecting the row shows
     /// that mask in gray.
-    fn mask_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn mask_rows(&self, listed: &[TreeRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let listed: Vec<&Row> = listed
+            .iter()
+            .filter(|listed| listed.section == TreeSection::Masks)
+            .map(|listed| &listed.row)
+            .collect();
         let masks = self.document.masks();
         let limited = crate::studio_model::layer_masks(&self.document);
-        if masks.is_empty() && limited.is_empty() {
+        if listed.is_empty() {
             return Vec::new();
         }
         let mut rows = vec![Self::heading("Masks").into_any_element()];
         for (index, mask) in masks.iter().enumerate() {
+            if !listed.contains(&&Row::Mask(mask.id)) {
+                continue;
+            }
             let mut words = vec![format!(
                 "shared by {}",
                 counted(self.document.layers_using_mask(mask.id).count(), "layer")
@@ -879,6 +925,9 @@ impl Studio {
             );
         }
         for (index, mask) in limited.iter().enumerate() {
+            if !listed.contains(&&Row::LayerMask(mask.layer)) {
+                continue;
+            }
             // A clipped layer is marked as the stack marks a row that
             // belongs to the row beneath it.
             let mark = if mask.clip.is_some() { "↳" } else { "◐" };
@@ -894,6 +943,97 @@ impl Studio {
 
     // ---- the pane -------------------------------------------------------
 
+    /// The head of the Stars and lines part, which folds. The part starts
+    /// open, and a person's choice lasts while the window does.
+    fn stars_head(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        div()
+            .id("stars-head")
+            .flex()
+            .gap_1()
+            .pt_2()
+            .text_xs()
+            .text_color(rgb(QUIET))
+            .cursor_pointer()
+            // The part stays open while a row of it is selected, so the
+            // arrow follows what is listed.
+            .child(if self.folds.stars_are_folded(&self.selected) {
+                "▸"
+            } else {
+                "▾"
+            })
+            .child("Stars and lines")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.folds.stars_folded = !this.folds.stars_folded;
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    /// The rows of the final picture, as `rows` lists them: the final
+    /// picture, the steps on the combined picture with the last to run on
+    /// top, and the layers combined.
+    fn picture_rows(&self, rows: &[TreeRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let finish = &self.document.stage(StageKind::Finish).steps;
+        let mut drawn = Vec::new();
+        for listed in rows
+            .iter()
+            .filter(|listed| listed.section == TreeSection::Picture)
+        {
+            match &listed.row {
+                Row::Final => drawn.push(
+                    self.tree_row("final", Row::Final, 0.0, cx)
+                        .child(Self::named(
+                            Row::Final.name(&self.document).unwrap_or_default(),
+                            Row::Final.words(&self.document),
+                        ))
+                        .into_any_element(),
+                ),
+                // Steps on the picture are adjustment layers; a document
+                // from before them may still have Finish steps.
+                Row::Finish(id) => {
+                    let Some(index) = finish.iter().position(|step| step.id == *id) else {
+                        continue;
+                    };
+                    let step = &finish[index];
+                    let (id, enabled) = (step.id, step.enabled);
+                    drawn.push(
+                        self.tree_row(("finish", index), Row::Finish(id), CHILD_INDENT, cx)
+                            .child(Self::child_mark())
+                            .child(Self::named(
+                                step.kind.name().to_string(),
+                                self.step_words(
+                                    StageKind::Finish,
+                                    step,
+                                    "the whole picture".to_string(),
+                                ),
+                            ))
+                            .child(Self::switch(
+                                ("finish-on", index),
+                                enabled,
+                                ("on", "off"),
+                                cx,
+                                move |this| {
+                                    this.document.set_step_enabled(id, !enabled);
+                                },
+                            ))
+                            .into_any_element(),
+                    );
+                    drawn.extend(self.stars_row(step, 2.0 * CHILD_INDENT, index, cx));
+                }
+                Row::Combined => drawn.push(
+                    self.tree_row("combined", Row::Combined, 0.0, cx)
+                        .child(Self::named(
+                            Row::Combined.name(&self.document).unwrap_or_default(),
+                            Row::Combined.words(&self.document),
+                        ))
+                        .into_any_element(),
+                ),
+                _ => {}
+            }
+        }
+        drawn
+    }
+
     pub(super) fn tree(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = palettes_for(&self.document.channels())
             .into_iter()
@@ -901,93 +1041,59 @@ impl Studio {
             .map_or("layers, top first".to_string(), |palette| {
                 format!("{} · layers, top first", palette.name)
             });
-        let finish = self
-            .document
-            .stage(StageKind::Finish)
-            .steps
-            .iter()
-            .enumerate()
-            .flat_map(|(index, step)| {
-                let id = step.id;
-                let enabled = step.enabled;
-                let row = self
-                    .tree_row(("finish", index), Row::Finish(id), 0.0, cx)
-                    .child(Self::named(
-                        step.kind.name().to_string(),
-                        self.step_words(StageKind::Finish, step, "the whole picture".to_string()),
-                    ))
-                    .child(Self::switch(
-                        ("finish-on", index),
-                        enabled,
-                        ("on", "off"),
-                        cx,
-                        move |this| {
-                            this.document.set_step_enabled(id, !enabled);
-                        },
-                    ))
-                    .into_any_element();
-                std::iter::once(row).chain(self.stars_row(step, CHILD_INDENT, index, cx))
-            })
-            .collect::<Vec<_>>();
-        div()
+        // Every row in the order it is on screen, top first.
+        let rows = tree_rows(&self.document, &self.selected, &self.folds);
+        let flow = div()
             .id("tree")
-            .flex_none()
-            .w(px(self.tree_width))
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_1()
             .p_3()
-            .bg(rgb(PANE))
-            .child(self.setup_row(cx))
-            .child(Self::heading("Inputs"))
-            .children(self.input_rows(false, cx))
+            .child(Self::heading("Picture"))
+            .children(self.picture_rows(&rows, cx))
+            .child(self.parts_bar(format!("Combine · {palette}"), cx))
+            .children(self.layer_rows(&rows, cx))
+            .children(self.mask_rows(&rows, cx))
+            .child(div().mt_2().h(px(1.0)).bg(rgb(CONTROL)))
+            // The stars and lines are taken out of the inputs, so they are
+            // listed above them.
             .when(
                 self.document.channels().iter().any(|c| c.contains('@')),
                 |tree| {
-                    tree.child(
-                        self.section("stars", "Stars and lines", false, cx, |this, cx| {
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .children(this.input_rows(true, cx))
-                        }),
-                    )
+                    tree.child(self.stars_head(cx)).children(self.input_rows(
+                        &rows,
+                        TreeSection::Stars,
+                        cx,
+                    ))
                 },
             )
-            .child(self.parts_bar(format!("Combine · {palette}"), cx))
-            .children(self.layer_rows(cx))
-            .children(self.mask_rows(cx))
-            // The picture's own rows are set apart from the layers and the
-            // masks over them by a rule and a heading: a mask's row and
-            // these look alike otherwise.
-            .child(div().mt_2().h(px(1.0)).bg(rgb(CONTROL)))
-            .child(Self::heading("Picture"))
-            .child(
-                self.tree_row("combined", Row::Combined, 0.0, cx)
-                    .child(Self::named(
-                        "Combined",
-                        if finish.is_empty() {
-                            "every layer"
-                        } else {
-                            "every layer, before Finish"
-                        },
-                    )),
-            )
-            // Steps on the picture are adjustment layers; a document from
-            // before them may still have Finish steps.
-            .when(!finish.is_empty(), |tree| {
-                tree.child(Self::heading("Finish")).children(finish)
-            })
-            .child(
-                self.tree_row("final", Row::Final, 0.0, cx)
-                    .child(Self::named("Final picture", "every step")),
-            )
+            .child(Self::heading("Inputs"))
+            .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
-            }))
+            }));
+        // Setup draws nothing, so it is not a row of the order above: it
+        // stays at the foot of the pane while the rows scroll.
+        div()
+            .flex_none()
+            .w(px(self.tree_width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(PANE))
+            .child(flow)
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(rgb(CONTROL))
+                    .child(self.setup_row(cx)),
+            )
     }
 
     /// The document's edits, oldest first, as the History panel lists them:
@@ -1026,5 +1132,169 @@ impl Studio {
             .children(Self::help(
                 "Click an edit to see the picture after it. The edits after it stay, dimmed, until you make a new one.",
             ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio_model::{stack_label, stack_words};
+    use crate::studio_model::{Document, TreeFolds};
+
+    fn document(inputs: &[&str]) -> Document {
+        let names: Vec<String> = inputs.iter().map(|input| input.to_string()).collect();
+        super::super::panes::flow_document(&names)
+    }
+
+    fn operation(name: &str) -> StepRecord {
+        StepRecord::new(StepKind::Operation {
+            operation: name.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: serde_json::json!({}),
+        })
+    }
+
+    /// The rows the tree draws, top of the screen first.
+    fn on_screen(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<Row> {
+        tree_rows(document, selected, folds)
+            .into_iter()
+            .map(|listed| listed.row)
+            .collect()
+    }
+
+    #[test]
+    fn a_new_picture_lists_the_final_picture_first_and_the_inputs_last() {
+        let document = document(&["ha", "oiii", "sii", "ha@stars"]);
+        // The tree as a window first shows it: nothing opened or folded.
+        let rows = on_screen(&document, &Row::Final, &TreeFolds::default());
+        let mut expected = vec![Row::Final, Row::Combined];
+        // The layer drawn last is listed first.
+        expected.extend(
+            document
+                .layers()
+                .iter()
+                .rev()
+                .map(|layer| Row::Layer(layer.id)),
+        );
+        expected.extend(
+            crate::studio_model::layer_masks(&document)
+                .iter()
+                .map(|mask| Row::LayerMask(mask.layer)),
+        );
+        // The stars' part starts open, above the inputs it is taken from.
+        expected.push(Row::Input("ha@stars".to_string()));
+        expected.extend(["ha", "oiii", "sii"].map(|input| Row::Input(input.to_string())));
+        assert_eq!(rows, expected);
+        // Setup is not one of the rows: it is fixed at the foot of the pane.
+        assert_eq!(stack_words("ha"), "as stacked, before any step");
+    }
+
+    #[test]
+    fn a_selected_input_is_open_down_to_its_stack() {
+        let document = document(&["ha", "oiii", "sii"]);
+        let selected = Row::Input("oiii".to_string());
+        let rows = on_screen(&document, &selected, &TreeFolds::default());
+        let head = rows.iter().position(|row| *row == selected).unwrap();
+        let steps = input_steps(&document, "oiii");
+        assert!(!steps.is_empty());
+        // Right under the input's row is its last step, and its first step
+        // is right above its stack.
+        assert_eq!(
+            rows[head + 1],
+            Row::InputStep {
+                channel: "oiii".to_string(),
+                step: steps.last().unwrap().id
+            }
+        );
+        assert_eq!(
+            rows[head + steps.len()],
+            Row::InputStep {
+                channel: "oiii".to_string(),
+                step: steps[0].id
+            }
+        );
+        assert_eq!(
+            rows[head + steps.len() + 1],
+            Row::InputStack("oiii".to_string())
+        );
+    }
+
+    #[test]
+    fn a_new_step_is_listed_at_the_top_of_its_group() {
+        let mut document = document(&["ha", "oiii", "sii"]);
+        let folds = TreeFolds::default();
+
+        // A layer's own edit, added after the one it has.
+        let layer = document.layers()[0].id;
+        let first = operation("Curves");
+        let second = operation("Tone and color");
+        let (first_id, second_id) = (first.id, second.id);
+        document.insert_layer_step(layer, first).unwrap();
+        document.insert_layer_step(layer, second).unwrap();
+        let rows = on_screen(&document, &Row::Final, &folds);
+        let at = rows
+            .iter()
+            .position(|row| *row == Row::Layer(layer))
+            .unwrap();
+        assert_eq!(
+            rows[at + 1..at + 3],
+            [
+                Row::LayerStep {
+                    layer,
+                    step: second_id
+                },
+                Row::LayerStep {
+                    layer,
+                    step: first_id
+                }
+            ]
+        );
+
+        // A step on the picture is a layer on top of every layer.
+        let added = document.add_picture_step(operation("Curves"));
+        let rows = on_screen(&document, &Row::Final, &folds);
+        let combined = rows.iter().position(|row| *row == Row::Combined).unwrap();
+        assert_eq!(rows[combined + 1], Row::Layer(added));
+
+        // A second Stretch of an input runs after its first, so it is
+        // listed right under the input's row.
+        let stretches = &document.stage(StageKind::Stretch).steps;
+        let own = stretches
+            .iter()
+            .position(|step| step.band.as_deref() == Some("ha"))
+            .unwrap();
+        let again = StepRecord::new(stretches[own].kind.clone()).for_band("ha");
+        let again_id = again.id;
+        document
+            .insert_step(StageKind::Stretch, own + 1, again)
+            .unwrap();
+        let selected = Row::InputStep {
+            channel: "ha".to_string(),
+            step: again_id,
+        };
+        let rows = on_screen(&document, &selected, &folds);
+        let head = rows
+            .iter()
+            .position(|row| *row == Row::Input("ha".to_string()))
+            .unwrap();
+        assert_eq!(rows[head + 1], selected);
+    }
+
+    #[test]
+    fn the_stars_part_starts_open_and_can_be_folded() {
+        let document = document(&["ha", "oiii", "sii", "ha@stars"]);
+        let stars = Row::Input("ha@stars".to_string());
+        let mut folds = TreeFolds::default();
+        assert!(!folds.stars_folded);
+        assert!(on_screen(&document, &Row::Final, &folds).contains(&stars));
+        // Folding it is kept until it is opened again.
+        folds.stars_folded = true;
+        assert!(!on_screen(&document, &Row::Final, &folds).contains(&stars));
+        // The stars' own bottom row says what it is.
+        assert_eq!(stack_label("ha@stars"), "Stars from Ha");
+        assert_eq!(
+            stack_words("ha@stars"),
+            "as the star removal took them out of Ha"
+        );
     }
 }

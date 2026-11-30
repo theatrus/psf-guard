@@ -1,0 +1,748 @@
+//! Tests of a picture's tree and of the edits made on the web: a server
+//! with one database and a Studio document saved to it. The picture
+//! records no stacks, so nothing here prepares or renders.
+
+use std::sync::Arc;
+
+use axum::extract::{Extension, Path as RoutePath, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
+use super::picture::{self, Draft};
+use super::web_edit::{self, Base, EditRequest, SaveRequest, TreeQuery};
+use crate::auth_registry::{AccessRole, TokenScope};
+use crate::server::auth::RequestAccess;
+use crate::server::database_context::DatabaseContext;
+use crate::server::extract::DbContext;
+use crate::server::handlers::AppError;
+use crate::server::state::AppState;
+use crate::studio::{tree_rows, Document, Row, TreeFolds};
+use crate::studio_documents::{
+    FileUse, NewDocument, Saved, StudioDocuments, HISTORY_ROLE, SAVED_FROM_WEB,
+};
+use psf_studio_core::color::StackColorRole;
+
+struct Server {
+    _temp: tempfile::TempDir,
+    state: Arc<AppState>,
+    ctx: Arc<DatabaseContext>,
+}
+
+/// A new picture of H-alpha and OIII, as PSF Studio starts one.
+fn document() -> Document {
+    psf_studio_core::prepare::new_document("M 27", &[StackColorRole::Ha, StackColorRole::Oiii])
+        .unwrap()
+}
+
+/// Keeps `bytes` as a file of the store, and returns its hash.
+fn put_file(store: &StudioDocuments, bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let sha: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let incoming = store.incoming_file().unwrap();
+    std::fs::write(&incoming, bytes).unwrap();
+    store.keep_file(&incoming, &sha).unwrap();
+    sha
+}
+
+async fn body_json(response: Response) -> Value {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+/// The status a result is answered with.
+fn code<T>(result: Result<T, AppError>) -> StatusCode {
+    match result {
+        Ok(_) => StatusCode::OK,
+        Err(error) => error.into_response().status(),
+    }
+}
+
+impl Server {
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(AppState::new_for_test(
+            rusqlite::Connection::open_in_memory().unwrap(),
+        ));
+        state.set_registry_path(Some(temp.path().join("config.json")));
+        let ctx = state.get_database("test").unwrap();
+        Self {
+            _temp: temp,
+            state,
+            ctx,
+        }
+    }
+
+    fn documents(&self) -> StudioDocuments {
+        picture::documents(&self.state, &self.ctx).unwrap()
+    }
+
+    /// Saves `document` as a new picture that uses `files`.
+    fn save(&self, document: &Document, files: Vec<FileUse>) -> String {
+        let new: NewDocument = serde_json::from_value(json!({
+            "name": document.name,
+            "project_id": 1,
+            "target_id": 7,
+            "document": serde_json::from_str::<Value>(&document.to_json()).unwrap(),
+        }))
+        .unwrap();
+        let new = NewDocument { files, ..new };
+        match self.documents().create(new, "tester", 1_000).unwrap() {
+            Saved::Saved(record) => record.id,
+            Saved::Conflict(_) => panic!("a new document was a conflict"),
+        }
+    }
+
+    async fn tree(&self, id: &str, query: TreeQuery) -> Result<Value, AppError> {
+        let answer = web_edit::tree_route(
+            State(self.state.clone()),
+            DbContext(self.ctx.clone()),
+            RoutePath(("test".to_string(), id.to_string())),
+            Query(query),
+        )
+        .await?;
+        Ok(body_json(answer.into_response()).await["data"].clone())
+    }
+
+    async fn edit(&self, id: &str, base: Base, commands: Vec<Value>) -> Result<Value, AppError> {
+        let answer = web_edit::edit_route(
+            State(self.state.clone()),
+            DbContext(self.ctx.clone()),
+            RoutePath(("test".to_string(), id.to_string())),
+            Json(EditRequest { base, commands }),
+        )
+        .await?;
+        Ok(body_json(answer.into_response()).await["data"].clone())
+    }
+
+    async fn save_draft(
+        &self,
+        id: &str,
+        draft: &str,
+        base_revision: u32,
+        user: Option<&str>,
+    ) -> Result<Response, AppError> {
+        let access = user.map(|name| {
+            Extension(RequestAccess {
+                role: AccessRole::ReadWrite,
+                username: Some(name.to_string()),
+                api_token: false,
+                scope: TokenScope::All,
+                studio_writes: true,
+            })
+        });
+        web_edit::save_route(
+            State(self.state.clone()),
+            DbContext(self.ctx.clone()),
+            access,
+            RoutePath(("test".to_string(), id.to_string())),
+            Json(SaveRequest {
+                draft: draft.to_string(),
+                base_revision,
+            }),
+        )
+        .await
+    }
+}
+
+fn row<'a>(tree: &'a Value, name: &str) -> &'a Value {
+    tree["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == name)
+        .unwrap_or_else(|| panic!("no row {name}"))
+}
+
+#[tokio::test]
+async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
+    let server = Server::new();
+    let document = document();
+    let id = server.save(&document, Vec::new());
+    let tree = server.tree(&id, TreeQuery::default()).await.unwrap();
+    assert_eq!(tree["name"], "M 27");
+    assert_eq!(tree["revision"], 1);
+    assert_eq!(tree["source"], json!({ "revision": 1 }));
+    assert_eq!(tree["saved_by"], "tester");
+
+    // The rows are the core's, every input open, in its order.
+    let folds = TreeFolds {
+        open_inputs: document.channels().into_iter().collect(),
+        stars_folded: false,
+    };
+    let listed = tree_rows(&document, &Row::Final, &folds);
+    let rows = tree["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), listed.len());
+    for (row, listed) in rows.iter().zip(&listed) {
+        assert_eq!(row["row"], serde_json::to_value(&listed.row).unwrap());
+        assert_eq!(
+            row["section"],
+            serde_json::to_value(listed.section).unwrap()
+        );
+        assert_eq!(row["name"], listed.row.name(&document).unwrap());
+        assert_eq!(row["words"], listed.row.words(&document));
+        // The place is the one the render route reads.
+        let place = super::routes::parse_place(Some(&row["place"].to_string())).unwrap();
+        assert_eq!(place, listed.row.place(false));
+    }
+    assert_eq!(rows[0]["name"], "Final picture");
+    assert_eq!(rows[0]["edit"]["picture"]["hdr"], false);
+    assert!(rows[0]["edit"]["in_studio"][0]
+        .as_str()
+        .unwrap()
+        .contains("crop"));
+    // An input's group ends with its stack, and its steps are in it.
+    let last = rows.last().unwrap();
+    assert_eq!(last["row"], json!({ "input_stack": "oiii" }));
+    assert_eq!(last["input"], "oiii");
+    assert_eq!(last["depth"], 1);
+
+    // A Stretch step has the controls the schema shows for its kind, each
+    // with the value the step runs with.
+    let stretch = rows
+        .iter()
+        .find(|row| row["name"] == "Stretch" && row["input"] == "ha")
+        .unwrap();
+    assert_eq!(stretch["on"], true);
+    assert_eq!(stretch["edit"]["operation"], "Stretch");
+    let controls = stretch["edit"]["controls"].as_array().unwrap();
+    assert_eq!(controls[0]["id"], "model/type");
+    let kind = controls[0]["value"].as_str().unwrap();
+    assert!(controls[1]["id"].as_str().unwrap().starts_with(kind));
+    assert!(controls[1]["value"].is_number());
+    // A step of an input has no opacity and no mask.
+    assert!(stretch["edit"].get("opacity").is_none());
+    assert_eq!(stretch["edit"]["in_studio"], json!([]));
+
+    // A layer has its opacity and its blend.
+    let layer = &document.layers()[0];
+    let shown = row(&tree, &layer.name);
+    assert_eq!(shown["on"], true);
+    assert_eq!(shown["edit"]["blend"], layer.blend.to_string());
+    assert_eq!(shown["edit"]["layer"], layer.id.to_string());
+
+    // The picture records no stacks, so the server says why the rows have
+    // no notes on the tools; the tree is answered all the same.
+    assert!(tree["stacks_note"].is_string(), "{tree}");
+    assert!(!tree["palettes"].as_array().unwrap().is_empty());
+
+    // What the server cannot answer.
+    let unknown = "0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0";
+    assert_eq!(
+        code(server.tree(unknown, TreeQuery::default()).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        code(server.tree("../x", TreeQuery::default()).await),
+        StatusCode::BAD_REQUEST
+    );
+    let no_revision = TreeQuery {
+        revision: Some(9),
+        draft: None,
+    };
+    assert_eq!(
+        code(server.tree(&id, no_revision).await),
+        StatusCode::NOT_FOUND
+    );
+    let both = TreeQuery {
+        revision: Some(1),
+        draft: Some("a".repeat(64)),
+    };
+    assert_eq!(code(server.tree(&id, both).await), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
+    let server = Server::new();
+    let document = document();
+    let id = server.save(&document, Vec::new());
+    let layer = document.layers()[0].clone();
+
+    let edited = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({
+                "command": "set_layer_opacity", "layer": layer.id, "opacity": 0.4,
+            })],
+        )
+        .await
+        .unwrap();
+    let draft = edited["draft"].as_str().unwrap().to_string();
+    assert_eq!(draft.len(), 64);
+    assert_eq!(edited["tree"]["source"], json!({ "draft": draft }));
+    // The saved revision is still the first.
+    assert_eq!(edited["tree"]["revision"], 1);
+    let key = serde_json::to_string(&Row::Layer(layer.id)).unwrap();
+    assert_eq!(edited["changed"], json!([key]));
+    let shown = row(&edited["tree"], &layer.name);
+    assert!((shown["edit"]["opacity"].as_f64().unwrap() - 0.4).abs() < 1e-6);
+    // The draft is the one the render and tree routes take.
+    assert!(server
+        .state
+        .stack_previews
+        .studio_renders
+        .draft(&server.ctx.id, &id, &draft)
+        .is_some());
+    let tree = server
+        .tree(
+            &id,
+            TreeQuery {
+                revision: None,
+                draft: Some(draft.clone()),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(tree["rows"], edited["tree"]["rows"]);
+
+    // A second edit starts from the draft. A step it adds has ids, and
+    // the same commands applied to the revision make the same draft.
+    let added = server
+        .edit(
+            &id,
+            Base::Draft(draft.clone()),
+            vec![json!({ "command": "add_picture_step", "operation": "Tone and color" })],
+        )
+        .await
+        .unwrap();
+    let applied = added["commands"][0].clone();
+    assert!(applied["step"].is_string() && applied["layer"].is_string());
+    let top = &added["tree"]["rows"][2];
+    assert_eq!(top["name"], "Tone and color");
+    assert_eq!(top["edit"]["removable"], true);
+    assert_eq!(top["edit"]["controls"][0]["id"], "exposure");
+    let again = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![
+                json!({ "command": "set_layer_opacity", "layer": layer.id, "opacity": 0.4 }),
+                applied,
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(again["draft"], added["draft"]);
+
+    // A setting out of its range is held to it.
+    let step = top["edit"]["step"].clone();
+    let held = server
+        .edit(
+            &id,
+            Base::Draft(added["draft"].as_str().unwrap().to_string()),
+            vec![json!({
+                "command": "set_step_setting", "step": step, "path": "exposure", "value": 99,
+            })],
+        )
+        .await
+        .unwrap();
+    assert_eq!(held["tree"]["rows"][2]["edit"]["controls"][0]["value"], 3.0);
+
+    // What is refused, with the reason.
+    let refused = |commands: Vec<Value>| server.edit(&id, Base::Revision(1), commands);
+    for (commands, word) in [
+        (vec![json!({ "command": "crop", "angle": 2 })], "PSF Studio"),
+        (
+            vec![json!({ "command": "set_headroom", "stops": 2 })],
+            "Turn on HDR",
+        ),
+        (
+            vec![json!({ "command": "set_layer_blend", "layer": layer.id, "blend": "glow" })],
+            "blend mode",
+        ),
+        (vec![json!({ "command": "set_hdr" })], "set_hdr"),
+    ] {
+        match refused(commands).await {
+            Err(AppError::BadRequest(message)) => assert!(message.contains(word), "{message}"),
+            other => panic!("not refused: {:?}", other.map(|_| ())),
+        }
+    }
+    // A refused edit keeps no draft and saves nothing.
+    assert_eq!(
+        server
+            .documents()
+            .record(&id)
+            .unwrap()
+            .unwrap()
+            .revisions
+            .len(),
+        1
+    );
+    assert_eq!(
+        code(server.edit(&id, Base::Revision(4), Vec::new()).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        code(
+            server
+                .edit(&id, Base::Draft("not a hash".into()), Vec::new())
+                .await
+        ),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn a_forgotten_draft_is_not_found_and_can_be_made_again() {
+    let server = Server::new();
+    let document = document();
+    let id = server.save(&document, Vec::new());
+    let layer = document.layers()[0].id;
+    let command = |opacity: f64| json!({ "command": "set_layer_opacity", "layer": layer, "opacity": opacity });
+    let first = server
+        .edit(&id, Base::Revision(1), vec![command(0.1)])
+        .await
+        .unwrap()["draft"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The server keeps a picture's last few drafts.
+    for step in 2..=6 {
+        server
+            .edit(
+                &id,
+                Base::Revision(1),
+                vec![command(f64::from(step) / 10.0)],
+            )
+            .await
+            .unwrap();
+    }
+    let forgotten = TreeQuery {
+        revision: None,
+        draft: Some(first.clone()),
+    };
+    assert_eq!(
+        code(server.tree(&id, forgotten).await),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        code(
+            server
+                .edit(&id, Base::Draft(first.clone()), Vec::new())
+                .await
+        ),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        code(server.save_draft(&id, &first, 1, None).await),
+        StatusCode::NOT_FOUND
+    );
+    // The same commands from the revision make the same draft again.
+    let again = server
+        .edit(&id, Base::Revision(1), vec![command(0.1)])
+        .await
+        .unwrap();
+    assert_eq!(again["draft"], first);
+    assert_eq!(
+        code(server.save_draft(&id, &first, 1, None).await),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_save_writes_the_next_revision_with_the_base_revision_s_files() {
+    let server = Server::new();
+    let document = document();
+    let store = server.documents();
+    let files = vec![
+        FileUse {
+            role: HISTORY_ROLE.to_string(),
+            sha256: put_file(&store, b"history"),
+            name: None,
+        },
+        FileUse {
+            role: "layer".to_string(),
+            sha256: put_file(&store, b"a layer's file"),
+            name: Some("stars.tif".to_string()),
+        },
+        FileUse {
+            role: "edited".to_string(),
+            sha256: put_file(&store, b"an edited file"),
+            name: Some("edited.tif".to_string()),
+        },
+    ];
+    let id = server.save(&document, files.clone());
+    let layer = document.layers()[0].id;
+    let edited = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({ "command": "set_layer_opacity", "layer": layer, "opacity": 0.4 })],
+        )
+        .await
+        .unwrap();
+    let draft = edited["draft"].as_str().unwrap().to_string();
+
+    let saved = server
+        .save_draft(&id, &draft, 1, Some("ada"))
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let record = body_json(saved).await["data"].clone();
+    let revisions = record["revisions"].as_array().unwrap();
+    assert_eq!(revisions.len(), 2);
+    assert_eq!(revisions[1]["revision"], 2);
+    assert_eq!(revisions[1]["saved_by"], "ada");
+    assert_eq!(revisions[1]["saved_from"], SAVED_FROM_WEB);
+    // The files of the revision the edits started from, unchanged.
+    assert_eq!(revisions[1]["files"], serde_json::to_value(&files).unwrap());
+    // The saved document is the draft's.
+    let text = store.revision(&id, 2).unwrap().unwrap();
+    let saved_document = Document::from_json(&text).unwrap();
+    assert_eq!(saved_document.layers()[0].opacity, 0.4);
+    assert_eq!(Draft::new(saved_document).sha, draft);
+    // The store collects files no revision uses: these are all kept.
+    store.collect_garbage(i64::MAX / 2).unwrap();
+    for file in &files {
+        assert!(store.has_file(&file.sha256).unwrap(), "{}", file.role);
+    }
+
+    // The same save sent again, as after a lost reply, is answered saved.
+    let repeated = server
+        .save_draft(&id, &draft, 1, Some("ada"))
+        .await
+        .unwrap();
+    assert_eq!(repeated.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(repeated).await["data"]["revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // Another draft from the first revision is a conflict, answered with
+    // the record as it is: who saved the newer revision.
+    let other = server
+        .edit(
+            &id,
+            Base::Revision(1),
+            vec![json!({ "command": "set_layer_opacity", "layer": layer, "opacity": 0.7 })],
+        )
+        .await
+        .unwrap();
+    let stale = server
+        .save_draft(&id, other["draft"].as_str().unwrap(), 1, Some("grace"))
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    let conflict = body_json(stale).await;
+    assert_eq!(conflict["success"], false);
+    let current = conflict["data"]["revisions"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_eq!(current["revision"], 2);
+    assert_eq!(current["saved_by"], "ada");
+    assert_eq!(
+        server
+            .documents()
+            .record(&id)
+            .unwrap()
+            .unwrap()
+            .revisions
+            .len(),
+        2
+    );
+
+    // A server without accounts records the save as by this computer.
+    let third = server
+        .edit(
+            &id,
+            Base::Revision(2),
+            vec![json!({ "command": "set_hdr", "on": true })],
+        )
+        .await
+        .unwrap();
+    let saved = server
+        .save_draft(&id, third["draft"].as_str().unwrap(), 2, None)
+        .await
+        .unwrap();
+    let record = body_json(saved).await["data"].clone();
+    assert_eq!(record["revisions"][2]["saved_by"], "this computer");
+    assert_eq!(
+        record["revisions"][2]["files"],
+        serde_json::to_value(&files).unwrap()
+    );
+}
+
+/// Where the browser tests' picture is, from the repository root.
+const E2E_DOCUMENT_PATH: &str = "static/e2e/fixtures/studio-document.json";
+/// Set to write the browser tests' picture again.
+const WRITE_E2E_DOCUMENT: &str = "PSF_GUARD_WRITE_E2E_STUDIO_DOCUMENT";
+
+/// The picture `static/e2e/studio-picture.spec.ts` saves to its server is
+/// a document this build reads, with a layer to change and an input whose
+/// steps make the tree long enough to scroll. Rewrite it with
+/// `PSF_GUARD_WRITE_E2E_STUDIO_DOCUMENT=1 cargo test -p psf-guard --lib e2e_picture`.
+#[test]
+fn the_e2e_picture_is_a_document_this_build_reads() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(E2E_DOCUMENT_PATH);
+    if std::env::var_os(WRITE_E2E_DOCUMENT).is_some() {
+        let (document, _) = crate::studio::apply_edits(
+            &document(),
+            vec![crate::studio::EditCommand::AddPictureStep {
+                operation: crate::studio::step_operations::TONE.to_string(),
+                step: None,
+                layer: None,
+            }],
+        )
+        .unwrap();
+        let mut text = document.to_json();
+        text.push('\n');
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{E2E_DOCUMENT_PATH} cannot be read: {error}"));
+    let document = Document::from_json(&text).unwrap_or_else(|error| {
+        panic!(
+            "{E2E_DOCUMENT_PATH} is not a document this build reads: {error}. Rewrite it with \
+             {WRITE_E2E_DOCUMENT}=1 cargo test -p psf-guard --lib e2e_picture"
+        )
+    });
+    let rows = web_edit::rows_of(&document, &std::collections::HashMap::new());
+    assert_eq!(rows[0].name, "Final picture");
+    assert!(rows.iter().any(|row| row.name == "Tone and color"));
+    assert!(rows.len() > 12, "{}", rows.len());
+    assert!(rows.iter().any(|row| row.edit.blend.is_some()));
+}
+
+/// Gives a scratch server real channel stacks and a picture of them, so
+/// the picture's page can be tried in a browser. Not run by default. Set:
+///
+/// - `PSF_GUARD_STUDIO_SCRATCH_STACKS`: a folder of stack files, one for
+///   each channel, each with its channel in its FILTER header or its name;
+/// - `PSF_GUARD_STUDIO_SCRATCH_STACK_ROOT`: the stack folder of the scratch
+///   server's database (`<stacks root>/<database id>`);
+/// - `PSF_GUARD_STUDIO_SCRATCH_DATABASE`: that database's id;
+/// - `PSF_GUARD_STUDIO_SCRATCH_OUT`: where to write the body to post to
+///   `/api/db/<database>/studio-documents`.
+///
+/// The stacks are copied into the stack folder as project 1's current
+/// stacks of target 1. Never point it at a real server's folder.
+#[test]
+#[ignore = "sets up a scratch server: set PSF_GUARD_STUDIO_SCRATCH_STACKS"]
+fn a_scratch_server_is_given_real_stacks_and_a_picture() {
+    use super::super::{
+        fits_path, latest_path, LatestStackPreviewGroup, LatestStackPreviews, StackSkyOrientation,
+        STACK_PREVIEW_CACHE_VERSION,
+    };
+    let setting = |name: &str| std::env::var(name).ok();
+    let (Some(folder), Some(stack_root), Some(database), Some(out)) = (
+        setting("PSF_GUARD_STUDIO_SCRATCH_STACKS"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_STACK_ROOT"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_DATABASE"),
+        setting("PSF_GUARD_STUDIO_SCRATCH_OUT"),
+    ) else {
+        return;
+    };
+    let stack_root = std::path::PathBuf::from(stack_root);
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "fits")
+        })
+        .collect();
+    files.sort();
+    let mut groups = Vec::new();
+    let mut roles = Vec::new();
+    let mut fingerprints = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        let role = psf_studio_core::prepare::channel_of_file(file).unwrap();
+        let filter = match role {
+            StackColorRole::Red => "R",
+            StackColorRole::Green => "G",
+            StackColorRole::Blue => "B",
+            StackColorRole::Luminance => "L",
+            StackColorRole::Ha => "Ha",
+            StackColorRole::Oiii => "OIII",
+            StackColorRole::Sii => "SII",
+        };
+        let job_id: String = std::iter::repeat_n((b'a' + at as u8) as char, 64).collect();
+        let path = fits_path(&stack_root, &job_id, 0);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(file, &path).unwrap();
+        let header = seiza_image_io::read_header(file).unwrap();
+        let axis = |key: &str| {
+            header
+                .cards
+                .iter()
+                .find(|(name, _)| name == key)
+                .and_then(|(_, value)| value.as_i64())
+                .unwrap() as usize
+        };
+        let (width, height) = (axis("NAXIS1"), axis("NAXIS2"));
+        let group: LatestStackPreviewGroup = serde_json::from_value(json!({
+            "job_id": job_id,
+            "artifact_revision": "rev-1",
+            "accepted_only": false,
+            "created_unix_seconds": 100,
+            "cache_version": STACK_PREVIEW_CACHE_VERSION,
+            "group": {
+                "index": 0,
+                "target_id": 1,
+                "target_name": "M 27",
+                "filter_name": filter,
+                "state": "ready",
+                "phase": "ready",
+                "total_candidates": 2,
+                "eligible_frames": 2,
+                "quality_excluded": 0,
+                "missing_files": 0,
+                "processed_frames": 2,
+                "accepted_frames": 2,
+                "rejected_frames": 0,
+                "output_channels": 1,
+                "sky_orientation": StackSkyOrientation::source_frame(width, height, "test"),
+                "reference_image_id": null,
+                "total_exposure_seconds": 120.0,
+                "calibration": crate::calibration::AppliedCalibration::default(),
+                "input_images": [],
+                "frames": [],
+            },
+        }))
+        .unwrap();
+        fingerprints.push(json!({
+            "filter_name": filter,
+            "job_id": group.job_id,
+            "group_index": 0,
+            "artifact_revision": group.artifact_revision,
+            "width": width,
+            "height": height,
+        }));
+        groups.push(group);
+        roles.push(role);
+    }
+    super::super::stretch::write_json_atomic(
+        &latest_path(&stack_root, 1),
+        &LatestStackPreviews {
+            schema_version: 2,
+            database_id: database,
+            project_id: 1,
+            updated_unix_seconds: 1,
+            groups,
+        },
+    )
+    .unwrap();
+    let document = psf_studio_core::prepare::new_document("M 27", &roles).unwrap();
+    let body = json!({
+        "name": "M 27",
+        "project_id": 1,
+        "target_id": 1,
+        "stacks": fingerprints,
+        "document": serde_json::from_str::<Value>(&document.to_json()).unwrap(),
+    });
+    std::fs::write(out, serde_json::to_string(&body).unwrap()).unwrap();
+}

@@ -17,8 +17,9 @@ use seiza_compose::curve::{ToneCurve, MAX_POINTS, REGION_CONTROLS, SPLIT_GAP, SP
 /// The name of the step in a document.
 pub const OPERATION: &str = crate::studio_model::step_operations::TONE_CURVE;
 
-/// The splits' labels, in order: where each region ends.
-pub const SPLIT_LABELS: [&str; 3] = ["Shadows end", "Darks end", "Lights end"];
+/// The splits' labels, in order: where each region ends. The core crate
+/// holds them for PSF Studio and for PSF Guard's web page.
+pub use crate::studio_model::SPLIT_LABELS;
 
 /// The least distance the editor keeps between two points' inputs, so a
 /// point dragged against its neighbor stays a point of its own.

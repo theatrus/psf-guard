@@ -87,6 +87,58 @@ export const handlers = [
   http.get('/api/ts-sync', () => HttpResponse.json({ success: true, data: [], error: null })),
   // A project has no PSF Studio documents unless a test says so.
   http.get('/api/db/:dbId/studio-documents', () => HttpResponse.json({ success: true, data: [], error: null })),
+  // Where several pictures' renders stand, for the preview poller. The
+  // server answers each picture as its own status route does, so this
+  // asks that route for each one: a test that gives a picture's status
+  // gives it there. A refusal becomes the picture's answer, with its HTTP
+  // status.
+  http.post('/api/db/:dbId/studio-documents/render/generation-status', async ({ request, params }) => {
+    const body = await request.json() as { requests: {
+      document_id: string; revision?: number; draft?: string; place?: string; size?: string;
+    }[] };
+    const statuses = await Promise.all(body.requests.map(async (item) => {
+      const query = new URLSearchParams();
+      if (item.draft !== undefined) query.set('draft', item.draft);
+      else if (item.revision !== undefined) query.set('revision', String(item.revision));
+      if (item.place !== undefined) query.set('place', item.place);
+      if (item.size !== undefined) query.set('size', item.size);
+      const one = await fetch(new URL(
+        `/api/db/${String(params.dbId)}/studio-documents/${item.document_id}/render/status?${query}`,
+        request.url,
+      ));
+      const answer = await one.json() as {
+        data?: { state: string; error?: string; stage?: string; detail?: string; percent?: number } | null;
+        error?: string | null;
+      };
+      if (!one.ok || !answer.data) {
+        return {
+          state: 'error',
+          error: answer.error ?? undefined,
+          refused: one.status,
+          ...(one.status === 404 && item.draft !== undefined ? { missing: 'draft' } : {}),
+        };
+      }
+      const { state, error, stage, detail, percent } = answer.data;
+      return { state, error, stage, detail, percent };
+    }));
+    return HttpResponse.json({ success: true, error: null, data: { statuses } });
+  }),
+  // A picture's page: its tree, its edits and its export. A test of the
+  // page gives its own picture; these answer a page that names none.
+  http.get('/api/db/:dbId/studio-documents/:id/tree', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.post('/api/db/:dbId/studio-documents/:id/edit', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.post('/api/db/:dbId/studio-documents/:id/save', () =>
+    HttpResponse.json({ success: false, data: null, error: 'Not found' }, { status: 404 })),
+  http.get('/api/db/:dbId/studio-documents/:id/export', () => HttpResponse.json({
+    success: true, error: null,
+    data: { state: 'error', error: 'This export is not rendered. Ask for it first.', not_drawn: [], tools_unavailable: [], format: 'tiff' },
+  })),
+  http.post('/api/db/:dbId/studio-documents/:id/export', () => HttpResponse.json({
+    success: true, error: null,
+    data: { state: 'generating', not_drawn: [], tools_unavailable: [], stage: 'queued', format: 'tiff' },
+  }, { status: 202 })),
   // A database keeps its PSF Studio files in the default folder, which is
   // empty, unless a test says so.
   http.get('/api/db/:dbId/studio-home', ({ params }) => HttpResponse.json({ success: true, error: null, data: {

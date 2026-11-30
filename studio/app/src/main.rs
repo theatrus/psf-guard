@@ -17,10 +17,10 @@ use psf_studio_core::{image_steps, studio as studio_model};
 mod bench;
 /// What the canvas draws, and the Seiza picture it becomes.
 #[cfg(any(target_os = "macos", windows))]
-mod canvas;
+use psf_studio_scene::canvas;
 /// The Color mixer and Color grading steps' settings.
 #[cfg(any(target_os = "macos", windows))]
-mod color_steps;
+use psf_studio_scene::color_steps;
 /// Planes worked out from the whole image while a person edits.
 #[cfg(any(target_os = "macos", windows))]
 mod derived;
@@ -29,20 +29,20 @@ mod derived;
 mod histogram;
 /// The Multiscale HDR and HDR to SDR steps' settings.
 #[cfg(any(target_os = "macos", windows))]
-mod multiscale_step;
+use psf_studio_scene::multiscale_step;
 /// The output stretches of the combined picture.
 #[cfg(any(target_os = "macos", windows))]
-mod output_stretch;
+use psf_studio_scene::output_stretch;
 #[cfg(any(target_os = "macos", windows))]
 mod store_tiles;
 #[cfg(any(target_os = "macos", windows))]
 mod studio;
 /// The Tone curve step's settings, and what its editor does to them.
 #[cfg(any(target_os = "macos", windows))]
-mod tone_curve_step;
+use psf_studio_scene::tone_curve_step;
 /// The Tone and color step's settings.
 #[cfg(any(target_os = "macos", windows))]
-mod tone_step;
+use psf_studio_scene::tone_step;
 
 #[cfg(any(target_os = "macos", windows))]
 fn main() {

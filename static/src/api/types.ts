@@ -434,6 +434,20 @@ export type GenerationState = 'ready' | 'generating' | 'error';
 export interface GenerationStatus {
   state: GenerationState;
   error?: string;
+  /** The HTTP status of the answer, when the server refused the status
+   *  request itself: 404 for a draft the server no longer has. */
+  refused?: number;
+  /** What the server is doing while the artifact is generated, for the
+   *  artifacts whose status says: a PSF Studio picture's render. */
+  progress?: GenerationProgress;
+}
+
+/** What the server is doing for a PSF Studio picture that is not rendered
+ *  yet. */
+export interface GenerationProgress {
+  stage?: 'queued' | 'waiting_for_channels' | 'preparing' | 'running_tools' | 'rendering';
+  detail?: string;
+  percent?: number;
 }
 
 // Identifies one artifact for the batch generation-status poll. Mirrors the
@@ -497,11 +511,195 @@ export interface FlatRatioPreviewDescriptor {
   stretch: CalibrationFrameStretch;
 }
 
+/** How large the server renders a PSF Studio picture: at most 1,024 or
+ *  2,048 pixels on the long side, or every pixel. */
+export type StudioRenderSize = 'screen' | 'large' | 'full';
+
+/** A PSF Studio picture rendered on the server: one revision of a document,
+ *  or a draft an edit on the web made, at one place of its tree. */
+export interface StudioRenderPreviewDescriptor {
+  kind: 'studio_render';
+  documentId: string;
+  /** The revision rendered. Left out for a draft. */
+  revision?: number;
+  /** The draft rendered, by its hash. */
+  draft?: string;
+  /** The place rendered, as the server's tree gives it: JSON text. The
+   *  final picture when left out. */
+  place?: string;
+  size: StudioRenderSize;
+}
+
 export type PreviewDescriptor =
   | ImagePreviewDescriptor
   | CalibrationMasterPreviewDescriptor
   | CalibrationFramePreviewDescriptor
-  | FlatRatioPreviewDescriptor;
+  | FlatRatioPreviewDescriptor
+  | StudioRenderPreviewDescriptor;
+
+/** Where the server's render of a PSF Studio picture stands. */
+export interface StudioRenderStatus extends GenerationProgress {
+  state: GenerationState;
+  error?: string;
+  /** What the document asks for that the rendered picture does not have,
+   *  by name, such as "Noise reduction (not run)". */
+  not_drawn: string[];
+  /** The tools the server cannot run, each with the reason. */
+  tools_unavailable: string[];
+  revision?: number;
+  width?: number;
+  height?: number;
+}
+
+/** Where one picture's render stands in the answer to the batch status
+ *  request (`POST …/studio-documents/render/generation-status`). */
+export interface StudioRenderBatchStatus extends GenerationProgress {
+  state: GenerationState;
+  error?: string;
+  /** The HTTP status the picture's own status route answers with, when the
+   *  server refuses this picture's request: 404 or 409. */
+  refused?: number;
+  /** What the request names that the server does not have: a draft it no
+   *  longer keeps, which the page posts again, or the document. */
+  missing?: 'draft' | 'document';
+}
+
+/** A place of a picture's tree, as the render route reads it. */
+export type StudioPlace = string | Record<string, unknown>;
+
+/** A control a row has on the web, by its id in the control schema
+ *  (`src/api/stepControls.ts`), with the value it shows. */
+export interface StudioControlValue {
+  id: string;
+  value: number | string | boolean | null;
+}
+
+/** The numbers of a mask by brightness, and what it limits. */
+export interface StudioRangeMask {
+  of: string;
+  from: number;
+  /** Null selects up to the brightest. */
+  to: number | null;
+  softness: number;
+}
+
+/** What a person can set on a row of a picture's tree on the web. */
+export interface StudioRowEdit {
+  step?: string;
+  layer?: string;
+  /** The step's operation: the key of its controls in the schema. */
+  operation?: string;
+  controls: StudioControlValue[];
+  opacity?: number;
+  blend?: string;
+  range_mask?: StudioRangeMask;
+  picture?: { hdr: boolean; headroom: number; hdr_knee: number };
+  removable: boolean;
+  /** A tone curve's points, shown and not edited here. */
+  curve_points?: [number, number][];
+  /** What of the row is edited in PSF Studio, in sentences. */
+  in_studio: string[];
+}
+
+export type StudioTreeSection = 'picture' | 'layers' | 'masks' | 'inputs' | 'stars';
+
+/** One row of a picture's tree, as the server lists it. */
+export interface StudioTreeRow {
+  key: string;
+  section: StudioTreeSection;
+  row: StudioPlace;
+  place: StudioPlace;
+  name: string;
+  words: string;
+  depth: number;
+  /** The input whose group the row is in. */
+  input?: string;
+  /** Whether the row's step is on or its layer shown; absent for a row
+   *  with no switch. */
+  on?: boolean;
+  edit: StudioRowEdit;
+  notes: string[];
+}
+
+export interface StudioOffered {
+  name: string;
+  help?: string;
+  chosen: boolean;
+}
+
+/** Which document a tree is of. */
+export type StudioPictureSource = { revision: number } | { draft: string };
+
+/** A picture's tree: its rows in the order PSF Studio lists them. */
+export interface StudioPictureTree {
+  id: string;
+  name: string;
+  project_id: number;
+  target_id?: number;
+  /** The newest saved revision. */
+  revision: number;
+  saved_at: number;
+  saved_by: string;
+  saved_from?: string;
+  source: StudioPictureSource;
+  rows: StudioTreeRow[];
+  recipes: StudioOffered[];
+  palettes: StudioOffered[];
+  stacks_note?: string;
+}
+
+/** One edit of a picture the web page makes. The server refuses any other. */
+export type StudioEditCommand =
+  | { command: 'set_step_setting'; step: string; path: string; value: number | string | boolean }
+  | { command: 'set_step_enabled'; step: string; enabled: boolean }
+  | { command: 'set_step_opacity'; step: string; opacity: number }
+  | { command: 'set_layer_enabled'; layer: string; enabled: boolean }
+  | { command: 'set_layer_opacity'; layer: string; opacity: number }
+  | { command: 'set_layer_blend'; layer: string; blend: string }
+  | { command: 'add_picture_step'; operation: string; step?: string; layer?: string }
+  | { command: 'remove_picture_step'; step: string }
+  | { command: 'set_hdr'; on: boolean }
+  | { command: 'set_headroom'; stops: number }
+  | { command: 'set_knee'; knee: number }
+  | { command: 'choose_recipe'; name: string }
+  | { command: 'choose_palette'; name: string }
+  | { command: 'set_range_mask'; of: string; from?: number; to?: number; softness?: number };
+
+/** What an edit answers: the draft it made and the draft's tree. */
+export interface StudioEditAnswer {
+  draft: string;
+  /** The commands as applied, with the ids a new step was given. */
+  commands: StudioEditCommand[];
+  tree: StudioPictureTree;
+  changed: string[];
+}
+
+/** One saved revision of a picture. */
+export interface StudioRevisionEntry {
+  revision: number;
+  saved_at: number;
+  saved_by: string;
+  saved_from?: string;
+}
+
+/** A picture's record, as a save answers it. */
+export interface StudioDocumentRecord {
+  id: string;
+  name: string;
+  project_id: number;
+  target_id?: number;
+  revisions: StudioRevisionEntry[];
+}
+
+/** The file formats the server exports a picture in. */
+export type StudioExportFormat = 'tiff' | 'tiff32' | 'png' | 'fits' | 'xisf' | 'avif';
+
+/** Where an export stands. */
+export interface StudioExportStatus extends StudioRenderStatus {
+  format: StudioExportFormat;
+  /** What a person should know of the file's colors. */
+  note?: string;
+}
 
 export interface StackCalibrationMaster {
   id: string;

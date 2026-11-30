@@ -1,11 +1,19 @@
 import { useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { apiClient } from '../api/client';
-import type { ApiResponse, StudioDocumentSummary } from '../api/types';
+import type {
+  ApiResponse,
+  StudioDocumentSummary,
+  StudioRenderPreviewDescriptor,
+} from '../api/types';
+import { useAsyncImage } from '../hooks/useAsyncImage';
 import { studioLink } from '../utils/studioLink';
 import { useOpenInStudio } from '../utils/useOpenInStudio';
 import { PROCESSING_SETUPS_QUERY_KEY } from './defaultColorSetup';
+import { studioPicturePath } from './studioPicture/rows';
 
 function errorMessage(error: unknown): string {
   if (axios.isAxiosError<ApiResponse<unknown>>(error)) {
@@ -56,6 +64,83 @@ function savedBy(document: StudioDocumentSummary): string {
   return `saved by ${document.saved_by}`;
 }
 
+/** The server's render of a document's newest revision. */
+interface ServerRender {
+  /** The picture's image: the server's render once it is ready, and until
+   *  then, or when the server cannot render the picture, the preview PSF
+   *  Studio uploaded. */
+  picture: ReactNode;
+  /** What the document asks for that the server's render does not have. */
+  notDrawn: string[];
+  /** Why the server could not run each tool it left out. */
+  reasons: string[];
+}
+
+/**
+ * Shows the server's render of a document's newest revision where the
+ * uploaded preview was. The server prepares and renders the picture when
+ * the image is first asked for, and the shared preview poller loads it
+ * once it is ready. The uploaded preview stays meanwhile, and when the
+ * server cannot render the picture, as one made from stack files on
+ * another computer.
+ */
+function ServerRendered({
+  dbId,
+  document,
+  children,
+}: {
+  dbId: string;
+  document: StudioDocumentSummary;
+  children: (render: ServerRender) => ReactNode;
+}) {
+  const descriptor = useMemo<StudioRenderPreviewDescriptor>(
+    () => ({ kind: 'studio_render', documentId: document.id, revision: document.revision, size: 'screen' }),
+    [document.id, document.revision],
+  );
+  const image = useAsyncImage(
+    dbId,
+    apiClient.studioRenderUrl(dbId, document.id, document.revision),
+    descriptor,
+  );
+  const ready = image.state === 'ready';
+  const status = useQuery({
+    queryKey: ['studioRenderStatus', dbId, document.id, document.revision],
+    queryFn: () => apiClient.getStudioRenderStatus(dbId, document.id, document.revision),
+    enabled: ready,
+  });
+  const picture = (
+    <>
+      {/* Kept in the page while it loads, so the poller can load it again. */}
+      {image.state !== 'error' && (
+        <img
+          className="studio-document-preview"
+          src={image.src}
+          alt=""
+          hidden={!ready}
+          data-testid="studio-server-render"
+          onLoad={image.onLoad}
+          onError={image.onError}
+        />
+      )}
+      {!ready && (document.preview ? (
+        <img
+          className="studio-document-preview"
+          src={apiClient.studioFileUrl(dbId, document.preview)}
+          alt=""
+          data-testid="studio-uploaded-preview"
+        />
+      ) : (
+        <div className="studio-document-preview studio-document-no-preview" aria-hidden="true" />
+      ))}
+    </>
+  );
+  return children({
+    picture,
+    notDrawn: ready ? status.data?.not_drawn ?? [] : [],
+    reasons: ready ? status.data?.tools_unavailable ?? [] : [],
+  });
+}
+
 interface StudioDocumentsProps {
   dbId: string;
   projectId: number;
@@ -69,6 +154,7 @@ interface StudioDocumentsProps {
  */
 export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDocumentsProps) {
   const queryClient = useQueryClient();
+  const location = useLocation();
   const studio = useOpenInStudio(dbId, projectId);
   const serverOrigin = studio.origin;
   const targets = useQuery({
@@ -140,16 +226,10 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
         {list.map((document) => {
           const target = document.target_id;
           return (
-            <li key={document.id} className="studio-document">
-              {document.preview ? (
-                <img
-                  className="studio-document-preview"
-                  src={apiClient.studioFileUrl(dbId, document.preview)}
-                  alt=""
-                />
-              ) : (
-                <div className="studio-document-preview studio-document-no-preview" aria-hidden="true" />
-              )}
+            <ServerRendered key={document.id} dbId={dbId} document={document}>
+              {(server) => (
+            <li className="studio-document">
+              {server.picture}
               <div className="studio-document-main">
                 {renaming?.id === document.id ? (
                   <form
@@ -182,6 +262,14 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
                   {target !== undefined && targetNames.get(target) ? `${targetNames.get(target)} · ` : ''}
                   Revision {document.revision}, {savedBy(document)} on {formatDate(document.saved_at)}
                 </span>
+                {server.notDrawn.length > 0 && (
+                  <span
+                    className="studio-document-not-drawn"
+                    title={server.reasons.length > 0 ? server.reasons.join('\n') : undefined}
+                  >
+                    Not drawn on the server: {server.notDrawn.join(', ')}
+                  </span>
+                )}
                 {document.exports.length > 0 && (
                   <ul className="studio-document-exports" aria-label="Exports">
                     {document.exports.map((exported) => (
@@ -228,6 +316,15 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
                 )}
               </div>
               <div className="studio-document-actions">
+                <Link
+                  className="stack-preview-card-action"
+                  to={studioPicturePath(location.search, document.id, document.revision)}
+                  title={canWrite
+                    ? "Opens the picture's page: its tree, the server's render of each row, and the settings that need no canvas."
+                    : "Opens the picture's page: its tree and the server's render of each row."}
+                >
+                  Open in PSF Guard
+                </Link>
                 {serverOrigin && target !== undefined && (
                   <a
                     className="stack-preview-card-action"
@@ -277,6 +374,8 @@ export default function StudioDocuments({ dbId, projectId, canWrite }: StudioDoc
                 )}
               </div>
             </li>
+              )}
+            </ServerRendered>
           );
         })}
       </ul>

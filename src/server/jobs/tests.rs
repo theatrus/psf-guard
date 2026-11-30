@@ -1140,6 +1140,117 @@ fn a_split_of_color_stacks_is_a_persons_work_that_stop_ends() {
 }
 
 #[test]
+fn a_studio_picture_is_listed_by_what_the_server_does_for_it() {
+    use crate::concurrency::Priority;
+    use crate::server::stack_preview::studio_render::{Stage, StudioRow, Work};
+    let picture = |job_id: &str, work: Work, stage: Stage, priority: Priority| StudioRow {
+        job_id: job_id.into(),
+        database_id: "db-1".into(),
+        project_id: 4,
+        document_id: "0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0".into(),
+        name: "M 27".into(),
+        work,
+        stage,
+        detail: String::new(),
+        percent: None,
+        priority,
+        waiting_for: None,
+    };
+    let rows = row_list(&Snapshot {
+        databases: vec![db("db-1", "Home")],
+        studio_pictures: vec![
+            StudioRow {
+                detail: "ha: Background extraction".into(),
+                percent: Some(40),
+                ..picture(
+                    "prepare-1",
+                    Work::Prepare,
+                    Stage::Preparing,
+                    Priority::Interactive,
+                )
+            },
+            picture(
+                "prepare-2",
+                Work::Prepare,
+                Stage::Tool("Noise reduction on Ha".into()),
+                Priority::Interactive,
+            ),
+            StudioRow {
+                percent: Some(75),
+                ..picture("render-1", Work::Render, Stage::Rendering, Priority::Viewed)
+            },
+            picture(
+                "render-2",
+                Work::Render,
+                Stage::Queued,
+                Priority::Interactive,
+            ),
+            picture(
+                "prepare-3",
+                Work::Prepare,
+                Stage::WaitingForChannels,
+                Priority::Interactive,
+            ),
+            StudioRow {
+                waiting_for: Some("a stack build".into()),
+                percent: Some(10),
+                ..picture(
+                    "render-3",
+                    Work::Render,
+                    Stage::Rendering,
+                    Priority::Background,
+                )
+            },
+        ],
+        ..Snapshot::default()
+    });
+    let row = |job_id: &str| {
+        rows.iter()
+            .find(|row| row.key == format!("studio-picture:{job_id}"))
+            .unwrap()
+    };
+    let preparing = row("prepare-1");
+    assert_eq!(preparing.title, "Preparing M 27");
+    assert_eq!(preparing.scope, "Home · M 27");
+    assert_eq!(preparing.detail, "ha: Background extraction");
+    assert_eq!(preparing.status, RowStatus::Running);
+    assert_eq!(preparing.percent, Some(40.0));
+    assert!(preparing.stoppable && !preparing.background && !preparing.automatic);
+    // Stop goes through the stack line's cancel route.
+    assert_eq!(
+        preparing.control,
+        Some(RowControl::Stack {
+            job_id: "prepare-1".into()
+        })
+    );
+    let link = preparing.link.clone().unwrap();
+    assert_eq!((link.view, link.project), (LinkView::Stacks, Some(4)));
+
+    assert_eq!(
+        row("prepare-2").title,
+        "Running Noise reduction on Ha on M 27"
+    );
+    // A picture a page shows is automatic work.
+    let rendering = row("render-1");
+    assert_eq!(rendering.title, "Rendering M 27");
+    assert_eq!(rendering.percent, Some(75.0));
+    assert!(rendering.background && rendering.automatic && rendering.stoppable);
+    // One that waits says what for, and reads as its own kind of work.
+    let queued = row("render-2");
+    assert_eq!(queued.title, "Rendering M 27");
+    assert_eq!(queued.status, RowStatus::Waiting);
+    assert_eq!(queued.detail, "Waiting for the picture ahead");
+    let channels = row("prepare-3");
+    assert_eq!(channels.title, "Preparing M 27");
+    assert_eq!(channels.status, RowStatus::Waiting);
+    assert_eq!(channels.detail, "Waiting for the channel builds to finish");
+    let yielding = row("render-3");
+    assert_eq!(yielding.status, RowStatus::Waiting);
+    assert_eq!(yielding.detail, "Waiting for a stack build");
+    assert_eq!(yielding.percent, None);
+}
+
+#[test]
 fn a_preview_is_a_persons_work_that_stop_ends() {
     let row = row_list(&Snapshot {
         databases: vec![db("db-1", "Home")],

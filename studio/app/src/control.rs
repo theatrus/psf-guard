@@ -258,6 +258,10 @@ impl Studio {
             "info" => Ok(self.control_info()),
             "state" => Ok(self.control_state()),
             "busy" => Ok(json!({ "busy": self.busy() })),
+            // How far what the canvas resolved from patches of the picture
+            // was from what the whole picture gives, and whether the canvas
+            // draws with the whole picture's values.
+            "resolve_parity" => Ok(self.exact.report()),
             "select" => serde_json::from_value::<Row>(params["row"].clone())
                 .map_err(|error| format!("`row` is not a row: {error}"))
                 .map(|row| {
@@ -1116,10 +1120,19 @@ impl Studio {
     /// selection, each pane's label, what is running and what needs a run.
     fn control_state(&self) -> Value {
         let document = &self.document;
+        // Every row in the order the tree shows it, top first, without the
+        // rows a person folded away.
+        let tree: Vec<Value> =
+            crate::studio_model::tree_rows(document, &self.selected, &self.folds)
+                .into_iter()
+                .map(|listed| json!({ "section": listed.section, "row": listed.row }))
+                .collect();
         let inputs: Vec<Value> = document
             .channels()
             .into_iter()
             .map(|channel| {
+                // In the order the steps run: the tree lists them the other
+                // way round, the last to run on top.
                 let steps: Vec<Value> = input_steps(document, &channel)
                     .into_iter()
                     .filter_map(|listed| {
@@ -1136,7 +1149,14 @@ impl Studio {
                     })
                     .collect();
                 json!({
+                    // The input after its steps, as the layers receive it.
                     "row": Row::Input(channel.clone()),
+                    // The input before any step: the bottom row of its
+                    // group.
+                    "stack": {
+                        "row": Row::InputStack(channel.clone()),
+                        "name": crate::studio_model::stack_label(&channel),
+                    },
                     "label": channel_label(&channel),
                     "goes_to": self.goes_to(&channel),
                     "steps": steps,
@@ -1244,6 +1264,7 @@ impl Studio {
             "can_undo": self.history_can(false),
             "can_redo": self.history_can(true),
             "panes": panes,
+            "tree": tree,
             "inputs": inputs,
             "layers": layers,
             // The layers that show a file: the file, the content the layer
@@ -1295,6 +1316,9 @@ impl Studio {
                 .collect::<Vec<_>>(),
             "histogram": histogram,
             "busy": self.busy(),
+            // Samplings of the picture that stopped: not under way, so not
+            // in `busy`, and the canvas is not up to date.
+            "sampling_failed": self.sampling_failures(),
         })
     }
 

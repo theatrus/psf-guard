@@ -5,12 +5,14 @@ on:
     paths:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
+    - 'crates/psf-studio-scene/**'
     - '.github/workflows/studio.yml'
   push:
     branches: [main, master, 'release/**']
     paths:
     - 'studio/**'
     - 'crates/psf-studio-core/**'
+    - 'crates/psf-studio-scene/**'
     - '.github/workflows/studio.yml'
   workflow_dispatch:
 

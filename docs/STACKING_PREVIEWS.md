@@ -627,6 +627,16 @@ When another computer saved the document first, PSF Studio keeps your edits
 and shows **Save as a copy**, which saves them as a new document, and **Open
 the newer version**, which discards them and opens the server's revision.
 
+A picture open in PSF Studio can also be changed on its page in PSF Guard.
+When PSF Studio's window comes to the front, and every minute while it is
+there, PSF Studio asks the server for the picture's newest revision. When
+that revision is newer than the one PSF Studio has, the top bar shows who
+saved it, such as **Changed in PSF Guard by ana**, with **Open the newer
+version**. PSF Studio does not replace the open picture: click **Open the
+newer version** to go on from the server's revision. If you keep editing
+instead, PSF Studio's next save is refused and it offers **Save as a
+copy**.
+
 **Save this picture to the target** in the panel puts a picture PSF Studio
 opened from stack files on the chosen target, as a new document.
 
@@ -649,7 +659,9 @@ new name the next time it saves or opens the document.
 
 A project's stacks page lists its **PSF Studio documents** under **Stacks**:
 each document's name and preview, last revision, who saved it and when, and
-its exports, which you can download. **Open in PSF Studio** opens that document.
+its exports, which you can download. **Open in PSF Studio** opens that
+document, and **Open in PSF Guard** opens its page in the browser: see
+[A picture's page](#a-pictures-page).
 An editor also has:
 
 - **Save as a Color setup**, which saves the document's steps as a Color
@@ -659,6 +671,162 @@ An editor also has:
 - **Delete**, which asks first and then deletes the document, its revisions,
   and the files no other document uses. A copy open in PSF Studio stays on
   that computer.
+
+#### The picture the server renders
+
+The preview beside a document is the server's own render of its newest
+revision. You do not need to do anything: the server prepares and renders
+the picture the first time the list shows it, and the header's job list
+shows **Preparing *picture*** and then **Rendering *picture***. Preparing a
+picture takes minutes for a large one; later renders of the same stacks
+take seconds. The preview PSF Studio uploaded is shown until the render is
+ready.
+
+The server renders the picture with the code PSF Studio's export uses, from
+the target's current channel stacks. When the stacks are built again, the
+server renders the pictures it has rendered before again, in the
+background.
+
+The server runs a picture's processing tools on its own worker or on a
+remote worker: RC-Astro's tools, GraXpert and Seiza's models. When the
+server has no worker with a tool, it renders the picture without that tool
+and without the tools that run after it, because each tool runs on the
+result of the tools before it. The list shows **Not drawn on the server:**
+with each part left out, such as “Noise reduction (not run)”. Point at the
+line to read why each tool could not run; a tool that waits for an earlier
+one shows which. To have the server run the tools, set the missing tool up
+on the server or on a worker; **Settings › Workers** lists what each can
+run. The next render includes them.
+
+The uploaded preview stays when the server cannot render a picture:
+
+- a picture made from stack files on another computer, which the server
+  does not have;
+- a picture whose channel stack is no longer on the server. Open the
+  picture in PSF Studio to use the target's current stacks.
+
+What the server prepares and renders is kept in the database's cache
+folder, under `studio/`, and counts toward the cache's storage limit. PSF
+Guard removes it when the document is deleted. Once an hour it also
+removes what a picture no longer uses: what it prepared from stacks that
+were built again since, an hour after it was last read, and a rendered
+picture nobody opened in 30 days. The storage limit removes the least
+recently used first, and never what a picture being prepared or rendered
+is using. Nothing there needs a backup: the server makes it again.
+
+### A picture's page
+
+**Open in PSF Guard** beside a document opens the picture's page. The page
+shows the picture as the server renders it and lets an editor change the
+settings that need no canvas. A viewer sees the same page with its controls
+disabled.
+
+The page has three parts:
+
+- **The tree**, on the left, lists the picture's rows in the order PSF
+  Studio lists them, with PSF Studio's names. The final picture is on top,
+  then **Combined**, the layers, the masks, the stars and lines, and the
+  inputs. A row uses everything below it. An input's row shows the input
+  after its steps. Click the arrow beside an input to list its steps, the
+  last to run on top, and its **Stack** row at the bottom. Click the arrow
+  again to fold them. Selecting a row does not fold or open an input.
+- **The picture**, in the middle, is the server's render of the selected
+  row: the final picture, the layers up to a layer, or an input after one
+  of its steps.
+- **The controls**, on the right, are the selected row's. Each control has
+  the label and the range it has in PSF Studio.
+
+The page's address holds the database, the project, the picture, its
+revision and the selected row. Reload the page or share the link, and it
+shows the same view.
+
+#### Change a picture on its page
+
+1. Click a row in the tree.
+2. Change a control. The page shows **Unsaved changes**, and the server
+   renders the picture with the change. The last picture stays on screen
+   meanwhile, with what the server is doing, such as “Queued” or
+   “Rendering, 40%”. A change to a layer or to a step of the whole picture takes
+   seconds. A change to a step of an input, such as a Stretch step's
+   settings, has the server prepare the picture again, which takes longer.
+3. Click **Save**. PSF Guard saves the picture as its next revision, and
+   the earlier revisions are kept. The controls are disabled until the save
+   is answered. **Discard changes** asks first, then returns the picture to
+   the saved revision.
+
+Nothing is saved until you click **Save**. PSF Guard asks before you leave
+the page with unsaved changes.
+
+What you can change on the page:
+
+| Row | Controls |
+|---|---|
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR or HDR to SDR. |
+| **Combined** | **Recipe** and **Palette**. |
+| A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
+| A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
+| A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |
+
+A step's settings are the ones PSF Studio's inspector has: a stretch's kind
+and its sliders, Tone and color, a tone curve's regions, Color mixer, Color
+grading, the multiscale steps, deconvolution, background extraction's
+amount, method and model, and the narrowband balance. A number outside a
+control's range is held to the range.
+
+PSF Studio edits everything that needs its canvas or a file on your
+computer. The page lists these under **Edited in PSF Studio** for the
+selected row, with **Open in PSF Studio**:
+
+- the crop and the rotation;
+- healing;
+- painting a mask, and making a mask or an input;
+- adding an input, and a layer that shows a file;
+- a background extraction's reference image and protected regions;
+- a tone curve's points, which the page shows as they are;
+- a processing tool's settings, which come from the tool on the computer
+  that runs it;
+- the eyedropper.
+
+A recipe that shows the stars a star removal tool takes out is chosen in
+PSF Studio, which adds the tool to each input and runs it.
+
+#### When someone else saved first
+
+When a newer revision was saved while the page was open, in PSF Studio or
+on another page, **Save** is refused. The page shows who saved the newer
+revision and when, and keeps your changes on screen. **Open revision *N***
+discards your changes and opens that revision; **Keep editing** leaves the
+page as it is, so you can note your settings first.
+
+The page also checks for a newer revision while it is open. When it finds
+one, a message over the picture shows who saved it and when, with **Open
+revision *N***. **Save** is disabled from then on, because the server
+refuses a save that starts from an older revision.
+
+#### What the server leaves out
+
+A row whose processing tool the server cannot run shows **Not drawn on the
+server** with the reason, and a tool that has not run yet shows **Tool not
+run**. Under the picture, **Not drawn on the server:** lists what the
+rendered picture is without. See
+[The picture the server renders](#the-picture-the-server-renders).
+
+#### Export a picture from its page
+
+1. Under **Export**, choose a **Format**: **TIFF, 16-bit**, **TIFF, 32-bit
+   float**, **PNG, 16-bit**, **FITS, 32-bit float**, **XISF, 32-bit float**
+   or **AVIF, HDR**.
+2. Leave **Keep in this picture's exports** on to list the file with the
+   picture's revision on the project's stacks page.
+3. Click **Export**, then **Download the export** when the file is ready.
+
+The export is of the final picture. With unsaved changes on the page, the
+export is of the picture as the page shows it and is not kept in the
+picture's exports: save first to keep an export with its revision.
+
+If the server refuses to say where an export stands, for example because
+your session ended, the page shows the reason and **Export** is available
+again.
 
 ### Where the server keeps PSF Studio files
 
@@ -672,7 +840,8 @@ to it. The folder holds what PSF Studio cannot make again:
 - exports, and the small preview of each picture.
 
 Tile stores and tool results are not kept there. PSF Studio makes them
-again when it opens a picture.
+again when it opens a picture, and the server keeps its own in the cache
+folder; see [The picture the server renders](#the-picture-the-server-renders).
 
 To see the folder, open **Settings**, choose the database, open **Database
 & files** and click **Edit database**. **PSF Studio files** shows the

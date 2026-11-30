@@ -10,7 +10,7 @@ use half::f16;
 pub const DOC_WIDTH: u32 = 30_000;
 pub const DOC_HEIGHT: u32 = 20_000;
 pub const BANDS: usize = 8;
-pub const TILE: u32 = 512;
+pub use psf_studio_scene::tiles::{TileKey, TILE};
 
 /// The coarsest pyramid level: the whole document fits in one tile.
 pub const MAX_LEVEL: u8 = {
@@ -25,14 +25,6 @@ pub const MAX_LEVEL: u8 = {
     }
     level
 };
-
-/// One tile of the pyramid. Level 0 is full resolution; each level halves it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TileKey {
-    pub level: u8,
-    pub x: u16,
-    pub y: u16,
-}
 
 /// The synthetic document, as a source of tiles.
 pub struct Synthetic;

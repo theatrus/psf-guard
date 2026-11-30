@@ -1,0 +1,47 @@
+[package]
+name = "psf-studio-scene"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "A PSF Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports, with no window toolkit"
+
+# PSF Guard builds this crate in its workspace, and PSF Studio builds it from
+# its own workspace by path, so a picture is built by the same code in both.
+#
+# The crate must not depend on GPUI, on a windowing crate, on
+# psf-studio-render or on psf-studio-color: PSF Guard's server builds it and
+# has no window to draw in. `scripts/check-studio-scene-deps.sh` checks this.
+
+[features]
+# What Seiza's GPU compositor reads of a store's bands
+# (`Bands::gpu_inputs`). It turns on Seiza's `gpu` feature, which brings
+# wgpu with no window. PSF Studio turns it on. PSF Guard builds
+# seiza-compose without its GPU, so the crate must build with this off.
+gpu = ["seiza-compose/gpu"]
+# Writing an export as an HDR AVIF (`export::save_hdr_avif`), through
+# Seiza's writer and rav1e. PSF Studio and PSF Guard both turn it on.
+avif = ["seiza-image-io/avif"]
+
+[dependencies]
+psf-studio-core = { path = "../psf-studio-core" }
+# Seiza's compositor, without its GPU unless the `gpu` feature asks for it.
+seiza-compose = { version = "0.3.0", default-features = false }
+# The stretches a picture is drawn with are resolved and evaluated by Seiza.
+seiza-stretch = "0.6.0"
+# A tool's result is read and written as FITS by Seiza.
+seiza-fits = "0.11.0"
+# A layer's file is read, and an export written, by Seiza.
+seiza-image-io = "0.16.0"
+# The small preview of a picture.
+png = "0.17"
+half = "2"
+sha2 = "0.11"
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+# A render is compared across thread pools of different sizes.
+rayon = "1"

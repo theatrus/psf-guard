@@ -17,11 +17,13 @@
 //! reduced levels, and reads any region of any level.
 
 mod budget;
+mod controls;
 mod crop;
 #[cfg(test)]
 mod crop_tests;
 mod describe;
 mod document;
+mod edit;
 mod error;
 mod flow;
 mod junction;
@@ -30,6 +32,7 @@ mod palette;
 mod pipeline;
 mod place;
 mod recipe;
+mod row_text;
 mod source;
 mod step;
 mod step_defaults;
@@ -40,6 +43,8 @@ mod view;
 
 #[cfg(test)]
 mod describe_tests;
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -53,9 +58,22 @@ mod test_steps;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tree_rows_tests;
+#[cfg(test)]
 mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
+pub use controls::{
+    addable_picture_steps, amount_key, amount_range, control_label, control_schema, control_value,
+    ghs_hdr_value, is_hdr_setting, is_layered_stretch, keep_stretch_valid, layer_controls,
+    opacity_control, picture_controls, range_mask_controls, set_control, shown_controls,
+    step_control_label, step_controls, stretch_settings, Choice, Control, ControlContext,
+    ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES,
+    CORE_SCALE, CORE_THRESHOLD, CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE,
+    DEFAULT_HEADROOM, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
+    HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER,
+    RANGE_TOP_POSITION, SPLIT_LABELS, STRETCHES,
+};
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub use document::{
@@ -64,6 +82,7 @@ pub use document::{
     Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH,
     UNTITLED_PICTURE,
 };
+pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
     adjustment_layer, changes_input, color_group_of, color_setup_from_document,
@@ -76,11 +95,18 @@ pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, J
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
-    layer_name, palettes_for, Palette, PaletteLayer, PaletteMask, PALETTES,
+    layer_name, palettes_for, stack_label, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
-pub use place::{input_steps, panes, InputStep, Place, Row, Split, StretchShown};
+pub use place::{
+    input_steps, panes, tree_rows, InputStep, Place, Row, Split, StretchShown, TreeFolds, TreeRow,
+    TreeSection,
+};
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
+pub use row_text::{
+    clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
+    stack_words,
+};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{

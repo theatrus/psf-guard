@@ -1,5 +1,4 @@
 use crate::bench::Bench;
-use crate::canvas::{ComputedMask, Layer, SceneParts};
 use crate::store_tiles::{BandState, BandStretch, Bands};
 use crate::studio_model::{turned, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
 use gpui::{
@@ -20,12 +19,13 @@ use objc2::{
 use psf_studio_render::{
     pane_rect, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
 };
+pub(crate) use psf_studio_scene::scene::{picture_patches, Scene};
 #[cfg(target_os = "macos")]
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use seiza_compose::gpu::{GpuInput, GpuScene, MAX_LAYERS};
-use seiza_compose::picture::{FinishStep, LayerHeal, Picture, Segment, Transfer};
+use seiza_compose::picture::{Picture, Segment};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -309,27 +309,6 @@ struct PictureSamples {
 /// How much of a pane the whole picture takes while a crop is being set.
 const CROPPING_FIT: f64 = 0.9;
 
-/// How many patches a sampling of the picture reads: an eight by eight grid.
-pub(super) const PICTURE_PATCHES: usize = 64;
-
-/// Patches of the combined picture sampled for its stretch: an eight by
-/// eight grid of squares spread across `rect`, as each input is sampled.
-pub(super) fn picture_patches(rect: [f32; 4]) -> (Vec<[u32; 2]>, u32) {
-    let [left, top, right, bottom] = rect.map(|value| value.max(0.0) as u32);
-    let (width, height) = (right.saturating_sub(left), bottom.saturating_sub(top));
-    let size = 128.min(width).min(height).max(1);
-    let mut patches = Vec::with_capacity(PICTURE_PATCHES);
-    for row in 0..8 {
-        for column in 0..8 {
-            patches.push([
-                left + (width.saturating_sub(size)) * column / 7,
-                top + (height.saturating_sub(size)) * row / 7,
-            ]);
-        }
-    }
-    (patches, size)
-}
-
 /// The most a picture is magnified: 800%.
 const MOST_ZOOM: f64 = 8.0;
 
@@ -563,234 +542,6 @@ impl CanvasState {
     }
 }
 
-/// What the document asks the canvas to draw: the Combine stage's layers and
-/// the Finish stage's steps with their masks.
-#[derive(Default)]
-pub struct Scene {
-    layers: Vec<Layer>,
-    /// The document band each stretch is of, in order: one per layer that
-    /// shows a band, then the ones only computed masks read.
-    layer_bands: Vec<usize>,
-    /// The stretches, in the same order. None is the view stretch.
-    layer_stretches: Vec<Vec<crate::store_tiles::Stretch>>,
-    finish: Vec<FinishStep>,
-    /// How many of `finish`, from the first, are steps at the top of the
-    /// stack drawn as Finish steps: part of the combined picture.
-    stacked_finish: usize,
-    /// What each layer marked as a step does: a Finish step that changes
-    /// only the layers beneath it.
-    steps: Vec<seiza_compose::picture::FinishKind>,
-    /// The narrowband balance: each band matched to H-alpha, with the
-    /// background and midtone of its curve.
-    balance: Vec<(usize, f32, f32)>,
-    /// Heals of single layers and inputs.
-    heals: Vec<LayerHeal>,
-    /// The masks computed from inputs that the layers refer to.
-    computed: Vec<ComputedMask>,
-    masks: Vec<Vec<Segment>>,
-    /// What the canvas cannot draw of the document, by name.
-    omitted: Vec<String>,
-    /// Each band's stretch analysis, at the background strength this scene
-    /// draws the band with.
-    stretches: Arc<Vec<BandStretch>>,
-    /// Different for every scene, so the renderer uploads masks once.
-    version: u64,
-    /// The picture's headroom above SDR white, in stops: 0 for SDR.
-    headroom: f32,
-    /// Where each stretch continues into the headroom, as its output.
-    knee: f32,
-    /// The planes worked out from the store, and their tile channels.
-    planes: Arc<Vec<(crate::derived::DerivedKey, usize)>>,
-    /// Planes worked out from the whole image that the layers read, such as
-    /// reduced stars, that are not done yet. The layers draw without them
-    /// until they are.
-    wanted_planes: Vec<crate::derived::DerivedKey>,
-    /// Planes worked out from the whole image that the layers looked for
-    /// and the canvas has, whether or not the picture draws them: a tool's
-    /// result may have taken the place of the layers that read them.
-    found_planes: Vec<crate::derived::DerivedKey>,
-    /// The pane's place the scene was built for, so its label says what
-    /// the pane draws while a newer scene is built.
-    place: Option<crate::studio_model::Place>,
-}
-
-impl Scene {
-    /// The scene's stretches as Seiza transfers, in order, with `nudges`
-    /// added to each band's background target. A stretch whose band has
-    /// no analysis yet draws nothing.
-    fn transfers(&self, nudges: &[f64]) -> Vec<Transfer> {
-        self.transfers_missing(nudges, &mut Vec::new())
-    }
-
-    /// The planes worked out from the whole image that the scene's
-    /// stretches read and that are not done yet.
-    pub(super) fn missing_planes(&self) -> Vec<crate::derived::DerivedKey> {
-        let mut missing = self.wanted_planes.clone();
-        self.transfers_missing(&[], &mut missing);
-        missing
-    }
-
-    /// The planes worked out from the whole image that the scene keeps:
-    /// those its picture reads, those its layers looked for and found, and
-    /// those it waits for. A plane the layers found stays while a tool's
-    /// result is drawn in their place, because the scene would ask for the
-    /// plane again if it were dropped, and the tool's next run renders its
-    /// image from it.
-    pub(super) fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
-        let inputs = self.picture(&[]).inputs();
-        let mut read: Vec<_> = self
-            .planes
-            .iter()
-            .filter(|(_, channel)| inputs.contains(channel))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &self.found_planes {
-            if !read.contains(key) {
-                read.push(key.clone());
-            }
-        }
-        read.extend(self.missing_planes());
-        read
-    }
-
-    /// Adds to what the scene leaves out each stretch Seiza refuses with
-    /// the scene's analysis, such as one whose settings contradict each
-    /// other: the band is drawn without that stretch, and the pane's label
-    /// says so. `names` is each band's channel.
-    pub(super) fn note_refused_stretches(&mut self, names: &[String]) {
-        let hdr = (f64::from(self.headroom), f64::from(self.knee));
-        let mut notes: Vec<String> = Vec::new();
-        for (row, stages) in self.layer_bands.iter().zip(&self.layer_stretches) {
-            let Some(stretch) = self
-                .stretches
-                .get(*row)
-                .filter(|_| *row < panes::DISPLAY_FLOOR)
-            else {
-                continue;
-            };
-            let mut refused = Vec::new();
-            stretch.transfer_noting(stages, 0.0, hdr, &|_| None, &mut Vec::new(), &mut refused);
-            let label = names.get(*row).map_or_else(
-                || "a band".to_string(),
-                |name| crate::studio_model::channel_label(name),
-            );
-            for reason in refused {
-                let note = format!("stretch of {label} ({reason})");
-                if !notes.contains(&note) && !self.omitted.contains(&note) {
-                    notes.push(note);
-                }
-            }
-        }
-        self.omitted.extend(notes);
-    }
-
-    fn transfers_missing(
-        &self,
-        nudges: &[f64],
-        missing: &mut Vec<crate::derived::DerivedKey>,
-    ) -> Vec<Transfer> {
-        let planes = |key: &crate::derived::DerivedKey| {
-            self.planes
-                .iter()
-                .find(|(known, _)| known == key)
-                .map(|(_, channel)| *channel)
-        };
-        self.layer_bands
-            .iter()
-            .zip(&self.layer_stretches)
-            .map(|(row, stages)| {
-                let band = panes::band_of_row(*row);
-                // A plane the store stretched is shown as it is.
-                let mut transfer = if *row >= panes::DISPLAY_FLOOR {
-                    Transfer::identity()
-                } else {
-                    self.stretch_of(*row, stages, nudges, &planes, missing)
-                };
-                // A narrowband channel matched to H-alpha ends with its
-                // balance.
-                if let Some((_, background, midtone)) = self
-                    .balance
-                    .iter()
-                    .find(|(known, _, _)| Some(*known) == band)
-                {
-                    transfer
-                        .stages
-                        .push(seiza_compose::picture::TransferStage::Balance {
-                            background: *background,
-                            midtone: *midtone,
-                        });
-                }
-                transfer
-            })
-            .collect()
-    }
-
-    /// The transfer of row `band`'s stretch, moved by its nudge. A band
-    /// with no analysis yet draws nothing.
-    fn stretch_of(
-        &self,
-        band: usize,
-        stages: &[crate::store_tiles::Stretch],
-        nudges: &[f64],
-        planes: &dyn Fn(&crate::derived::DerivedKey) -> Option<usize>,
-        missing: &mut Vec<crate::derived::DerivedKey>,
-    ) -> Transfer {
-        let nudge = nudges.get(band).copied().unwrap_or(0.0);
-        self.stretches.get(band).map_or_else(
-            || Transfer::of([seiza_compose::picture::TransferStage::Scale(0.0)]),
-            |stretch| {
-                stretch.transfer(
-                    stages,
-                    nudge,
-                    (f64::from(self.headroom), f64::from(self.knee)),
-                    planes,
-                    missing,
-                )
-            },
-        )
-    }
-
-    /// The Finish steps as text, for an id of what the scene draws that
-    /// counts them: [`Self::picture_id`] counts only what they act on.
-    pub(super) fn finish_words(&self) -> String {
-        format!("{:?}", self.finish)
-    }
-
-    /// The scene as the Seiza picture the canvas draws, with each band's
-    /// stretch moved by `nudges`.
-    pub(super) fn picture(&self, nudges: &[f64]) -> Picture {
-        Picture {
-            headroom: self.headroom,
-            ..crate::canvas::picture(
-                &SceneParts {
-                    layers: &self.layers,
-                    computed: &self.computed,
-                    masks: &self.masks,
-                    heals: &self.heals,
-                    finish: &self.finish,
-                    steps: &self.steps,
-                },
-                &self.transfers(nudges),
-            )
-        }
-    }
-
-    /// The combined picture, before the Finish steps: what the canvas
-    /// samples for the output stretches resolved from it.
-    pub(super) fn combined(&self, nudges: &[f64]) -> Picture {
-        let picture = self.picture(nudges);
-        Picture {
-            finish: picture
-                .finish
-                .iter()
-                .take(self.stacked_finish)
-                .cloned()
-                .collect(),
-            ..picture
-        }
-    }
-}
-
 /// Every tile channel's samples over the whole image, or why not.
 type WholeSamples = Result<Vec<Vec<f32>>, String>;
 
@@ -799,6 +550,29 @@ type WholeSamples = Result<Vec<Vec<f32>>, String>;
 pub(super) fn timing() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("PSF_STUDIO_TIMING").is_some())
+}
+
+/// How long the render thread waits before it tries the surface again
+/// while the surface has no texture, as when the window is covered.
+///
+/// A preview is drawn without the surface, so the thread keeps its pace
+/// while one is under way. A sampling waits for the surface, which may be
+/// covered for hours: the thread then looks a few times a second.
+fn covered_pause(preview_pending: bool) -> Duration {
+    if preview_pending {
+        Duration::from_millis(16)
+    } else {
+        Duration::from_millis(250)
+    }
+}
+
+/// The most bytes of tiles the canvas keeps on the GPU: 2 GiB. Set
+/// `PSF_STUDIO_TILE_CACHE_MB` to try the canvas with a smaller cache.
+fn tile_cache_bytes() -> u64 {
+    std::env::var("PSF_STUDIO_TILE_CACHE_MB")
+        .ok()
+        .and_then(|megabytes| megabytes.parse::<u64>().ok())
+        .map_or(2 << 30, |megabytes| megabytes << 20)
 }
 
 /// A task sampling every band over the whole image.
@@ -816,7 +590,8 @@ impl WholeSampling {
         std::thread::Builder::new()
             .name("whole-image samples".into())
             .spawn(move || {
-                let samples = store.whole_samples(covered, &halt);
+                let samples = store
+                    .whole_samples(covered, &|| halt.load(std::sync::atomic::Ordering::Relaxed));
                 *result.lock().expect("whole-image samples") = Some(samples);
             })
             .expect("spawning a task");
@@ -836,6 +611,15 @@ struct Readout {
     input_to_submit_ms: VecDeque<f32>,
     bench: Option<String>,
     error: Option<String>,
+    /// How far the sampling for the histogram has got: the patches read
+    /// and how many there are. `None` when none is under way.
+    histogram_patches: Option<(usize, usize)>,
+    /// The sampling of the combined picture that stopped, by its id, and
+    /// why: the GPU did not return its patches. `None` once another
+    /// sampling is asked for.
+    picture_failed: Option<(u64, String)>,
+    /// The same for the histogram's sampling of the final picture.
+    histogram_failed: Option<(u64, String)>,
     /// What the canvas's Metal layer is set to, read back from AppKit.
     layer: Option<String>,
     /// Whether the canvas holds its tiles as 32-bit floats.
@@ -981,6 +765,10 @@ fn render_thread(
     let mut probe_scene: Option<(u64, GpuScene, [f64; MAX_LAYERS])> = None;
     let mut final_scene: Option<(u64, GpuScene)> = None;
     let mut final_sampled: Option<u64> = None;
+    // The samplings that stopped because the GPU did not return their
+    // patches, each with why. They are not asked for again.
+    let mut picture_failed: Option<(u64, String)> = None;
+    let mut histogram_failed: Option<(u64, String)> = None;
     let mut preview_scene: Option<(u64, GpuScene)> = None;
     let mut previewed: Option<u64> = None;
     // The loupe's reading last delivered, by its sampling's id.
@@ -1194,14 +982,38 @@ fn render_thread(
             Err(error) => {
                 // The surface has no texture while the window is covered.
                 lock.lock().expect("canvas state").readout.error = Some(error);
-                animate |= preview_pending;
-                std::thread::sleep(Duration::from_millis(16));
+                // A sampling asked for while the surface has no texture is
+                // read once the surface has one again, which nothing else
+                // tells this thread.
+                let sampling_waits = canvas
+                    .probe
+                    .as_ref()
+                    .is_some_and(|request| sampled != Some(request.id))
+                    || canvas
+                        .final_probe
+                        .as_ref()
+                        .is_some_and(|request| final_sampled != Some(request.id));
+                animate |= preview_pending || sampling_waits;
+                let pause = covered_pause(preview_pending);
+                if preview_pending {
+                    std::thread::sleep(pause);
+                } else {
+                    // A new request from the window ends the wait early.
+                    let shared = lock.lock().expect("canvas state");
+                    if !shared.dirty {
+                        drop(wake.wait_timeout(shared, pause).expect("canvas state"));
+                    }
+                    last_frame = None;
+                }
                 continue;
             }
         };
         animate = stats.tiles_coarse > 0
             || stats.tiles_in_flight > 0
             || stats.tiles_uploaded > 0
+            || stats.tiles_loading_for_view > 0
+            || stats.tiles_loading_for_preview > 0
+            || stats.tiles_loading_for_samplings != [0; 3]
             || preview_pending;
         // A sampling no document asks for any more is stopped.
         if canvas.probe.is_none() && probe_scene.take().is_some() {
@@ -1214,6 +1026,8 @@ fn render_thread(
         }
         // The final picture, every Finish step drawn by the GPU, is sampled
         // the same way for the histogram.
+        // How far that sampling has got, for the window to show.
+        let mut histogram_patches: Option<(usize, usize)> = None;
         if let Some(request) = canvas.final_probe.clone()
             && final_sampled != Some(request.id)
         {
@@ -1246,7 +1060,17 @@ fn render_thread(
                     lock.lock().expect("canvas state").final_picture =
                         Some((request.id, Arc::new(samples)));
                 }
-                Sampled::Pending { .. } => animate = true,
+                Sampled::Pending { done, of } => {
+                    histogram_patches = Some((done, of));
+                    animate = true;
+                }
+                // Nothing more is drawn for it. The window says why the
+                // histogram is not of this picture.
+                Sampled::Failed(why) => {
+                    final_sampled = Some(request.id);
+                    eprintln!("the picture was not read for the histogram: {why}");
+                    histogram_failed = Some((request.id, why));
+                }
             }
         }
         // The pixels under the pointer, for the loupe: a square of the
@@ -1257,7 +1081,10 @@ fn render_thread(
             .and_then(|request| Some((request, gpu_scenes.get(request.pane)?)))
         {
             None => {
-                if loupe_read.take().is_some() {
+                // A reading the pointer left before it was complete is
+                // stopped too, so that its tiles are no longer kept.
+                loupe_read = None;
+                if renderer.is_sampling(ProbeSlot::Third) {
                     renderer.stop_sampling(ProbeSlot::Third);
                 }
                 let mut shared = lock.lock().expect("canvas state");
@@ -1315,6 +1142,13 @@ fn render_thread(
                             shared.loupe_readings += 1;
                         }
                         Sampled::Pending { .. } => animate = true,
+                        // The loupe shows nothing for this reading.
+                        Sampled::Failed(_) => {
+                            loupe_read = Some(id);
+                            let mut shared = lock.lock().expect("canvas state");
+                            shared.loupe = None;
+                            shared.loupe_readings += 1;
+                        }
                     }
                 }
             }
@@ -1350,6 +1184,14 @@ fn render_thread(
                     }));
                 }
                 Sampled::Pending { .. } => animate = true,
+                // Nothing more is drawn for it. The window says that the
+                // picture was not sampled; a change to the picture asks
+                // for a new sampling.
+                Sampled::Failed(why) => {
+                    sampled = Some(request.id);
+                    eprintln!("the picture was not sampled: {why}");
+                    picture_failed = Some((request.id, why));
+                }
             }
         }
         if let Some(bench) = &mut bench {
@@ -1381,6 +1223,19 @@ fn render_thread(
         let readout = &mut shared.readout;
         readout.error = None;
         readout.stats = stats;
+        readout.histogram_patches = histogram_patches;
+        // A failure is of one sampling: it is dropped once the canvas asks
+        // for another, or for none.
+        let of_request = |failed: &mut Option<(u64, String)>,
+                          request: &Option<Arc<PictureRequest>>| {
+            let asked = request.as_ref().map(|request| request.id);
+            if failed.as_ref().map(|(id, _)| *id) != asked {
+                *failed = None;
+            }
+            failed.clone()
+        };
+        readout.picture_failed = of_request(&mut picture_failed, &canvas.probe);
+        readout.histogram_failed = of_request(&mut histogram_failed, &canvas.final_probe);
         readout.float_tiles = renderer.float_tiles();
         readout.bench = bench.as_ref().map(Bench::label);
         if let Some(interval) = interval {
@@ -1499,8 +1354,8 @@ pub struct Studio {
     pins: Vec<Option<Place>>,
     /// What each pane shows now, left to right.
     places: Vec<Place>,
-    /// The inputs whose steps a person opened in the tree.
-    unfolded: HashSet<String>,
+    /// The parts of the tree a person opened or folded.
+    folds: crate::studio_model::TreeFolds,
     /// The menu that is open, by its key.
     open_menu: Option<String>,
     /// The window's title as last set.
@@ -1545,6 +1400,9 @@ pub struct Studio {
     source_generation: u64,
     /// Output stretches resolved lately.
     resolved_chains: crate::output_stretch::ResolvedChains,
+    /// The measure of the whole picture that corrects what the canvas
+    /// resolves from patches of it.
+    exact: exact_resolve::ExactResolve,
     /// The histogram of the final picture, while the inspector shows it.
     histogram: Option<Arc<crate::histogram::Histogram>>,
     /// The final picture's samples last read for the histogram, with the
@@ -1579,6 +1437,10 @@ pub struct Studio {
     /// The one-shot-color stack files the open picture was split from, as
     /// read when Setup was last shown.
     osc_sources: Vec<psf_studio_core::prepare::OscOrigin>,
+    /// What the picture's sources folder records about each input's stack,
+    /// with the store the folder belongs to, as read when a Stack row was
+    /// last selected. `None` until then.
+    stack_facts: Option<setup::ReadStackFacts>,
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
@@ -1802,7 +1664,7 @@ impl Studio {
                 pollster::block_on(Renderer::new(
                     &instance,
                     surface,
-                    2 << 30,
+                    tile_cache_bytes(),
                     workers,
                     source,
                     output,
@@ -1917,15 +1779,19 @@ impl Studio {
                 .await;
             let updated = this.update(cx, |this, cx| {
                 this.follow_tools();
+                this.follow_stack_facts();
                 this.follow_links();
                 this.follow_picture();
                 this.follow_scenes();
+                this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_file_layers();
                 this.follow_heal_matches();
                 this.follow_workspace();
                 this.follow_servers();
                 this.follow_server_save();
+                // The window in front: this app has the active window.
+                this.follow_newer_revision(cx.active_window().is_some());
                 this.follow_quit(cx);
                 this.follow_derived();
                 this.follow_store_opening();
@@ -2006,7 +1872,7 @@ impl Studio {
             split: Split::WithPicture,
             pins: Vec::new(),
             places: Vec::new(),
-            unfolded: HashSet::new(),
+            folds: Default::default(),
             open_menu: None,
             window_title: String::new(),
             toggled: HashSet::new(),
@@ -2027,6 +1893,7 @@ impl Studio {
             picture_wanted: None,
             source_generation: 0,
             resolved_chains: Default::default(),
+            exact: Default::default(),
             histogram: None,
             final_samples: None,
             final_wanted: None,
@@ -2042,6 +1909,7 @@ impl Studio {
             renaming: None,
             setup_open: false,
             osc_sources: Vec::new(),
+            stack_facts: None,
             settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
@@ -2086,6 +1954,8 @@ impl Studio {
         // The row selected when Studio last ran, while the document has it.
         if let Some(row) = remembered_row.filter(|row| start::row_in(&studio.document, row)) {
             studio.selected = row;
+            // A Stack row selected here shows its facts from the start.
+            studio.follow_stack_facts();
         }
         // The patches read as the store opened stand in until every band
         // is sampled over the whole image.
@@ -2867,6 +2737,8 @@ mod crop_tool;
 mod curve_editor;
 #[path = "editor.rs"]
 mod editor;
+#[path = "exact_resolve.rs"]
+mod exact_resolve;
 #[path = "export.rs"]
 mod export;
 #[path = "eyedropper.rs"]
@@ -2957,6 +2829,20 @@ mod output_tests {
         // to it.
         assert_eq!(output_for(&[sdr, wide]), "p3-8");
         assert_eq!(output_for(&[sdr, hdr]), "p3-extended");
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::covered_pause;
+    use std::time::Duration;
+
+    /// A covered window with only a sampling waiting is looked at a few
+    /// times a second, not at every frame.
+    #[test]
+    fn a_covered_window_is_looked_at_a_few_times_a_second() {
+        assert!(covered_pause(false) >= Duration::from_millis(200));
+        assert!(covered_pause(true) <= Duration::from_millis(20));
     }
 }
 

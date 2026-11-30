@@ -12,25 +12,27 @@ use super::panes::{
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
-    balance_colors, channel_label, flow_operations, hue_of, layer_name, level_for_zoom,
-    own_step_for_channel, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape,
-    Row, SharedMask, StageKind, StepKind, StepRecord,
+    balance_colors, channel_label, flow_operations, hue_of, input_steps, layer_name,
+    level_for_zoom, own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord,
+    LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
 
-/// The steps offered on the combined picture.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = [
-    (flow_operations::OUTPUT_STRETCH, Accepts::Display),
-    (crate::tone_step::OPERATION, Accepts::Display),
-    (crate::tone_curve_step::OPERATION, Accepts::Display),
-    (crate::color_steps::MIXER, Accepts::Display),
-    (crate::color_steps::GRADING, Accepts::Display),
-    (crate::multiscale_step::HDR, Accepts::Display),
-    (crate::multiscale_step::TO_SDR, Accepts::Display),
-    ("Curves", Accepts::Display),
-    ("Saturation", Accepts::Display),
-];
+/// The steps offered on the combined picture: the core crate's list, which
+/// PSF Guard's web page offers too.
+pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = crate::studio_model::PICTURE_STEPS;
+
+/// The label of a layer's or a step's opacity, as the core crate has it.
+fn opacity_label() -> String {
+    crate::studio_model::opacity_control().label
+}
+
+/// The label of one number of a mask by brightness, as the core crate has
+/// it.
+fn range_label(id: &str) -> String {
+    crate::studio_model::control_label(&crate::studio_model::range_mask_controls(), id)
+}
 
 fn column() -> gpui::Div {
     div().flex().flex_col().gap_1()
@@ -340,7 +342,7 @@ impl Studio {
                 matches!(stage, StageKind::Combine | StageKind::Finish),
                 |pane| {
                     pane.child(self.labelled_slider(
-                        format!("Opacity {:.0}%", step.opacity * 100.0),
+                        format!("{} {:.0}%", opacity_label(), step.opacity * 100.0),
                         SliderId::Opacity,
                         step.opacity,
                         cx,
@@ -425,23 +427,11 @@ impl Studio {
             .to_string();
         // Whether this is the first Stretch step of its input: the one
         // that reads the input as stacked.
-        let band = self
-            .document
-            .step(id)
-            .and_then(|(_, step)| step.band.clone());
-        let first = self
-            .document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .find(|other| {
-                other.enabled && other.kind.name() == flow_operations::STRETCH && other.band == band
-            })
-            .is_none_or(|first| first.id == id);
+        let first = output || self.document.is_first_stretch(id);
         // A layered stretch reads maps of the input as stacked. An output
         // stretch is drawn from samples of the picture, and a later Stretch
         // step from what the one before it left, so neither offers one.
-        let layered = |name: &str| matches!(name, "layered" | "layered-hdr");
+        let layered = crate::studio_model::is_layered_stretch;
         let kinds = STRETCHES
             .iter()
             .enumerate()
@@ -522,7 +512,13 @@ impl Studio {
             let floor = super::panes::sky_floor(settings);
             block = block
                 .child(self.labelled_slider(
-                    format!("Sky floor {floor:.2}"),
+                    format!(
+                        "{} {floor:.2}",
+                        crate::studio_model::step_control_label(
+                            flow_operations::STRETCH,
+                            crate::studio_model::SKY_FLOOR
+                        )
+                    ),
                     SliderId::SkyFloor,
                     (floor / MAX_SKY_FLOOR) as f32,
                     cx,
@@ -543,10 +539,16 @@ impl Studio {
         if !output && !kind.starts_with("layered") && first {
             let core = crate::studio_model::core_compression(settings);
             let (low, high) = super::panes::CORE_THRESHOLD;
+            let core_label = |key: &str| {
+                crate::studio_model::step_control_label(
+                    flow_operations::STRETCH,
+                    &format!("{}/{key}", crate::studio_model::CORE_COMPRESSION),
+                )
+            };
             block = block
                 .child(Self::heading("Core compression"))
                 .child(self.labelled_slider(
-                    format!("Amount {:.2}", core.amount),
+                    format!("{} {:.2}", core_label("amount"), core.amount),
                     SliderId::CoreAmount,
                     core.amount as f32,
                     cx,
@@ -554,13 +556,13 @@ impl Studio {
                 .when(core.amount > 0.0, |block| {
                     block
                         .child(self.labelled_slider(
-                            format!("Threshold {:.0}σ", core.threshold),
+                            format!("{} {:.0}σ", core_label("threshold"), core.threshold),
                             SliderId::CoreThreshold,
                             ((core.threshold / low).ln() / (high / low).ln()) as f32,
                             cx,
                         ))
                         .child(self.labelled_slider(
-                            format!("Size {:.0} px", core.scale),
+                            format!("{} {:.0} px", core_label("scale"), core.scale),
                             SliderId::CoreScale,
                             (core.scale.ln() / 256f64.ln()) as f32,
                             cx,
@@ -866,13 +868,9 @@ impl Studio {
             crate::studio_model::filled_settings(flow_operations::OUTPUT_STRETCH, settings);
         let current = filled["color_strategy"].as_str().unwrap_or_default();
         let mut choices = Self::segmented();
-        for (index, (strategy, label)) in [
-            ("linked", "Linked"),
-            ("unlinked", "Each channel"),
-            ("luminance-preserving", "Luminance"),
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, (strategy, label)) in crate::studio_model::COLOR_STRATEGIES
+            .into_iter()
+            .enumerate()
         {
             let settings = settings.clone();
             choices = choices.child(Self::act(
@@ -890,7 +888,10 @@ impl Studio {
         // The three choices do not fit beside a label, so they have a line
         // of their own.
         column()
-            .child(Self::heading("Channels"))
+            .child(Self::heading(crate::studio_model::step_control_label(
+                flow_operations::OUTPUT_STRETCH,
+                "color_strategy",
+            )))
             .child(choices)
             .children(Self::help(
             "Linked: one curve stretches red, green and blue. Each channel: Seiza resolves a separate curve for red, green and blue, which neutralizes a colored background. Luminance: one curve stretches the brightness and each pixel keeps its color.",
@@ -899,19 +900,95 @@ impl Studio {
 
     // ---- one inspector per kind of row ----------------------------------
 
+    /// The head of an input's group: the input as a whole. What its file
+    /// is belongs to its Stack row ([`Self::inspect_input_stack`]).
     fn inspect_input(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let label = channel_label(channel);
+        let steps = input_steps(&self.document, channel);
+        let on = steps
+            .iter()
+            .filter(|listed| {
+                self.document
+                    .step(listed.id)
+                    .is_some_and(|(_, step)| step.enabled)
+            })
+            .count();
+        let applied = match (steps.len(), on) {
+            (0, _) => "It has no steps, so the layers receive it as stacked.".to_string(),
+            (all, on) if all == on => format!(
+                "The canvas shows it after its {}, as the layers receive it.",
+                super::panes::counted(all, "step")
+            ),
+            (all, on) => format!(
+                "The canvas shows it after the {on} of its {} that are on, as the layers receive it.",
+                super::panes::counted(all, "step")
+            ),
+        };
+        let stack = stack_label(channel);
         column()
-            .child(Self::title(
-                format!("{label} input"),
-                "The stack as PSF Guard made it, before any step.",
-            ))
+            .child(Self::title(format!("{label} input"), applied))
+            .children(Self::help(format!(
+                "Its steps are listed under it, the last to run on top. {stack}, the bottom row, shows it before any step."
+            )))
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
             .children(self.deconvolution_block(channel, cx))
             .child(self.tools_block(channel, cx))
             .child(self.zoom_notes(channel))
+            .into_any_element()
+    }
+
+    /// The bottom row of an input's group: the input before any step, and
+    /// what is known of its file. The row has no switch and cannot be moved
+    /// or removed, so there is nothing here to change.
+    fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
+        let label = channel_label(channel);
+        let (title, what) = if let Some(input) = channel.strip_suffix("@stars") {
+            (
+                stack_label(channel),
+                format!(
+                    "The stars a star removal took out of {}, before any step of their own. They are made when the tools run.",
+                    channel_label(input)
+                ),
+            )
+        } else if let Some(input) = channel.strip_suffix("@line") {
+            (
+                stack_label(channel),
+                format!(
+                    "{} with the continuum under it subtracted, before any step of its own. It is made when the tools run.",
+                    channel_label(input)
+                ),
+            )
+        } else {
+            (
+                format!("{label} stack"),
+                "The channel stack as it was made, before any step. Every step of this input starts from it, so this row has no switch and cannot be moved or removed.".to_string(),
+            )
+        };
+        // The stars and the line of an input come from that input's file.
+        let of = channel.split('@').next().unwrap_or(channel);
+        let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+        let mut facts = vec![format!("Input: {}", channel_label(of))];
+        if width > 0 && height > 0 {
+            facts.push(format!("{width} × {height} pixels"));
+        }
+        let recorded = self.stack_facts_of(of);
+        // The facts are read within a moment of the row being selected.
+        // Until then nothing is known about the folder's list.
+        let unlisted = recorded.is_none() && self.stack_facts_read();
+        if let Some(recorded) = recorded {
+            facts.extend(stack_fact_lines(recorded));
+        }
+        column()
+            .child(Self::title(title, what))
+            .child(Self::heading("File"))
+            .children(facts.into_iter().map(|line| div().text_xs().child(line)))
+            .when(unlisted, |pane| {
+                pane.child(Self::note(
+                    "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
+                ))
+            })
             .into_any_element()
     }
 
@@ -1324,7 +1401,7 @@ impl Studio {
                     ))
             })
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -1463,7 +1540,10 @@ impl Studio {
 
     /// The blend modes, with the layer's own marked.
     fn blend_block(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> gpui::Div {
-        Self::field("Blend", self.blend_menu(layer, cx))
+        Self::field(
+            crate::studio_model::control_label(&crate::studio_model::layer_controls(), "blend"),
+            self.blend_menu(layer, cx),
+        )
     }
 
     /// Whether the canvas shows the stack up to the selected layer, or
@@ -1511,7 +1591,7 @@ impl Studio {
             column()
                 .child(Self::field("Order", wrap().child(earlier).child(later)))
                 .children(Self::help(
-                    "Moves the step past the one before or after it in this input's list. Preparing the store runs the tools, deconvolution and background extraction in that order: a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
+                    "Moves the step past the one before or after it in this input's list. In the tree, a step that runs later is listed above the steps before it. Preparing the store runs the tools, deconvolution and background extraction in that order: a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
                 )),
         )
     }
@@ -1595,7 +1675,7 @@ impl Studio {
                 "Drag a layer onto the group, or into the gap under one of its layers, to add it. Drag it out to remove it.",
             ))
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -2008,13 +2088,18 @@ impl Studio {
         match mask {
             Some(MaskRecord::Range { low, high, feather }) => {
                 let to = if *high >= super::panes::RANGE_BRIGHTEST {
-                    "To the brightest".to_string()
+                    format!("{} the brightest", range_label("high"))
                 } else {
-                    format!("To {high:.2}")
+                    format!("{} {high:.2}", range_label("high"))
                 };
                 column()
                     .child(
-                        self.labelled_slider(format!("From {low:.2}"), SliderId::RangeLow, *low, cx)
+                        self.labelled_slider(
+                            format!("{} {low:.2}", range_label("low")),
+                            SliderId::RangeLow,
+                            *low,
+                            cx,
+                        )
                             .children(self.pick_in_row(SliderId::RangeLow, 100, cx)),
                     )
                     .child(
@@ -2022,7 +2107,7 @@ impl Studio {
                             .children(self.pick_in_row(SliderId::RangeHigh, 101, cx)),
                     )
                     .child(self.labelled_slider(
-                        format!("Softness {feather:.2}"),
+                        format!("{} {feather:.2}", range_label("feather")),
                         SliderId::RangeFeather,
                         feather / super::panes::RANGE_MAX_FEATHER,
                         cx,
@@ -2115,7 +2200,7 @@ impl Studio {
             ))
             .children(slider)
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -2390,9 +2475,16 @@ impl Studio {
     /// logarithmic, and the pointer over it shows the larger chart beside
     /// the inspector.
     fn histogram_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        // While the picture is read again, the chart is of the picture
+        // before the last change, and a note says how far the reading is,
+        // or why it stopped.
         let Some(histogram) = self.histogram.clone() else {
-            return column().child(Self::note("Reading the picture…"));
+            return column().child(Self::note(
+                self.histogram_note(false)
+                    .unwrap_or_else(|| "Reading the picture…".to_string()),
+            ));
         };
+        let stale = self.histogram_note(true);
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
         let empty = histogram.masked && histogram.pixels == 0;
@@ -2467,6 +2559,7 @@ impl Studio {
                         cx.notify();
                     })),
             )
+            .children(stale.map(Self::note))
             .child(Self::note(format!(
                 "{} scale · click the chart to change",
                 if log { "Log" } else { "Linear" }
@@ -2831,7 +2924,7 @@ impl Studio {
                 "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in its default app. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
             ))
             .child(self.labelled_slider(
-                format!("Opacity {:.0}%", layer.opacity * 100.0),
+                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
                 SliderId::Opacity,
                 layer.opacity,
                 cx,
@@ -2866,7 +2959,7 @@ impl Studio {
     /// Where a heal stroke goes, for the selected row.
     pub(super) fn heal_target(&self) -> String {
         match &self.selected {
-            Row::Input(channel) | Row::InputStep { channel, .. } => {
+            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => {
                 format!("the {} input only", channel_label(channel))
             }
             Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
@@ -2994,6 +3087,7 @@ impl Studio {
     pub(super) fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = match self.selected.clone() {
             Row::Input(channel) => self.inspect_input(&channel, cx),
+            Row::InputStack(channel) => self.inspect_input_stack(&channel, cx),
             Row::InputStep { channel, step } => self.inspect_input_step(&channel, step, cx),
             Row::Layer(id) => match self.layer(id) {
                 Some(layer) if self.selected_step_layer().is_some() => {
@@ -3043,5 +3137,49 @@ impl Studio {
                         .map(|line| div().text_xs().child(line)),
                 )
             }))
+    }
+}
+
+/// What a picture's sources folder records about one stack, a line each:
+/// its filter, its frames and exposure when they are known, its file, and
+/// for a channel split from a one-shot-color stack, that stack and how it
+/// was split.
+fn stack_fact_lines(facts: &psf_studio_core::prepare::StackFacts) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(filter) = &facts.filter {
+        lines.push(format!("Filter: {filter}"));
+    }
+    if let Some(frames) = facts.frames {
+        lines.push(format!("Frames: {frames}"));
+    }
+    if let Some(seconds) = facts.exposure_seconds {
+        lines.push(format!("Exposure: {}", exposure_words(seconds)));
+    }
+    if let Some(label) = &facts.label {
+        lines.push(format!("Name: {label}"));
+    }
+    if let Some(file) = &facts.file {
+        lines.push(format!("File: {}", file.display()));
+    }
+    if let Some(osc) = &facts.osc {
+        lines.push(format!(
+            "Split from the one-shot-color stack {}",
+            osc.file.display()
+        ));
+        lines.push(format!("Split mode: {}", osc.split.mode.label()));
+    }
+    lines
+}
+
+/// A total exposure in hours and minutes, or minutes and seconds.
+fn exposure_words(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours} h {minutes} min")
+    } else if minutes > 0 {
+        format!("{minutes} min {rest} s")
+    } else {
+        format!("{rest} s")
     }
 }

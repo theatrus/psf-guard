@@ -6,6 +6,44 @@
 
 ## Changes
 
+- The server now renders PSF Studio pictures itself. On a project's stacks
+  page, the preview beside each PSF Studio document is the server's render
+  of its newest revision, made with the code PSF Studio's export uses from
+  the target's current channel stacks. You do not need to do anything: the
+  server prepares and renders a picture the first time the list shows it,
+  the header's job list shows **Preparing *picture*** and **Rendering
+  *picture*** with Stop, and the uploaded preview is shown until the render
+  is ready. When the target's stacks are built again, the server renders
+  the picture again in the background. The server runs the picture's
+  processing tools on its own worker or a remote worker. When it has no
+  worker with a tool, it renders the picture without that tool and the
+  tools that run after it, and the list shows **Not drawn on the server:**
+  with what was left out. A picture made
+  from stack files on another computer keeps its uploaded preview. What the
+  server prepares and renders is kept under `studio/` in the database's
+  cache folder and counts toward the cache's storage limit. See
+  [The picture the server renders](../STACKING_PREVIEWS.md#the-picture-the-server-renders).
+
+- PSF Studio no longer loads the same tiles over and over on a picture
+  with many inputs or in a large window. Before, the activity mark could
+  list a changing number of tiles loading and "sampling the picture for
+  the histogram" for a minute or without end, because tiles were dropped
+  to make room while the canvas still needed them. The activity mark now
+  lists the tiles loading by what waits for them, such as the canvas or
+  the histogram. While the histogram is read again, the inspector shows
+  how many patches are read and that the chart is of the picture before
+  the last change.
+
+- PSF Studio's tree now reads bottom to top, like a layer panel: each row
+  uses the rows below it. **Final picture** is at the top, then the layers,
+  the masks, **Stars and lines** (which now starts open), and the inputs.
+  Each input has a new bottom row, **Stack**, which shows the channel stack
+  before any step and lists what PSF Studio knows about its file. Selecting
+  the input's own row now shows the input after its steps, as the layers
+  receive it. A new step or layer appears at the top of its group.
+  **Setup** stays at the foot of the tree and no longer scrolls with the
+  rows. Your pictures are unchanged, and you do not need to do anything.
+
 - PSF Studio shows its own icon in the Windows taskbar, Start menu, and
   File Explorer.
 
@@ -778,3 +816,44 @@
   picture as a 16-bit TIFF in its default app, such as Photoshop, and
   brings the edit back when you save it there. The Combined picture lists
   every input's tools in one table.
+- A PSF Studio export no longer depends on the canvas. Studio renders the
+  document from its store, so you can export as soon as a picture is open,
+  whichever row is selected, without waiting for the canvas. When the
+  picture lacks something the document asks for, such as a tool that has
+  not run or a layer whose file is missing, the export line lists it:
+  “Exported M 27.tif, without Noise reduction (not run).”
+- An export with an automatic **Output stretch** or with **Texture** may
+  differ slightly from earlier exports of the same picture. Studio now
+  measures the stretch and the noise over the whole picture; before, it
+  measured 64 patches of it. The canvas still measures the patches while
+  you edit, and switches to the whole picture's values about a second
+  after you stop when the two differ visibly.
+- **Run tools** in PSF Studio no longer asks you to wait for the canvas
+  before it runs a tool on a layer or on the picture.
+- Selecting another row in PSF Studio no longer measures the whole picture
+  again. Studio measures a picture once and compares the rows you select
+  with that measure, which takes milliseconds.
+- A picture with more than eight Output stretches that have layers above
+  them no longer keeps PSF Studio sampling without end.
+- When the GPU does not return the patches PSF Studio samples the picture
+  from, Studio stops after three tries. The activity mark reads **Not up
+  to date** with the reason, and a change to the picture samples it again.
+  Before, Studio drew the patches again without end and said nothing.
+- A PSF Studio export and a picture rendered on the server now list two
+  more things the picture is without: a step from a newer PSF Studio that
+  this version does not know, and an **Output stretch** set to a layered
+  stretch, which is drawn only as an input's Stretch step.
+- A PSF Studio picture has a page in PSF Guard. **Open in PSF Guard**
+  beside a document under **Stacks** shows the picture's tree in PSF
+  Studio's order, the server's render of the row you select, and that row's
+  controls. An editor can change what needs no canvas: a step's settings,
+  a step or a layer on or off, a layer's opacity and blend, HDR with its
+  headroom and knee, the recipe and the palette, the numbers of a mask by
+  brightness, and adding or removing a step of the whole picture. **Save**
+  writes the next revision, **Discard changes** returns to the saved one,
+  and **Export** writes the picture as a file. The crop, healing, painted
+  masks, file layers and a tone curve's points stay in PSF Studio.
+- PSF Studio says when the server has a newer revision of the open
+  picture. The top bar shows who saved it, such as **Changed in PSF Guard
+  by ana**, with **Open the newer version**. Studio does not replace the
+  open picture by itself.

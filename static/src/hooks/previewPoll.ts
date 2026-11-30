@@ -1,5 +1,5 @@
 import { apiClient } from '../api/client';
-import type { PreviewDescriptor } from '../api/types';
+import type { GenerationProgress, PreviewDescriptor } from '../api/types';
 
 /**
  * Process-wide coordinator that batches "is this preview generated yet?" polls.
@@ -15,7 +15,13 @@ import type { PreviewDescriptor } from '../api/types';
 
 export interface PollSubscriber {
   onReady: () => void;
-  onError: (message?: string) => void;
+  /** `refused` is the HTTP status when the server refused the status
+   *  request itself. */
+  onError: (message?: string, refused?: number) => void;
+  /** Called on each poll while the artifact is generated, with what the
+   *  server is doing when its status says. A subscriber that shows progress
+   *  reads it here: it must not poll the status on a timer of its own. */
+  onProgress?: (progress: GenerationProgress | undefined) => void;
 }
 
 interface Pending {
@@ -60,6 +66,9 @@ export function descriptorKey(d: PreviewDescriptor): string {
   }
   if (d.kind === 'calibration_frame') {
     return JSON.stringify([d.kind, d.frameUuid, d.view, d.size, d.stretch]);
+  }
+  if (d.kind === 'studio_render') {
+    return JSON.stringify([d.kind, d.documentId, d.revision ?? null, d.draft ?? null, d.place ?? null, d.size]);
   }
   return [
     d.kind,
@@ -159,10 +168,13 @@ async function poll() {
             resolveEntry(dbId, key, (subs) => subs.forEach((s) => s.onReady()));
           } else if (st.state === 'error') {
             resolveEntry(dbId, key, (subs) =>
-              subs.forEach((s) => s.onError(st.error))
+              subs.forEach((s) =>
+                st.refused === undefined ? s.onError(st.error) : s.onError(st.error, st.refused))
             );
+          } else {
+            // 'generating' → keep polling
+            pendingByDb.get(dbId)?.get(key)?.subscribers.forEach((s) => s.onProgress?.(st.progress));
           }
-          // 'generating' → keep polling
         });
       }
     }

@@ -82,6 +82,11 @@ pub struct FileUse {
 /// The role of a picture's history file: the steps a person can undo.
 pub const HISTORY_ROLE: &str = "history";
 
+/// What a revision saved from PSF Guard's web page records as the computer
+/// it was saved from. PSF Studio reads it to say a picture was changed in
+/// PSF Guard.
+pub const SAVED_FROM_WEB: &str = "PSF Guard web";
+
 impl FileUse {
     /// Whether the file is part of the picture's project data, which a
     /// backup holds, and not one of its image files, which a backup leaves

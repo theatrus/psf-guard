@@ -125,7 +125,7 @@ pub fn row_in(document: &Document, row: &Row) -> bool {
     let layers = document.layers();
     match row {
         Row::Combined | Row::Final => true,
-        Row::Input(channel) => document.channels().contains(channel),
+        Row::Input(channel) | Row::InputStack(channel) => document.channels().contains(channel),
         Row::InputStep { channel, step } => {
             document.channels().contains(channel) && document.step(*step).is_some()
         }

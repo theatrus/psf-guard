@@ -12,6 +12,7 @@ import CalibrationPage from '../components/calibration/CalibrationPage';
 import PlanPage from '../components/director/PlanPage';
 import LegacyPlanningRedirect from '../components/director/LegacyPlanningRedirect';
 import StudioConnectPage from '../components/StudioConnectPage';
+import StudioPicture from '../components/StudioPicture';
 
 // Create React Query client
 const queryClient: QueryClient = new QueryClient({
@@ -82,6 +83,12 @@ const router = createHashRouter([
       {
         path: "studio-connect",
         element: <StudioConnectPage />
+      },
+      {
+        // One PSF Studio picture: its tree, the server's render and the
+        // edits that need no canvas.
+        path: "studio-picture/:documentId",
+        element: <StudioPicture />
       }
     ]
   }

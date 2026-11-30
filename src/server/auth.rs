@@ -1018,6 +1018,10 @@ pub(crate) fn is_studio_document_path(path: &str) -> bool {
         })
 }
 
+/// The end of the path that answers where several Studio pictures'
+/// renders stand: the one POST below `studio-documents` a reader may make.
+pub(crate) const STUDIO_RENDER_STATUS_BATCH: &str = "/studio-documents/render/generation-status";
+
 /// Where a Studio token revokes itself: the one `/auth/` path it may use.
 pub(crate) const STUDIO_DISCONNECT_PATH: &str = "/auth/studio/disconnect";
 
@@ -1039,6 +1043,10 @@ fn refusal(
 ) -> Option<&'static str> {
     let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
     if is_studio_document_path(path) {
+        // The batch status of pictures' renders is a POST that reads: it
+        // queues nothing, as the status route of one picture queues
+        // nothing.
+        let reads = reads || path.ends_with(STUDIO_RENDER_STATUS_BATCH);
         return (!reads && !studio_writes).then_some(READ_ONLY_REFUSAL);
     }
     if scope == TokenScope::Studio
@@ -1354,6 +1362,134 @@ mod tests {
             ),
             Some(READ_ONLY_REFUSAL)
         );
+    }
+
+    /// A reader reads a picture's tree. An edit and a save of a picture on
+    /// the web are writes: an editor makes them, and a viewer does not.
+    #[test]
+    fn a_reader_reads_a_studio_picture_s_tree_and_an_editor_edits_and_saves_it() {
+        let picture = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0";
+        let tree = format!("{picture}/tree");
+        assert!(is_studio_document_path(&tree));
+        assert_eq!(
+            refusal(
+                &Method::GET,
+                &tree,
+                AccessRole::ReadOnly,
+                TokenScope::All,
+                false,
+                true
+            ),
+            None
+        );
+        for path in [format!("{picture}/edit"), format!("{picture}/save")] {
+            assert!(is_studio_document_path(&path));
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadOnly,
+                    TokenScope::All,
+                    false,
+                    true
+                ),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadWrite,
+                    TokenScope::All,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+            // A Studio token of a viewer saves nothing.
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    &path,
+                    AccessRole::ReadOnly,
+                    TokenScope::Studio,
+                    false,
+                    true
+                ),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+        }
+    }
+
+    /// A reader reads a picture's render and its status; a draft render
+    /// and an export are writes, which an editor's Studio token may make.
+    #[test]
+    fn a_reader_reads_a_studio_render_and_an_editor_asks_for_a_draft_or_an_export() {
+        let render = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0/render";
+        let export = "/db/main/studio-documents/0a0e0ac0-d7a0-4a79-b361-9ef7086ac5b0/export";
+        let as_viewer = |method: &Method, path: &str| {
+            refusal(
+                method,
+                path,
+                AccessRole::ReadOnly,
+                TokenScope::All,
+                false,
+                true,
+            )
+        };
+        for path in [
+            render.to_string(),
+            format!("{render}/status"),
+            export.to_string(),
+            format!("{export}/file"),
+        ] {
+            assert!(is_studio_document_path(&path));
+            assert_eq!(as_viewer(&Method::GET, &path), None, "{path}");
+        }
+        // The batch status is a POST that reads; no other POST below a
+        // document is.
+        let batch = "/db/main/studio-documents/render/generation-status";
+        assert!(is_studio_document_path(batch));
+        assert_eq!(as_viewer(&Method::POST, batch), None);
+        assert_eq!(
+            as_viewer(&Method::POST, &format!("{render}/generation-status")),
+            Some(READ_ONLY_REFUSAL)
+        );
+        for path in [render, export] {
+            assert_eq!(
+                as_viewer(&Method::POST, path),
+                Some(READ_ONLY_REFUSAL),
+                "{path}"
+            );
+            // An editor's Studio token, read-only everywhere else.
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    path,
+                    AccessRole::ReadOnly,
+                    TokenScope::Studio,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+            assert_eq!(
+                refusal(
+                    &Method::POST,
+                    path,
+                    AccessRole::ReadWrite,
+                    TokenScope::All,
+                    true,
+                    true
+                ),
+                None,
+                "{path}"
+            );
+        }
     }
 
     #[test]

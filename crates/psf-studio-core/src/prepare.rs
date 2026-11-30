@@ -132,21 +132,7 @@ where
     // Tools that run nothing count as none: their steps are left to run
     // later.
     let tools = tools.filter(|tools| tools.runs_tools());
-    let settings = color_setup_from_document(document)?;
-    let emission: Option<EmissionProcessing> = match settings.get("emission") {
-        Some(value) if !value.is_null() => Some(
-            serde_json::from_value(value.clone())
-                .context("the document's continuum subtraction")?,
-        ),
-        _ => None,
-    };
-    let input_stretches: BTreeMap<StackColorRole, Vec<StackStretchRequest>> =
-        match settings.get("input_stretches") {
-            Some(value) if !value.is_null() => {
-                serde_json::from_value(value.clone()).context("the document's input stretches")?
-            }
-            _ => BTreeMap::new(),
-        };
+    let (emission, input_stretches) = continuum_and_stretches(document)?;
 
     // The Linear steps that change the channels, in the document's order.
     // Without tools, the tool and deconvolution steps are left to run later.
@@ -156,22 +142,33 @@ where
         .iter()
         .map(|stack| (stack.role, stack.path.as_path()))
         .collect();
-    let continuum = emission.clone().map(|config| ChannelContinuum {
-        config,
-        clipping: stacks
-            .iter()
-            .filter_map(|stack| {
-                let path = stack.clipping.as_deref()?;
-                match read_clipping_map(path) {
-                    Ok(map) => Some((stack.role, map?)),
-                    Err(error) => {
-                        report(&format!("  Ignoring a clipping map: {error}"));
-                        None
+    // A map counts by the test `planned_key` makes, so the store's key is
+    // the one a cache planned for it.
+    let mut clipping = BTreeMap::new();
+    if emission.is_some() {
+        for stack in stacks {
+            let Some(path) = stack.clipping.as_deref() else {
+                continue;
+            };
+            match clipping_map_usable(path) {
+                Ok(false) => {}
+                Ok(true) => match read_clipping_map(path) {
+                    Ok(Some(map)) => {
+                        clipping.insert(stack.role, map);
                     }
-                }
-            })
-            .collect(),
-    });
+                    Ok(None) => bail!(
+                        "the clipping map {} was removed while the picture was prepared",
+                        path.display()
+                    ),
+                    Err(error) => bail!("the clipping map could not be used: {error}"),
+                },
+                Err(error) => report(&format!("  Ignoring a clipping map: {error}")),
+            }
+        }
+    }
+    let continuum = emission
+        .clone()
+        .map(|config| ChannelContinuum { config, clipping });
     let started = Instant::now();
     let program = LinearProgram {
         tools,
@@ -301,47 +298,22 @@ where
         }
         ran
     };
-    let programs: serde_json::Map<String, serde_json::Value> = ran
-        .channels()
-        .into_iter()
-        .map(|channel| {
-            let program = input_program(&ran, &channel);
-            (channel, serde_json::Value::Array(program))
-        })
-        .collect();
+    let programs = input_programs(&ran);
     // The store's key changes when any channel's stack is rebuilt, with the
     // Linear steps that ran and their settings, with continuum
     // subtraction (its settings, and which stacks had a clipping map), with
     // what color calibration did, and with the stretches baked into the
     // store's stretched planes.
-    let key = stacks
-        .iter()
-        .map(|stack| stack.key.as_str())
-        .collect::<Vec<_>>()
-        .join("|");
-    let key = {
-        use sha2::{Digest, Sha256};
-        let digest = Sha256::digest(serde_json::to_string(&programs)?);
-        let digest: String = digest
-            .iter()
-            .take(16)
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        format!("{key}|steps:{digest}")
-    };
-    let key = match &continuum {
-        Some(continuum) => format!(
-            "{key}|continuum:{}:{}",
-            serde_json::to_string(&continuum.config).unwrap_or_default(),
-            continuum
-                .clipping
-                .keys()
-                .map(|role| role.label())
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        None => key,
-    };
+    let key = key_before_calibration(
+        stacks,
+        &programs,
+        continuum.as_ref().map(|continuum| {
+            (
+                &continuum.config,
+                continuum.clipping.keys().copied().collect::<Vec<_>>(),
+            )
+        }),
+    )?;
     let key = {
         let neutral_sky = matches!(
             calibration,
@@ -350,10 +322,6 @@ where
                 ..
             }
         );
-        let baked: BTreeMap<&StackColorRole, &Vec<StackStretchRequest>> = input_stretches
-            .iter()
-            .filter(|(_, stages)| stages.iter().any(needs_whole_image))
-            .collect();
         format!(
             "{key}|calibration:{}|{}|stretches:{}",
             short_digest(&serde_json::to_string(&calibration)?),
@@ -362,7 +330,7 @@ where
             } else {
                 "own-sky"
             },
-            short_digest(&serde_json::to_string(&baked)?)
+            baked_stretches(&input_stretches)?
         )
     };
     if stopped() {
@@ -443,6 +411,126 @@ where
     Ok(shape)
 }
 
+/// Each input's stretches, in order.
+type InputStretches = BTreeMap<StackColorRole, Vec<StackStretchRequest>>;
+
+/// The document's continuum subtraction, when it has one, and each input's
+/// stretches, as its color setup gives them.
+fn continuum_and_stretches(
+    document: &Document,
+) -> Result<(Option<EmissionProcessing>, InputStretches)> {
+    let settings = color_setup_from_document(document)?;
+    let emission: Option<EmissionProcessing> = match settings.get("emission") {
+        Some(value) if !value.is_null() => Some(
+            serde_json::from_value(value.clone())
+                .context("the document's continuum subtraction")?,
+        ),
+        _ => None,
+    };
+    let input_stretches: InputStretches = match settings.get("input_stretches") {
+        Some(value) if !value.is_null() => {
+            serde_json::from_value(value.clone()).context("the document's input stretches")?
+        }
+        _ => BTreeMap::new(),
+    };
+    Ok((emission, input_stretches))
+}
+
+/// Each channel's steps as `ran` runs them, in order, with their settings:
+/// the document with the steps that did not run turned off.
+fn input_programs(ran: &Document) -> serde_json::Map<String, serde_json::Value> {
+    ran.channels()
+        .into_iter()
+        .map(|channel| {
+            let program = input_program(ran, &channel);
+            (channel, serde_json::Value::Array(program))
+        })
+        .collect()
+}
+
+/// The part of a store's key that is known before color calibration runs:
+/// each stack's key, the Linear steps that run with their settings, and
+/// continuum subtraction with the stacks that have a clipping map.
+fn key_before_calibration(
+    stacks: &[PrepareStack],
+    programs: &serde_json::Map<String, serde_json::Value>,
+    continuum: Option<(&EmissionProcessing, Vec<StackColorRole>)>,
+) -> Result<String> {
+    let key = stacks
+        .iter()
+        .map(|stack| stack.key.as_str())
+        .collect::<Vec<_>>()
+        .join("|");
+    let key = format!(
+        "{key}|steps:{}",
+        short_digest(&serde_json::to_string(programs)?)
+    );
+    Ok(match continuum {
+        Some((config, clipping)) => format!(
+            "{key}|continuum:{}:{}",
+            serde_json::to_string(config).unwrap_or_default(),
+            clipping
+                .iter()
+                .map(|role| role.label())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        None => key,
+    })
+}
+
+/// The digest of the stretches a store keeps stretched planes for: the
+/// ones that must see the whole image.
+fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
+    let baked: BTreeMap<&StackColorRole, &Vec<StackStretchRequest>> = input_stretches
+        .iter()
+        .filter(|(_, stages)| stages.iter().any(needs_whole_image))
+        .collect();
+    Ok(short_digest(&serde_json::to_string(&baked)?))
+}
+
+/// What a store prepared from `stacks` for `document` depends on, known
+/// before anything runs: the parts of the store's key that do not wait for
+/// color calibration. Two preparations with the same planned key, the same
+/// catalogs and the same plate solve write stores with the same key, so a
+/// cache names a store by this before it prepares it.
+///
+/// `tools` says whether tool steps and deconvolutions run, as
+/// [`prepare_store`] decides from its `tools`. A stack counts as having a
+/// clipping map when [`clipping_map_usable`] says its map's file can be
+/// used, which is the test [`prepare_store`] makes.
+pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) -> Result<String> {
+    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+    let (emission, input_stretches) = continuum_and_stretches(document)?;
+    let (_, skipped) = linear_steps::<serde_json::Value>(document, &roles, tools)?;
+    let mut ran = document.clone();
+    for id in &skipped {
+        ran.set_step_enabled(*id, false);
+    }
+    let clipping: Vec<StackColorRole> = stacks
+        .iter()
+        .filter(|stack| {
+            emission.is_some()
+                && stack
+                    .clipping
+                    .as_deref()
+                    .is_some_and(|path| clipping_map_usable(path) == Ok(true))
+        })
+        .map(|stack| stack.role)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let key = key_before_calibration(
+        stacks,
+        &input_programs(&ran),
+        emission.as_ref().map(|config| (config, clipping)),
+    )?;
+    Ok(format!(
+        "{key}|stretches:{}",
+        baked_stretches(&input_stretches)?
+    ))
+}
+
 /// Where the record of a store [`prepare_store`] wrote is kept:
 /// `<store>.prepared.json`.
 pub fn prepared_record_path(store: &Path) -> PathBuf {
@@ -496,6 +584,52 @@ fn needs_whole_image(stage: &StackStretchRequest) -> bool {
         stage.model,
         seiza_stretch::StretchModel::Layered(_) | seiza_stretch::StretchModel::LayeredHdr(_)
     )
+}
+
+/// Whether the file at `path` can be used as a stack's clipping map, told
+/// from its header and its size without reading its samples: `Ok(false)`
+/// when there is no file, and an error that explains why a file there
+/// cannot be used. A map is one plane, and its file holds every sample the
+/// header declares.
+///
+/// [`planned_key`] and [`prepare_store`] both decide with this whether a
+/// stack has a map, so a store's key is the one planned for it.
+pub fn clipping_map_usable(path: &Path) -> std::result::Result<bool, String> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let unreadable =
+        |error: &dyn std::fmt::Display| format!("{} could not be read: {error}", path.display());
+    let header = seiza_fits::read_header(path).map_err(|error| unreadable(&error))?;
+    let number = |key: &str| {
+        header
+            .iter()
+            .find(|(name, _)| name == key)
+            .and_then(|(_, value)| value.as_i64())
+    };
+    let planes = match number("NAXIS") {
+        Some(2) => 1,
+        Some(3) => number("NAXIS3").unwrap_or(0),
+        _ => 0,
+    };
+    if planes != 1 {
+        return Err(format!("{} has {planes} channels, not one", path.display()));
+    }
+    let samples =
+        number("NAXIS1").unwrap_or(0).max(0) as u64 * number("NAXIS2").unwrap_or(0).max(0) as u64;
+    let bytes = samples * (number("BITPIX").unwrap_or(0).unsigned_abs() / 8);
+    let length = std::fs::metadata(path)
+        .map_err(|error| unreadable(&error))?
+        .len();
+    // The header is at least one FITS block before the samples.
+    const FITS_BLOCK: u64 = 2880;
+    if samples == 0 || length < FITS_BLOCK + bytes {
+        return Err(format!(
+            "{} is cut short: it is {length} bytes, and its header declares {bytes} bytes of samples",
+            path.display()
+        ));
+    }
+    Ok(true)
 }
 
 /// A stack's clipping map: `Ok(None)` when there is none at `path`, and an
@@ -581,13 +715,39 @@ pub fn listed_stack(
                 path
             }
         });
-    PrepareStack {
+    PrepareStack::of_job(
         role,
         path,
-        source: format!("mono:{job_id}:{group_index}"),
-        revision: revision.to_string(),
-        key: format!("{job_id}:{group_index}:{revision}"),
-        clipping: Some(folder.join(clipped_file_name(job_id, group_index))),
+        job_id,
+        group_index,
+        revision,
+        Some(folder.join(clipped_file_name(job_id, group_index))),
+    )
+}
+
+impl PrepareStack {
+    /// A channel stack PSF Guard built, as group `group_index` of the
+    /// stack job `job_id` at `revision`, read from `path`. Its tools'
+    /// results and the store are keyed by the job, the group and the
+    /// revision, so a store PSF Guard's server prepares from the stack in
+    /// place and one PSF Studio prepares from a download of it have the
+    /// same key.
+    pub fn of_job(
+        role: StackColorRole,
+        path: PathBuf,
+        job_id: &str,
+        group_index: u64,
+        revision: &str,
+        clipping: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            role,
+            path,
+            source: format!("mono:{job_id}:{group_index}"),
+            revision: revision.to_string(),
+            key: format!("{job_id}:{group_index}:{revision}"),
+            clipping,
+        }
     }
 }
 
@@ -904,6 +1064,60 @@ pub fn osc_origins(folder: &Path) -> Vec<OscOrigin> {
         }
     }
     origins
+}
+
+/// What a picture's sources folder records about one input's stack.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct StackFacts {
+    /// The input the stack is, such as `ha` or `red`.
+    pub channel: String,
+    /// The stack's name, for a person to read, when the folder has one.
+    pub label: Option<String>,
+    /// The filter's name, as the stack's maker recorded it.
+    pub filter: Option<String>,
+    /// How many frames went into the stack, when that is known.
+    pub frames: Option<u64>,
+    /// The stack's total exposure in seconds, when that is known.
+    pub exposure_seconds: Option<f64>,
+    /// The stack's file on this computer, when it is read in place.
+    pub file: Option<PathBuf>,
+    /// The one-shot-color stack the channel was split from, with how.
+    pub osc: Option<OscOrigin>,
+}
+
+/// What a picture's sources folder records about each input's stack, in
+/// the folder's order. Empty when the folder has no list.
+pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = std::fs::read_to_string(folder.join(PATHS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    records
+        .iter()
+        .filter_map(|record| {
+            let text = |key: &str| record[key].as_str().map(str::to_string);
+            Some(StackFacts {
+                channel: text("role")?,
+                label: text("label"),
+                filter: text("filter_name"),
+                // A list written for stack files records no frames as 0.
+                frames: record["accepted_frames"]
+                    .as_u64()
+                    .filter(|frames| *frames > 0),
+                exposure_seconds: record["total_exposure_seconds"]
+                    .as_f64()
+                    .filter(|seconds| *seconds > 0.0),
+                file: record["job_id"]
+                    .as_str()
+                    .and_then(|job| paths.get(job).cloned()),
+                osc: serde_json::from_value(record["osc"].clone()).ok(),
+            })
+        })
+        .collect()
 }
 
 /// The stack files a picture was opened from, each once, in its sources
@@ -1506,6 +1720,17 @@ mod tests {
             )
         );
         assert_eq!(stacks[1].path, PathBuf::from("/stacks/M42_Ha.fits"));
+        // The same list, as an input's Stack row shows it.
+        let facts = stack_facts(folder.path());
+        assert_eq!(facts.len(), 2);
+        assert_eq!(facts[0].channel, "red");
+        assert_eq!((facts[0].frames, facts[0].file.clone()), (None, None));
+        assert_eq!(facts[1].channel, "ha");
+        assert_eq!(
+            facts[1].file.as_deref(),
+            Some(Path::new("/stacks/M42_Ha.fits"))
+        );
+        assert!(stack_facts(&folder.path().join("none")).is_empty());
         // A file downloaded before the group was part of its name.
         std::fs::write(folder.path().join(format!("{job}.fits")), b"").unwrap();
         let older = stacks_of_sources(folder.path()).unwrap();
@@ -1610,6 +1835,104 @@ mod tests {
             .unwrap()
             .iter()
             .any(|line| line.contains("background")),);
+    }
+
+    /// The planned key is the store's key without what color calibration
+    /// did, so a cache can name a store before it prepares it.
+    #[test]
+    fn the_planned_key_is_the_stores_key_without_calibration() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let document = picture_document("M 42", &[StackColorRole::Ha], None).unwrap();
+        let output = folder.path().join("picture.pgtiles");
+        prepare_store(Prepare {
+            stacks: &[stack.stack()],
+            document: &document,
+            tools: None::<&NoTools>,
+            folder: &output.with_extension("sources"),
+            output: &output,
+            calibrate: &|_| Calibration::NotAsked,
+            report: &|_| {},
+            progress: &|_, _, _| {},
+            stopped: &|| false,
+        })
+        .unwrap();
+        let store = TileStore::open(&output).unwrap();
+        let planned = planned_key(&[stack.stack()], &document, false).unwrap();
+        let (before, stretches) = planned.rsplit_once("|stretches:").unwrap();
+        let key = store.key().strip_prefix("channels:").unwrap();
+        assert!(key.starts_with(&format!("{before}|calibration:")), "{key}");
+        assert!(key.ends_with(&format!("|stretches:{stretches}")), "{key}");
+        // A step's settings change the planned key; the name does not.
+        let mut renamed = document.clone();
+        renamed.name = "Another name".into();
+        assert_eq!(
+            planned_key(&[stack.stack()], &renamed, false).unwrap(),
+            planned
+        );
+        let mut changed = document.clone();
+        let step = changed
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::BACKGROUND)
+            .unwrap()
+            .id;
+        changed.set_step_enabled(step, false);
+        assert_ne!(
+            planned_key(&[stack.stack()], &changed, false).unwrap(),
+            planned
+        );
+        // A rebuilt stack changes it too.
+        let mut rebuilt = stack.stack();
+        rebuilt.key.push_str(":rebuilt");
+        assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+    }
+
+    /// A clipping map whose file is cut short counts as no map when the
+    /// key is planned, as it does when the store is prepared: both ask
+    /// [`clipping_map_usable`].
+    #[test]
+    fn a_clipping_map_cut_short_is_not_in_the_planned_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let document = crate::studio::document_from_color_setup(
+            "Lines",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let map = folder.path().join("ha-clipped.fits");
+        let planned = |clipping: Option<&Path>| {
+            let mut ha = StackFile::new(StackColorRole::Ha, &file).unwrap().stack();
+            ha.clipping = clipping.map(Path::to_path_buf);
+            let red = StackFile::new(StackColorRole::Red, &file).unwrap().stack();
+            planned_key(&[ha, red], &document, false).unwrap()
+        };
+        let without = planned(None);
+        assert_eq!(clipping_map_usable(&map), Ok(false));
+        assert_eq!(planned(Some(&map)), without);
+
+        seiza_fits::write_f32_image(
+            &map,
+            64,
+            64,
+            seiza_fits::F32ImageData::Mono(&vec![0.25; 64 * 64]),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(clipping_map_usable(&map), Ok(true));
+        assert!(read_clipping_map(&map).unwrap().is_some());
+        let with = planned(Some(&map));
+        assert_ne!(with, without);
+
+        // The file ends in the middle of its samples.
+        let whole = std::fs::read(&map).unwrap();
+        std::fs::write(&map, &whole[..whole.len() / 2]).unwrap();
+        let refused = clipping_map_usable(&map).unwrap_err();
+        assert!(refused.contains("cut short"), "{refused}");
+        assert_eq!(planned(Some(&map)), without);
     }
 
     use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};

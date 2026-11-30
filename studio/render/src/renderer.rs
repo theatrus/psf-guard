@@ -7,6 +7,7 @@
 //! presents the finished picture, and samples it for the stretches resolved
 //! from it.
 
+use crate::plan::{plan_frame, plan_sampling, ViewTiles, SAMPLING_TILES_HELD};
 use crate::synth::{TileKey, TILE};
 use crate::tiles::{TileCache, TileProducer};
 use crate::{Pyramid, TileSource};
@@ -176,6 +177,13 @@ pub struct FrameStats {
     pub tiles_blank: u32,
     pub tiles_uploaded: u32,
     pub tiles_in_flight: u32,
+    /// Tiles the view asked for that are not loaded yet: the visible
+    /// tiles, their coarser fallback and the ring past the view's edge.
+    pub tiles_loading_for_view: u32,
+    /// Tiles each sampling of the picture waits for, by [`ProbeSlot`].
+    pub tiles_loading_for_samplings: [u32; 3],
+    /// Tiles the preview waits for.
+    pub tiles_loading_for_preview: u32,
     pub cache_tiles: u32,
     pub cache_bytes: u64,
 }
@@ -326,12 +334,14 @@ pub struct Renderer {
     pub captured: Option<Captured>,
     /// The samplings of the picture under way, one per [`ProbeSlot`].
     probes: [Option<PictureProbe>; 3],
-    /// The tiles each sampling still needs, asked for after the view's.
-    probe_wanted: [Vec<TileKey>; 3],
+    /// The tiles each sampling holds in the cache: those of the patches it
+    /// reads next. The ones not loaded are asked for after the view's.
+    probe_held: [Vec<TileKey>; 3],
     /// A small picture of the whole document under way.
     preview: Option<PreviewRender>,
-    /// The tiles the preview still needs, asked for after the view's.
-    preview_wanted: Vec<TileKey>,
+    /// The tiles the preview holds in the cache until it is drawn. The
+    /// ones not loaded are asked for after the view's.
+    preview_held: Vec<TileKey>,
     /// The tiles the last frame asked for, so a preview drawn while the
     /// window shows nothing keeps them when it asks for its own.
     last_wanted: Vec<TileKey>,
@@ -365,6 +375,10 @@ pub enum Sampled {
     /// The picture's samples, red, green and blue interleaved, patch after
     /// patch.
     Ready(Vec<f32>),
+    /// The sampling stopped: the GPU did not return the patches drawn,
+    /// for the reason given. Calls with the same `id` draw nothing more
+    /// and give this again; a new `id` starts a new sampling.
+    Failed(String),
 }
 
 /// How far [`Renderer::preview_picture`] has got.
@@ -482,6 +496,42 @@ struct PictureProbe {
     targets: GpuTargets,
     /// Patches drawn and copied out, while the GPU finishes them.
     reading: Option<ProbeReading>,
+    readbacks: Readbacks,
+}
+
+/// How many times in a row the GPU may fail to return a sampling's patches
+/// before the sampling stops. A failed readback is drawn again, which
+/// recovers from a failure that does not last.
+const READBACK_ATTEMPTS: u32 = 3;
+
+/// How long the GPU may take to return the patches of one readback.
+const READBACK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The readbacks of one sampling that failed, so a GPU that never returns
+/// the patches does not have them drawn again for ever.
+#[derive(Default)]
+struct Readbacks {
+    failed_in_a_row: u32,
+    /// Why the sampling stopped, once it has.
+    stopped: Option<String>,
+}
+
+impl Readbacks {
+    /// Notes that a readback returned its patches.
+    fn returned(&mut self) {
+        self.failed_in_a_row = 0;
+    }
+
+    /// Notes that a readback failed for `reason`. The sampling stops after
+    /// [`READBACK_ATTEMPTS`] failures in a row.
+    fn failed(&mut self, reason: &str) {
+        self.failed_in_a_row += 1;
+        if self.failed_in_a_row >= READBACK_ATTEMPTS {
+            self.stopped = Some(format!(
+                "the GPU did not return the patches drawn, {READBACK_ATTEMPTS} times in a row ({reason})"
+            ));
+        }
+    }
 }
 
 /// Patches copied into a buffer that is being mapped for reading. The
@@ -493,6 +543,8 @@ struct ProbeReading {
     drawn: Vec<usize>,
     /// Set once the buffer is mapped, or failed to map.
     mapped: Arc<std::sync::Mutex<Option<Result<(), wgpu::BufferAsyncError>>>>,
+    /// When the GPU was asked to map the buffer.
+    asked: std::time::Instant,
     row_bytes: u32,
     patch_bytes: u64,
 }
@@ -503,8 +555,6 @@ const PROBE_PATCHES_PER_CALL: usize = 8;
 /// Marks a sampling's scene version, so it differs from the canvas panes'
 /// versions, which count up from 0.
 const PROBE_VERSION: u64 = 1 << 63;
-/// The tiles the sampling asks for at once, at most.
-const PROBE_TILES_WANTED: usize = 16;
 
 /// Takes the samples of the patches `reading` copied out, from its mapped
 /// buffer, into `probe`.
@@ -813,9 +863,9 @@ impl Renderer {
             captured: None,
             probes: [None, None, None],
             preview: None,
-            preview_wanted: Vec::new(),
+            preview_held: Vec::new(),
             last_wanted: Vec::new(),
-            probe_wanted: [Vec::new(), Vec::new(), Vec::new()],
+            probe_held: [Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
@@ -972,11 +1022,12 @@ impl Renderer {
             view.center[1] + half[1],
         ];
         let visible_keys = keys_in(&self.pyramid, level, visible, 0);
-        let mut wanted: Vec<TileKey> = Vec::new();
         let fallback_level = (level + 3).min(self.pyramid.max_level());
-        if fallback_level != level {
-            wanted.extend(keys_in(&self.pyramid, fallback_level, visible, 0));
-        }
+        let fallback = if fallback_level == level {
+            Vec::new()
+        } else {
+            keys_in(&self.pyramid, fallback_level, visible, 0)
+        };
         let mut by_distance = visible_keys.clone();
         by_distance.sort_by(|a, b| {
             center_distance(&self.pyramid, *a, view.center).total_cmp(&center_distance(
@@ -985,33 +1036,35 @@ impl Renderer {
                 view.center,
             ))
         });
-        wanted.extend(by_distance);
         // One ring of tiles past the edge, so a pan finds them loaded.
-        wanted.extend(
-            keys_in(&self.pyramid, level, visible, 1)
-                .into_iter()
-                .filter(|key| !visible_keys.contains(key)),
+        let ring = keys_in(&self.pyramid, level, visible, 1)
+            .into_iter()
+            .filter(|key| !visible_keys.contains(key))
+            .collect();
+        // The tiles a sampling of the picture or the preview waits for
+        // come after the view's. The ring is loaded only into the room
+        // the budget has left: see `plan.rs`.
+        let plan = plan_frame(
+            &ViewTiles {
+                fallback,
+                visible: by_distance,
+                ring,
+            },
+            [
+                &self.probe_held[0],
+                &self.probe_held[1],
+                &self.probe_held[2],
+            ],
+            &self.preview_held,
+            self.cache.pinned(),
+            self.cache.budget_tiles(),
+            &|key| self.cache.contains(key),
         );
-        // The tiles a sampling of the picture waits for come after the
-        // view's.
-        wanted.extend(
-            self.probe_wanted
-                .iter()
-                .flatten()
-                .filter(|key| !wanted.contains(key))
-                .copied()
-                .collect::<Vec<_>>(),
-        );
-        wanted.extend(
-            self.preview_wanted
-                .iter()
-                .filter(|key| !wanted.contains(key))
-                .copied()
-                .collect::<Vec<_>>(),
-        );
-        wanted.retain(|key| !self.cache.contains(*key));
-        self.last_wanted.clone_from(&wanted);
-        self.producer.set_wanted(wanted);
+        stats.tiles_loading_for_view = plan.loading_for_view;
+        stats.tiles_loading_for_samplings = plan.loading_for_samplings;
+        stats.tiles_loading_for_preview = plan.loading_for_preview;
+        self.last_wanted.clone_from(&plan.wanted);
+        self.producer.set_wanted(plan.wanted.clone());
 
         let mut chosen: Vec<ChosenTile> = Vec::with_capacity(visible_keys.len());
         for key in visible_keys.iter().take(MAX_TILE_DRAWS) {
@@ -1231,7 +1284,7 @@ impl Renderer {
             overlay: frame.overlay.to_vec(),
             overlay_strength: frame.overlay_strength,
         };
-        self.cache.evict(self.frame);
+        self.cache.evict(self.frame, &plan);
         stats.encode_ms = encode_started.elapsed().as_secs_f32() * 1000.0;
         stats.tiles_in_flight = self.producer.in_flight() as u32;
         stats.cache_tiles = self.cache.len() as u32;
@@ -1324,6 +1377,11 @@ impl Renderer {
     /// Each call draws the patches whose tiles are loaded, a few at a time,
     /// and asks for the tiles of the others. Calls with the same `id` carry
     /// on one sampling; a new `id` starts again.
+    ///
+    /// Patches the GPU does not return are drawn again. After
+    /// [`READBACK_ATTEMPTS`] such failures in a row the sampling stops with
+    /// [`Sampled::Failed`], and further calls with the same `id` draw
+    /// nothing.
     pub fn sample_picture(
         &mut self,
         slot: ProbeSlot,
@@ -1345,9 +1403,14 @@ impl Renderer {
                 samples: vec![None; patches.len()],
                 targets: self.compositor.targets(size, size),
                 reading: None,
+                readbacks: Readbacks::default(),
             });
         }
         let mut probe = self.probes[at].take().expect("a sampling");
+        if let Some(why) = probe.readbacks.stopped.clone() {
+            self.probes[at] = Some(probe);
+            return Sampled::Failed(why);
+        }
         probe.samples.resize(patches.len(), None);
         // Patches already drawn are taken once the GPU has finished them;
         // until then nothing more is drawn.
@@ -1355,6 +1418,14 @@ impl Renderer {
             let _ = self.device.poll(wgpu::PollType::Poll);
             let mapped = reading.mapped.lock().expect("probe mapping").take();
             match mapped {
+                // The GPU has not answered for too long: the readback has
+                // failed, and its buffer is dropped.
+                None if reading.asked.elapsed() > READBACK_WAIT => {
+                    probe.readbacks.failed(&format!(
+                        "no answer within {} seconds",
+                        READBACK_WAIT.as_secs()
+                    ));
+                }
                 None => {
                     probe.reading = Some(reading);
                     let done = probe
@@ -1368,12 +1439,41 @@ impl Renderer {
                         of: patches.len(),
                     };
                 }
-                Some(Ok(())) => take_patches(&mut probe, &reading, size),
-                // A buffer that could not be mapped is drawn again.
-                Some(Err(_)) => {}
+                Some(Ok(())) => {
+                    take_patches(&mut probe, &reading, size);
+                    probe.readbacks.returned();
+                }
+                // A buffer that could not be mapped is drawn again, a few
+                // times.
+                Some(Err(error)) => probe.readbacks.failed(&error.to_string()),
+            }
+            if let Some(why) = probe.readbacks.stopped.clone() {
+                self.probe_held[at].clear();
+                self.probes[at] = Some(probe);
+                return Sampled::Failed(why);
             }
         }
-        self.probe_wanted[at].clear();
+        // The patches not read yet, each with its tiles. The sampling holds
+        // the tiles of the next few in the cache, so a patch's tiles are
+        // all there when it is drawn: see `plan.rs`.
+        let unread: Vec<(usize, Vec<TileKey>)> = patches
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| probe.samples[*index].is_none())
+            .map(|(index, origin)| {
+                let rect = [
+                    f64::from(origin[0]),
+                    f64::from(origin[1]),
+                    f64::from(origin[0] + size),
+                    f64::from(origin[1] + size),
+                ];
+                (index, keys_in(&self.pyramid, 0, rect, 0))
+            })
+            .collect();
+        let plan = plan_sampling(unread.iter().cloned(), SAMPLING_TILES_HELD, &|key| {
+            self.cache.contains(key)
+        });
+        self.probe_held[at] = plan.held;
         // The patches drawn in this call are copied into one buffer, which
         // is mapped while the render thread draws on.
         let row_bytes = (size * 8).next_multiple_of(256);
@@ -1385,32 +1485,13 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let mut drawn: Vec<usize> = Vec::new();
-        for (index, origin) in patches.iter().enumerate() {
-            if probe.samples[index].is_some() {
+        for index in plan.ready.into_iter().take(PROBE_PATCHES_PER_CALL) {
+            let Some((_, keys)) = unread.iter().find(|(known, _)| *known == index) else {
                 continue;
-            }
-            let rect = [
-                f64::from(origin[0]),
-                f64::from(origin[1]),
-                f64::from(origin[0] + size),
-                f64::from(origin[1] + size),
-            ];
-            let keys = keys_in(&self.pyramid, 0, rect, 0);
-            let missing: Vec<TileKey> = keys
-                .iter()
-                .filter(|key| !self.cache.contains(**key))
-                .copied()
-                .collect();
-            if !missing.is_empty() {
-                let room = PROBE_TILES_WANTED.saturating_sub(self.probe_wanted[at].len());
-                self.probe_wanted[at].extend(missing.into_iter().take(room));
-                continue;
-            }
-            for key in &keys {
+            };
+            let origin = patches[index];
+            for key in keys {
                 self.cache.touch(*key, self.frame);
-            }
-            if drawn.len() == PROBE_PATCHES_PER_CALL {
-                continue;
             }
             let chosen: Vec<ChosenTile> = keys
                 .iter()
@@ -1474,6 +1555,7 @@ impl Renderer {
                 buffer,
                 drawn,
                 mapped,
+                asked: std::time::Instant::now(),
                 row_bytes,
                 patch_bytes,
             });
@@ -1484,7 +1566,7 @@ impl Renderer {
             .filter(|samples| samples.is_some())
             .count();
         let result = if done == patches.len() && probe.reading.is_none() {
-            self.probe_wanted[at].clear();
+            self.probe_held[at].clear();
             Sampled::Ready(probe.samples.iter().flatten().flatten().copied().collect())
         } else {
             Sampled::Pending {
@@ -1572,7 +1654,7 @@ impl Renderer {
                 Some(Ok(())) => {
                     let rgb = read_preview(&reading, width, height);
                     reading.buffer.unmap();
-                    self.preview_wanted.clear();
+                    self.preview_held.clear();
                     return Previewed::Ready { width, height, rgb };
                 }
                 // A buffer that could not be mapped is drawn again.
@@ -1597,11 +1679,13 @@ impl Renderer {
             wanted.extend(more);
             wanted.retain(|key| !self.cache.contains(*key));
             self.producer.set_wanted(wanted);
-            self.preview_wanted = missing;
+            // Every tile of the preview stays in the cache until the
+            // preview is drawn, the loaded ones too.
+            self.preview_held.clone_from(&keys);
             self.preview = Some(preview);
             return Previewed::Pending;
         }
-        self.preview_wanted.clear();
+        self.preview_held.clear();
         for key in &keys {
             self.cache.touch(*key, self.frame);
         }
@@ -1675,14 +1759,22 @@ impl Renderer {
     /// Stops a preview: asks for no more of its tiles.
     pub fn stop_preview(&mut self) {
         self.preview = None;
-        self.preview_wanted.clear();
+        self.preview_held.clear();
+    }
+
+    /// Whether a sampling of the picture is kept for `slot`: one under way,
+    /// one that is complete, or one that stopped. Each stays until
+    /// [`Self::stop_sampling`], and one under way keeps its next tiles in
+    /// the cache until then.
+    pub fn is_sampling(&self, slot: ProbeSlot) -> bool {
+        self.probes[slot.index()].is_some() || !self.probe_held[slot.index()].is_empty()
     }
 
     /// Stops a sampling of the picture: forgets the patches read and asks
     /// for no more of its tiles.
     pub fn stop_sampling(&mut self, slot: ProbeSlot) {
         self.probes[slot.index()] = None;
-        self.probe_wanted[slot.index()].clear();
+        self.probe_held[slot.index()].clear();
     }
 
     /// Draws the last frame's first pane again `frames` times over the whole
@@ -1766,7 +1858,7 @@ fn load_coarsest(
                 x,
                 y,
             };
-            let samples = crate::source::TileSamples::read(source, key, float);
+            let samples = crate::TileSamples::read(source, key, float);
             cache.insert(device, queue, layout, key, &samples, frame);
             cache.pin(key);
         }
@@ -1890,7 +1982,33 @@ fn center_distance(pyramid: &Pyramid, key: TileKey, center: [f64; 2]) -> f64 {
 
 #[cfg(test)]
 mod shader_tests {
-    use super::{picture_on_surface, present_source, preview_fit, View};
+    use super::{
+        picture_on_surface, present_source, preview_fit, Readbacks, View, READBACK_ATTEMPTS,
+    };
+
+    /// A sampling whose patches the GPU never returns stops, and says why.
+    /// A readback that works in between starts the count again.
+    #[test]
+    fn a_sampling_stops_after_its_readbacks_fail_in_a_row() {
+        let mut readbacks = Readbacks::default();
+        for _ in 1..READBACK_ATTEMPTS {
+            readbacks.failed("the buffer was not mapped");
+            assert_eq!(readbacks.stopped, None);
+        }
+        readbacks.returned();
+        for _ in 1..READBACK_ATTEMPTS {
+            readbacks.failed("the buffer was not mapped");
+            assert_eq!(readbacks.stopped, None);
+        }
+        readbacks.failed("the buffer was not mapped");
+        assert_eq!(
+            readbacks.stopped.as_deref(),
+            Some(
+                "the GPU did not return the patches drawn, 3 times in a row \
+                 (the buffer was not mapped)"
+            )
+        );
+    }
 
     #[test]
     fn a_picture_covers_the_part_of_its_pane_the_view_puts_it_on() {

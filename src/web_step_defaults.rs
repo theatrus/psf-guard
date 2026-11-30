@@ -7,6 +7,11 @@
 //! no value of its own. A test fails when the committed file differs from
 //! what the core gives, and its message has the command that rewrites the
 //! file.
+//!
+//! The controls of each step are written the same way, to
+//! `static/src/generated/stepControls.json`, from the core's
+//! `studio::controls`: each control's label, range and when it is shown.
+//! The same test and the same command cover both files.
 
 use crate::studio::flow_operations as op;
 use crate::studio::{
@@ -17,6 +22,9 @@ use serde_json::{json, Map, Value};
 
 /// Where the file is, from the repository root.
 pub const WEB_STEP_DEFAULTS_PATH: &str = "static/src/generated/stepDefaults.json";
+
+/// Where the controls' file is, from the repository root.
+pub const WEB_STEP_CONTROLS_PATH: &str = "static/src/generated/stepControls.json";
 
 /// The stretch kinds the web UI offers. `static/src/api/stepDefaults.ts`
 /// fails its test when the UI offers a kind this list lacks.
@@ -106,6 +114,26 @@ pub fn web_step_defaults_text() -> String {
     text
 }
 
+/// The controls' file's text: the core's control schema, what PSF Studio
+/// edits and the web page does not, and a line saying where it comes from.
+pub fn web_step_controls_text() -> String {
+    let mut file = Map::new();
+    file.insert(
+        "generated".to_string(),
+        "Written from crates/psf-studio-core/src/studio/controls.rs by \
+         src/web_step_defaults.rs. Do not edit: run \
+         PSF_GUARD_WRITE_STEP_DEFAULTS=1 cargo test -p psf-guard --lib web_step_defaults"
+            .into(),
+    );
+    if let Value::Object(values) = crate::studio::control_schema() {
+        file.extend(values);
+    }
+    file.insert("editor_only".to_string(), json!(crate::studio::EDITOR_ONLY));
+    let mut text = serde_json::to_string_pretty(&Value::Object(file)).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +163,42 @@ mod tests {
              then run the frontend tests (cd static && npx vitest run).\n\
              The core gives:\n{expected}"
         );
+    }
+
+    #[test]
+    fn the_committed_step_controls_match_the_core() {
+        let expected = web_step_controls_text();
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(WEB_STEP_CONTROLS_PATH);
+        if std::env::var_os(WRITE).is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &expected).unwrap();
+            return;
+        }
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == expected,
+            "{WEB_STEP_CONTROLS_PATH} differs from the core's controls. \
+             Rewrite it with:\n  {WRITE}=1 cargo test -p psf-guard --lib web_step_defaults\n\
+             then run the frontend tests (cd static && npx vitest run)."
+        );
+    }
+
+    /// The web page shows a control by its entry in the file, so every
+    /// control the core shows for a step is in the file under its id.
+    #[test]
+    fn the_step_controls_file_has_every_control_the_core_shows() {
+        let file: Value = serde_json::from_str(&web_step_controls_text()).unwrap();
+        for (operation, _) in crate::studio::STEP_OPERATIONS {
+            for control in crate::studio::step_controls(operation).list() {
+                let listed = file["steps"][operation]["controls"]
+                    .as_array()
+                    .is_some_and(|controls| controls.iter().any(|one| one["id"] == control.id));
+                assert!(listed, "{operation} {}", control.id);
+            }
+        }
+        assert!(file["editor_only"]
+            .as_array()
+            .is_some_and(|list| !list.is_empty()));
     }
 
     #[test]

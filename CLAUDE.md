@@ -206,6 +206,7 @@ catalog unless the task grants that access.
 | `src/satellites.rs` | Cached satellite prediction and trail alignment |
 | `src/calibration.rs` | Calibration catalog, matching, and master provenance |
 | `crates/psf-studio-core/` | What PSF Guard and PSF Studio share: the Studio document model, image steps, frame reading (`image_io`), tile stores, and the downloads that install catalogs, the noise model and ONNX Runtime; PSF Guard re-exports its modules at their old paths |
+| `crates/psf-studio-scene/` | A Studio document and its tile store as a Seiza picture: the scene PSF Studio draws and exports. Both workspaces build it; it must depend on no window toolkit (`scripts/check-studio-scene-deps.sh`) |
 | `static/src/` | React application |
 | `static/e2e/` | Playwright coverage and real FITS fixture manifest |
 | `docs/` | Current user and engineering documentation |
