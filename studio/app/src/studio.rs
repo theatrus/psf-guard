@@ -1,5 +1,4 @@
 use crate::bench::Bench;
-use crate::canvas::{ComputedMask, Layer, SceneParts};
 use crate::store_tiles::{BandState, BandStretch, Bands};
 use crate::studio_model::{turned, Document, Place, Row, Split, StepKind, Stroke, StrokeMode};
 use gpui::{
@@ -20,12 +19,13 @@ use objc2::{
 use psf_studio_render::{
     pane_rect, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
 };
+pub(crate) use psf_studio_scene::scene::{picture_patches, Scene};
 #[cfg(target_os = "macos")]
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use seiza_compose::gpu::{GpuInput, GpuScene, MAX_LAYERS};
-use seiza_compose::picture::{FinishStep, LayerHeal, Picture, Segment, Transfer};
+use seiza_compose::picture::{Picture, Segment};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -309,27 +309,6 @@ struct PictureSamples {
 /// How much of a pane the whole picture takes while a crop is being set.
 const CROPPING_FIT: f64 = 0.9;
 
-/// How many patches a sampling of the picture reads: an eight by eight grid.
-pub(super) const PICTURE_PATCHES: usize = 64;
-
-/// Patches of the combined picture sampled for its stretch: an eight by
-/// eight grid of squares spread across `rect`, as each input is sampled.
-pub(super) fn picture_patches(rect: [f32; 4]) -> (Vec<[u32; 2]>, u32) {
-    let [left, top, right, bottom] = rect.map(|value| value.max(0.0) as u32);
-    let (width, height) = (right.saturating_sub(left), bottom.saturating_sub(top));
-    let size = 128.min(width).min(height).max(1);
-    let mut patches = Vec::with_capacity(PICTURE_PATCHES);
-    for row in 0..8 {
-        for column in 0..8 {
-            patches.push([
-                left + (width.saturating_sub(size)) * column / 7,
-                top + (height.saturating_sub(size)) * row / 7,
-            ]);
-        }
-    }
-    (patches, size)
-}
-
 /// The most a picture is magnified: 800%.
 const MOST_ZOOM: f64 = 8.0;
 
@@ -560,234 +539,6 @@ impl CanvasState {
     fn nudges(&self) -> [f64; MAX_LAYERS] {
         self.sliders
             .map(|slider| 0.45 * f64::from(slider - 1.0 / 3.0))
-    }
-}
-
-/// What the document asks the canvas to draw: the Combine stage's layers and
-/// the Finish stage's steps with their masks.
-#[derive(Default)]
-pub struct Scene {
-    layers: Vec<Layer>,
-    /// The document band each stretch is of, in order: one per layer that
-    /// shows a band, then the ones only computed masks read.
-    layer_bands: Vec<usize>,
-    /// The stretches, in the same order. None is the view stretch.
-    layer_stretches: Vec<Vec<crate::store_tiles::Stretch>>,
-    finish: Vec<FinishStep>,
-    /// How many of `finish`, from the first, are steps at the top of the
-    /// stack drawn as Finish steps: part of the combined picture.
-    stacked_finish: usize,
-    /// What each layer marked as a step does: a Finish step that changes
-    /// only the layers beneath it.
-    steps: Vec<seiza_compose::picture::FinishKind>,
-    /// The narrowband balance: each band matched to H-alpha, with the
-    /// background and midtone of its curve.
-    balance: Vec<(usize, f32, f32)>,
-    /// Heals of single layers and inputs.
-    heals: Vec<LayerHeal>,
-    /// The masks computed from inputs that the layers refer to.
-    computed: Vec<ComputedMask>,
-    masks: Vec<Vec<Segment>>,
-    /// What the canvas cannot draw of the document, by name.
-    omitted: Vec<String>,
-    /// Each band's stretch analysis, at the background strength this scene
-    /// draws the band with.
-    stretches: Arc<Vec<BandStretch>>,
-    /// Different for every scene, so the renderer uploads masks once.
-    version: u64,
-    /// The picture's headroom above SDR white, in stops: 0 for SDR.
-    headroom: f32,
-    /// Where each stretch continues into the headroom, as its output.
-    knee: f32,
-    /// The planes worked out from the store, and their tile channels.
-    planes: Arc<Vec<(crate::derived::DerivedKey, usize)>>,
-    /// Planes worked out from the whole image that the layers read, such as
-    /// reduced stars, that are not done yet. The layers draw without them
-    /// until they are.
-    wanted_planes: Vec<crate::derived::DerivedKey>,
-    /// Planes worked out from the whole image that the layers looked for
-    /// and the canvas has, whether or not the picture draws them: a tool's
-    /// result may have taken the place of the layers that read them.
-    found_planes: Vec<crate::derived::DerivedKey>,
-    /// The pane's place the scene was built for, so its label says what
-    /// the pane draws while a newer scene is built.
-    place: Option<crate::studio_model::Place>,
-}
-
-impl Scene {
-    /// The scene's stretches as Seiza transfers, in order, with `nudges`
-    /// added to each band's background target. A stretch whose band has
-    /// no analysis yet draws nothing.
-    fn transfers(&self, nudges: &[f64]) -> Vec<Transfer> {
-        self.transfers_missing(nudges, &mut Vec::new())
-    }
-
-    /// The planes worked out from the whole image that the scene's
-    /// stretches read and that are not done yet.
-    pub(super) fn missing_planes(&self) -> Vec<crate::derived::DerivedKey> {
-        let mut missing = self.wanted_planes.clone();
-        self.transfers_missing(&[], &mut missing);
-        missing
-    }
-
-    /// The planes worked out from the whole image that the scene keeps:
-    /// those its picture reads, those its layers looked for and found, and
-    /// those it waits for. A plane the layers found stays while a tool's
-    /// result is drawn in their place, because the scene would ask for the
-    /// plane again if it were dropped, and the tool's next run renders its
-    /// image from it.
-    pub(super) fn planes_read(&self) -> Vec<crate::derived::DerivedKey> {
-        let inputs = self.picture(&[]).inputs();
-        let mut read: Vec<_> = self
-            .planes
-            .iter()
-            .filter(|(_, channel)| inputs.contains(channel))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &self.found_planes {
-            if !read.contains(key) {
-                read.push(key.clone());
-            }
-        }
-        read.extend(self.missing_planes());
-        read
-    }
-
-    /// Adds to what the scene leaves out each stretch Seiza refuses with
-    /// the scene's analysis, such as one whose settings contradict each
-    /// other: the band is drawn without that stretch, and the pane's label
-    /// says so. `names` is each band's channel.
-    pub(super) fn note_refused_stretches(&mut self, names: &[String]) {
-        let hdr = (f64::from(self.headroom), f64::from(self.knee));
-        let mut notes: Vec<String> = Vec::new();
-        for (row, stages) in self.layer_bands.iter().zip(&self.layer_stretches) {
-            let Some(stretch) = self
-                .stretches
-                .get(*row)
-                .filter(|_| *row < panes::DISPLAY_FLOOR)
-            else {
-                continue;
-            };
-            let mut refused = Vec::new();
-            stretch.transfer_noting(stages, 0.0, hdr, &|_| None, &mut Vec::new(), &mut refused);
-            let label = names.get(*row).map_or_else(
-                || "a band".to_string(),
-                |name| crate::studio_model::channel_label(name),
-            );
-            for reason in refused {
-                let note = format!("stretch of {label} ({reason})");
-                if !notes.contains(&note) && !self.omitted.contains(&note) {
-                    notes.push(note);
-                }
-            }
-        }
-        self.omitted.extend(notes);
-    }
-
-    fn transfers_missing(
-        &self,
-        nudges: &[f64],
-        missing: &mut Vec<crate::derived::DerivedKey>,
-    ) -> Vec<Transfer> {
-        let planes = |key: &crate::derived::DerivedKey| {
-            self.planes
-                .iter()
-                .find(|(known, _)| known == key)
-                .map(|(_, channel)| *channel)
-        };
-        self.layer_bands
-            .iter()
-            .zip(&self.layer_stretches)
-            .map(|(row, stages)| {
-                let band = panes::band_of_row(*row);
-                // A plane the store stretched is shown as it is.
-                let mut transfer = if *row >= panes::DISPLAY_FLOOR {
-                    Transfer::identity()
-                } else {
-                    self.stretch_of(*row, stages, nudges, &planes, missing)
-                };
-                // A narrowband channel matched to H-alpha ends with its
-                // balance.
-                if let Some((_, background, midtone)) = self
-                    .balance
-                    .iter()
-                    .find(|(known, _, _)| Some(*known) == band)
-                {
-                    transfer
-                        .stages
-                        .push(seiza_compose::picture::TransferStage::Balance {
-                            background: *background,
-                            midtone: *midtone,
-                        });
-                }
-                transfer
-            })
-            .collect()
-    }
-
-    /// The transfer of row `band`'s stretch, moved by its nudge. A band
-    /// with no analysis yet draws nothing.
-    fn stretch_of(
-        &self,
-        band: usize,
-        stages: &[crate::store_tiles::Stretch],
-        nudges: &[f64],
-        planes: &dyn Fn(&crate::derived::DerivedKey) -> Option<usize>,
-        missing: &mut Vec<crate::derived::DerivedKey>,
-    ) -> Transfer {
-        let nudge = nudges.get(band).copied().unwrap_or(0.0);
-        self.stretches.get(band).map_or_else(
-            || Transfer::of([seiza_compose::picture::TransferStage::Scale(0.0)]),
-            |stretch| {
-                stretch.transfer(
-                    stages,
-                    nudge,
-                    (f64::from(self.headroom), f64::from(self.knee)),
-                    planes,
-                    missing,
-                )
-            },
-        )
-    }
-
-    /// The Finish steps as text, for an id of what the scene draws that
-    /// counts them: [`Self::picture_id`] counts only what they act on.
-    pub(super) fn finish_words(&self) -> String {
-        format!("{:?}", self.finish)
-    }
-
-    /// The scene as the Seiza picture the canvas draws, with each band's
-    /// stretch moved by `nudges`.
-    pub(super) fn picture(&self, nudges: &[f64]) -> Picture {
-        Picture {
-            headroom: self.headroom,
-            ..crate::canvas::picture(
-                &SceneParts {
-                    layers: &self.layers,
-                    computed: &self.computed,
-                    masks: &self.masks,
-                    heals: &self.heals,
-                    finish: &self.finish,
-                    steps: &self.steps,
-                },
-                &self.transfers(nudges),
-            )
-        }
-    }
-
-    /// The combined picture, before the Finish steps: what the canvas
-    /// samples for the output stretches resolved from it.
-    pub(super) fn combined(&self, nudges: &[f64]) -> Picture {
-        let picture = self.picture(nudges);
-        Picture {
-            finish: picture
-                .finish
-                .iter()
-                .take(self.stacked_finish)
-                .cloned()
-                .collect(),
-            ..picture
-        }
     }
 }
 

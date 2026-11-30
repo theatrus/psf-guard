@@ -25,10 +25,15 @@ pub mod canvas;
 pub mod color_steps;
 /// Planes worked out from the whole image.
 pub mod derived;
+/// Processing tools on a layer or on the picture: what each runs on, the
+/// image it takes and the result it leaves beside the store.
+pub mod late_tools;
 /// The Multiscale HDR and HDR to SDR steps' settings.
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;
+/// A document as the scene the canvas draws and an export renders.
+pub mod scene;
 /// A tile store as a source of tiles, and its bands.
 pub mod store_tiles;
 /// The tile pyramid of a document, and a source of its tiles.

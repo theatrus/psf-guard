@@ -4710,8 +4710,11 @@ dependencies = [
  "half",
  "psf-studio-core",
  "seiza-compose",
+ "seiza-fits",
  "seiza-stretch",
  "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
  "uuid",
 ]
 

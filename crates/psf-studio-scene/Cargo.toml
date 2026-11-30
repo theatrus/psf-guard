@@ -27,6 +27,12 @@ psf-studio-core = { path = "../psf-studio-core" }
 seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "072a57d2d87ec0af3f3dc2b3f13a6b99d88a5da2", default-features = false }
 # The stretches a picture is drawn with are resolved and evaluated by Seiza.
 seiza-stretch = "0.5.0"
+# A tool's result is read and written as FITS by Seiza.
+seiza-fits = "0.10.0"
 half = "2"
+sha2 = "0.11"
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
