@@ -787,10 +787,7 @@ impl Studio {
 
     /// The input the selected row belongs to.
     fn selected_input(&self) -> Option<String> {
-        match &self.selected {
-            Row::Input(channel) | Row::InputStep { channel, .. } => Some(channel.clone()),
-            _ => None,
-        }
+        self.selected.input().map(str::to_string)
     }
 
     /// Applies a tool setting's slider, from 0 to 1.

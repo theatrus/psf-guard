@@ -37,6 +37,11 @@ pub mod late_tools;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;
+/// A document rendered from its store on the calling thread: what PSF
+/// Studio's export and PSF Guard's server call.
+pub mod render;
+#[cfg(test)]
+mod render_tests;
 /// Samples a scene's stretches are resolved from, worked out on the CPU.
 pub mod sampling;
 /// A document as the scene the canvas draws and an export renders.

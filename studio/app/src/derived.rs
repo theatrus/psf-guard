@@ -77,7 +77,9 @@ impl DeriveTask {
         std::thread::Builder::new()
             .name("derive plane".into())
             .spawn(move || {
-                let result = work_out(&store, &key, &reads, &progress, &stop);
+                let result = work_out(&store, &key, &reads, &progress, &|| {
+                    stop.load(Ordering::Relaxed)
+                });
                 *done.lock().expect("derived plane") = Some(result);
             })
             .expect("spawning a task");

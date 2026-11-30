@@ -253,17 +253,10 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
     }
 }
 
-/// The picture's samples `rgb`, red, green and blue interleaved, after the
-/// Finish steps that change each pixel alone: what the histogram shows.
-/// Masks and heals, which need the pixels around, are left out. Seiza's CPU
-/// render applies the steps, as it does for an export, with the picture's
-/// `headroom` in stops, so an HDR picture's samples keep what is above SDR
-/// white.
-pub fn finished_samples(finish: &[FinishStep], headroom: f32, rgb: &[f32]) -> Vec<f32> {
-    let pixels = rgb.len() / 3;
-    if pixels == 0 {
-        return Vec::new();
-    }
+/// The picture that gives back RGB samples after the Finish steps that
+/// change each pixel: each channel an input, added in its own primary over
+/// black. The steps' masks and the heals are left out.
+fn samples_picture(finish: &[FinishStep], headroom: f32) -> Picture {
     let steps: Vec<FinishStep> = finish
         .iter()
         .filter(|step| !matches!(step.kind, picture::FinishKind::Heal { .. }))
@@ -281,14 +274,32 @@ pub fn finished_samples(finish: &[FinishStep], headroom: f32, rgb: &[f32]) -> Ve
             picture::Layer::added(InputRead::new(channel, Transfer::identity()), color)
         })
         .collect();
-    let picture = Picture {
+    Picture {
         layers,
         finish: steps,
         space: WORKING_SPACE,
         headroom,
         ..Picture::default()
+    }
+}
+
+/// The picture's samples `rgb`, red, green and blue interleaved, after the
+/// Finish steps that change each pixel alone: what the histogram shows.
+/// Masks and heals, which need the pixels around, are left out. Seiza's CPU
+/// render applies the steps, as it does for an export, with the picture's
+/// `headroom` in stops, so an HDR picture's samples keep what is above SDR
+/// white.
+pub fn finished_samples(finish: &[FinishStep], headroom: f32, rgb: &[f32]) -> Vec<f32> {
+    let pixels = rgb.len() / 3;
+    if pixels == 0 {
+        return Vec::new();
+    }
+    let picture = samples_picture(finish, headroom);
+    let source = InterleavedSource {
+        rgb,
+        width: pixels,
+        height: 1,
     };
-    let source = InterleavedSource { rgb, pixels };
     let region = ReferenceRegion {
         x: 0,
         y: 0,
@@ -337,21 +348,79 @@ pub fn picture_noise(before: &[FinishStep], samples: &[f32], patches: usize) -> 
     measured[measured.len() / 2]
 }
 
-/// Interleaved RGB samples as three inputs one pixel high.
+/// The noise of the whole picture as the Finish steps `before` leave it:
+/// `rgb` is every pixel of the combined picture, `width` by `height`, red,
+/// green and blue interleaved. Seiza measures it over the whole picture
+/// (`seiza_compose::tone::luminance_noise`), after the steps are applied to
+/// the picture in two dimensions, without their masks and without heals.
+/// An export measures Texture's noise with this, where the canvas measures
+/// patches with [`picture_noise`]. 0 when there are no samples.
+pub fn whole_picture_noise(before: &[FinishStep], rgb: &[f32], width: usize, height: usize) -> f32 {
+    if width < 3 || height < 3 || rgb.len() < width * height * 3 {
+        return 0.0;
+    }
+    let noise = if before.is_empty() {
+        seiza_compose::tone::luminance_noise(rgb, width, height, WORKING_SPACE)
+    } else {
+        // The sky's noise is far below SDR white, so the headroom does not
+        // change it.
+        let finished = finished_image(before, 0.0, rgb, width, height);
+        seiza_compose::tone::luminance_noise(&finished, width, height, WORKING_SPACE)
+    };
+    if noise.is_finite() {
+        noise.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// [`finished_samples`] of a picture `width` by `height` pixels, with each
+/// step applied in two dimensions, so a step that reads the pixels around
+/// each one reads the picture's.
+pub fn finished_image(
+    finish: &[FinishStep],
+    headroom: f32,
+    rgb: &[f32],
+    width: usize,
+    height: usize,
+) -> Vec<f32> {
+    if width == 0 || height == 0 || rgb.len() < width * height * 3 {
+        return Vec::new();
+    }
+    let picture = samples_picture(finish, headroom);
+    let source = InterleavedSource { rgb, width, height };
+    let region = ReferenceRegion {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    match seiza_compose::render::render_image(&picture, &source, region, &RenderOptions::default())
+    {
+        Ok(image) => image.data,
+        Err(_) => rgb[..width * height * 3].to_vec(),
+    }
+}
+
+/// Interleaved RGB samples as three inputs, `width` by `height` pixels.
 struct InterleavedSource<'a> {
     rgb: &'a [f32],
-    pixels: usize,
+    width: usize,
+    height: usize,
 }
 
 impl Source for InterleavedSource<'_> {
     fn size(&self) -> (usize, usize) {
-        (self.pixels, 1)
+        (self.width, self.height)
     }
 
     fn read(&self, input: usize, rect: ReferenceRegion) -> Result<Vec<f32>, Error> {
-        Ok((rect.x..rect.x + rect.width)
-            .map(|pixel| self.rgb[pixel * 3 + input])
-            .collect())
+        let mut out = Vec::with_capacity(rect.width * rect.height);
+        for y in rect.y..rect.y + rect.height {
+            let row = y * self.width;
+            out.extend((rect.x..rect.x + rect.width).map(|x| self.rgb[(row + x) * 3 + input]));
+        }
+        Ok(out)
     }
 }
 

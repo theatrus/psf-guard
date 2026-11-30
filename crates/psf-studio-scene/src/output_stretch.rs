@@ -95,6 +95,55 @@ pub struct ResolvedChains {
     /// resolved from: each band matched to H-alpha, with the background and
     /// midtone of its curve.
     pub balance: Option<(u64, Vec<BalanceCurve>)>,
+    /// The picture's width and height when the samples of the picture are
+    /// every pixel of it, as an export's are, and not the canvas's patches:
+    /// Texture's noise is then measured over the whole picture.
+    pub whole: Option<(usize, usize)>,
+    /// What was resolved from the whole picture for one sampling of it.
+    /// These values are used in place of the ones resolved from that
+    /// sampling's patches.
+    pub exact: Option<std::sync::Arc<ExactPicture>>,
+}
+
+/// What the steps that read samples of the picture resolve to when the
+/// samples are the whole picture: each chain of output stretches, and
+/// Texture's noise after each list of steps before it. `id` is the canvas's
+/// sampling of the same picture, whose patches these values replace.
+#[derive(Clone, Debug, Default)]
+pub struct ExactPicture {
+    pub id: u64,
+    pub chains: Vec<ChainResolved>,
+    /// The steps before a Tone step, as text, and the noise after them.
+    pub noise: Vec<(String, f32)>,
+}
+
+/// A chain of output stretches, and how each of them is drawn.
+pub type ChainResolved = (Vec<StretchConfig>, Vec<Result<StretchPlan, NotDrawn>>);
+
+/// How far two resolutions of the same output stretch are apart: the
+/// largest difference between what they give for 4,096 gray values spread
+/// evenly from 0 to 1. Infinite when only one of them could be resolved or
+/// applied.
+pub fn plan_difference(
+    a: &Result<StretchPlan, NotDrawn>,
+    b: &Result<StretchPlan, NotDrawn>,
+) -> f32 {
+    let (a, b) = match (a, b) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(a), Err(b)) if a == b => return 0.0,
+        _ => return f32::INFINITY,
+    };
+    let ramp: Vec<f32> = (0..4096)
+        .flat_map(|step| [step as f32 / 4095.0; 3])
+        .collect();
+    match (a.apply_f32(&ramp, 3), b.apply_f32(&ramp, 3)) {
+        (Ok(a), Ok(b)) => a
+            .iter()
+            .zip(b.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max),
+        _ => f32::INFINITY,
+    }
 }
 
 /// One band's narrowband balance: the band, and the background and
@@ -108,6 +157,9 @@ pub type BalanceCurve = (usize, f32, f32);
 pub struct Resolved {
     pub beneath: std::collections::HashMap<uuid::Uuid, (u64, std::sync::Arc<Vec<f32>>)>,
     pub balance: Option<(u64, Vec<BalanceCurve>)>,
+    /// What was resolved from the whole picture, when it is used in place
+    /// of what the canvas's patches give.
+    pub exact: Option<std::sync::Arc<ExactPicture>>,
 }
 
 impl ResolvedChains {
@@ -116,6 +168,7 @@ impl ResolvedChains {
         Self {
             beneath: resolved.beneath.clone(),
             balance: resolved.balance.clone(),
+            exact: resolved.exact.clone(),
             ..Self::default()
         }
     }
@@ -125,6 +178,7 @@ impl ResolvedChains {
         Resolved {
             beneath: self.beneath.clone(),
             balance: self.balance.clone(),
+            exact: self.exact.clone(),
         }
     }
 }
@@ -152,6 +206,11 @@ impl ResolvedChains {
         measure: impl FnOnce() -> f32,
     ) -> f32 {
         let key = format!("{before:?}");
+        if let Some(exact) = self.exact.as_ref().filter(|exact| exact.id == id)
+            && let Some((_, noise)) = exact.noise.iter().find(|(steps, _)| *steps == key)
+        {
+            return *noise;
+        }
         if let Some((_, _, noise)) = self
             .noise
             .iter()
@@ -163,6 +222,46 @@ impl ResolvedChains {
         self.noise.insert(0, (id, key, noise));
         self.noise.truncate(Self::KEPT);
         noise
+    }
+
+    /// The noise of the picture as the Finish steps `before` leave it,
+    /// for a Tone step's Texture, from the `samples` of sampling `id`: the
+    /// whole picture when [`Self::whole`] gives its size, else the canvas's
+    /// patches.
+    pub fn picture_noise(
+        &mut self,
+        id: u64,
+        before: &[seiza_compose::picture::FinishStep],
+        samples: &[f32],
+    ) -> f32 {
+        let whole = self.whole;
+        self.noise(id, before, || match whole {
+            Some((width, height)) => {
+                crate::canvas::whole_picture_noise(before, samples, width, height)
+            }
+            None => crate::canvas::picture_noise(before, samples, crate::scene::PICTURE_PATCHES),
+        })
+    }
+
+    /// What these chains resolved from the samples of sampling `id`, to
+    /// be used as [`Self::exact`] in place of what other samples of the
+    /// same picture give.
+    pub fn resolved_from(&self, id: u64) -> ExactPicture {
+        ExactPicture {
+            id,
+            chains: self
+                .entries
+                .iter()
+                .filter(|(at, _, _)| *at == Some(id))
+                .map(|(_, configs, plans)| (configs.clone(), plans.clone()))
+                .collect(),
+            noise: self
+                .noise
+                .iter()
+                .filter(|(at, _, _)| *at == id)
+                .map(|(_, steps, noise)| (steps.clone(), *noise))
+                .collect(),
+        }
     }
 
     /// [`resolve_chain`], from the cache when this chain was resolved from
@@ -178,6 +277,14 @@ impl ResolvedChains {
         let id = samples
             .filter(|_| configs.iter().any(needs_samples))
             .map(|(id, _)| id);
+        if let Some(exact) = self.exact.as_ref().filter(|exact| Some(exact.id) == id)
+            && let Some((_, known)) = exact
+                .chains
+                .iter()
+                .find(|(chain, _)| chain.as_slice() == configs)
+        {
+            return known.clone();
+        }
         if let Some((_, _, known)) = self
             .entries
             .iter()

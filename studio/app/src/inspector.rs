@@ -12,9 +12,9 @@ use super::panes::{
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
-    balance_colors, channel_label, flow_operations, hue_of, layer_name, level_for_zoom,
-    own_step_for_channel, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape,
-    Row, SharedMask, StageKind, StepKind, StepRecord,
+    balance_colors, channel_label, flow_operations, hue_of, input_steps, layer_name,
+    level_for_zoom, own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord,
+    LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
 use uuid::Uuid;
@@ -899,19 +899,96 @@ impl Studio {
 
     // ---- one inspector per kind of row ----------------------------------
 
+    /// The head of an input's group: the input as a whole. What its file
+    /// is belongs to its Stack row ([`Self::inspect_input_stack`]).
     fn inspect_input(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let label = channel_label(channel);
+        let steps = input_steps(&self.document, channel);
+        let on = steps
+            .iter()
+            .filter(|listed| {
+                self.document
+                    .step(listed.id)
+                    .is_some_and(|(_, step)| step.enabled)
+            })
+            .count();
+        let applied = match (steps.len(), on) {
+            (0, _) => "It has no steps, so the layers receive it as stacked.".to_string(),
+            (all, on) if all == on => format!(
+                "The canvas shows it after its {}, as the layers receive it.",
+                super::panes::counted(all, "step")
+            ),
+            (all, on) => format!(
+                "The canvas shows it after the {on} of its {} that are on, as the layers receive it.",
+                super::panes::counted(all, "step")
+            ),
+        };
+        let stack = stack_label(channel);
         column()
-            .child(Self::title(
-                format!("{label} input"),
-                "The stack as PSF Guard made it, before any step.",
-            ))
+            .child(Self::title(format!("{label} input"), applied))
+            .children(Self::help(format!(
+                "Its steps are listed under it, the last to run on top. {stack}, the bottom row, shows it before any step."
+            )))
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
             .children(self.deconvolution_block(channel, cx))
             .child(self.tools_block(channel, cx))
             .child(self.zoom_notes(channel))
+            .into_any_element()
+    }
+
+    /// The bottom row of an input's group: the input before any step, and
+    /// what is known of its file. The row has no switch and cannot be moved
+    /// or removed, so there is nothing here to change.
+    fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
+        let label = channel_label(channel);
+        let (title, what) = if let Some(input) = channel.strip_suffix("@stars") {
+            (
+                stack_label(channel),
+                format!(
+                    "The stars a star removal took out of {}, before any step of their own. They are made when the tools run.",
+                    channel_label(input)
+                ),
+            )
+        } else if let Some(input) = channel.strip_suffix("@line") {
+            (
+                stack_label(channel),
+                format!(
+                    "{} with the continuum under it subtracted, before any step of its own. It is made when the tools run.",
+                    channel_label(input)
+                ),
+            )
+        } else {
+            (
+                format!("{label} stack"),
+                "The channel stack as it was made, before any step. Every step of this input starts from it, so this row has no switch and cannot be moved or removed.".to_string(),
+            )
+        };
+        // The stars and the line of an input come from that input's file.
+        let of = channel.split('@').next().unwrap_or(channel);
+        let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+        let mut facts = vec![format!("Input: {}", channel_label(of))];
+        if width > 0 && height > 0 {
+            facts.push(format!("{width} × {height} pixels"));
+        }
+        let recorded = self
+            .stack_facts
+            .iter()
+            .flatten()
+            .find(|facts| facts.channel == of);
+        if let Some(recorded) = recorded {
+            facts.extend(stack_fact_lines(recorded));
+        }
+        column()
+            .child(Self::title(title, what))
+            .child(Self::heading("File"))
+            .children(facts.into_iter().map(|line| div().text_xs().child(line)))
+            .when(recorded.is_none(), |pane| {
+                pane.child(Self::note(
+                    "This picture's folder does not list the stack's file: a picture opened from a server reads the server's stacks.",
+                ))
+            })
             .into_any_element()
     }
 
@@ -1511,7 +1588,7 @@ impl Studio {
             column()
                 .child(Self::field("Order", wrap().child(earlier).child(later)))
                 .children(Self::help(
-                    "Moves the step past the one before or after it in this input's list. Preparing the store runs the tools, deconvolution and background extraction in that order: a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
+                    "Moves the step past the one before or after it in this input's list. In the tree, a step that runs later is listed above the steps before it. Preparing the store runs the tools, deconvolution and background extraction in that order: a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
                 )),
         )
     }
@@ -2866,7 +2943,7 @@ impl Studio {
     /// Where a heal stroke goes, for the selected row.
     pub(super) fn heal_target(&self) -> String {
         match &self.selected {
-            Row::Input(channel) | Row::InputStep { channel, .. } => {
+            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => {
                 format!("the {} input only", channel_label(channel))
             }
             Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
@@ -2994,6 +3071,7 @@ impl Studio {
     pub(super) fn inspector(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = match self.selected.clone() {
             Row::Input(channel) => self.inspect_input(&channel, cx),
+            Row::InputStack(channel) => self.inspect_input_stack(&channel, cx),
             Row::InputStep { channel, step } => self.inspect_input_step(&channel, step, cx),
             Row::Layer(id) => match self.layer(id) {
                 Some(layer) if self.selected_step_layer().is_some() => {
@@ -3043,5 +3121,49 @@ impl Studio {
                         .map(|line| div().text_xs().child(line)),
                 )
             }))
+    }
+}
+
+/// What a picture's sources folder records about one stack, a line each:
+/// its filter, its frames and exposure when they are known, its file, and
+/// for a channel split from a one-shot-color stack, that stack and how it
+/// was split.
+fn stack_fact_lines(facts: &psf_studio_core::prepare::StackFacts) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(filter) = &facts.filter {
+        lines.push(format!("Filter: {filter}"));
+    }
+    if let Some(frames) = facts.frames {
+        lines.push(format!("Frames: {frames}"));
+    }
+    if let Some(seconds) = facts.exposure_seconds {
+        lines.push(format!("Exposure: {}", exposure_words(seconds)));
+    }
+    if let Some(label) = &facts.label {
+        lines.push(format!("Name: {label}"));
+    }
+    if let Some(file) = &facts.file {
+        lines.push(format!("File: {}", file.display()));
+    }
+    if let Some(osc) = &facts.osc {
+        lines.push(format!(
+            "Split from the one-shot-color stack {}",
+            osc.file.display()
+        ));
+        lines.push(format!("Split mode: {}", osc.split.mode.label()));
+    }
+    lines
+}
+
+/// A total exposure in hours and minutes, or minutes and seconds.
+fn exposure_words(seconds: f64) -> String {
+    let seconds = seconds.round() as u64;
+    let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours} h {minutes} min")
+    } else if minutes > 0 {
+        format!("{minutes} min {rest} s")
+    } else {
+        format!("{rest} s")
     }
 }

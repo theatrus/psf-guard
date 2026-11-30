@@ -93,7 +93,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_state",
-            "description": "What a Studio window shows: the rows to select (inputs with their steps, layers top first with adjustment layers among them, Finish steps of an older document) with their ids and settings, the selection, each pane's label (the place wanted and the place drawn), the status line, the inputs whose tools changed since the store was prepared, the histogram's clipping, and what it is still busy with.",
+            "description": "What a Studio window shows: the rows to select with their ids and settings: `tree` lists every row in the order the left pane shows it, top first (the final picture and the Finish steps of an older document, the layers, the masks, the inputs, then the stars and lines taken out of the inputs; a row uses everything below it, and a folded input's steps are left out); `inputs` lists each input with its steps in the order they run and its `stack` row; `layers` lists the layers top first with adjustment layers among them. Also the selection, each pane's label (the place wanted and the place drawn), the status line, the inputs whose tools changed since the store was prepared, the histogram's clipping, and what it is still busy with.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "settings": { "type": "boolean", "description": "Include every step's settings (default true)." }
@@ -101,7 +101,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_select",
-            "description": "Selects a row, as a click in the tree does. `row` is a row value from studio_state, such as {\"input\": \"oiii\"}, {\"input_step\": {\"channel\": \"oiii\", \"step\": \"<id>\"}}, {\"layer\": \"<id>\"}, {\"finish\": \"<id>\"}, \"combined\" or \"final\".",
+            "description": "Selects a row, as a click in the tree does. `row` is a row value from studio_state, such as {\"input\": \"oiii\"} (the input after its steps, as the layers receive it), {\"input_stack\": \"oiii\"} (its Stack row: the channel stack before any step; for the stars or the line a tool took out of an input, what the tool took out), {\"input_step\": {\"channel\": \"oiii\", \"step\": \"<id>\"}}, {\"layer\": \"<id>\"}, {\"finish\": \"<id>\"}, \"combined\" or \"final\". The Stack row cannot be turned off, moved or removed.",
             "inputSchema": object(json!({ "instance": instance, "row": {} }), &["row"]),
         },
         {
@@ -151,7 +151,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_move_step",
-            "description": "Moves a Linear step that changes an input, such as a tool or Background extraction, past the step before it (`later`: false) or after it (`later`: true) in `channel`'s list, as Move earlier and Move later do. Preparing the store runs the steps in that order, so a tool moved after Background extraction runs on the corrected stack. It takes effect when the tools run again.",
+            "description": "Moves a Linear step that changes an input, such as a tool or Background extraction, past the step before it (`later`: false) or after it (`later`: true) in `channel`'s list, as Move earlier and Move later do. Preparing the store runs the steps in that order, so a tool moved after Background extraction runs on the corrected stack. The tree lists a step that runs later above the steps before it. It takes effect when the tools run again.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },

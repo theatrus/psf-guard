@@ -100,6 +100,9 @@ impl Studio {
         {
             busy.push("sampling the picture".to_string());
         }
+        if self.exact.pending() {
+            busy.push("measuring the whole picture".to_string());
+        }
         if self.final_wanted.is_some()
             && self.final_samples.as_ref().map(|(id, _)| *id) != self.final_wanted
         {

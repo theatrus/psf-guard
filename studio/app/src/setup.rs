@@ -1,6 +1,8 @@
 //! Setup: what the picture is made of, in one place.
 //!
-//! **Setup** is the first row of the tree. Choosing it shows, over the
+//! **Setup** is a row fixed at the foot of the tree: it draws nothing, so it
+//! is not one of the rows the picture is made from, and it stays in view
+//! while they scroll. Choosing it shows, over the
 //! canvas, the recipe the layers started from, where each input goes, and a
 //! card for each part. Nothing here is stored apart from the layers: every
 //! line is read from the document as it is, and every control changes the
@@ -35,6 +37,18 @@ impl Studio {
     pub(super) fn read_osc_sources(&self) -> Vec<OscOrigin> {
         self.store_path()
             .map(|store| osc_origins(&psf_studio_core::tools::host::sources_folder(store)))
+            .unwrap_or_default()
+    }
+
+    /// What the open picture's sources folder records about each input's
+    /// stack. Empty for a picture with no store on this computer.
+    pub(super) fn read_stack_facts(&self) -> Vec<psf_studio_core::prepare::StackFacts> {
+        self.store_path()
+            .map(|store| {
+                psf_studio_core::prepare::stack_facts(
+                    &psf_studio_core::tools::host::sources_folder(store),
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -109,7 +123,8 @@ impl Studio {
         )
     }
 
-    /// The Setup row at the top of the tree.
+    /// The Setup row, fixed at the foot of the tree: it opens Setup over
+    /// the canvas. It is not one of the rows the picture is made from.
     pub(super) fn setup_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let parts = self.top_parts().len();
         let words = match &self.document.recipe {

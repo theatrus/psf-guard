@@ -6,6 +6,16 @@
 
 ## Changes
 
+- PSF Studio's tree now reads bottom to top, like a layer panel: each row
+  uses the rows below it. **Final picture** is at the top, then the layers,
+  the masks, the inputs, and **Stars and lines**, which now starts open.
+  Each input has a new bottom row, **Stack**, which shows the channel stack
+  before any step and lists what PSF Studio knows about its file. Selecting
+  the input's own row now shows the input after its steps, as the layers
+  receive it. A new step or layer appears at the top of its group.
+  **Setup** stays at the foot of the tree and no longer scrolls with the
+  rows. Your pictures are unchanged, and you do not need to do anything.
+
 - A new stretch now starts as **Layered, HDR** in PSF Studio and in the web
   UI. In PSF Studio, a new picture's inputs start with it, where they
   started with **Layered**; with the picture's HDR off it rolls off to SDR
@@ -775,3 +785,17 @@
   picture as a 16-bit TIFF in its default app, such as Photoshop, and
   brings the edit back when you save it there. The Combined picture lists
   every input's tools in one table.
+- A PSF Studio export no longer depends on the canvas. Studio renders the
+  document from its store, so you can export as soon as a picture is open,
+  whichever row is selected, without waiting for the canvas. When the
+  picture lacks something the document asks for, such as a tool that has
+  not run or a layer whose file is missing, the export line lists it:
+  “Exported M 27.tif, without Noise reduction (not run).”
+- An export with an automatic **Output stretch** or with **Texture** may
+  differ slightly from earlier exports of the same picture. Studio now
+  measures the stretch and the noise over the whole picture; before, it
+  measured 64 patches of it. The canvas still measures the patches while
+  you edit, and switches to the whole picture's values about a second
+  after you stop when the two differ visibly.
+- **Run tools** in PSF Studio no longer asks you to wait for the canvas
+  before it runs a tool on a layer or on the picture.

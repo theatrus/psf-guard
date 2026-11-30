@@ -906,6 +906,60 @@ pub fn osc_origins(folder: &Path) -> Vec<OscOrigin> {
     origins
 }
 
+/// What a picture's sources folder records about one input's stack.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct StackFacts {
+    /// The input the stack is, such as `ha` or `red`.
+    pub channel: String,
+    /// The stack's name, for a person to read, when the folder has one.
+    pub label: Option<String>,
+    /// The filter's name, as the stack's maker recorded it.
+    pub filter: Option<String>,
+    /// How many frames went into the stack, when that is known.
+    pub frames: Option<u64>,
+    /// The stack's total exposure in seconds, when that is known.
+    pub exposure_seconds: Option<f64>,
+    /// The stack's file on this computer, when it is read in place.
+    pub file: Option<PathBuf>,
+    /// The one-shot-color stack the channel was split from, with how.
+    pub osc: Option<OscOrigin>,
+}
+
+/// What a picture's sources folder records about each input's stack, in
+/// the folder's order. Empty when the folder has no list.
+pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
+    let records: Vec<serde_json::Value> = std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let paths: BTreeMap<String, PathBuf> = std::fs::read_to_string(folder.join(PATHS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    records
+        .iter()
+        .filter_map(|record| {
+            let text = |key: &str| record[key].as_str().map(str::to_string);
+            Some(StackFacts {
+                channel: text("role")?,
+                label: text("label"),
+                filter: text("filter_name"),
+                // A list written for stack files records no frames as 0.
+                frames: record["accepted_frames"]
+                    .as_u64()
+                    .filter(|frames| *frames > 0),
+                exposure_seconds: record["total_exposure_seconds"]
+                    .as_f64()
+                    .filter(|seconds| *seconds > 0.0),
+                file: record["job_id"]
+                    .as_str()
+                    .and_then(|job| paths.get(job).cloned()),
+                osc: serde_json::from_value(record["osc"].clone()).ok(),
+            })
+        })
+        .collect()
+}
+
 /// The stack files a picture was opened from, each once, in its sources
 /// folder's order: a one-shot-color stack's own file for the channels split
 /// from it, and each mono stack's file. `None` when the folder lists a
@@ -1506,6 +1560,17 @@ mod tests {
             )
         );
         assert_eq!(stacks[1].path, PathBuf::from("/stacks/M42_Ha.fits"));
+        // The same list, as an input's Stack row shows it.
+        let facts = stack_facts(folder.path());
+        assert_eq!(facts.len(), 2);
+        assert_eq!(facts[0].channel, "red");
+        assert_eq!((facts[0].frames, facts[0].file.clone()), (None, None));
+        assert_eq!(facts[1].channel, "ha");
+        assert_eq!(
+            facts[1].file.as_deref(),
+            Some(Path::new("/stacks/M42_Ha.fits"))
+        );
+        assert!(stack_facts(&folder.path().join("none")).is_empty());
         // A file downloaded before the group was part of its name.
         std::fs::write(folder.path().join(format!("{job}.fits")), b"").unwrap();
         let older = stacks_of_sources(folder.path()).unwrap();

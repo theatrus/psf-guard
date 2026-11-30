@@ -1,10 +1,11 @@
 //! The window's panes.
 //!
-//! - **Left: one tree** of the whole document (`tree.rs`): each input with
-//!   its steps, the layers of the Combine stage, then the Finish steps. An
+//! - **Left: one tree** of the whole document (`tree.rs`), which reads
+//!   bottom to top as a layer panel does: the final picture and the steps
+//!   on it, the layers of the Combine stage, the masks, then each input
+//!   with its steps and its stack. A row uses everything below it, and an
 //!   edit that belongs to one input or one layer is indented under it.
-//!   Within an input and within the layers the order is a layer panel's:
-//!   the first to run or to be drawn is at the bottom.
+//!   Setup is fixed at the foot of the tree.
 //! - **Middle: the canvas**, split into one or more panes. A pane shows the
 //!   result up to the selected row, unless it is pinned.
 //! - **Right: the selected row's controls** (`inspector.rs`).
@@ -19,7 +20,7 @@ use super::{picture_patches, Drag, SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    channel_label, color_from_hue, flow_operations, hue_of, layer_name, panes, CropRecord,
+    channel_label, color_from_hue, flow_operations, hue_of, layer_name, panes, stack_label,
     LayerRecord, LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind,
     StepRecord, Stroke, StrokeMode,
 };
@@ -286,48 +287,8 @@ impl Studio {
     /// picture keeps. The canvas and an export use the turned frame
     /// itself, from [`Self::turned_crop`].
     pub(super) fn crop_rect(&self) -> Option<[f32; 4]> {
-        if let Some(frame) = self.turned_crop() {
-            let within =
-                crate::studio_model::CropFrame::largest(frame.rect(), frame.angle, None).rect();
-            return Some(within.map(|value| value as f32));
-        }
-        let rect = |x: u32, y: u32, width: u32, height: u32| {
-            [
-                x as f32,
-                y as f32,
-                x.saturating_add(width) as f32,
-                y.saturating_add(height) as f32,
-            ]
-        };
-        let automatic = self
-            .band_info
-            .automatic_crop
-            .map(|[x, y, width, height]| rect(x, y, width, height));
-        match self.document.crop {
-            CropRecord::Whole => None,
-            CropRecord::Automatic => automatic,
-            // A drawn rectangle stays inside what every input covers, even
-            // after the store is prepared again.
-            CropRecord::Region {
-                x,
-                y,
-                width,
-                height,
-                ..
-            } => {
-                let drawn = rect(x.max(0) as u32, y.max(0) as u32, width, height);
-                let inside = automatic.unwrap_or([0.0, 0.0, f32::MAX, f32::MAX]);
-                let kept = [
-                    drawn[0].max(inside[0]),
-                    drawn[1].max(inside[1]),
-                    drawn[2].min(inside[2]),
-                    drawn[3].min(inside[3]),
-                ];
-                (kept[0] < kept[2] && kept[1] < kept[3])
-                    .then_some(kept)
-                    .or(automatic)
-            }
-        }
+        let size = self.canvas.read(|shared| shared.canvas.document_size);
+        psf_studio_scene::render::crop_rect(self.document.crop, self.band_info.automatic_crop, size)
     }
 
     /// The strokes shown over the image while a brush is in hand: the
@@ -353,6 +314,11 @@ impl Studio {
 
     /// Selects a row of the tree. A pane that is not pinned follows.
     pub(super) fn select(&mut self, row: Row) {
+        // A stack's facts are read from the picture's sources folder when
+        // its row is selected, so they are the folder's as it is now.
+        if matches!(row, Row::InputStack(_)) {
+            self.stack_facts = Some(self.read_stack_facts());
+        }
         self.selected = row;
         // A slider value being typed for the row selected before is not
         // applied to this one.
@@ -491,8 +457,7 @@ impl Studio {
         }
         // One input, or one input's layer on its own, is a gray picture.
         histogram.gray = self.histogram_place().is_some_and(|place| {
-            matches!(place, Place::Input { .. })
-                || crate::studio_model::plan(&self.document, &place.view()).gray
+            place.is_input() || crate::studio_model::plan(&self.document, &place.view()).gray
         });
         self.histogram = Some(Arc::new(histogram));
     }
@@ -740,6 +705,7 @@ impl Studio {
         let resolved = self.scene_worker.resolved();
         self.resolved_chains.beneath = resolved.beneath;
         self.resolved_chains.balance = resolved.balance;
+        self.resolved_chains.exact = resolved.exact;
         let Some(outcome) = self.scene_worker.take_outcome() else {
             return;
         };
@@ -826,7 +792,7 @@ impl Studio {
     fn add_heal_step(&mut self, step: StepRecord) -> Option<Row> {
         let id = step.id;
         match self.selected.clone() {
-            Row::Input(channel) | Row::InputStep { channel, .. } => self
+            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => self
                 .document
                 .insert_step(StageKind::Linear, usize::MAX, step.for_band(&channel))
                 .ok()
@@ -1385,7 +1351,11 @@ impl Studio {
                 .to_string()
         };
         match &self.selected {
-            Row::Input(channel) => (channel_label(channel), "input".to_string()),
+            Row::Input(channel) => (channel_label(channel), "input, after its steps".to_string()),
+            Row::InputStack(channel) => (
+                stack_label(channel),
+                format!("{}, before any step", channel_label(channel)),
+            ),
             Row::InputStep { channel, step } => {
                 let found = self.document.step(*step).map(|(_, step)| step);
                 let shared = found.is_some_and(|step| step.band.is_none());

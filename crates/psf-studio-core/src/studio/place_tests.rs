@@ -207,7 +207,9 @@ fn a_place_before_the_stretch_is_labelled_as_a_preview() {
     };
     assert_eq!(stretched.label(&document), "Ha · after Stretch");
     assert_eq!(
-        Row::Input("ha".to_string()).place(false).label(&document),
+        Row::InputStack("ha".to_string())
+            .place(false)
+            .label(&document),
         "Ha · as stacked · view stretch, not saved"
     );
     let before = stretched.before(&document);

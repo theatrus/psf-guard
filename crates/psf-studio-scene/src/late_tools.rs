@@ -21,7 +21,6 @@ use crate::studio_model::{
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use uuid::Uuid;
 
 /// A tool step after the Linear stage.
@@ -33,9 +32,16 @@ pub struct LateStep {
     pub enabled: bool,
     /// The tool: `{"provider": ..., "parameters": {...}}`.
     pub tool: Value,
-    /// What the result depends on, as a name for its files: the store, the
-    /// document up to the step, and the tool.
+    /// What the result depends on, as a name for its files: the store's
+    /// key, which says what the store was prepared from, the document up
+    /// to the step, and the tool. The same on every computer that has the
+    /// same store and document.
     pub identity: String,
+    /// The name PSF Studio gave the result's files before the identity was
+    /// made from the store's key: it has the store file's size and
+    /// modification time in the key's place. A result under this name is
+    /// of the store file as it is now, and is still read.
+    pub earlier_identity: String,
     /// The step in a few words, for messages: the tool, with the layer or
     /// the group it runs in when it is not the whole picture's, as in
     /// "Noise reduction on Ha".
@@ -77,8 +83,19 @@ pub fn stars_path(store: &Path, identity: &str) -> PathBuf {
     folder(store).join(format!("{identity}.stars.fits"))
 }
 
-/// The store's size and modification time, which change when it is
-/// prepared again.
+/// The key the store was written with, which names what it was prepared
+/// from: its stacks, the Linear steps that ran, color calibration and the
+/// stretches kept in it. It does not change when the store file is copied
+/// to another computer. Empty when the store cannot be opened.
+fn store_key(store: &Path) -> String {
+    crate::studio_model::TileStore::open(store)
+        .map(|store| store.key().to_string())
+        .unwrap_or_default()
+}
+
+/// The store file's size and modification time, which change when it is
+/// prepared again: what a result's name was made from before
+/// [`store_key`].
 fn store_version(store: &Path) -> String {
     std::fs::metadata(store)
         .ok()
@@ -182,6 +199,19 @@ fn strip_stars_shown(value: &mut Value) {
 pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
     use sha2::{Digest, Sha256};
     let version = store_version(store);
+    // Only a store PSF Guard prepared has a key made from what it holds
+    // (`channels:…`). The results of any other store keep the name made
+    // from the file's size and time.
+    let key = Some(store_key(store))
+        .filter(|key| key.starts_with("channels:"))
+        .map_or_else(|| version.clone(), |key| format!("key:{key}"));
+    let digest = |text: String| -> String {
+        Sha256::digest(text.as_bytes())
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
     let make = |step: &StepRecord, on: LateOn, words: String| -> Option<LateStep> {
         let tool = tool_of(step)?.clone();
         // Whether its stars are shown changes what is drawn, not what the
@@ -190,22 +220,18 @@ pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
         if let Some(settings) = made_by.as_object_mut() {
             settings.remove(STARS_SHOWN_KEY);
         }
-        let text = format!(
-            "{version}|{}|{}",
+        let rest = format!(
+            "{}|{}",
             upstream(document, step, on),
             serde_json::to_string(&made_by).unwrap_or_default()
         );
-        let identity = Sha256::digest(text.as_bytes())
-            .iter()
-            .take(16)
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
         Some(LateStep {
             id: step.id,
             on,
             enabled: step.enabled,
             tool,
-            identity,
+            identity: digest(format!("{key}|{rest}")),
+            earlier_identity: digest(format!("{version}|{rest}")),
             words,
         })
     };
@@ -242,9 +268,48 @@ pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
     steps
 }
 
+/// A late step's result as files: the image the tool made, and the stars a
+/// star removal took out when it kept them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResultFiles {
+    pub result: PathBuf,
+    pub stars: Option<PathBuf>,
+}
+
+/// The files of `step`'s result in the folder beside `store`, when the
+/// tool has run: under the step's identity, or under the name PSF Studio
+/// gave them before ([`LateStep::earlier_identity`]). `None` when the step
+/// has not run on what it would run on now.
+pub fn found_result(store: &Path, step: &LateStep) -> Option<ResultFiles> {
+    [&step.identity, &step.earlier_identity]
+        .into_iter()
+        .find_map(|identity| {
+            let result = result_path(store, identity);
+            result.is_file().then(|| ResultFiles {
+                result,
+                stars: Some(stars_path(store, identity)).filter(|stars| stars.is_file()),
+            })
+        })
+}
+
 /// The planes of a late step's result, as they are kept beside the store.
 pub fn read_result(
     store: &Path,
+    step: &LateStep,
+    levels: usize,
+) -> Result<Vec<DerivedPlane>, String> {
+    let files = found_result(store, step).ok_or_else(|| {
+        format!(
+            "{} has no result",
+            result_path(store, &step.identity).display()
+        )
+    })?;
+    read_result_files(&files, step, levels)
+}
+
+/// The planes of a late step's result, read from `files`.
+pub fn read_result_files(
+    files: &ResultFiles,
     step: &LateStep,
     levels: usize,
 ) -> Result<Vec<DerivedPlane>, String> {
@@ -278,29 +343,31 @@ pub fn read_result(
         }
         Ok(())
     };
-    read(result_path(store, &step.identity), false)?;
-    let stars = stars_path(store, &step.identity);
-    if stars.is_file() {
-        read(stars, true)?;
+    read(files.result.clone(), false)?;
+    if let Some(stars) = &files.stars {
+        read(stars.clone(), true)?;
     }
     Ok(planes)
 }
 
-/// The image a late step's tool takes, rendered at full resolution: the
-/// layer alone in gray, as one channel, or the picture in the working
-/// space, as three. The render ends early once `stopped` is true.
-#[allow(clippy::too_many_arguments)]
+/// The image a late step's tool takes, rendered at full resolution over
+/// the whole frame: the layer alone in gray, as one channel, or the
+/// picture in the working space, as three. With it, what the document asks
+/// for there that the image does not have, by name.
+///
+/// [`crate::render::render_view`] renders it, as it renders an export: from
+/// the store, the files and the results of the tools before this one, with
+/// nothing taken from a canvas. The render ends early once `stop` is
+/// cancelled.
 pub fn render_input(
     document: &Document,
-    base: &Arc<crate::store_tiles::Bands>,
-    planes: &[Arc<DerivedPlane>],
-    picture_samples: &Option<(u64, Arc<Vec<f32>>)>,
-    resolved: &crate::output_stretch::Resolved,
     store: &Path,
+    files: &dyn crate::render::LayerFiles,
+    late: &dyn crate::render::LateResults,
     step: &LateStep,
-    stopped: &(dyn Fn() -> bool + Sync),
-) -> Result<seiza_stacking_image::Image, String> {
-    let place = match step.on {
+    stop: Option<psf_studio_core::tools::host::CancelSignal>,
+) -> Result<(seiza_stacking_image::Image, Vec<String>), String> {
+    let view = match step.on {
         LateOn::Beneath(layer) => {
             let layers = document.layers();
             let at = layers
@@ -314,29 +381,17 @@ pub fn render_input(
                 .ok_or("there is no layer beneath it to run on")?;
             match layers[at].group {
                 // In a group: its members beneath, on their own.
-                Some(_) => {
-                    let view = crate::studio_model::View {
-                        subject: crate::studio_model::Subject::MembersUpTo(layers[beneath].id),
-                        up_to: crate::studio_model::UpTo::EndOf(StageKind::Combine),
-                        stretch: crate::studio_model::DisplayStretch::Document,
-                        own_until: None,
-                    };
-                    return render_view(
-                        document,
-                        base,
-                        planes,
-                        picture_samples,
-                        resolved,
-                        store,
-                        step,
-                        &view,
-                        stopped,
-                    );
-                }
+                Some(_) => crate::studio_model::View {
+                    subject: crate::studio_model::Subject::MembersUpTo(layers[beneath].id),
+                    up_to: crate::studio_model::UpTo::EndOf(StageKind::Combine),
+                    stretch: crate::studio_model::DisplayStretch::Document,
+                    own_until: None,
+                },
                 None => Place::Layer {
                     layer: layers[beneath].id,
                     alone: false,
-                },
+                }
+                .view(),
             }
         }
         LateOn::Layer(layer) => {
@@ -349,6 +404,7 @@ pub fn render_input(
                 layer,
                 after: before,
             }
+            .view()
         }
         LateOn::Picture => {
             let finish = &document.stage(StageKind::Finish).steps;
@@ -360,98 +416,39 @@ pub fn render_input(
                 Some(before) => Place::Finish(finish[before].id),
                 None => Place::Combined,
             }
+            .view()
         }
     };
-    render_view(
+    let rendered = crate::render::render_view(
         document,
-        base,
-        planes,
-        picture_samples,
-        resolved,
         store,
-        step,
-        &place.view(),
-        stopped,
-    )
-}
-
-/// The image a late step's tool takes, of `view`, rendered at full
-/// resolution, as [`render_input`] describes.
-#[allow(clippy::too_many_arguments)]
-fn render_view(
-    document: &Document,
-    base: &Arc<crate::store_tiles::Bands>,
-    planes: &[Arc<DerivedPlane>],
-    picture_samples: &Option<(u64, Arc<Vec<f32>>)>,
-    resolved: &crate::output_stretch::Resolved,
-    store: &Path,
-    step: &LateStep,
-    view: &crate::studio_model::View,
-    stopped: &(dyn Fn() -> bool + Sync),
-) -> Result<seiza_stacking_image::Image, String> {
-    let bands = base.with_derived(planes);
-    let (mut scene, states) = crate::scene::scene(
-        document,
-        &bands,
-        view,
-        0,
-        picture_samples
-            .as_ref()
-            .map(|(id, samples)| (*id, samples.as_slice())),
-        &mut crate::output_stretch::ResolvedChains::from_resolved(resolved),
-        &[],
-    );
-    if !scene.wanted_planes.is_empty() {
-        return Err(
-            "planes it needs are still being worked out; run the tools again in a moment"
-                .to_string(),
-        );
-    }
-    scene.stretches = Arc::new(bands.stretches(&states)?);
-    let picture = scene.picture(&[]);
-    let (tiles, _) = crate::store_tiles::open_store(store)?;
-    let pyramid = crate::tiles::TileSource::pyramid(&tiles);
-    let region = seiza_compose::ReferenceRegion {
-        x: 0,
-        y: 0,
-        width: pyramid.width as usize,
-        height: pyramid.height as usize,
-    };
-    let source = crate::store_tiles::StoreSource::new(tiles).with_planes(planes.to_vec());
-    let rendered = seiza_compose::render::render_image(
-        &picture,
-        &source,
-        region,
-        &seiza_compose::render::RenderOptions {
-            stop: Some(stopped),
-            ..seiza_compose::render::RenderOptions::default()
+        files,
+        late,
+        &view,
+        &crate::render::RenderDocument {
+            region: crate::render::RenderRegion::Frame,
+            stop,
+            progress: None,
         },
-    )
-    .map_err(|error| match error {
-        seiza_compose::Error::Cancelled => "stopped".to_string(),
-        error => error.to_string(),
-    })?;
-    let (width, height) = (rendered.width, rendered.height);
-    Ok(match step.on {
+    )?;
+    let (image, not_drawn) = (rendered.image, rendered.not_drawn);
+    let (width, height) = (image.width, image.height);
+    let image = match step.on {
         // A layer alone is gray: its first channel is the layer.
         LateOn::Layer(_) => seiza_stacking_image::Image {
             width,
             height,
             channels: 1,
-            data: rendered
-                .data
-                .iter()
-                .step_by(rendered.channels)
-                .copied()
-                .collect(),
+            data: image.data.iter().step_by(image.channels).copied().collect(),
         },
         LateOn::Beneath(_) | LateOn::Picture => seiza_stacking_image::Image {
             width,
             height,
-            channels: rendered.channels,
-            data: rendered.data,
+            channels: image.channels,
+            data: image.data,
         },
-    })
+    };
+    Ok((image, not_drawn))
 }
 
 /// An image as a 32-bit FITS file, written beside its place and renamed.

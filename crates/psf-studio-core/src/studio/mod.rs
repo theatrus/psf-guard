@@ -53,6 +53,8 @@ mod test_steps;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tree_rows_tests;
+#[cfg(test)]
 mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
@@ -76,10 +78,13 @@ pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, J
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
-    layer_name, palettes_for, Palette, PaletteLayer, PaletteMask, PALETTES,
+    layer_name, palettes_for, stack_label, Palette, PaletteLayer, PaletteMask, PALETTES,
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
-pub use place::{input_steps, panes, InputStep, Place, Row, Split, StretchShown};
+pub use place::{
+    input_steps, panes, tree_rows, InputStep, Place, Row, Split, StretchShown, TreeFolds, TreeRow,
+    TreeSection,
+};
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};

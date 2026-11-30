@@ -59,7 +59,7 @@ impl Studio {
             return false;
         };
         late_steps(&self.document, store).iter().any(|step| {
-            step.enabled && !self.late.has(step.id) && result_path(store, &step.identity).is_file()
+            step.enabled && !self.late.has(step.id) && found_result(store, step).is_some()
         })
     }
 
@@ -71,7 +71,7 @@ impl Studio {
         };
         late_steps(&self.document, store)
             .into_iter()
-            .filter(|step| step.enabled && !result_path(store, &step.identity).is_file())
+            .filter(|step| step.enabled && found_result(store, step).is_none())
             .collect()
     }
 
@@ -128,7 +128,7 @@ impl Studio {
             && let Some(step) = steps.iter().find(|step| {
                 step.enabled
                     && self.late.shown.get(&step.id) != Some(&step.identity)
-                    && result_path(&store, &step.identity).is_file()
+                    && found_result(&store, step).is_some()
             })
         {
             let done = Arc::new(Mutex::new(None));
@@ -169,13 +169,16 @@ impl Studio {
             return;
         }
         let document = self.document.clone();
-        let base = self.base_bands.clone();
-        let planes: Vec<Arc<DerivedPlane>> = self.derived.clone();
-        let picture_samples = self.picture_samples.clone();
-        let resolved = self.scene_worker.resolved();
-        let levels = usize::from(self.levels);
+        let files = self.layer_files_folder();
         self.start_job(None, move |run| {
-            let mut planes = planes;
+            use psf_studio_scene::render::{FilesFolder, LayerFiles, NoFiles, ResultsBeside};
+            let files: Box<dyn LayerFiles> = match files {
+                Some(folder) => Box::new(FilesFolder(folder)),
+                None => Box::new(NoFiles),
+            };
+            // Each tool's image is rendered from the store and the results
+            // of the tools before it, which are beside the store by then.
+            let results = ResultsBeside(store.clone());
             let folder = folder(&store);
             std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
             let stopped = || super::tools::is_stopped(run);
@@ -185,16 +188,25 @@ impl Studio {
                 }
                 // The image the tool takes, as the steps before it leave it.
                 super::tools::set_line(run, &format!("{}: rendering its image", step.words));
-                let image = render_input(
+                let (image, not_drawn) = render_input(
                     &document,
-                    &base,
-                    &planes,
-                    &picture_samples,
-                    &resolved,
                     &store,
+                    files.as_ref(),
+                    &results,
                     step,
-                    &stopped,
-                )?;
+                    Some(super::local_tools::cancel_of(run)),
+                )
+                .map_err(|error| format!("{}: {error}", step.words))?;
+                if !not_drawn.is_empty() {
+                    super::tools::set_line(
+                        run,
+                        &format!(
+                            "{}: its image is without {}",
+                            step.words,
+                            not_drawn.join(", ")
+                        ),
+                    );
+                }
                 if stopped() {
                     return Err("stopped".to_string());
                 }
@@ -205,11 +217,6 @@ impl Studio {
                     let _ = std::fs::remove_file(&input);
                 }
                 ran.map_err(|error| format!("{}: {error}", step.words))?;
-                // The steps after it read its result.
-                planes.retain(|plane| {
-                    !matches!(plane.key.kind, DerivedKind::Tool { step: id, .. } if id == step.id)
-                });
-                planes.extend(read_result(&store, step, levels)?.into_iter().map(Arc::new));
             }
             Ok(())
         });

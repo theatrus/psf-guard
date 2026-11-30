@@ -68,7 +68,15 @@ pub(super) struct SceneWorker {
     /// What the worker resolved in the background, for scenes built
     /// elsewhere: a sampling, an export, a tool's image.
     published: Arc<Mutex<crate::output_stretch::Resolved>>,
+    /// What the whole picture gave for one sampling of it, which the
+    /// scenes are drawn with in place of that sampling's patches: see
+    /// `exact_resolve.rs`.
+    exact: ExactSlot,
 }
+
+/// The whole picture's values the scenes are drawn with, when there are
+/// any.
+type ExactSlot = Arc<Mutex<Option<Arc<crate::output_stretch::ExactPicture>>>>;
 
 /// Samples of the picture beneath output stretches that have other layers
 /// above them, rendered on the CPU at the patches the canvas samples, one
@@ -165,19 +173,28 @@ impl SceneWorker {
         let worker = shared.clone();
         let beneath = Arc::new(BeneathSampler::default());
         let published = Arc::new(Mutex::new(crate::output_stretch::Resolved::default()));
+        let exact = ExactSlot::default();
         std::thread::Builder::new()
             .name("scenes".into())
             .spawn({
                 let beneath = beneath.clone();
                 let published = published.clone();
-                move || run(&worker, &canvas, &beneath, &published)
+                let exact = exact.clone();
+                move || run(&worker, &canvas, &beneath, &published, &exact)
             })
             .expect("spawning the scene worker");
         Self {
             shared,
             beneath,
             published,
+            exact,
         }
+    }
+
+    /// Draws the scenes built from now on with `exact` in place of what
+    /// the patches of its sampling give.
+    pub fn set_exact(&self, exact: Option<Arc<crate::output_stretch::ExactPicture>>) {
+        *self.exact.lock().expect("exact values") = exact;
     }
 
     /// What the worker resolved in the background, as it was last.
@@ -271,6 +288,7 @@ fn run(
     canvas: &CanvasHandle,
     beneath: &Arc<BeneathSampler>,
     published: &Mutex<crate::output_stretch::Resolved>,
+    exact: &ExactSlot,
 ) {
     let mut caches = Caches {
         final_peak: 1.0,
@@ -293,6 +311,7 @@ fn run(
         // store the canvas no longer shows.
         let superseded = || shared.0.lock().expect("scene worker").job.is_some();
         caches.follow_generations(job.bands_generation, job.source_generation);
+        caches.chains.exact = exact.lock().expect("exact values").clone();
         prepare_beneath(&job, &mut caches, beneath);
         prepare_balance(&job, &mut caches, beneath);
         *published.lock().expect("published") = caches.chains.resolved();
@@ -323,42 +342,7 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
     let Some(store) = job.store.clone() else {
         return;
     };
-    let layers = job.document.layers();
-    for (at, layer) in layers.iter().enumerate() {
-        let Some(step) = layer.source.adjustment_step() else {
-            continue;
-        };
-        if !wanted.contains(&step.id) {
-            continue;
-        }
-        let needs = match &step.kind {
-            crate::studio_model::StepKind::Operation { settings, .. } => {
-                crate::output_stretch::config_of(settings)
-                    .is_some_and(|config| crate::output_stretch::needs_samples(&config))
-            }
-            _ => false,
-        };
-        if !needs {
-            continue;
-        }
-        // What is beneath it: the layers up to the one below it, or in a
-        // group its members up to the one below it.
-        let Some(below) = at
-            .checked_sub(1)
-            .filter(|below| layers[*below].group == layer.group)
-        else {
-            continue;
-        };
-        let subject = match layer.group {
-            Some(_) => crate::studio_model::Subject::MembersUpTo(layers[below].id),
-            None => crate::studio_model::Subject::LayersUpTo(layers[below].id),
-        };
-        let view = crate::studio_model::View {
-            subject,
-            up_to: crate::studio_model::UpTo::EndOf(crate::studio_model::StageKind::Combine),
-            stretch: crate::studio_model::DisplayStretch::Document,
-            own_until: None,
-        };
+    for (step, view) in psf_studio_scene::render::beneath_views(&job.document) {
         let (mut beneath, states) = scene(
             &job.document,
             &job.band_info,
@@ -391,7 +375,7 @@ fn prepare_beneath(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         let id = std::hash::Hasher::finish(&hasher);
         match sampler.ready(id) {
             Some(samples) => {
-                caches.chains.beneath.insert(step.id, (id, samples));
+                caches.chains.beneath.insert(step, (id, samples));
             }
             None => {
                 let (patches, size) = picture_patches(patch_rect(job));
@@ -448,16 +432,7 @@ fn prepare_balance(job: &SceneJob, caches: &mut Caches, sampler: &Arc<BeneathSam
         return;
     }
     if let Some(found) = sampler.ready(id) {
-        // Background then midtone for each balanced band, NaN for one
-        // left as it is.
-        let list = source
-            .channels
-            .iter()
-            .zip(found.chunks(2))
-            .skip(1)
-            .filter(|(_, curve)| curve.iter().all(|value| value.is_finite()))
-            .map(|((band, _), curve)| (*band, curve[0], curve[1]))
-            .collect();
+        let list = psf_studio_scene::render::balance_curves(&source.channels, &found);
         caches.chains.balance = Some((source.id, list));
         caches.balance_id = Some(id);
         return;

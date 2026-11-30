@@ -1,23 +1,25 @@
-//! Exporting the final picture: Seiza's CPU render of the picture the canvas
-//! shows, at full resolution. A TIFF keeps the working space, Rec. 2020 on
-//! the sRGB curve, and embeds its profile, at 16 bits or as 32-bit floats; a
-//! PNG is mapped to Display P3 and embeds that profile; an AVIF is HDR in
-//! Rec. 2020 with PQ; FITS and XISF hold the working space's values as
-//! 32-bit floats.
+//! Exporting a picture: the document rendered from its store by
+//! `psf_studio_scene::render::render_document`, at full resolution, and
+//! written to a file. The render takes nothing from the canvas: every
+//! stretch and measure is resolved from the whole image, so an export does
+//! not depend on what the canvas shows or on how long the picture has been
+//! open. A TIFF keeps the working space, Rec. 2020 on the sRGB curve, and
+//! embeds its profile, at 16 bits or as 32-bit floats; a PNG is mapped to
+//! Display P3 and embeds that profile; an AVIF is HDR in Rec. 2020 with PQ;
+//! FITS and XISF hold the working space's values as 32-bit floats.
 
-use super::panes::scene;
 use super::Studio;
 // What an export is made with apart from the render is in
 // `psf-studio-scene`. It keeps its path here.
 use crate::canvas::WORKING_SPACE;
-use crate::store_tiles::StoreSource;
 use crate::studio_model::Place;
 use gpui::Context;
 pub(super) use psf_studio_scene::export::*;
-use seiza_compose::picture::Picture;
-use seiza_compose::render::{render_image, RenderOptions};
+use psf_studio_scene::render::{
+    render_document, FilesFolder, LayerFiles, NoFiles, Progress, RenderDocument, RenderRegion,
+    Rendered, ResultsBeside,
+};
 use seiza_compose::space::WorkingSpace;
-use seiza_compose::ReferenceRegion;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,8 +39,10 @@ pub(super) struct ExportRun {
     /// The share of the picture rendered, in thousandths.
     progress: AtomicU32,
     stop: AtomicBool,
-    /// Set when the export has ended: the file written, or why it was not.
-    done: Mutex<Option<Result<(), String>>>,
+    /// Set when the export has ended: the file written, with what the
+    /// document asks for that the picture does not have, or why the file
+    /// was not written.
+    done: Mutex<Option<Result<Vec<String>, String>>>,
     /// Set for an export made for an external editor.
     for_editor: Option<ForEditor>,
     /// Where a small image of the picture is written, for a picture on a
@@ -47,9 +51,6 @@ pub(super) struct ExportRun {
     /// Whether the export is of the final picture. An export of another
     /// row is a file only: it is not the picture's export on its server.
     of_final: bool,
-    /// Whether what is exported is gray: one input, or a mask. A FITS,
-    /// XISF or TIFF file of it has one channel.
-    gray: bool,
     /// The picture the export was started for. When another picture is
     /// open by the time it ends, the file is kept but nothing is recorded
     /// in the open picture's document.
@@ -129,42 +130,17 @@ impl Studio {
             })
     }
 
-    /// Why the final picture cannot be exported now, if it cannot.
+    /// Why a picture cannot be exported now, if it cannot. An export
+    /// renders the document from its store and waits for nothing the
+    /// canvas shows, so only another export or a picture with no store
+    /// stops it. A tool that has not run does not: the export ends with
+    /// the list of what its picture is without.
     fn export_ready(&self) -> Result<(), String> {
         if self.export.is_some() {
             return Err("An export is under way.".to_string());
         }
         if self.store_path().is_none() {
             return Err("Only a picture opened from a store can be exported.".to_string());
-        }
-        // An output stretch resolved from the picture needs the samples of
-        // the picture as it is now, as the canvas shows it.
-        if self.picture_wanted.is_some()
-            && self.picture_samples.as_ref().map(|(id, _)| *id) != self.picture_wanted
-        {
-            return Err(
-                "The picture is still being sampled for its output stretch. Export when the canvas shows it."
-                    .to_string(),
-            );
-        }
-        // A plane worked out from the whole image, such as reduced or
-        // stretched stars, stands in as it was for the last setting until
-        // the one for this setting is done. An export would write that.
-        let waiting = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .flat_map(|scene| scene.missing_planes())
-                .any(|key| {
-                    self.derived.iter().all(|plane| plane.key != key) && !self.derive_failed(&key)
-                })
-        });
-        if waiting || !self.derive_tasks.is_empty() {
-            return Err(
-                "Part of the picture is still being worked out for the last change. Export when the canvas shows it."
-                    .to_string(),
-            );
         }
         Ok(())
     }
@@ -185,75 +161,23 @@ impl Studio {
         let Some(store) = self.store_path().map(Path::to_path_buf) else {
             return Err("Only a picture opened from a store can be exported.".to_string());
         };
-        // The scene is built on the export's thread, from the document as
-        // it is now.
+        // The picture is rendered on the export's thread, from the
+        // document as it is now.
         let document = self.document.clone();
-        let planes = self.derived.clone();
-        let band_info = self.band_info.clone();
-        let picture_samples = self.picture_samples.clone();
-        let scene_version = self.scene_version;
-        let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+        let files = self.layer_files_folder();
         // A file for an editor is the whole frame: the layer that shows it
         // lines up with the picture pixel for pixel, and a crop changed
         // later still fits.
-        let rect = match self.crop_rect().filter(|_| for_editor.is_none()) {
-            Some([left, top, right, bottom]) => [
-                left.max(0.0) as u32,
-                top.max(0.0) as u32,
-                (right - left).max(1.0) as u32,
-                (bottom - top).max(1.0) as u32,
-            ],
-            None => [0, 0, width, height],
+        let region = if for_editor.is_some() {
+            RenderRegion::Frame
+        } else {
+            RenderRegion::Crop
         };
-        // A rotated crop is turned out of the upright part of the document
-        // that holds it, which is what Seiza renders.
-        let turned = self
-            .turned_crop()
-            .filter(|_| for_editor.is_none())
-            .map(|frame| {
-                let region = frame.rendered_region((width, height));
-                (frame, region)
-            });
-        let rect = turned.map_or(rect, |(_, region)| region);
-        let turned = turned.map(|(frame, region)| (frame, [region[0], region[1]]));
-        let region = within(rect, (width, height));
         // An editor reads 16 bits.
         let tiff_float = self.tiff_float && for_editor.is_none();
-        let resolved = self.scene_worker.resolved();
-        // The export's own scene is built first, from the document as it
-        // is now. The canvas may show another row, whose scene waits for
-        // other planes than this one, so what this scene waits for is
-        // checked here.
-        let (mut final_scene, states) = scene(
-            &document,
-            &band_info,
-            &place.view(),
-            scene_version,
-            picture_samples
-                .as_ref()
-                .map(|(id, samples)| (*id, samples.as_slice())),
-            &mut crate::output_stretch::ResolvedChains::from_resolved(&resolved),
-            // The view stretch is for looking only: an export leaves a
-            // channel nothing stretches linear.
-            &[],
-        );
-        final_scene.stretches = self.analysis(&states);
-        let waiting = not_worked_out(final_scene.missing_planes(), &planes, |key| {
-            self.derive_failed(key)
-        });
-        if !waiting.is_empty() {
-            return Err(
-                "Part of the picture to export has not been worked out, because the canvas does not show that picture. Select the row to export, wait until the canvas shows it, then export."
-                    .to_string(),
-            );
-        }
         // A file for an editor is not saved to the server's project, so it
         // needs no preview.
         let of_final = place == Place::Final;
-        let gray = matches!(
-            place,
-            Place::Input { .. } | Place::Mask(_) | Place::LayerMask(_)
-        ) || crate::studio_model::plan(&self.document, &place.view()).gray;
         let preview = (self.server_save.linked() && for_editor.is_none() && of_final).then(|| {
             std::env::temp_dir()
                 .join("psf-studio-previews")
@@ -267,14 +191,39 @@ impl Studio {
             for_editor,
             preview,
             of_final,
-            gray,
             picture: self.picture_id(),
         });
         self.export = Some(run.clone());
         self.tell_export(&format!("Exporting {}…", file_name(&path)));
         std::thread::spawn(move || {
-            let picture = final_scene.picture(&[]);
-            let result = export(&picture, &store, &planes, region, turned, tiff_float, &run);
+            let files: Box<dyn LayerFiles> = match files {
+                Some(folder) => Box::new(FilesFolder(folder)),
+                None => Box::new(NoFiles),
+            };
+            let (stopping, following) = (run.clone(), run.clone());
+            let options = RenderDocument {
+                region,
+                stop: Some(psf_studio_core::tools::host::CancelSignal::new(move || {
+                    stopping.stop.load(Ordering::Relaxed)
+                })),
+                progress: Some(Progress::new(move |share| {
+                    following
+                        .progress
+                        .store((share * 1000.0) as u32, Ordering::Relaxed)
+                })),
+            };
+            let result = render_document(
+                &document,
+                &store,
+                files.as_ref(),
+                &ResultsBeside(store.clone()),
+                &place,
+                &options,
+            )
+            .and_then(|rendered| {
+                let not_drawn = rendered.not_drawn.clone();
+                write(&rendered, tiff_float, &run).map(|()| not_drawn)
+            });
             *run.done.lock().expect("export result") = Some(result);
         });
         Ok(())
@@ -303,15 +252,18 @@ impl Studio {
                     "Exported {name} from the picture open before this one."
                 ));
             }
-            Ok(()) => match run.for_editor {
+            Ok(not_drawn) => match run.for_editor {
                 Some(editor) => match self.exported_for_editor(&run.path, editor.launch) {
-                    Ok(()) => self.tell_export(&format!("{name} is written. Adding its layer…")),
+                    Ok(()) => self.tell_export(&format!(
+                        "{name} is written{}. Adding its layer…",
+                        without(&not_drawn)
+                    )),
                     Err(reason) => self.tell_export(&format!(
                         "{name} was written, but its layer was not added: {reason}"
                     )),
                 },
                 None => {
-                    self.tell_export(&format!("Exported {name}."));
+                    self.tell_export(&format!("Exported {name}{}.", without(&not_drawn)));
                     // Only the final picture's export is the picture's on
                     // its server.
                     if run.of_final {
@@ -335,57 +287,20 @@ fn remove_preview(run: &ExportRun) {
     }
 }
 
-/// The export itself: the store read again in 32-bit floats, the picture
-/// rendered by Seiza on the CPU, and the file written. With `turned`, a
-/// rotated crop's frame and the corner of `region` in the document, the
-/// frame is turned out of the rendered region before the file is written.
-fn export(
-    picture: &Picture,
-    store: &Path,
-    planes: &[Arc<crate::derived::DerivedPlane>],
-    region: ReferenceRegion,
-    turned: Option<(crate::studio_model::CropFrame, [u32; 2])>,
-    tiff_float: bool,
-    run: &ExportRun,
-) -> Result<(), String> {
-    let (store, _) = crate::store_tiles::open_store(store)?;
-    let source = StoreSource::new(store).with_planes(planes.to_vec());
-    let image = render_image(
-        picture,
-        &source,
-        region,
-        &RenderOptions {
-            stop: Some(&|| run.stop.load(Ordering::Relaxed)),
-            progress: Some(&|share| {
-                run.progress
-                    .store((share * 1000.0) as u32, Ordering::Relaxed)
-            }),
-            ..RenderOptions::default()
-        },
-    )
-    .map_err(|error| match error {
-        seiza_compose::Error::Cancelled => "it was stopped".to_string(),
-        error => error.to_string(),
-    })?;
-    let image = match turned {
-        Some((frame, origin)) => frame
-            .turned_out(&image, origin)
-            .map_err(|error| format!("the crop could not be rotated: {error}"))?,
-        None => image,
-    };
-    // Values above the picture's peak, SDR white unless HDR Tone lifts it,
-    // are clipped there, as the canvas shows them.
-    let mut image = image;
-    let peak = picture.peak();
-    for value in &mut image.data {
-        *value = value.min(peak);
+/// What a written file is without, for the line that says it was written:
+/// empty when the picture is the document's in full.
+fn without(not_drawn: &[String]) -> String {
+    if not_drawn.is_empty() {
+        String::new()
+    } else {
+        format!(", without {}", not_drawn.join(", "))
     }
-    // Uncovered pixels as black.
-    for value in &mut image.data {
-        if !value.is_finite() {
-            *value = 0.0;
-        }
-    }
+}
+
+/// Writes a rendered picture to the export's file, in the format its
+/// extension names, and its preview when the export has one.
+fn write(rendered: &Rendered, tiff_float: bool, run: &ExportRun) -> Result<(), String> {
+    let (image, peak) = (&rendered.image, rendered.peak);
     let (width, height) = (image.width, image.height);
     if let Some(preview) = &run.preview {
         // A preview that fails costs the list its image, not the export.
@@ -398,7 +313,7 @@ fn export(
     let written = temporary_beside(&run.path);
     // A gray picture is written with one channel where the format has
     // one: its red, which its green and blue repeat.
-    let mono: Option<Vec<f32>> = (run.gray && image.channels == 3).then(|| {
+    let mono: Option<Vec<f32>> = (rendered.gray && image.channels == 3).then(|| {
         image
             .data
             .as_chunks::<3>()

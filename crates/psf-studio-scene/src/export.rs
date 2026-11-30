@@ -14,22 +14,6 @@ use seiza_compose::ReferenceRegion;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The planes of `missing`, which an export's scene waits for, that are
-/// neither among the planes worked out, `done`, nor `failed`. A plane that
-/// failed is not worked out again, so an export does not wait for it. An
-/// export that started with any of these left would write the picture
-/// without them, or with the plane of an earlier setting.
-pub fn not_worked_out(
-    missing: Vec<crate::derived::DerivedKey>,
-    done: &[Arc<crate::derived::DerivedPlane>],
-    failed: impl Fn(&crate::derived::DerivedKey) -> bool,
-) -> Vec<crate::derived::DerivedKey> {
-    missing
-        .into_iter()
-        .filter(|key| done.iter().all(|plane| plane.key != *key) && !failed(key))
-        .collect()
-}
-
 /// The formats an export writes, by extension, with their names.
 pub const EXPORT_FORMATS: [(&str, &str); 5] = [
     ("tif", "TIFF"),
@@ -315,37 +299,6 @@ pub fn parity(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_export_waits_for_the_planes_its_own_scene_reads() {
-        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-        let key = |channel| DerivedKey {
-            kind: DerivedKind::File {
-                layer: uuid::Uuid::nil(),
-                channel,
-            },
-            bands: Vec::new(),
-            states: Vec::new(),
-            range: (0.0, 1.0),
-        };
-        let done = vec![Arc::new(DerivedPlane::of_samples(
-            key(0),
-            1,
-            1,
-            vec![0.0],
-            1,
-        ))];
-        // The canvas shows another row, so nothing works out the plane
-        // this export's scene reads: the export does not start.
-        assert_eq!(
-            not_worked_out(vec![key(0), key(1)], &done, |_| false),
-            [key(1)]
-        );
-        // A plane that failed is not worked out again: no export waits
-        // for it.
-        assert!(not_worked_out(vec![key(0), key(1)], &done, |failed| *failed == key(1)).is_empty());
-        assert!(not_worked_out(Vec::new(), &[], |_| false).is_empty());
-    }
 
     #[test]
     fn an_export_is_written_beside_its_place_with_its_extension() {

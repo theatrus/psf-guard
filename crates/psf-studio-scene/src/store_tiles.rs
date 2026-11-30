@@ -1101,7 +1101,7 @@ impl StoreTiles {
     pub fn whole_samples(
         &self,
         covered: Option<[u32; 4]>,
-        stop: &std::sync::atomic::AtomicBool,
+        stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<Vec<Vec<f32>>, String> {
         let level = self.full_level().ok_or("the store has no levels")?;
         let shape = level.shape();
@@ -1121,7 +1121,7 @@ impl StoreTiles {
         let strip = 256.min(shape.height.max(1));
         let mut y = 0;
         while y < shape.height {
-            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            if stop() {
                 return Err("it was stopped".to_string());
             }
             let rows = strip.min(shape.height - y);
@@ -1412,7 +1412,7 @@ pub fn open_store(path: &Path) -> Result<(StoreTiles, Bands), String> {
 /// tiles hold (0 to the channel's scale), with a missing sample as 0, so
 /// the export is the picture the canvas shows.
 pub struct StoreSource {
-    store: StoreTiles,
+    store: Arc<StoreTiles>,
     /// Planes worked out from the store, read after its own channels.
     planes: Vec<Arc<DerivedPlane>>,
     /// The regions read lately, all channels interleaved: a tile reads each
@@ -1424,6 +1424,12 @@ pub struct StoreSource {
 
 impl StoreSource {
     pub fn new(store: StoreTiles) -> Self {
+        Self::of(Arc::new(store))
+    }
+
+    /// The source of a store that is read elsewhere too, as a render of a
+    /// document reads it for its planes and its picture.
+    pub fn of(store: Arc<StoreTiles>) -> Self {
         Self {
             store,
             planes: Vec::new(),

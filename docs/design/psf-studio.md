@@ -2672,18 +2672,69 @@ and not the picture itself.
 
 ### One tree
 
-The left pane is one tree, in the order the picture is made:
+The left pane is one tree. Since 2026-11-29 the whole tree reads bottom to
+top, as a layer panel does, under one rule: **a row uses everything below
+it.** `tree_rows` in `studio/place.rs` gives the rows in the order they are
+on screen, and the app's tree, its tests and the control socket's `tree`
+all read that one list. Top to bottom:
 
-1. **Inputs.** Each input, with the steps that apply to it indented under
-   it: its own steps, and the shared steps it has no own step in place of.
-   A shared step's row reads “every input”; an own step's reads “Ha only.”
-   An input's steps are folded away until a person opens them or selects
-   one.
+1. **Picture.** The final picture; the Finish steps of a document from
+   before steps on the picture were layers, the last to run on top; then a
+   row for the combined picture, right above the layers it combines.
 2. **Combine.** The layers, top first. An edit that belongs to one layer
    (an adjustment or a heal) is indented under that layer and reads
-   “Ha as gold only.” An adjustment layer sits between layers and reads
-   “every layer beneath.” Then a row for the combined picture.
-3. **Finish.** Steps on the whole picture, then the final picture.
+   “Ha as gold only”; a layer's edits are listed with the last to run on
+   top. An adjustment layer sits between layers and reads “every layer
+   beneath.”
+3. **Masks.** Between the layers they limit and the inputs they are made
+   from, which is where the rule puts them. A layer panel keeps a mask
+   beside its layer; these rows are that list gathered in one place, so
+   they stay next to the layers and not under the inputs.
+4. **Inputs.** Each input is a group. Its own row (`Row::Input`) is the
+   input as the layers receive it: after every step of its own that is on
+   (`Place::InputResult`). Its steps follow, the last to run on top: its
+   own steps, and the shared steps it has no own step in place of. A
+   shared step's row reads “every input”; an own step's reads “Ha only.”
+   Its bottom row, **Stack** (`Row::InputStack`), is the channel stack
+   before any step. Stack has no switch and cannot be moved or removed:
+   every step of the group starts from it. Its inspector shows what is
+   known of the file (`prepare::stack_facts`); the input's own row is
+   about the input as a whole: where it goes, its tools and the steps to
+   add. An input's steps and its Stack are folded away until a person
+   opens them or selects one.
+5. **Stars and lines.** The stars and the lines the tools took out of the
+   inputs, each a group as an input is. The bottom row of such a group
+   says what was taken from which input: “Stars from Ha”, “Line from
+   OIII” (`stack_label`). This part starts open; a person can fold it, and
+   the choice lasts while the window does, as an input's fold does
+   (`TreeFolds`).
+
+A new step or layer runs after the ones its group has, so its row appears
+at the top of the group, and the selection moves to it.
+
+**Setup is not in this order.** It draws nothing, so it is not a row that
+uses the rows below it. Its row is fixed at the foot of the pane and does
+not scroll with the tree.
+
+A selection stored before the Stack row existed, `{"input": "ha"}`, still
+reads as the head of the input's group, which now shows the input after
+its steps. A pane pinned to an input as stacked,
+`{"input": {"channel": "ha", "after": null}}`, still shows the stack.
+
+Two other orders were considered and rejected:
+
+- **Inputs top to bottom, layers bottom to top.** This is what the tree
+  had until 2026-11-29, with each input's steps turned over on 2026-11-28.
+  The tree then read downward from the inputs to the layers, upward within
+  the layers, and downward again to the final picture. A person had to
+  know which part they were in to know which way “above” ran.
+- **Everything top to bottom**, the first row first and the final picture
+  last. One rule, but the layers would read against every layer panel a
+  person knows, where the layer drawn last is on top.
+
+Reading everything bottom to top keeps the layer panel's order and gives
+the rest of the tree the same one. Its cost is that Setup, where a person
+starts, is no longer the first row, which is why Setup left the order.
 
 A person selects a `Row`. The right pane shows that row's controls, and
 starts with the row's name and one line that says what the row applies to.
@@ -2803,8 +2854,11 @@ A canvas pane shows a `Place`: the result up to and including a row. A
 pane follows the selected row unless it is pinned, so there is one choice
 to make, not one for what to edit and another for what to look at.
 
-- An input row shows the input as stacked; a step row shows the input
-  after that step.
+- An input's own row shows the input after every step of its own that is
+  on (`Place::InputResult`); a step row shows the input after that step;
+  the input's Stack row shows it as stacked (`Place::Input` with no step).
+  An input with no steps is drawn the same on its own row and on Stack.
+  The row before an input's own row, for a before and after, is its Stack.
 - A layer row shows the stack up to that layer, or that layer alone.
   **Show: Stack | Only**, first in the layer's inspector, chooses which.
   A layer of one input shown alone is drawn in gray at full strength,
@@ -3432,6 +3486,77 @@ no seams. A cropped picture ends at the crop: smoothing and heals near
 its edge see the picture reflected there, not the document beyond it,
 which the automatic crop leaves out because some input does not cover it.
 
+An export takes nothing from the canvas. `render_document` in
+`crates/psf-studio-scene` (`render`) opens the store, builds the scene and
+renders it on the export's thread, so an export is the same whatever the
+canvas shows and however long the picture has been open. Everything the
+picture's steps read of the image is measured from the whole image, on the
+CPU:
+
+- Each band's stretch analysis reads an even sample of the band over the
+  region every input covers, about 600,000 samples, of which Seiza
+  analyses at most 300,000. A layered stretch's maps and the narrowband
+  balance read the store's quarter-resolution level.
+- The planes worked out from the image (luminance, the fine blur, reduced
+  and stretched stars) are worked out before the render: the scene is
+  built, the planes it waits for are worked out, and it is built again
+  until it waits for none. The render fails with a message when that does
+  not settle in eight rounds.
+- An Output stretch resolved from the picture reads every pixel of the
+  picture beneath it, inside the crop. Seiza analyses at most 300,000
+  samples of them, every `n`-th pixel in reading order. Texture's noise is
+  Seiza's `luminance_noise` of the same pixels. An Output stretch with
+  layers above it reads every pixel of what is beneath it.
+- The results of tools after the Linear stage and the files of file
+  layers are read from disk. The render runs no tool.
+
+The canvas resolves the same stretches from 64 patches of 128 pixels,
+which it reads back from the GPU: fast enough to follow a slider. See
+“The canvas corrects itself from the whole picture”.
+
+What the document asks for and the picture does not have is returned by
+name: a tool that has not run, a layer whose file is missing, a stretch
+Seiza refused. The export ends with “Exported M 27.tif, without Noise
+reduction (not run).”, so a file is never silently a different picture.
+
+The same store and the same document give the same samples, bit for bit,
+on one computer and one build, with any number of threads: Seiza renders
+in tiles whose pixels do not depend on the thread that renders them, and
+every measure reads its samples in a fixed order. The crate's tests render
+a document twice and with thread pools of one, two and seven threads and
+compare the bytes.
+
+Tried on an M 27 picture of 6089 × 4004 pixels (2026-11-29, six inputs,
+stretched planes kept in the store): the render takes 6 s, and the file
+is identical, sample for sample, to the export of the build before this
+change. With an automatic Output stretch and a Tone step with Texture at
+0.5 added, it takes 9 s and differs from that build's export by 0.0038 on
+average and 0.0085 at the 99.9th percentile, because the stretch and the
+noise are now measured from the whole picture.
+
+**The canvas corrects itself from the whole picture.** The canvas keeps
+its fast samples while a person edits. Once the picture and its steps
+have stayed as they are for 0.7 s, Studio measures the whole picture in
+the background (`studio/app/src/exact_resolve.rs`): the shared crate
+renders the picture beneath the steps on the CPU and resolves the same
+Output stretches and Texture's noise from every pixel. It then compares
+the two:
+
+- two resolutions of a stretch, by the largest difference between what
+  they give for 4,096 grays from 0 to 1;
+- two measures of the noise, by their difference as a share of the whole
+  picture's.
+
+When a stretch differs by more than 1/255, one step of an 8-bit display,
+or the noise by more than 10%, the canvas draws with the whole picture's
+values. They stay until the sampled picture or a step of the picture
+changes, so the canvas does not go back and forth. Otherwise the canvas
+keeps what the patches gave and nothing on screen changes. A measure for a
+picture that has changed since is stopped. The control socket's
+`resolve_parity` reports the last comparison. Not corrected yet: an Output
+stretch with layers above it, whose canvas samples are already rendered on
+the CPU, at the patches.
+
 The two renders of one picture must agree. Seiza's tests hold its GPU
 render to its CPU render. `psf-studio --parity-report <file>` also checks
 them on a real store: once the canvas has sampled the picture, it writes
@@ -3479,6 +3604,9 @@ export uses. It has:
 - the planes worked out from the whole image (`derived`);
 - each step's settings as Seiza's types (`output_stretch`, `tone_step`,
   `tone_curve_step`, `color_steps`, `multiscale_step`);
+- a document rendered from its store on the calling thread, with every
+  stretch resolved from the whole image (`render`): what PSF Studio's
+  export calls, and what PSF Guard's server will call;
 - the image a late tool takes and the result it leaves (`late_tools`);
 - a layer's image file as planes (`file_layers`);
 - an export's region, file name, written file and preview (`export`);
@@ -3495,9 +3623,17 @@ checks the rule.
 PSF Studio's app keeps what needs a window or a person: the GPUI panes,
 the canvas and its samples read back from the GPU, the threads that build
 scenes and work out planes while a person edits, running a tool on a tool
-host, and the export itself, which embeds an ICC profile from
-`studio/color` and writes AVIF. Not built yet: rendering a document on PSF
-Guard's server.
+host, and writing an export's file, which embeds an ICC profile from
+`studio/color` and writes AVIF. The export's pixels come from
+`render_document`, and so does the image a late tool takes. Not built yet:
+rendering a document on PSF Guard's server.
+
+A late tool's result is named by what it depends on: the store's key,
+which says what the store was prepared from, the document up to the step,
+and the tool. The name no longer holds the store file's size and
+modification time, so a server with a copy of the store gives a result the
+same name. A result PSF Studio wrote under the earlier name is still read
+while the store file is the one it was made from.
 
 **One renderer, not two.** PSF Guard's color previews and PSF Studio must
 end up drawing a picture the same way. Seiza's `combine_*` functions now
@@ -3977,8 +4113,9 @@ The rules that keep it so:
 - **Setup is part of the workspace, not a page.** A separate Setup page
   was built first and dropped the same day: it hid the tree, so a person
   lost sight of what they were building. What goes where is shown in the
-  tree and the inspector, and since 2026-11-27 also in Setup, the first
-  row of the tree, which covers the canvas but leaves the tree in view.
+  tree and the inspector, and since 2026-11-27 also in Setup, a row of the
+  tree's pane (fixed at its foot since 2026-11-29), which covers the
+  canvas but leaves the tree in view.
 - **Routes are read from the layers.** Where an input goes is read from
   the layers as they are (`Document::routes`), however they were made.
   No plan is stored beside them, so there is no state in which a document
@@ -4921,7 +5058,9 @@ Gaps to fix, roughly in the order they got in the way:
   junction, until Use Studio's result. Choosing a server target and
   signing in from Studio were built later the same day (“What is built,
   and how it differs”). Setup was built the same evening as the user
-  chose: **Setup** is the first row of the tree, and choosing it covers
+  chose: **Setup** is a row of the tree's pane (the first row then; fixed
+  at the foot of the pane since 2026-11-29, see “One tree”), and choosing
+  it covers
   the canvas, not the tree, with the recipes that fit (the one the layers
   started from marked), each input's tools and where it goes (with **Add
   to**), and a card per top-level part with its blend, palette slots,

@@ -1,12 +1,21 @@
 //! One tree for a whole document, and the places in it a canvas can show.
 //!
-//! The tree reads top to bottom in the order the picture is made:
+//! The tree reads bottom to top, as a layer panel does: a row uses
+//! everything below it. On screen, top to bottom ([`tree_rows`]):
 //!
-//! - **Inputs.** Each channel stack, with the steps that apply to it.
-//! - **Combine.** The layers, each showing one input in one color, with the
-//!   edits that belong to that layer alone listed under it, and the
-//!   adjustments that change every layer beneath them listed between layers.
-//! - **Finish.** Steps on the combined picture.
+//! - **Picture.** The final picture, the steps on the combined picture
+//!   with the last to run on top, and the layers combined.
+//! - **Layers.** Each shows one input in one color, with the edits that
+//!   belong to that layer alone listed under it, and the adjustments that
+//!   change every layer beneath them listed between layers. The layer
+//!   drawn last is on top.
+//! - **Masks.** The masks the layers above them are limited by, made from
+//!   the inputs below them.
+//! - **Inputs.** Each input is a group: its own row is the input as the
+//!   layers receive it, its steps follow with the last to run on top, and
+//!   its bottom row is the channel stack before any step.
+//! - **Stars.** The stars and lines the tools took out of the inputs, each
+//!   a group like an input.
 //!
 //! A person selects a [`Row`]. A canvas pane shows a [`Place`]: the result
 //! up to and including a row. By default the pane shows the selected row's
@@ -21,14 +30,21 @@ use super::palette::channel_label;
 use super::view::{plan, DisplayStretch, OwnUntil, PlannedStretch, Subject, UpTo, View};
 use super::{Document, StageKind};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 /// A row of the tree: what a person selects and edits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Row {
-    /// An input, as it was stacked.
+    /// An input as the layers receive it: after every step of its own that
+    /// is on. A selection stored before [`Row::InputStack`] existed meant
+    /// the stack; it now reads as this row, the head of the same group.
     Input(String),
+    /// An input before any step: the channel stack as it was made, or, for
+    /// the stars or the line a tool took out of an input, what the tool
+    /// took out. The bottom row of the input's group.
+    InputStack(String),
     /// A step, as it applies to one input.
     InputStep { channel: String, step: Uuid },
     /// A layer of the stack: one that shows an input, or an adjustment of
@@ -65,6 +81,9 @@ pub enum Place {
     /// One layer alone, with its own edits up to and including `after`.
     /// `None` is the layer before any of its own edits.
     LayerEdit { layer: Uuid, after: Option<Uuid> },
+    /// One input in gray, after every step of its own that is on: the
+    /// input as the layers receive it.
+    InputResult(String),
     /// One of the masks layers share, drawn in gray.
     Mask(Uuid),
     /// The mask that limits one layer or group, drawn in gray as the
@@ -88,8 +107,9 @@ pub struct InputStep {
     pub shared: bool,
 }
 
-/// The steps that apply to one input, in order: its own, and the shared
-/// steps it has no own step in place of.
+/// The steps that apply to one input, in the order they run: its own, and
+/// the shared steps it has no own step in place of. The tree lists them
+/// the other way round, the last to run on top ([`tree_rows`]).
 pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
     [StageKind::Linear, StageKind::Stretch]
         .into_iter()
@@ -139,7 +159,8 @@ impl Row {
     /// without the layers beneath it.
     pub fn place(&self, alone: bool) -> Place {
         match self {
-            Row::Input(channel) => Place::Input {
+            Row::Input(channel) => Place::InputResult(channel.clone()),
+            Row::InputStack(channel) => Place::Input {
                 channel: channel.clone(),
                 after: None,
             },
@@ -166,6 +187,12 @@ impl Row {
 }
 
 impl Place {
+    /// Whether the place shows one input on its own, which is drawn in
+    /// gray.
+    pub fn is_input(&self) -> bool {
+        matches!(self, Place::Input { .. } | Place::InputResult(_))
+    }
+
     /// The view a canvas draws for this place. A place before an input's
     /// stretch is drawn with the view stretch, which is not saved.
     pub fn view(&self) -> View {
@@ -188,6 +215,10 @@ impl Place {
                 channel,
                 after: Some(step),
             } => (Subject::Channel(channel.clone()), UpTo::Step(*step)),
+            Place::InputResult(channel) => (
+                Subject::Channel(channel.clone()),
+                UpTo::EndOf(StageKind::Stretch),
+            ),
             Place::Layer { layer, alone: true } | Place::LayerEdit { layer, .. } => {
                 (Subject::Layer(*layer), UpTo::EndOf(StageKind::Combine))
             }
@@ -233,6 +264,11 @@ impl Place {
                         .map(|before| steps[before].id),
                 }
             }
+            // Before an input's steps is its stack.
+            Place::InputResult(channel) => Place::Input {
+                channel: channel.clone(),
+                after: None,
+            },
             Place::Layer { layer, .. } => document
                 .block_of(*layer)
                 // Before a group is the stack beneath its members, however
@@ -354,6 +390,12 @@ impl Place {
                     }
                     _ => format!("{} · after {name}", channel_label(channel)),
                 }
+            }
+            Place::InputResult(channel) if input_steps(document, channel).is_empty() => {
+                format!("{} · as stacked, no steps", channel_label(channel))
+            }
+            Place::InputResult(channel) => {
+                format!("{} · after its steps", channel_label(channel))
             }
             Place::Layer { layer, alone: true } => format!("{} · alone", layer_name(layer)),
             Place::Layer {
@@ -486,4 +528,133 @@ pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> 
     };
     panes.dedup();
     panes
+}
+
+/// A part of the tree. The parts are on screen in this order, top first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeSection {
+    /// The final picture, the steps on the combined picture and the layers
+    /// combined.
+    Picture,
+    Layers,
+    Masks,
+    Inputs,
+    /// The stars and the lines the tools took out of the inputs.
+    Stars,
+}
+
+/// Which folding parts of the tree a person has open. The choice lasts
+/// while the window does.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeFolds {
+    /// The inputs whose steps and stack are listed. An input with a row of
+    /// its own selected is listed too.
+    pub open_inputs: HashSet<String>,
+    /// Whether the Stars part is folded. It starts open.
+    pub stars_folded: bool,
+}
+
+impl TreeFolds {
+    /// Opens a folded input, or folds an open one.
+    pub fn toggle_input(&mut self, channel: &str) {
+        if !self.open_inputs.remove(channel) {
+            self.open_inputs.insert(channel.to_string());
+        }
+    }
+
+    /// Whether `channel`'s steps and stack are listed while `selected` is
+    /// the selected row.
+    pub fn input_is_open(&self, channel: &str, selected: &Row) -> bool {
+        self.open_inputs.contains(channel) || selected.input() == Some(channel)
+    }
+}
+
+/// One row of the tree and the part it is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRow {
+    pub section: TreeSection,
+    pub row: Row,
+}
+
+impl Row {
+    /// The input whose group this row is in.
+    pub fn input(&self) -> Option<&str> {
+        match self {
+            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => {
+                Some(channel)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The rows of the tree in the order they are on screen, top first, with
+/// the folded rows left out. A row uses everything below it:
+///
+/// 1. The final picture, the Finish steps with the last to run on top, and
+///    the layers combined.
+/// 2. The layers, the one drawn last on top, each followed by its own
+///    edits with the last to run on top.
+/// 3. The masks layers share, then the mask of every layer a mask limits.
+/// 4. The inputs. Each is a group: the input after its steps, its steps
+///    with the last to run on top, and its stack.
+/// 5. The stars and lines taken out of the inputs, each a group likewise.
+pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<TreeRow> {
+    let mut rows = Vec::new();
+    let mut push = |section: TreeSection, row: Row| rows.push(TreeRow { section, row });
+
+    push(TreeSection::Picture, Row::Final);
+    for step in document.stage(StageKind::Finish).steps.iter().rev() {
+        push(TreeSection::Picture, Row::Finish(step.id));
+    }
+    push(TreeSection::Picture, Row::Combined);
+
+    for layer in document.layers().iter().rev() {
+        push(TreeSection::Layers, Row::Layer(layer.id));
+        for step in layer.steps.iter().rev() {
+            push(
+                TreeSection::Layers,
+                Row::LayerStep {
+                    layer: layer.id,
+                    step: step.id,
+                },
+            );
+        }
+    }
+
+    for mask in document.masks() {
+        push(TreeSection::Masks, Row::Mask(mask.id));
+    }
+    for mask in super::layer_masks(document) {
+        push(TreeSection::Masks, Row::LayerMask(mask.layer));
+    }
+
+    let channels = document.channels();
+    for section in [TreeSection::Inputs, TreeSection::Stars] {
+        let taken_out = section == TreeSection::Stars;
+        if taken_out && folds.stars_folded {
+            continue;
+        }
+        for channel in channels
+            .iter()
+            .filter(|channel| channel.contains('@') == taken_out)
+        {
+            push(section, Row::Input(channel.clone()));
+            if !folds.input_is_open(channel, selected) {
+                continue;
+            }
+            for step in input_steps(document, channel).into_iter().rev() {
+                push(
+                    section,
+                    Row::InputStep {
+                        channel: channel.clone(),
+                        step: step.id,
+                    },
+                );
+            }
+            push(section, Row::InputStack(channel.clone()));
+        }
+    }
+    rows
 }

@@ -567,7 +567,8 @@ impl WholeSampling {
         std::thread::Builder::new()
             .name("whole-image samples".into())
             .spawn(move || {
-                let samples = store.whole_samples(covered, &halt);
+                let samples = store
+                    .whole_samples(covered, &|| halt.load(std::sync::atomic::Ordering::Relaxed));
                 *result.lock().expect("whole-image samples") = Some(samples);
             })
             .expect("spawning a task");
@@ -1250,8 +1251,8 @@ pub struct Studio {
     pins: Vec<Option<Place>>,
     /// What each pane shows now, left to right.
     places: Vec<Place>,
-    /// The inputs whose steps a person opened in the tree.
-    unfolded: HashSet<String>,
+    /// The parts of the tree a person opened or folded.
+    folds: crate::studio_model::TreeFolds,
     /// The menu that is open, by its key.
     open_menu: Option<String>,
     /// The window's title as last set.
@@ -1296,6 +1297,9 @@ pub struct Studio {
     source_generation: u64,
     /// Output stretches resolved lately.
     resolved_chains: crate::output_stretch::ResolvedChains,
+    /// The measure of the whole picture that corrects what the canvas
+    /// resolves from patches of it.
+    exact: exact_resolve::ExactResolve,
     /// The histogram of the final picture, while the inspector shows it.
     histogram: Option<Arc<crate::histogram::Histogram>>,
     /// The final picture's samples last read for the histogram, with the
@@ -1330,6 +1334,9 @@ pub struct Studio {
     /// The one-shot-color stack files the open picture was split from, as
     /// read when Setup was last shown.
     osc_sources: Vec<psf_studio_core::prepare::OscOrigin>,
+    /// What the picture's sources folder records about each input's stack,
+    /// as read when a Stack row was last selected. `None` until then.
+    stack_facts: Option<Vec<psf_studio_core::prepare::StackFacts>>,
     /// The Settings page: the catalogs and models Studio reads, and the
     /// installs under way.
     settings: settings::Settings,
@@ -1671,6 +1678,7 @@ impl Studio {
                 this.follow_links();
                 this.follow_picture();
                 this.follow_scenes();
+                this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_file_layers();
                 this.follow_heal_matches();
@@ -1757,7 +1765,7 @@ impl Studio {
             split: Split::WithPicture,
             pins: Vec::new(),
             places: Vec::new(),
-            unfolded: HashSet::new(),
+            folds: Default::default(),
             open_menu: None,
             window_title: String::new(),
             toggled: HashSet::new(),
@@ -1778,6 +1786,7 @@ impl Studio {
             picture_wanted: None,
             source_generation: 0,
             resolved_chains: Default::default(),
+            exact: Default::default(),
             histogram: None,
             final_samples: None,
             final_wanted: None,
@@ -1793,6 +1802,7 @@ impl Studio {
             renaming: None,
             setup_open: false,
             osc_sources: Vec::new(),
+            stack_facts: None,
             settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
@@ -2618,6 +2628,8 @@ mod crop_tool;
 mod curve_editor;
 #[path = "editor.rs"]
 mod editor;
+#[path = "exact_resolve.rs"]
+mod exact_resolve;
 #[path = "export.rs"]
 mod export;
 #[path = "eyedropper.rs"]

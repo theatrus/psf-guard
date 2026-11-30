@@ -1049,9 +1049,7 @@ fn finish_kind(
             if tone.texture != 0.0
                 && let Some((id, samples)) = context.picture_samples
             {
-                tone.noise = context.chains.noise(id, before, || {
-                    crate::canvas::picture_noise(before, samples, PICTURE_PATCHES)
-                });
+                tone.noise = context.chains.picture_noise(id, before, samples);
             }
             FinishKind::Tone(tone)
         }

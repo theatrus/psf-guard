@@ -232,29 +232,13 @@ impl Studio {
     /// where a layer's file was placed before.
     fn file_frame(&self, origin: Option<[u32; 2]>) -> Frame {
         let size = self.canvas.read(|shared| shared.canvas.document_size);
-        // A rotated crop has no corner in the picture's upright frame to
-        // place a file of its size at.
-        let rotated_crop = self
-            .turned_crop()
-            .map(|frame| (frame.size[0].round() as u32, frame.size[1].round() as u32));
-        let crop =
-            self.crop_rect()
-                .filter(|_| rotated_crop.is_none())
-                .map(|[left, top, right, bottom]| {
-                    [
-                        left.max(0.0) as u32,
-                        top.max(0.0) as u32,
-                        (right - left).max(1.0) as u32,
-                        (bottom - top).max(1.0) as u32,
-                    ]
-                });
-        Frame {
+        psf_studio_scene::render::file_frame(
+            self.document.crop,
+            self.band_info.automatic_crop,
             size,
-            crop,
-            rotated_crop,
             origin,
-            levels: usize::from(self.levels).max(1),
-        }
+            usize::from(self.levels),
+        )
     }
 
     /// The folder the open picture keeps its layers' files in.

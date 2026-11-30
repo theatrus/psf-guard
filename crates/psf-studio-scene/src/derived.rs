@@ -14,7 +14,7 @@ use crate::store_tiles::{BandState, StoreTiles};
 use crate::studio_model::RegionReader;
 use crate::tiles::{TileKey, TileSource, TILE};
 use seiza_compose::ReferenceRegion;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// What a plane holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -139,13 +139,14 @@ impl DerivedPlane {
     }
 }
 
-/// The plane `key` names, from the store at full resolution.
+/// The plane `key` names, from the store at full resolution. `stop` is
+/// asked between strips of the store, and ends the work when it is true.
 pub fn work_out(
     store: &StoreTiles,
     key: &DerivedKey,
     reads: &[BandRead],
     progress: &AtomicU32,
-    stop: &AtomicBool,
+    stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
     let level = store
         .full_level()
@@ -193,7 +194,7 @@ pub fn work_out(
     let strip = 256.min(height.max(1));
     let mut y = 0;
     while y < height {
-        if stop.load(Ordering::Relaxed) {
+        if stop() {
             return Err("it was stopped".to_string());
         }
         let rows = strip.min(height - y);
@@ -314,7 +315,7 @@ fn stretched_stars(
     reads: &[BandRead],
     (pick, amount_milli, reduced_milli): (usize, u32, u32),
     progress: &AtomicU32,
-    stop: &AtomicBool,
+    stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
     let [red, green, blue, red_stars, green_stars, blue_stars] = reads else {
         return Err("stretched stars read red, green and blue and their stars".to_string());
@@ -335,7 +336,7 @@ fn stretched_stars(
     let pass = |each: &mut dyn FnMut(usize, [f32; 3], [f32; 3]), part: u32| -> Result<(), String> {
         let mut y = 0;
         while y < height {
-            if stop.load(Ordering::Relaxed) {
+            if stop() {
                 return Err("it was stopped".to_string());
             }
             let rows = strip.min(height - y);
