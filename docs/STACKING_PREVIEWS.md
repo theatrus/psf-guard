@@ -3080,22 +3080,25 @@ to 0.024 magnitudes, blue 0.034 to 0.022), compared with the black body at
 a main sequence star's temperature, which earlier releases used.
 
 Gaia also measured a low resolution spectrum (an XP spectrum) of 220 million
-stars. A star with one is predicted from its own spectrum, absorption bands
-included. Fetching a field's spectra is a separate action, because it
-downloads from GAVO's Gaia DR3 mirror:
+stars. When Seiza's Gaia spectra catalog, `stars-gaia-spectra.bin`, is
+installed beside its other catalogs, a star with a spectrum there is
+predicted from its own spectrum, absorption bands included. The catalog
+holds the 6 million stars to G 13, about 650 MB, sampled every 10 nm from
+400 to 800 nm; beyond that each star continues as its black body. PSF
+Studio's Settings lists it under **Gaia spectra**. Seiza builds it from
+GAVO's copy of Gaia DR3:
 
 ```bash
-psf-guard gaia-spectra --ra 348.90 --dec 60.17 --radius 1.3
+seiza download-data gaia-spectra --output raw/gaia-xp
+seiza build-data gaia-spectra --input raw/gaia-xp --output stars-gaia-spectra.bin
 ```
 
-PSF Guard keeps the spectra of every star down to G 14 (`--max-g`) within
-the radius in `gaia-xp`, in the folder that holds Seiza's catalogs. Every
-later calibration of an image inside that circle uses them, in PSF Guard's
-previews and in PSF Studio, and previews calibrated before are marked out of
-date. The card's calibration line then says how many stars their spectra
-predicted, as `120 stars from their Gaia spectra`. GAVO samples the
-spectra from 400 to 800 nm; beyond that each star continues as its black
-body. Gaia's data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
+The download is resumable and takes about an hour and a half. Every
+calibration through curves then uses the catalog, in PSF Guard's previews
+and in PSF Studio. Installing or replacing it marks previews calibrated
+before as out of date. The card's calibration line says how many stars
+their spectra predicted, as `120 stars from their Gaia spectra`. Gaia's
+data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
 
 See Seiza's
 [spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).

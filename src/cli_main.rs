@@ -2179,14 +2179,6 @@ pub fn main() -> Result<()> {
         Commands::SkyMaps { action } => {
             crate::commands::sky_maps::run(action)?;
         }
-        Commands::GaiaSpectra {
-            ra,
-            dec,
-            radius,
-            max_g,
-        } => {
-            crate::commands::gaia_spectra::run(ra, dec, radius, max_g)?;
-        }
         Commands::Server {
             config,
             registry,

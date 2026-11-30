@@ -9,7 +9,6 @@ pub mod dump_grading;
 pub mod export;
 pub mod filter_rejected;
 pub mod flat_groups;
-pub mod gaia_spectra;
 pub mod import;
 pub mod list_projects;
 pub mod list_targets;

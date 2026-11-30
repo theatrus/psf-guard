@@ -1125,6 +1125,12 @@ pub fn catalog_files(source: &GaiaSource) -> Vec<CatalogFile> {
             false,
             seiza::data_paths::blind_index(given).ok().flatten(),
         ),
+        found(
+            "Gaia spectra",
+            "predicting stars from their own spectra in color calibration",
+            false,
+            seiza::data_paths::gaia_spectra(given).ok().flatten(),
+        ),
     ]
 }
 
@@ -1875,7 +1881,7 @@ mod tests {
             "{error}"
         );
         let listed = catalog_files(&empty);
-        assert_eq!(listed.len(), 3);
+        assert_eq!(listed.len(), 4);
         assert!(listed
             .iter()
             .all(|file| file.path.is_none() && file.bytes.is_none()));

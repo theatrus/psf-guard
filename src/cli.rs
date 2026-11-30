@@ -1658,32 +1658,6 @@ pub enum Commands {
         action: SkyMapsCommand,
     },
 
-    /// Fetch the Gaia XP spectra of a field's stars, for color calibration.
-    ///
-    /// A spectral color calibration (one with a filter set, or a known
-    /// color camera) predicts each star's colors through the curves. With
-    /// the star's own Gaia spectrum, the prediction follows its absorption
-    /// bands; without one, the star is a black body of its color. This
-    /// downloads the spectra of every star down to G `--max-g` within
-    /// `--radius` degrees of the field's centre from GAVO's Gaia DR3 XP
-    /// table, and keeps them beside Seiza's catalogs. Every later
-    /// calibration of an image inside the field uses them.
-    GaiaSpectra {
-        /// The field's centre: right ascension in degrees.
-        #[arg(long, allow_hyphen_values = true)]
-        ra: f64,
-        /// The field's centre: declination in degrees.
-        #[arg(long, allow_hyphen_values = true)]
-        dec: f64,
-        /// The field's radius in degrees. It must hold the whole image.
-        #[arg(long, default_value_t = 1.5)]
-        radius: f64,
-        /// The faintest G magnitude fetched: calibration measures brighter
-        /// stars.
-        #[arg(long, default_value_t = 14.0)]
-        max_g: f32,
-    },
-
     /// Measure a catalog's flat groups on a copy: which nights' flats
     /// agree, where they changed, and how each light's flats are chosen.
     ///

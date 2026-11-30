@@ -53,9 +53,9 @@ pub struct StackColorCalibrationBasis {
     /// sensor is found from the camera; absent without a filter set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<psf_studio_core::calibration::CalibrationSensor>,
-    /// The Gaia XP spectra fetched for any field, by file name and size,
-    /// when the calibration predicts through curves: a field fetched since
-    /// makes the calibration out of date.
+    /// The installed Gaia XP spectra catalog, by file name, size and
+    /// modification time, when the calibration predicts through curves:
+    /// installing or replacing it makes the calibration out of date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gaia_spectra: Option<String>,
 }
@@ -78,26 +78,6 @@ pub(super) struct ColorCalibrationPlan {
     pub(super) placement: Result<StarPlacement, StackColorCalibrationSkip>,
 }
 
-/// The fields of Gaia XP spectra fetched so far, by file name and size;
-/// `None` before any is.
-fn gaia_spectra_fingerprint() -> Option<String> {
-    let files =
-        psf_studio_core::gaia_spectra::field_files(&psf_studio_core::gaia_spectra::spectra_dir());
-    if files.is_empty() {
-        return None;
-    }
-    let mut hasher = Sha256::new();
-    for (name, bytes) in files {
-        hasher.update(name.as_bytes());
-        hasher.update(bytes.to_le_bytes());
-    }
-    let mut fingerprint = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(&mut fingerprint, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    Some(fingerprint)
-}
-
 /// Plan the calibration of a composition registered to `reference`'s grid.
 pub(super) fn plan(
     settings: StackColorCalibration,
@@ -117,7 +97,7 @@ pub(super) fn plan(
         sensor: settings.uses_curves().then_some(settings.sensor),
         gaia_spectra: settings
             .uses_curves()
-            .then(gaia_spectra_fingerprint)
+            .then(psf_studio_core::gaia_spectra::catalog_identity)
             .flatten(),
     };
     let placement = match (solution, orientation) {
