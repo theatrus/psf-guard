@@ -27,6 +27,11 @@ use std::sync::{Arc, Mutex};
 /// by this name.
 const SOLVE_FILE: &str = "reference-solve.json";
 
+/// The file in a sources folder that records whose stacks a picture was
+/// opened from, where its target has stacks PSF Guard made and stacks
+/// WBPP made: `{"wbpp": true}` for WBPP's.
+const MAKER_FILE: &str = "maker.json";
+
 /// One channel stack as a server lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ListedStack {
@@ -152,14 +157,33 @@ fn of_one_maker<'a>(candidates: &[&'a Value], wbpp: bool) -> Vec<&'a Value> {
         .collect()
 }
 
-/// Whether the stacks a sources folder lists are ones WBPP made: what a
-/// picture was opened from, so it is opened from the same maker's stacks
-/// again.
+/// Whether a picture was opened from WBPP's stacks, so it is opened from
+/// the same maker's stacks again. The choice is kept in [`MAKER_FILE`]. A
+/// folder kept before the choice was recorded was opened from WBPP's
+/// stacks when every stack it lists is WBPP's: a picture opened from PSF
+/// Guard's stacks can list a WBPP stack for a channel only WBPP made.
 fn kept_from_wbpp(folder: &Path) -> bool {
-    std::fs::read_to_string(folder.join(SOURCES_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
-        .is_some_and(|records| records.iter().any(made_by_wbpp))
+    let read = |name: &str| -> Option<Value> {
+        serde_json::from_str(&std::fs::read_to_string(folder.join(name)).ok()?).ok()
+    };
+    if let Some(maker) = read(MAKER_FILE) {
+        return maker["wbpp"].as_bool().unwrap_or(false);
+    }
+    read(SOURCES_FILE)
+        .and_then(|records| {
+            let records = records.as_array()?.clone();
+            Some(!records.is_empty() && records.iter().all(made_by_wbpp))
+        })
+        .unwrap_or(false)
+}
+
+/// Records whose stacks the picture in `folder` was opened from.
+fn keep_maker(folder: &Path, wbpp: bool) -> Result<(), String> {
+    write_atomically(
+        &folder.join(MAKER_FILE),
+        serde_json::json!({ "wbpp": wbpp }).to_string(),
+    )
+    .map_err(|error| format!("{error:#}"))
 }
 
 /// The builds a sources folder lists, as [`ListedStack::identity`] gives
@@ -407,6 +431,7 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         serde_json::to_string_pretty(&records).map_err(|error| error.to_string())?,
     )
     .map_err(|error| format!("{error:#}"))?;
+    keep_maker(&folder, wbpp)?;
     set_line(
         run,
         &format!(
@@ -575,13 +600,27 @@ mod tests {
         // What a picture was opened from is what it is opened from again.
         let folder = tempfile::tempdir().unwrap();
         assert!(!kept_from_wbpp(folder.path()));
-        let (_, from_wbpp) = stacks_of_target(&both, 26, true).unwrap();
-        let records: Vec<&Value> = from_wbpp.iter().map(|stack| &stack.record).collect();
-        std::fs::write(
-            folder.path().join(SOURCES_FILE),
-            serde_json::to_string(&records).unwrap(),
-        )
-        .unwrap();
+        let listed_from = |wanted: bool| {
+            let (_, stacks) = stacks_of_target(&both, 26, wanted).unwrap();
+            let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+            std::fs::write(
+                folder.path().join(SOURCES_FILE),
+                serde_json::to_string(&records).unwrap(),
+            )
+            .unwrap();
+        };
+        // A folder kept before the choice was recorded: WBPP's when every
+        // stack is WBPP's. PSF Guard's stacks with the one channel only
+        // WBPP has stay PSF Guard's.
+        listed_from(false);
+        assert!(!kept_from_wbpp(folder.path()));
+        listed_from(true);
+        assert!(kept_from_wbpp(folder.path()));
+        // The recorded choice wins.
+        keep_maker(folder.path(), false).unwrap();
+        assert!(!kept_from_wbpp(folder.path()));
+        keep_maker(folder.path(), true).unwrap();
+        listed_from(false);
         assert!(kept_from_wbpp(folder.path()));
     }
 

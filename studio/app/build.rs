@@ -44,9 +44,14 @@ fn build_identity() {
             .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
     };
     // A commit moves HEAD's log, so the next build reads the new commit.
+    // A file that does not exist would rebuild the program every time.
     if let Some(folder) = git(&["rev-parse", "--absolute-git-dir"]) {
-        println!("cargo:rerun-if-changed={folder}/HEAD");
-        println!("cargo:rerun-if-changed={folder}/logs/HEAD");
+        for file in ["HEAD", "logs/HEAD"] {
+            let path = Path::new(&folder).join(file);
+            if path.exists() {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
     }
     let commit = std::env::var("PSF_STUDIO_COMMIT")
         .ok()

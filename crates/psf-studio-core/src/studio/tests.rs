@@ -352,6 +352,24 @@ fn a_document_adds_changes_and_removes_a_mask_s_gradients() {
     document.remove_mask_gradient(layer, 0).unwrap();
     assert_eq!(document.mask_gradients(layer), None);
     assert!(document.layer_mut(layer).unwrap().mask.is_none());
+    // A mask of gradients alone is described by its gradients.
+    document
+        .add_mask_gradient(layer, MaskGradient::linear([0.0, 0.0], [9.0, 0.0]))
+        .unwrap();
+    let mask = &document.layer_mut(layer).unwrap().mask.clone();
+    assert_eq!(
+        super::row_text::mask_words(&document, mask).as_deref(),
+        Some("painted mask, 1 gradient")
+    );
+    document
+        .paint_layer_mask(layer, dab(10.0, 10.0, 4.0, StrokeMode::Add))
+        .unwrap();
+    let mask = &document.layer_mut(layer).unwrap().mask.clone();
+    assert_eq!(
+        super::row_text::mask_words(&document, mask).as_deref(),
+        Some("painted mask, 1 gradient and 1 stroke")
+    );
+    document.layer_mut(layer).unwrap().mask = None;
     // A layer limited to a range of brightness takes no gradient.
     document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Range {
         low: 0.2,

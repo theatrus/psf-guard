@@ -15,6 +15,8 @@ use uuid::Uuid;
 /// What a mask of a layer's own is made of.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MaskParts {
+    /// How many gradients its painted mask has.
+    pub gradients: usize,
     /// Strokes painted by hand: how many, and the blur their edges have,
     /// in document pixels.
     pub painted: Option<(usize, f32)>,
@@ -28,9 +30,13 @@ pub struct MaskParts {
 impl MaskParts {
     fn of(document: &Document, layer: &LayerRecord) -> Self {
         let strokes = |mask: &super::PaintedMask| (mask.strokes.len(), mask.blur);
+        let gradients = |mask: &super::PaintedMask| mask.gradients.len();
         let mut parts = Self::default();
         match &layer.mask {
-            Some(MaskRecord::Painted(mask)) => parts.painted = Some(strokes(mask)),
+            Some(MaskRecord::Painted(mask)) => {
+                parts.painted = Some(strokes(mask));
+                parts.gradients = gradients(mask);
+            }
             Some(MaskRecord::Range { .. }) => parts.range = true,
             Some(MaskRecord::Shared { mask, inverted }) => {
                 parts.shared = Some((
@@ -41,6 +47,7 @@ impl MaskParts {
                     *inverted,
                 ));
                 parts.painted = layer.painted_too.as_ref().map(strokes);
+                parts.gradients = layer.painted_too.as_ref().map_or(0, gradients);
             }
             None => {}
         }
@@ -63,7 +70,10 @@ impl MaskParts {
                 format!("the shared mask {name}")
             });
         }
-        if let Some((strokes, blur)) = self.painted {
+        if self.gradients > 0 {
+            words.push(super::row_text::counted(self.gradients, "gradient"));
+        }
+        if let Some((strokes, blur)) = self.painted.filter(|(strokes, _)| *strokes > 0) {
             let painted = match strokes {
                 1 => "1 stroke painted".to_string(),
                 strokes => format!("{strokes} strokes painted"),
