@@ -232,14 +232,22 @@ fn strip_stars_shown(value: &mut Value) {
 }
 
 /// The document's tool steps after the Linear stage, in the order they
-/// run: each layer's own, bottom layer first, then the Finish steps.
+/// run: each layer's own, bottom layer first, then the Finish steps. The
+/// store's key is read from its file: see [`late_steps_with_key`].
 pub fn late_steps(document: &Document, store: &Path) -> Vec<LateStep> {
+    late_steps_with_key(document, store, &store_key(store))
+}
+
+/// [`late_steps`] for a caller that has the store open: `store_key` is the
+/// open store's key (`TileStore::key`), so the store's file is not opened
+/// again. Pass an empty key for a store that could not be opened.
+pub fn late_steps_with_key(document: &Document, store: &Path, store_key: &str) -> Vec<LateStep> {
     use sha2::{Digest, Sha256};
     let version = store_version(store);
     // Only a store PSF Guard prepared has a key made from what it holds
     // (`channels:…`). The results of any other store keep the name made
     // from the file's size and time.
-    let key = Some(store_key(store))
+    let key = Some(store_key)
         .filter(|key| key.starts_with("channels:"))
         .map_or_else(|| version.clone(), |key| format!("key:{key}"));
     let digest = |text: String| -> String {
@@ -858,5 +866,36 @@ mod tests {
         // Its member beneath it does.
         document.layer_mut(member).unwrap().opacity = 0.3;
         assert_ne!(identity(&document, tool_id), first);
+    }
+
+    /// A caller that has the store open passes its key, and the steps are
+    /// named as when the key is read from the store's file.
+    #[test]
+    fn a_key_passed_in_names_the_steps_as_the_store_s_own_key_does() {
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = crate::scene::flow_document(&inputs);
+        let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
+        let step = noise.id;
+        document
+            .insert_step(StageKind::Finish, usize::MAX, noise)
+            .unwrap();
+        let store = Path::new("/nonexistent/picture.pgtiles");
+        let identity = |store: &Path, key: &str| {
+            late_steps_with_key(&document, store, key)
+                .into_iter()
+                .find(|late| late.id == step)
+                .map(|late| late.identity)
+                .unwrap()
+        };
+        // A store that cannot be opened has an empty key.
+        assert_eq!(identity(store, ""), self::identity(&document, step));
+        // A prepared store's key names the results, whatever its file is.
+        let keyed = identity(store, "channels:abc");
+        assert_ne!(keyed, identity(store, ""));
+        assert_ne!(keyed, identity(store, "channels:abd"));
+        assert_eq!(
+            keyed,
+            identity(Path::new("/elsewhere/picture.pgtiles"), "channels:abc")
+        );
     }
 }
