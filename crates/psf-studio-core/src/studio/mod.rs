@@ -32,6 +32,7 @@ mod palette;
 mod pipeline;
 mod place;
 mod recipe;
+mod row_text;
 mod source;
 mod step;
 mod step_defaults;
@@ -102,6 +103,10 @@ pub use place::{
     TreeSection,
 };
 pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
+pub use row_text::{
+    clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
+    stack_words,
+};
 pub use source::{MemoryImage, RegionReader};
 pub use step::{Applied, LevelForm, MaskSource, Masked, Step};
 pub use step_defaults::{

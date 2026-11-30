@@ -14,13 +14,11 @@
 //! that order, and [`Studio::tree`] draws them from it. Setup is not part
 //! of that order: its row is fixed at the foot of the pane.
 
-use super::panes::{
-    counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, STRETCHES, TEXT,
-};
+use super::panes::{counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::Studio;
 use crate::studio_model::{
-    channel_label, input_steps, palettes_for, stack_label, tree_rows, LayerRecord, LayerSource,
-    Row, StageKind, StepKind, StepRecord, TreeRow, TreeSection,
+    channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
+    StepKind, StepRecord, TreeRow, TreeSection,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, DragMoveEvent, SharedString, Window};
 use uuid::Uuid;
@@ -246,24 +244,9 @@ impl Studio {
         let (stage, step) = self.document.step(id)?;
         let listed = input_steps(&self.document, channel);
         let at = listed.iter().position(|listed| listed.id == id)?;
-        let label = channel_label(channel);
-        let mut applies_to = if let Some(group) = self.group_applies_to(step) {
-            group
-        } else if listed[at].shared {
-            "every input".to_string()
-        } else {
-            format!("{label} only")
-        };
-        // Which stretch a Stretch step is, so two of them are told apart.
-        if let Some((_, stretch)) = super::panes::stretch_model(step)
-            .and_then(|model| serde_json::to_value(model).ok())
-            .and_then(|model| {
-                let kind = model["type"].as_str()?.to_string();
-                STRETCHES.iter().find(|(name, _)| *name == kind)
-            })
-        {
-            applies_to = format!("{stretch} · {applies_to}");
-        }
+        // What it applies to, and which stretch a Stretch step is: the
+        // core crate's words, which PSF Guard's web page shows too.
+        let applies_to = crate::studio_model::input_step_applies_to(&self.document, channel, step);
         let row = Row::InputStep {
             channel: channel.to_string(),
             step: id,
@@ -297,12 +280,15 @@ impl Studio {
         let row = Row::InputStack(channel.to_string());
         self.tree_row(
             ("input-stack", self.channel_index(channel)),
-            row,
+            row.clone(),
             CHILD_INDENT,
             cx,
         )
         .child(Self::child_mark())
-        .child(Self::named(stack_label(channel), stack_words(channel)))
+        .child(Self::named(
+            row.name(&self.document).unwrap_or_default(),
+            row.words(&self.document),
+        ))
         .into_any_element()
     }
 
@@ -611,42 +597,13 @@ impl Studio {
             .into_any_element()
     }
 
-    /// The layer a clipped layer is clipped to: the nearest layer beneath
-    /// it in the same group that is not clipped and not an adjustment.
-    fn clipped_to(&self, index: usize) -> Option<&LayerRecord> {
-        let layers = self.document.layers();
-        let layer = layers.get(index).filter(|layer| layer.clipped)?;
-        layers[..index]
-            .iter()
-            .rev()
-            .filter(|other| other.group == layer.group)
-            .find(|other| !other.clipped && !other.source.is_adjustment())
-    }
-
     fn layer_row(&self, index: usize, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
         let id = layer.id;
         let visible = layer.visible;
         let is_adjustment = layer.source.is_adjustment();
         let is_group = layer.source == LayerSource::Group;
-        let in_group = layer.group.is_some();
-        let mut words = Vec::new();
-        if is_group {
-            words.push(format!(
-                "group of {}",
-                counted(self.document.group_members(id).count(), "layer")
-            ));
-        }
-        words.push(if is_adjustment && in_group {
-            "every member beneath".to_string()
-        } else if is_adjustment {
-            "every layer beneath".to_string()
-        } else {
-            format!("{} · {:.0}%", layer.blend, layer.opacity * 100.0)
-        });
-        if let Some(base) = self.clipped_to(index) {
-            words.push(format!("clipped to {}", base.name));
-        }
-        words.extend(mask_words(&self.document, &layer.mask));
+        // The core crate's words, which PSF Guard's web page shows too.
+        let words = crate::studio_model::layer_words(&self.document, layer);
         let name = layer.name.clone();
         let label: SharedString = name.clone().into();
         // A member is indented once for each group it is in.
@@ -672,7 +629,7 @@ impl Studio {
             .when(is_group, |row| {
                 row.child(div().w(px(14.0)).text_color(rgb(QUIET)).child("▾"))
             })
-            .child(Self::named(name, words.join(" · ")))
+            .child(Self::named(name, words))
             .child(Self::eye(
                 ("layer-shown", index),
                 visible,
@@ -1023,7 +980,10 @@ impl Studio {
             match &listed.row {
                 Row::Final => drawn.push(
                     self.tree_row("final", Row::Final, 0.0, cx)
-                        .child(Self::named("Final picture", "every step"))
+                        .child(Self::named(
+                            Row::Final.name(&self.document).unwrap_or_default(),
+                            Row::Final.words(&self.document),
+                        ))
                         .into_any_element(),
                 ),
                 // Steps on the picture are adjustment layers; a document
@@ -1061,12 +1021,8 @@ impl Studio {
                 Row::Combined => drawn.push(
                     self.tree_row("combined", Row::Combined, 0.0, cx)
                         .child(Self::named(
-                            "Combined",
-                            if finish.is_empty() {
-                                "every layer"
-                            } else {
-                                "every layer, before Finish"
-                            },
+                            Row::Combined.name(&self.document).unwrap_or_default(),
+                            Row::Combined.words(&self.document),
                         ))
                         .into_any_element(),
                 ),
@@ -1177,26 +1133,10 @@ impl Studio {
     }
 }
 
-/// What the bottom row of an input's group says under its name.
-fn stack_words(channel: &str) -> String {
-    if let Some(input) = channel.strip_suffix("@stars") {
-        format!(
-            "as the star removal took them out of {}",
-            channel_label(input)
-        )
-    } else if let Some(input) = channel.strip_suffix("@line") {
-        format!(
-            "{} with its continuum subtracted, before any step",
-            channel_label(input)
-        )
-    } else {
-        "as stacked, before any step".to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::studio_model::{stack_label, stack_words};
     use crate::studio_model::{Document, TreeFolds};
 
     fn document(inputs: &[&str]) -> Document {

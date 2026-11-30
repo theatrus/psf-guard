@@ -367,14 +367,9 @@ pub fn flow_document(inputs: &[String]) -> Document {
     document
 }
 
-/// A count with its noun: "1 step", "3 steps".
-pub fn counted(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
-    }
-}
+/// `count` of a thing, and where a mask limits its layer or step: the core
+/// crate's words, which PSF Guard's web page shows too.
+pub use crate::studio_model::{counted, mask_words};
 
 /// A new Deconvolution step's settings: Seiza's conservative settings at
 /// the star width PSF Guard starts a stack's deconvolution with.
@@ -1343,32 +1338,6 @@ fn mask_kind(mask: &Option<MaskRecord>) -> &'static str {
         Some(MaskRecord::Range { .. }) => "range mask",
         Some(MaskRecord::Shared { .. }) => "shared mask",
         None => "mask",
-    }
-}
-
-/// A mask in a few words, for a row or a note.
-pub fn mask_words(document: &Document, mask: &Option<MaskRecord>) -> Option<String> {
-    match mask {
-        Some(MaskRecord::Painted(mask)) => Some(format!(
-            "painted mask, {}",
-            counted(mask.strokes.len(), "stroke")
-        )),
-        Some(MaskRecord::Range { low, high, .. }) => Some(if *high >= RANGE_BRIGHTEST {
-            format!("brightness above {low:.2}")
-        } else {
-            format!("brightness {low:.2} to {high:.2}")
-        }),
-        Some(MaskRecord::Shared { mask, inverted }) => {
-            let name = document
-                .mask(*mask)
-                .map_or("a mask that is gone", |mask| mask.name.as_str());
-            Some(if *inverted {
-                format!("where {name} is weak")
-            } else {
-                format!("where {name} is strong")
-            })
-        }
-        None => None,
     }
 }
 
