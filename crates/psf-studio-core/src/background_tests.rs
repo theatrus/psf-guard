@@ -688,6 +688,7 @@ fn scene(overlay: &Overlay, solved: bool) -> Scene {
             matched_stars: 60,
             rms_arcsec: 0.2,
             pixel_scale_arcsec_per_pixel: 1.0,
+            of_stack: false,
         },
     )
     .unwrap();
@@ -920,6 +921,7 @@ fn a_reference_with_no_solution_in_its_header_is_placed_by_the_one_kept_with_it(
         matched_stars: 60,
         rms_arcsec: 0.3,
         pixel_scale_arcsec_per_pixel: 2.0,
+        of_stack: false,
     })
     .unwrap();
     scene.solution = Some(kept.clone());
@@ -1135,6 +1137,7 @@ fn gradient_methods_on_real_stacks() {
                 matched_stars: 0,
                 rms_arcsec: 0.0,
                 pixel_scale_arcsec_per_pixel: 1.0,
+                of_stack: false,
             }
         }
     };

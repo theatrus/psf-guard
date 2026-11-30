@@ -102,7 +102,7 @@ pub use place::{
     input_steps, panes, tree_rows, InputStep, Place, Row, Split, StretchShown, TreeFolds, TreeRow,
     TreeSection,
 };
-pub use recipe::{recipes_for, PartKind, Recipe, Route, RECIPES};
+pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, RECIPES};
 pub use row_text::{
     clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
     stack_words,
@@ -118,7 +118,7 @@ pub use step_defaults::{
 };
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
-pub use stroke::{Heal, HealSurface, PaintedMask, Stroke, StrokeMode};
+pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};
 pub use view::{
     own_step_for_channel, plan, step_shown_for, ChannelPlan, DisplayStretch, OwnUntil,
     PlannedStretch, StackEntry, Subject, UpTo, View, ViewPlan,

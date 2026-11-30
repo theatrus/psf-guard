@@ -24,7 +24,7 @@ use crate::studio_model::{
     LayerRecord, LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind,
     StepRecord, Stroke, StrokeMode,
 };
-use crate::{color_steps, multiscale_step, tone_curve_step, tone_step};
+use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
     canvas, div, prelude::*, px, relative, rgb, AnyElement, Context, MouseButton, MouseDownEvent,
     Rgba, SharedString, Window,
@@ -292,17 +292,17 @@ impl Studio {
     }
 
     /// The strokes shown over the image while a brush is in hand: the
-    /// selected row's mask.
+    /// selected row's mask. Its gradients are shown by their guides.
     fn selected_strokes(&self) -> Vec<Segment> {
         if let Some(layer) = self.selected_layer() {
-            return layer_strokes(layer);
+            return stroke_segments(layer_strokes(layer));
         }
         if let Some(mask) = self.selected_mask() {
             return mask.touch_ups.iter().flat_map(segments).collect();
         }
         self.selected_step()
             .and_then(|id| self.document.step(id))
-            .map(|(_, step)| step_strokes(step))
+            .map(|(_, step)| stroke_segments(step_strokes(step)))
             .unwrap_or_default()
     }
 
@@ -636,6 +636,12 @@ impl Studio {
         } else {
             Vec::new()
         };
+        // The selected row's gradients show by their guides while the
+        // mask's overlay is on, or the Gradient tool is in hand.
+        if self.mask_shown || self.tool == Tool::Gradient {
+            let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+            overlay.extend(self.gradient_outlines((1.5 * self.scale_factor as f64 / zoom) as f32));
+        }
         // A selected background extraction's protected regions show as
         // outlines.
         if self.selected_background_step().is_some() {
@@ -654,18 +660,22 @@ impl Studio {
         if let Some((_, step)) = self.selected_step().and_then(|id| self.document.step(id))
             && let StepKind::Heal { offset, .. } = &step.kind
         {
-            overlay.extend(step_strokes(step).into_iter().map(|segment| Segment {
-                from: [
-                    segment.from[0] + offset[0] as f32,
-                    segment.from[1] + offset[1] as f32,
-                ],
-                to: [
-                    segment.to[0] + offset[0] as f32,
-                    segment.to[1] + offset[1] as f32,
-                ],
-                value: 0.5,
-                ..segment
-            }));
+            overlay.extend(
+                stroke_segments(step_strokes(step))
+                    .into_iter()
+                    .map(|segment| Segment {
+                        from: [
+                            segment.from[0] + offset[0] as f32,
+                            segment.from[1] + offset[1] as f32,
+                        ],
+                        to: [
+                            segment.to[0] + offset[0] as f32,
+                            segment.to[1] + offset[1] as f32,
+                        ],
+                        value: 0.5,
+                        ..segment
+                    }),
+            );
         }
         let wipe = (self.split == Split::Wipe).then_some(self.wipe);
         let (crop, turn, crop_marks) = self.crop_shown();
@@ -726,7 +736,7 @@ impl Studio {
     /// input, of the selected layer, or of the combined picture.
     pub(super) fn commit_stroke(&mut self, stroke: Stroke) {
         match self.tool {
-            Tool::Pan | Tool::Crop | Tool::Protect => {}
+            Tool::Pan | Tool::Crop | Tool::Protect | Tool::Gradient => {}
             Tool::Brush => {
                 // The brush adds to a mask, or erases from it, as the
                 // person chose.
@@ -980,6 +990,15 @@ impl Studio {
                         settings = multiscale_step::new_settings(operation);
                     }
                     settings[control.key] = control.at(position).into();
+                } else if detail_steps::is_detail_step(operation) {
+                    let Some(control) = detail_steps::controls(operation).into_iter().nth(index)
+                    else {
+                        return;
+                    };
+                    if !settings.is_object() {
+                        settings = detail_steps::new_settings(operation);
+                    }
+                    settings[control.key] = control.at(position).into();
                 } else {
                     let Some((key, _, low, high)) = tone_step::control(index) else {
                         return;
@@ -1128,6 +1147,7 @@ impl Studio {
             SliderId::CropRatioHeight => {
                 self.set_crop_custom(1, Self::crop_custom_at(position));
             }
+            SliderId::GradientFeather(index) => self.set_gradient_feather(index, position),
             SliderId::MaskBlur => {
                 // From none to 64 document pixels. A row with no painted
                 // mask yet keeps the blur for its first stroke.
@@ -1407,6 +1427,10 @@ impl Studio {
             (Tool::Protect, _) => {
                 Some("Drag a region for the background fit to leave out".to_string())
             }
+            (Tool::Gradient, _) if self.gradient_removes => {
+                Some("Gradient takes away from its mask".to_string())
+            }
+            (Tool::Gradient, _) => Some("Gradient limits where it applies".to_string()),
         };
         let marked = on_a_mask || self.tool == Tool::Brush;
         div()
@@ -1985,6 +2009,18 @@ impl Render for Studio {
             .children(view_stretch)
             .children(server_panel)
     }
+}
+
+/// The brush strokes among a mask's parts, as the segments the canvas
+/// draws over the image. A gradient is not a segment.
+fn stroke_segments(parts: Vec<seiza_compose::picture::MaskPart>) -> Vec<Segment> {
+    parts
+        .into_iter()
+        .filter_map(|part| match part {
+            seiza_compose::picture::MaskPart::Stroke(segment) => Some(segment),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

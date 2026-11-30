@@ -40,13 +40,15 @@ pub enum Drawing {
 
 /// Every operation a document's step can have, with what a render does
 /// for it.
-pub const RENDERED: [(&str, Drawing); 26] = [
+pub const RENDERED: [(&str, Drawing); 28] = [
     (own::TONE, Drawing::Drawn),
     (own::TONE_CURVE, Drawing::Drawn),
     (own::COLOR_MIXER, Drawing::Drawn),
     (own::COLOR_GRADING, Drawing::Drawn),
     (own::MULTISCALE_HDR, Drawing::Drawn),
     (own::HDR_TO_SDR, Drawing::Drawn),
+    (own::WHITE_BALANCE, Drawing::Drawn),
+    (own::UNSHARP_MASK, Drawing::Drawn),
     (own::EXPOSURE, Drawing::Drawn),
     (own::CURVES, Drawing::Drawn),
     (own::SATURATION, Drawing::Drawn),

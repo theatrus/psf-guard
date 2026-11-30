@@ -657,9 +657,15 @@ new name the next time it saves or opens the document.
 
 ### A project's Studio documents
 
-A project's stacks page lists its **PSF Studio documents** under **Stacks**:
-each document's name and preview, last revision, who saved it and when, and
-its exports, which you can download. **Open in PSF Studio** opens that
+A project's stacks page lists its **PSF Studio documents** under **Stacks**,
+in a framed section of their own above the color stacks. The documents are
+listed by target, in the
+project's target order, with each target's newest save first. A document
+whose target is not in the project is listed last, under **Pictures with no
+target in this project**. When the page shows one target, the list shows
+that target's documents only. Each document shows its name and preview,
+last revision, who saved it and when, and its exports, which you can
+download. **Open in PSF Studio** opens that
 document, and **Open in PSF Guard** opens its page in the browser: see
 [A picture's page](#a-pictures-page).
 An editor also has:
@@ -761,7 +767,7 @@ What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR or HDR to SDR. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
 | **Combined** | **Recipe** and **Palette**. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
@@ -814,8 +820,10 @@ rendered picture is without. See
 #### Export a picture from its page
 
 1. Under **Export**, choose a **Format**: **TIFF, 16-bit**, **TIFF, 32-bit
-   float**, **PNG, 16-bit**, **FITS, 32-bit float**, **XISF, 32-bit float**
-   or **AVIF, HDR**.
+   float**, **PNG, 16-bit**, **JPEG, 8-bit**, **FITS, 32-bit float**,
+   **XISF, 32-bit float** or **AVIF, HDR**. A JPEG of an HDR picture
+   carries a gain map, which an HDR display shows the picture's brightest
+   areas with.
 2. Leave **Keep in this picture's exports** on to list the file with the
    picture's revision on the project's stacks page.
 3. Click **Export**, then **Download the export** when the file is ready.
@@ -1011,6 +1019,9 @@ editor, like starting a run.
 - A color preview built from WBPP channels is kept apart from one built from
   PSF Guard's stacks of the same filters, and a rebuilt PSF Guard stack never
   takes a WBPP channel's place in a remembered preview.
+- PSF Studio opens a target from PSF Guard's stacks when a channel has a
+  stack from each. Choose **Stacks WBPP made** in PSF Studio's **PSF Guard**
+  panel to open it from WBPP's masters.
 - **Combine channel stacks** shows a card marked *WBPP* that composes the
   masters when they cover the channels a preview needs (Hα and OIII at least
   for narrowband). It appears in a project that splits stacks by exposure,

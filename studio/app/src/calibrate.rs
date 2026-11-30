@@ -79,7 +79,14 @@ pub(super) fn solve_first_file(
         return Ok(None);
     }
     let first = FirstStack::read(folder)?;
-    if read_solve::<KeptSolve>(folder, &first.identity).is_some() {
+    // A mosaic's stack is its canvas, which only a solve of the stack
+    // itself places on the sky: a kept solve of anything else is replaced.
+    let mosaic = first
+        .layout
+        .as_ref()
+        .is_some_and(|layout| psf_studio_core::calibration::is_mosaic_source(&layout.source));
+    if read_solve::<KeptSolve>(folder, &first.identity).is_some_and(|kept| kept.of_stack || !mosaic)
+    {
         return Ok(None);
     }
     let catalogs = super::settings::solve_folder();

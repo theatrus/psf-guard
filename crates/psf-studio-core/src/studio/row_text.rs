@@ -24,10 +24,15 @@ pub fn counted(count: usize, noun: &str) -> String {
 /// Where a mask limits its layer or step, in a few words.
 pub fn mask_words(document: &Document, mask: &Option<MaskRecord>) -> Option<String> {
     match mask {
-        Some(MaskRecord::Painted(mask)) => Some(format!(
-            "painted mask, {}",
-            counted(mask.strokes.len(), "stroke")
-        )),
+        Some(MaskRecord::Painted(mask)) => Some(match (mask.gradients.len(), mask.strokes.len()) {
+            (0, strokes) => format!("painted mask, {}", counted(strokes, "stroke")),
+            (gradients, 0) => format!("painted mask, {}", counted(gradients, "gradient")),
+            (gradients, strokes) => format!(
+                "painted mask, {} and {}",
+                counted(gradients, "gradient"),
+                counted(strokes, "stroke")
+            ),
+        }),
         Some(MaskRecord::Range { low, high, .. }) => Some(if *high >= RANGE_BRIGHTEST {
             format!("brightness above {low:.2}")
         } else {

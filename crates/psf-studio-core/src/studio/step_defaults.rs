@@ -46,6 +46,10 @@ pub mod step_operations {
     pub const MULTISCALE_HDR: &str = "Multiscale HDR";
     /// An HDR picture's range above the knee brought under SDR white.
     pub const HDR_TO_SDR: &str = "HDR to SDR";
+    /// Temperature and Tint, as gains of red, green and blue.
+    pub const WHITE_BALANCE: &str = "White balance";
+    /// A sharpening of the luminance by a Gaussian's difference.
+    pub const UNSHARP_MASK: &str = "Unsharp mask";
     /// The canvas's own adjustments, each with one amount.
     pub const EXPOSURE: &str = "Exposure";
     pub const CURVES: &str = "Curves";
@@ -76,13 +80,15 @@ pub enum Source {
 /// Every operation a document's step can have, with where its starting
 /// values come from. A test fails when PSF Studio offers an operation that
 /// is not listed.
-pub const STEP_OPERATIONS: [(&str, Source); 26] = [
+pub const STEP_OPERATIONS: [(&str, Source); 28] = [
     (own::TONE, Source::Seiza),
     (own::TONE_CURVE, Source::Seiza),
     (own::COLOR_MIXER, Source::Seiza),
     (own::COLOR_GRADING, Source::Seiza),
     (own::MULTISCALE_HDR, Source::Seiza),
     (own::HDR_TO_SDR, Source::Seiza),
+    (own::WHITE_BALANCE, Source::Seiza),
+    (own::UNSHARP_MASK, Source::Seiza),
     (own::EXPOSURE, Source::Table),
     (own::CURVES, Source::Table),
     (own::SATURATION, Source::Table),
@@ -394,6 +400,8 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::COLOR_GRADING => by_group_and_name(written(ColorGrading::default())),
         own::MULTISCALE_HDR => multiscale_controls(Multiscale::hdr()),
         own::HDR_TO_SDR => multiscale_controls(Multiscale::to_sdr()),
+        own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
+        own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
         op::STRETCH | op::OUTPUT_STRETCH => stretch_fill(operation, settings),
         op::DECONVOLUTION => written(seiza_deconvolution::DeconvolutionConfig::conservative(
             STARTING_STAR_WIDTH,

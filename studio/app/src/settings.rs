@@ -867,6 +867,25 @@ impl Settings {
     }
 }
 
+/// The version of this build of PSF Studio.
+pub(super) const BUILD_VERSION: &str = env!("PSF_STUDIO_BUILD_VERSION");
+/// The commit this build was made from. Empty when the build had no
+/// checkout to read it from.
+pub(super) const BUILD_COMMIT: &str = env!("PSF_STUDIO_BUILD_COMMIT");
+
+/// This build's version and commit, as Settings shows them.
+pub(super) fn build_words() -> String {
+    words_of(BUILD_VERSION, BUILD_COMMIT)
+}
+
+fn words_of(version: &str, commit: &str) -> String {
+    if commit.is_empty() {
+        format!("Version {version}. The build records no commit.")
+    } else {
+        format!("Version {version}, built from commit {commit}.")
+    }
+}
+
 impl Studio {
     /// Whether the Settings page shows.
     pub(super) fn settings_shown(&self) -> bool {
@@ -1226,6 +1245,9 @@ impl Studio {
             .collect();
         json!({
             "shown": self.settings.shown,
+            "version": BUILD_VERSION,
+            "export_space": self.canvas_settings.export_space,
+            "commit": BUILD_COMMIT,
             "asking_servers": self.settings.asking.is_some(),
             "catalogs_install_into": standard_catalog_folder(),
             "models_install_into": own_noise_config().folder,
@@ -1408,6 +1430,12 @@ impl Studio {
                             .children(rows),
                     )
                     .child(self.canvas_settings_block(cx))
+                    .child(self.export_settings_block(cx))
+                    .child(
+                        block()
+                            .child(Self::heading("About PSF Studio"))
+                            .child(Self::note(build_words())),
+                    )
                     .child(
                         block()
                             .child(Self::heading("PSF Guard servers"))
@@ -1613,6 +1641,21 @@ pub fn settings_installs(reason: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_shows_the_build_s_version_and_commit() {
+        assert_eq!(
+            words_of("0.15.0", "0511b44f1234"),
+            "Version 0.15.0, built from commit 0511b44f1234."
+        );
+        assert_eq!(
+            words_of("0.15.0", ""),
+            "Version 0.15.0. The build records no commit."
+        );
+        // This build has a version; a checkout gives it a commit too.
+        assert!(!BUILD_VERSION.is_empty() && BUILD_VERSION != "0.0.0");
+        assert!(build_words().starts_with("Version "));
+    }
 
     fn served(key: &str, kind: &str, name: &str, bytes: u64) -> ServedFile {
         ServedFile {

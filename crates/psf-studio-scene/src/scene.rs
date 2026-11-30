@@ -19,9 +19,11 @@ use crate::studio_model::{
     ChannelPlan, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch,
     StackEntry, StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
-use crate::{color_steps, multiscale_step, output_stretch, tone_curve_step, tone_step};
+use crate::{
+    color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
+};
 use seiza_compose::picture::{
-    Blend, FinishKind, FinishStep, LayerHeal, Picture, Segment, SegmentBlend, Transfer,
+    Blend, FinishKind, FinishStep, LayerHeal, MaskPart, Picture, Segment, SegmentBlend, Transfer,
 };
 use seiza_stretch::StretchModel;
 use std::collections::HashMap;
@@ -73,7 +75,7 @@ pub struct Scene {
     pub heals: Vec<LayerHeal>,
     /// The masks computed from inputs that the layers refer to.
     pub computed: Vec<ComputedMask>,
-    pub masks: Vec<Vec<Segment>>,
+    pub masks: Vec<Vec<MaskPart>>,
     /// What the canvas cannot draw of the document, by name.
     pub omitted: Vec<String>,
     /// Each band's stretch analysis, at the background strength this scene
@@ -537,6 +539,7 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 || operation == tone_step::OPERATION
                 || color_steps::is_color_step(operation)
                 || multiscale_step::is_multiscale(operation)
+                || detail_steps::is_detail_step(operation)
                 || operation == tone_curve_step::OPERATION
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
@@ -967,6 +970,7 @@ fn finish_kind(
         } => {
             let kind = color_steps::finish_kind(operation, settings)
                 .or_else(|| multiscale_step::finish_kind(operation, settings))
+                .or_else(|| detail_steps::finish_kind(operation, settings))
                 .or_else(|| {
                     (operation == "Curves")
                         .then(|| FinishKind::Curves(amount(step).clamp(-1.0, 1.0)))
@@ -1010,7 +1014,7 @@ enum Pushed {
 fn push_step_layer(
     parts: &mut StackParts,
     omitted: &mut Vec<String>,
-    mask_for: &mut impl FnMut(Vec<Segment>) -> Option<usize>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
     stretches: &mut HashMap<Uuid, Result<seiza_stretch::StretchPlan, output_stretch::NotDrawn>>,
     context: StepContext,
     layer: &LayerRecord,
@@ -1367,9 +1371,9 @@ fn clip_base(document: &Document, id: Uuid) -> Option<&LayerRecord> {
         .find(|other| !other.clipped && !other.source.is_adjustment())
 }
 
-/// The strokes that limit a layer: its painted mask, or the strokes painted
-/// behind its shared mask.
-pub fn layer_strokes(layer: &LayerRecord) -> Vec<Segment> {
+/// The parts of the mask that limits a layer, gradients first and then
+/// strokes: its painted mask, or the mask painted behind its shared mask.
+pub fn layer_strokes(layer: &LayerRecord) -> Vec<MaskPart> {
     match (&layer.mask, &layer.painted_too) {
         (Some(MaskRecord::Shared { .. }), Some(too)) => {
             mask_strokes(&Some(MaskRecord::Painted(too.clone())))
@@ -1378,20 +1382,26 @@ pub fn layer_strokes(layer: &LayerRecord) -> Vec<Segment> {
     }
 }
 
-fn mask_strokes(mask: &Option<MaskRecord>) -> Vec<Segment> {
+fn mask_strokes(mask: &Option<MaskRecord>) -> Vec<MaskPart> {
     match mask {
         Some(MaskRecord::Painted(mask)) => mask
-            .drawn_strokes()
-            .flat_map(|stroke| segments(&stroke))
+            .gradients
+            .iter()
+            .map(|gradient| gradient.part())
+            .chain(
+                mask.drawn_strokes()
+                    .flat_map(|stroke| segments(&stroke))
+                    .map(MaskPart::from),
+            )
             .collect(),
         Some(MaskRecord::Range { .. } | MaskRecord::Shared { .. }) | None => Vec::new(),
     }
 }
 
 /// The strokes that limit a step: its painted mask, or a heal's own stroke.
-pub fn step_strokes(step: &StepRecord) -> Vec<Segment> {
+pub fn step_strokes(step: &StepRecord) -> Vec<MaskPart> {
     match &step.kind {
-        StepKind::Heal { stroke, .. } => segments(stroke),
+        StepKind::Heal { stroke, .. } => segments(stroke).into_iter().map(Into::into).collect(),
         StepKind::Operation { .. } => mask_strokes(&step.mask),
     }
 }
@@ -1399,12 +1409,12 @@ pub fn step_strokes(step: &StepRecord) -> Vec<Segment> {
 /// The strokes of a heal of one layer or of an input, each as strong as the
 /// step's opacity. Such a heal copies as much as its mask covers, so a
 /// stroke at half strength heals by half.
-fn heal_strokes(step: &StepRecord) -> Vec<Segment> {
-    let mut strokes = step_strokes(step);
-    for stroke in &mut strokes {
-        stroke.value *= step.opacity.clamp(0.0, 1.0);
-    }
-    strokes
+fn heal_strokes(step: &StepRecord) -> Vec<MaskPart> {
+    let strength = step.opacity.clamp(0.0, 1.0);
+    step_strokes(step)
+        .into_iter()
+        .map(|part| part.with(part.value() * strength, part.blend()))
+        .collect()
 }
 
 /// What kind of mask a step has, in a word or two.
@@ -1454,7 +1464,7 @@ fn blend_of(blend: BlendMode) -> Blend {
 fn push_own_adjustments(
     layers: &mut Vec<Layer>,
     omitted: &mut Vec<String>,
-    mask_for: &mut impl FnMut(Vec<Segment>) -> Option<usize>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
     shared: &mut Vec<(usize, Uuid, bool, String)>,
     owner: &LayerRecord,
     applied: &[Uuid],
@@ -1905,19 +1915,39 @@ impl Scene {
         );
         // A painted mask can have many segments; their numbers are hashed
         // as they are.
-        for segment in self.masks.iter().flatten() {
-            let Segment {
-                from,
-                to,
-                radius,
-                hardness,
-                value,
-                blend,
-            } = segment;
-            for number in [from[0], from[1], to[0], to[1], *radius, *hardness, *value] {
+        for part in self.masks.iter().flatten() {
+            let numbers: Vec<f32> = match part {
+                MaskPart::Stroke(Segment {
+                    from,
+                    to,
+                    radius,
+                    hardness,
+                    ..
+                }) => vec![0.0, from[0], from[1], to[0], to[1], *radius, *hardness],
+                MaskPart::Linear(gradient) => vec![
+                    1.0,
+                    gradient.start[0],
+                    gradient.start[1],
+                    gradient.end[0],
+                    gradient.end[1],
+                    f32::from(gradient.easing as u8),
+                ],
+                MaskPart::Radial(gradient) => vec![
+                    2.0,
+                    gradient.center[0],
+                    gradient.center[1],
+                    gradient.radii[0],
+                    gradient.radii[1],
+                    gradient.rotation,
+                    gradient.feather,
+                    f32::from(u8::from(gradient.inverted)),
+                    f32::from(gradient.easing as u8),
+                ],
+            };
+            for number in numbers.into_iter().chain([part.value()]) {
                 std::hash::Hash::hash(&number.to_bits(), &mut hasher);
             }
-            std::hash::Hash::hash(&(*blend as u8), &mut hasher);
+            std::hash::Hash::hash(&(part.blend() as u8), &mut hasher);
         }
         std::hash::Hasher::finish(&hasher)
     }
@@ -2004,7 +2034,7 @@ fn scene_sampled_at(
     let mut layers: Vec<Layer> = Vec::new();
     let mut layer_bands = Vec::new();
     let mut layer_stretches: Vec<Vec<Stretch>> = Vec::new();
-    let mut masks: Vec<Vec<Segment>> = Vec::new();
+    let mut masks: Vec<Vec<MaskPart>> = Vec::new();
     let mut heals: Vec<LayerHeal> = Vec::new();
     let mut omitted: Vec<String> = Vec::new();
     // Planes worked out from the whole image that the layers look for,
@@ -2012,7 +2042,7 @@ fn scene_sampled_at(
     let mut layer_planes = LayerPlanes::default();
     // Strokes as a place in `masks`; `None` when there are none. Seiza
     // draws a picture with more masks than one GPU draw holds in batches.
-    let mut mask_for = |strokes: Vec<Segment>| -> Option<usize> {
+    let mut mask_for = |strokes: Vec<MaskPart>| -> Option<usize> {
         if strokes.is_empty() {
             return None;
         }
@@ -3021,15 +3051,17 @@ fn scene_sampled_at(
         }
         // The touch-ups: strokes that add to the mask, and strokes that
         // take away from it, each as a mask of its own.
-        let strokes = |mode: StrokeMode| -> Vec<Segment> {
+        let strokes = |mode: StrokeMode| -> Vec<MaskPart> {
             shared
                 .map_or(&[][..], |shared| shared.touch_ups.as_slice())
                 .iter()
                 .filter(|stroke| stroke.mode == mode)
                 .flat_map(segments)
-                .map(|segment| Segment {
-                    value: 1.0,
-                    ..segment
+                .map(|segment| {
+                    MaskPart::from(Segment {
+                        value: 1.0,
+                        ..segment
+                    })
                 })
                 .collect()
         };
@@ -4496,11 +4528,13 @@ mod tests {
             shift: Vec::new(),
         });
         // In full, the stroke covers as it is painted.
-        assert!(heal_strokes(&heal).iter().all(|stroke| stroke.value == 1.0));
+        assert!(heal_strokes(&heal)
+            .iter()
+            .all(|stroke| stroke.value() == 1.0));
         heal.opacity = 0.25;
         let strokes = heal_strokes(&heal);
         assert_eq!(strokes.len(), step_strokes(&heal).len());
-        assert!(strokes.iter().all(|stroke| stroke.value == 0.25));
+        assert!(strokes.iter().all(|stroke| stroke.value() == 0.25));
     }
 
     /// A document with one band layer and a file layer on top, the bands

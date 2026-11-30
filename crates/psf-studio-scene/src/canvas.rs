@@ -10,7 +10,7 @@
 
 use seiza_compose::picture::{
     self, Adjustment as SeizaAdjustment, Blend, FinishStep, InputRead, LayerHeal, LayerKind,
-    Picture, Segment, Transfer,
+    MaskPart, Picture, Transfer,
 };
 use seiza_compose::render::{RenderOptions, Sink, Source};
 use seiza_compose::space::WorkingSpace;
@@ -144,7 +144,7 @@ pub struct ComputedMask {
 pub struct SceneParts<'a> {
     pub layers: &'a [Layer],
     pub computed: &'a [ComputedMask],
-    pub masks: &'a [Vec<Segment>],
+    pub masks: &'a [Vec<MaskPart>],
     pub heals: &'a [LayerHeal],
     pub finish: &'a [FinishStep],
     /// What the layers marked as steps do.

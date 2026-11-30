@@ -348,6 +348,34 @@ struct TargetList {
     stacks_failed: Option<String>,
 }
 
+/// A project's targets, with what else the server lists channel stacks for
+/// put first: a mosaic project's mosaic, which is no target of its own but
+/// has stacks of the whole mosaic, one per filter. It is opened as a target
+/// is.
+fn with_what_else_has_stacks(targets: Vec<Target>, stacked: &[StackedTarget]) -> Vec<Target> {
+    let others = stacked
+        .iter()
+        .filter(|stacks| !stacks.source_candidates.is_empty())
+        .filter(|stacks| targets.iter().all(|target| target.id != stacks.target_id))
+        .map(|stacks| Target {
+            id: stacks.target_id,
+            name: if stacks.target_name.is_empty() {
+                "Mosaic".to_string()
+            } else {
+                stacks.target_name.clone()
+            },
+            accepted_count: 0,
+        })
+        .collect::<Vec<_>>();
+    others.into_iter().chain(targets).collect()
+}
+
+/// Whether a target has stacks PSF Guard made and stacks WBPP made, so a
+/// person can choose which a picture is opened from.
+fn has_both_makers(stacks: &[servers::ChannelStack]) -> bool {
+    stacks.iter().any(|stack| stack.wbpp) && stacks.iter().any(|stack| !stack.wbpp)
+}
+
 /// The panel's state.
 pub(super) struct ServerPanel {
     pub open: bool,
@@ -363,6 +391,11 @@ pub(super) struct ServerPanel {
     project: Option<i32>,
     targets: Load<TargetList>,
     target: Option<i32>,
+    /// Which maker's stacks the chosen target is opened from, where it has
+    /// stacks PSF Guard made and stacks WBPP made: `Some(true)` for WBPP's.
+    /// `None` until a person chooses, which opens a picture from the maker
+    /// it was opened from before, and a new one from PSF Guard's.
+    pub(super) stacks_from_wbpp: Option<bool>,
     /// The chosen target's Studio documents on the server.
     documents: Load<Vec<DocumentSummary>>,
     document: Which,
@@ -407,6 +440,7 @@ impl Default for ServerPanel {
             project: None,
             targets: Load::Idle,
             target: None,
+            stacks_from_wbpp: None,
             documents: Load::Idle,
             document: Which::Latest,
             revisions: Load::Idle,
@@ -607,7 +641,7 @@ impl Studio {
             let (stacked, stacks_failed) =
                 servers::listed_or_empty(client.stacked_targets(&database, project))?;
             Ok(TargetList {
-                targets,
+                targets: with_what_else_has_stacks(targets, &stacked),
                 stacked,
                 stacks_failed,
             })
@@ -628,6 +662,7 @@ impl Studio {
             return;
         };
         panel.target = Some(target);
+        panel.stacks_from_wbpp = None;
         panel.document = Which::Latest;
         panel.revisions = Load::Idle;
         panel.revisions_of = None;
@@ -1496,6 +1531,39 @@ impl Studio {
             Load::Loading(..) => vec![Self::note("Loading…").into_any_element()],
             Load::Done(Err(_)) => vec![Self::note("Not loaded").into_any_element()],
         };
+        // A target with stacks of both makers offers the choice. PSF Guard's
+        // are opened unless WBPP's are chosen.
+        let from_wbpp = panel.stacks_from_wbpp;
+        let maker_rows: Vec<gpui::AnyElement> = chosen_target
+            .and_then(|id| stacked.iter().find(|stacks| stacks.target_id == id))
+            .filter(|stacks| has_both_makers(&stacks.source_candidates))
+            .map(|_| {
+                [
+                    (false, "Stacks PSF Guard made", "maker-psf-guard"),
+                    (true, "Stacks WBPP made", "maker-wbpp"),
+                ]
+                .into_iter()
+                .map(|(wbpp, title, id)| {
+                    Self::panel_row(
+                        id,
+                        from_wbpp.unwrap_or(false) == wbpp,
+                        title,
+                        Some(
+                            if wbpp {
+                                "PixInsight's WBPP stacks, which PSF Guard read in"
+                            } else {
+                                "The stacks PSF Guard built from the frames"
+                            }
+                            .to_string(),
+                        ),
+                        cx,
+                        move |this| this.servers.stacks_from_wbpp = Some(wbpp),
+                    )
+                    .into_any_element()
+                })
+                .collect()
+            })
+            .unwrap_or_default();
         let chosen_document = panel.document.clone();
         let mut document_rows = vec![Self::panel_row(
             "document-new",
@@ -1728,6 +1796,9 @@ impl Studio {
                     .child(Self::panel_column("targets", "Targets", target_rows))
                     .when(chosen_target.is_some(), |columns| {
                         columns.child(Self::panel_column("documents", "Documents", document_rows))
+                    })
+                    .when(!maker_rows.is_empty(), |columns| {
+                        columns.child(Self::panel_column("stacks", "Stacks", maker_rows))
                     }),
             )
             .child(
@@ -1918,6 +1989,10 @@ impl Studio {
         if let Some(target) = params["target"].as_i64() {
             self.choose_target(target as i32);
         }
+        // After the target, which forgets the choice of the one before.
+        if let Some(wbpp) = params["wbpp"].as_bool() {
+            self.servers.stacks_from_wbpp = Some(wbpp);
+        }
         match params["document"].as_str() {
             Some("latest") => self.servers.document = Which::Latest,
             Some("new") => self.servers.document = Which::New,
@@ -1977,6 +2052,47 @@ fn unknown_server_note(address: &str, kind: LinkServer) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mosaic project's mosaic has channel stacks and is no target of
+    /// the project: it is listed first, by the name the server gives it,
+    /// so it can be chosen and opened as a target is.
+    #[test]
+    fn a_mosaic_with_stacks_is_listed_before_the_targets() {
+        let target = |id: i32, name: &str| Target {
+            id,
+            name: name.to_string(),
+            accepted_count: 0,
+        };
+        let stacked = |id: i32, name: &str, stacks: usize| StackedTarget {
+            target_id: id,
+            target_name: name.to_string(),
+            source_candidates: vec![Default::default(); stacks],
+        };
+        let listed = with_what_else_has_stacks(
+            vec![target(4, "Panel 1"), target(5, "Panel 2")],
+            &[
+                stacked(4, "Panel 1", 3),
+                stacked(-21, "Heart and Soul mosaic", 3),
+                // Listed with no stacks: nothing to open.
+                stacked(-22, "Empty", 0),
+            ],
+        );
+        let names: Vec<(i32, &str)> = listed
+            .iter()
+            .map(|target| (target.id, target.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (-21, "Heart and Soul mosaic"),
+                (4, "Panel 1"),
+                (5, "Panel 2")
+            ]
+        );
+        // A project with no mosaic lists its targets as before.
+        let plain = with_what_else_has_stacks(vec![target(4, "M 31")], &[stacked(4, "M 31", 3)]);
+        assert_eq!(plain.len(), 1);
+    }
 
     #[test]
     fn an_origin_is_shown_without_its_token() {

@@ -6,6 +6,104 @@
 
 ## Changes
 
+- PSF Studio can open a mosaic project's mosaic. The **PSF Guard** panel
+  now lists the mosaic first among the project's targets, by the name the
+  server gives it, with its channel stacks: one stack of the whole mosaic
+  for each filter. Choose it and open it as you open a target. On the
+  stacks page, the pictures made from a mosaic are listed under **Mosaic**.
+  Before, the panel listed only the project's panels, so the mosaic's
+  stacks could be opened only from the stacks page's link. A mosaic has no
+  reference frame, so PSF Studio and the server's render of the picture
+  plate solve the mosaic's first stack itself, and Color calibration uses
+  that solve. Before, a mosaic's colors were left as stacked with the
+  message "a mosaic needs a solve of its canvas".
+
+- PSF Studio has two more steps for the finished picture, under **Add
+  step**. PSF Guard's page for a PSF Studio picture offers them as well,
+  and the server renders them.
+  - **White balance** has **Temperature** (below 0 bluer, above 0
+    yellower) and **Tint** (below 0 greener, above 0 more magenta). Both at
+    0 leave the picture as it is.
+  - **Unsharp mask** sharpens the picture's brightness and keeps its color.
+    **Amount** is how much detail is added, **Radius** the size of the
+    detail in pixels, **Threshold** the difference left unsharpened so sky
+    noise is not sharpened, and **Masking** limits the step to edges.
+
+- PSF Studio has a **Mask gradient** tool. It adds a linear or a radial
+  gradient to the mask of the selected layer, layer's adjustment or Finish
+  step, so the row applies in part of the picture and fades out.
+  - For a linear gradient, press where the row starts to apply and drag to
+    where it applies in full.
+  - For a radial gradient, choose **Radial** in the bar above the canvas,
+    press at the centre and drag out to set the width and height.
+    **Feather** in the inspector sets how much of the ellipse the fade
+    takes.
+  - **Subtract** takes a gradient away from the mask. **Invert** exchanges
+    where a gradient applies and where it does not, and **Remove** deletes
+    it. Gradients are drawn beneath the mask's brush strokes, so you can
+    paint or erase over one.
+  - The canvas shows a gradient's guide lines while the tool is in hand or
+    the mask's overlay is on. To move a gradient, remove it and draw it
+    again: its guides cannot be dragged yet.
+  - PSF Guard's server renders a picture's gradients. Its page for a
+    picture does not add or change them.
+
+- PSF Studio exports JPEG. Choose **JPEG** under **Format** in the Final
+  picture's **Export**.
+  - A picture that is not HDR is written as an 8-bit JPEG in Display P3,
+    with its color profile.
+  - To write PNGs and JPEGs in another color space, open **Settings** and
+    choose **sRGB** or **Rec. 2020** under **Export**. PSF Studio keeps
+    the choice. PNG exports were always Display P3 before.
+  - An HDR picture is written **With a gain map** by default: the file
+    holds an SDR rendition, which any program shows, and a gain map, with
+    which an HDR display shows the brightest areas above SDR white. macOS,
+    iOS, Android and Chrome read such files. Choose **SDR only** to leave
+    the gain map out.
+  - The SDR rendition is the picture as it is up to four fifths of SDR
+    white. Brighter areas are compressed beneath white, and each pixel
+    keeps its hue.
+  - PSF Guard's page for a PSF Studio picture exports JPEG too, in sRGB,
+    with a gain map for an HDR picture.
+
+- PSF Studio's **Settings** shows the version and the commit the program
+  was built from, under **About PSF Studio**.
+
+- In PSF Studio, the note under the histogram no longer moves the controls
+  beneath it while the picture is read again. The line under the chart
+  shows **Updating…** until the histogram is of the picture as it is now.
+
+- PSF Studio opens a target that has both PSF Guard's stacks and WBPP's
+  masters. It opens from PSF Guard's stacks by default. To use WBPP's,
+  choose **Stacks WBPP made** in the **Stacks** column of the **PSF Guard**
+  panel before you open the target. Before, PSF Studio refused such a
+  target because each channel had two stacks. **Open *target* in PSF
+  Studio** on the stacks page and the server's render of a picture also use
+  PSF Guard's stack when a filter has both.
+
+- On a project's stacks page, **PSF Studio documents** now have a framed
+  section of their own above the color stacks, so the pictures do not read
+  as color stacks. Inside it the documents are listed by target, each
+  target's newest save first. When the page shows one target, the section
+  shows that target's documents only.
+
+- PSF Studio offers the three narrowband lines in every order. Beside
+  **SHO** and **HSO**, a picture with SII, H-alpha and OIII can start from
+  **SOH**, **HOS**, **OSH** or **OHS**; a palette's name gives the inputs
+  shown as red, green and blue. PSF Guard's color previews already had
+  these orders. A new picture still starts as SHO. Two tinted palettes are
+  new as well: **SHO, orange and blue** and **HOO, orange and blue**.
+
+- A new PSF Studio picture made from red, green and blue together with
+  narrowband lines (SII, H-alpha and OIII, or H-alpha and OIII) now starts
+  as **Narrowband with RGB stars**: the nebula from the lines, with the
+  stars of red, green and blue over it. Before, it started as an RGB
+  picture and the lines were not used. PSF Studio removes the stars with
+  your star removal tool as the picture opens; without one, the picture
+  opens and the status line says a star removal tool is needed. A
+  luminance input beside them is not used at the start. Pictures you
+  already have keep their recipe.
+
 - The server now renders PSF Studio pictures itself. On a project's stacks
   page, the preview beside each PSF Studio document is the server's render
   of its newest revision, made with the code PSF Studio's export uses from

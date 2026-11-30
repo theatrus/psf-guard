@@ -69,10 +69,19 @@ the image in SDR sRGB. HDR export is available.
 
 ## Open a picture
 
-Open a picture in any of four ways:
+Open a picture in any of five ways:
 
 - In PSF Guard, open a project's stacks and click **Open *target* in PSF
-  Studio** over the color stacks.
+  Studio** over the color stacks. A mosaic project also lists its mosaic
+  there: the stacks of the whole mosaic, one for each filter.
+- In PSF Studio, click **PSF Guard**, choose a server, a project and a
+  target, and open it. A mosaic project's mosaic is listed first among its
+  targets.
+  When the target has stacks PSF Guard made and stacks WBPP made, the panel
+  shows a **Stacks** column. **Stacks PSF Guard made** is selected; choose
+  **Stacks WBPP made** to open the picture from WBPP's masters instead. A
+  channel that only one of the two has a stack for opens from that stack.
+  A picture you open again reads the stacks it was first opened from.
 - In PSF-Studio, click **Open** and choose one stack file per channel, FITS
   or XISF. PSF-Studio reads each file's channel from its `FILTER` header or
   its name. A color camera's stack is one file with three planes; see
@@ -374,6 +383,22 @@ exported from Studio is in the working space.
 2. Choose a name and a format. Studio renders the document from its store
    at full resolution and writes the file.
 
+To share a picture, choose **JPEG**. A picture that is not HDR is written
+as an 8-bit JPEG. A PNG or a JPEG is written in Display P3 with its color
+profile; to use sRGB or Rec. 2020, open **Settings** and choose it under
+**Export**. For an HDR picture, choose under **JPEG**:
+
+- **With a gain map** writes an SDR rendition and a gain map in one file.
+  Any program shows the SDR rendition. A program that reads gain maps, on
+  an HDR display, also shows the brightest areas above SDR white. macOS,
+  iOS, Android and Chrome read these files.
+- **SDR only** writes the SDR rendition alone.
+
+The SDR rendition is the picture as it is up to four fifths of SDR white.
+Brighter areas are compressed beneath white, and each pixel keeps its hue.
+To choose how the highlights are compressed yourself, add an **HDR to SDR**
+step and export the picture with HDR turned off.
+
 You can export as soon as a picture is open: an export does not wait for
 the canvas and does not depend on which row is selected. When the picture
 lacks something the document asks for, the line under the button lists it,
@@ -561,7 +586,8 @@ cargo run --release -p psf-studio
 
 Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
 tools are icons at the canvas's left edge: choose the Mask brush there and
-drag to paint the selected row's mask, or choose Crop to
+drag to paint the selected row's mask, choose Mask gradient and drag to
+add a linear or a radial gradient to that mask, or choose Crop to
 [crop and rotate the picture](#crop-and-rotate-a-picture). The bar above the canvas shows the
 settings of the tool in hand, such as the brush's Size, Feather and
 Opacity. Hold the pointer over an icon in the

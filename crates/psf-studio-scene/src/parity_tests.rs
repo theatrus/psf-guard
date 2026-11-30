@@ -107,6 +107,10 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             document.headroom = Some(2.0);
             on_picture(&mut document, json!({ "starts_at": 0.5, "detail": 0.5 }))
         }
+        own::WHITE_BALANCE => {
+            on_picture(&mut document, json!({ "temperature": 0.6, "tint": -0.4 }))
+        }
+        own::UNSHARP_MASK => on_picture(&mut document, json!({ "amount": 2.0, "radius": 2.0 })),
         own::EXPOSURE => on_picture(&mut document, json!({ "amount": 1.0 })),
         own::CURVES => on_picture(&mut document, json!({ "amount": 0.9 })),
         own::SATURATION => on_picture(&mut document, json!({ "amount": 2.0 })),
@@ -173,6 +177,75 @@ fn clean(rendered: &Rendered, what: &str) {
         "{what}: {:?}",
         rendered.not_drawn
     );
+}
+
+/// A White balance step with Temperature above 0 raises red against blue
+/// in the rendered picture, and one with Tint below 0 raises green against
+/// red and blue.
+#[test]
+fn white_balance_moves_the_channels_the_way_its_controls_say() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = store(folder.path(), Inputs::Narrowband);
+    let rendered = |settings: serde_json::Value| {
+        let mut document = bare(document(&NARROWBAND));
+        crate::render_tests::stretch_inputs_with(&mut document, "asinh");
+        document.add_picture_step(picture_step(
+            own::WHITE_BALANCE,
+            settings_with(own::WHITE_BALANCE, settings),
+        ));
+        let picture = render(&document, &store, &Place::Final);
+        clean(&picture, own::WHITE_BALANCE);
+        crate::render_tests::at(&picture, 190, 140)
+    };
+    let neutral = rendered(json!({}));
+    let warm = rendered(json!({ "temperature": 0.6 }));
+    let green = rendered(json!({ "tint": -0.6 }));
+    assert!(neutral.iter().all(|value| *value > 0.01), "{neutral:?}");
+    assert!(warm[0] > neutral[0] && warm[2] < neutral[2], "{warm:?}");
+    assert!(
+        green[1] / green[0] > neutral[1] / neutral[0]
+            && green[1] / green[2] > neutral[1] / neutral[2],
+        "{green:?}"
+    );
+}
+
+/// A step behind a linear gradient changes the picture past the
+/// gradient's end, leaves it alone before the gradient's start, and
+/// changes it in part between them. A radial gradient limits the step to
+/// its ellipse.
+#[test]
+fn a_gradient_mask_limits_a_step_of_the_picture() {
+    use crate::studio_model::MaskGradient;
+    let folder = tempfile::tempdir().unwrap();
+    let store = store(folder.path(), Inputs::Narrowband);
+    let mut document = bare(document(&NARROWBAND));
+    crate::render_tests::stretch_inputs_with(&mut document, "asinh");
+    let off = render(&document, &store, &Place::Final);
+    let layer = document.add_picture_step(picture_step(
+        own::EXPOSURE,
+        settings_with(own::EXPOSURE, json!({ "amount": 1.0 })),
+    ));
+    let everywhere = render(&document, &store, &Place::Final);
+    document
+        .add_mask_gradient(layer, MaskGradient::linear([80.0, 0.0], [240.0, 0.0]))
+        .unwrap();
+    let linear = render(&document, &store, &Place::Final);
+    assert_eq!((linear.image.width, linear.image.height), (320, 240));
+    clean(&linear, "a linear gradient");
+    let at = |picture: &Rendered, x: usize| crate::render_tests::at(picture, x, 120)[0];
+    assert!(at(&everywhere, 160) > at(&off, 160) + 0.01);
+    assert_eq!(at(&linear, 20), at(&off, 20));
+    assert_eq!(at(&linear, 300), at(&everywhere, 300));
+    assert!(at(&linear, 110) > at(&off, 110) && at(&linear, 110) < at(&everywhere, 110));
+
+    document
+        .set_mask_gradient(layer, 0, MaskGradient::radial([160.0, 120.0], [60.0, 40.0]))
+        .unwrap();
+    let radial = render(&document, &store, &Place::Final);
+    clean(&radial, "a radial gradient");
+    assert_eq!(at(&radial, 160), at(&everywhere, 160));
+    assert_eq!(at(&radial, 20), at(&off, 20));
+    assert_eq!(at(&radial, 300), at(&off, 300));
 }
 
 /// Each operation a render draws changes the picture: with the step on,
@@ -594,6 +667,20 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         0.5,
     );
+    on_picture(
+        &mut document,
+        own::WHITE_BALANCE,
+        json!({ "temperature": 0.3, "tint": -0.2 }),
+        None,
+        0.8,
+    );
+    on_picture(
+        &mut document,
+        own::UNSHARP_MASK,
+        json!({ "amount": 1.5, "radius": 1.5, "masking": 0.2 }),
+        None,
+        1.0,
+    );
 
     // A file on top, multiplied in at part strength behind the inverse of
     // a second shared mask, and behind a painted mask as well.
@@ -943,7 +1030,7 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "99aaca9f85d7f7f2081e040009373aa1bd1ba2db1febd095c2109959d23ba4ef",
+    "e51d4a2b56cf27575df8d0b175b77ffb4fb4badb6929aaf4c91418e90a48cd80",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -954,10 +1041,10 @@ const PINNED_AT: (&str, &str) = ("1", "0.3.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.48603484, 0.4977349, 0.23978473]),
-    ((190, 140), [0.82546556, 0.8611655, 0.7735599]),
-    ((150, 110), [0.73059857, 0.75229466, 0.29059073]),
-    ((300, 60), [0.089732334, 0.123570524, 1.9758376e-5]),
+    ((20, 20), [0.653388, 0.6588932, 0.29036278]),
+    ((190, 140), [0.85229176, 0.9054124, 0.71648836]),
+    ((150, 110), [0.64420146, 0.6709812, 0.25491935]),
+    ((300, 60), [0.044711724, 0.035126828, 1.3621663e-5]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

@@ -243,6 +243,144 @@ fn a_reduced_view_scales_radii_and_names_the_steps_it_leaves_out() {
 // ---- painted masks -----------------------------------------------------
 
 #[test]
+fn gradients_are_drawn_beneath_the_strokes() {
+    use super::{GradientShape, MaskGradient};
+    // Covered past x = 60, uncovered before x = 20, rising between.
+    let linear = MaskGradient::linear([20.0, 0.0], [60.0, 0.0]);
+    let mask = PaintedMask {
+        gradients: vec![linear],
+        strokes: vec![dab(80.0, 40.0, 5.0, StrokeMode::Subtract)],
+        blur: 0.0,
+    };
+    let region = Region::new(0, 0, 100, 80);
+    let drawn = mask.mask(region, 0).unwrap();
+    let at = |x: usize, y: usize| drawn.values()[y * region.width + x];
+    assert_eq!(at(5, 10), 0.0);
+    assert_eq!(at(70, 10), 1.0);
+    assert!(at(40, 10) > 0.3 && at(40, 10) < 0.7, "{}", at(40, 10));
+    assert!(at(30, 10) < at(50, 10));
+    assert_eq!(at(80, 40), 0.0, "the stroke erased part of the gradient");
+    // The values are Seiza's for the same part, at the pixel's center.
+    let part = linear.part();
+    assert_eq!(at(40, 10), part.painted(0.0, part.coverage([40.5, 10.5])));
+
+    // A radial gradient covers the inside of its ellipse; inverted, the
+    // outside. One that subtracts at half strength lowers the mask to a
+    // half inside it.
+    let radial = MaskGradient::radial([50.0, 40.0], [30.0, 20.0]);
+    let inside = PaintedMask {
+        gradients: vec![radial],
+        ..PaintedMask::default()
+    };
+    let drawn = inside.mask(region, 0).unwrap();
+    let at = |x: usize, y: usize| drawn.values()[y * region.width + x];
+    assert_eq!(at(50, 40), 1.0);
+    assert_eq!(at(95, 40), 0.0);
+    assert!(at(72, 40) > 0.0 && at(72, 40) < 1.0);
+    let GradientShape::Radial { center, radii, .. } = radial.shape else {
+        panic!("a radial gradient");
+    };
+    let outside = PaintedMask {
+        gradients: vec![
+            MaskGradient::linear([0.0, 0.0], [1.0, 0.0]),
+            MaskGradient {
+                shape: GradientShape::Radial {
+                    center,
+                    radii,
+                    rotation: 0.0,
+                    feather: 0.0,
+                    inverted: false,
+                },
+                mode: StrokeMode::Subtract,
+                opacity: 0.5,
+            },
+        ],
+        ..PaintedMask::default()
+    };
+    let drawn = outside.mask(region, 0).unwrap();
+    let at = |x: usize, y: usize| drawn.values()[y * region.width + x];
+    assert_eq!(at(50, 40), 0.5);
+    assert_eq!(at(95, 40), 1.0);
+    // A mask with gradients is read back as written, and a mask without
+    // them is written as before gradients existed.
+    let json = serde_json::to_value(&outside).unwrap();
+    assert_eq!(json["gradients"][0]["shape"], "linear");
+    assert_eq!(json["gradients"][1]["shape"], "radial");
+    assert_eq!(
+        serde_json::from_value::<PaintedMask>(json).unwrap(),
+        outside
+    );
+    let plain = serde_json::to_value(PaintedMask::default()).unwrap();
+    assert!(plain.get("gradients").is_none());
+}
+
+#[test]
+fn a_document_adds_changes_and_removes_a_mask_s_gradients() {
+    use super::MaskGradient;
+    let mut document = Document::new("gradients");
+    let record = LayerRecord::new(
+        "Ha",
+        LayerSource::Band {
+            band: "ha".to_string(),
+        },
+    );
+    let layer = record.id;
+    document.insert_layer(0, record).unwrap();
+    let linear = MaskGradient::linear([0.0, 0.0], [100.0, 0.0]);
+    // A gradient that subtracts has no mask to take away from.
+    let subtract = MaskGradient {
+        mode: StrokeMode::Subtract,
+        ..linear
+    };
+    assert!(document.add_mask_gradient(layer, subtract).is_err());
+    assert_eq!(document.mask_gradients(layer), None);
+    assert_eq!(document.add_mask_gradient(layer, linear).unwrap(), 0);
+    assert_eq!(document.add_mask_gradient(layer, subtract).unwrap(), 1);
+    let radial = MaskGradient::radial([50.0, 50.0], [20.0, 10.0]);
+    document.set_mask_gradient(layer, 1, radial).unwrap();
+    assert_eq!(document.mask_gradients(layer).unwrap(), [linear, radial]);
+    assert!(document.set_mask_gradient(layer, 2, radial).is_err());
+    assert!(document.remove_mask_gradient(layer, 2).is_err());
+    // A stroke undone leaves the gradients, and the mask.
+    document
+        .paint_layer_mask(layer, dab(10.0, 10.0, 4.0, StrokeMode::Add))
+        .unwrap();
+    assert!(document.remove_last_stroke(layer));
+    assert_eq!(document.mask_gradients(layer).unwrap().len(), 2);
+    // The mask goes with its last gradient.
+    document.remove_mask_gradient(layer, 0).unwrap();
+    document.remove_mask_gradient(layer, 0).unwrap();
+    assert_eq!(document.mask_gradients(layer), None);
+    assert!(document.layer_mut(layer).unwrap().mask.is_none());
+    // A mask of gradients alone is described by its gradients.
+    document
+        .add_mask_gradient(layer, MaskGradient::linear([0.0, 0.0], [9.0, 0.0]))
+        .unwrap();
+    let mask = &document.layer_mut(layer).unwrap().mask.clone();
+    assert_eq!(
+        super::row_text::mask_words(&document, mask).as_deref(),
+        Some("painted mask, 1 gradient")
+    );
+    document
+        .paint_layer_mask(layer, dab(10.0, 10.0, 4.0, StrokeMode::Add))
+        .unwrap();
+    let mask = &document.layer_mut(layer).unwrap().mask.clone();
+    assert_eq!(
+        super::row_text::mask_words(&document, mask).as_deref(),
+        Some("painted mask, 1 gradient and 1 stroke")
+    );
+    document.layer_mut(layer).unwrap().mask = None;
+    // A layer limited to a range of brightness takes no gradient.
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Range {
+        low: 0.2,
+        high: 0.8,
+        feather: 0.1,
+    });
+    assert!(document.add_mask_gradient(layer, linear).is_err());
+    assert!(document.add_mask_gradient(Uuid::new_v4(), linear).is_err());
+}
+
+#[test]
 fn strokes_add_and_subtract_in_order() {
     let mask = PaintedMask {
         strokes: vec![
@@ -250,6 +388,7 @@ fn strokes_add_and_subtract_in_order() {
             dab(50.0, 40.0, 6.0, StrokeMode::Subtract),
         ],
         blur: 0.0,
+        gradients: Vec::new(),
     };
     let region = Region::new(20, 10, 60, 60);
     let drawn = mask.mask(region, 0).unwrap();
@@ -262,6 +401,7 @@ fn strokes_add_and_subtract_in_order() {
     let reversed = PaintedMask {
         strokes: mask.strokes.iter().rev().cloned().collect(),
         blur: 0.0,
+        gradients: Vec::new(),
     };
     let drawn = reversed.mask(region, 0).unwrap();
     assert_eq!(
@@ -281,6 +421,7 @@ fn a_mask_drawn_for_a_region_matches_the_same_pixels_of_a_larger_one() {
             opacity: None,
         }],
         blur: 0.0,
+        gradients: Vec::new(),
     };
     let whole = mask.mask(Region::whole(WIDTH, HEIGHT), 0).unwrap();
     for region in regions() {
@@ -294,6 +435,7 @@ fn a_mask_at_a_reduced_level_covers_the_same_part_of_the_image() {
     let mask = PaintedMask {
         strokes: vec![dab(80.0, 48.0, 24.0, StrokeMode::Add)],
         blur: 0.0,
+        gradients: Vec::new(),
     };
     let full = mask.mask(Region::whole(WIDTH, HEIGHT), 0).unwrap();
     let reduced = mask.mask(Region::whole(WIDTH / 4, HEIGHT / 4), 2).unwrap();
@@ -306,6 +448,7 @@ fn a_masked_step_changes_only_what_the_mask_selects() {
     let mask = Arc::new(PaintedMask {
         strokes: vec![dab(60.0, 50.0, 15.0, StrokeMode::Add)],
         blur: 0.0,
+        gradients: Vec::new(),
     });
     let masked: Arc<dyn Step> = Arc::new(Masked::new(Arc::new(Gain(3.0)), mask));
     let reader = Pipeline::new(vec![masked]).over(source.clone()).unwrap();
@@ -633,6 +776,7 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
     curves.mask = Some(MaskRecord::Painted(PaintedMask {
         strokes: vec![dab(10.0, 10.0, 5.0, StrokeMode::Add)],
         blur: 0.0,
+        gradients: Vec::new(),
     }));
     document.insert_step(StageKind::Finish, 0, curves).unwrap();
     document
@@ -923,9 +1067,11 @@ fn a_blurred_mask_keeps_its_core_and_softens_its_edge() {
     let sharp = PaintedMask {
         strokes: vec![dab(50.0, 40.0, 20.0, StrokeMode::Add)],
         blur: 0.0,
+        gradients: Vec::new(),
     };
     let soft = PaintedMask {
         blur: 10.0,
+        gradients: Vec::new(),
         ..sharp.clone()
     };
     let region = Region::new(0, 0, 100, 80);

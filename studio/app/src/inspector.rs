@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 9] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 11] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {
@@ -290,6 +290,13 @@ impl Studio {
                 ..
             } if crate::multiscale_step::is_multiscale(operation) => {
                 Some(self.multiscale_controls(operation, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if crate::detail_steps::is_detail_step(operation) => {
+                Some(self.detail_controls(operation, settings, cx))
             }
             StepKind::Operation {
                 operation,
@@ -807,6 +814,31 @@ impl Studio {
         block.children(Self::help(
             "Each color has three controls, which change the colors near it. A color between two of them takes some of both, so no edge shows in a gradient. Hue turns the color toward the next one in the list at 1 (red toward orange) and toward the one before at -1 (red toward magenta). Saturation below 0 makes the color grayer, gray at -1; above 0, more vivid. Luminance brightens or darkens the color by up to one stop, and leaves grays as they are. A change of hue or saturation keeps each pixel's brightness. In an HDR picture, areas above SDR white change the same way and are not clipped.",
         ))
+    }
+
+    /// A White balance or an Unsharp mask step's controls: a slider each.
+    fn detail_controls(
+        &self,
+        operation: &str,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::detail_steps::{controls, WHITE_BALANCE};
+        let mut block = column();
+        for (index, control) in controls(operation).into_iter().enumerate() {
+            let value = control.value(settings);
+            block = block.child(self.labelled_slider(
+                control.labelled(value),
+                SliderId::FinishParam(index),
+                control.position(value),
+                cx,
+            ));
+        }
+        block.children(Self::help(if operation == WHITE_BALANCE {
+            "Changes the balance of red, green and blue. Temperature below 0 makes the picture bluer and above 0 yellower. Tint below 0 makes it greener and above 0 more magenta. Each control at 1 is a change of one and a half stops between the channels. Both at 0 leave the picture as it is, and opposite settings undo each other exactly. In an HDR picture, areas above SDR white change the same way and are not clipped."
+        } else {
+            "Sharpens the picture's brightness and keeps each pixel's color. Amount is how much detail is added: 1 adds it once, and 0 changes nothing. Radius is the size of the detail, in pixels of the picture. Threshold leaves differences smaller than it unsharpened, which keeps noise in the sky from being sharpened. Masking limits the sharpening to edges: at 0 it applies everywhere, and at 1 only to the strongest edges. For larger structure, use Clarity in Tone and color."
+        }))
     }
 
     /// A Multiscale HDR or HDR to SDR step's controls: a slider each, with
@@ -2484,7 +2516,16 @@ impl Studio {
                     .unwrap_or_else(|| "Reading the picture…".to_string()),
             ));
         };
-        let stale = self.histogram_note(true);
+        // A reading under way changes several times a second, so it is one
+        // short line in the place of the scale's line: the controls beneath
+        // the chart stay where they are. Its progress is in the activity
+        // list. A reading that stopped keeps its full note.
+        let updating = self.histogram_failure().is_none() && self.histogram_wait().is_some();
+        let stale = if updating {
+            None
+        } else {
+            self.histogram_note(true)
+        };
         let (black, white) = (histogram.black * 100.0, histogram.white * 100.0);
         let above = histogram.above * 100.0;
         let empty = histogram.masked && histogram.pixels == 0;
@@ -2560,10 +2601,14 @@ impl Studio {
                     })),
             )
             .children(stale.map(Self::note))
-            .child(Self::note(format!(
-                "{} scale · click the chart to change",
-                if log { "Log" } else { "Linear" }
-            )))
+            .child(Self::note(if updating {
+                "Updating…".to_string()
+            } else {
+                format!(
+                    "{} scale · click the chart to change",
+                    if log { "Log" } else { "Linear" }
+                )
+            }))
             .child(Self::note(if above > 0.0 {
                 format!(
                     "Clipped: {black:.2}% to black, {white:.2}% to white. Above SDR white: {above:.2}%"
@@ -2719,6 +2764,27 @@ impl Studio {
                         })),
                 ))
             })
+            .when(
+                self.export_format() == "jpg" && self.document.headroom.is_some(),
+                |block| {
+                    let sdr_only = self.jpeg_sdr_only;
+                    block.child(Self::field(
+                        "JPEG",
+                        gpui::div()
+                            .flex()
+                            .child(Self::act(
+                                "With a gain map",
+                                "jpeg-gain-map",
+                                !sdr_only,
+                                cx,
+                                |this| this.jpeg_sdr_only = false,
+                            ))
+                            .child(Self::act("SDR only", "jpeg-sdr", sdr_only, cx, |this| {
+                                this.jpeg_sdr_only = true
+                            })),
+                    ))
+                },
+            )
             .when(self.server_save.linked() && of_final, |block| {
                 block.child(Self::field(
                     "Project",
@@ -2737,7 +2803,7 @@ impl Studio {
                 block.child(Self::note(self.export_line.clone()))
             })
             .children(Self::help(
-                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. When Studio was started with a working space's ICC profile, a TIFF or PNG carries it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
+                "Saves the picture as the canvas shows it, cropped, at full resolution: TIFF at 16 bits per channel or as 32-bit floats, PNG at 16 bits, JPEG at 8 bits, FITS or XISF as 32-bit floats, or AVIF as HDR (PQ, Rec. 2020), which keeps an HDR picture's brightest areas above SDR white. A JPEG of an HDR picture holds an SDR rendition, which any program shows, and with a gain map an HDR display shows the brightest areas above SDR white too; SDR only leaves the gain map out. The SDR rendition is the picture as it is up to four fifths of SDR white, with what is brighter compressed beneath white. Format sets the file's extension; an HDR picture starts as AVIF. A 32-bit float TIFF also keeps values above SDR white as they are. An extension typed in the name wins. A TIFF carries the working space's color profile. A PNG or a JPEG is written in the color space chosen in Settings, under Export, with its profile: Display P3 unless you change it. For a picture on a PSF Guard server, Also save to the project uploads the file to the project as well, with the document revision it came from.",
             ))
     }
 
@@ -3109,6 +3175,7 @@ impl Studio {
             Row::Final => self.inspect_final(cx),
         };
         let brushing = self.tool == Tool::Brush;
+        let gradients_first = self.tool == Tool::Gradient;
         div()
             .id("inspector")
             .flex_none()
@@ -3126,8 +3193,14 @@ impl Studio {
             // painting, and after the row's other controls otherwise.
             .children(self.histogram_section(cx))
             .when(brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .when(gradients_first, |pane| {
+                pane.children(self.gradient_block(cx))
+            })
             .child(controls)
             .when(!brushing, |pane| pane.children(self.painted_mask_block(cx)))
+            .when(!gradients_first, |pane| {
+                pane.children(self.gradient_block(cx))
+            })
             .children(self.export_row_section(cx))
             .child(div().flex_1())
             .child(self.section("readout", "Canvas", false, cx, |this, _| {

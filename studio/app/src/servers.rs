@@ -463,6 +463,9 @@ pub struct ChannelStack {
     /// The frame the stack was registered to.
     #[serde(default)]
     pub reference_image_id: Option<i32>,
+    /// WBPP made the stack; PSF Guard read it in.
+    #[serde(default)]
+    pub wbpp: bool,
     #[serde(default)]
     pub sky_orientation: Option<SkyOrientation>,
 }

@@ -27,6 +27,11 @@ use std::sync::{Arc, Mutex};
 /// by this name.
 const SOLVE_FILE: &str = "reference-solve.json";
 
+/// The file in a sources folder that records whose stacks a picture was
+/// opened from, where its target has stacks PSF Guard made and stacks
+/// WBPP made: `{"wbpp": true}` for WBPP's.
+const MAKER_FILE: &str = "maker.json";
+
 /// One channel stack as a server lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ListedStack {
@@ -94,6 +99,7 @@ impl ListedStack {
 pub(super) fn stacks_of_target(
     catalog: &Value,
     target: i32,
+    wbpp: bool,
 ) -> Result<(String, Vec<ListedStack>), String> {
     let listed = catalog["targets"]
         .as_array()
@@ -104,7 +110,12 @@ pub(super) fn stacks_of_target(
         })
         .ok_or_else(|| format!("the project has no channel stacks for target {target}"))?;
     let mut stacks: Vec<ListedStack> = Vec::new();
-    for record in listed["source_candidates"].as_array().into_iter().flatten() {
+    let candidates: Vec<&Value> = listed["source_candidates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect();
+    for record in of_one_maker(&candidates, wbpp) {
         let stack = ListedStack::read(record)?;
         if stacks.iter().any(|kept| kept.role == stack.role) {
             return Err(format!(
@@ -121,6 +132,58 @@ pub(super) fn stacks_of_target(
         .as_str()
         .map_or_else(|| format!("Target {target}"), str::to_string);
     Ok((name, stacks))
+}
+
+/// Whether a listed stack is one WBPP made, which PSF Guard read in, and
+/// not one PSF Guard stacked.
+fn made_by_wbpp(record: &Value) -> bool {
+    record["wbpp"].as_bool().unwrap_or(false)
+}
+
+/// A target's stacks with one maker for each channel. A target can have a
+/// stack PSF Guard made and a stack WBPP made for the same channel: the
+/// stack PSF Guard made is taken unless `wbpp` asks for WBPP's. A channel
+/// only the other maker has a stack of keeps that stack.
+fn of_one_maker<'a>(candidates: &[&'a Value], wbpp: bool) -> Vec<&'a Value> {
+    candidates
+        .iter()
+        .copied()
+        .filter(|record| {
+            made_by_wbpp(record) == wbpp
+                || !candidates
+                    .iter()
+                    .any(|other| other["role"] == record["role"] && made_by_wbpp(other) == wbpp)
+        })
+        .collect()
+}
+
+/// Whether a picture was opened from WBPP's stacks, so it is opened from
+/// the same maker's stacks again. The choice is kept in [`MAKER_FILE`]. A
+/// folder kept before the choice was recorded was opened from WBPP's
+/// stacks when every stack it lists is WBPP's: a picture opened from PSF
+/// Guard's stacks can list a WBPP stack for a channel only WBPP made.
+fn kept_from_wbpp(folder: &Path) -> bool {
+    let read = |name: &str| -> Option<Value> {
+        serde_json::from_str(&std::fs::read_to_string(folder.join(name)).ok()?).ok()
+    };
+    if let Some(maker) = read(MAKER_FILE) {
+        return maker["wbpp"].as_bool().unwrap_or(false);
+    }
+    read(SOURCES_FILE)
+        .and_then(|records| {
+            let records = records.as_array()?.clone();
+            Some(!records.is_empty() && records.iter().all(made_by_wbpp))
+        })
+        .unwrap_or(false)
+}
+
+/// Records whose stacks the picture in `folder` was opened from.
+fn keep_maker(folder: &Path, wbpp: bool) -> Result<(), String> {
+    write_atomically(
+        &folder.join(MAKER_FILE),
+        serde_json::json!({ "wbpp": wbpp }).to_string(),
+    )
+    .map_err(|error| format!("{error:#}"))
 }
 
 /// The builds a sources folder lists, as [`ListedStack::identity`] gives
@@ -234,6 +297,10 @@ pub(super) struct TargetOpen {
     pub project: i32,
     pub target: i32,
     pub token: Option<String>,
+    /// Whether to open the stacks WBPP made where the target has them, or
+    /// the stacks PSF Guard made. `None` opens the picture from the maker
+    /// it was opened from before, and a new picture from PSF Guard's.
+    pub wbpp: Option<bool>,
     pub store: PathBuf,
     pub document: PathBuf,
     /// The tools on this computer, which run the document's tools.
@@ -255,8 +322,9 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
     let catalog = client
         .color_stacks(&open.database, open.project)
         .map_err(said)?;
-    let (title, stacks) = stacks_of_target(&catalog, open.target)?;
     let folder = open.store.with_extension("sources");
+    let wbpp = open.wbpp.unwrap_or_else(|| kept_from_wbpp(&folder));
+    let (title, stacks) = stacks_of_target(&catalog, open.target, wbpp)?;
     // The store may be older than the downloaded stacks: a preparation
     // that was stopped or failed leaves the store of the builds before.
     let prepared = prepared_identities(&folder, &open.store);
@@ -363,6 +431,7 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         serde_json::to_string_pretty(&records).map_err(|error| error.to_string())?,
     )
     .map_err(|error| format!("{error:#}"))?;
+    keep_maker(&folder, wbpp)?;
     set_line(
         run,
         &format!(
@@ -450,7 +519,7 @@ mod tests {
 
     #[test]
     fn a_target_s_stacks_are_read_from_the_project_s_list() {
-        let (name, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let (name, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
         assert_eq!(name, "M 27");
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[1].role, StackColorRole::Ha);
@@ -458,23 +527,101 @@ mod tests {
         assert_eq!(stacks[0].reference_image, Some(41));
         // The record is kept whole, for PSF Guard to read back.
         assert_eq!(stacks[0].record["label"], "kept as the server sent it");
-        assert!(stacks_of_target(&catalog(), 3)
+        assert!(stacks_of_target(&catalog(), 3, false)
             .unwrap_err()
             .contains("no channel stacks"));
-        assert!(stacks_of_target(&catalog(), 9).is_err());
+        assert!(stacks_of_target(&catalog(), 9, false).is_err());
         // Two current stacks of one channel are refused.
         let mut twice = catalog();
         twice["targets"][1]["source_candidates"]
             .as_array_mut()
             .unwrap()
             .push(listed("red", "R", 'c', "r9"));
-        assert!(stacks_of_target(&twice, 7)
+        assert!(stacks_of_target(&twice, 7, false)
             .unwrap_err()
             .contains("more than one"));
         // A job id that is not one never reaches a path.
         let mut odd = catalog();
         odd["targets"][1]["source_candidates"][0]["job_id"] = json!("../../etc");
-        assert!(stacks_of_target(&odd, 7).is_err());
+        assert!(stacks_of_target(&odd, 7, false).is_err());
+    }
+
+    /// A mosaic project's mosaic is listed like a target, under the
+    /// project's id with a minus sign and with no reference frame: its
+    /// stacks are read the same way.
+    #[test]
+    fn a_mosaic_s_stacks_are_read_as_a_target_s_are() {
+        let mut with_mosaic = catalog();
+        let mut ha = listed("ha", "Ha", 'e', "m1");
+        ha.as_object_mut().unwrap().remove("reference_image_id");
+        with_mosaic["targets"].as_array_mut().unwrap().push(json!({
+            "target_id": -21,
+            "target_name": "Heart and Soul mosaic",
+            "source_candidates": [ha, listed("oiii", "OIII", 'f', "m2")],
+        }));
+        let (name, stacks) = stacks_of_target(&with_mosaic, -21, false).unwrap();
+        assert_eq!(name, "Heart and Soul mosaic");
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].reference_image, None);
+    }
+
+    /// A target with a stack PSF Guard made and a stack WBPP made for each
+    /// channel opens from PSF Guard's unless WBPP's are asked for, and a
+    /// picture opened from WBPP's stacks is opened from them again.
+    #[test]
+    fn a_target_with_both_makers_stacks_opens_from_psf_guard_s_by_default() {
+        let wbpp = |role: &str, filter: &str, job: char| {
+            let mut stack = listed(role, filter, job, "w1");
+            stack["wbpp"] = json!(true);
+            stack
+        };
+        let both = json!({ "targets": [
+            { "target_id": 26, "target_name": "Heart and Soul Nebula", "source_candidates": [
+                wbpp("red", "R", 'c'),
+                listed("red", "R", 'a', "r1"),
+                wbpp("ha", "HA", 'd'),
+                listed("ha", "HA", 'b', "h1"),
+                // A channel only WBPP has a stack of.
+                wbpp("oiii", "OIII", 'e'),
+            ] },
+        ] });
+        let jobs = |wanted: bool| -> Vec<char> {
+            stacks_of_target(&both, 26, wanted)
+                .unwrap()
+                .1
+                .iter()
+                .map(|stack| stack.job.chars().next().unwrap())
+                .collect()
+        };
+        // PSF Guard's, and the one channel only WBPP has.
+        assert_eq!(jobs(false), ['a', 'b', 'e']);
+        assert_eq!(jobs(true), ['c', 'd', 'e']);
+
+        // What a picture was opened from is what it is opened from again.
+        let folder = tempfile::tempdir().unwrap();
+        assert!(!kept_from_wbpp(folder.path()));
+        let listed_from = |wanted: bool| {
+            let (_, stacks) = stacks_of_target(&both, 26, wanted).unwrap();
+            let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
+            std::fs::write(
+                folder.path().join(SOURCES_FILE),
+                serde_json::to_string(&records).unwrap(),
+            )
+            .unwrap();
+        };
+        // A folder kept before the choice was recorded: WBPP's when every
+        // stack is WBPP's. PSF Guard's stacks with the one channel only
+        // WBPP has stay PSF Guard's.
+        listed_from(false);
+        assert!(!kept_from_wbpp(folder.path()));
+        listed_from(true);
+        assert!(kept_from_wbpp(folder.path()));
+        // The recorded choice wins.
+        keep_maker(folder.path(), false).unwrap();
+        assert!(!kept_from_wbpp(folder.path()));
+        keep_maker(folder.path(), true).unwrap();
+        listed_from(false);
+        assert!(kept_from_wbpp(folder.path()));
     }
 
     #[test]
@@ -484,7 +631,7 @@ mod tests {
         let document = folder.path().join("m27.json");
         let sources = store.with_extension("sources");
         std::fs::create_dir_all(&sources).unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
         let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
         std::fs::write(
             sources.join(SOURCES_FILE),
@@ -502,7 +649,7 @@ mod tests {
         // One stack built again: its revision differs.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
-        let (_, newer) = stacks_of_target(&rebuilt, 7).unwrap();
+        let (_, newer) = stacks_of_target(&rebuilt, 7, false).unwrap();
         assert!(!opens_as_it_is(&kept, &newer, &store, &document));
         // A channel added on the server.
         let mut more = catalog();
@@ -510,7 +657,7 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(listed("oiii", "OIII", 'd', "o1"));
-        let (_, wider) = stacks_of_target(&more, 7).unwrap();
+        let (_, wider) = stacks_of_target(&more, 7, false).unwrap();
         assert!(!opens_as_it_is(&kept, &wider, &store, &document));
         // A folder with no list keeps nothing.
         assert!(kept_identities(folder.path()).is_empty());
@@ -532,7 +679,7 @@ mod tests {
             .unwrap();
         };
         // The picture was prepared from the first builds.
-        let (_, first) = stacks_of_target(&catalog(), 7).unwrap();
+        let (_, first) = stacks_of_target(&catalog(), 7, false).unwrap();
         list(&first);
         for file in [&store, &store.with_extension("prepared.json"), &document] {
             std::fs::write(file, b"{}").unwrap();
@@ -546,7 +693,7 @@ mod tests {
         // made from the first builds.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
-        let (_, second) = stacks_of_target(&rebuilt, 7).unwrap();
+        let (_, second) = stacks_of_target(&rebuilt, 7, false).unwrap();
         list(&second);
         assert_eq!(
             kept_identities(&sources)[1],
@@ -568,7 +715,7 @@ mod tests {
         let store = folder.path().join("m27.pgtiles");
         let sources = store.with_extension("sources");
         std::fs::create_dir_all(&sources).unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
         let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
         let list = sources.join(SOURCES_FILE);
         std::fs::write(&list, serde_json::to_string(&records).unwrap()).unwrap();
@@ -598,7 +745,7 @@ mod tests {
     #[test]
     fn a_stack_another_picture_holds_is_taken_from_it() {
         let folder = tempfile::tempdir().unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
         let first = folder.path().join("one.sources");
         let second = folder.path().join("two.sources");
         std::fs::create_dir_all(&first).unwrap();
@@ -618,7 +765,7 @@ mod tests {
         // Another build of the stack is not the same file.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][0]["artifact_revision"] = json!("r2");
-        let (_, newer) = stacks_of_target(&rebuilt, 7).unwrap();
+        let (_, newer) = stacks_of_target(&rebuilt, 7, false).unwrap();
         assert_eq!(kept_elsewhere(&second, &newer[0]), None);
         share_file(
             &first.join(stacks[0].file()),

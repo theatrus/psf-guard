@@ -117,17 +117,20 @@ pub enum ExportFormat {
     Xisf,
     /// AVIF as HDR, Rec. 2020 with PQ.
     Avif,
+    /// JPEG at 8 bits, in sRGB; an HDR picture's has a gain map.
+    Jpeg,
 }
 
 impl ExportFormat {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Tiff,
         Self::Tiff32,
         Self::Png,
         Self::Fits,
         Self::Xisf,
         Self::Avif,
+        Self::Jpeg,
     ];
 
     /// The extension of the file, which picks its writer.
@@ -138,6 +141,7 @@ impl ExportFormat {
             Self::Fits => "fits",
             Self::Xisf => "xisf",
             Self::Avif => "avif",
+            Self::Jpeg => "jpg",
         }
     }
 
@@ -150,6 +154,7 @@ impl ExportFormat {
             Self::Fits => "fits",
             Self::Xisf => "xisf",
             Self::Avif => "avif",
+            Self::Jpeg => "jpeg",
         }
     }
 
@@ -160,6 +165,7 @@ impl ExportFormat {
             Self::Fits => "application/fits",
             Self::Xisf => "application/octet-stream",
             Self::Avif => "image/avif",
+            Self::Jpeg => "image/jpeg",
         }
     }
 
@@ -175,6 +181,11 @@ impl ExportFormat {
             Self::Png => Some(
                 "The file is in sRGB and has no color profile. PSF Studio's own PNG \
                  export is in Display P3.",
+            ),
+            Self::Jpeg => Some(
+                "The file is in sRGB and has no color profile. PSF Studio's own JPEG \
+                 export is in Display P3. An HDR picture's JPEG has a gain map, which an \
+                 HDR display shows its highlights with.",
             ),
             Self::Fits | Self::Xisf | Self::Avif => None,
         }
@@ -351,9 +362,17 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
         let found = match exact {
             Some(source) => source,
             None => {
-                let mut same_filter = candidates
-                    .iter()
-                    .filter(|source| source.filter_name == fingerprint.filter_name);
+                // The filter's current stack, when the build the picture
+                // was made from is gone. Where the filter has a stack PSF
+                // Guard made and a stack WBPP made, PSF Guard's is taken,
+                // as PSF Studio opens a target.
+                let of_filter = || {
+                    candidates
+                        .iter()
+                        .filter(|source| source.filter_name == fingerprint.filter_name)
+                };
+                let own = of_filter().any(|source| !source.wbpp);
+                let mut same_filter = of_filter().filter(|source| !own || !source.wbpp);
                 match (same_filter.next(), same_filter.next()) {
                     (Some(source), None) => source,
                     _ => return Err(gone(&fingerprint.filter_name)),

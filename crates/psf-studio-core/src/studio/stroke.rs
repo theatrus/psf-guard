@@ -128,9 +128,148 @@ impl Stroke {
     }
 }
 
-/// A mask painted by hand: strokes applied in order.
+/// The shape of a gradient of a painted mask.
+///
+/// Points and lengths are in document pixels at full resolution, as a
+/// stroke's are.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "shape", rename_all = "kebab-case")]
+pub enum GradientShape {
+    /// The gradient covers nothing before the line through `start`,
+    /// everything past the line through `end`, and rises between them.
+    /// Both lines are at right angles to the segment from `start` to `end`.
+    Linear { start: [f32; 2], end: [f32; 2] },
+    /// The gradient covers the inside of an ellipse in full and falls to
+    /// nothing at its edge.
+    Radial {
+        center: [f32; 2],
+        /// The ellipse's half-widths along its first and second axis.
+        radii: [f32; 2],
+        /// The angle of the first axis from the x axis, in radians,
+        /// turning from x toward y.
+        #[serde(default)]
+        rotation: f32,
+        /// The share of each radius the coverage falls over, from 0 (a
+        /// hard edge) to 1 (falling all the way from the center).
+        feather: f32,
+        /// Whether the gradient covers outside the ellipse, not inside it.
+        #[serde(default)]
+        inverted: bool,
+    },
+}
+
+/// A gradient of a painted mask: a shape, and whether it adds to the mask
+/// or takes away from it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskGradient {
+    #[serde(flatten)]
+    pub shape: GradientShape,
+    /// Whether the gradient adds or subtracts.
+    pub mode: StrokeMode,
+    /// How strongly the gradient applies, from 0 to 1.
+    pub opacity: f32,
+}
+
+impl MaskGradient {
+    /// A linear gradient from `start` to `end` that adds at full strength.
+    pub fn linear(start: [f32; 2], end: [f32; 2]) -> Self {
+        Self {
+            shape: GradientShape::Linear { start, end },
+            mode: StrokeMode::Add,
+            opacity: 1.0,
+        }
+    }
+
+    /// A radial gradient inside the ellipse of `radii` around `center`,
+    /// falling over half of each radius, that adds at full strength.
+    pub fn radial(center: [f32; 2], radii: [f32; 2]) -> Self {
+        Self {
+            shape: GradientShape::Radial {
+                center,
+                radii,
+                rotation: 0.0,
+                feather: 0.5,
+                inverted: false,
+            },
+            mode: StrokeMode::Add,
+            opacity: 1.0,
+        }
+    }
+
+    /// The gradient as the part of a mask Seiza draws: the shape with a
+    /// smooth rise. At full strength, with the coverage `c`, it adds to a
+    /// mask `m` as `1 - (1 - m)(1 - c)` or takes away as `m (1 - c)`. At
+    /// a lower strength it raises the mask to the strength times `c`, or
+    /// lowers it to 1 less that, as a stroke with a strength does.
+    pub fn part(&self) -> seiza_compose::picture::MaskPart {
+        use seiza_compose::picture::{
+            GradientEasing, LinearGradient, RadialGradient, SegmentBlend,
+        };
+        let opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let (value, blend) = match self.mode {
+            StrokeMode::Add if opacity >= 1.0 => (1.0, SegmentBlend::Toward),
+            StrokeMode::Subtract if opacity >= 1.0 => (0.0, SegmentBlend::Toward),
+            StrokeMode::Add => (opacity, SegmentBlend::Raise),
+            StrokeMode::Subtract => (1.0 - opacity, SegmentBlend::Lower),
+        };
+        let easing = GradientEasing::Smooth;
+        match self.shape {
+            GradientShape::Linear { start, end } => LinearGradient {
+                start,
+                end,
+                easing,
+                value,
+                blend,
+            }
+            .into(),
+            GradientShape::Radial {
+                center,
+                radii,
+                rotation,
+                feather,
+                inverted,
+            } => RadialGradient {
+                center,
+                radii,
+                rotation,
+                feather,
+                inverted,
+                easing,
+                value,
+                blend,
+            }
+            .into(),
+        }
+    }
+
+    /// Draws the gradient onto mask values for `region` at `level`.
+    fn draw(&self, values: &mut [f32], region: Region, level: u8) {
+        let part = self.part();
+        for y in 0..region.height {
+            // Seiza's points have the pixel (x, y) centered on
+            // (x + 0.5, y + 0.5).
+            let document_y = document_coordinate(region.y + y, level) + 0.5;
+            for x in 0..region.width {
+                let at = [document_coordinate(region.x + x, level) + 0.5, document_y];
+                let index = y * region.width + x;
+                values[index] = part.painted(values[index], part.coverage(at));
+            }
+        }
+    }
+}
+
+/// A mask painted by hand: gradients, then strokes applied in order over
+/// them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PaintedMask {
+    /// The gradients, oldest first. They are drawn before the strokes, so
+    /// a stroke adds to a gradient or erases part of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gradients: Vec<MaskGradient>,
     /// The strokes, oldest first.
     pub strokes: Vec<Stroke>,
     /// How far each stroke's edge is softened, in document pixels: the
@@ -144,6 +283,11 @@ fn is_zero(value: &f32) -> bool {
 }
 
 impl PaintedMask {
+    /// Whether the mask has neither a gradient nor a stroke.
+    pub fn is_empty(&self) -> bool {
+        self.gradients.is_empty() && self.strokes.is_empty()
+    }
+
     /// The strokes as they are drawn: with the mask's blur.
     pub fn drawn_strokes(&self) -> impl Iterator<Item = Stroke> + '_ {
         self.strokes.iter().map(|stroke| stroke.blurred(self.blur))
@@ -172,6 +316,9 @@ impl Stroke {
 impl MaskSource for PaintedMask {
     fn mask(&self, region: Region, level: u8) -> Result<Mask, StudioError> {
         let mut values = vec![0.0; region.width * region.height];
+        for gradient in &self.gradients {
+            gradient.draw(&mut values, region, level);
+        }
         for stroke in self.drawn_strokes() {
             stroke.draw(&mut values, region, level);
         }

@@ -143,6 +143,16 @@ impl Server {
                 stack.job_id
             );
         }
+        // A channel with a stack PSF Guard made and a stack WBPP made
+        // opens from PSF Guard's, as PSF Studio does by default.
+        let own_roles: Vec<_> = stacks
+            .iter()
+            .filter(|stack| !stack.wbpp)
+            .map(|stack| stack.role)
+            .collect();
+        let stacks = stacks
+            .into_iter()
+            .filter(|stack| !stack.wbpp || !own_roles.contains(&stack.role));
         let mut one_each: Vec<StackColorSource> = Vec::new();
         for stack in stacks {
             if one_each.iter().any(|kept| kept.role == stack.role) {

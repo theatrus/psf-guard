@@ -113,12 +113,14 @@
     "Saturation",
     "Green reduction",
     "Output stretch",
+    "White balance",
     "Tone and color",
     "Tone curve",
     "Color mixer",
     "Color grading",
     "Multiscale HDR",
-    "HDR to SDR"
+    "HDR to SDR",
+    "Unsharp mask"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [
@@ -3145,6 +3147,87 @@
           "kind": "choice",
           "label": "Applies to",
           "path": "channels"
+        }
+      ]
+    },
+    "Unsharp mask": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "amount",
+          "kind": "slider",
+          "label": "Amount",
+          "max": 4.0,
+          "min": 0.0,
+          "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 1,
+          "id": "radius",
+          "kind": "slider",
+          "label": "Radius",
+          "max": 8.0,
+          "min": 0.5,
+          "path": "radius",
+          "signed": false,
+          "step": 0.1,
+          "unit": "px"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 3,
+          "id": "threshold",
+          "kind": "slider",
+          "label": "Threshold",
+          "max": 0.2,
+          "min": 0.0,
+          "path": "threshold",
+          "signed": false,
+          "step": 0.001
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "masking",
+          "kind": "slider",
+          "label": "Masking",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "masking",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
+    "White balance": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "temperature",
+          "kind": "slider",
+          "label": "Temperature",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "temperature",
+          "signed": true,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "tint",
+          "kind": "slider",
+          "label": "Tint",
+          "max": 1.0,
+          "min": -1.0,
+          "path": "tint",
+          "signed": true,
+          "step": 0.01
         }
       ]
     }

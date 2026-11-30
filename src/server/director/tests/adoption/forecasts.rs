@@ -611,14 +611,28 @@ async fn met_norway_s_not_modified_keeps_the_hours_and_when_they_arrived() {
         store.save_site_forecast(&kept).unwrap();
     }
     let before = forecast(&a, site).await["forecast"].clone();
-    let (status, checked) = call(
-        &a.f.app,
-        "POST",
-        &format!("/sites/{site}/forecast/refresh"),
-        Value::Null,
-        None,
-    )
-    .await;
+    // The fetch that saving the site started stores its forecast before it
+    // lets go of its turn, so Fetch now can find it still running: it is
+    // asked again until that fetch has ended.
+    let mut asked = 0;
+    let (status, checked) = loop {
+        let answer = call(
+            &a.f.app,
+            "POST",
+            &format!("/sites/{site}/forecast/refresh"),
+            Value::Null,
+            None,
+        )
+        .await;
+        let busy = answer.1["error"]
+            .as_str()
+            .is_some_and(|error| error.starts_with("PSF Guard is already refreshing"));
+        asked += 1;
+        if !busy || asked == 500 {
+            break answer;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
     assert_eq!(status, StatusCode::OK, "{checked}");
     let after = &checked["data"]["forecast"];
     assert_eq!(after["hours"], before["hours"]);

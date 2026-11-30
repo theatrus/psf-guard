@@ -91,6 +91,8 @@ enum Tool {
     Crop,
     /// Draws a region the selected background extraction keeps out.
     Protect,
+    /// Draws a gradient of the selected row's painted mask.
+    Gradient,
 }
 
 /// A slider in a pane.
@@ -180,6 +182,9 @@ enum SliderId {
     CropRatioHeight,
     /// How far the selected painted mask's strokes are softened.
     MaskBlur,
+    /// The feather of a radial gradient of the selected row's mask, by the
+    /// gradient's place in the mask.
+    GradientFeather(usize),
     /// The hue of one layer, by its place in the stack, in the palette's
     /// list of tones.
     ToneHue(usize),
@@ -1343,6 +1348,12 @@ pub struct Studio {
     crop_seen: Option<crate::studio_model::CropRecord>,
     /// Where a protected region being drawn is centred.
     protect_from: Option<[f64; 2]>,
+    /// Where a gradient being drawn was pressed.
+    gradient_from: Option<[f64; 2]>,
+    /// Whether the Gradient tool draws a radial gradient, not a linear one.
+    gradient_radial: bool,
+    /// Whether the Gradient tool's gradients take away from the mask.
+    gradient_removes: bool,
     /// Whether the canvas shows the final picture while a mask is selected,
     /// in place of the mask itself.
     mask_shows_picture: bool,
@@ -1447,6 +1458,9 @@ pub struct Studio {
     rename_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
+    /// Whether a JPEG of an HDR picture is exported as its SDR rendition
+    /// alone, with no gain map.
+    jpeg_sdr_only: bool,
     /// The export's format, by extension; `None` is AVIF for an HDR picture
     /// and TIFF otherwise.
     export_format: Option<&'static str>,
@@ -1867,6 +1881,9 @@ impl Studio {
             crop_fit_wanted: false,
             crop_seen: None,
             protect_from: None,
+            gradient_from: None,
+            gradient_radial: false,
+            gradient_removes: false,
             mask_shows_picture: false,
             wipe: 0.5,
             split: Split::WithPicture,
@@ -1913,6 +1930,7 @@ impl Studio {
             settings: settings::Settings::new(),
             rename_focus: None,
             tiff_float: false,
+            jpeg_sdr_only: false,
             export_format: None,
             last_headroom: crate::tone_step::DEFAULT_HEADROOM,
             view_stretch: panes::new_stretch("auto-mtf"),
@@ -2094,6 +2112,12 @@ impl Studio {
             }
             return;
         }
+        if self.tool == Tool::Gradient {
+            if self.gradient_target().is_some() {
+                self.gradient_from = Some(self.to_document(event.position));
+            }
+            return;
+        }
         let picks = self.tool == Tool::Heal && self.heal_pick.take().is_some();
         if self.tool == Tool::Heal && (event.modifiers.alt || picks) {
             // Option-click, or a click after Pick a point: where the next
@@ -2205,6 +2229,20 @@ impl Studio {
                     cx.notify();
                     return;
                 }
+                // The gradient being drawn shows as its guides, with the
+                // mask's others.
+                if let (Tool::Gradient, Some(pressed)) = (tool, self.gradient_from) {
+                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+                    let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
+                    let outlines = self.gradient_outlines_with(pressed, to, line);
+                    self.canvas.edit(|canvas| {
+                        canvas.strokes_replaced += 1;
+                        canvas.strokes = outlines;
+                    });
+                    self.drag = Some(Drag::Canvas(event.position));
+                    cx.notify();
+                    return;
+                }
                 // The crop frame is resized, moved or turned.
                 if tool == Tool::Crop {
                     self.crop_drag(to);
@@ -2219,7 +2257,7 @@ impl Studio {
                     }
                     // The canvas shows a stroke as mask coverage while it is
                     // drawn, for the brush and for healing alike.
-                    Tool::Crop | Tool::Protect => {}
+                    Tool::Crop | Tool::Protect | Tool::Gradient => {}
                     Tool::Brush | Tool::Heal => canvas.strokes.push(Segment {
                         from: [from[0] as f32, from[1] as f32],
                         to: [to[0] as f32, to[1] as f32],
@@ -2250,6 +2288,13 @@ impl Studio {
         if let Some(center) = self.protect_from.take() {
             let edge = self.to_document(event.position);
             self.add_protected_ellipse(center, edge);
+            self.refresh_canvas();
+            cx.notify();
+            return;
+        }
+        if let Some(pressed) = self.gradient_from.take() {
+            let released = self.to_document(event.position);
+            self.add_drawn_gradient(pressed, released);
             self.refresh_canvas();
             cx.notify();
             return;
@@ -2745,6 +2790,8 @@ mod export;
 mod eyedropper;
 #[path = "file_layers.rs"]
 mod file_layers;
+#[path = "gradient.rs"]
+mod gradient;
 #[path = "heal.rs"]
 mod heal;
 #[path = "history.rs"]
