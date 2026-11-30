@@ -8,6 +8,7 @@ import StackColorProcessingControls from '../StackColorProcessingControls';
 import StackStretchControls from '../StackStretchControls';
 import { calibrationOutdated } from '../stackCalibrationStale';
 import StackColorCalibrationLine from '../StackColorCalibrationLine';
+import ColorCalibrationSwitch from '../ColorCalibrationSwitch';
 import { defaultColorProcessing } from '../stackColorProcessing';
 import { colorSetupForRoles } from '../processingSetups';
 import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from '../../utils/settingsIntent';
@@ -114,6 +115,30 @@ describe('Color calibration switch', () => {
   });
 });
 
+describe('Color calibration switch of a one-shot-color stack', () => {
+  it('offers the color sensors and no filters', async () => {
+    const onChange = vi.fn();
+    render(<ColorCalibrationSwitch oneShotColor calibration={null} disabled={false} onChange={onChange} />);
+    expect(screen.queryByLabelText('Filters')).not.toBeInTheDocument();
+    const sensor = screen.getByLabelText('Sensor');
+    expect(sensor).toHaveValue('auto');
+    expect(screen.getByRole('option', { name: 'Sony IMX571 color (ASI2600MC, QHY268C)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Sony IMX571 (ASI2600MM, QHY268M)' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(sensor, 'sony_imx294_color');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ sensor: 'sony_imx294_color' }));
+  });
+
+  it('shows a mono sensor saved on a color stack as from the camera', () => {
+    render(<ColorCalibrationSwitch
+      oneShotColor
+      calibration={{ enabled: true, neutralize_background: true, white_reference: 'solar', sensor: 'sony_imx571' }}
+      disabled={false}
+      onChange={vi.fn()}
+    />);
+    expect(screen.getByLabelText('Sensor')).toHaveValue('auto');
+  });
+});
+
 describe('StackColorCalibrationLine', () => {
   const fit = { intercept: 0, slope: 0, scatter: 0.02, stars: 143 };
   const calibrated: StackColorCalibrationOutcome = {
@@ -143,6 +168,15 @@ describe('StackColorCalibrationLine', () => {
     }} />);
     expect(screen.getByText(
       'Calibrated on 143 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · measured before star removal',
+    )).toBeInTheDocument();
+  });
+
+  it('says how many stars their Gaia spectra predicted', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, model: 'spectral', stars_with_spectra: 120,
+    }} />);
+    expect(screen.getByText(
+      'Calibrated on 143 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · 120 stars from their Gaia spectra',
     )).toBeInTheDocument();
   });
 

@@ -53,6 +53,11 @@ pub struct StackColorCalibrationBasis {
     /// sensor is found from the camera; absent without a filter set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensor: Option<psf_studio_core::calibration::CalibrationSensor>,
+    /// The Gaia XP spectra fetched for any field, by file name and size,
+    /// when the calibration predicts through curves: a field fetched since
+    /// makes the calibration out of date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaia_spectra: Option<String>,
 }
 
 /// How Gaia stars reach the composition grid: its pixel solve and layout.
@@ -73,6 +78,26 @@ pub(super) struct ColorCalibrationPlan {
     pub(super) placement: Result<StarPlacement, StackColorCalibrationSkip>,
 }
 
+/// The fields of Gaia XP spectra fetched so far, by file name and size;
+/// `None` before any is.
+fn gaia_spectra_fingerprint() -> Option<String> {
+    let files =
+        psf_studio_core::gaia_spectra::field_files(&psf_studio_core::gaia_spectra::spectra_dir());
+    if files.is_empty() {
+        return None;
+    }
+    let mut hasher = Sha256::new();
+    for (name, bytes) in files {
+        hasher.update(name.as_bytes());
+        hasher.update(bytes.to_le_bytes());
+    }
+    let mut fingerprint = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        write!(&mut fingerprint, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    Some(fingerprint)
+}
+
 /// Plan the calibration of a composition registered to `reference`'s grid.
 pub(super) fn plan(
     settings: StackColorCalibration,
@@ -89,8 +114,11 @@ pub(super) fn plan(
         solution_fingerprint,
         catalog: catalog.clone(),
         compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
-        sensor: (settings.filters != psf_studio_core::calibration::CalibrationFilters::None)
-            .then_some(settings.sensor),
+        sensor: settings.uses_curves().then_some(settings.sensor),
+        gaia_spectra: settings
+            .uses_curves()
+            .then(gaia_spectra_fingerprint)
+            .flatten(),
     };
     let placement = match (solution, orientation) {
         (None, Some(orientation)) if super::canvas_astrometry::is_mosaic(Some(orientation)) => {
@@ -164,6 +192,9 @@ pub struct StackCalibrationSource {
     pub(super) orientation: Option<StackSkyOrientation>,
     pub(super) solution: Option<AstrometrySolutionResponse>,
     pub(super) catalog: Option<AstrometryCatalogFileSignature>,
+    /// The camera the reference frame's FITS file names, which gives a
+    /// color sensor's curves.
+    pub(super) camera: Option<String>,
 }
 
 impl StackCalibrationSource {
@@ -177,16 +208,27 @@ impl StackCalibrationSource {
             catalog: self.catalog.clone(),
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
             sensor: None,
+            gaia_spectra: None,
         }
     }
 
     pub(super) fn plan(&self, settings: StackColorCalibration) -> ColorCalibrationPlan {
-        // A color camera's Bayer filters are not curves PSF Guard has: its
-        // stars' colors are fitted, whatever filters the settings name.
+        // A color camera has no filter set: when PSF Guard knows its
+        // sensor, the sensor's red, green and blue pixels are the curves;
+        // otherwise the stars' colors are fitted.
         let settings = StackColorCalibration {
             filters: psf_studio_core::calibration::CalibrationFilters::None,
             narrowband: false,
             ..settings
+        }
+        .for_camera(self.camera.as_deref());
+        let settings = if settings.sensor.is_color() {
+            settings
+        } else {
+            StackColorCalibration {
+                sensor: psf_studio_core::calibration::CalibrationSensor::Auto,
+                ..settings
+            }
         };
         let mut plan = plan(
             settings,
@@ -327,11 +369,14 @@ pub(super) fn calibrate_stack(
         }
     };
     let mut calibrated = image.clone();
+    let options = plan
+        .settings
+        .options_for_rgb(&wcs, calibrated.width, calibrated.height);
     let outcome: StackColorCalibrationOutcome = seiza_compose::calibrate_color_image(
         &mut calibrated,
         Some(&wcs),
         GaiaColors::Catalog(&catalog),
-        &plan.settings.options(),
+        &options,
     )
     .into();
     if outcome.is_calibrated() {
@@ -460,6 +505,7 @@ pub(super) mod tests {
             orientation: Some(layout),
             solution: None,
             catalog: Some(signature),
+            camera: None,
         };
         let missing = current.plan(settings);
         assert_eq!(
@@ -619,6 +665,7 @@ pub(super) mod tests {
                 g,
                 bp_rp: Some(bp_rp),
                 ruwe: None,
+                source_id: None,
             });
         }
         let [red, green, blue] = data;
@@ -745,6 +792,7 @@ pub(super) mod tests {
             orientation: Some(orientation(1200, 1000)),
             solution: Some(solution),
             catalog: Some(signature),
+            camera: None,
         };
         let open = || Ok(std::sync::Arc::clone(&catalog));
         let (calibrated, outcome) = calibrate_stack(
@@ -841,6 +889,7 @@ pub(super) mod tests {
             orientation: Some(orientation(1000, 800)),
             solution: solved.then(tests::solution),
             catalog: catalog.map(signature),
+            camera: None,
         };
         let ready = source(true, Some(10));
         let recorded = ready.basis();

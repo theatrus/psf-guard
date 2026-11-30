@@ -523,15 +523,21 @@ pub(in crate::server::director::collaboration_auth) fn selected_rows(
     }
     Ok(found.into_iter().collect())
 }
+/// Whether a frame holds colour: three planes, or a Bayer pattern under
+/// `BAYERPAT` or `COLORTYP`, however it is written (`'RGGB'`, `RGGB` without
+/// quotes, `'rg gb'`).
 fn frame_is_colour(header: &seiza_image_io::FitsHeader) -> bool {
-    header
-        .cards
-        .iter()
-        .any(|(key, value)| match (key.as_str(), value) {
-            ("BAYERPAT", seiza_fits::HeaderValue::String(pattern)) => !pattern.trim().is_empty(),
-            ("NAXIS3", seiza_fits::HeaderValue::Integer(channels)) => *channels >= 3,
-            _ => false,
-        })
+    use seiza_fits::HeaderValue;
+    header.cards.iter().any(|(key, value)| match value {
+        HeaderValue::String(word) | HeaderValue::Raw(word) => {
+            seiza_fits::BAYER_KEYWORDS
+                .iter()
+                .any(|keyword| key.eq_ignore_ascii_case(keyword))
+                && seiza_fits::BayerPattern::parse(word).is_some()
+        }
+        HeaderValue::Integer(channels) => key == "NAXIS3" && *channels >= 3,
+        _ => false,
+    })
 }
 /// Find a conservative north-up square contained in every fresh TAN solution.
 /// Seiza owns the projection. A fixed one-percent margin keeps numerical and
@@ -705,9 +711,22 @@ mod tests {
         assert!(!frame_is_colour(&FitsHeader::default()));
         for (key, value) in [
             ("BAYERPAT", HeaderValue::String("RGGB".into())),
+            ("BAYERPAT", HeaderValue::Raw("rggb".into())),
+            ("BAYERPAT", HeaderValue::String("'GR BG'".into())),
+            ("COLORTYP", HeaderValue::String("BGGR".into())),
             ("NAXIS3", HeaderValue::Integer(3)),
         ] {
             assert!(frame_is_colour(&FitsHeader {
+                cards: vec![(key.into(), value)],
+                ..Default::default()
+            }));
+        }
+        for (key, value) in [
+            ("BAYERPAT", HeaderValue::String(" ".into())),
+            ("COLORTYP", HeaderValue::String("MONO".into())),
+            ("NAXIS3", HeaderValue::Integer(1)),
+        ] {
+            assert!(!frame_is_colour(&FitsHeader {
                 cards: vec![(key.into(), value)],
                 ..Default::default()
             }));

@@ -2237,9 +2237,7 @@ fn plan_color_calibration(
             .and_then(|analysis| analysis.solution)
     };
     // An automatic sensor is the reference frame's camera's.
-    let settings = if settings.filters != psf_studio_core::calibration::CalibrationFilters::None
-        && settings.sensor == psf_studio_core::calibration::CalibrationSensor::Auto
-    {
+    let settings = if settings.sensor == psf_studio_core::calibration::CalibrationSensor::Auto {
         settings.for_camera(
             reference_image_id
                 .and_then(|image_id| reference_camera(ctx, image_id))
@@ -2272,7 +2270,7 @@ fn plan_color_calibration(
 
 /// The camera a frame's FITS file names, read once per frame: the plan is
 /// made again each time a card checks whether it is out of date.
-fn reference_camera(
+pub(super) fn reference_camera(
     ctx: &crate::server::database_context::DatabaseContext,
     image_id: i32,
 ) -> Option<String> {
@@ -5308,10 +5306,10 @@ fn calibrate_and_stretch_composition(
             None
         }
     });
+    let options = settings.options_for_rgb(&wcs, image.width, image.height);
     let Some(stack) = stack else {
         let mut image = image;
-        let outcome =
-            seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &settings.options());
+        let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
         if outcome.calibration().is_some() {
             color_calibration::neutralize_clipped(&mut image, clipped.as_ref());
         }
@@ -5325,7 +5323,7 @@ fn calibrate_and_stretch_composition(
         image,
         Some(&wcs),
         gaia,
-        &settings.options(),
+        &options,
         &stack,
         clipped.as_ref(),
     )
@@ -10303,6 +10301,7 @@ mod tests {
             solution_fingerprint: Some("solve".into()),
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
             sensor: None,
+            gaia_spectra: None,
             catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
                 name: "gaia_photometry".into(),
                 path: "/catalogs/stars-gaia-photometry.bin".into(),

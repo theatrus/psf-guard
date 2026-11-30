@@ -15,6 +15,23 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- One-shot-color stacks from a Sony IMX571, IMX455, IMX585, IMX533 or IMX294
+  color camera (ASI2600MC, ASI6200MC, ASI585MC, ASI533MC, ASI294MC and their
+  QHY, Player One and ToupTek twins) are now calibrated through the sensor's
+  own red, green and blue curves. PSF Guard finds the sensor from the
+  camera's name, or you can choose it under **Sensor**. The ASI533MM is
+  known too.
+
+- Calibration through curves now models each star as the black body with
+  the star's Gaia color, which fits real stars more closely. Run
+  `psf-guard gaia-spectra --ra … --dec …` to fetch a field's Gaia XP
+  spectra; every later calibration of an image in that field predicts those
+  stars from their own spectra.
+
+- A Bayer pattern is now read however the FITS header writes it: in
+  lowercase, with spaces or without quotes, and under `COLORTYP` as well as
+  `BAYERPAT`.
+
 - In PSF Studio, you can reorder an input's steps, and the steps under
   **Stars and lines**: drag a step onto another step of the same input, or
   use **Move earlier** and **Move later**. Stretches now move among the

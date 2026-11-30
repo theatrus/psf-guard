@@ -42,6 +42,8 @@ pub mod calibration;
 pub mod catalog_install;
 pub mod channels;
 pub mod color;
+#[cfg(feature = "calibration")]
+pub mod gaia_spectra;
 pub mod image_io;
 pub mod image_steps;
 #[cfg(feature = "noise-model")]

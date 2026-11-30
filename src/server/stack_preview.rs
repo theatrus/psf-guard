@@ -2828,6 +2828,7 @@ fn osc_calibration_source(
         orientation,
         solution,
         catalog,
+        camera: reference_image_id.and_then(|image_id| color::reference_camera(ctx, image_id)),
     }
 }
 

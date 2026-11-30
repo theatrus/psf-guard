@@ -3047,10 +3047,16 @@ star's colors:
 - **Sensor** is **From the camera's name** by default: PSF Guard reads the
   camera from the reference frame's FITS header (`INSTRUME`) and knows the
   monochrome ZWO, QHY, Player One, ToupTek, Altair and Atik cameras with a
-  Sony IMX571, IMX455 or IMX585. Choose the sensor when the card says it is
-  not known; until then the stars' colors are fitted without curves. A color
-  camera's stack is always fitted without curves: PSF Guard has no curves
-  for its Bayer filters.
+  Sony IMX571, IMX455, IMX585 or IMX533. Choose the sensor when the card
+  says it is not known; until then the stars' colors are fitted without
+  curves.
+- A one-shot-color stack has no **Filters** choice. Its **Sensor** lists the
+  color sensors: the Sony IMX571, IMX455, IMX585, IMX533 and IMX294 of the
+  ZWO, QHY, Player One and ToupTek color cameras, found from the camera's
+  name by default. The sensor's own red, green and blue pixels are the
+  curves, behind a UV/IR-cut filter that passes 400 to 690 nm, as a
+  one-shot-color camera images through. A color camera PSF Guard does not
+  know is fitted without curves.
 
 Chroma publishes measured curves. Antlia, Astronomik and Baader publish
 charts, which Seiza digitized; their narrowband filters are modelled from
@@ -3059,10 +3065,39 @@ graphs. Checked against Siril's SPCC database, the Antlia, IMX585 and IMX571
 curves agree within about 1 % in the gains they give. Astronomik's and
 Baader's current charts differ from the older curves Siril holds by 4 to 6 nm
 at some edges, which moves the gains by 7 to 12 %; the charts match the
-makers' stated passbands.
+makers' stated passbands. The color sensors' curves are digitized from
+Player One's charts; the IMX571, IMX455, IMX533 and IMX294 curves predict
+star colors within 6 mmag of Siril's scans. Player One's current IMX585
+chart differs from the older one Siril scanned by up to 27 mmag.
 
-A star's spectrum is modelled as a black body at the temperature its Gaia
-color gives for a main sequence star. See Seiza's
+#### Star spectra
+
+A star is modelled as the black body whose BP−RP through Gaia's own
+passbands is the star's: it has the star's measured slope across the
+filters. On a field of 530 stars through Chroma RGB and an IMX571, this
+cuts the scatter of the stars about the fit by more than a third (red 0.039
+to 0.024 magnitudes, blue 0.034 to 0.022), compared with the black body at
+a main sequence star's temperature, which earlier releases used.
+
+Gaia also measured a low resolution spectrum (an XP spectrum) of 220 million
+stars. A star with one is predicted from its own spectrum, absorption bands
+included. Fetching a field's spectra is a separate action, because it
+downloads from GAVO's Gaia DR3 mirror:
+
+```bash
+psf-guard gaia-spectra --ra 348.90 --dec 60.17 --radius 1.3
+```
+
+PSF Guard keeps the spectra of every star down to G 14 (`--max-g`) within
+the radius in `gaia-xp`, in the folder that holds Seiza's catalogs. Every
+later calibration of an image inside that circle uses them, in PSF Guard's
+previews and in PSF Studio, and previews calibrated before are marked out of
+date. The card's calibration line then says how many stars their spectra
+predicted, as `120 stars from their Gaia spectra`. GAVO samples the
+spectra from 400 to 800 nm; beyond that each star continues as its black
+body. Gaia's data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
+
+See Seiza's
 [spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).
 
 #### Star removal before calibration

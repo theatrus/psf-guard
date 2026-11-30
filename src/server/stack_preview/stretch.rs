@@ -3637,6 +3637,7 @@ mod tests {
                     }),
                     solution: solved.then(solution),
                     catalog,
+                    camera: None,
                 }
             };
         async fn id(

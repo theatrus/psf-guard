@@ -349,21 +349,36 @@
             {
               "label": "Sony IMX585 (ASI585MM, Uranus-M)",
               "value": "sony_imx585"
+            },
+            {
+              "label": "Sony IMX533 (ASI533MM)",
+              "value": "sony_imx533"
+            },
+            {
+              "label": "Sony IMX571 color (ASI2600MC, QHY268C)",
+              "value": "sony_imx571_color"
+            },
+            {
+              "label": "Sony IMX455 color (ASI6200MC, QHY600C)",
+              "value": "sony_imx455_color"
+            },
+            {
+              "label": "Sony IMX585 color (ASI585MC, Uranus-C)",
+              "value": "sony_imx585_color"
+            },
+            {
+              "label": "Sony IMX533 color (ASI533MC, Saturn-C)",
+              "value": "sony_imx533_color"
+            },
+            {
+              "label": "Sony IMX294 color (ASI294MC, Artemis-C)",
+              "value": "sony_imx294_color"
             }
           ],
           "id": "sensor",
           "kind": "choice",
           "label": "Sensor",
-          "path": "sensor",
-          "shown_when": [
-            {
-              "any_of": [
-                "none"
-              ],
-              "id": "filters",
-              "when": "control_is_not"
-            }
-          ]
+          "path": "sensor"
         },
         {
           "id": "narrowband",

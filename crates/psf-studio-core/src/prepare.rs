@@ -65,6 +65,10 @@ pub enum Calibration {
         gains: [f32; 3],
         /// The Gaia stars behind the weaker of the two color fits.
         stars: usize,
+        /// Measured stars whose fetched Gaia XP spectra predicted their
+        /// colors, rather than black bodies.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        with_spectra: usize,
         /// The narrowband lines' calibration, when a person asked for it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lines: Option<LineCalibration>,
@@ -81,6 +85,10 @@ pub struct LineCalibration {
     pub gains: Vec<(StackColorRole, f32)>,
     /// The Gaia stars behind the weaker of the two fits.
     pub stars: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// What the report says of a narrowband calibration.
@@ -225,12 +233,19 @@ where
         Calibration::Done {
             gains,
             stars,
+            with_spectra,
             lines,
             ..
         } => {
             report(&format!(
-                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}",
-                gains[0], gains[2]
+                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}{}",
+                gains[0],
+                gains[2],
+                if *with_spectra > 0 {
+                    format!("; {with_spectra} stars predicted from their Gaia spectra")
+                } else {
+                    String::new()
+                }
             ));
             if let Some(lines) = lines {
                 report(&line_words(lines));
@@ -2655,6 +2670,7 @@ mod tests {
                 neutral_sky: false,
                 gains: [1.1, 1.0, 0.9],
                 stars: 12,
+                with_spectra: 0,
                 lines: None,
             }
         })

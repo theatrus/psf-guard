@@ -2062,7 +2062,17 @@ export interface StackColorCalibration {
   filters?: 'none' | 'chroma' | 'antlia' | 'astronomik' | 'baader' | 'chroma_sloan';
   /** The camera's sensor, for the filters' calibration: `auto` finds it
    *  from the camera the reference frame names. */
-  sensor?: 'auto' | 'sony_imx571' | 'sony_imx455' | 'sony_imx585';
+  sensor?:
+    | 'auto'
+    | 'sony_imx571'
+    | 'sony_imx455'
+    | 'sony_imx585'
+    | 'sony_imx533'
+    | 'sony_imx571_color'
+    | 'sony_imx455_color'
+    | 'sony_imx585_color'
+    | 'sony_imx533_color'
+    | 'sony_imx294_color';
   /** Calibrate H-alpha, OIII and SII too, in PSF Studio. Off by default. */
   narrowband?: boolean;
 }
@@ -2107,6 +2117,9 @@ export type StackColorCalibrationOutcome =
       measured_before_star_removal?: boolean;
       /** Why the chosen filters' curves were not used. */
       without_curves?: string;
+      /** Measured stars whose fetched Gaia XP spectra predicted their
+       *  colors, rather than black bodies. */
+      stars_with_spectra?: number;
     }
   | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
 

@@ -152,6 +152,19 @@ pub enum CalibrationSensor {
     SonyImx455,
     /// Sony IMX585, the sensor of the ASI585MM and Player One Uranus-M.
     SonyImx585,
+    /// Sony IMX533, the square sensor of the ASI533MM. Its pixels are the
+    /// IMX571's, so it takes the IMX571 curve.
+    SonyImx533,
+    /// The color IMX571 of the ASI2600MC and QHY268C.
+    SonyImx571Color,
+    /// The color IMX455 of the ASI6200MC and QHY600C.
+    SonyImx455Color,
+    /// The color IMX585 of the ASI585MC and Player One Uranus-C.
+    SonyImx585Color,
+    /// The color IMX533 of the ASI533MC and Player One Saturn-C.
+    SonyImx533Color,
+    /// The color IMX294 of the ASI294MC and Player One Artemis-C.
+    SonyImx294Color,
 }
 
 impl CalibrationSensor {
@@ -159,23 +172,78 @@ impl CalibrationSensor {
         *self == Self::default()
     }
 
-    /// Seiza's curve for the sensor; `None` for an [`Self::Auto`] not
-    /// resolved to a camera's sensor.
+    /// Seiza's curve for a monochrome sensor; `None` for a color sensor
+    /// and for an [`Self::Auto`] not resolved to a camera's sensor.
     fn curve(self) -> Option<&'static str> {
         match self {
-            Self::Auto => None,
-            Self::SonyImx571 => Some("sony-imx571"),
+            Self::SonyImx571 | Self::SonyImx533 => Some("sony-imx571"),
             Self::SonyImx455 => Some("sony-imx455"),
             Self::SonyImx585 => Some("sony-imx585"),
+            _ => None,
         }
+    }
+
+    /// The model of a color sensor, as Seiza's curves name it.
+    fn color_model(self) -> Option<&'static str> {
+        match self {
+            Self::SonyImx571Color => Some("imx571c"),
+            Self::SonyImx455Color => Some("imx455c"),
+            Self::SonyImx585Color => Some("imx585c"),
+            Self::SonyImx533Color => Some("imx533c"),
+            Self::SonyImx294Color => Some("imx294c"),
+            _ => None,
+        }
+    }
+
+    /// Whether the sensor has a Bayer filter of its own.
+    pub fn is_color(self) -> bool {
+        self.color_model().is_some()
+    }
+
+    /// The passband of a color sensor's `role` pixels: their response
+    /// behind a UV/IR-cut filter, which a one-shot-color camera images
+    /// through.
+    fn color_passband(self, role: StackColorRole) -> Option<seiza_compose::spectral::Passband> {
+        use seiza_compose::spectral::{Curve, Passband};
+        let channel = match role {
+            StackColorRole::Red => "red",
+            StackColorRole::Green => "green",
+            StackColorRole::Blue => "blue",
+            _ => return None,
+        };
+        Some(Passband {
+            filter: Curve::named("uv-ir-cut")?,
+            sensor: Curve::named(&format!("sony-{}-{channel}", self.color_model()?))?,
+            line_nm: None,
+        })
     }
 }
 
-/// Monochrome cameras by the name their FITS files give the camera
-/// (`INSTRUME`), and their sensors. A name matches when it holds the
-/// model, ignoring case, spaces, hyphens and underscores. Color cameras are
-/// not here: their Bayer filters are not curves PSF Guard has.
-const CAMERA_SENSORS: [(&str, CalibrationSensor); 20] = [
+/// Cameras by the name their FITS files give the camera (`INSTRUME`), and
+/// their sensors. A name matches when it holds the model, ignoring case,
+/// spaces, hyphens and underscores. Color models come first, so that a
+/// color camera named after its mono model, as "Apx26 Color", is not taken
+/// for the mono one.
+const CAMERA_SENSORS: [(&str, CalibrationSensor); 40] = [
+    ("ASI2600MC", CalibrationSensor::SonyImx571Color),
+    ("QHY268C", CalibrationSensor::SonyImx571Color),
+    ("POSEIDONC", CalibrationSensor::SonyImx571Color),
+    ("ATR2600C", CalibrationSensor::SonyImx571Color),
+    ("ATR3CMOS26000KPA", CalibrationSensor::SonyImx571Color),
+    ("ASI6200MC", CalibrationSensor::SonyImx455Color),
+    ("QHY600C", CalibrationSensor::SonyImx455Color),
+    ("ZEUS455C", CalibrationSensor::SonyImx455Color),
+    ("ZEUSC", CalibrationSensor::SonyImx455Color),
+    ("ASI585MC", CalibrationSensor::SonyImx585Color),
+    ("QHY585C", CalibrationSensor::SonyImx585Color),
+    ("URANUSC", CalibrationSensor::SonyImx585Color),
+    ("ATR585C", CalibrationSensor::SonyImx585Color),
+    ("ASI533MC", CalibrationSensor::SonyImx533Color),
+    ("QHY533C", CalibrationSensor::SonyImx533Color),
+    ("SATURNC", CalibrationSensor::SonyImx533Color),
+    ("ASI294MC", CalibrationSensor::SonyImx294Color),
+    ("QHY294C", CalibrationSensor::SonyImx294Color),
+    ("ARTEMISC", CalibrationSensor::SonyImx294Color),
     ("ASI2600MM", CalibrationSensor::SonyImx571),
     ("QHY268M", CalibrationSensor::SonyImx571),
     ("POSEIDONM", CalibrationSensor::SonyImx571),
@@ -195,26 +263,25 @@ const CAMERA_SENSORS: [(&str, CalibrationSensor); 20] = [
     ("QHY585M", CalibrationSensor::SonyImx585),
     ("URANUSM", CalibrationSensor::SonyImx585),
     ("ATR585M", CalibrationSensor::SonyImx585),
-    ("ATR3CMOS08300KMA", CalibrationSensor::SonyImx585),
+    ("ASI533MM", CalibrationSensor::SonyImx533),
+    ("SATURNM", CalibrationSensor::SonyImx533),
 ];
 
-/// The sensor of a monochrome camera, by the name its FITS files give it,
-/// such as `ZWO ASI2600MM Pro`. `None` for a camera PSF Guard does not
-/// know, and for a color camera.
+/// The sensor of a camera, by the name its FITS files give it, such as
+/// `ZWO ASI2600MM Pro`. `None` for a camera PSF Guard does not know, and
+/// for a color camera named only after its mono model, as "Apx26 Color".
 pub fn sensor_of_camera(camera: &str) -> Option<CalibrationSensor> {
     let squeezed: String = camera
         .chars()
         .filter(|c| !matches!(c, ' ' | '-' | '_'))
         .flat_map(char::to_uppercase)
         .collect();
-    // A color version named after its mono model, as "Apx26 Color".
-    if squeezed.contains("COLOR") || squeezed.contains("COLOUR") {
-        return None;
-    }
-    CAMERA_SENSORS
+    let sensor = CAMERA_SENSORS
         .iter()
         .find(|(model, _)| squeezed.contains(model))
-        .map(|(_, sensor)| *sensor)
+        .map(|(_, sensor)| *sensor)?;
+    let says_color = squeezed.contains("COLOR") || squeezed.contains("COLOUR");
+    (sensor.is_color() || !says_color).then_some(sensor)
 }
 
 /// The wavelength in nanometres of the emission line a narrowband role's
@@ -265,12 +332,20 @@ impl StackColorCalibration {
         }
     }
 
+    /// Whether the calibration predicts the stars' colors through curves:
+    /// a filter set and a known sensor, or a known color sensor.
+    pub fn uses_curves(&self) -> bool {
+        self.options().spectral.is_some()
+    }
+
     /// Why the settings' curves cannot be used, when a filter set is chosen
     /// and the sensor is not known: the calibration then fits the stars'
     /// colors without curves.
     pub fn curves_unavailable(&self) -> Option<&'static str> {
-        (self.filters != CalibrationFilters::None && self.sensor.curve().is_none())
-            .then_some("the camera's sensor is not known; choose it under Sensor")
+        (self.filters != CalibrationFilters::None
+            && self.sensor.curve().is_none()
+            && !self.sensor.is_color())
+        .then_some("the camera's sensor is not known; choose it under Sensor")
     }
 
     /// The settings as Seiza takes them, for red, green and blue.
@@ -282,13 +357,54 @@ impl StackColorCalibration {
         ])
     }
 
+    /// [`Self::options_for`] for a `width` × `height` image solved by
+    /// `wcs`: with the Gaia XP spectra fetched for its field, when the
+    /// calibration predicts through curves.
+    pub fn options_for_image(
+        &self,
+        roles: [StackColorRole; 3],
+        wcs: &seiza::Wcs,
+        width: usize,
+        height: usize,
+    ) -> ColorCalibrationOptions {
+        let mut options = self.options_for(roles);
+        if options.spectral.is_some() {
+            options.star_spectra = crate::gaia_spectra::spectra_for(wcs, width, height);
+        }
+        options
+    }
+
+    /// [`Self::options_for_image`] for red, green and blue.
+    pub fn options_for_rgb(
+        &self,
+        wcs: &seiza::Wcs,
+        width: usize,
+        height: usize,
+    ) -> ColorCalibrationOptions {
+        self.options_for_image(
+            [
+                StackColorRole::Red,
+                StackColorRole::Green,
+                StackColorRole::Blue,
+            ],
+            wcs,
+            width,
+            height,
+        )
+    }
+
     /// The settings as Seiza takes them, for channels of `roles` in that
     /// order: with the filters' curves when the set has one for each role,
-    /// and for narrowband roles rendering lines of equal flux equal.
+    /// and for narrowband roles rendering lines of equal flux equal. A
+    /// color sensor's red, green and blue pixels are their own passbands,
+    /// with no filter set.
     pub fn options_for(&self, roles: [StackColorRole; 3]) -> ColorCalibrationOptions {
         use seiza_compose::spectral::{Curve, Passband, SpectralModel, SpectralWhite};
         let narrowband = roles.iter().all(|role| line_nm(*role).is_some());
         let passband = |role: StackColorRole| {
+            if self.sensor.is_color() {
+                return self.sensor.color_passband(role);
+            }
             Some(Passband {
                 filter: Curve::named(self.filters.curve(role)?)?,
                 sensor: Curve::named(self.sensor.curve()?)?,
@@ -303,6 +419,7 @@ impl StackColorCalibration {
                 } else {
                     SpectralWhite::Star
                 },
+                stars: Default::default(),
             }),
             _ => None,
         };
@@ -427,6 +544,14 @@ pub struct StackColorCalibrationReport {
     /// stars' colors were then fitted without them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub without_curves: Option<String>,
+    /// Measured stars whose colors their fetched Gaia XP spectra predicted,
+    /// rather than black bodies.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stars_with_spectra: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 fn is_photometric(model: &seiza_compose::ColorCalibrationModel) -> bool {
@@ -461,6 +586,7 @@ impl From<seiza_compose::ColorCalibrationOutcome> for StackColorCalibrationOutco
                     stretched_separately: false,
                     measured_before_star_removal: false,
                     without_curves: None,
+                    stars_with_spectra: calibration.stars_with_spectra,
                 })
             }
             seiza_compose::ColorCalibrationOutcome::Skipped(skip) => {
@@ -547,11 +673,12 @@ pub fn calibrate_roles(
             );
         }
     };
+    let options = settings.options_for_image(roles, wcs, rgb.width, rgb.height);
     let outcome = seiza_compose::calibrate_color_image(
         &mut rgb,
         Some(wcs),
         GaiaColors::Catalog(catalog),
-        &settings.options_for(roles),
+        &options,
     );
     let mut outcome: StackColorCalibrationOutcome = outcome.into();
     if let StackColorCalibrationOutcome::Calibrated(report) = &mut outcome {
@@ -1097,7 +1224,7 @@ pub fn calibrate_colors(
         );
         match (measured.outcome, measured.gains) {
             (StackColorCalibrationOutcome::Calibrated(report), Some(gains)) => {
-                Ok((gains, report.stars_used))
+                Ok((gains, report.stars_used, report.stars_with_spectra))
             }
             (StackColorCalibrationOutcome::Skipped(skip), _) => Err(skip.detail),
             (StackColorCalibrationOutcome::Calibrated(_), None) => {
@@ -1116,7 +1243,7 @@ pub fn calibrate_colors(
         (roles, measured)
     });
     let line_calibration = match &lines {
-        Some((roles, Ok((gains, stars)))) => {
+        Some((roles, Ok((gains, stars, _)))) => {
             let mut applied = Vec::new();
             for (role, gain) in roles.iter().zip(gains) {
                 // OIII measured twice is scaled once.
@@ -1133,7 +1260,7 @@ pub fn calibrate_colors(
         _ => None,
     };
     match rgb {
-        Some(Ok((gains, stars))) => {
+        Some(Ok((gains, stars, with_spectra))) => {
             for (role, gain) in RGB.into_iter().zip(gains) {
                 prepared.scale_channel(role, gain);
             }
@@ -1141,6 +1268,7 @@ pub fn calibrate_colors(
                 neutral_sky: settings.neutralize_background,
                 gains,
                 stars,
+                with_spectra,
                 lines: line_calibration,
             }
         }
@@ -1360,6 +1488,50 @@ mod tests {
     }
 
     #[test]
+    fn a_color_camera_s_pixels_are_its_passbands_without_filters() {
+        use CalibrationSensor::{
+            SonyImx294Color, SonyImx455Color, SonyImx533Color, SonyImx571Color, SonyImx585Color,
+        };
+        for (camera, sensor) in [
+            ("ZWO ASI2600MC Pro", SonyImx571Color),
+            ("ZWO ASI2600MC Duo", SonyImx571Color),
+            ("QHY268C", SonyImx571Color),
+            ("Poseidon-C Pro", SonyImx571Color),
+            ("ZWO ASI6200MC Pro", SonyImx455Color),
+            ("ZWO ASI585MC", SonyImx585Color),
+            ("Uranus-C", SonyImx585Color),
+            ("ZWO ASI533MC Pro", SonyImx533Color),
+            ("Saturn-C SQR", SonyImx533Color),
+            ("ZWO ASI294MC Pro", SonyImx294Color),
+            ("Artemis-C Pro", SonyImx294Color),
+        ] {
+            assert_eq!(sensor_of_camera(camera), Some(sensor), "{camera}");
+        }
+        // No filter set: the camera's own pixels give the curves.
+        let osc = StackColorCalibration::default().for_camera(Some("ZWO ASI2600MC Pro"));
+        assert_eq!(osc.sensor, SonyImx571Color);
+        assert!(osc.curves_unavailable().is_none());
+        let model = osc.options().spectral.unwrap();
+        model.validate().unwrap();
+        let named = |passband: &seiza_compose::spectral::Passband, name: &str| {
+            passband.sensor == seiza_compose::spectral::Curve::named(name).unwrap()
+                && passband.filter == seiza_compose::spectral::Curve::named("uv-ir-cut").unwrap()
+        };
+        assert!(named(&model.passbands[0], "sony-imx571c-red"));
+        assert!(named(&model.passbands[1], "sony-imx571c-green"));
+        assert!(named(&model.passbands[2], "sony-imx571c-blue"));
+        // A filter set chosen for a mono camera does not change a color one.
+        let with_filters = StackColorCalibration {
+            filters: CalibrationFilters::Chroma,
+            ..osc
+        };
+        assert_eq!(with_filters.options().spectral, Some(model));
+        // A mono camera without a filter set has no curves.
+        let mono = StackColorCalibration::default().for_camera(Some("ZWO ASI2600MM Pro"));
+        assert!(mono.options().spectral.is_none());
+    }
+
+    #[test]
     fn a_mono_camera_s_name_gives_its_sensor_and_auto_takes_it() {
         use CalibrationSensor::{Auto, SonyImx455, SonyImx571, SonyImx585};
         assert_eq!(sensor_of_camera("ZWO ASI2600MM Pro"), Some(SonyImx571));
@@ -1369,8 +1541,12 @@ mod tests {
         assert_eq!(sensor_of_camera("Zeus-M Pro"), Some(SonyImx455));
         assert_eq!(sensor_of_camera("ZWO ASI585MM Pro"), Some(SonyImx585));
         assert_eq!(sensor_of_camera("Uranus-M"), Some(SonyImx585));
-        // Color cameras and unknown ones have no sensor here.
-        assert_eq!(sensor_of_camera("ZWO ASI2600MC Pro"), None);
+        assert_eq!(
+            sensor_of_camera("ZWO ASI533MM Pro"),
+            Some(CalibrationSensor::SonyImx533)
+        );
+        // A color camera named after its mono model, and an unknown one,
+        // have no sensor here.
         assert_eq!(sensor_of_camera("Atik Apx26 Color"), None);
         assert_eq!(sensor_of_camera("Camera"), None);
 

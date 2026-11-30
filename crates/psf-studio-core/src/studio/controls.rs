@@ -896,9 +896,29 @@ fn color_calibration_controls() -> Vec<Control> {
                 ("sony_imx571", "Sony IMX571 (ASI2600MM, QHY268M)"),
                 ("sony_imx455", "Sony IMX455 (ASI6200MM, QHY600M)"),
                 ("sony_imx585", "Sony IMX585 (ASI585MM, Uranus-M)"),
+                ("sony_imx533", "Sony IMX533 (ASI533MM)"),
+                (
+                    "sony_imx571_color",
+                    "Sony IMX571 color (ASI2600MC, QHY268C)",
+                ),
+                (
+                    "sony_imx455_color",
+                    "Sony IMX455 color (ASI6200MC, QHY600C)",
+                ),
+                (
+                    "sony_imx585_color",
+                    "Sony IMX585 color (ASI585MC, Uranus-C)",
+                ),
+                (
+                    "sony_imx533_color",
+                    "Sony IMX533 color (ASI533MC, Saturn-C)",
+                ),
+                (
+                    "sony_imx294_color",
+                    "Sony IMX294 color (ASI294MC, Artemis-C)",
+                ),
             ],
-        )
-        .when(with_curves()),
+        ),
         Control::switch("narrowband", "Calibrate H-alpha, OIII and SII").when(with_curves()),
         Control::switch("neutralize_background", "Neutral sky"),
     ]

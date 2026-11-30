@@ -736,8 +736,14 @@ impl Bands {
                     self.linked = rgb;
                 }
                 let rgb = format!(
-                    "Calibrated on {} Gaia stars",
-                    record["stars"].as_u64().unwrap_or(0)
+                    "Calibrated on {} Gaia stars{}",
+                    record["stars"].as_u64().unwrap_or(0),
+                    match record["with_spectra"].as_u64() {
+                        Some(count) if count > 0 => {
+                            format!(", {count} with their Gaia spectra")
+                        }
+                        _ => String::new(),
+                    }
                 );
                 match line_words(&record["lines"]) {
                     Some(lines) => format!("{rgb}. {lines}"),

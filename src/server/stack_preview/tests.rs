@@ -4928,6 +4928,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
             modified_subsec_nanos: 0,
             sha256: None,
         }),
+        camera: None,
     };
     let skipped = color_calibration::StackColorCalibrationOutcome::Skipped(
         color_calibration::StackColorCalibrationSkip {
@@ -4946,6 +4947,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
         catalog: None,
         compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
         sensor: None,
+        gaia_spectra: None,
     });
     assert_eq!(
         preview_calibration_outdated(&color, current).as_deref(),
