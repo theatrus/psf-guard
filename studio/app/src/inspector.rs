@@ -42,6 +42,23 @@ fn wrap() -> gpui::Div {
     div().flex().flex_wrap().gap_1()
 }
 
+/// What moving a layer does, under its Order buttons.
+const LAYER_ORDER_HELP: &str = "A layer in a group moves among the group's layers; a group moves with its layers past the next layer or group. A row dragged onto a layer goes above it, or below it when dropped on the layer's lower half; dragged onto a group, it joins the group on top.";
+/// What moving a step of an input does, under its Order buttons.
+const STEP_ORDER_HELP: &str = "Moves the step past the one above or below it in this input's list. The steps run from the bottom of the list up, and the picture is prepared in that order. You can also drag a step onto another step of the same input.";
+
+/// Where the document keeps a step the inspector shows.
+enum StepAt<'a> {
+    /// A step of the inputs, as listed under `channel`.
+    Input { channel: &'a str, id: Uuid },
+    /// The step an adjustment layer holds.
+    Holder(&'a LayerRecord),
+    /// A layer's own step.
+    Own { layer: Uuid, id: Uuid },
+    /// A step of the whole picture, in the Finish stage.
+    Picture(Uuid),
+}
+
 impl Studio {
     /// The row's name, and what it applies to.
     fn title(
@@ -1487,78 +1504,7 @@ impl Studio {
     }
 
     fn inspect_input_step(&self, channel: &str, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
-        let Some((stage, step)) = self.document.step(id) else {
-            return Self::note("This step is gone.").into_any_element();
-        };
-        let label = channel_label(channel);
-        let shared = step.band.is_none();
-        // An adjustment for every input adds to each input's own; other
-        // steps for every input give way to an input's own of their kind.
-        let adds = crate::studio_model::is_input_adjustment(stage, step);
-        let applies_to =
-            if let Some(group) = crate::studio_model::group_applies_to(&self.document, step) {
-                if crate::studio_model::is_tool_step(step) {
-                    format!(
-                    "Applies to {group}: their registered inputs combined into one color image."
-                )
-                } else {
-                    format!("Applies to {group}, each after its stretch.")
-                }
-            } else if shared && adds {
-                "Applies to every input of stacks, after each one's stretch.".to_string()
-            } else if shared {
-                "Applies to every input that has no step of its own of this kind.".to_string()
-            } else {
-                format!("Applies to {label} only.")
-            };
-        let is_operation = matches!(step.kind, StepKind::Operation { .. });
-        let own = (shared && is_operation && !adds).then(|| {
-            let channel = channel.to_string();
-            Self::act(
-                "Own settings".to_string(),
-                "own-settings",
-                false,
-                cx,
-                move |this| {
-                    if let Some(own) = own_step_for_channel(&mut this.document, id, &channel) {
-                        this.selected = Row::InputStep {
-                            channel: channel.clone(),
-                            step: own,
-                        };
-                    }
-                },
-            )
-        });
-        let scope_block = self.input_applies_to_block(id, channel, cx);
-        let channel = channel.to_string();
-        column()
-            .child(Self::title(step.kind.name().to_string(), applies_to))
-            .children(scope_block)
-            .child(self.step_controls(stage, step, cx))
-            .when(crate::studio_model::is_tool_step(step), |pane| {
-                pane.child(self.tools_block(&channel, cx))
-            })
-            .children(self.linear_order_block(step, &channel, cx))
-            .when(step.kind.name() == flow_operations::BACKGROUND, |pane| {
-                pane.child(self.background_method_block(id, cx))
-                    .child(self.protect_block(id, cx))
-            })
-            .children(own)
-            .child(Self::act(
-                if shared {
-                    "Remove from every input"
-                } else {
-                    "Remove"
-                },
-                "step-remove",
-                false,
-                cx,
-                move |this| {
-                    this.document.remove_step(id);
-                    this.selected = Row::Input(channel.clone());
-                },
-            ))
-            .into_any_element()
+        self.inspect_step(StepAt::Input { channel, id }, cx)
     }
 
     fn inspect_band_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
@@ -1680,10 +1626,10 @@ impl Studio {
             .children(Self::help(
                 "A tool here runs on this layer alone, as its stretch and its edits before the tool leave it, when the tools run. The stars a star removal takes out go back right after it.",
             ))
-            .child(Self::heading("Layer"))
-            .child(
-                wrap()
-                    .child(Self::act(
+            .child(Self::row_block(
+                "Layer",
+                Some(self.order_block(id, cx)),
+                [Some(Self::act(
                         "Duplicate",
                         "layer-copy",
                         false,
@@ -1708,11 +1654,9 @@ impl Studio {
                                 this.selected = Row::Layer(new);
                             }
                         },
-                    ))
-                    .when(
-                        self.document.ancestors(id).len() < crate::studio_model::MAX_GROUP_DEPTH,
-                        |row| {
-                        row.child(Self::act(
+                    )),
+                    (self.document.ancestors(id).len() < crate::studio_model::MAX_GROUP_DEPTH)
+                        .then(|| Self::act(
                             "Group",
                             "layer-group",
                             false,
@@ -1722,9 +1666,8 @@ impl Studio {
                                     this.selected = Row::Layer(group);
                                 }
                             },
-                        ))
-                    })
-                    .child(Self::act(
+                        )),
+                    Some(Self::act(
                         "Remove",
                         "layer-remove",
                         false,
@@ -1733,29 +1676,51 @@ impl Studio {
                             this.document.remove_layer(id);
                             this.selected = Row::Combined;
                         },
-                    )),
-            )
-            .child(self.order_block(id, cx))
+                    ))]
+                .into_iter()
+                .flatten()
+                .map(IntoElement::into_any_element)
+                .collect(),
+                LAYER_ORDER_HELP,
+            ))
             .into_any_element()
     }
 
     /// Buttons that move a layer, or a group with its members, one place
     /// up or down the stack, as the list shows it.
+    /// The buttons that move a layer up or down among the layers.
     fn order_block(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
+        wrap()
+            .child(Self::act("Move up", "layer-up", false, cx, move |this| {
+                this.document.step_layer(id, true);
+            }))
+            .child(Self::act(
+                "Move down",
+                "layer-down",
+                false,
+                cx,
+                move |this| {
+                    this.document.step_layer(id, false);
+                },
+            ))
+    }
+
+    /// The last block of a row's inspector, the same for every row that
+    /// can be moved or removed: the row's place in its list, then what can
+    /// be done with the row as a whole, with **Remove** last. `order` are
+    /// the buttons that move it, when it can move; `help` explains them.
+    fn row_block(
+        heading: &'static str,
+        order: Option<gpui::Div>,
+        actions: Vec<AnyElement>,
+        help: &'static str,
+    ) -> gpui::Div {
+        let moves = order.is_some();
         column()
-            .child(Self::field(
-                "Order",
-                wrap()
-                    .child(Self::act("Move up", "layer-up", false, cx, move |this| {
-                        this.document.step_layer(id, true);
-                    }))
-                    .child(Self::act("Move down", "layer-down", false, cx, move |this| {
-                        this.document.step_layer(id, false);
-                    })),
-            ))
-            .children(Self::help(
-                "A layer in a group moves among the group's layers; a group moves with its layers past the next layer or group. A row dragged onto a layer goes above it, or below it when dropped on the layer's lower half; dragged onto a group, it joins the group on top.",
-            ))
+            .child(Self::heading(heading))
+            .children(order.map(|order| Self::field("Order", order)))
+            .child(wrap().children(actions))
+            .children(Self::help(help).filter(|_| moves))
     }
 
     /// The blend modes, with the layer's own marked.
@@ -1784,8 +1749,8 @@ impl Studio {
             .children(Self::help(only_help))
     }
 
-    /// Buttons that move an input's step past the step before or after it
-    /// in the input's list, among the steps of its stage: a tool, the
+    /// The buttons that move an input's step past the step after or before
+    /// it in the input's list, up or down as the tree lists them, among the steps of its stage: a tool, the
     /// background extraction or a deconvolution among those, a stretch
     /// among the stretches. The store runs them in that order.
     fn linear_order_block(
@@ -1815,17 +1780,12 @@ impl Studio {
                 crate::studio_model::move_linear_step(&mut this.document, id, &channel, later);
             })
         };
-        let (earlier, later) = (
-            mover("Move earlier", "linear-earlier", false),
-            mover("Move later", "linear-later", true),
+        // The tree lists the last step to run on top, so up is later.
+        let (up, down) = (
+            mover("Move up", "linear-later", true),
+            mover("Move down", "linear-earlier", false),
         );
-        Some(
-            column()
-                .child(Self::field("Order", wrap().child(earlier).child(later)))
-                .children(Self::help(
-                    "Moves the step past the one before or after it in this input's list. You can also drag a step onto another step of the same input. In the tree, a step that runs later is listed above the steps before it. Tools, deconvolution and background extraction move among themselves, and stretches among the stretches: every stretch runs after them. Preparing the store runs them in the new order, so a tool after Background extraction runs on the stack with its background corrected. A step shared by every input, such as Background extraction, moves for every input. A new order takes effect when the tools run again; the toolbar lists the inputs.",
-                )),
-        )
+        Some(wrap().child(up).child(down))
     }
 
     /// The Star reduction slider, for a layer that shows stars a tool took
@@ -1933,7 +1893,7 @@ impl Studio {
                     }
                 },
             )))
-            .child(Self::heading("Group"))
+            .child(Self::heading("How its layers blend"))
             .child(Self::act(
                 if pass_through {
                     "Layers pass through"
@@ -1966,27 +1926,38 @@ impl Studio {
             .children(Self::help(
                 "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
-            .child(
-                wrap()
-                    .child(Self::act("Ungroup", "ungroup", false, cx, move |this| {
+            .child(Self::row_block(
+                "Group",
+                Some(self.order_block(id, cx)),
+                [
+                    Some(Self::act("Ungroup", "ungroup", false, cx, move |this| {
                         this.document.ungroup(id);
                         this.selected = Row::Combined;
-                    }))
-                    .when(can_nest, |row| {
-                        row.child(Self::act("Group", "group-group", false, cx, move |this| {
+                    })),
+                    can_nest.then(|| {
+                        Self::act("Group", "group-group", false, cx, move |this| {
                             if let Ok(group) = this.document.group_layer(id) {
                                 this.selected = Row::Layer(group);
                             }
-                        }))
-                    })
-                    .child(Self::act("Delete", "part-delete", false, cx, move |this| {
-                        this.remove_part(id)
-                    })),
-            )
+                        })
+                    }),
+                    Some(Self::act(
+                        "Remove with its layers",
+                        "part-delete",
+                        false,
+                        cx,
+                        move |this| this.remove_part(id),
+                    )),
+                ]
+                .into_iter()
+                .flatten()
+                .map(IntoElement::into_any_element)
+                .collect(),
+                LAYER_ORDER_HELP,
+            ))
             .children(Self::help(
                 "Ungrouping keeps the layers where they are and removes the group's own mask and adjustments.",
             ))
-            .child(self.order_block(id, cx))
             .into_any_element()
     }
 
@@ -2436,138 +2407,17 @@ impl Studio {
     }
 
     fn inspect_adjustment_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
-        let id = layer.id;
-        let Some(StepRecord {
-            id: step_id,
-            kind:
-                StepKind::Operation {
-                    operation,
-                    settings,
-                    ..
-                },
-            ..
-        }) = layer.source.adjustment_step()
-        else {
-            return div().into_any_element();
-        };
-        let step_id = *step_id;
-        let value = amount_in(operation, settings);
-        let slider = amount_range(operation).map(|(low, high)| {
-            self.value_slider(
-                operation.to_string(),
-                value,
-                low,
-                high,
-                false,
-                SliderId::LayerAmount,
-                301,
-                cx,
-            )
-        });
-        column()
-            .child(Self::title(
-                layer.name.clone(),
-                "An adjustment of every layer beneath it.",
-            ))
-            .children(slider)
-            .child(self.labelled_slider(
-                format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
-                SliderId::Opacity,
-                layer.opacity,
-                cx,
-            ))
-            .children(self.applies_to_block(step_id, cx))
-            .child(self.mask_block(layer, cx))
-            .child(self.shared_mask_block(layer, cx))
-            .child(Self::act(
-                "Remove",
-                "layer-remove",
-                false,
-                cx,
-                move |this| {
-                    this.document.remove_layer(id);
-                    this.selected = Row::Combined;
-                },
-            ))
-            .child(self.order_block(id, cx))
-            .into_any_element()
+        self.inspect_step(StepAt::Holder(layer), cx)
     }
 
     /// An adjustment layer that changes the layers beneath it as a Finish
     /// step changes the picture: a stretch, Tone, a heal or a tool.
     fn inspect_step_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
-        let Some(step) = layer.source.adjustment_step() else {
-            return div().into_any_element();
-        };
-        let id = layer.id;
-        let tool = crate::studio_model::is_tool_step(step);
-        // The step applies while the layer is shown, at the layer's
-        // opacity: what a step's own switch and opacity do elsewhere.
-        let mut shown = step.clone();
-        shown.enabled = layer.visible;
-        shown.opacity = layer.opacity;
-        // The layer's mask has a block of its own.
-        shown.mask = None;
-        let heal = matches!(step.kind, StepKind::Heal { .. });
-        column()
-            .child(Self::title(
-                layer.name.clone(),
-                if tool {
-                    "A tool run on the picture as the layers beneath it make it. Its result covers them."
-                } else {
-                    "A step on the picture as the layers beneath it make it."
-                },
-            ))
-            .child(self.step_controls(StageKind::Finish, &shown, cx))
-            .when(tool, |pane| {
-                pane.child(self.late_tool_block(
-                    step,
-                    if layer.group.is_some() {
-                        "its group's members beneath it"
-                    } else {
-                        "the layers beneath it"
-                    },
-                    cx,
-                ))
-            })
-            .when(!heal, |pane| {
-                pane.children(self.applies_to_block(step.id, cx))
-                    .child(self.mask_block(layer, cx))
-                    .child(self.shared_mask_block(layer, cx))
-            })
-            .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
-                this.document.remove_layer(id);
-                this.selected = Row::Combined;
-            }))
-            .child(self.order_block(id, cx))
-            .into_any_element()
+        self.inspect_step(StepAt::Holder(layer), cx)
     }
 
     fn inspect_layer_step(&self, layer: Uuid, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
-        let (Some(owner), Some((stage, step))) = (self.layer(layer), self.document.step(id)) else {
-            return Self::note("This edit is gone.").into_any_element();
-        };
-        let is_adjustment = matches!(step.kind, StepKind::Operation { .. });
-        column()
-            .child(Self::title(
-                step.kind.name().to_string(),
-                format!("An edit of {} only.", owner.name),
-            ))
-            .child(self.step_controls(stage, step, cx))
-            .when(crate::studio_model::is_tool_step(step), |pane| {
-                pane.child(self.late_tool_block(step, &format!("{} alone", owner.name), cx))
-            })
-            .when(is_adjustment, |pane| {
-                pane.children(self.applies_to_block(id, cx))
-                    .children(Self::help(
-                        "Paint with the mask brush to limit where this applies.",
-                    ))
-            })
-            .child(Self::act("Remove", "step-remove", false, cx, move |this| {
-                this.document.remove_step(id);
-                this.selected = Row::Layer(layer);
-            }))
-            .into_any_element()
+        self.inspect_step(StepAt::Own { layer, id }, cx)
     }
 
     /// Every input's tools in one table: what runs on each, in order, and
@@ -2658,28 +2508,267 @@ impl Studio {
     }
 
     fn inspect_finish(&self, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
-        let Some((stage, step)) = self.document.step(id) else {
+        self.inspect_step(StepAt::Picture(id), cx)
+    }
+
+    /// The inspector for a step, wherever the document keeps it: a step of
+    /// the inputs, an adjustment layer, a layer's own step, or a step of
+    /// the whole picture. Every one shows the same blocks in the same
+    /// order: what it is and what it applies to, its controls, its tool's
+    /// state, **Applies to**, its mask, and last the row's own block:
+    /// its order and what can be done with it, **Remove** at the end
+    /// ([`Self::row_block`]).
+    fn inspect_step(&self, at: StepAt, cx: &mut Context<Self>) -> AnyElement {
+        let found = match &at {
+            StepAt::Input { id, .. } | StepAt::Own { id, .. } | StepAt::Picture(id) => {
+                self.document.step(*id)
+            }
+            StepAt::Holder(layer) => layer
+                .source
+                .adjustment_step()
+                .and_then(|step| self.document.step(step.id)),
+        };
+        let Some((stage, step)) = found else {
             return Self::note("This step is gone.").into_any_element();
         };
+        let id = step.id;
+        let name = step.kind.name().to_string();
+        let tool = crate::studio_model::is_tool_step(step);
+        let heal = matches!(step.kind, StepKind::Heal { .. });
+        let owner = match &at {
+            StepAt::Own { layer, .. } => self.layer(*layer),
+            _ => None,
+        };
+        // What it is, and what it applies to.
+        let (title, words) = match &at {
+            StepAt::Input { channel, .. } => {
+                (name.clone(), self.input_step_words(stage, step, channel))
+            }
+            StepAt::Holder(layer) => (
+                layer.name.clone(),
+                if tool {
+                    "A tool run on the picture as the layers beneath it make it. Its result covers them.".to_string()
+                } else if self.selected_step_layer().is_some() {
+                    "A step on the picture as the layers beneath it make it.".to_string()
+                } else {
+                    "An adjustment of every layer beneath it.".to_string()
+                },
+            ),
+            StepAt::Own { .. } => (
+                name.clone(),
+                format!(
+                    "An edit of {} only.",
+                    owner.map_or("its layer", |owner| owner.name.as_str())
+                ),
+            ),
+            StepAt::Picture(_) => (
+                name.clone(),
+                "A step on the whole picture, after the layers are combined.".to_string(),
+            ),
+        };
+        // Its controls. An adjustment layer shows while it is visible, at
+        // its layer's opacity, which are what a step's own switch and
+        // opacity are elsewhere; its mask has a block of its own.
+        let controls: Vec<AnyElement> = match &at {
+            StepAt::Holder(layer) if self.selected_step_layer().is_some() => {
+                let mut shown = step.clone();
+                shown.enabled = layer.visible;
+                shown.opacity = layer.opacity;
+                shown.mask = None;
+                vec![self
+                    .step_controls(StageKind::Finish, &shown, cx)
+                    .into_any_element()]
+            }
+            StepAt::Holder(layer) => {
+                let slider = match &step.kind {
+                    StepKind::Operation {
+                        operation,
+                        settings,
+                        ..
+                    } => amount_range(operation).map(|(low, high)| {
+                        self.value_slider(
+                            operation.to_string(),
+                            amount_in(operation, settings),
+                            low,
+                            high,
+                            false,
+                            SliderId::LayerAmount,
+                            301,
+                            cx,
+                        )
+                        .into_any_element()
+                    }),
+                    StepKind::Heal { .. } => None,
+                };
+                slider
+                    .into_iter()
+                    .chain([self
+                        .labelled_slider(
+                            format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
+                            SliderId::Opacity,
+                            layer.opacity,
+                            cx,
+                        )
+                        .into_any_element()])
+                    .collect()
+            }
+            _ => vec![self.step_controls(stage, step, cx).into_any_element()],
+        };
+        // A tool's settings and whether it has run.
+        let tool_block = tool.then(|| match &at {
+            StepAt::Input { channel, .. } => self.tools_block(channel, cx),
+            StepAt::Holder(layer) => self.late_tool_block(
+                step,
+                if layer.group.is_some() {
+                    "its group's members beneath it"
+                } else {
+                    "the layers beneath it"
+                },
+                cx,
+            ),
+            StepAt::Own { .. } => self.late_tool_block(
+                step,
+                &format!(
+                    "{} alone",
+                    owner.map_or("its layer", |owner| owner.name.as_str())
+                ),
+                cx,
+            ),
+            StepAt::Picture(_) => self.late_tool_block(step, "the picture", cx),
+        });
+        let applies_to = match &at {
+            StepAt::Input { channel, .. } => self.input_applies_to_block(id, channel, cx),
+            _ if heal => None,
+            _ => self.applies_to_block(id, cx),
+        };
+        // Its mask. An adjustment layer's is its layer's, with a block; any
+        // other step's is painted with the mask brush.
+        let mask: Vec<AnyElement> = match &at {
+            StepAt::Holder(layer) if !heal => vec![
+                self.mask_block(layer, cx).into_any_element(),
+                self.shared_mask_block(layer, cx).into_any_element(),
+            ],
+            StepAt::Holder(_) => Vec::new(),
+            _ if heal || (tool && matches!(at, StepAt::Picture(_))) => Vec::new(),
+            StepAt::Input { .. } if !self.can_mask() => Vec::new(),
+            _ => Self::help("Paint with the mask brush to limit where this applies.")
+                .map(IntoElement::into_any_element)
+                .into_iter()
+                .collect(),
+        };
+        let (order, order_help) = match &at {
+            StepAt::Input { channel, .. } => {
+                (self.linear_order_block(step, channel, cx), STEP_ORDER_HELP)
+            }
+            StepAt::Holder(layer) => (Some(self.order_block(layer.id, cx)), LAYER_ORDER_HELP),
+            StepAt::Own { .. } | StepAt::Picture(_) => (None, ""),
+        };
+        // What only a step of the inputs has: a background extraction's
+        // method and protected regions, and, among the row's actions,
+        // settings of its own in place of the ones every input shares.
+        let mut extras: Vec<AnyElement> = Vec::new();
+        let mut actions: Vec<AnyElement> = Vec::new();
+        if let StepAt::Input { channel, .. } = &at {
+            if name == flow_operations::BACKGROUND {
+                extras.push(self.background_method_block(id, cx).into_any_element());
+                extras.push(self.protect_block(id, cx).into_any_element());
+            }
+            let adds = crate::studio_model::is_input_adjustment(stage, step);
+            if step.band.is_none() && !heal && !adds {
+                let channel = channel.to_string();
+                actions.push(
+                    Self::act(
+                        "Own settings".to_string(),
+                        "own-settings",
+                        false,
+                        cx,
+                        move |this| {
+                            if let Some(own) =
+                                own_step_for_channel(&mut this.document, id, &channel)
+                            {
+                                this.selected = Row::InputStep {
+                                    channel: channel.clone(),
+                                    step: own,
+                                };
+                            }
+                        },
+                    )
+                    .into_any_element(),
+                );
+            }
+        }
+        // Removing it, and the row selected afterwards.
+        let (remove_label, remove_id, holder, after) = match &at {
+            StepAt::Input { channel, .. } => (
+                if step.band.is_none() {
+                    "Remove from every input"
+                } else {
+                    "Remove"
+                },
+                "step-remove",
+                None,
+                Row::Input(channel.to_string()),
+            ),
+            StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Combined),
+            StepAt::Own { layer, .. } => ("Remove", "step-remove", None, Row::Layer(*layer)),
+            StepAt::Picture(_) => ("Remove", "step-remove", None, Row::Combined),
+        };
+        let remove = Self::act(remove_label, remove_id, false, cx, move |this| {
+            match holder {
+                Some(layer) => {
+                    this.document.remove_layer(layer);
+                }
+                None => {
+                    this.document.remove_step(id);
+                }
+            }
+            this.selected = after.clone();
+        });
         column()
-            .child(Self::title(
-                step.kind.name().to_string(),
-                "A step on the whole picture, after the layers are combined.",
+            .child(Self::title(title, words))
+            .children(controls)
+            .children(tool_block)
+            .children(applies_to)
+            .children(mask)
+            .children(extras)
+            .child(Self::row_block(
+                if matches!(at, StepAt::Holder(_)) {
+                    "Layer"
+                } else {
+                    "Step"
+                },
+                order,
+                actions
+                    .into_iter()
+                    .chain([remove.into_any_element()])
+                    .collect(),
+                order_help,
             ))
-            .child(self.step_controls(stage, step, cx))
-            .when(crate::studio_model::is_tool_step(step), |pane| {
-                pane.child(self.late_tool_block(step, "the picture", cx))
-            })
-            .when(!crate::studio_model::is_tool_step(step), |pane| {
-                pane.children(Self::help(
-                    "Paint with the mask brush to limit where this step applies.",
-                ))
-            })
-            .child(Self::act("Remove", "step-remove", false, cx, move |this| {
-                this.document.remove_step(id);
-                this.selected = Row::Combined;
-            }))
             .into_any_element()
+    }
+
+    /// What a step of the inputs applies to, in a sentence, for the step
+    /// as listed under `channel`.
+    fn input_step_words(&self, stage: StageKind, step: &StepRecord, channel: &str) -> String {
+        let shared = step.band.is_none();
+        // An adjustment for every input adds to each input's own; other
+        // steps for every input give way to an input's own of their kind.
+        let adds = crate::studio_model::is_input_adjustment(stage, step);
+        if let Some(group) = crate::studio_model::group_applies_to(&self.document, step) {
+            if crate::studio_model::is_tool_step(step) {
+                format!(
+                    "Applies to {group}: their registered inputs combined into one color image."
+                )
+            } else {
+                format!("Applies to {group}, each after its stretch.")
+            }
+        } else if shared && adds {
+            "Applies to every input of stacks, after each one's stretch.".to_string()
+        } else if shared {
+            "Applies to every input that has no step of its own of this kind.".to_string()
+        } else {
+            format!("Applies to {} only.", channel_label(channel))
+        }
     }
 
     /// The histogram, always at the top of the inspector: of what the
@@ -3214,12 +3303,16 @@ impl Studio {
                     }
                 },
             )))
-            .child(Self::heading("Layer"))
-            .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
-                this.document.remove_layer(id);
-                this.selected = Row::Combined;
-            }))
-            .child(self.order_block(id, cx))
+            .child(Self::row_block(
+                "Layer",
+                Some(self.order_block(id, cx)),
+                vec![Self::act("Remove", "layer-remove", false, cx, move |this| {
+                    this.document.remove_layer(id);
+                    this.selected = Row::Combined;
+                })
+                .into_any_element()],
+                LAYER_ORDER_HELP,
+            ))
             .into_any_element()
     }
 

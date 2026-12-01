@@ -886,8 +886,8 @@ impl Studio {
         // An input's steps move among the input's own, in run order.
         if let Row::InputStep { channel, .. } = &row {
             for (label, key, later) in [
-                ("Move earlier", "step-menu-earlier", false),
-                ("Move later", "step-menu-later", true),
+                ("Move up", "step-menu-later", true),
+                ("Move down", "step-menu-earlier", false),
             ] {
                 let channel = channel.clone();
                 menu = menu.child(item(

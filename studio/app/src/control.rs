@@ -667,7 +667,14 @@ impl Studio {
                 let operation = params["operation"].as_str();
                 match (stage, operation) {
                     (Ok(stage), Some(operation)) => {
-                        let accepts = if stage.works_on() == crate::image_steps::Domain::Linear {
+                        // An adjustment works on display samples wherever
+                        // it is added: on an input it follows the stretch.
+                        let adjustment = crate::studio_model::addable_picture_steps()
+                            .iter()
+                            .any(|(name, _)| *name == operation);
+                        let accepts = if stage.works_on() == crate::image_steps::Domain::Linear
+                            && !adjustment
+                        {
                             crate::image_steps::Accepts::Either
                         } else {
                             crate::image_steps::Accepts::Display

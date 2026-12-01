@@ -47,6 +47,31 @@
   its continuum subtracted takes adjustments but not tools; put the tool
   on its input instead.
 
+- In PSF Studio, an input takes every adjustment a layer takes. Select an
+  input, or stars, and choose **Adjustment**: Tone and color, Tone curve,
+  White balance, Color mixer, Color grading, Multiscale HDR, HDR to SDR,
+  Unsharp mask and Output stretch are offered beside Exposure, Curves,
+  Saturation and Green reduction. The adjustment changes the input wherever
+  it is shown, before any layer's own steps, and **Applies to** moves it
+  to all of the input's group or to every input. An adjustment for a group
+  of inputs changes each input of the group on its own; it does not act on
+  the group's inputs combined into one color image, as a tool does.
+
+- In PSF Studio's inspector, every row that can be moved or removed ends
+  with the same block: **Order**, with **Move up** and **Move down**, then
+  the row's actions (**Duplicate**, **Group**, **Ungroup**, **Own
+  settings**) with **Remove** last. The block is headed **Step**, **Layer**
+  or **Group**. A step of an input now moves with **Move up** and **Move
+  down**, as a layer does, in place of **Move earlier** and **Move
+  later**: the steps run from the bottom of the list up, so up is later.
+  A group's **Delete** is now **Remove with its layers**.
+
+- In PSF Studio, the inspector shows every step the same way, whether it
+  belongs to an input, a layer, a group or the whole picture: its
+  controls, the tool's state, **Applies to**, its mask, its order, then
+  **Remove**. A step you add goes to the same place whether you use a
+  menu, drag it, or a script adds it.
+
 - In PSF Studio, **Star stretch** works on any stars, not only the stars of
   R, G and B. Select a stars input and choose **Star stretch** under
   **Stretch**. A new Star stretch applies to the stars of the whole group,
@@ -152,8 +177,8 @@
 
 - In PSF Studio, you can reorder an input's steps, and the steps under
   **Stars and lines**: drag a step above or below another step of the same
-  input, where a line shows the gap it will go in, or use **Move earlier**
-  and **Move later**. Stretches now move among the
+  input, where a line shows the gap it will go in, or use **Move up**
+  and **Move down**. Stretches now move among the
   stretches too; before, only tools, deconvolution and background
   extraction could be moved, and only with the buttons. Every stretch still
   runs after an input's other steps.
@@ -1062,7 +1087,7 @@
   32-bit samples so it keeps more precision than the screen.
 - In PSF Studio each processing tool, such as BlurXTerminator, is a step of
   its own. You can turn one off, remove it, or move it before or after
-  Background extraction with **Move earlier** and **Move later**, for one
+  Background extraction with **Move up** and **Move down**, for one
   input or for every input. Documents saved before open with their tools
   split into these steps, and Studio reuses the tool results it already
   has. **Undo** and **Redo**, in the toolbar and the Edit menu (⌘Z and

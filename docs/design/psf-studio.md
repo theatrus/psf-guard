@@ -3683,6 +3683,40 @@ stars. An adjustment for every input adds to each input's own adjustments,
 the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
+**One way to add, scope and show a step (2026-12-01).** A document keeps a
+step in three forms: a step of the inputs with a band, a layer's own step,
+and an adjustment layer. `StepTarget` (`studio/step_target.rs`) covers all
+three: one input, a group of inputs, every input, one layer or group of
+layers, or the layers beneath. `Document::add_step` puts a new step where
+one of its kind goes; `step_targets` lists where a step can apply, with the
+labels a person reads, and `set_step_target` moves it. PSF Studio's menus,
+**Applies to**, a step dropped on a layer, and the control socket's
+`add_step` and `add_tool` call these, so none of them places a step by its
+own rule. The inspector shows a step with one function (`inspect_step`),
+whichever form holds it.
+
+An input takes every step a layer takes after its stretch
+(`addable_picture_steps`). The scene draws the canvas's own adjustments
+(Exposure, Curves, Saturation, Green reduction) as own adjustments of the
+entry, and every other one through `push_own_step_layer`, which a layer, a
+group of layers, a file layer and an input share: the entry and its steps
+are a group, and each step runs over what is in the group before it.
+
+Not shared yet: an adjustment for a group of inputs is applied to each
+input of the group on its own. A group of layers' own step works on what
+its members make together, and so does a tool on a group of inputs, which
+runs on them combined into one color image. An adjustment of an input
+group that works on the combined image needs the scene to draw the group's
+inputs as one image wherever any of them is shown, which no layer stack
+guarantees; it is an open design question.
+
+Linear tools run their passes through one helper (`run_passes` in
+`channels.rs`): one input, a group's inputs combined (`color_image`), and
+stars. The mix through a step's mask is `keep_covered` for all three, and
+a tool on a layer runs its passes through the same `tool_passes`. The
+three branches of `prepare` remain, because what each result is kept
+under, and whether a tool joins a chain in hand, differ by place.
+
 One table says which stacks go together (`STACK_GROUPS` in
 `studio/input_scope.rs`): red, green and blue, and the lines. Nothing else
 names an input to decide what it is grouped with: code asks
@@ -4605,7 +4639,7 @@ setup, which has that shape. That fixed order is gone.
   on color” step is split into one tool step per tool, in its place and in
   the chain's order. The first keeps the old step's id. PSF Guard's color
   tools, which had no band, take the color group they run on.
-- **Order.** **Move earlier** and **Move later** on a tool, a
+- **Order.** **Move up** and **Move down** on a tool, a
   deconvolution or a background extraction move it past the step before or
   after it in the input's list. A step shared by every input, such as
   Background extraction, moves for every input. A new tool goes after the
