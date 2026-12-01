@@ -36,10 +36,10 @@ struct DragInputStep {
     channel: String,
 }
 
-/// The adjustments an input takes after its stretch: those that work on
-/// one channel's brightness. Saturation and green reduction read a color,
-/// which an input has only once a layer shows it.
-const INPUT_ADJUSTMENTS: [&str; 2] = ["Exposure", "Curves"];
+/// The adjustments an input takes after its stretch: every adjustment a
+/// layer takes. Each layer that shows the input draws it first among its
+/// own steps, so Saturation and Green reduction work on the layer's color.
+const INPUT_ADJUSTMENTS: [&str; 4] = crate::studio_model::ADJUSTMENT_NAMES;
 
 /// What follows the pointer while a row is dragged.
 struct DragLabel(SharedString);
@@ -265,7 +265,8 @@ impl Studio {
     /// with the mark that folds its steps and its stack away.
     fn input_row(&self, channel: &str, to_run: &[String], cx: &mut Context<Self>) -> AnyElement {
         let index = self.channel_index(channel);
-        let steps = input_steps(&self.document, channel).len();
+        // In a group, the steps listed under the input itself.
+        let steps = crate::studio_model::own_input_steps(&self.document, channel).len();
         // An input's steps are folded away until a person opens them or
         // selects one, so the layers stay in sight.
         let folded = !self.folds.input_is_open(channel, &self.selected);
@@ -290,10 +291,34 @@ impl Studio {
         if to_run.iter().any(|input| input == channel) {
             words.push_str(" · tools not run");
         }
-        self.tree_row(("input", index), Row::Input(channel.to_string()), 0.0, cx)
+        let row = Row::Input(channel.to_string());
+        let depth = row.depth(&self.document);
+        let indent = depth as f32 * CHILD_INDENT;
+        self.tree_row(("input", index), row, indent, cx)
+            .when(depth > 0, |row| row.child(Self::child_mark()))
             .child(fold)
             .child(Self::named(channel_label(channel), words))
             .into_any_element()
+    }
+
+    /// The head of a group of inputs: its inputs' names, and how many inputs
+    /// and steps of its own it has. The group's steps and inputs are nested
+    /// under it.
+    fn input_group_row(&self, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+        let Row::InputGroup { first, .. } = row else {
+            return div().into_any_element();
+        };
+        self.tree_row(
+            ("input-group", self.channel_index(first)),
+            row.clone(),
+            0.0,
+            cx,
+        )
+        .child(Self::named(
+            row.name(&self.document).unwrap_or_default(),
+            row.words(&self.document),
+        ))
+        .into_any_element()
     }
 
     /// Where `channel` is among the document's inputs, for its rows' ids.
@@ -322,6 +347,8 @@ impl Studio {
             channel: channel.to_string(),
             step: id,
         };
+        // Under its group or under its input, by what it applies to.
+        let indent = row.depth(&self.document) as f32 * CHILD_INDENT;
         let enabled = step.enabled;
         let key = self.channel_index(channel) * 64 + at;
         let label: SharedString = step.kind.name().to_string().into();
@@ -329,7 +356,7 @@ impl Studio {
         let target = channel.to_string();
         let drop = self.input_step_drop(channel, id);
         Some(
-            self.tree_row(("input-step", key), row, CHILD_INDENT, cx)
+            self.tree_row(("input-step", key), row, indent, cx)
                 .child(Self::child_mark())
                 .child(Self::named(
                     step.kind.name().to_string(),
@@ -412,10 +439,11 @@ impl Studio {
     /// starts from it.
     fn input_stack_row(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let row = Row::InputStack(channel.to_string());
+        let indent = row.depth(&self.document) as f32 * CHILD_INDENT;
         self.tree_row(
             ("input-stack", self.channel_index(channel)),
             row.clone(),
-            CHILD_INDENT,
+            indent,
             cx,
         )
         .child(Self::child_mark())
@@ -441,6 +469,7 @@ impl Studio {
                 Row::Input(channel) => Some(self.input_row(channel, &to_run, cx)),
                 Row::InputStep { channel, step } => self.input_step_row(channel, *step, cx),
                 Row::InputStack(channel) => Some(self.input_stack_row(channel, cx)),
+                Row::InputGroup { .. } => Some(self.input_group_row(&listed.row, cx)),
                 _ => None,
             })
             .collect()
@@ -864,43 +893,29 @@ impl Studio {
                 ));
             }
         }
-        // A layer's own step goes to the layer's group, or into the stack
-        // above the layer, where it changes every layer beneath it.
-        if let Row::LayerStep { layer, .. } = &row {
-            let layer = *layer;
-            let group = self
-                .layer(layer)
-                .and_then(|owner| owner.group)
-                .and_then(|group| self.layer(group).map(|record| (group, record.name.clone())));
-            if let Some((group, group_name)) = group {
+        // Where the step applies: the same choices as the inspector's
+        // Applies to, the one in use left out.
+        let listed_under = match &row {
+            Row::InputStep { channel, .. } => Some(channel.clone()),
+            _ => None,
+        };
+        if let Some(choices) = self.scope_choices(id, listed_under.as_deref()) {
+            for choice in choices.choices.into_iter().filter(|choice| !choice.on) {
+                let scope = choice.scope;
+                // "Apply to every input", but "Apply to R only".
+                let label = match choice.label.split_once(' ') {
+                    Some((first, rest))
+                        if ["All", "Every", "Everything", "Beneath"].contains(&first) =>
+                    {
+                        format!("Apply to {} {rest}", first.to_lowercase())
+                    }
+                    _ => format!("Apply to {}", choice.label),
+                };
                 menu = menu.child(item(
-                    format!("Move to {group_name}"),
-                    "step-menu-group",
+                    label,
+                    choice.id,
                     cx,
-                    Box::new(move |this| {
-                        if let Some(moved) = this.document.remove_step(id)
-                            && this.document.insert_layer_step(group, moved).is_ok()
-                        {
-                            this.selected = Row::LayerStep {
-                                layer: group,
-                                step: id,
-                            };
-                        }
-                    }),
-                ));
-            }
-            // Any adjustment or tool can be a layer of the stack, where it
-            // changes every layer beneath it; a heal stays with its layer.
-            if matches!(step.kind, StepKind::Operation { .. }) {
-                menu = menu.child(item(
-                    "Move into the stack".to_string(),
-                    "step-menu-stack",
-                    cx,
-                    Box::new(move |this| {
-                        if let Ok(layer) = this.document.detach_adjustment(id) {
-                            this.selected = Row::Layer(layer);
-                        }
-                    }),
+                    Box::new(move |this| this.choose_scope(id, &scope)),
                 ));
             }
         }
@@ -1396,9 +1411,15 @@ impl Studio {
     /// to select one.
     fn input_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
         let stars = section == TreeSection::Stars;
+        // A group's row adds to the group's first input, which offers the
+        // group's choices too.
         let channel = self
             .selected
             .input()
+            .or(match &self.selected {
+                Row::InputGroup { first, .. } => Some(first.as_str()),
+                _ => None,
+            })
             .filter(|channel| channel.contains('@') == stars)
             .map(str::to_string);
         let key = if stars { "stars" } else { "inputs" };
@@ -1426,25 +1447,27 @@ impl Studio {
                 )
             })
             .collect();
-        // An input of a color group can take one for the whole group, which
-        // each of its inputs lists.
-        if let Some((group, members)) = crate::studio_model::color_group_of(&channel) {
+        // An input of a color group, or the stars of one, can take one for
+        // the whole group, which each of its inputs lists.
+        if let Some((group, members)) = crate::studio_model::input_group_of(&channel) {
+            let channels = self.document.channels();
             let together = members
                 .iter()
+                .filter(|member| channels.contains(member))
                 .map(|member| channel_label(member))
                 .collect::<Vec<_>>()
                 .join(", ");
             for (index, name) in INPUT_ADJUSTMENTS.iter().enumerate() {
-                let (name, channel) = (*name, channel.clone());
+                let (name, channel, group) = (*name, channel.clone(), group.clone());
                 adjustments.push(Self::pick(
-                    format!("{name} on {together} together"),
+                    format!("{name} on all of {together}"),
                     (
                         SharedString::from(format!("{key}-add-group-adjustment")),
                         index,
                     ),
                     false,
                     cx,
-                    move |this| this.add_group_adjustment(group, &channel, name),
+                    move |this| this.add_group_adjustment(&group, &channel, name),
                 ));
             }
         }
@@ -1460,6 +1483,9 @@ impl Studio {
                 move |this, step| this.add_input_tool(&channel, step),
             )
         };
+        // A line with its continuum subtracted is made after the tools run,
+        // from its input's last state: tools go on that input.
+        let takes_tools = !channel.ends_with("@line");
         let mut steps = vec![{
             let channel = channel.clone();
             Self::pick(
@@ -1472,7 +1498,7 @@ impl Studio {
                 },
             )
         }];
-        if !stars {
+        if takes_tools {
             let channel = channel.clone();
             steps.push(Self::pick(
                 "Deconvolution",
@@ -1504,12 +1530,12 @@ impl Studio {
                         false,
                         cx,
                     ))
-                    .when(!stars, |row| {
+                    .when(takes_tools, |row| {
                         row.child(self.menu_head(
                             &tool_menu,
                             "Tool",
                             "Add tool",
-                            "Adds a processing tool to the input: it runs on the input's stack when the picture is prepared.",
+                            "Adds a processing tool to the input: it runs on the input as its earlier steps leave it, when the picture is prepared.",
                             false,
                             cx,
                         ))
@@ -1518,17 +1544,17 @@ impl Studio {
                         &step_menu,
                         "Step",
                         "Add step",
-                        if stars {
-                            "Adds a Stretch of their own."
-                        } else {
+                        if takes_tools {
                             "Adds a Stretch after the input's stretches, or a Deconvolution before its tools."
+                        } else {
+                            "Adds a Stretch of its own."
                         },
                         false,
                         cx,
                     )),
             )
             .children(self.menu_picks(&adjustment_menu, adjustments))
-            .children((!stars).then(|| self.menu_picks(&tool_menu, tools)).flatten())
+            .children(takes_tools.then(|| self.menu_picks(&tool_menu, tools)).flatten())
             .children(self.menu_picks(&step_menu, steps))
     }
 
@@ -1849,7 +1875,12 @@ mod tests {
         );
         // The stars' part starts open, above the inputs it is taken from.
         expected.push(Row::Input("ha@stars".to_string()));
-        expected.extend(["ha", "oiii", "sii"].map(|input| Row::Input(input.to_string())));
+        // Ha, OIII and SII are nested under the lines' group, in its order.
+        expected.push(Row::InputGroup {
+            band: "lines".to_string(),
+            first: "sii".to_string(),
+        });
+        expected.extend(["sii", "ha", "oiii"].map(|input| Row::Input(input.to_string())));
         assert_eq!(rows, expected);
         // Setup is not one of the rows: it is fixed at the foot of the pane.
         assert_eq!(stack_words("ha"), "as stacked, before any step");

@@ -201,7 +201,8 @@ async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let last = rows.last().unwrap();
     assert_eq!(last["row"], json!({ "input_stack": "oiii" }));
     assert_eq!(last["input"], "oiii");
-    assert_eq!(last["depth"], 1);
+    // OIII is nested under the lines' group, so its stack is two deep.
+    assert_eq!(last["depth"], 2);
 
     // A Stretch step has the controls the schema shows for its kind, each
     // with the value the step runs with.

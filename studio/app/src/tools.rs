@@ -568,24 +568,11 @@ impl Studio {
         (present.len() >= 2).then_some((band, present))
     }
 
-    /// The inputs a color group's tool step applies to, as a person reads
-    /// them: "Ha, OIII, SII together". `None` for any other step.
+    /// The inputs a group's step applies to, as a person reads them: "Ha,
+    /// OIII, SII together" for a color group's tool. `None` for a step of
+    /// one input or of every input.
     pub(super) fn group_applies_to(&self, step: &StepRecord) -> Option<String> {
-        if !crate::studio_model::is_tool_step(step) {
-            return None;
-        }
-        let band = step.band.as_deref()?;
-        let (_, inputs) = crate::studio_model::COLOR_GROUPS
-            .iter()
-            .find(|(group, _)| *group == band)?;
-        let present: Vec<String> = self
-            .document
-            .channels()
-            .into_iter()
-            .filter(|channel| inputs.contains(&channel.as_str()))
-            .map(|channel| channel_label(&channel))
-            .collect();
-        Some(format!("{} together", present.join(", ")))
+        crate::studio_model::group_applies_to(&self.document, step)
     }
 
     /// A color group's tools in order.

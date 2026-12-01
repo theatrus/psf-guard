@@ -126,6 +126,9 @@ pub fn row_in(document: &Document, row: &Row) -> bool {
     match row {
         Row::Combined | Row::Final => true,
         Row::Input(channel) | Row::InputStack(channel) => document.channels().contains(channel),
+        Row::InputGroup { first, .. } => {
+            crate::studio_model::nesting_group(document, first).is_some()
+        }
         Row::InputStep { channel, step } => {
             document.channels().contains(channel) && document.step(*step).is_some()
         }

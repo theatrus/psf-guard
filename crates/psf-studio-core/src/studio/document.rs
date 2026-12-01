@@ -922,12 +922,12 @@ impl Document {
         index: usize,
         step: StepRecord,
     ) -> Result<(), StudioError> {
-        // An input's own steps in the Stretch stage follow its stretch, so
-        // one that works on display values belongs there too: an
-        // adjustment of the input, drawn after its stretch.
-        let input_display_step = stage == StageKind::Stretch
-            && step.band.is_some()
-            && step.kind.accepts() == Accepts::Display;
+        // An input's steps in the Stretch stage follow its stretch, so one
+        // that works on display values belongs there too: an adjustment of
+        // one input, of a group's inputs, or of every input, drawn after
+        // each one's stretch.
+        let input_display_step =
+            stage == StageKind::Stretch && step.kind.accepts() == Accepts::Display;
         if !input_display_step {
             step.kind
                 .accepts()

@@ -1,0 +1,201 @@
+//! What a step of the inputs applies to: one input, the inputs of its group
+//! together, or every input.
+//!
+//! A step's band says it ([`StepRecord::band`]): an input's name, a group's
+//! name, or none for every input. The groups are the color groups of
+//! stacks ([`COLOR_GROUPS`]) and, for each, the stars a star removal took
+//! out of its inputs, such as `rgb@stars` for the stars of red, green and
+//! blue. **Applies to** in PSF Studio's inspector moves a step among these
+//! with [`Document::set_input_step_scope`], as it moves a layer's step among
+//! a layer, a group and the stack ([`super::StepScope`]).
+
+use super::flow::{flow_operations as op, is_tool_step, COLOR_GROUPS};
+use super::{Document, StageKind, StepKind, StepRecord, StudioError, ADJUSTMENT_NAMES};
+use crate::image_steps::Accepts;
+use uuid::Uuid;
+
+/// What a step of the inputs applies to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputScope {
+    /// One input alone.
+    Input(String),
+    /// The inputs of a group, by the group's band: `rgb`, `lines`, or the
+    /// stars of one of them, such as `rgb@stars`. A tool on a color group
+    /// runs on its inputs combined into one color image; an adjustment or a
+    /// deconvolution applies to each of them.
+    Group(String),
+    /// Every input, the stars and lines a tool took out among them.
+    Every,
+}
+
+/// The suffix of the name of the stars a star removal took out of an
+/// input, and of a group of such stars.
+const STARS: &str = "@stars";
+
+/// The inputs of the group named `band`, such as `red`, `green` and `blue`
+/// for `rgb`, or their stars for `rgb@stars`. `None` when `band` names no
+/// group.
+pub fn input_group_members(band: &str) -> Option<Vec<String>> {
+    let (group, suffix) = match band.strip_suffix(STARS) {
+        Some(group) => (group, STARS),
+        None => (band, ""),
+    };
+    COLOR_GROUPS
+        .iter()
+        .find(|(name, _)| *name == group)
+        .map(|(_, members)| {
+            members
+                .iter()
+                .map(|member| format!("{member}{suffix}"))
+                .collect()
+        })
+}
+
+/// The group `channel` is in, by the group's band, with the group's
+/// inputs: a color group for an input of stacks, the stars of that group
+/// for the stars a star removal took out of one of its inputs.
+pub fn input_group_of(channel: &str) -> Option<(String, Vec<String>)> {
+    let (input, suffix) = match channel.strip_suffix(STARS) {
+        Some(input) => (input, STARS),
+        None => (channel, ""),
+    };
+    let (group, _) = super::flow::color_group_of(input)?;
+    let band = format!("{group}{suffix}");
+    let members = input_group_members(&band)?;
+    Some((band, members))
+}
+
+/// Whether `band` names a group of inputs rather than one input.
+pub fn is_input_group(band: &str) -> bool {
+    input_group_members(band).is_some()
+}
+
+/// Whether `step`, in `stage`, is an adjustment of the inputs: a step on
+/// display values after an input's stretch, such as Exposure or Curves.
+/// The canvas draws such a step by its operation's name, so a step of an
+/// adjustment's name counts whatever samples it is marked to accept.
+pub fn is_input_adjustment(stage: StageKind, step: &StepRecord) -> bool {
+    stage == StageKind::Stretch
+        && matches!(&step.kind, StepKind::Operation { accepts, operation, .. }
+            if *accepts == Accepts::Display || ADJUSTMENT_NAMES.contains(&operation.as_str()))
+}
+
+/// Whether `channel` is the stars or the line a tool took out of an input.
+fn is_taken_out(channel: &str) -> bool {
+    channel.contains('@')
+}
+
+impl Document {
+    /// What the input step `step` applies to, from its band. `None` for a
+    /// step that is not a step of the inputs.
+    pub fn input_step_scope(&self, step: Uuid) -> Option<InputScope> {
+        let (stage, record) = self.step(step)?;
+        if !matches!(stage, StageKind::Linear | StageKind::Stretch) {
+            return None;
+        }
+        Some(match record.band.as_deref() {
+            None => InputScope::Every,
+            Some(band) if is_input_group(band) => InputScope::Group(band.to_string()),
+            Some(band) => InputScope::Input(band.to_string()),
+        })
+    }
+
+    /// The scopes the input step `step`, listed under `channel`, can be
+    /// given, in the order a person is offered them: `channel` alone, its
+    /// group, every input. Empty for a step whose scope is not a choice:
+    ///
+    /// - An adjustment takes all three.
+    /// - A tool or a deconvolution takes `channel` alone or its color
+    ///   group. Preparing a picture runs them on stacks only, so neither is
+    ///   offered for stars, and a tool for every input is not run.
+    /// - A stretch, a background extraction and the other steps that set
+    ///   how an input is treated keep their own choice: an input's own step
+    ///   takes the place of the one for every input.
+    pub fn input_scopes(&self, step: Uuid, channel: &str) -> Vec<InputScope> {
+        let Some((stage, record)) = self.step(step) else {
+            return Vec::new();
+        };
+        let group = input_group_of(channel).map(|(band, _)| InputScope::Group(band));
+        let alone = InputScope::Input(channel.to_string());
+        if is_input_adjustment(stage, record) {
+            let mut scopes = vec![alone];
+            scopes.extend(group);
+            scopes.push(InputScope::Every);
+            return scopes;
+        }
+        let runs_on_stacks = stage == StageKind::Linear
+            && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION);
+        if runs_on_stacks && !is_taken_out(channel) {
+            let mut scopes = vec![alone];
+            scopes.extend(group);
+            return scopes;
+        }
+        Vec::new()
+    }
+
+    /// Gives the input step `step`, listed under `channel`, the scope
+    /// `scope`, which must be one of [`Self::input_scopes`]. The step keeps
+    /// its id, settings, mask and place among the steps that run; an
+    /// adjustment that reaches more inputs moves after their stretches, so
+    /// each lists it after its stretch.
+    pub fn set_input_step_scope(
+        &mut self,
+        step: Uuid,
+        channel: &str,
+        scope: InputScope,
+    ) -> Result<(), StudioError> {
+        if !self.input_scopes(step, channel).contains(&scope) {
+            return Err(StudioError::Document(format!(
+                "this step cannot apply to {}",
+                scope_words(&scope)
+            )));
+        }
+        let (stage, adjustment) = match self.step(step) {
+            Some((stage, record)) => (stage, is_input_adjustment(stage, record)),
+            None => return Err(StudioError::Document("the step is gone".to_string())),
+        };
+        let band = match &scope {
+            InputScope::Input(input) => Some(input.clone()),
+            InputScope::Group(group) => Some(group.clone()),
+            InputScope::Every => None,
+        };
+        let steps = &self.stage(stage).steps;
+        let Some(mut at) = steps.iter().position(|other| other.id == step) else {
+            return Err(StudioError::Document("the step is gone".to_string()));
+        };
+        if adjustment {
+            // The last stretch of an input the adjustment now applies to.
+            let reaches = |other: &StepRecord| match &scope {
+                InputScope::Every => true,
+                InputScope::Group(group) => other.band.as_deref().is_none_or(|band| {
+                    band == group
+                        || input_group_members(group)
+                            .is_some_and(|members| members.iter().any(|member| member == band))
+                }),
+                InputScope::Input(input) => other.band.as_deref().is_none_or(|band| band == input),
+            };
+            let last_stretch = steps
+                .iter()
+                .rposition(|other| other.kind.name() == op::STRETCH && reaches(other));
+            // Taking the step out moves the stretch one place up, so the
+            // stretch's old index is the place after it.
+            if let Some(last) = last_stretch.filter(|last| *last > at) {
+                at = last;
+            }
+        }
+        let mut moved = self
+            .remove_step(step)
+            .ok_or_else(|| StudioError::Document("the step is gone".to_string()))?;
+        moved.band = band;
+        self.insert_step(stage, at, moved)
+    }
+}
+
+/// What `scope` covers, in a few words, for a message.
+fn scope_words(scope: &InputScope) -> String {
+    match scope {
+        InputScope::Input(input) => super::channel_label(input),
+        InputScope::Group(group) => group.clone(),
+        InputScope::Every => "every input".to_string(),
+    }
+}

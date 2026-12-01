@@ -848,7 +848,10 @@ impl Studio {
     fn add_heal_step(&mut self, step: StepRecord) -> Option<Row> {
         let id = step.id;
         match self.selected.clone() {
-            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => self
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputStep { channel, .. }
+            | Row::InputGroup { first: channel, .. } => self
                 .document
                 .insert_step(StageKind::Linear, usize::MAX, step.for_band(&channel))
                 .ok()
@@ -1434,6 +1437,10 @@ impl Studio {
         };
         match &self.selected {
             Row::Input(channel) => (channel_label(channel), "input, after its steps".to_string()),
+            Row::InputGroup { .. } => (
+                self.selected.name(&self.document).unwrap_or_default(),
+                format!("group · {} shown", self.selected.words(&self.document)),
+            ),
             Row::InputStack(channel) => (
                 stack_label(channel),
                 format!("{}, before any step", channel_label(channel)),

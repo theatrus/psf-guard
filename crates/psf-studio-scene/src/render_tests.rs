@@ -1915,6 +1915,48 @@ fn an_inputs_adjustment_changes_the_input_wherever_it_is_shown() {
     ));
 }
 
+/// An input's adjustment moved to all of its color group, then to every
+/// input, darkens each input it now applies to, and is drawn.
+#[test]
+fn an_adjustment_of_a_group_or_of_every_input_changes_each_of_them() {
+    use crate::studio_model::InputScope;
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("red");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    let id = exposure.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    let (x, y) = (350, 300);
+    let was = at(&before, x, y);
+    for scope in [InputScope::Group("rgb".to_string()), InputScope::Every] {
+        document
+            .set_input_step_scope(id, "red", scope.clone())
+            .unwrap();
+        let after = render(&document, &store, &Place::Final);
+        assert!(
+            after.not_drawn.is_empty(),
+            "{scope:?}: {:?}",
+            after.not_drawn
+        );
+        let now = at(&after, x, y);
+        for channel in 0..3 {
+            assert!(
+                now[channel] < was[channel] * 0.8,
+                "{scope:?}, channel {channel}: {was:?} and {now:?}"
+            );
+        }
+    }
+}
+
 /// A layer's own step that works on the whole image, such as Tone and
 /// color, changes that layer alone: the layer and the step are drawn as a
 /// group of their own.

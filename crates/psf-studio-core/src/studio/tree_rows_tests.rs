@@ -164,6 +164,7 @@ fn listed(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<String>
             Row::Input(channel) => channel.clone(),
             Row::InputStep { step: id, .. } => format!("  {}", step(id)),
             Row::InputStack(channel) => format!("  stack of {channel}"),
+            Row::InputGroup { band, .. } => format!("group {band}"),
         })
         .collect()
 }
@@ -229,7 +230,9 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
     expected.push(format!("mask of {}", document.layers()[1].name));
     // The stars' part is open and above the inputs it is taken from; the
     // inputs are folded until one is opened.
-    expected.extend(["ha@stars", "ha", "oiii", "sii"].map(str::to_string));
+    // Ha, OIII and SII are the lines' group, nested under its row in the
+    // group's order.
+    expected.extend(["ha@stars", "group lines", "sii", "ha", "oiii"].map(str::to_string));
     assert_eq!(rows, expected);
 
     // The parts come in one order.

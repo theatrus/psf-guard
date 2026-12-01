@@ -26,6 +26,7 @@ mod document;
 mod edit;
 mod error;
 mod flow;
+mod input_scope;
 mod junction;
 mod layer_masks;
 mod palette;
@@ -47,6 +48,8 @@ mod describe_tests;
 mod edit_tests;
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod input_scope_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
@@ -92,6 +95,9 @@ pub use flow::{
     step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
     SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
+pub use input_scope::{
+    input_group_members, input_group_of, is_input_adjustment, is_input_group, InputScope,
+};
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
@@ -100,8 +106,8 @@ pub use palette::{
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
 pub use place::{
-    input_steps, panes, tree_rows, InputStep, Place, Row, Split, StretchShown, TreeFolds, TreeRow,
-    TreeSection,
+    input_steps, nesting_group, own_input_steps, panes, tree_rows, InputStep, Place, Row, Split,
+    StretchShown, TreeFolds, TreeRow, TreeSection,
 };
 pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, RECIPES};
 pub use row_text::{

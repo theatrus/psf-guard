@@ -140,7 +140,9 @@ impl Studio {
                     alone: false,
                 })
             }
-            Row::Input(_) | Row::InputStack(_) | Row::InputStep { .. } => None,
+            Row::Input(_) | Row::InputStack(_) | Row::InputStep { .. } | Row::InputGroup { .. } => {
+                None
+            }
         }
     }
 

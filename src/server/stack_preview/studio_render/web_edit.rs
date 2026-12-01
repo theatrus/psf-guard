@@ -408,7 +408,7 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     },
                     None,
                 ),
-                Row::Input(_) => (
+                Row::Input(_) | Row::InputGroup { .. } => (
                     None,
                     RowEdit {
                         in_studio: vec![

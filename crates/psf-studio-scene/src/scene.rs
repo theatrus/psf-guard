@@ -523,8 +523,9 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
         (StepKind::Operation { operation, .. }, StageKind::Stretch) => {
             operation == flow_operations::STRETCH
                 || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
-                // An input's adjustment, after its stretch.
-                || (adjustment_kind(operation).is_some() && step.band.is_some())
+                // An adjustment of one input, a group's inputs or every
+                // input, after each one's stretch.
+                || adjustment_kind(operation).is_some()
         }
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
             adjustment_kind(operation).is_some()

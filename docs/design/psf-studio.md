@@ -3656,9 +3656,40 @@ places the step can go from where it is:
 A step that reads the whole picture beneath it, such as Tone or an output
 stretch, is offered only the last two (`can_be_own`). The step keeps its
 id, settings, mask and opacity; `Document::set_step_scope` makes each move
-from `detach_adjustment` and `attach_adjustment`. Input steps are not yet
-part of this choice: an input's or a color group's adjustment moves with
-the step menu's **Move to group**.
+from `detach_adjustment` and `attach_adjustment`.
+
+Asked for on 2026-12-01: "Let's fix how we configure adjustments and tools
+to be universal… We never had it on inputs and stars". A step of the
+inputs shows **Applies to** as well, with the same look and the same
+place in the inspector, and the step menu lists every choice but the one
+in use for any step (`studio/app/src/scope.rs`). A step's band holds the
+choice (`InputScope`, `input_scope.rs`):
+
+| Step | One input | Its group | Every input |
+|---|---|---|---|
+| Adjustment (Exposure, Curves…) after the stretch | Yes | Color group, or a group's stars (`rgb@stars`) | Yes, stars and lines too |
+| Tool, Deconvolution | Yes | Color group: a tool runs on the inputs combined | No |
+| Stretch, Background extraction, others | Their own choice: **Own settings** | No | No |
+
+Decided on 2026-12-01: the stars and lines a tool took out are inputs like
+any other, and differ only in where their samples come from. The stars a
+star removal took out of a color group's inputs are a group of their own,
+named by the group and `@stars`, so a step can apply to all of R, G and B
+stars. An adjustment for every input adds to each input's own adjustments,
+the stars' among them; it does not give way to an input's own one, as a
+shared stretch does.
+
+The tree nests a group's inputs as it nests a group's layers
+(`nesting_group`, `Row::InputGroup`): the group's row, the steps that apply
+to the group right under it, then each input, indented, with the steps
+that are its own under it. A step's indent says what it applies to. A
+group of one input in the picture is not drawn as a group.
+
+Not built yet: a tool or a deconvolution on stars or lines. Preparation
+keeps one track per channel stack (`channels.rs`), so a tool's output is
+not yet an input a later tool reads; until it is, **Applies to** does not
+offer stars a tool. A tool for every input is not offered either:
+preparation would run it once per input.
 
 A tool on a layer reads the layer at full strength, without the layer's
 mask, clipping, opacity or blend (`late_tools::tool_reads`), since they

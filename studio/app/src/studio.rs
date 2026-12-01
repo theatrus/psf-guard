@@ -2830,6 +2830,8 @@ mod problems;
 mod protect;
 #[path = "scene_worker.rs"]
 mod scene_worker;
+#[path = "scope.rs"]
+mod scope;
 #[path = "server_documents.rs"]
 mod server_documents;
 #[path = "server_panel.rs"]

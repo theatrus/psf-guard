@@ -451,7 +451,9 @@ impl Studio {
         };
         let channels = self.document.channels();
         let kept = match &self.selected {
-            Row::Input(channel) | Row::InputStack(channel) => {
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputGroup { first: channel, .. } => {
                 channels.contains(channel).then(|| self.selected.clone())
             }
             Row::InputStep { channel, step } => {

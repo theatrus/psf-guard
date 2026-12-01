@@ -6,9 +6,10 @@
 //! such as a step its canvas does not draw yet.
 
 use super::controls::{RANGE_BRIGHTEST, STRETCHES};
-use super::flow::{is_tool_step, COLOR_GROUPS};
+use super::flow::is_tool_step;
+use super::input_scope::input_group_members;
 use super::palette::{channel_label, stack_label};
-use super::place::{input_steps, Row};
+use super::place::{input_steps, nesting_group, own_input_steps, Row};
 use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StageKind, StepRecord};
 use uuid::Uuid;
 
@@ -69,21 +70,24 @@ pub fn stack_words(channel: &str) -> String {
     }
 }
 
-/// The inputs a color group's tool step runs on together, such as "Red,
-/// Green, Blue together". `None` for any other step.
+/// The inputs a group's step applies to, such as "Red, Green, Blue
+/// together" for a color group's tool, which runs on them combined, or "R
+/// stars, G stars, B stars" for an adjustment of each. `None` for a step of
+/// one input or of every input.
 pub fn group_applies_to(document: &Document, step: &StepRecord) -> Option<String> {
-    if !is_tool_step(step) {
-        return None;
-    }
     let band = step.band.as_deref()?;
-    let (_, inputs) = COLOR_GROUPS.iter().find(|(group, _)| *group == band)?;
-    let present: Vec<String> = document
-        .channels()
-        .into_iter()
-        .filter(|channel| inputs.contains(&channel.as_str()))
-        .map(|channel| channel_label(&channel))
+    // In the group's own order: R, G, B.
+    let channels = document.channels();
+    let present: Vec<String> = input_group_members(band)?
+        .iter()
+        .filter(|member| channels.contains(member))
+        .map(|member| channel_label(member))
         .collect();
-    Some(format!("{} together", present.join(", ")))
+    Some(if is_tool_step(step) {
+        format!("{} together", present.join(", "))
+    } else {
+        present.join(", ")
+    })
 }
 
 /// What a step of an input applies to: the inputs of its color group,
@@ -179,6 +183,12 @@ impl Row {
                 .find(|mask| mask.layer == *id)?
                 .title(),
             Row::Input(channel) => channel_label(channel),
+            Row::InputGroup { first, .. } => nesting_group(document, first)?
+                .1
+                .iter()
+                .map(|member| channel_label(member))
+                .collect::<Vec<_>>()
+                .join(", "),
             Row::InputStack(channel) => stack_label(channel),
         })
     }
@@ -228,7 +238,24 @@ impl Row {
                 .find(|mask| mask.layer == *id)
                 .map(|mask| mask.made_of().join(" · "))
                 .unwrap_or_default(),
-            Row::Input(channel) => counted(input_steps(document, channel).len(), "step"),
+            Row::Input(channel) => counted(own_input_steps(document, channel).len(), "step"),
+            Row::InputGroup { band, first } => {
+                let members =
+                    nesting_group(document, first).map_or(0, |(_, members)| members.len());
+                let steps = input_steps(document, first)
+                    .iter()
+                    .filter(|step| {
+                        document
+                            .step(step.id)
+                            .is_some_and(|(_, step)| step.band.as_deref() == Some(band.as_str()))
+                    })
+                    .count();
+                format!(
+                    "group of {} · {}",
+                    counted(members, "input"),
+                    counted(steps, "step")
+                )
+            }
             Row::InputStep { channel, step } => document
                 .step(*step)
                 .map(|(_, step)| {
@@ -244,8 +271,26 @@ impl Row {
     /// under its picture, layer or input, and a member under each group it
     /// is in.
     pub fn depth(&self, document: &Document) -> usize {
+        // An input in a group is indented under the group's row.
+        let input_depth = |channel: &str| usize::from(nesting_group(document, channel).is_some());
         match self {
-            Row::Finish(_) | Row::InputStep { .. } | Row::InputStack(_) => 1,
+            Row::Finish(_) => 1,
+            Row::InputGroup { .. } => 0,
+            Row::Input(channel) => input_depth(channel),
+            Row::InputStack(channel) => input_depth(channel) + 1,
+            // A group's step is listed under the group, beside its inputs;
+            // an input's own step under the input.
+            Row::InputStep { channel, step } => {
+                let group = nesting_group(document, channel).map(|(band, _)| band);
+                let of_group = document
+                    .step(*step)
+                    .is_some_and(|(_, step)| step.band.is_some() && step.band == group);
+                if of_group {
+                    1
+                } else {
+                    input_depth(channel) + 1
+                }
+            }
             Row::Layer(id) => document.ancestors(*id).len(),
             Row::LayerStep { layer, .. } => document.ancestors(*layer).len() + 1,
             _ => 0,
@@ -287,7 +332,9 @@ mod tests {
         let stack = Row::InputStack("ha".to_string());
         assert_eq!(stack.name(&document).unwrap(), stack_label("ha"));
         assert_eq!(stack.words(&document), "as stacked, before any step");
-        assert_eq!(stack.depth(&document), 1);
+        // Ha is in the lines' group with OIII and SII: its stack is
+        // nested under Ha, under the group.
+        assert_eq!(stack.depth(&document), 2);
         let input = Row::Input("ha".to_string());
         assert_eq!(input.name(&document).unwrap(), "Ha");
         assert!(input.words(&document).ends_with("steps"));
