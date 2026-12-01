@@ -1774,6 +1774,63 @@ fn a_place_before_the_pictures_steps_does_not_sample_the_picture() {
     assert_eq!(bytes(&beneath), bytes(&combined_before));
 }
 
+/// An adjustment of an input, after its stretch, changes the input
+/// wherever it is shown: in the picture and in the input's own pane, and
+/// not before the step's place in the input's list.
+#[test]
+fn an_inputs_adjustment_changes_the_input_wherever_it_is_shown() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let stretch = crate::studio_model::input_steps(&document, "red")
+        .into_iter()
+        .find(|listed| document.step(listed.id).unwrap().1.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    let alone = |document: &Document, after| {
+        render(
+            document,
+            &store,
+            &Place::Input {
+                channel: "red".to_string(),
+                after: Some(after),
+            },
+        )
+    };
+    let before = render(&document, &store, &Place::Final);
+    let stretched_before = alone(&document, stretch);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("red");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    let id = exposure.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    // Red is darker; green and blue change only by the red layer's share
+    // of them in the working space.
+    assert!(now[0] < was[0] * 0.8, "{was:?} and {now:?}");
+    assert!(
+        now[1] / was[1] > now[0] / was[0] && now[2] / was[2] > now[0] / was[0],
+        "{was:?} and {now:?}"
+    );
+    // The input's own pane shows it from the step on, and not at its
+    // stretch, before it.
+    assert!(at(&alone(&document, id), x, y)[0] < at(&stretched_before, x, y)[0] * 0.8);
+    assert!(close(
+        at(&alone(&document, stretch), x, y),
+        at(&stretched_before, x, y),
+        1e-4
+    ));
+}
+
 /// Times a render of a real picture: `PSF_STUDIO_TIMING_DOC` and
 /// `PSF_STUDIO_TIMING_STORE` name a document and its store. Run with
 /// `--ignored --nocapture` and `PSF_STUDIO_TIMING=1` to see each plane.

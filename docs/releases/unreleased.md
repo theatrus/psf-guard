@@ -15,6 +15,13 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- In PSF Studio, an input takes adjustments after its stretch. Select an
+  input, or one of its steps, and use the **Add to** row under **Inputs**
+  (or under **Stars and lines** for stars): **Adjustment** adds Exposure or
+  Curves, which change the input wherever it is shown, before each layer's
+  own steps; **Tool** adds a processing tool; **Step** adds another Stretch
+  or a Deconvolution. Stars take adjustments and a Stretch.
+
 - PSF Studio's **Star stretch** amount now changes the stars at once. The
   stars of red, green and blue are worked out once, and the canvas applies
   the curve as it draws; before, each change worked out all three again,

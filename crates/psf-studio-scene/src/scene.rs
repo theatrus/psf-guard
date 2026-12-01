@@ -523,6 +523,8 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
         (StepKind::Operation { operation, .. }, StageKind::Stretch) => {
             operation == flow_operations::STRETCH
                 || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
+                // An input's adjustment, after its stretch.
+                || (adjustment_kind(operation).is_some() && step.band.is_some())
         }
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
             adjustment_kind(operation).is_some()
@@ -1503,7 +1505,54 @@ fn push_own_adjustments(
     owner: &LayerRecord,
     applied: &[Uuid],
 ) {
-    for step in owner.steps.iter().filter(|step| applied.contains(&step.id)) {
+    let steps: Vec<&StepRecord> = owner
+        .steps
+        .iter()
+        .filter(|step| applied.contains(&step.id))
+        .collect();
+    push_adjustment_steps(layers, omitted, mask_for, shared, &owner.name, &steps);
+}
+
+/// The adjustments of the input `channel` after its stretch that the view
+/// reaches, in order: they change the input wherever it is shown, before a
+/// layer's own steps.
+fn input_adjustments<'a>(
+    document: &'a Document,
+    up_to: UpTo,
+    channel: &str,
+) -> Vec<&'a StepRecord> {
+    let listed = crate::studio_model::input_steps(document, channel);
+    let last = match up_to {
+        UpTo::Step(last) => listed.iter().position(|step| step.id == last),
+        UpTo::StartOf(stage) if stage <= StageKind::Stretch => return Vec::new(),
+        _ => None,
+    };
+    listed
+        .iter()
+        .enumerate()
+        .take_while(|(at, _)| last.is_none_or(|last| *at <= last))
+        .filter_map(|(_, listed)| document.step(listed.id))
+        .filter(|(stage, step)| {
+            *stage == StageKind::Stretch
+                && step.enabled
+                && matches!(&step.kind, StepKind::Operation { operation, .. }
+                    if adjustment_kind(operation).is_some())
+        })
+        .map(|(_, step)| step)
+        .collect()
+}
+
+/// Pushes `steps`, adjustments of `owner`, as own adjustments of the layer
+/// pushed just before them.
+fn push_adjustment_steps(
+    layers: &mut Vec<Layer>,
+    omitted: &mut Vec<String>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
+    shared: &mut Vec<(usize, Uuid, bool, String)>,
+    owner: &str,
+    steps: &[&StepRecord],
+) {
+    for step in steps {
         let StepKind::Operation { operation, .. } = &step.kind else {
             continue;
         };
@@ -1518,7 +1567,7 @@ fn push_own_adjustments(
         if !draws_step_mask(&step.mask) && behind.is_none() {
             omitted.push(format!(
                 "{operation} of {} ({})",
-                owner.name,
+                owner,
                 mask_kind(&step.mask)
             ));
             continue;
@@ -1537,7 +1586,7 @@ fn push_own_adjustments(
                 layers.len() - 1,
                 mask,
                 inverted,
-                format!("{operation} of {}", owner.name),
+                format!("{operation} of {}", owner),
             ));
         }
     }
@@ -2649,6 +2698,10 @@ fn scene_sampled_at(
         } else {
             Vec::new()
         };
+        // The input's adjustments after its stretch, as far as the view
+        // reaches.
+        let input_adjusted = input_adjustments(document, view.up_to, &channel.channel);
+        let input_label = crate::studio_model::channel_label(&channel.channel);
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
             layers.push(shown);
@@ -2658,6 +2711,14 @@ fn scene_sampled_at(
                 let mask = mask_for(heal_strokes(step));
                 push_heal(&mut heals, layers.len() - 1, true, step, mask);
             }
+            push_adjustment_steps(
+                &mut layers,
+                &mut omitted,
+                &mut mask_for,
+                &mut shared_wanted,
+                &input_label,
+                &input_adjusted,
+            );
             continue;
         };
         let mask = mask_for(layer_strokes(layer));
@@ -2759,6 +2820,14 @@ fn scene_sampled_at(
                     let mask = mask_for(heal_strokes(step));
                     push_heal(&mut heals, before_at, false, step, mask);
                 }
+                push_adjustment_steps(
+                    &mut layers,
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut shared_wanted,
+                    &input_label,
+                    &input_adjusted,
+                );
                 push_own_adjustments(
                     &mut layers,
                     &mut omitted,
@@ -2831,6 +2900,18 @@ fn scene_sampled_at(
                 }
                 None => push_heal(&mut heals, shown_at, false, step, mask),
             }
+        }
+        // The input's adjustments come first; in a mixed tool's group they
+        // went with the layer before the tool.
+        if mixed_at.is_none() {
+            push_adjustment_steps(
+                &mut layers,
+                &mut omitted,
+                &mut mask_for,
+                &mut shared_wanted,
+                &input_label,
+                &input_adjusted,
+            );
         }
         push_own_adjustments(
             &mut layers,

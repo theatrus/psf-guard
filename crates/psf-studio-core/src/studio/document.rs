@@ -922,9 +922,17 @@ impl Document {
         index: usize,
         step: StepRecord,
     ) -> Result<(), StudioError> {
-        step.kind
-            .accepts()
-            .check(step.kind.name(), stage.works_on())?;
+        // An input's own steps in the Stretch stage follow its stretch, so
+        // one that works on display values belongs there too: an
+        // adjustment of the input, drawn after its stretch.
+        let input_display_step = stage == StageKind::Stretch
+            && step.band.is_some()
+            && step.kind.accepts() == Accepts::Display;
+        if !input_display_step {
+            step.kind
+                .accepts()
+                .check(step.kind.name(), stage.works_on())?;
+        }
         let manual =
             step.kind.is_manual_edit() || matches!(step.mask, Some(MaskRecord::Painted(_)));
         if manual && !stage.allows_manual_edits() {

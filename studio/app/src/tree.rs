@@ -33,6 +33,11 @@ struct DragInputStep {
     channel: String,
 }
 
+/// The adjustments an input takes after its stretch: those that work on
+/// one channel's brightness. Saturation and green reduction read a color,
+/// which an input has only once a layer shows it.
+const INPUT_ADJUSTMENTS: [&str; 2] = ["Exposure", "Curves"];
+
 /// What follows the pointer while a row is dragged.
 struct DragLabel(SharedString);
 
@@ -1059,6 +1064,198 @@ impl Studio {
             }))
     }
 
+    /// What can be added to the selected input of a section, beside the
+    /// section's heading: an adjustment after its stretch, and, for an
+    /// input of stacks, a tool or a step before it. The stars and lines a
+    /// tool took out take adjustments and a stretch only: their samples are
+    /// made by the tool. With no input of the section selected, a note says
+    /// to select one.
+    fn input_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
+        let stars = section == TreeSection::Stars;
+        let channel = self
+            .selected
+            .input()
+            .filter(|channel| channel.contains('@') == stars)
+            .map(str::to_string);
+        let key = if stars { "stars" } else { "inputs" };
+        let Some(channel) = channel else {
+            return div().children(Self::help(if stars {
+                "Select stars or lines to add a step to them."
+            } else {
+                "Select an input to add a step to it."
+            }));
+        };
+        let label = channel_label(&channel);
+        let adjustments: Vec<super::widgets::Pick> = INPUT_ADJUSTMENTS
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let (name, channel) = (*name, channel.clone());
+                Self::pick(
+                    name,
+                    (SharedString::from(format!("{key}-add-adjustment")), index),
+                    false,
+                    cx,
+                    move |this| {
+                        this.add_input_adjustment(&channel, name);
+                    },
+                )
+            })
+            .collect();
+        let tools = {
+            let channel = channel.clone();
+            Self::tool_picks(
+                if stars {
+                    "stars-add-tool"
+                } else {
+                    "inputs-add-tool"
+                },
+                cx,
+                move |this, step| this.add_input_tool(&channel, step),
+            )
+        };
+        let mut steps = vec![{
+            let channel = channel.clone();
+            Self::pick(
+                "Stretch",
+                (SharedString::from(format!("{key}-add-step")), 0),
+                false,
+                cx,
+                move |this| {
+                    this.add_input_stretch(&channel);
+                },
+            )
+        }];
+        if !stars {
+            let channel = channel.clone();
+            steps.push(Self::pick(
+                "Deconvolution",
+                (SharedString::from(format!("{key}-add-step")), 1),
+                false,
+                cx,
+                move |this| this.add_deconvolution(&channel),
+            ));
+        }
+        let adjustment_menu = format!("{key}-add-adjustment");
+        let tool_menu = format!("{key}-add-tool");
+        let step_menu = format!("{key}-add-step");
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(Self::note(format!("Add to {label}")))
+                    .child(self.menu_head(
+                        &adjustment_menu,
+                        "Adjustment",
+                        "Add adjustment",
+                        "Adds an adjustment after the input's stretch: it changes the input wherever it is shown, before each layer's own steps.",
+                        false,
+                        cx,
+                    ))
+                    .when(!stars, |row| {
+                        row.child(self.menu_head(
+                            &tool_menu,
+                            "Tool",
+                            "Add tool",
+                            "Adds a processing tool to the input: it runs on the input's stack when the picture is prepared.",
+                            false,
+                            cx,
+                        ))
+                    })
+                    .child(self.menu_head(
+                        &step_menu,
+                        "Step",
+                        "Add step",
+                        if stars {
+                            "Adds a Stretch of their own."
+                        } else {
+                            "Adds a Stretch after the input's stretches, or a Deconvolution before its tools."
+                        },
+                        false,
+                        cx,
+                    )),
+            )
+            .children(self.menu_picks(&adjustment_menu, adjustments))
+            .children((!stars).then(|| self.menu_picks(&tool_menu, tools)).flatten())
+            .children(self.menu_picks(&step_menu, steps))
+    }
+
+    /// Gives the input `channel` the adjustment `name` after its last
+    /// Stretch-stage step, and selects it.
+    fn add_input_adjustment(&mut self, channel: &str, name: &str) {
+        let step =
+            super::panes::operation(name, crate::image_steps::Accepts::Display).for_band(channel);
+        let at = self.after_input_stretch_steps(channel);
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Stretch, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// Gives the input `channel` a Stretch step after its others, and
+    /// selects it.
+    fn add_input_stretch(&mut self, channel: &str) {
+        let step = super::panes::stretch_step(&self.document, Some(channel));
+        let at = self.after_input_stretch_steps(channel);
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Stretch, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// Gives the input `channel` the tool `step`, where a new tool of its
+    /// kind goes among the input's Linear steps, and selects it.
+    fn add_input_tool(&mut self, channel: &str, step: StepRecord) {
+        let step = step.for_band(channel);
+        let at =
+            crate::studio_model::new_tool_step_index(&self.document, channel, step.kind.name());
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Linear, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// Where in the Stretch stage a step of `channel` goes to come after
+    /// every Stretch-stage step listed for it.
+    fn after_input_stretch_steps(&self, channel: &str) -> usize {
+        let steps = &self.document.stage(StageKind::Stretch).steps;
+        let listed: Vec<Uuid> = input_steps(&self.document, channel)
+            .into_iter()
+            .map(|listed| listed.id)
+            .collect();
+        steps
+            .iter()
+            .rposition(|step| listed.contains(&step.id))
+            .map_or(steps.len(), |at| at + 1)
+    }
+
     /// The rows of the final picture, as `rows` lists them: the final
     /// picture, the steps on the combined picture with the last to run on
     /// top, and the layers combined.
@@ -1153,14 +1350,13 @@ impl Studio {
             .when(
                 self.document.channels().iter().any(|c| c.contains('@')),
                 |tree| {
-                    tree.child(self.stars_head(cx)).children(self.input_rows(
-                        &rows,
-                        TreeSection::Stars,
-                        cx,
-                    ))
+                    tree.child(self.stars_head(cx))
+                        .child(self.input_add_row(TreeSection::Stars, cx))
+                        .children(self.input_rows(&rows, TreeSection::Stars, cx))
                 },
             )
             .child(Self::heading("Inputs"))
+            .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
