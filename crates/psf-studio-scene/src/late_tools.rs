@@ -323,6 +323,8 @@ fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
     use crate::studio_model::changes_input;
     let base = band.split('@').next().unwrap_or(band);
     let stars = band.ends_with("@stars");
+    // A step for the band's group changes the band as its own steps do.
+    let group = crate::studio_model::input_group_of(band).map(|(group, _)| group);
     let own: Vec<String> = document
         .stage(StageKind::Linear)
         .steps
@@ -345,7 +347,7 @@ fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
         {
             steps.retain(|step| match step["band"].as_str() {
                 None => true,
-                Some(of) => of == base || of == band,
+                Some(of) => of == base || of == band || group.as_deref() == Some(of),
             });
         }
     }
@@ -1003,6 +1005,22 @@ mod tests {
         // The canvas draws the strength alone, with the store as it was.
         let (ha_strength, _) = late(&changed, "channels:1", keys("h1", "s1"));
         assert_ne!(ha_strength.identity, ha.identity);
+
+        // An adjustment for H-alpha's group changes H-alpha as its own
+        // would, and not the stars, which are in the group of stars.
+        let mut grouped = document.clone();
+        let mut curves = StepRecord::new(StepKind::Operation {
+            operation: "Curves".to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: serde_json::json!({}),
+        });
+        curves.band = Some("lines".to_string());
+        grouped
+            .insert_step(StageKind::Stretch, usize::MAX, curves)
+            .unwrap();
+        let (ha_grouped, stars_grouped) = late(&grouped, "channels:1", keys("h1", "s1"));
+        assert_ne!(ha_grouped.identity, ha.identity);
+        assert_eq!(stars_grouped.identity, stars.identity);
 
         // A store prepared before channels had keys keeps the old names.
         let (ha_old, stars_old) = late(&document, "channels:1", serde_json::Value::Null);
