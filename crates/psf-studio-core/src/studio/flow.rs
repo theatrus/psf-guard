@@ -292,12 +292,22 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             {
                 settings.remove("strength");
             }
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "step": step.id.to_string(),
                 "operation": step.kind.name(),
                 "band": step.band,
                 "settings": settings,
-            })
+            });
+            // A tool's or a deconvolution's painted mask changes what the
+            // step leaves, so the store records it; with none, the entry
+            // is as before masks were kept.
+            if let Some(super::MaskRecord::Painted(mask)) = &step.mask
+                && !mask.is_empty()
+                && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
+            {
+                entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
+            }
+            entry
         })
         // Whether the stars are kept linear for the Star stretch decides
         // how the store holds them, so turning the Star stretch on or off

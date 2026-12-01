@@ -15,6 +15,16 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- In PSF Studio, an input's tool or deconvolution step takes a painted
+  mask. Select the step under the input, take the mask brush and paint
+  where the step should leave the input as it was, such as a faint
+  planetary nebula that BlurXTerminator would shrink like a star. Where the
+  mask covers, the input keeps its pixels from before the step, and a star
+  removal leaves its stars in place there. The mask applies when the
+  picture is prepared; the tool's result is kept, so changing the mask
+  does not run the tool again. A color group's tools, such as star removal
+  on R, G and B together, take a mask the same way.
+
 - In an HDR picture, PSF Studio's **Star stretch** can take stars above SDR
   white. Select the Star stretch step, or the RGB stars group, and raise
   **Headroom amount**: stars brighter than **Headroom from** take more light,

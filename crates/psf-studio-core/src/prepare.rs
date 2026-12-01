@@ -216,6 +216,7 @@ where
         steps,
         progress,
         stopped,
+        masks: step_masks(document),
     };
     let mut prepared = RegisteredChannels::prepare(
         &inputs,
@@ -516,6 +517,29 @@ fn input_programs(ran: &Document) -> serde_json::Map<String, serde_json::Value> 
         .map(|channel| {
             let program = input_program(ran, &channel);
             (channel, serde_json::Value::Array(program))
+        })
+        .collect()
+}
+
+/// The masks of the document's Linear tool and deconvolution steps that
+/// have a painted one, by step, for preparing a store
+/// ([`crate::channels::StepMask`]). A mask with nothing painted is left
+/// out, as no mask.
+pub fn step_masks(document: &Document) -> BTreeMap<uuid::Uuid, crate::channels::StepMask> {
+    document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
+        .filter_map(|step| match &step.mask {
+            Some(crate::studio::MaskRecord::Painted(mask)) if !mask.is_empty() => Some((
+                step.id,
+                crate::channels::StepMask {
+                    parts: mask.parts(),
+                    key: short_digest(&serde_json::to_string(mask).unwrap_or_default()),
+                },
+            )),
+            _ => None,
         })
         .collect()
 }
@@ -2362,6 +2386,7 @@ mod tests {
             steps,
             progress: &|_, _, _| {},
             stopped: &|| false,
+            masks: Default::default(),
         }
     }
 
@@ -2611,6 +2636,88 @@ mod tests {
             first.last_state("ha").unwrap().data,
             second.last_state("ha").unwrap().data
         );
+    }
+
+    /// A tool step with a painted mask leaves the channel as it was where
+    /// the mask covers and takes the tool's result elsewhere. A change to
+    /// the mask reads the tool's kept result again instead of running it.
+    #[test]
+    fn a_masked_tool_keeps_the_input_where_its_mask_covers() {
+        use crate::studio::{PaintedMask, Stroke, StrokeMode};
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let host = crate::tools::host::LocalHost::with_rc_astro(None)
+            .with_engine(Box::new(CountingTool(runs.clone())));
+        let tools = crate::tools::host::HostTools {
+            host: &host,
+            cache: &folder.path().join("cache"),
+            cancel: None,
+        };
+        let roles = [StackColorRole::Ha];
+        let tool_step = uuid::Uuid::new_v4();
+        let dab = |x: f32| PaintedMask {
+            strokes: vec![Stroke {
+                points: vec![[x, 64.0]],
+                radius: 20.0,
+                hardness: 1.0,
+                mode: StrokeMode::Add,
+                opacity: None,
+            }],
+            ..PaintedMask::default()
+        };
+        let prepare = |mask: Option<PaintedMask>, with_tool: bool| {
+            let steps = if with_tool {
+                vec![LinearStep::Tool {
+                    step: tool_step,
+                    roles: roles.to_vec(),
+                    label: "ha".into(),
+                    tool: crate::tools::chain::ProcessingStep {
+                        provider: crate::tools::steps::NOISE_MODEL.into(),
+                        parameters: BTreeMap::new(),
+                    },
+                    shifted: false,
+                }]
+            } else {
+                Vec::new()
+            };
+            let mut linear = program(Some(&tools), &roles, steps);
+            if let Some(mask) = mask {
+                linear.masks.insert(
+                    tool_step,
+                    crate::channels::StepMask {
+                        parts: mask.parts(),
+                        key: short_digest(&serde_json::to_string(&mask).unwrap()),
+                    },
+                );
+            }
+            RegisteredChannels::prepare(
+                &[(roles[0], ha.as_path())],
+                Some(&linear),
+                None,
+                &seiza_stacking::GpuOptions::cpu(),
+            )
+            .unwrap()
+            .last_state("ha")
+            .unwrap()
+        };
+        let stacked = prepare(None, false);
+        let masked = prepare(Some(dab(40.0)), true);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let at = |image: &LinearImage, x: usize, y: usize| image.data[y * image.width + x];
+        // Under the dab the stack is as it was; away from it, halved.
+        assert_eq!(at(&masked, 40, 64), at(&stacked, 40, 64));
+        assert!((at(&masked, 150, 64) - at(&stacked, 150, 64) * 0.5).abs() < 1e-6);
+        // The dab moved: the tool's kept result is read again.
+        let moved = prepare(Some(dab(150.0)), true);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(at(&moved, 150, 64), at(&stacked, 150, 64));
+        assert!((at(&moved, 40, 64) - at(&stacked, 40, 64) * 0.5).abs() < 1e-6);
     }
 
     /// A channel's key follows its own steps and the channels they read;

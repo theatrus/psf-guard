@@ -155,6 +155,15 @@ pub struct BackgroundReference {
 }
 
 impl<T> LinearStep<T> {
+    /// The document step this runs.
+    fn id(&self) -> uuid::Uuid {
+        match self {
+            LinearStep::Tool { step, .. }
+            | LinearStep::Deconvolution { step, .. }
+            | LinearStep::Background { step, .. } => *step,
+        }
+    }
+
     fn roles(&self) -> &[StackColorRole] {
         match self {
             LinearStep::Tool { roles, .. } | LinearStep::Background { roles, .. } => roles,
@@ -244,6 +253,24 @@ pub struct LinearProgram<'a, R: LinearTools> {
     /// Whether a person stopped the run: checked before each step, which
     /// then ends the run with an error.
     pub stopped: &'a dyn Fn() -> bool,
+    /// The masks of the steps that have one, by step: where a mask covers,
+    /// the channel keeps its samples from before the step
+    /// ([`StepMask`]).
+    pub masks: BTreeMap<uuid::Uuid, StepMask>,
+}
+
+/// A Linear step's mask: the painted mask's parts, in reference-grid
+/// pixels, and what the mask is, for the identity of what follows the
+/// step. After the step runs, each of its channels is
+/// `mix(after, before, mask)`: where the mask covers, the channel keeps its
+/// samples from before the step, and stars a star removal took out there
+/// are put back. The step's own result is kept as it was, so a change to
+/// the mask does not run a tool again.
+#[derive(Clone, Debug)]
+pub struct StepMask {
+    pub parts: Vec<seiza_compose::picture::MaskPart>,
+    /// A digest of the mask, which names the samples after the step.
+    pub key: String,
 }
 
 /// How far one channel has got through a [`LinearProgram`], and what its
@@ -672,6 +699,34 @@ impl RegisteredChannels {
             let members: Vec<usize> = step.roles().iter().filter_map(position).collect();
             if members.is_empty() {
                 continue;
+            }
+            // A masked step keeps its channels' samples from before it,
+            // on the reference grid, to mix back where its mask covers.
+            // It runs alone: no tool joins a masked tool's chain.
+            // Background extraction keeps a correction the canvas blends by
+            // its strength, which a mask does not follow yet.
+            let mask = program
+                .masks
+                .get(&step.id())
+                .filter(|_| !matches!(step, LinearStep::Background { .. }));
+            let before: Vec<Vec<f32>> = match mask {
+                Some(_) => {
+                    let mut kept = Vec::new();
+                    for channel in &members {
+                        let track = &mut tracks[*channel];
+                        track.settle();
+                        kept.push(if track.on_grid {
+                            track.image.data.clone()
+                        } else {
+                            place(*channel, track.image.clone())?
+                        });
+                    }
+                    kept
+                }
+                None => Vec::new(),
+            };
+            if mask.is_some() {
+                group = None;
             }
             // A step on a group's channels ends the group's chain, unless
             // it is that group's next tool.
@@ -1271,6 +1326,51 @@ impl RegisteredChannels {
                         });
                     }
                     strengths.insert(*id, strength);
+                }
+            }
+            if let Some(mask) = mask {
+                let covered = seiza_compose::render::paint_mask(
+                    &mask.parts,
+                    seiza_compose::ReferenceRegion {
+                        x: 0,
+                        y: 0,
+                        width,
+                        height,
+                    },
+                );
+                let id = step.id();
+                for (at, channel) in members.iter().enumerate() {
+                    let name = channel_names[*channel].clone();
+                    let plane = step_channel(&name, id);
+                    let Some(index) = names.iter().position(|other| *other == plane) else {
+                        // The step made no plane for the channel: it did
+                        // not run on it.
+                        continue;
+                    };
+                    let mixed: Vec<f32> = planes[index]
+                        .iter()
+                        .zip(&before[at])
+                        .zip(&covered)
+                        .map(|((after, before), cover)| after + (before - after) * cover)
+                        .collect();
+                    planes[index] = mixed.clone();
+                    // Stars the step took out where the mask covers stay
+                    // in the channel, so none are taken out there.
+                    if starless.get(&name) == Some(&plane)
+                        && let Some(stars) = names
+                            .iter()
+                            .position(|other| *other == stars_channel(&name))
+                    {
+                        for (star, cover) in planes[stars].iter_mut().zip(&covered) {
+                            *star *= 1.0 - cover;
+                        }
+                    }
+                    let track = &mut tracks[*channel];
+                    track.replace(
+                        LinearImage::new(width, height, 1, mixed)?,
+                        format!("{id}:mask:{}", mask.key),
+                    );
+                    track.on_grid = true;
                 }
             }
         }

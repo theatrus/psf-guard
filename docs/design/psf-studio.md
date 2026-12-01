@@ -3571,6 +3571,16 @@ Every step can then sit in each of these places, with an optional mask:
 | The stack, between layers | Everything beneath it in its group | **New for tools** | Adjustments (now) |
 | The picture, Finish | The whole picture | Tools on top (now) | Yes (now) |
 
+Inputs come in groups too: a color group such as red, green and blue
+together, or the lines, which a group's star removal already runs on, and
+the stars a group's star removal took out (the RGB stars). Asked for on
+2026-12-01: these groups take the same layers a group of layers does,
+adjustments and tools among them, each with a mask: an adjustment or a tool
+in an input group changes what its members make together, before any layer
+shows them, as a group's step does among layers. A group's linear step
+runs when the picture is prepared, as a color group's tools do now; its
+display steps are drawn live.
+
 ### Masks on an input's linear steps
 
 A linear step on an input takes the same masks as a layer's step: painted,

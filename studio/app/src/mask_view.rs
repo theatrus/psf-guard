@@ -93,6 +93,9 @@ impl Studio {
             Row::LayerStep { step, .. } | Row::Finish(step) => {
                 self.document.paint_step_mask(*step, stroke)
             }
+            Row::InputStep { step, .. } if self.input_step_masks(*step) => {
+                self.document.paint_step_mask(*step, stroke)
+            }
             Row::Mask(mask) => {
                 self.document.touch_up_mask(*mask, stroke);
                 Ok(())

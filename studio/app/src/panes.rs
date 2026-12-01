@@ -230,11 +230,25 @@ impl Studio {
         }
     }
 
+    /// Whether the selected input step takes a painted mask: a tool or a
+    /// deconvolution, whose result preparing the picture mixes with the
+    /// input it ran on through the mask.
+    pub(super) fn input_step_masks(&self, id: Uuid) -> bool {
+        self.document.step(id).is_some_and(|(stage, step)| {
+            stage == StageKind::Linear
+                && (crate::studio_model::is_tool_step(step)
+                    || step.kind.name() == flow_operations::DECONVOLUTION)
+        })
+    }
+
     /// Whether the mask brush has something to paint: the canvas draws
     /// masks for layers, for a layer's own adjustments and for Finish
-    /// steps, and touch-ups for shared masks.
+    /// steps, and touch-ups for shared masks. An input's tool or
+    /// deconvolution takes a painted mask that preparing the picture
+    /// applies.
     pub(super) fn can_mask(&self) -> bool {
         match &self.selected {
+            Row::InputStep { step, .. } => self.input_step_masks(*step),
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
             Row::Layer(id) | Row::LayerMask(id) => self.layer(*id).is_some(),
@@ -253,6 +267,7 @@ impl Studio {
         match &self.selected {
             Row::Layer(id) | Row::Mask(id) | Row::LayerMask(id) => Some(*id),
             Row::LayerStep { step, .. } | Row::Finish(step) => Some(*step),
+            Row::InputStep { step, .. } if self.input_step_masks(*step) => Some(*step),
             _ => None,
         }
     }
@@ -274,7 +289,7 @@ impl Studio {
                     .map(|mask| mask.blur)
                     .or_else(|| painted(&layer.mask))
             }
-            Row::LayerStep { step, .. } | Row::Finish(step) => {
+            Row::LayerStep { step, .. } | Row::Finish(step) | Row::InputStep { step, .. } => {
                 painted(&self.document.step(*step)?.1.mask)
             }
             _ => None,

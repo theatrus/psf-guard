@@ -23,7 +23,7 @@ use crate::{
     color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
 };
 use seiza_compose::picture::{
-    Blend, FinishKind, FinishStep, LayerHeal, MaskPart, Picture, Segment, SegmentBlend, Transfer,
+    Blend, FinishKind, FinishStep, LayerHeal, MaskPart, Picture, Segment, Transfer,
 };
 use seiza_stretch::StretchModel;
 use std::collections::HashMap;
@@ -581,34 +581,7 @@ pub fn band_of_row(row: usize) -> Option<usize> {
 
 /// A stroke's path as the segments the canvas draws.
 pub fn segments(stroke: &Stroke) -> Vec<Segment> {
-    // A stroke with a strength raises the mask to it, or lowers the mask
-    // by it, once along its whole length. One without moves the mask all
-    // the way, its soft edge adding to what is beneath, as strokes made
-    // before strokes had a strength always did.
-    let (value, blend) = match (stroke.mode, stroke.opacity) {
-        (StrokeMode::Add, None) => (1.0, SegmentBlend::Toward),
-        (StrokeMode::Subtract, None) => (0.0, SegmentBlend::Toward),
-        (StrokeMode::Add, Some(opacity)) => (opacity.clamp(0.0, 1.0), SegmentBlend::Raise),
-        (StrokeMode::Subtract, Some(opacity)) => {
-            (1.0 - opacity.clamp(0.0, 1.0), SegmentBlend::Lower)
-        }
-    };
-    let segment = |from: [f32; 2], to: [f32; 2]| Segment {
-        from,
-        to,
-        radius: stroke.radius,
-        hardness: stroke.hardness,
-        value,
-        blend,
-    };
-    match stroke.points.as_slice() {
-        [] => Vec::new(),
-        [only] => vec![segment(*only, *only)],
-        points => points
-            .windows(2)
-            .map(|pair| segment(pair[0], pair[1]))
-            .collect(),
-    }
+    stroke.segments()
 }
 
 /// The tile channel of one channel of what a late tool step made, when the
@@ -1401,16 +1374,7 @@ pub fn layer_strokes(layer: &LayerRecord) -> Vec<MaskPart> {
 
 fn mask_strokes(mask: &Option<MaskRecord>) -> Vec<MaskPart> {
     match mask {
-        Some(MaskRecord::Painted(mask)) => mask
-            .gradients
-            .iter()
-            .map(|gradient| gradient.part())
-            .chain(
-                mask.drawn_strokes()
-                    .flat_map(|stroke| segments(&stroke))
-                    .map(MaskPart::from),
-            )
-            .collect(),
+        Some(MaskRecord::Painted(mask)) => mask.parts(),
         Some(MaskRecord::Range { .. } | MaskRecord::Shared { .. }) | None => Vec::new(),
     }
 }

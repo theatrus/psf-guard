@@ -351,7 +351,7 @@ struct StarStretch {
 /// whole boost: see [`star_curve`].
 const STAR_HDR_RAMP: f64 = 0.25;
 
-pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f32) -> f32, f32) {
+pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f64) -> f32, f32) {
     use seiza_stretch::{extended_srgb_decode, extended_srgb_encode};
     let gain = 3.0_f64.powf(f64::from(amount_milli) / 1000.0);
     let boost = hdr.filter(|(_, stops)| *stops > 0).map(|(from, stops)| {
@@ -361,8 +361,8 @@ pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f32) -
         )
     });
     let peak = boost.map_or(1.0, |(_, stops)| extended_srgb_encode(stops.exp2() as f32));
-    let map = move |x: f32| {
-        let x = f64::from(x.clamp(0.0, 1.0));
+    let map = move |x: f64| {
+        let x = x.clamp(0.0, 1.0);
         let sdr = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
         match boost {
             Some((from, stops)) if f64::from(sdr) > from => {
@@ -455,7 +455,7 @@ fn stretched_stars(
     // As Seiza's RGB star stretch: a range of at least 1.
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
     let (curve, top) = star_curve(amount_milli, hdr);
-    let stretch = |star: f32| curve((f64::from(star) / scale) as f32);
+    let stretch = |star: f32| curve(f64::from(star) / scale);
     let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
     let mut brightest = if reduced {
@@ -545,8 +545,8 @@ mod tests {
     fn the_star_curve_takes_white_stars_to_the_peak() {
         let (plain, top) = star_curve(5000, None);
         let gain = 243.0_f64;
-        for x in [0.0_f32, 0.001, 0.01, 0.2, 1.0] {
-            let expected = (gain * f64::from(x) / (1.0 + (gain - 1.0) * f64::from(x))) as f32;
+        for x in [0.0_f64, 0.001, 0.01, 0.2, 1.0] {
+            let expected = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
             assert!((plain(x) - expected).abs() < 1e-6, "{x}");
         }
         assert_eq!(top, 1.0);
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(hdr(0.005), plain(0.005));
         let mut last = 0.0;
         for step in 0..=1000 {
-            let value = hdr(step as f32 / 1000.0);
+            let value = hdr(f64::from(step) / 1000.0);
             assert!(value >= last, "{step}");
             last = value;
         }

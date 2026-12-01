@@ -246,6 +246,7 @@ fn graxpert_extracts_the_background_of_a_background_extraction_step() {
                     heard.lock().unwrap().push(format!("{channel}: {tool}"))
                 },
                 stopped: &|| false,
+                masks: Default::default(),
             }),
             None,
             &seiza_stacking::GpuOptions::cpu(),
@@ -745,6 +746,7 @@ fn extract(
             steps,
             progress: &|_, _, _| {},
             stopped: &|| false,
+            masks: Default::default(),
         }),
         None,
         &seiza_stacking::GpuOptions::cpu(),
@@ -1028,6 +1030,7 @@ fn gradient_methods_on_real_stacks() {
                 steps,
                 progress: &|_, _, _| {},
                 stopped: &|| false,
+                masks: Default::default(),
             }),
             None,
             &seiza_stacking::GpuOptions::cpu(),

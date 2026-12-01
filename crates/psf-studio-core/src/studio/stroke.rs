@@ -288,6 +288,20 @@ impl PaintedMask {
         self.gradients.is_empty() && self.strokes.is_empty()
     }
 
+    /// The mask as Seiza's compositor draws it: its gradients, then its
+    /// strokes with the mask's blur, in order.
+    pub fn parts(&self) -> Vec<seiza_compose::picture::MaskPart> {
+        self.gradients
+            .iter()
+            .map(|gradient| gradient.part())
+            .chain(
+                self.drawn_strokes()
+                    .flat_map(|stroke| stroke.segments())
+                    .map(seiza_compose::picture::MaskPart::from),
+            )
+            .collect()
+    }
+
     /// The strokes as they are drawn: with the mask's blur.
     pub fn drawn_strokes(&self) -> impl Iterator<Item = Stroke> + '_ {
         self.strokes.iter().map(|stroke| stroke.blurred(self.blur))
@@ -591,5 +605,41 @@ impl Step for Heal {
             }
         }
         Ok(out)
+    }
+}
+
+impl Stroke {
+    /// The stroke as the segments Seiza's compositor draws.
+    ///
+    /// A stroke with a strength raises the mask to it, or lowers the mask
+    /// by it, once along its whole length. One without moves the mask all
+    /// the way, its soft edge adding to what is beneath, as strokes made
+    /// before strokes had a strength always did.
+    pub fn segments(&self) -> Vec<seiza_compose::picture::Segment> {
+        use seiza_compose::picture::{Segment, SegmentBlend};
+        let (value, blend) = match (self.mode, self.opacity) {
+            (StrokeMode::Add, None) => (1.0, SegmentBlend::Toward),
+            (StrokeMode::Subtract, None) => (0.0, SegmentBlend::Toward),
+            (StrokeMode::Add, Some(opacity)) => (opacity.clamp(0.0, 1.0), SegmentBlend::Raise),
+            (StrokeMode::Subtract, Some(opacity)) => {
+                (1.0 - opacity.clamp(0.0, 1.0), SegmentBlend::Lower)
+            }
+        };
+        let segment = |from: [f32; 2], to: [f32; 2]| Segment {
+            from,
+            to,
+            radius: self.radius,
+            hardness: self.hardness,
+            value,
+            blend,
+        };
+        match self.points.as_slice() {
+            [] => Vec::new(),
+            [only] => vec![segment(*only, *only)],
+            points => points
+                .windows(2)
+                .map(|pair| segment(pair[0], pair[1]))
+                .collect(),
+        }
     }
 }
