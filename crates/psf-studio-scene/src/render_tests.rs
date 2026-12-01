@@ -1773,3 +1773,25 @@ fn a_place_before_the_pictures_steps_does_not_sample_the_picture() {
     assert_eq!(count, 0);
     assert_eq!(bytes(&beneath), bytes(&combined_before));
 }
+
+/// Times a render of a real picture: `PSF_STUDIO_TIMING_DOC` and
+/// `PSF_STUDIO_TIMING_STORE` name a document and its store. Run with
+/// `--ignored --nocapture` and `PSF_STUDIO_TIMING=1` to see each plane.
+#[test]
+#[ignore]
+fn time_a_real_render() {
+    let (Some(doc), Some(store)) = (
+        std::env::var_os("PSF_STUDIO_TIMING_DOC"),
+        std::env::var_os("PSF_STUDIO_TIMING_STORE"),
+    ) else {
+        return;
+    };
+    let document: Document = serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap();
+    let started = std::time::Instant::now();
+    let rendered = render(&document, Path::new(&store), &Place::Final);
+    eprintln!(
+        "final: {:?}, not drawn {:?}",
+        started.elapsed(),
+        rendered.not_drawn
+    );
+}

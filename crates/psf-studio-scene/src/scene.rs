@@ -184,9 +184,13 @@ impl Scene {
             .zip(&self.layer_stretches)
             .map(|(row, stages)| {
                 let band = band_of_row(*row);
-                // A plane the store stretched is shown as it is.
+                // A plane the store stretched is shown as it is, and one
+                // worked out with a transfer of its own takes that.
                 let mut transfer = if *row >= DISPLAY_FLOOR {
-                    Transfer::identity()
+                    match stages.as_slice() {
+                        [Stretch::Fixed(fixed)] => fixed.clone(),
+                        _ => Transfer::identity(),
+                    }
                 } else {
                     self.stretch_of(*row, stages, nudges, &planes, missing)
                 };
@@ -1182,13 +1186,21 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
 /// so a plane not done yet is asked for in `asked` and the stars are drawn
 /// as their input is stretched until then. `None` for any other channel,
 /// with the star stretch off, or for a store that stretched its stars.
+///
+/// With no reduction and no HDR boost, the plane is the stars over the
+/// range of the three channels with them, before the curve, and the third
+/// value is the curve as a transfer the canvas applies as it draws
+/// ([`star_transfer`]): a change of the Star stretch's amount then needs no
+/// plane worked out again. A reduction reads the stretched stars and the
+/// HDR boost has no stage on the canvas, so with either the plane is the
+/// stars stretched, and there is no transfer.
 fn stretched_stars_planes(
     document: &Document,
     bands: &Bands,
     channel: &str,
     reduction: Option<f32>,
     asked: &mut LayerPlanes,
-) -> Option<(usize, Option<(usize, f32)>)> {
+) -> Option<(usize, Option<(usize, f32)>, Option<Transfer>)> {
     let colors = ["red", "green", "blue"];
     let pick = colors
         .iter()
@@ -1199,6 +1211,9 @@ fn stretched_stars_planes(
         .iter()
         .find(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH)?;
     let strength = amount(step).clamp(0.0, 8.0);
+    let reduced_wanted = reduction
+        .map(reduction_milli)
+        .is_some_and(|milli| milli > 0);
     // In an HDR picture the stars may rise above white: from the Star
     // stretch's Headroom from, by its Headroom amount of the headroom.
     let hdr = document.headroom.and_then(|headroom| {
@@ -1250,10 +1265,18 @@ fn stretched_stars_planes(
         })
         .chain(stars.iter().map(|_| BandState::default()))
         .collect();
+    // Drawn live: the plane holds the stars before the curve, which an
+    // amount of 0 leaves as they are.
+    let live = !reduced_wanted && hdr.is_none();
+    let amount_milli = if live {
+        0
+    } else {
+        (strength * 1000.0).round() as u32
+    };
     let key = |reduced_milli: u32| DerivedKey {
         kind: DerivedKind::StretchedStars {
             pick,
-            amount_milli: (strength * 1000.0).round() as u32,
+            amount_milli,
             reduced_milli,
             hdr,
         },
@@ -1284,7 +1307,22 @@ fn stretched_stars_planes(
                 _ => None,
             })
         });
-    Some((plane, reduced))
+    Some((plane, reduced, live.then(|| star_transfer(strength))))
+}
+
+/// The Star stretch's curve at `amount` as a transfer of the plane of stars
+/// before the curve: Seiza's RGB star stretch, the midtones transfer
+/// function `g x / (1 + (g − 1) x)` with `g = 3^amount`, which is the MTF
+/// curve with its midtones at `1 / (1 + g)`.
+fn star_transfer(amount: f32) -> Transfer {
+    let gain = 3.0_f64.powf(f64::from(amount));
+    Transfer::of([seiza_compose::picture::TransferStage::Curve(
+        seiza_stretch::ResolvedCurve::Mtf {
+            shadows: 0.0,
+            midtone: 1.0 / (1.0 + gain),
+            highlights: 1.0,
+        },
+    )])
 }
 
 /// A star reduction in thousandths.
@@ -2519,9 +2557,16 @@ fn scene_sampled_at(
         } else {
             stretched_as
         };
-        // Stretched stars are display samples already.
+        // Stretched stars are display samples already, or linear stars
+        // that their row's own transfer stretches as the canvas draws.
         let (plane, blended, stretched_as, stages) = match stretched {
-            Some((stars, reduced)) => (stars, reduced, DISPLAY_ROW, Vec::new()),
+            Some((stars, reduced, live)) => (
+                stars,
+                reduced,
+                DISPLAY_ROW,
+                live.map(|transfer| vec![Stretch::Fixed(transfer)])
+                    .unwrap_or_default(),
+            ),
             None => (plane, blended, stretched_as, stages),
         };
         // A layer's own tool step whose result the canvas has: the layer is

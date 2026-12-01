@@ -194,11 +194,16 @@ fn core_key(core: &ResolvedCore) -> MapsKey {
 
 /// One stage of a band's stretch: one of Seiza's stretches, or core
 /// compression, which brings a bright core's broad glow down before the
-/// stretch that follows it.
+/// stretch that follows it. A plane worked out already scaled, such as the
+/// stars under the Star stretch, has a transfer of its own instead, which
+/// the canvas applies as it is ([`Stretch::Fixed`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stretch {
     Model(StretchModel),
     Core(CoreCompression),
+    /// The whole transfer of a plane that is not one of the store's bands:
+    /// the only stage of its row, which no analysis resolves.
+    Fixed(seiza_compose::picture::Transfer),
 }
 
 impl From<StretchModel> for Stretch {
@@ -424,7 +429,7 @@ impl BandStretch {
                 model,
                 StretchModel::Layered(_) | StretchModel::LayeredHdr(_)
             )),
-            Stretch::Core(_) => None,
+            Stretch::Core(_) | Stretch::Fixed(_) => None,
         });
         let mut compressed_white = None;
         if first_layered == Some(false)
@@ -442,7 +447,7 @@ impl BandStretch {
             .into_iter()
             .filter_map(|stage| match stage {
                 Stretch::Model(model) => Some(model),
-                Stretch::Core(_) => None,
+                Stretch::Core(_) | Stretch::Fixed(_) => None,
             })
             .collect();
         for (at, stage) in stages.iter().enumerate() {

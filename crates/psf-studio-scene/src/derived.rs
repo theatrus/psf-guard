@@ -436,6 +436,7 @@ fn stretched_stars(
         }
         Ok(())
     };
+    let timing_start = std::time::Instant::now();
     // The range of the three channels with their stars.
     let (mut floor, mut peak) = (f32::INFINITY, f32::NEG_INFINITY);
     pass(
@@ -476,6 +477,7 @@ fn stretched_stars(
         },
         1,
     )?;
+    let timing_passes = timing_start.elapsed();
     if reduced {
         values = reduce_stars(&values, &brightest, width, height, reduced_milli);
     }
@@ -486,6 +488,13 @@ fn stretched_stars(
         levels.push(halve(last, *w, *h));
     }
     progress.store(1000, Ordering::Relaxed);
+    if std::env::var_os("PSF_STUDIO_TIMING").is_some() {
+        eprintln!(
+            "stretched stars {pick}: {width}x{height}, passes {:?}, all {:?}",
+            timing_passes,
+            timing_start.elapsed()
+        );
+    }
     Ok(DerivedPlane {
         key: key.clone(),
         levels,

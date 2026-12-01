@@ -15,6 +15,12 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- PSF Studio's **Star stretch** amount now changes the stars at once. The
+  stars of red, green and blue are worked out once, and the canvas applies
+  the curve as it draws; before, each change worked out all three again,
+  about two seconds on a 26-megapixel picture. With star reduction or the
+  stars' HDR headroom on, a change still works them out again.
+
 - In PSF Studio, an input's tool or deconvolution step takes a painted
   mask. Select the step under the input, take the mask brush and paint
   where the step should leave the input as it was, such as a faint
