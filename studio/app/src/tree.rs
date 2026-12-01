@@ -283,6 +283,16 @@ impl Studio {
                         this.document.set_step_enabled(id, !enabled);
                     },
                 ))
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    self.opens_step_menu(
+                        Row::InputStep {
+                            channel: channel.to_string(),
+                            step: id,
+                        },
+                        cx,
+                    ),
+                )
                 // Dragged beside another step of the same input, it goes in
                 // the gap above or below that step's row, by the half of the
                 // row the pointer is over; a line marks the gap.
@@ -685,6 +695,245 @@ impl Studio {
         )
     }
 
+    /// What a right click on a step's row does: selects the row and opens
+    /// the step's menu at the pointer.
+    fn opens_step_menu(
+        &self,
+        row: Row,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+            this.select(row.clone());
+            this.layer_menu = None;
+            this.step_menu = Some((row.clone(), event.position));
+            this.refresh_canvas();
+            cx.stop_propagation();
+            cx.notify();
+        })
+    }
+
+    /// The menu a right click on a step's row opens, at the pointer: what
+    /// can be done with the step where it is. A press anywhere else, or
+    /// Escape, closes it.
+    pub(super) fn step_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (row, at) = self.step_menu.clone()?;
+        let id = match &row {
+            Row::InputStep { step, .. } | Row::LayerStep { step, .. } | Row::Finish(step) => *step,
+            _ => return None,
+        };
+        let (stage, step) = self.document.step(id)?;
+        let (enabled, masked) = (step.enabled, step.mask.is_some());
+        let name = step.kind.name().to_string();
+        let item = |label: String,
+                    key: &'static str,
+                    cx: &mut Context<Self>,
+                    action: Box<dyn Fn(&mut Self)>| {
+            div()
+                .id(key)
+                .px_3()
+                .py_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .whitespace_nowrap()
+                .role(gpui::Role::MenuItem)
+                .hover(|item| item.bg(rgb(SELECTED)))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.step_menu = None;
+                    action(this);
+                    this.refresh_canvas();
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        let mut menu = div()
+            .id("step-menu")
+            .absolute()
+            .left(at.x)
+            .top(at.y)
+            .min_w(px(180.0))
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .border_1()
+            .border_color(rgb(CONTROL))
+            .shadow_lg()
+            .role(gpui::Role::Menu)
+            .aria_label(format!("{name}: step menu"))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(item(
+                if enabled { "Turn off" } else { "Turn on" }.to_string(),
+                "step-menu-on",
+                cx,
+                Box::new(move |this| {
+                    this.document.set_step_enabled(id, !enabled);
+                }),
+            ));
+        if masked {
+            menu = menu.child(item(
+                "Remove mask".to_string(),
+                "step-menu-unmask",
+                cx,
+                Box::new(move |this| {
+                    this.document.clear_step_mask(id);
+                }),
+            ));
+        }
+        // An input's steps move among the input's own, in run order.
+        if let Row::InputStep { channel, .. } = &row {
+            for (label, key, later) in [
+                ("Move earlier", "step-menu-earlier", false),
+                ("Move later", "step-menu-later", true),
+            ] {
+                let channel = channel.clone();
+                menu = menu.child(item(
+                    label.to_string(),
+                    key,
+                    cx,
+                    Box::new(move |this| {
+                        crate::studio_model::move_linear_step(
+                            &mut this.document,
+                            id,
+                            &channel,
+                            later,
+                        );
+                    }),
+                ));
+            }
+        }
+        // A layer's own step goes to the layer's group, or, an adjustment,
+        // into the stack above the layer, where it changes every layer
+        // beneath it.
+        if let Row::LayerStep { layer, .. } = &row {
+            let layer = *layer;
+            let group = self
+                .layer(layer)
+                .and_then(|owner| owner.group)
+                .and_then(|group| self.layer(group).map(|record| (group, record.name.clone())));
+            if let Some((group, group_name)) = group {
+                menu = menu.child(item(
+                    format!("Move to {group_name}"),
+                    "step-menu-group",
+                    cx,
+                    Box::new(move |this| {
+                        if let Some(moved) = this.document.remove_step(id)
+                            && this.document.insert_layer_step(group, moved).is_ok()
+                        {
+                            this.selected = Row::LayerStep {
+                                layer: group,
+                                step: id,
+                            };
+                        }
+                    }),
+                ));
+            }
+            if !super::panes::is_step_layer(step) {
+                menu = menu.child(item(
+                    "Move into the stack".to_string(),
+                    "step-menu-stack",
+                    cx,
+                    Box::new(move |this| {
+                        if let Ok(layer) = this.document.detach_adjustment(id) {
+                            this.selected = Row::Layer(layer);
+                        }
+                    }),
+                ));
+            }
+        }
+        let duplicate = {
+            let row = row.clone();
+            move |this: &mut Self| {
+                let Some((stage, step)) = this.document.step(id) else {
+                    return;
+                };
+                let mut copy = step.clone();
+                copy.id = Uuid::new_v4();
+                let copied = copy.id;
+                let done = match &row {
+                    Row::LayerStep { layer, .. } => {
+                        this.document.insert_layer_step(*layer, copy).is_ok()
+                    }
+                    _ => {
+                        let at = this
+                            .document
+                            .stage(stage)
+                            .steps
+                            .iter()
+                            .position(|other| other.id == id)
+                            .map_or(usize::MAX, |at| at + 1);
+                        this.document.insert_step(stage, at, copy).is_ok()
+                    }
+                };
+                if done {
+                    this.selected = match &row {
+                        Row::InputStep { channel, .. } => Row::InputStep {
+                            channel: channel.clone(),
+                            step: copied,
+                        },
+                        Row::LayerStep { layer, .. } => Row::LayerStep {
+                            layer: *layer,
+                            step: copied,
+                        },
+                        _ => Row::Finish(copied),
+                    };
+                }
+            }
+        };
+        let parent = match &row {
+            Row::InputStep { channel, .. } => Row::Input(channel.clone()),
+            Row::LayerStep { layer, .. } => Row::Layer(*layer),
+            _ => Row::Final,
+        };
+        let _ = stage;
+        menu = menu
+            .child(div().my_1().h(px(1.0)).bg(rgb(CONTROL)))
+            .child(item(
+                "Duplicate".to_string(),
+                "step-menu-duplicate",
+                cx,
+                Box::new(duplicate),
+            ))
+            .child(item(
+                "Remove".to_string(),
+                "step-menu-remove",
+                cx,
+                Box::new(move |this| {
+                    this.document.remove_step(id);
+                    this.selected = parent.clone();
+                }),
+            ));
+        Some(
+            // Over everything: a press anywhere but the menu closes it.
+            div()
+                .id("step-menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.step_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.step_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
+    }
+
     /// The gap between two layers, where a dragged row can be dropped. A
     /// gap inside a group makes what is dropped a member of the group.
     fn drop_slot(
@@ -877,7 +1126,8 @@ impl Studio {
         let label: SharedString = step.kind.name().to_string().into();
         let draggable = matches!(step.kind, StepKind::Operation { .. });
         let indent = (self.document.ancestors(layer.id).len() + 1) as f32 * CHILD_INDENT;
-        self.tree_row(("layer-step", index), row, indent, cx)
+        self.tree_row(("layer-step", index), row.clone(), indent, cx)
+            .on_mouse_down(gpui::MouseButton::Right, self.opens_step_menu(row, cx))
             .child(Self::child_mark())
             .child(Self::named(
                 step.kind.name().to_string(),
@@ -1285,6 +1535,10 @@ impl Studio {
                     let (id, enabled) = (step.id, step.enabled);
                     drawn.push(
                         self.tree_row(("finish", index), Row::Finish(id), CHILD_INDENT, cx)
+                            .on_mouse_down(
+                                gpui::MouseButton::Right,
+                                self.opens_step_menu(Row::Finish(id), cx),
+                            )
                             .child(Self::child_mark())
                             .child(Self::named(
                                 step.kind.name().to_string(),

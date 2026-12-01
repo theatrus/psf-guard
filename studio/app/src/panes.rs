@@ -1898,6 +1898,7 @@ impl Render for Studio {
         let view_stretch = self.view_stretch_panel(window, cx);
         let large_histogram = self.histogram_popover();
         let layer_menu = self.layer_menu_popup(cx);
+        let step_menu = self.step_menu_popup(cx);
         div()
             .size_full()
             .relative()
@@ -1932,6 +1933,7 @@ impl Render for Studio {
                 let escape = event.keystroke.key == "escape";
                 let closes = escape
                     && (this.layer_menu.is_some()
+                        || this.step_menu.is_some()
                         || this.picking.is_some()
                         || this.view_stretch_open
                         || this.problems_open);
@@ -1940,6 +1942,8 @@ impl Render for Studio {
                     this.problems_open = false;
                 } else if escape && this.layer_menu.take().is_some() {
                     // The layer menu closes first.
+                } else if escape && this.step_menu.take().is_some() {
+                    // So does a step's.
                 } else if escape && this.picking.is_some() {
                     this.arm_pick(None);
                 } else if escape {
@@ -2071,6 +2075,7 @@ impl Render for Studio {
             )
             .children(large_histogram)
             .children(layer_menu)
+            .children(step_menu)
             .children(view_stretch)
             .children(server_panel)
     }

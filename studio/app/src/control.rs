@@ -328,6 +328,20 @@ impl Studio {
                 });
                 Ok(json!({ "open": self.layer_menu.is_some() }))
             }
+            // Opens the menu a right click on a step's row opens, for the
+            // row `row` (as `select` takes one), at the window point `x`,
+            // `y`; with no row, closes it.
+            "step_menu" => {
+                let row = serde_json::from_value::<Row>(params["row"].clone()).ok();
+                if let Some(row) = &row {
+                    self.select(row.clone());
+                }
+                self.step_menu = row.map(|row| {
+                    let at = |name: &str| gpui::px(params[name].as_f64().unwrap_or(120.0) as f32);
+                    (row, gpui::point(at("x"), at("y")))
+                });
+                Ok(json!({ "open": self.step_menu.is_some() }))
+            }
             // Marks where the layer `dragged` would go if dropped on the row
             // of `over`, on its lower half when `lower`, as a drag over that
             // row does; with no `over`, takes the mark away.
