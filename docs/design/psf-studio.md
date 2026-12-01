@@ -3683,6 +3683,29 @@ stars. An adjustment for every input adds to each input's own adjustments,
 the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
+**Where things are (2026-12-01 refactor).** A new operation is one entry
+in `STEP_OPERATIONS` (`studio/step_defaults.rs`): its name, where a new
+step's settings come from, and what a render does for it; its controls and
+starting settings are asked by name, and tests fail when either is
+missing. What an input's name says, a stack or an input a tool made from
+one, is asked through the `InputName` trait (`studio/input_name.rs`); no
+code reads the `@stars` or `@line` suffix itself. What a step applies to
+is a `StepTarget`, the only such type outside the core crate. Preparing a
+store runs each kind of Linear step in a method of `Run`
+(`channels.rs`). The scene's tests, star planes and masks are
+`scene_tests.rs`, `scene_stars.rs` and `scene_masks.rs`; the inspector's
+step controls, inputs and step panel are `inspect_controls.rs`,
+`inspect_input.rs` and `inspect_step.rs`; the tree draws every step's row
+with `step_row`. Still three ways a document keeps a step (a step of the
+inputs, a layer's own step, an adjustment layer): one form would change
+the document format, and is left for a change of its own. The Linear fit
+is still PSF Guard's and belongs in Seiza.
+
+The control socket has `step_targets`, `set_step_target` and
+`set_stretch_place`, and `combined` on `set_step` and `add_step`; the MCP
+server has `studio_step_targets`, `studio_set_step_target` and
+`studio_set_stretch_place`.
+
 **Linear combine (2026-12-01).** A picture's inputs are usually stretched
 one by one and then combined. The other order, combining linear inputs and
 stretching the result, needed nothing new to draw: an input with no Stretch
