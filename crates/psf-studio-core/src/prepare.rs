@@ -18,9 +18,9 @@ use crate::color::{
 };
 use crate::osc::OscSplit;
 use crate::studio::{
-    color_setup_from_document, flow_operations as op, input_program, is_tool_step, stars_channel,
-    stars_follow_star_stretch, stretched_channel, Document, StageKind, StepKind, StoreOptions,
-    TileStore,
+    calibration_settings, color_setup_from_document, flow_operations as op, input_program,
+    is_tool_step, stars_channel, stars_follow_star_stretch, stretched_channel, Document, StageKind,
+    StepKind, StoreOptions, TileStore,
 };
 use anyhow::{bail, Context, Result};
 use seiza_stacking::LinearImage;
@@ -378,7 +378,8 @@ where
             }
         );
         format!(
-            "{key}|calibration:{}|{}|stretches:{}",
+            "{key}{}|calibration:{}|{}|stretches:{}",
+            calibration_asked(document)?,
             short_digest(&serde_json::to_string(&calibration)?),
             if neutral_sky {
                 "neutral-sky"
@@ -755,9 +756,24 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
         emission.as_ref().map(|config| (config, clipping)),
     )?;
     Ok(format!(
-        "{key}|stretches:{}",
+        "{key}{}|stretches:{}",
+        calibration_asked(document)?,
         baked_stretches(&input_stretches)?
     ))
+}
+
+/// The part of a store's key for what color calibration is asked to do,
+/// when it is not the default: a store prepared with other filters, sensor
+/// or switches is another store. The default adds nothing, so the keys of
+/// stores prepared before this was in them stay as they were.
+fn calibration_asked(document: &Document) -> Result<String> {
+    Ok(match calibration_settings(document) {
+        serde_json::Value::Null => String::new(),
+        asked => format!(
+            "|calibration-asked:{}",
+            short_digest(&serde_json::to_string(&asked)?)
+        ),
+    })
 }
 
 /// Where the record of a store [`prepare_store`] wrote is kept:
@@ -2123,6 +2139,40 @@ mod tests {
         let mut rebuilt = stack.stack();
         rebuilt.key.push_str(":rebuilt");
         assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+        // Calibration through filters is another store; calibration as by
+        // default adds nothing.
+        let calibration = |document: &Document| {
+            document
+                .stage(StageKind::Linear)
+                .steps
+                .iter()
+                .find(|step| step.kind.name() == op::COLOR_CALIBRATION)
+                .map(|step| step.id)
+        };
+        let mut filtered = picture_document(
+            "M 42",
+            &[
+                StackColorRole::Red,
+                StackColorRole::Green,
+                StackColorRole::Blue,
+            ],
+            None,
+        )
+        .unwrap();
+        let red = StackFile::new(StackColorRole::Red, &file).unwrap();
+        let step = calibration(&filtered).expect("an RGB picture calibrates its colors");
+        let default = planned_key(&[red.stack()], &filtered, false).unwrap();
+        assert!(!default.contains("calibration-asked"), "{default}");
+        let mut chroma_settings =
+            crate::studio::filled_settings(op::COLOR_CALIBRATION, &serde_json::Value::Null);
+        chroma_settings["filters"] = "chroma".into();
+        filtered.set_step_settings(step, chroma_settings);
+        let chroma = planned_key(&[red.stack()], &filtered, false).unwrap();
+        assert!(chroma.contains("|calibration-asked:"), "{chroma}");
+        filtered.set_step_enabled(step, false);
+        let off = planned_key(&[red.stack()], &filtered, false).unwrap();
+        assert_ne!(off, chroma);
+        assert_ne!(off, default);
     }
 
     /// Only a picture with continuum subtraction reads the clipping maps,

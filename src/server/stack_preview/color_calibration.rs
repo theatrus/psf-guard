@@ -230,6 +230,7 @@ impl StackCalibrationSource {
         // otherwise the stars' colors are fitted.
         let settings = StackColorCalibration {
             filters: psf_studio_core::calibration::CalibrationFilters::None,
+            narrowband_filters: None,
             narrowband: false,
             ..settings
         }

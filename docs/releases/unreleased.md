@@ -15,6 +15,25 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- In an HDR picture, PSF Studio's **Star stretch** can take stars above SDR
+  white. Select the Star stretch step, or the RGB stars group, and raise
+  **Headroom amount**: stars brighter than **Headroom from** take more light,
+  up to the picture's peak at 100%. Lower Headroom from to take fainter
+  stars, and more of each star's glow, above white. Headroom amount starts
+  at 0%, so existing pictures keep their stars at white. PSF Guard's page
+  for a Studio picture shows the same two sliders, and the server's renders
+  follow them.
+
+- PSF Studio shows the calibration controls: select the **Color
+  calibration** step from an L, R, G or B input to choose the **LRGB
+  filters**, **Sensor** and **Neutral sky**, or from an H-alpha, OIII or SII
+  input to choose the **Narrowband filters** the lines were taken through.
+  A change marks red, green and blue as not run; Studio calibrates the
+  picture again when it next prepares it, keeping the tools' results and the
+  plate solve. Before, Studio had no controls for them, and a change made on
+  PSF Guard's page for a Studio picture was not applied until the picture
+  was prepared again for another reason.
+
 - One-shot-color stacks from a Sony IMX571, IMX455, IMX585, IMX533 or IMX294
   color camera (ASI2600MC, ASI6200MC, ASI585MC, ASI533MC, ASI294MC and their
   QHY, Player One and ToupTek twins) are now calibrated through the sensor's
@@ -82,7 +101,8 @@
   removal`. PSF Studio already measured the stacks as registered.
 
 - In PSF Studio, the Color calibration step can calibrate H-alpha, OIII and
-  SII: with a filter set chosen, turn on **Calibrate H-alpha, OIII and SII**.
+  SII: select it from a line's input and choose its **Narrowband filters**,
+  at 3 to 12 nm from Chroma (measured), Antlia, Astronomik or Baader.
   The gains make emission lines of equal flux come out equal, allowing for
   each filter's width and the sensor's efficiency at each line. It is off by
   default, and needs a field with many bright stars.

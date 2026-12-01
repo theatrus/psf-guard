@@ -3488,6 +3488,172 @@ Not built:
   standing in for Seiza's. Seiza has no exposure, curves or saturation
   step for display samples yet.
 
+## One rule for where a step goes (2026-12-01)
+
+Asked for on 2026-12-01, from processing SNR G132 with a faint planetary
+nebula that BlurXTerminator, run after star removal, shrank as if it were
+a star. The fix wanted was a mask on the input's BlurXTerminator step, which
+inputs do not have. Looking at why turned up a set of related gaps:
+
+- An input's steps take no mask, and an input takes no adjustment.
+- A tool step (Sharpening, Noise reduction, Star removal) can be a layer's
+  or a group's own step, but not a step of the stack between layers, as an
+  adjustment can.
+- Dragging a group's tool onto a member, onto the group's row or into a gap
+  changes what it applies to in three different ways, and the marks do not
+  say which. Nothing but Undo puts it back where it was added.
+- A layer's or group's own adjustment and tool steps have no right-click
+  menu.
+
+### Inputs and Combine differ in when steps run, not in what they hold
+
+An input is linear data, one channel, as stacked. Most of its steps need
+the whole image or take long: tools, deconvolution, background extraction,
+color calibration. Preparing a picture runs them once and keeps the result
+in the store; only the stretch, and in some cases the background's
+strength, are drawn live. Combine is display values after each input's
+stretch, and the compositor draws the whole stack again on every frame,
+with each layer's steps, masks and blends.
+
+A mask is a blend between two images. The compositor makes that blend for
+a layer's steps on every draw; nothing blends an input's prepared result, so
+input steps have none. An adjustment works on display values, which an input
+has only after its stretch; a layer's own steps are the only place for one
+today. Neither is a rule of the model; each is a missing piece.
+
+### Inputs are layers that are not blended
+
+An input and a layer are the same kind of thing: a source with a chain of
+steps. An input's source is a stack; a layer's is an input's result, a
+file, a tool's result, or, for a group, what its members make. A layer adds
+what an input lacks: a color, a blend, an opacity and a place in the stack.
+An input has none of those, and its result is referenced by every layer
+that shows it, as a linked layer shows its source.
+
+Making stars is not special to inputs either. Star removal on an input
+makes a stars input; on a layer or a group it adds a “Stars it took out”
+layer above. Both are a step with two results, the image and the stars,
+built twice today. In the model below there is one kind of node, with a
+source, steps and an optional blend: inputs are the nodes without a blend
+that layers point at, and a step with two results adds a node beside its
+own, wherever it runs. The step rule follows from it, and the input-only and
+layer-only code paths become one. Decided 2026-12-01: normalize the model this
+way, and let any adjustment go anywhere; the tree keeps its sections
+(Inputs, Stars and lines, Layers, Finish), which read well, over the one
+model. What stays apart is when steps run: an
+input starts from linear samples, so its linear steps run when the picture
+is prepared, and a change to it reaches every layer that shows it.
+
+### The rule
+
+Steps are of two kinds, by what they work on:
+
+- **Linear steps** work on linear samples, before the stretch: tools,
+  deconvolution, background extraction, color calibration, continuum
+  subtraction. They run when the picture is prepared.
+- **Display steps** work on display values, after the stretch:
+  adjustments (Exposure, Curves, Saturation, Green reduction), Tone and
+  color, the color mixer and grading, the Tone curve, white balance,
+  unsharp mask. The canvas draws them live.
+
+A tool is a linear step on an input, and a display step anywhere in
+Combine: on a layer or a group it reads what that layer or group shows, as
+it does now, and its result is kept as a late tool's is.
+
+Every step can then sit in each of these places, with an optional mask:
+
+| Place | What it changes | Linear steps | Display steps |
+|---|---|---|---|
+| An input, before its stretch | The input, wherever it is shown | Yes (now) | No |
+| An input, after its stretch | The input, wherever it is shown | No | **New** |
+| A layer | That layer only | Tools (now) | Yes (now) |
+| A group | What its members make together | Tools (now) | Yes (now) |
+| The stack, between layers | Everything beneath it in its group | **New for tools** | Adjustments (now) |
+| The picture, Finish | The whole picture | Tools on top (now) | Yes (now) |
+
+### Masks on an input's linear steps
+
+A linear step on an input takes the same masks as a layer's step: painted,
+by brightness, or shared. Preparing the picture runs the step as now, then
+mixes its result with the step's input through the mask:
+`result = mix(after, before, mask)`, so where the mask covers, the input
+keeps its pixels from before the step. A tool's kept result is the tool's
+output before the mask, so changing the mask prepares the picture again
+without running the tool. A mask by brightness reads the input's samples
+before the step, on the step's own range. The mask is part of the input's
+steps in the store's key, as a Background extraction's settings are.
+Stars inputs are inputs, so a stars set's tools take masks too.
+
+On the canvas, an input's step row offers the mask brush and the Range
+mask controls, as a layer's step does; the painted strokes are in document
+pixels, which an input's samples share since the stacks are registered to
+the reference. Until the picture is prepared again, the input's pane shows
+the result without the new mask, and its label says the mask is not
+applied yet.
+
+### Display steps on an input
+
+An input's display steps come after its stretch and apply wherever the
+input is shown: the canvas draws them as if each layer showing the input
+had them first among its own steps. They are Stretch-stage steps with the
+input's band, listed after its Stretch steps, so a document keeps one list
+per input in run order. Saturation and the other color steps read the
+layer's color, so on an input they are offered only where they make sense
+for one channel (Exposure, Curves, Tone curve, unsharp mask).
+
+### Tools between layers
+
+A tool step between layers runs on what the layers beneath it, in its
+group, make together, and its result replaces that, as an adjustment
+between layers changes it. Its result is kept as a late tool's is, named by
+the steps beneath it, so a change above it does not run it again and a
+change beneath it does. Seiza's compositor already has `LayerKind::Step` for
+a step in the stack; the scene builds its input from the stack beneath,
+as for a group's tool.
+
+### Moving steps
+
+Every drag shows where the step will go and what it will change:
+
+- A line in a gap: the step becomes a step of the stack there, changing
+  everything beneath it in that group.
+- A lit row: the step becomes that layer's or that group's own.
+- A note beside the pointer says it in words, such as “R stars only” or
+  “every layer beneath, in RGB stars”.
+- A drop that changes nothing, such as a group's own step dropped on its
+  group, is not marked.
+
+A step keeps its place in its new owner's list by where it is dropped, as an
+input's steps now do.
+
+### The step menu
+
+A right click on any step's row (an input's, a layer's, a group's, the
+stack's, a Finish step) opens a menu with what the step can do where it is:
+turn it off or on, add, edit or remove its mask, move it to its layer, its
+group or the stack, duplicate it, and remove it. The menu lists only the
+places the rule allows for the step's kind.
+
+### What stays different
+
+A change to a linear step prepares the picture again, keeping the tools'
+results; a display step's change is drawn at once. The tree shows the two
+kinds apart under an input: the linear steps, the stretch, then the display
+steps.
+
+### PSF Guard's web page and the server
+
+The control schema carries the new places and masks, the server renders
+them with the shared preparation and scene, and the web page shows an
+input's display steps and step masks as it shows a layer's.
+
+### Order to build
+
+1. Masks on an input's linear steps, in preparation and on the canvas.
+2. The step menu and the drag marks and notes, over the places that exist.
+3. Tools between layers.
+4. Display steps on inputs.
+
 ## Stretches in Studio (2026-11-25)
 
 An input's stretch is its Stretch steps, in order. Each step holds one of
@@ -4267,7 +4433,13 @@ on this computer, then the backgrounds and stretches. **Stop** ends the
 tool in hand through the run's cancel signal. A picture opened from files
 or a server whose tools this computer cannot run opens with those tools
 still to run. Color calibration goes through `studio/app/src/calibrate.rs`
-and does not calibrate yet.
+when the store is prepared, with the Color calibration step's settings.
+Those settings are part of what a store was prepared with
+(`calibration_settings`: nothing for the default, so older stores stay
+current): a change marks red, green and blue as not run, and the server
+names the store for them (`planned_key`), so either prepares and
+calibrates the picture again. The step's inspector shows the controls of
+the shared schema (`color_calibration_controls`), as PSF Guard's page does.
 
 In the app:
 
@@ -4537,6 +4709,24 @@ picture.
   of them.
 
 #### A stretch of their own, and star reduction (2026-11-27)
+
+**Stars in the headroom (2026-12-01).** In an HDR picture the Star stretch
+has two more settings, `headroom_from` and `headroom_amount`
+(`star_hdr`). The star curve is Seiza's RGB star stretch, which is
+PixInsight's histogram transformation with its midtones at
+`1 / (1 + 3^amount)`. A star the curve draws brighter than Headroom from
+(0.1 to 0.95, the picture's Knee until set) takes more light: its light on
+the extended sRGB curve is multiplied by `2^(stops · s)`, with `stops`
+Headroom amount times the picture's headroom and `s` rising smoothly from 0
+at Headroom from to 1 a quarter of the brightness range above it
+(`star_curve`). The value and slope stay continuous at the start, and a
+value above the peak is held there. A first version continued the curve
+along Seiza's `HdrTail` to the peak at the brightest star; on M 27 that
+took almost no star above white, since one bright star set the scale and
+typical stars sit near 0.5 at a Star stretch of 5. Headroom amount is 0
+until set, so a picture made before keeps its stars at white. The plane of
+stretched stars carries both in its key (`DerivedKind::StretchedStars::hdr`)
+and its scale is the peak.
 
 A stars input can have a stretch of its own: in the stars input's
 inspector, **Stretch on their own** copies its input's Stretch step for

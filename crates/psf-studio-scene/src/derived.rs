@@ -36,11 +36,15 @@ pub enum DerivedKind {
     /// midtones curve. `bands` are red, green and blue as their star
     /// removal left them, then their stars. Above 0, `reduced_milli`
     /// thousandths of Seiza's star reduction then draw the stretched stars
-    /// smaller.
+    /// smaller. In an HDR picture, `hdr` holds where the stars leave the
+    /// curve for the headroom and how far above SDR white the brightest
+    /// star reaches, both in thousandths (of the stretched brightness, and
+    /// of a stop); `None` ends them at white.
     StretchedStars {
         pick: usize,
         amount_milli: u32,
         reduced_milli: u32,
+        hdr: Option<(u32, u32)>,
     },
     /// One channel of the file a file layer shows, read from the
     /// picture's copy of it.
@@ -158,13 +162,19 @@ pub fn work_out(
         pick,
         amount_milli,
         reduced_milli,
+        hdr,
     } = key.kind
     {
         return stretched_stars(
             store,
             key,
             reads,
-            (pick, amount_milli, reduced_milli),
+            StarStretch {
+                pick,
+                amount_milli,
+                reduced_milli,
+                hdr,
+            },
             progress,
             stop,
         );
@@ -309,11 +319,75 @@ impl DerivedPlane {
 /// The stretched stars `key` names, from the store at full resolution: two
 /// passes, the first for the range of red, green and blue with their stars,
 /// the second for the stars stretched over it, as Seiza's RGB star stretch.
+/// What a plane of stretched stars is asked for: see
+/// [`DerivedKind::StretchedStars`].
+struct StarStretch {
+    pick: usize,
+    amount_milli: u32,
+    reduced_milli: u32,
+    hdr: Option<(u32, u32)>,
+}
+
+/// The Star stretch's curve of a star sample over the range of the three
+/// channels with their stars (0 to 1), at an amount of `amount_milli`
+/// thousandths: Seiza's RGB star stretch, the midtones curve
+/// `g x / (1 + (g − 1) x)` with `g = 3^amount`, which is PixInsight's
+/// histogram transformation with its midtones at `1 / (1 + g)`.
+///
+/// With `hdr` (where the stars leave SDR, and how far above white, both in
+/// thousandths: of the stretched brightness, and of a stop), a star brighter
+/// than that start takes more light: its light on the extended sRGB curve is
+/// multiplied by `2^(stops · s)`, where `s` rises smoothly from 0 at the
+/// start to 1 a quarter of the brightness range above it, or at SDR white
+/// when that is nearer (`s = t²(3 − 2t)`). Every star brighter than that
+/// takes the whole boost, so the start chooses which stars go above white:
+/// a lower start takes fainter stars, and more of each star's glow. The
+/// curve keeps its value and slope at the start, so no edge shows where a
+/// star's glow crosses it, and a value above the picture's peak is held
+/// there.
+///
+/// Returns the curve and the largest value it gives.
+/// How far above the start, in stretched brightness, a star takes the
+/// whole boost: see [`star_curve`].
+const STAR_HDR_RAMP: f64 = 0.25;
+
+pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f32) -> f32, f32) {
+    use seiza_stretch::{extended_srgb_decode, extended_srgb_encode};
+    let gain = 3.0_f64.powf(f64::from(amount_milli) / 1000.0);
+    let boost = hdr.filter(|(_, stops)| *stops > 0).map(|(from, stops)| {
+        (
+            (f64::from(from) / 1000.0).clamp(0.0, 0.99),
+            f64::from(stops) / 1000.0,
+        )
+    });
+    let peak = boost.map_or(1.0, |(_, stops)| extended_srgb_encode(stops.exp2() as f32));
+    let map = move |x: f32| {
+        let x = f64::from(x.clamp(0.0, 1.0));
+        let sdr = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
+        match boost {
+            Some((from, stops)) if f64::from(sdr) > from => {
+                let ramp = STAR_HDR_RAMP.min(1.0 - from);
+                let t = ((f64::from(sdr) - from) / ramp).clamp(0.0, 1.0);
+                let s = t * t * (3.0 - 2.0 * t);
+                let light = extended_srgb_decode(sdr) * (stops * s).exp2() as f32;
+                extended_srgb_encode(light).min(peak)
+            }
+            _ => sdr,
+        }
+    };
+    (map, peak)
+}
+
 fn stretched_stars(
     store: &StoreTiles,
     key: &DerivedKey,
     reads: &[BandRead],
-    (pick, amount_milli, reduced_milli): (usize, u32, u32),
+    StarStretch {
+        pick,
+        amount_milli,
+        reduced_milli,
+        hdr,
+    }: StarStretch,
     progress: &AtomicU32,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
@@ -380,11 +454,8 @@ fn stretched_stars(
     }
     // As Seiza's RGB star stretch: a range of at least 1.
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
-    let gain = 3.0_f64.powf(f64::from(amount_milli) / 1000.0);
-    let stretch = |star: f32| {
-        let x = (f64::from(star) / scale).clamp(0.0, 1.0);
-        (gain * x / (1.0 + (gain - 1.0) * x)) as f32
-    };
+    let (curve, top) = star_curve(amount_milli, hdr);
+    let stretch = |star: f32| curve((f64::from(star) / scale) as f32);
     let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
     let mut brightest = if reduced {
@@ -418,8 +489,8 @@ fn stretched_stars(
     Ok(DerivedPlane {
         key: key.clone(),
         levels,
-        // Stretched stars run from 0 to 1.
-        scale: 1.0,
+        // Stretched stars run from 0 to 1, or up to the HDR peak.
+        scale: top,
     })
 }
 
@@ -466,6 +537,36 @@ fn halve(samples: &[f32], width: usize, height: usize) -> (usize, usize, Vec<f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without HDR the star curve is Seiza's RGB star stretch; with it, a
+    /// star the curve draws white reaches the peak, stars brighter than the
+    /// start rise above white, and below the start nothing changes.
+    #[test]
+    fn the_star_curve_takes_white_stars_to_the_peak() {
+        let (plain, top) = star_curve(5000, None);
+        let gain = 243.0_f64;
+        for x in [0.0_f32, 0.001, 0.01, 0.2, 1.0] {
+            let expected = (gain * f64::from(x) / (1.0 + (gain - 1.0) * f64::from(x))) as f32;
+            assert!((plain(x) - expected).abs() < 1e-6, "{x}");
+        }
+        assert_eq!(top, 1.0);
+        let (hdr, peak) = star_curve(5000, Some((750, 2000)));
+        assert!((peak - 1.8248).abs() < 1e-3, "{peak}");
+        assert!((hdr(1.0) - peak).abs() < 1e-4, "{}", hdr(1.0));
+        // A star core the curve draws at 0.96 is well above white.
+        assert!(plain(0.1) > 0.95 && hdr(0.1) > 1.4, "{}", hdr(0.1));
+        // Below the start nothing changes, and the curve rises throughout.
+        assert_eq!(hdr(0.005), plain(0.005));
+        let mut last = 0.0;
+        for step in 0..=1000 {
+            let value = hdr(step as f32 / 1000.0);
+            assert!(value >= last, "{step}");
+            last = value;
+        }
+        // A lower start takes more of a star's glow above white.
+        let (lower, _) = star_curve(5000, Some((400, 2000)));
+        assert!(lower(0.02) > hdr(0.02));
+    }
 
     #[test]
     fn reduced_stars_shrink_and_keep_their_colors() {

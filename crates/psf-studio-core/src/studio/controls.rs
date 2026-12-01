@@ -64,6 +64,32 @@ pub const GHS_HEADROOM_START: &str = "headroom_start";
 /// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
 pub const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
 
+/// Where the Star stretch's stars continue above SDR white in an HDR
+/// picture: the stretched stars' brightness, from 0.1 to 0.95, above which
+/// they rise into the headroom. Lower, more and fainter stars do. Unset, it
+/// is the picture's Knee.
+pub const STAR_HEADROOM_FROM: &str = "headroom_from";
+
+/// The share of an HDR picture's headroom, in stops, that the Star
+/// stretch's brightest star reaches, from 0 to 1. Unset, it is 0: the stars
+/// end at SDR white, as they did before the setting.
+pub const STAR_HEADROOM_AMOUNT: &str = "headroom_amount";
+
+/// The Star stretch's HDR settings ([`STAR_HEADROOM_FROM`] and
+/// [`STAR_HEADROOM_AMOUNT`]) of `settings`, the first defaulting to the
+/// picture's `knee`, each held to its slider's range.
+pub fn star_hdr(settings: &Value, knee: f64) -> (f64, f64) {
+    let from = settings[STAR_HEADROOM_FROM]
+        .as_f64()
+        .unwrap_or(knee)
+        .clamp(0.1, 0.95);
+    let amount = settings[STAR_HEADROOM_AMOUNT]
+        .as_f64()
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    (from, amount)
+}
+
 /// Whether `key` is one of a stretch's HDR settings, which have sliders
 /// only on an input's first Stretch step and only while the picture is HDR.
 pub fn is_hdr_setting(key: &str) -> bool {
@@ -360,6 +386,12 @@ pub enum Shown {
     /// The step is the first Stretch step of its input that is on: the
     /// one that reads the input as stacked.
     FirstStretch,
+    /// The step is shown from a narrowband line's input, or for the whole
+    /// picture.
+    LineInput,
+    /// The step is shown from a luminance, red, green or blue input, or for
+    /// the whole picture.
+    BroadbandInput,
 }
 
 /// One control: a setting a person sets without a canvas tool.
@@ -775,6 +807,18 @@ fn background_controls() -> Vec<Control> {
 /// an operation of [`STEP_OPERATIONS`] is not answered here.
 pub fn step_controls(operation: &str) -> StepControls {
     use StepControls::{Controls, NoControls};
+    if operation == op::STAR_STRETCH {
+        let (low, high) = amount_range(operation).unwrap_or((0.0, 8.0));
+        return Controls(vec![
+            Control::slider(amount_key(operation), "Amount", plain(low), plain(high)),
+            Control::slider(STAR_HEADROOM_FROM, "Headroom from", 0.1, 0.95)
+                .under("HDR")
+                .when(Shown::PictureHdr),
+            Control::slider(STAR_HEADROOM_AMOUNT, "Headroom amount", 0.0, 1.0)
+                .under("HDR")
+                .when(Shown::PictureHdr),
+        ]);
+    }
     if let Some((low, high)) = amount_range(operation).filter(|_| operation != op::BACKGROUND) {
         return Controls(vec![Control::slider(
             amount_key(operation),
@@ -867,60 +911,77 @@ pub fn step_controls(operation: &str) -> StepControls {
     }
 }
 
+/// The Color calibration step's setting for the narrowband filters, which
+/// may be another maker's than the LRGB filters; `none` calibrates no line.
+/// Unset, it shows the LRGB filters' maker's narrowband filters when the
+/// old Narrowband switch is on, which calibration then uses, and `none`
+/// otherwise.
+const NARROWBAND_FILTERS: &str = "narrowband_filters";
+
+/// The narrowband filters of the maker of the LRGB filters `filters`, as
+/// calibration uses them when no narrowband filters are chosen.
+fn makers_narrowband_filters(filters: &str) -> Option<&'static str> {
+    match filters {
+        "chroma" => Some("chroma_3nm"),
+        "antlia" => Some("antlia_3nm_pro"),
+        "astronomik" => Some("astronomik_maxfr_6nm"),
+        "baader" => Some("baader_ultra_3_5nm"),
+        _ => None,
+    }
+}
+
 /// The Color calibration step's controls: the filters and sensor whose
 /// curves predict the stars' colors, and whether the narrowband lines are
 /// calibrated too.
 fn color_calibration_controls() -> Vec<Control> {
-    let with_curves = || Shown::ControlIsNot {
-        id: "filters".into(),
-        any_of: vec!["none".into()],
-    };
     vec![
         Control::choice(
             "filters",
-            "Filters",
+            "LRGB filters",
             &[
-                ("none", "None: fit the stars' colors"),
-                ("chroma", "Chroma LRGB and 3 nm narrowband"),
-                ("antlia", "Antlia LRGB-V Pro and 3 nm Pro"),
-                ("astronomik", "Astronomik Deep-Sky RGB and MaxFR 6 nm"),
-                ("baader", "Baader LRGB CMOS and Ultra-Narrowband 3.5 nm"),
-                ("chroma_sloan", "Chroma Sloan: i' red, r' green, g' blue"),
+                ("none", "None"),
+                ("chroma", "Chroma LRGB"),
+                ("antlia", "Antlia LRGB-V Pro"),
+                ("astronomik", "Astronomik Deep-Sky RGB"),
+                ("baader", "Baader LRGB CMOS"),
+                ("chroma_sloan", "Chroma Sloan"),
             ],
-        ),
+        )
+        .when(Shown::BroadbandInput),
         Control::choice(
             "sensor",
             "Sensor",
             &[
-                ("auto", "From the camera's name"),
-                ("sony_imx571", "Sony IMX571 (ASI2600MM, QHY268M)"),
-                ("sony_imx455", "Sony IMX455 (ASI6200MM, QHY600M)"),
-                ("sony_imx585", "Sony IMX585 (ASI585MM, Uranus-M)"),
-                ("sony_imx533", "Sony IMX533 (ASI533MM)"),
-                (
-                    "sony_imx571_color",
-                    "Sony IMX571 color (ASI2600MC, QHY268C)",
-                ),
-                (
-                    "sony_imx455_color",
-                    "Sony IMX455 color (ASI6200MC, QHY600C)",
-                ),
-                (
-                    "sony_imx585_color",
-                    "Sony IMX585 color (ASI585MC, Uranus-C)",
-                ),
-                (
-                    "sony_imx533_color",
-                    "Sony IMX533 color (ASI533MC, Saturn-C)",
-                ),
-                (
-                    "sony_imx294_color",
-                    "Sony IMX294 color (ASI294MC, Artemis-C)",
-                ),
+                ("auto", "From camera"),
+                ("sony_imx571", "IMX571 mono"),
+                ("sony_imx455", "IMX455 mono"),
+                ("sony_imx585", "IMX585 mono"),
+                ("sony_imx533", "IMX533 mono"),
+                ("sony_imx571_color", "IMX571 color"),
+                ("sony_imx455_color", "IMX455 color"),
+                ("sony_imx585_color", "IMX585 color"),
+                ("sony_imx533_color", "IMX533 color"),
+                ("sony_imx294_color", "IMX294 color"),
             ],
         ),
-        Control::switch("narrowband", "Calibrate H-alpha, OIII and SII").when(with_curves()),
-        Control::switch("neutralize_background", "Neutral sky"),
+        Control::choice(
+            NARROWBAND_FILTERS,
+            "Narrowband filters",
+            &[
+                ("none", "None"),
+                ("chroma_3nm", "Chroma 3 nm"),
+                ("chroma_5nm", "Chroma 5 nm"),
+                ("chroma_8nm", "Chroma 8 nm"),
+                ("antlia_3nm_pro", "Antlia 3 nm Pro"),
+                ("antlia_4_5nm_edge", "Antlia 4.5 nm Edge"),
+                ("astronomik_maxfr_6nm", "Astronomik MaxFR 6 nm"),
+                ("astronomik_maxfr_12nm", "Astronomik MaxFR 12 nm"),
+                ("baader_ultra_3_5nm", "Baader Ultra-Narrowband 3.5 nm"),
+                ("baader_cmos_6_5nm", "Baader CMOS 6.5 nm"),
+            ],
+        )
+        .when(Shown::LineInput),
+        Control::switch("neutralize_background", "Neutral sky").when(Shown::BroadbandInput),
     ]
 }
 
@@ -997,6 +1058,11 @@ pub struct ControlContext {
     pub knee: f64,
     /// Whether the step is its input's first Stretch step that is on.
     pub first_stretch: bool,
+    /// For a step shared by every input, such as Color calibration, the
+    /// kind of input it is shown from: `Some(true)` for a narrowband line
+    /// (H-alpha, OIII, SII), `Some(false)` for luminance, red, green or
+    /// blue, and `None` when it is shown for the whole picture.
+    pub line_input: Option<bool>,
 }
 
 impl Default for ControlContext {
@@ -1005,6 +1071,7 @@ impl Default for ControlContext {
             picture_hdr: false,
             knee: f64::from(DEFAULT_HDR_KNEE),
             first_stretch: true,
+            line_input: None,
         }
     }
 }
@@ -1104,6 +1171,18 @@ pub fn control_value(
             if operation == own::TONE_CURVE {
                 return json!(curve_of(settings).channels.to_string());
             }
+            if operation == op::COLOR_CALIBRATION
+                && control.path == NARROWBAND_FILTERS
+                && settings[NARROWBAND_FILTERS].as_str().is_none()
+            {
+                // Unset, the old Narrowband switch decides, through the
+                // LRGB filters' maker's narrowband filters.
+                let maker = settings["filters"]
+                    .as_str()
+                    .and_then(makers_narrowband_filters)
+                    .filter(|_| settings["narrowband"] == true);
+                return json!(maker.unwrap_or("none"));
+            }
             at_path(settings, &control.path)
                 .and_then(Value::as_str)
                 .map(str::to_string)
@@ -1122,6 +1201,15 @@ pub fn control_value(
                     "core_compression/threshold" => Some(core.threshold),
                     _ => Some(core.scale),
                 }
+            } else if operation == op::STAR_STRETCH
+                && (control.path == STAR_HEADROOM_FROM || control.path == STAR_HEADROOM_AMOUNT)
+            {
+                let (from, amount) = star_hdr(settings, context.knee);
+                Some(if control.path == STAR_HEADROOM_FROM {
+                    from
+                } else {
+                    amount
+                })
             } else if stretch && control.path == SKY_FLOOR {
                 Some(sky_floor(settings))
             } else if let Some(key) = control.path.strip_prefix("model/").filter(|_| stretch) {
@@ -1187,6 +1275,8 @@ fn holds(
         Shown::ControlOn { id } => value_of(id) == Some(Value::Bool(true)),
         Shown::PictureHdr => context.picture_hdr,
         Shown::FirstStretch => context.first_stretch,
+        Shown::LineInput => context.line_input != Some(false),
+        Shown::BroadbandInput => context.line_input != Some(true),
     })
 }
 
@@ -1482,6 +1572,73 @@ pub fn control_schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Color calibration shown from a narrowband line offers its narrowband
+    /// filters, and from luminance, red, green or blue its LRGB filters;
+    /// for the whole picture, both. No switch turns the lines on: choosing
+    /// their filters does.
+    #[test]
+    fn color_calibration_offers_the_filters_of_the_input_it_is_shown_from() {
+        let settings = starting_settings(op::COLOR_CALIBRATION);
+        let ids = |line_input: Option<bool>| -> Vec<String> {
+            let context = ControlContext {
+                line_input,
+                ..ControlContext::default()
+            };
+            shown_controls(op::COLOR_CALIBRATION, &settings, &context)
+                .into_iter()
+                .map(|control| control.id)
+                .collect()
+        };
+        assert_eq!(ids(Some(true)), ["sensor", "narrowband_filters"]);
+        assert_eq!(
+            ids(Some(false)),
+            ["filters", "sensor", "neutralize_background"]
+        );
+        assert_eq!(
+            ids(None),
+            [
+                "filters",
+                "sensor",
+                "narrowband_filters",
+                "neutralize_background"
+            ]
+        );
+        let narrowband = shown_controls(
+            op::COLOR_CALIBRATION,
+            &settings,
+            &ControlContext {
+                line_input: Some(true),
+                ..ControlContext::default()
+            },
+        )
+        .into_iter()
+        .find(|control| control.id == "narrowband_filters")
+        .unwrap();
+        assert_eq!(
+            control_value(
+                op::COLOR_CALIBRATION,
+                &settings,
+                &narrowband,
+                &ControlContext::default()
+            ),
+            json!("none")
+        );
+        // A picture that calibrated its lines with the old switch shows the
+        // filters it used.
+        let mut old = settings.clone();
+        old["filters"] = json!("antlia");
+        old["narrowband"] = json!(true);
+        assert_eq!(
+            control_value(
+                op::COLOR_CALIBRATION,
+                &old,
+                &narrowband,
+                &ControlContext::default()
+            ),
+            json!("antlia_3nm_pro")
+        );
+    }
 
     fn controls(operation: &str) -> Vec<Control> {
         step_controls(operation).list()

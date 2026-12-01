@@ -156,6 +156,28 @@ impl Studio {
         }
     }
 
+    /// Sets one of the Star stretch step's settings, `key`, to `value`.
+    fn set_star_setting(&mut self, step: Uuid, key: &str, value: f64) {
+        let settings = self
+            .document
+            .step(step)
+            .and_then(|(_, step)| match &step.kind {
+                StepKind::Operation { settings, .. } => {
+                    let mut settings = if settings.is_object() {
+                        settings.clone()
+                    } else {
+                        serde_json::json!({})
+                    };
+                    settings[key] = value.into();
+                    Some(settings)
+                }
+                StepKind::Heal { .. } => None,
+            });
+        if let Some(settings) = settings {
+            self.document.set_step_settings(step, settings);
+        }
+    }
+
     /// Chooses how the stars of red, green and blue are stretched: by the
     /// Star stretch, which the document gets when it has none, or without
     /// it, each input's stars as their input or with a stretch of their
@@ -1170,6 +1192,22 @@ impl Studio {
             SliderId::StarStretch => {
                 if let Some((id, _, _)) = self.star_stretch() {
                     self.set_star_stretch_amount(id, position * 8.0);
+                }
+            }
+            SliderId::StarHeadroomFrom | SliderId::StarHeadroomAmount => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    let (key, value) = if slider == SliderId::StarHeadroomFrom {
+                        (
+                            crate::studio_model::STAR_HEADROOM_FROM,
+                            0.1 + 0.85 * f64::from(position),
+                        )
+                    } else {
+                        (
+                            crate::studio_model::STAR_HEADROOM_AMOUNT,
+                            f64::from(position),
+                        )
+                    };
+                    self.set_star_setting(id, key, value);
                 }
             }
             SliderId::StarReduction => {

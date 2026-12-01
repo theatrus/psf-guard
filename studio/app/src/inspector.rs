@@ -16,7 +16,7 @@ use crate::studio_model::{
     level_for_zoom, own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord,
     LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
 };
-use gpui::{div, prelude::*, px, rgb, AnyElement, Context};
+use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
@@ -312,6 +312,13 @@ impl Studio {
             } if operation == flow_operations::DECONVOLUTION => {
                 Some(self.deconvolution_controls(settings, cx))
             }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == flow_operations::COLOR_CALIBRATION => {
+                Some(self.calibration_controls(id, settings, cx))
+            }
             StepKind::Operation { operation, .. } => amount_range(operation).map(|(low, high)| {
                 let value = amount(step);
                 self.value_slider(
@@ -339,6 +346,9 @@ impl Studio {
                 },
             ))
             .children(slider)
+            .when(name == flow_operations::STAR_STRETCH, |pane| {
+                pane.children(self.star_hdr_sliders(cx))
+            })
             .children(heal)
             .when(name == flow_operations::NARROWBAND, |pane| {
                 pane.child(self.balance_block(step, cx))
@@ -411,6 +421,92 @@ impl Studio {
                     },
                 ))
             })
+    }
+
+    /// The Color calibration step's controls: the filters and sensor the
+    /// stars' colors are predicted through, whether H-alpha, OIII and SII
+    /// are calibrated too, and whether the sky is made neutral. They are the
+    /// controls PSF Guard's web page shows for the step, with its labels.
+    /// A change takes effect when the picture is prepared again.
+    fn calibration_controls(
+        &self,
+        id: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::studio_model::{control_value, set_control, shown_controls, ControlKind};
+        let operation = flow_operations::COLOR_CALIBRATION;
+        // The step is shared by every input; shown from one, it offers that
+        // input's filters: narrowband for a line, LRGB for the others.
+        let line_input = match &self.selected {
+            Row::InputStep { channel, .. } => {
+                let base = channel.split('@').next().unwrap_or(channel);
+                Some(["ha", "oiii", "sii"].contains(&base))
+            }
+            _ => None,
+        };
+        let context = crate::studio_model::ControlContext {
+            line_input,
+            ..Default::default()
+        };
+        let mut block = column();
+        for control in shown_controls(operation, settings, &context) {
+            let current = control_value(operation, settings, &control, &context);
+            let path = control.path.clone();
+            // Sets the control's setting to `value` and keeps the rest.
+            let setter = move |value: serde_json::Value| {
+                let path = path.clone();
+                move |this: &mut Self| {
+                    let Some((_, step)) = this.document.step(id) else {
+                        return;
+                    };
+                    let StepKind::Operation { settings, .. } = &step.kind else {
+                        return;
+                    };
+                    if let Ok(new) = set_control(operation, settings, &path, &value, &context) {
+                        this.document.set_step_settings(id, new);
+                    }
+                }
+            };
+            block = match &control.kind {
+                ControlKind::Choice { choices } => {
+                    let picks = choices
+                        .iter()
+                        .enumerate()
+                        .map(|(index, choice)| {
+                            Self::pick(
+                                choice.label.clone(),
+                                (
+                                    SharedString::from(format!("calibration-{}", control.id)),
+                                    index,
+                                ),
+                                current.as_str() == Some(choice.value.as_str()),
+                                cx,
+                                setter(serde_json::Value::from(choice.value.clone())),
+                            )
+                        })
+                        .collect();
+                    block.child(Self::field(
+                        control.label.clone(),
+                        self.menu(format!("calibration-{}", control.id), "Choose", picks, cx),
+                    ))
+                }
+                ControlKind::Switch => {
+                    let on = current.as_bool() == Some(true);
+                    block.child(div().flex().child(Self::act(
+                        format!("{}: {}", control.label, if on { "on" } else { "off" }),
+                        SharedString::from(format!("calibration-{}", control.id)),
+                        on,
+                        cx,
+                        setter(serde_json::Value::Bool(!on)),
+                    )))
+                }
+                ControlKind::Slider { .. } => block,
+            };
+        }
+        block.children(Self::help(
+            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run on their own, or when you click Run tools if automatic runs are off.",
+        ))
     }
 
     /// A Stretch or Output stretch step's controls: which of Seiza's
@@ -1176,6 +1272,11 @@ impl Studio {
                             )
                         }),
                 )
+                .children(if by_star_stretch {
+                    self.star_hdr_sliders(cx)
+                } else {
+                    Vec::new()
+                })
                 .children(Self::help(help))
                 .children(rerun.and_then(Self::help)),
         )
@@ -1192,6 +1293,53 @@ impl Studio {
                     && step.kind.name() == flow_operations::STRETCH
             })
             .map(|step| step.id)
+    }
+
+    /// While the picture is HDR, the Star stretch's sliders for how its
+    /// stars rise above white: Headroom from, the stars' brightness where
+    /// they start to, and Headroom amount, how far toward the picture's
+    /// peak the brightest star goes. None for an SDR picture or with no
+    /// Star stretch.
+    pub(super) fn star_hdr_sliders(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some((id, _, _)) = self.star_stretch() else {
+            return Vec::new();
+        };
+        if self.document.headroom.is_none() {
+            return Vec::new();
+        }
+        let knee = self
+            .document
+            .hdr_knee
+            .unwrap_or(crate::studio_model::DEFAULT_HDR_KNEE);
+        let settings = match self.document.step(id).map(|(_, step)| &step.kind) {
+            Some(StepKind::Operation { settings, .. }) => settings.clone(),
+            _ => return Vec::new(),
+        };
+        let (from, amount) = crate::studio_model::star_hdr(&settings, f64::from(knee));
+        let mut sliders = vec![
+            Self::heading("HDR").into_any_element(),
+            self.labelled_slider(
+                format!("Headroom from {from:.2}"),
+                SliderId::StarHeadroomFrom,
+                ((from - 0.1) / 0.85) as f32,
+                cx,
+            )
+            .into_any_element(),
+            self.labelled_slider(
+                format!("Headroom amount {:.0}%", amount * 100.0),
+                SliderId::StarHeadroomAmount,
+                amount as f32,
+                cx,
+            )
+            .into_any_element(),
+        ];
+        sliders.extend(
+            Self::help(
+                "Stars brighter than Headroom from take more light, up to Headroom amount of the picture's headroom at 100%; at 0% the stars end at white. Lower Headroom from to take fainter stars, and more of each star's glow, above white.",
+            )
+            .map(IntoElement::into_any_element),
+        );
+        sliders
     }
 
     /// For a group that shows the stars of red, green and blue: whether
@@ -1243,6 +1391,11 @@ impl Studio {
                         cx,
                     )
                 }))
+                .children(if on {
+                    self.star_hdr_sliders(cx)
+                } else {
+                    Vec::new()
+                })
                 .children(Self::help(if on {
                     "Star stretch brightens the stars of red, green and blue together by Amount and keeps each star's color."
                 } else {

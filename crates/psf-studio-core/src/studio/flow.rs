@@ -205,6 +205,37 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
         || band.is_some_and(|band| color_group_of(channel).is_some_and(|(group, _)| group == band))
 }
 
+/// What the document asks of color calibration, as preparing a store reads
+/// it: `Null` when it asks for the default (no Color calibration step, or
+/// one that is on with the default settings), `"off"` when the step is off,
+/// and else the step's settings. A store prepared for one value is out of
+/// date for another. The default is `Null` so that stores prepared before
+/// this was recorded are not taken for out of date.
+pub fn calibration_settings(document: &Document) -> Value {
+    let Some(step) = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::COLOR_CALIBRATION)
+    else {
+        return Value::Null;
+    };
+    if !step.enabled {
+        return Value::from("off");
+    }
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        return Value::Null;
+    };
+    // Each setting the step leaves out has its starting value, as
+    // preparing reads it.
+    let asked = super::filled_settings(op::COLOR_CALIBRATION, settings);
+    if asked == super::filled_settings(op::COLOR_CALIBRATION, &Value::Null) {
+        Value::Null
+    } else {
+        asked
+    }
+}
+
 /// Whether the stars a star removal takes out of `channel` are kept linear
 /// in the store, for PSF Studio to stretch with the document's Star stretch
 /// as it draws: `channel` is red, green or blue, an enabled Star stretch is

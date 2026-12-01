@@ -3032,25 +3032,25 @@ channels.
 
 #### Filter and sensor curves
 
-Under **Color calibration**, **Filters** chooses how Seiza predicts each
-star's colors:
+Under **Color calibration**, **LRGB filters** chooses how Seiza predicts
+each star's colors:
 
-- **None: fit the stars' colors** (the default) fits the stars' instrumental
+- **None** (the default) fits the stars' instrumental
   colors against Gaia BP−RP, as above. It needs no curves, but a field whose
   stars are all of similar color gives it little to fit.
 - A filter set predicts each star's colors through the filters' curves and
   the sensor's quantum efficiency, so the stars only fix each channel's
-  overall scale. The sets are **Chroma LRGB and 3 nm narrowband**, **Antlia
-  LRGB-V Pro and 3 nm Pro**, **Astronomik Deep-Sky RGB and MaxFR 6 nm**,
-  **Baader LRGB CMOS and Ultra-Narrowband 3.5 nm**, and **Chroma Sloan**,
+  overall scale. The sets are **Chroma LRGB**, **Antlia LRGB-V Pro**,
+  **Astronomik Deep-Sky RGB**, **Baader LRGB CMOS** and **Chroma Sloan**,
   which takes i′ as red, r′ as green and g′ as blue.
-- **Sensor** is **From the camera's name** by default: PSF Guard reads the
+- **Sensor** is **From camera** by default: PSF Guard reads the
   camera from the reference frame's FITS header (`INSTRUME`) and knows the
   monochrome ZWO, QHY, Player One, ToupTek, Altair and Atik cameras with a
-  Sony IMX571, IMX455, IMX585 or IMX533. Choose the sensor when the card
-  says it is not known; until then the stars' colors are fitted without
-  curves.
-- A one-shot-color stack has no **Filters** choice. Its **Sensor** lists the
+  Sony IMX571, IMX455, IMX585 or IMX533. Choose the sensor, such as
+  **IMX571 mono** for an ASI2600MM, when the card says it is not known; until
+  then the stars' colors are fitted without curves. Each sensor's tooltip
+  names its cameras.
+- A one-shot-color stack has no **LRGB filters** choice. Its **Sensor** lists the
   color sensors: the Sony IMX571, IMX455, IMX585, IMX533 and IMX294 of the
   ZWO, QHY, Player One and ToupTek color cameras, found from the camera's
   name by default. The sensor's own red, green and blue pixels are the
@@ -3058,9 +3058,9 @@ star's colors:
   one-shot-color camera images through. A color camera PSF Guard does not
   know is fitted without curves.
 
-Chroma publishes measured curves. Antlia, Astronomik and Baader publish
-charts, which Seiza digitized; their narrowband filters are modelled from
-the stated centre and width. Sony publishes its sensor curves only as
+Chroma publishes measured curves, for its 3, 5 and 8 nm narrowband filters
+too. Antlia, Astronomik and Baader publish charts, which Seiza digitized;
+their narrowband filters are modelled from the stated centre and width. Sony publishes its sensor curves only as
 graphs. Checked against Siril's SPCC database, the Antlia, IMX585 and IMX571
 curves agree within about 1 % in the gains they give. Astronomik's and
 Baader's current charts differ from the older curves Siril holds by 4 to 6 nm
@@ -3125,9 +3125,16 @@ the step sits among the picture's steps.
 
 #### Narrowband lines
 
-In PSF Studio, a Color calibration step with a filter set chosen can also
-calibrate H-alpha, OIII and SII: turn on **Calibrate H-alpha, OIII and SII**.
-It is off by default. The stars' continuum through each 3 nm filter sets the
+In PSF Studio, select the Color calibration step from an H-alpha, OIII or
+SII input to calibrate the lines: it shows **Narrowband filters** there,
+in place of the LRGB filters the step shows from L, R, G or B. Choose the
+filters the lines were taken through: **Chroma 3 nm**, **Chroma 5 nm**,
+**Chroma 8 nm**, **Antlia 3 nm Pro**, **Antlia 4.5 nm Edge**,
+**Astronomik MaxFR 6 nm**, **Astronomik MaxFR 12 nm**, **Baader
+Ultra-Narrowband 3.5 nm** (its OIII is 4 nm) or **Baader CMOS 6.5 nm**. They
+may be another maker's than the LRGB filters. **None**, the default, leaves
+the lines as they are. A picture that turned on the earlier **Narrowband**
+switch keeps calibrating its lines through its LRGB filters' maker's set. The stars' continuum through each 3 nm filter sets the
 gains that make emission lines of equal flux come out equal, with H-alpha's
 gain 1, so the ratios of the lines are physical rather than the filters'
 widths and the sensor's efficiency at each line. A palette still maps the

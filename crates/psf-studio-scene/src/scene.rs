@@ -1226,6 +1226,22 @@ fn stretched_stars_planes(
         .iter()
         .find(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH)?;
     let strength = amount(step).clamp(0.0, 8.0);
+    // In an HDR picture the stars may rise above white: from the Star
+    // stretch's Headroom from, by its Headroom amount of the headroom.
+    let hdr = document.headroom.and_then(|headroom| {
+        let StepKind::Operation { settings, .. } = &step.kind else {
+            return None;
+        };
+        let knee = document.hdr_knee.unwrap_or(tone_step::DEFAULT_HDR_KNEE);
+        let (from, share) = crate::studio_model::star_hdr(settings, f64::from(knee));
+        let stops = f64::from(headroom) * share;
+        (stops > 0.0).then(|| {
+            (
+                (from * 1000.0).round() as u32,
+                (stops * 1000.0).round() as u32,
+            )
+        })
+    });
     let starless: Vec<usize> = colors
         .iter()
         .map(|color| bands.band_of(color))
@@ -1266,6 +1282,7 @@ fn stretched_stars_planes(
             pick,
             amount_milli: (strength * 1000.0).round() as u32,
             reduced_milli,
+            hdr,
         },
         bands: starless.iter().chain(&stars).copied().collect(),
         states: states.clone(),

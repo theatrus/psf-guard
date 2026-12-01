@@ -66,13 +66,13 @@ pub use budget::{read_within, MemoryBudget};
 pub use controls::{
     addable_picture_steps, amount_key, amount_range, control_label, control_schema, control_value,
     ghs_hdr_value, is_hdr_setting, is_layered_stretch, keep_stretch_valid, layer_controls,
-    opacity_control, picture_controls, range_mask_controls, set_control, shown_controls,
+    opacity_control, picture_controls, range_mask_controls, set_control, shown_controls, star_hdr,
     step_control_label, step_controls, stretch_settings, Choice, Control, ControlContext,
     ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES,
     CORE_SCALE, CORE_THRESHOLD, CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE,
     DEFAULT_HEADROOM, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
     HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER,
-    RANGE_TOP_POSITION, SPLIT_LABELS, STRETCHES,
+    RANGE_TOP_POSITION, SPLIT_LABELS, STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM, STRETCHES,
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
@@ -85,12 +85,12 @@ pub use document::{
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
-    adjustment_layer, changes_input, color_group_of, color_setup_from_document,
-    document_from_color_setup, flow_operations, input_program, input_step_drop_index, is_tool_step,
-    move_input_step_beside, move_linear_step, new_tool_step_index, split_tool_chains,
-    stars_channel, stars_follow_star_stretch, stars_layer, step_channel, stretched_channel,
-    tool_of, tool_operation, tool_step, COLOR_GROUPS, SHIFTED_PASS_KEY, STARS_SHOWN_KEY,
-    TOOL_PROVIDERS,
+    adjustment_layer, calibration_settings, changes_input, color_group_of,
+    color_setup_from_document, document_from_color_setup, flow_operations, input_program,
+    input_step_drop_index, is_tool_step, move_input_step_beside, move_linear_step,
+    new_tool_step_index, split_tool_chains, stars_channel, stars_follow_star_stretch, stars_layer,
+    step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
+    SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};

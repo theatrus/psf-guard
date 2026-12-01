@@ -172,6 +172,7 @@ impl Document {
             picture_hdr: self.headroom.is_some(),
             knee: f64::from(self.hdr_knee.unwrap_or(DEFAULT_HDR_KNEE)),
             first_stretch: self.is_first_stretch(step),
+            line_input: None,
         }
     }
 

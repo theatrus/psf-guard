@@ -8,30 +8,35 @@ import { defaultColorCalibration } from './stackColorProcessing';
 type Filters = NonNullable<StackColorCalibration['filters']>;
 type Sensor = NonNullable<StackColorCalibration['sensor']>;
 
-const FILTERS: [Filters, string][] = [
-  ['none', 'None: fit the stars\u2019 colors'],
-  ['chroma', 'Chroma LRGB and 3 nm narrowband'],
-  ['antlia', 'Antlia LRGB-V Pro and 3 nm Pro'],
-  ['astronomik', 'Astronomik Deep-Sky RGB and MaxFR 6 nm'],
-  ['baader', 'Baader LRGB CMOS and Ultra-Narrowband 3.5 nm'],
-  ['chroma_sloan', 'Chroma Sloan: i\u2032 red, r\u2032 green, g\u2032 blue'],
+// Short labels; each option's title says what the set or sensor covers.
+const FILTERS: [Filters, string, string][] = [
+  ['none', 'None', 'Fit the stars\u2019 colors without curves'],
+  ['chroma', 'Chroma LRGB', 'Chroma 27040 L, 27041 R, 27042 G, 27043 B'],
+  ['antlia', 'Antlia LRGB-V Pro', 'Antlia LRGB-V Pro'],
+  ['astronomik', 'Astronomik Deep-Sky RGB', 'Astronomik Deep-Sky RGB'],
+  ['baader', 'Baader LRGB CMOS', 'Baader CMOS-optimized LRGB'],
+  ['chroma_sloan', 'Chroma Sloan', 'Chroma Sloan: i\u2032 red, r\u2032 green, g\u2032 blue'],
 ];
 
-const MONO_SENSORS: [Sensor, string][] = [
-  ['auto', 'From the camera\u2019s name'],
-  ['sony_imx571', 'Sony IMX571 (ASI2600MM, QHY268M)'],
-  ['sony_imx455', 'Sony IMX455 (ASI6200MM, QHY600M)'],
-  ['sony_imx585', 'Sony IMX585 (ASI585MM, Uranus-M)'],
-  ['sony_imx533', 'Sony IMX533 (ASI533MM)'],
+const FROM_CAMERA: [Sensor, string, string] = [
+  'auto', 'From camera', 'Found from the camera\u2019s name in the reference frame',
 ];
 
-const COLOR_SENSORS: [Sensor, string][] = [
-  ['auto', 'From the camera\u2019s name'],
-  ['sony_imx571_color', 'Sony IMX571 color (ASI2600MC, QHY268C)'],
-  ['sony_imx455_color', 'Sony IMX455 color (ASI6200MC, QHY600C)'],
-  ['sony_imx585_color', 'Sony IMX585 color (ASI585MC, Uranus-C)'],
-  ['sony_imx533_color', 'Sony IMX533 color (ASI533MC, Saturn-C)'],
-  ['sony_imx294_color', 'Sony IMX294 color (ASI294MC, Artemis-C)'],
+const MONO_SENSORS: [Sensor, string, string][] = [
+  FROM_CAMERA,
+  ['sony_imx571', 'IMX571 mono', 'ASI2600MM, QHY268M'],
+  ['sony_imx455', 'IMX455 mono', 'ASI6200MM, QHY600M'],
+  ['sony_imx585', 'IMX585 mono', 'ASI585MM, Uranus-M'],
+  ['sony_imx533', 'IMX533 mono', 'ASI533MM'],
+];
+
+const COLOR_SENSORS: [Sensor, string, string][] = [
+  FROM_CAMERA,
+  ['sony_imx571_color', 'IMX571 color', 'ASI2600MC, QHY268C'],
+  ['sony_imx455_color', 'IMX455 color', 'ASI6200MC, QHY600C'],
+  ['sony_imx585_color', 'IMX585 color', 'ASI585MC, Uranus-C'],
+  ['sony_imx533_color', 'IMX533 color', 'ASI533MC, Saturn-C'],
+  ['sony_imx294_color', 'IMX294 color', 'ASI294MC, Artemis-C'],
 ];
 
 export default function ColorCalibrationSwitch({
@@ -71,9 +76,9 @@ export default function ColorCalibrationSwitch({
         <div className="stack-background-fields">
           {!oneShotColor && (
           <label className="stack-stretch-field">
-            <span>Filters</span>
+            <span>LRGB filters</span>
             <select
-              aria-label="Filters"
+              aria-label="LRGB filters"
               value={filters}
               disabled={disabled}
               onChange={(event) => onChange({
@@ -81,7 +86,9 @@ export default function ColorCalibrationSwitch({
                 filters: event.target.value as Filters,
               })}
             >
-              {FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {FILTERS.map(([value, label, title]) => (
+                <option key={value} value={value} title={title}>{label}</option>
+              ))}
             </select>
           </label>
           )}
@@ -97,7 +104,9 @@ export default function ColorCalibrationSwitch({
                   sensor: event.target.value as Sensor,
                 })}
               >
-                {sensors.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {sensors.map(([value, label, title]) => (
+                  <option key={value} value={value} title={title}>{label}</option>
+                ))}
               </select>
             </label>
           )}

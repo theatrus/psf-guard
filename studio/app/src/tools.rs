@@ -286,6 +286,10 @@ impl Studio {
             self.continuum_step()
                 .map_or(serde_json::Value::Null, |(_, settings)| settings),
         );
+        chains.insert(
+            CALIBRATION_KEY.to_string(),
+            crate::studio_model::calibration_settings(&self.document),
+        );
         chains.into()
     }
 
@@ -354,6 +358,7 @@ impl Studio {
                 let mut program = record["program"].as_object()?.clone();
                 program.insert("format".to_string(), 2.into());
                 program.insert("continuum".to_string(), now["continuum"].clone());
+                program.insert(CALIBRATION_KEY.to_string(), now[CALIBRATION_KEY].clone());
                 Some(serde_json::Value::Object(program))
             })
             .unwrap_or(now);
@@ -2533,9 +2538,14 @@ fn plan_derived(state: &DerivedState) -> DerivedPlan {
     plan
 }
 
+/// The entry of a store's record of its steps that holds what color
+/// calibration was asked to do ([`crate::studio_model::calibration_settings`]).
+const CALIBRATION_KEY: &str = "calibration";
+
 /// Which of `channels` have Linear steps in `now` other than those in
-/// `prepared`, both as [`Studio::all_chains`] lists them: by input, and
-/// continuum subtraction, which counts for each line.
+/// `prepared`, both as [`Studio::all_chains`] lists them: by input,
+/// continuum subtraction, which counts for each line, and color
+/// calibration, which counts for red, green and blue.
 fn changed_inputs(
     prepared: &serde_json::Value,
     now: &serde_json::Value,
@@ -2560,6 +2570,19 @@ fn changed_inputs(
         }
         if key == "continuum" {
             changed.extend(lines);
+        } else if key == CALIBRATION_KEY {
+            // Calibration balances red, green and blue, and the lines
+            // when either side asks for them too.
+            changed.extend(["red", "green", "blue"]);
+            let lines_asked = |value: Option<&serde_json::Value>| {
+                value.is_some_and(|value| match value["narrowband_filters"].as_str() {
+                    Some(filters) => filters != "none",
+                    None => value["narrowband"] == true,
+                })
+            };
+            if lines_asked(now) || lines_asked(prepared) {
+                changed.extend(lines);
+            }
         } else {
             changed.push(key);
         }
@@ -2734,6 +2757,7 @@ mod tests {
                 pick: 0,
                 amount_milli,
                 reduced_milli: 0,
+                hdr: None,
             },
             bands: vec![0, 1, 2],
             states: Vec::new(),
@@ -3067,6 +3091,36 @@ mod tests {
         assert_eq!(
             changed_inputs(&prepared, &now, &channels),
             names(&["ha", "oiii", "sii"])
+        );
+    }
+
+    /// Other filters or another sensor for color calibration count for
+    /// red, green and blue, and for the lines too when either calibration
+    /// calibrates them. A record from before calibration was recorded, with
+    /// no entry, matches a document that asks for the default.
+    #[test]
+    fn a_calibration_change_names_the_inputs_it_balances() {
+        let channels = names(&["red", "green", "blue", "ha"]);
+        let prepared = serde_json::json!({
+            "format": 2, "red": [], "green": [], "blue": [], "ha": [], "continuum": null,
+        });
+        let mut now = prepared.clone();
+        now[CALIBRATION_KEY] = serde_json::Value::Null;
+        assert!(changed_inputs(&prepared, &now, &channels).is_empty());
+        now[CALIBRATION_KEY] = serde_json::json!({ "filters": "chroma", "narrowband": false });
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue"])
+        );
+        now[CALIBRATION_KEY] = serde_json::json!({ "filters": "chroma", "narrowband": true });
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue", "ha"])
+        );
+        now[CALIBRATION_KEY] = serde_json::json!("off");
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue"])
         );
     }
 

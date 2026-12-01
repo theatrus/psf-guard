@@ -2057,8 +2057,8 @@ export interface StackColorCalibration {
   neutralize_background: boolean;
   /** The star color rendered white: the Sun's, or a Gaia BP-RP color. */
   white_reference: 'solar' | { bp_rp: number };
-  /** The filters the channels were taken through. With a set, each star's
-   *  colors are predicted through the filters and the sensor. */
+  /** The LRGB filters the channels were taken through. With a set, each
+   *  star's colors are predicted through the filters and the sensor. */
   filters?: 'none' | 'chroma' | 'antlia' | 'astronomik' | 'baader' | 'chroma_sloan';
   /** The camera's sensor, for the filters' calibration: `auto` finds it
    *  from the camera the reference frame names. */
@@ -2073,6 +2073,18 @@ export interface StackColorCalibration {
     | 'sony_imx585_color'
     | 'sony_imx533_color'
     | 'sony_imx294_color';
+  /** The narrowband filters the lines were taken through; unset, the LRGB
+   *  filters' maker's. */
+  narrowband_filters?:
+    | 'chroma_3nm'
+    | 'chroma_5nm'
+    | 'chroma_8nm'
+    | 'antlia_3nm_pro'
+    | 'antlia_4_5nm_edge'
+    | 'astronomik_maxfr_6nm'
+    | 'astronomik_maxfr_12nm'
+    | 'baader_ultra_3_5nm'
+    | 'baader_cmos_6_5nm';
   /** Calibrate H-alpha, OIII and SII too, in PSF Studio. Off by default. */
   narrowband?: boolean;
 }

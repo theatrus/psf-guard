@@ -76,14 +76,14 @@ describe('Color calibration switch', () => {
       backgrounds={{}} protections={{}} fallbacks={{}} deconvolutions={{}}
       disabled={false} onApply={onApply} />);
     await openProcessingFlow();
-    const filters = screen.getByRole('combobox', { name: 'Filters' });
+    const filters = screen.getByRole('combobox', { name: 'LRGB filters' });
     expect(filters).toHaveValue('none');
     expect(screen.queryByRole('combobox', { name: 'Sensor' })).not.toBeInTheDocument();
 
     await user.selectOptions(filters, 'chroma');
     const sensor = screen.getByRole('combobox', { name: 'Sensor' });
     expect(sensor).toHaveValue('auto');
-    expect(screen.getByRole('option', { name: 'Baader LRGB CMOS and Ultra-Narrowband 3.5 nm' }))
+    expect(screen.getByRole('option', { name: 'Baader LRGB CMOS' }))
       .toBeInTheDocument();
     await user.selectOptions(sensor, 'sony_imx455');
     await user.click(screen.getByRole('button', { name: 'Apply processing stack' }));
@@ -119,11 +119,11 @@ describe('Color calibration switch of a one-shot-color stack', () => {
   it('offers the color sensors and no filters', async () => {
     const onChange = vi.fn();
     render(<ColorCalibrationSwitch oneShotColor calibration={null} disabled={false} onChange={onChange} />);
-    expect(screen.queryByLabelText('Filters')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('LRGB filters')).not.toBeInTheDocument();
     const sensor = screen.getByLabelText('Sensor');
     expect(sensor).toHaveValue('auto');
-    expect(screen.getByRole('option', { name: 'Sony IMX571 color (ASI2600MC, QHY268C)' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Sony IMX571 (ASI2600MM, QHY268M)' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'IMX571 color' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'IMX571 mono' })).not.toBeInTheDocument();
     await userEvent.selectOptions(sensor, 'sony_imx294_color');
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ sensor: 'sony_imx294_color' }));
   });
@@ -276,7 +276,7 @@ describe('Color calibration of a one-shot-color stack', () => {
     renderWithQueries(<StackStretchControls label="Caldwell 23 L" channels={3} {...props} />);
     await user.click(screen.getByText('View processing'));
     expect(screen.getByRole('switch', { name: 'Color calibration' })).toBeChecked();
-    expect(screen.queryByRole('combobox', { name: 'Filters' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'LRGB filters' })).not.toBeInTheDocument();
   });
 
   it('is absent for a mono stack', async () => {

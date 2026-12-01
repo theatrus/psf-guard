@@ -389,6 +389,90 @@ fn stars_layers_are_drawn_from_stretched_and_reduced_planes() {
     );
 }
 
+/// In an HDR picture the Star stretch's Headroom amount takes the stars
+/// above SDR white, and a lower Headroom from takes more of each star
+/// there. With no amount the stars end at white, as before.
+#[test]
+fn the_star_stretch_takes_stars_into_the_headroom() {
+    use crate::studio_model::{STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM};
+    let folder = tempfile::tempdir().unwrap();
+    let names = [
+        "red",
+        "green",
+        "blue",
+        "red@stars",
+        "green@stars",
+        "blue@stars",
+    ];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 3);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document
+        .insert_step(
+            StageKind::Stretch,
+            end,
+            crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear),
+        )
+        .unwrap();
+    let step = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .unwrap()
+        .id;
+    // The red stars alone, each layer tinted as it is in the picture.
+    let red_stars = document
+        .layers()
+        .iter()
+        .find(|layer| layer.name.contains("R stars"))
+        .unwrap()
+        .id;
+    for layer in document
+        .layers()
+        .iter()
+        .map(|layer| layer.id)
+        .collect::<Vec<_>>()
+    {
+        document.layer_mut(layer).unwrap().visible = layer == red_stars;
+    }
+    let set = |document: &mut Document, from: Option<f64>, amount: f64| {
+        let mut settings = match &document.step(step).unwrap().1.kind {
+            StepKind::Operation { settings, .. } => settings.clone(),
+            StepKind::Heal { .. } => unreachable!(),
+        };
+        settings[STAR_HEADROOM_AMOUNT] = amount.into();
+        if let Some(from) = from {
+            settings[STAR_HEADROOM_FROM] = from.into();
+        }
+        assert!(document.set_step_settings(step, settings));
+    };
+    let sdr = render(&document, &store, &Place::Final);
+    document.headroom = Some(2.0);
+    // HDR alone leaves the stars where they were.
+    let at_white = render(&document, &store, &Place::Final);
+    assert!(at_white.not_drawn.is_empty(), "{:?}", at_white.not_drawn);
+    set(&mut document, None, 1.0);
+    let into_headroom = render(&document, &store, &Place::Final);
+    set(&mut document, Some(0.4), 1.0);
+    let from_lower = render(&document, &store, &Place::Final);
+    let center = |rendered: &Rendered| at(rendered, 140, 180)[0];
+    assert!(close(at(&sdr, 140, 180), at(&at_white, 140, 180), 1e-4));
+    // The brightest star reaches the headroom's peak, two stops: on the
+    // extended sRGB curve, 1.82 times its value at white.
+    let gain = center(&into_headroom) / center(&at_white);
+    assert!((gain - 1.8248).abs() < 0.02, "{gain}");
+    // Each star's glow rises too, and more from a lower start.
+    assert!(star_light(&into_headroom) > star_light(&at_white) * 1.2);
+    assert!(
+        star_light(&from_lower) > star_light(&into_headroom),
+        "{} and {}",
+        star_light(&from_lower),
+        star_light(&into_headroom)
+    );
+}
+
 /// Stars a tool took out of H-alpha, reduced with no star stretch: a plane
 /// of reduced stars.
 #[test]

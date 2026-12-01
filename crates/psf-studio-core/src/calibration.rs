@@ -41,18 +41,27 @@ pub struct StackColorCalibration {
     pub neutralize_background: bool,
     #[serde(default)]
     pub white_reference: StackColorWhiteReference,
-    /// The filters the channels were taken through. With a set chosen, the
-    /// calibration predicts each star's colors through the filters and the
-    /// sensor; with none, it fits the stars' colors with no curves.
+    /// The LRGB filters the channels were taken through. With a set chosen,
+    /// the calibration predicts each star's colors through the filters and
+    /// the sensor; with none, it fits the stars' colors with no curves.
     #[serde(default, skip_serializing_if = "CalibrationFilters::is_none")]
     pub filters: CalibrationFilters,
+    /// The narrowband filters H-alpha, OIII and SII were taken through,
+    /// which may be another maker's than the LRGB filters. Chosen, the
+    /// lines are calibrated through them ([`Self::calibrates_lines`]);
+    /// `none`, they are not. Unset, [`Self::narrowband`] decides, through
+    /// the narrowband filters of the LRGB filters' maker, as before the two
+    /// were chosen apart ([`Self::line_filters`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub narrowband_filters: Option<NarrowbandFilters>,
     /// The camera's sensor, for the filters' calibration.
     #[serde(default, skip_serializing_if = "CalibrationSensor::is_default")]
     pub sensor: CalibrationSensor,
     /// Calibrate H-alpha, OIII and SII too, so that lines of equal flux
-    /// come out equal. Off by default: narrowband palettes are false color,
-    /// and a field needs many bright stars to measure them through 3 nm
-    /// filters. Needs a filter set.
+    /// come out equal: the setting from before narrowband filters were
+    /// chosen apart, read when [`Self::narrowband_filters`] is unset. Off by
+    /// default: narrowband palettes are false color, and a field needs many
+    /// bright stars to measure them through 3 nm filters.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub narrowband: bool,
 }
@@ -68,9 +77,83 @@ impl Default for StackColorCalibration {
             neutralize_background: true,
             white_reference: StackColorWhiteReference::Solar,
             filters: CalibrationFilters::None,
+            narrowband_filters: None,
             sensor: CalibrationSensor::Auto,
             narrowband: false,
         }
+    }
+}
+
+/// The narrowband filters a calibration predicts the lines through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NarrowbandFilters {
+    /// The lines are not calibrated.
+    #[serde(rename = "none")]
+    NotCalibrated,
+    /// Chroma's 3 nm filters: 27001 H-alpha, 27006 OIII and 27009 SII.
+    #[serde(rename = "chroma_3nm")]
+    Chroma3Nm,
+    /// Chroma's 5 nm filters: 27002 H-alpha, 27007 OIII and 27010 SII.
+    #[serde(rename = "chroma_5nm")]
+    Chroma5Nm,
+    /// Chroma's 8 nm filters: 27003 H-alpha, 27008 OIII and 27011 SII.
+    #[serde(rename = "chroma_8nm")]
+    Chroma8Nm,
+    /// Antlia's 3 nm Pro filters.
+    #[serde(rename = "antlia_3nm_pro")]
+    Antlia3NmPro,
+    /// Antlia's 4.5 nm Edge filters.
+    #[serde(rename = "antlia_4_5nm_edge")]
+    Antlia4_5NmEdge,
+    /// Astronomik's MaxFR 6 nm filters.
+    #[serde(rename = "astronomik_maxfr_6nm")]
+    AstronomikMaxFr6Nm,
+    /// Astronomik's MaxFR 12 nm filters.
+    #[serde(rename = "astronomik_maxfr_12nm")]
+    AstronomikMaxFr12Nm,
+    /// Baader's Ultra-Narrowband filters: 3.5 nm H-alpha and SII, 4 nm
+    /// OIII.
+    #[serde(rename = "baader_ultra_3_5nm")]
+    BaaderUltra3_5Nm,
+    /// Baader's CMOS-optimized 6.5 nm filters.
+    #[serde(rename = "baader_cmos_6_5nm")]
+    BaaderCmos6_5Nm,
+}
+
+impl NarrowbandFilters {
+    /// The name of Seiza's curve for `role`'s filter, when the set has one.
+    fn curve(self, role: StackColorRole) -> Option<&'static str> {
+        use StackColorRole::{Ha, Oiii, Sii};
+        Some(match (self, role) {
+            (Self::Chroma3Nm, Ha) => "chroma-27001-ha-3nm",
+            (Self::Chroma3Nm, Oiii) => "chroma-27006-oiii-3nm",
+            (Self::Chroma3Nm, Sii) => "chroma-27009-sii-3nm",
+            (Self::Chroma5Nm, Ha) => "chroma-27002-ha-5nm",
+            (Self::Chroma5Nm, Oiii) => "chroma-27007-oiii-5nm",
+            (Self::Chroma5Nm, Sii) => "chroma-27010-sii-5nm",
+            (Self::Chroma8Nm, Ha) => "chroma-27003-ha-8nm",
+            (Self::Chroma8Nm, Oiii) => "chroma-27008-oiii-8nm",
+            (Self::Chroma8Nm, Sii) => "chroma-27011-sii-8nm",
+            (Self::Antlia4_5NmEdge, Ha) => "antlia-4.5nm-edge-ha",
+            (Self::Antlia4_5NmEdge, Oiii) => "antlia-4.5nm-edge-oiii",
+            (Self::Antlia4_5NmEdge, Sii) => "antlia-4.5nm-edge-sii",
+            (Self::AstronomikMaxFr12Nm, Ha) => "astronomik-maxfr-12nm-ha",
+            (Self::AstronomikMaxFr12Nm, Oiii) => "astronomik-maxfr-12nm-oiii",
+            (Self::AstronomikMaxFr12Nm, Sii) => "astronomik-maxfr-12nm-sii",
+            (Self::BaaderCmos6_5Nm, Ha) => "baader-cmos-6.5nm-ha",
+            (Self::BaaderCmos6_5Nm, Oiii) => "baader-cmos-6.5nm-oiii",
+            (Self::BaaderCmos6_5Nm, Sii) => "baader-cmos-6.5nm-sii",
+            (Self::Antlia3NmPro, Ha) => "antlia-3nm-pro-ha",
+            (Self::Antlia3NmPro, Oiii) => "antlia-3nm-pro-oiii",
+            (Self::Antlia3NmPro, Sii) => "antlia-3nm-pro-sii",
+            (Self::AstronomikMaxFr6Nm, Ha) => "astronomik-maxfr-6nm-ha",
+            (Self::AstronomikMaxFr6Nm, Oiii) => "astronomik-maxfr-6nm-oiii",
+            (Self::AstronomikMaxFr6Nm, Sii) => "astronomik-maxfr-6nm-sii",
+            (Self::BaaderUltra3_5Nm, Ha) => "baader-ultra-3.5nm-ha",
+            (Self::BaaderUltra3_5Nm, Oiii) => "baader-ultra-3.5nm-oiii",
+            (Self::BaaderUltra3_5Nm, Sii) => "baader-ultra-3.5nm-sii",
+            _ => return None,
+        })
     }
 }
 
@@ -81,14 +164,13 @@ pub enum CalibrationFilters {
     /// No curves: the stars' colors are fitted against Gaia BP-RP.
     #[default]
     None,
-    /// Chroma's LRGB (27041 red, 27042 green, 27043 blue) and 3 nm
-    /// narrowband (27001 H-alpha, 27006 OIII, 27009 SII) filters.
+    /// Chroma's LRGB filters: 27041 red, 27042 green, 27043 blue.
     Chroma,
-    /// Antlia's LRGB-V Pro and 3 nm Pro narrowband filters.
+    /// Antlia's LRGB-V Pro filters.
     Antlia,
-    /// Astronomik's Deep-Sky RGB and MaxFR 6 nm narrowband filters.
+    /// Astronomik's Deep-Sky RGB filters.
     Astronomik,
-    /// Baader's CMOS-optimized LRGB and Ultra-Narrowband 3.5 nm filters.
+    /// Baader's CMOS-optimized LRGB filters.
     Baader,
     /// Chroma's Sloan filters as color: i' as red, r' as green and g' as
     /// blue.
@@ -100,36 +182,25 @@ impl CalibrationFilters {
         *self == Self::None
     }
 
-    /// The name of Seiza's curve for `role`'s filter, when the set has one.
+    /// The name of Seiza's curve for `role`'s filter, when the set has one:
+    /// luminance, red, green and blue only.
     fn curve(self, role: StackColorRole) -> Option<&'static str> {
-        use StackColorRole::{Blue, Green, Ha, Luminance, Oiii, Red, Sii};
+        use StackColorRole::{Blue, Green, Luminance, Red};
         Some(match (self, role) {
             (Self::None, _) => return None,
             (Self::Chroma, Red) => "chroma-27041-red",
             (Self::Chroma, Green) => "chroma-27042-green",
             (Self::Chroma, Blue) => "chroma-27043-blue",
-            (Self::Chroma, Ha) => "chroma-27001-ha-3nm",
-            (Self::Chroma, Oiii) => "chroma-27006-oiii-3nm",
-            (Self::Chroma, Sii) => "chroma-27009-sii-3nm",
             (Self::Antlia, Luminance) => "antlia-lrgb-v-pro-lum",
             (Self::Antlia, Red) => "antlia-lrgb-v-pro-red",
             (Self::Antlia, Green) => "antlia-lrgb-v-pro-green",
             (Self::Antlia, Blue) => "antlia-lrgb-v-pro-blue",
-            (Self::Antlia, Ha) => "antlia-3nm-pro-ha",
-            (Self::Antlia, Oiii) => "antlia-3nm-pro-oiii",
-            (Self::Antlia, Sii) => "antlia-3nm-pro-sii",
             (Self::Astronomik, Red) => "astronomik-deep-sky-red",
             (Self::Astronomik, Green) => "astronomik-deep-sky-green",
             (Self::Astronomik, Blue) => "astronomik-deep-sky-blue",
-            (Self::Astronomik, Ha) => "astronomik-maxfr-6nm-ha",
-            (Self::Astronomik, Oiii) => "astronomik-maxfr-6nm-oiii",
-            (Self::Astronomik, Sii) => "astronomik-maxfr-6nm-sii",
             (Self::Baader, Red) => "baader-lrgb-cmos-red",
             (Self::Baader, Green) => "baader-lrgb-cmos-green",
             (Self::Baader, Blue) => "baader-lrgb-cmos-blue",
-            (Self::Baader, Ha) => "baader-ultra-3.5nm-ha",
-            (Self::Baader, Oiii) => "baader-ultra-3.5nm-oiii",
-            (Self::Baader, Sii) => "baader-ultra-3.5nm-sii",
             (Self::ChromaSloan, Red) => "chroma-27058-sloan-i",
             (Self::ChromaSloan, Green) => "chroma-27057-sloan-r",
             (Self::ChromaSloan, Blue) => "chroma-27056-sloan-g",
@@ -314,12 +385,49 @@ impl StackColorCalibration {
         if !bp_rp.is_finite() || !(-0.5..=4.0).contains(&bp_rp) {
             return Err("The white reference's Gaia BP-RP color must be between -0.5 and 4".into());
         }
-        if self.narrowband && self.filters == CalibrationFilters::None {
+        if self.calibrates_lines() && self.line_filters().is_none() {
             return Err(
-                "Narrowband calibration needs the filters the lines were taken through".into(),
+                "Narrowband calibration needs the narrowband filters the lines were taken through"
+                    .into(),
             );
         }
         Ok(())
+    }
+
+    /// The narrowband filters the lines are predicted through: the ones
+    /// chosen, or else the narrowband filters of the LRGB filters' maker
+    /// (none for Chroma's Sloan filters).
+    pub fn line_filters(&self) -> Option<NarrowbandFilters> {
+        if self.narrowband_filters == Some(NarrowbandFilters::NotCalibrated) {
+            return None;
+        }
+        self.narrowband_filters.or(match self.filters {
+            CalibrationFilters::Chroma => Some(NarrowbandFilters::Chroma3Nm),
+            CalibrationFilters::Antlia => Some(NarrowbandFilters::Antlia3NmPro),
+            CalibrationFilters::Astronomik => Some(NarrowbandFilters::AstronomikMaxFr6Nm),
+            CalibrationFilters::Baader => Some(NarrowbandFilters::BaaderUltra3_5Nm),
+            CalibrationFilters::None | CalibrationFilters::ChromaSloan => None,
+        })
+    }
+
+    /// Whether H-alpha, OIII and SII are calibrated: narrowband filters are
+    /// chosen for them, or, with none chosen, [`Self::narrowband`] asks.
+    pub fn calibrates_lines(&self) -> bool {
+        match self.narrowband_filters {
+            Some(NarrowbandFilters::NotCalibrated) => false,
+            Some(_) => true,
+            None => self.narrowband,
+        }
+    }
+
+    /// The name of Seiza's curve for `role`'s filter: an LRGB filter, or a
+    /// narrowband one for H-alpha, OIII and SII.
+    fn filter_curve(&self, role: StackColorRole) -> Option<&'static str> {
+        if line_nm(role).is_some() {
+            self.line_filters()?.curve(role)
+        } else {
+            self.filters.curve(role)
+        }
     }
 
     /// The settings for frames taken with `camera`, the name their FITS
@@ -342,7 +450,7 @@ impl StackColorCalibration {
     /// and the sensor is not known: the calibration then fits the stars'
     /// colors without curves.
     pub fn curves_unavailable(&self) -> Option<&'static str> {
-        (self.filters != CalibrationFilters::None
+        ((self.filters != CalibrationFilters::None || self.narrowband_filters.is_some())
             && self.sensor.curve().is_none()
             && !self.sensor.is_color())
         .then_some("the camera's sensor is not known; choose it under Sensor")
@@ -410,7 +518,7 @@ impl StackColorCalibration {
                 return self.sensor.color_passband(role);
             }
             Some(Passband {
-                filter: Curve::named(self.filters.curve(role)?)?,
+                filter: Curve::named(self.filter_curve(role)?)?,
                 sensor: Curve::named(self.sensor.curve()?)?,
                 line_nm: line_nm(role),
             })
@@ -1197,7 +1305,7 @@ pub fn calibrate_colors(
     // The lines are calibrated only when a person asks: a narrowband
     // palette is false color, and its look is the palette's.
     let lines = settings
-        .narrowband
+        .calibrates_lines()
         .then(|| narrowband_roles(|role| prepared.stacked(role).is_some()))
         .flatten();
     if !has_rgb && lines.is_none() {
@@ -1508,6 +1616,98 @@ mod tests {
         }
         .validate()
         .is_ok());
+    }
+
+    /// LRGB filters of one maker and narrowband filters of another: each
+    /// channel is predicted through its own filter. Narrowband filters
+    /// alone are enough to calibrate the lines.
+    #[test]
+    fn lrgb_and_narrowband_filters_are_chosen_apart() {
+        use seiza_compose::spectral::Curve;
+        let mixed = StackColorCalibration {
+            filters: CalibrationFilters::Antlia,
+            narrowband_filters: Some(NarrowbandFilters::Chroma3Nm),
+            sensor: CalibrationSensor::SonyImx571,
+            ..StackColorCalibration::default()
+        };
+        assert_eq!(
+            mixed.options().spectral.unwrap().passbands[0].filter,
+            Curve::named("antlia-lrgb-v-pro-red").unwrap()
+        );
+        let lines = mixed
+            .options_for([
+                StackColorRole::Sii,
+                StackColorRole::Ha,
+                StackColorRole::Oiii,
+            ])
+            .spectral
+            .unwrap();
+        assert_eq!(
+            lines.passbands[1].filter,
+            Curve::named("chroma-27001-ha-3nm").unwrap()
+        );
+        // Unset, the narrowband filters are the LRGB maker's, as before.
+        let antlia = StackColorCalibration {
+            narrowband_filters: None,
+            ..mixed
+        };
+        assert_eq!(antlia.line_filters(), Some(NarrowbandFilters::Antlia3NmPro));
+        // Chroma's Sloan filters have no narrowband set; narrowband filters
+        // chosen alone calibrate the lines.
+        let sloan = StackColorCalibration {
+            filters: CalibrationFilters::ChromaSloan,
+            narrowband: true,
+            ..antlia
+        };
+        assert!(sloan.validate().is_err());
+        let only_lines = StackColorCalibration {
+            filters: CalibrationFilters::None,
+            narrowband_filters: Some(NarrowbandFilters::BaaderUltra3_5Nm),
+            narrowband: true,
+            ..antlia
+        };
+        assert!(only_lines.validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(only_lines).unwrap()["narrowband_filters"],
+            "baader_ultra_3_5nm"
+        );
+        // Narrowband filters chosen calibrate the lines without the old
+        // switch; `none` calibrates none, whatever the switch says.
+        let chosen = StackColorCalibration {
+            narrowband_filters: Some(NarrowbandFilters::Chroma5Nm),
+            narrowband: false,
+            ..antlia
+        };
+        assert!(chosen.calibrates_lines());
+        let off = StackColorCalibration {
+            narrowband_filters: Some(NarrowbandFilters::NotCalibrated),
+            narrowband: true,
+            ..antlia
+        };
+        assert!(!off.calibrates_lines());
+        assert_eq!(off.line_filters(), None);
+        assert!(off.validate().is_ok());
+        // Every width has a curve for each line.
+        for filters in [
+            NarrowbandFilters::Chroma3Nm,
+            NarrowbandFilters::Chroma5Nm,
+            NarrowbandFilters::Chroma8Nm,
+            NarrowbandFilters::Antlia3NmPro,
+            NarrowbandFilters::Antlia4_5NmEdge,
+            NarrowbandFilters::AstronomikMaxFr6Nm,
+            NarrowbandFilters::AstronomikMaxFr12Nm,
+            NarrowbandFilters::BaaderUltra3_5Nm,
+            NarrowbandFilters::BaaderCmos6_5Nm,
+        ] {
+            for role in [
+                StackColorRole::Ha,
+                StackColorRole::Oiii,
+                StackColorRole::Sii,
+            ] {
+                let name = filters.curve(role).unwrap();
+                assert!(Curve::named(name).is_some(), "{name}");
+            }
+        }
     }
 
     #[test]

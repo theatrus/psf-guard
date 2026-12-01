@@ -115,6 +115,10 @@ enum SliderId {
     StarReduction,
     /// The Star stretch's amount, set from the stars it stretches.
     StarStretch,
+    /// The Star stretch's Headroom from, in an HDR picture.
+    StarHeadroomFrom,
+    /// The Star stretch's Headroom amount, in an HDR picture.
+    StarHeadroomAmount,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),

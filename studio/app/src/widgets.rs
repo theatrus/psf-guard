@@ -105,9 +105,12 @@ impl Studio {
             .rounded_sm()
             .cursor_pointer()
             .bg(rgb(CONTROL))
-            .child(current)
+            // A choice too long for the pane ends in an ellipsis; the open
+            // menu shows it whole.
+            .child(div().min_w_0().flex_1().truncate().child(current))
             .child(
                 div()
+                    .flex_none()
                     .text_color(rgb(QUIET))
                     .child(if open { "▴" } else { "▾" }),
             )
@@ -120,7 +123,13 @@ impl Studio {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let mut menu = div().flex_1().flex().flex_col().gap_px().child(head);
+        let mut menu = div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap_px()
+            .child(head);
         if open {
             menu = menu.child(
                 div()
@@ -217,7 +226,7 @@ impl Studio {
                     .text_color(rgb(QUIET))
                     .child(label.into()),
             )
-            .child(div().flex_1().flex().flex_col().child(control))
+            .child(div().min_w_0().flex_1().flex().flex_col().child(control))
     }
 
     /// The frame of two or three choices that are always in view.
