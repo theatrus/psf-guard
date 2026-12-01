@@ -37,6 +37,7 @@ mod row_text;
 mod source;
 mod step;
 mod step_defaults;
+mod step_target;
 mod store;
 mod stretch_defaults;
 mod stroke;
@@ -54,6 +55,8 @@ mod input_scope_tests;
 mod place_tests;
 #[cfg(test)]
 mod recipe_tests;
+#[cfg(test)]
+mod step_target_tests;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
@@ -124,6 +127,7 @@ pub use step_defaults::{
     starting_surface_background, step_amount, step_operations, step_setting, Source, AMOUNT,
     BALANCE, BALANCE_SETTINGS, CORE_COMPRESSION, SKY_FLOOR, STEP_OPERATIONS,
 };
+pub use step_target::{InHand, StepTarget, TargetChoice};
 pub use store::{SampleFormat, StoreLevel, StoreOptions, TileStore};
 pub use stretch_defaults::{filled_stretch, starting_stretch, stretch_setting};
 pub use stroke::{GradientShape, Heal, HealSurface, MaskGradient, PaintedMask, Stroke, StrokeMode};

@@ -547,14 +547,11 @@ impl Studio {
         if !takes_edits || self.document.layer_of_step(step) == Some(target) {
             return;
         }
-        if let Some(moved) = self.document.remove_step(step) {
-            let id = moved.id;
-            if self.document.insert_layer_step(target, moved).is_ok() {
-                self.selected = Row::LayerStep {
-                    layer: target,
-                    step: id,
-                };
-            }
+        if let Ok(row) =
+            self.document
+                .set_step_target(step, None, &crate::studio_model::StepTarget::Own(target))
+        {
+            self.selected = row;
         }
     }
 
@@ -1697,91 +1694,45 @@ impl Studio {
     /// Gives the input `channel` the adjustment `name` after its last
     /// Stretch-stage step, and selects it.
     fn add_input_adjustment(&mut self, channel: &str, name: &str) {
-        let step =
-            super::panes::operation(name, crate::image_steps::Accepts::Display).for_band(channel);
-        let at = self.after_input_stretch_steps(channel);
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Stretch, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
+        let step = super::panes::operation(name, crate::image_steps::Accepts::Display);
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// Gives the color group `group` the adjustment `name` after the
     /// Stretch-stage steps of `channel`, one of its inputs, and selects it
     /// under that input. Each input of the group lists it.
     fn add_group_adjustment(&mut self, group: &str, channel: &str, name: &str) {
-        let step =
-            super::panes::operation(name, crate::image_steps::Accepts::Display).for_band(group);
-        let at = self.after_input_stretch_steps(channel);
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Stretch, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
+        let step = super::panes::operation(name, crate::image_steps::Accepts::Display);
+        self.add_step_to(
+            crate::studio_model::StepTarget::InputGroup(group.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// Gives the input `channel` a Stretch step after its others, and
     /// selects it.
     fn add_input_stretch(&mut self, channel: &str) {
         let step = super::panes::stretch_step(&self.document, Some(channel));
-        let at = self.after_input_stretch_steps(channel);
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Stretch, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// Gives the input `channel` the tool `step`, where a new tool of its
     /// kind goes among the input's Linear steps, and selects it.
     fn add_input_tool(&mut self, channel: &str, step: StepRecord) {
-        let step = step.for_band(channel);
-        let at =
-            crate::studio_model::new_tool_step_index(&self.document, channel, step.kind.name());
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Linear, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
-    }
-
-    /// Where in the Stretch stage a step of `channel` goes to come after
-    /// every Stretch-stage step listed for it.
-    fn after_input_stretch_steps(&self, channel: &str) -> usize {
-        let steps = &self.document.stage(StageKind::Stretch).steps;
-        let listed: Vec<Uuid> = input_steps(&self.document, channel)
-            .into_iter()
-            .map(|listed| listed.id)
-            .collect();
-        steps
-            .iter()
-            .rposition(|step| listed.contains(&step.id))
-            .map_or(steps.len(), |at| at + 1)
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// The rows of the final picture, as `rows` lists them: the final

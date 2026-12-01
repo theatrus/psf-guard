@@ -51,25 +51,14 @@ impl Studio {
         column().child(name.into()).children(Self::help(applies_to))
     }
 
-    /// The nearest layer beneath `layer` that shows pixels.
-    pub(super) fn layer_beneath(&self, layer: Uuid) -> Option<Uuid> {
-        let layers = self.document.layers();
-        let at = layers.iter().position(|other| other.id == layer)?;
-        layers[..at]
-            .iter()
-            .rev()
-            .find(|other| !other.source.is_adjustment())
-            .map(|other| other.id)
-    }
-
     /// Puts a new adjustment layer right above `layer`, in the group `layer`
     /// is in, and selects it.
     fn add_adjustment_above(&mut self, layer: Option<Uuid>, name: &str) {
-        let adjustment = crate::studio_model::adjustment_layer(operation(name, Accepts::Display));
-        let id = adjustment.id;
-        if self.document.insert_layer_above(layer, adjustment).is_ok() {
-            self.selected = Row::Layer(id);
-        }
+        self.add_step_to(
+            crate::studio_model::StepTarget::Beneath(None),
+            operation(name, Accepts::Display),
+            crate::studio_model::InHand::layer(layer),
+        );
     }
 
     /// The menu that adds an adjustment. `add` is given the adjustment's
@@ -116,20 +105,11 @@ impl Studio {
     /// hand, in its group, or on top of every layer when no layer is
     /// selected, and selects it.
     fn add_step_layer(&mut self, step: StepRecord) {
-        match self.layer_in_hand() {
-            Some(layer) => {
-                let adjustment = crate::studio_model::adjustment_layer(step);
-                let id = adjustment.id;
-                if self
-                    .document
-                    .insert_layer_above(Some(layer), adjustment)
-                    .is_ok()
-                {
-                    self.selected = Row::Layer(id);
-                }
-            }
-            None => self.selected = Row::Layer(self.document.add_picture_step(step)),
-        }
+        self.add_step_to(
+            crate::studio_model::StepTarget::Beneath(None),
+            step,
+            crate::studio_model::InHand::layer(self.layer_in_hand()),
+        );
     }
 
     /// The layers list's menu that adds an adjustment layer: exposure,

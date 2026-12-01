@@ -135,7 +135,7 @@ impl StepKind {
         }
     }
 
-    fn accepts(&self) -> Accepts {
+    pub(super) fn accepts(&self) -> Accepts {
         match self {
             StepKind::Operation { accepts, .. } => *accepts,
             StepKind::Heal { .. } => Accepts::Either,

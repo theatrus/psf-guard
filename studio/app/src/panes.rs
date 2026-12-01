@@ -607,31 +607,16 @@ impl Studio {
     /// the background extraction, so it runs on the stack as it came, and
     /// selects it.
     pub(super) fn add_deconvolution(&mut self, channel: &str) {
-        let steps = &self.document.stage(StageKind::Linear).steps;
-        let at = steps
-            .iter()
-            .position(|step| {
-                crate::studio_model::is_tool_step(step)
-                    || step.kind.name() == flow_operations::BACKGROUND
-            })
-            .unwrap_or(steps.len());
         let step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::DECONVOLUTION.to_string(),
             accepts: Accepts::Linear,
             settings: new_deconvolution(),
-        })
-        .for_band(channel);
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Linear, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
+        });
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// What a pane shows for the selected row: the row's own place, or,

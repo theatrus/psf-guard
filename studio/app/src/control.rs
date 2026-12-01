@@ -634,15 +634,19 @@ impl Studio {
                         "provider": provider,
                         "parameters": params.get("parameters").cloned().unwrap_or_else(|| json!({})),
                     });
-                    let operation = crate::studio_model::tool_operation(provider);
-                    let at =
-                        crate::studio_model::new_tool_step_index(&self.document, band, operation);
-                    let step = crate::studio_model::tool_step(tool).for_band(band);
+                    let step = crate::studio_model::tool_step(tool);
                     let id = step.id;
-                    match self.document.insert_step(StageKind::Linear, at, step) {
-                        Ok(()) => {
+                    let target = self.document.input_target(Some(band));
+                    match self.document.add_step(&target, step, &Default::default()) {
+                        Ok(_) => {
                             self.refresh_canvas();
-                            Ok(json!({ "step": id.to_string(), "index": at }))
+                            let index = self
+                                .document
+                                .stage(StageKind::Linear)
+                                .steps
+                                .iter()
+                                .position(|step| step.id == id);
+                            Ok(json!({ "step": id.to_string(), "index": index }))
                         }
                         Err(error) => Err(error.to_string()),
                     }
@@ -685,9 +689,6 @@ impl Studio {
                                 None => crate::studio_model::starting_settings(operation),
                             },
                         });
-                        if let Some(band) = params["band"].as_str() {
-                            step = step.for_band(band);
-                        }
                         // A layer's own step, given the layer.
                         let layer = params["layer"]
                             .as_str()
@@ -701,20 +702,40 @@ impl Studio {
                             mask => {
                                 step.mask = mask.and_then(Result::ok);
                                 let id = step.id;
-                                // A step on the picture is an adjustment
-                                // layer on top of every layer.
+                                // Where the step applies: one layer, the
+                                // picture, or the inputs its band names.
+                                // The document puts it where a new step of
+                                // its kind goes, as the menus do.
+                                use crate::studio_model::{Row, StepTarget};
                                 let inserted = match layer {
-                                    Some(layer) => {
-                                        self.document.insert_layer_step(layer, step).map(|()| None)
-                                    }
-                                    None if stage == StageKind::Finish => {
-                                        Ok(Some(self.document.add_picture_step(step)))
+                                    Some(layer) => self.document.add_step(
+                                        &StepTarget::Own(layer),
+                                        step,
+                                        &Default::default(),
+                                    ),
+                                    None if stage == StageKind::Finish => self.document.add_step(
+                                        &StepTarget::Beneath(None),
+                                        step,
+                                        &Default::default(),
+                                    ),
+                                    None if matches!(
+                                        stage,
+                                        StageKind::Linear | StageKind::Stretch
+                                    ) =>
+                                    {
+                                        let target =
+                                            self.document.input_target(params["band"].as_str());
+                                        self.document.add_step(&target, step, &Default::default())
                                     }
                                     None => self
                                         .document
                                         .insert_step(stage, usize::MAX, step)
-                                        .map(|()| None),
-                                };
+                                        .map(|()| Row::Combined),
+                                }
+                                .map(|row| match row {
+                                    Row::Layer(layer) => Some(layer),
+                                    _ => None,
+                                });
                                 match inserted {
                                     Ok(layer) => {
                                         self.refresh_canvas();
