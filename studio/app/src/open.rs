@@ -431,10 +431,10 @@ fn prepare_files(
         (frame.image.width, frame.image.height)
     };
     write_file_sources(&folder, &stacks, size)?;
-    super::tools::set_line(run, "Plate solving the first stack");
     // A file that cannot be solved, or a computer without the star
     // catalog, leaves the colors as stacked; the picture still opens.
-    match super::calibrate::solve_first_file(&picture, &first.path, &folder) {
+    let solving = || super::tools::set_line(run, "Plate solving the first stack");
+    match super::calibrate::solve_first_file(&picture, &first.path, &folder, &solving) {
         Ok(Some(said)) => super::tools::set_line(run, &said),
         Ok(None) => {}
         // A missing catalog is installed from Settings.

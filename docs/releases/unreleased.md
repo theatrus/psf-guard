@@ -51,6 +51,23 @@
   bar. While another picture opens, the canvas shows that picture's
   progress instead of the picture before it.
 
+- Changing a Background extraction, or any other Linear step, in a
+  PSF Studio picture that PSF Guard renders no longer runs every tool
+  again or plate solves the first stack again. Before, PSF Guard prepared
+  the picture's new version in an empty folder, so it ran each input's
+  tools and each layer's tools from the start. Now each tool runs again
+  only when the image it works on has changed:
+  - an input's tool below the changed step keeps its result;
+  - a tool on a layer of another input keeps its result;
+  - a tool on a stars layer keeps its result when the step changed comes
+    after the star removal.
+
+  A tool on a layer drawn from the input you changed still runs again,
+  because its image has changed. PSF Studio's own preparation already kept
+  an input's tool results; its layer tools now follow the same rule, and
+  its status line no longer says it is plate solving when it reads a kept
+  solve.
+
 - PSF Studio no longer downloads each stack's clipping map when it opens a
   target from PSF Guard, unless the picture subtracts continuum. The map is
   as large as the stack, so opening a target took about twice as long as it

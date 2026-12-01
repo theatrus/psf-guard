@@ -7,22 +7,28 @@
 //!   a new name when its stacks are built again or its Linear steps change.
 //!   The document's stores other than the one its newest revision is
 //!   prepared into go once no render has read them for an hour, with their
-//!   sources and tool results.
+//!   late tools' results. The results a newer store still uses are linked
+//!   into its own folder when it is written, so they stay.
 //! - **A deleted document's folder**, when its document is deleted, and
 //!   again in each sweep.
 //! - **A rendered file** nobody has asked for in 30 days.
 //! - **A temporary file** a stopped server left, after a day.
+//!
+//! The document's sources folder (`picture::SOURCES`), which every store
+//! of it is prepared from, stays while the document does: it keeps the
+//! tools' results and the plate solve the next store reads.
 //!
 //! A sweep runs for every database once an hour, on the storage budget's
 //! timer ([`sweep_database`]), and for one document when a store of it is
 //! written ([`after_store`]).
 //!
 //! The storage budget culls from the same folders when a volume is over
-//! its limit, least recently used first ([`candidates`]).
+//! its limit, least recently used first ([`candidates`]), and also the
+//! sources folder of a document none of whose stores is in use.
 //!
 //! Neither removes a store a request waits for or a job works on
-//! (`StudioRenderLine::stores_in_use`), nor that store's sources, tool
-//! results or its document's layer files. A file's access time says when
+//! (`StudioRenderLine::stores_in_use`), nor its tool results, its
+//! document's sources folder or its document's layer files. A file's access time says when
 //! a render last read it, and a tool or a wait behind a person's work can
 //! outlast any age limit.
 
@@ -395,6 +401,12 @@ pub(crate) fn candidates(
         }
         if has_store_in_use(&folder, in_use) {
             continue;
+        }
+        // What every store of the document is prepared from: its tools'
+        // kept results and its plate solve, which the next store reads.
+        let sources = folder.join(picture::SOURCES);
+        if let Some(used) = last_used(&sources).filter(|used| idle(*used)) {
+            offer(&mut found, vec![sources], used);
         }
         let Ok(files) = std::fs::read_dir(folder.join(FILES)) else {
             continue;

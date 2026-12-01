@@ -797,7 +797,7 @@ fn write_store(
     use psf_studio_core::color::StackColorRole;
     use psf_studio_core::prepare::{prepare_store, Prepare};
     let plan = &looked.plan;
-    let folder = plan.store.with_extension("sources");
+    let folder = plan.sources();
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let first_source = &plan.stacks.sources[0];
     let first = FirstStack {
@@ -841,12 +841,12 @@ fn write_store(
             } else {
                 // A mosaic's stack has no reference frame: it is its own
                 // canvas, solved from its own pixels.
-                tell("Plate solving the first stack", None);
                 keep_stack_solve(
                     state,
                     &plan.stacks.prepare[0].path,
                     &first.identity,
                     &folder,
+                    &|| tell("Plate solving the first stack", None),
                 );
             }
         }
@@ -875,7 +875,7 @@ fn write_store(
             },
             stopped: &|| halt.requested(),
         })
-        .map(|_| ())
+        .map(|_| picture::share_late_results(&plan.store))
         .map_err(|error| {
             if halt.requested() {
                 halt.reason().to_string()
@@ -960,12 +960,20 @@ fn keep_solve(
 /// whose stack is its canvas and has no reference frame. The solve is the
 /// one PSF Guard keeps beside the stack for its color previews, made now
 /// when there is none. Nothing is kept when the stack cannot be solved.
-fn keep_stack_solve(state: &Arc<AppState>, path: &Path, identity: &str, folder: &Path) {
+/// `solving` is called before a solve is made, not when one is kept.
+fn keep_stack_solve(
+    state: &Arc<AppState>,
+    path: &Path,
+    identity: &str,
+    folder: &Path,
+    solving: &dyn Fn(),
+) {
     use super::super::canvas_astrometry;
     use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
     if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.of_stack) {
         return;
     }
+    solving();
     if let Err(error) = canvas_astrometry::ensure(&state.astrometry, path) {
         tracing::info!("No plate solve of the stack {}: {error}", path.display());
         return;

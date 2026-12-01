@@ -851,8 +851,8 @@ all of it made again when it is gone:
 | File | What it is | Named by |
 |---|---|---|
 | `<store>.pgtiles`, `<store>.prepared.json` | The tile store and its record | The first 32 hex digits of the SHA-256 of the store's planned key (`planned_key`: each stack's job, group and revision, the Linear steps that run with their settings, continuum subtraction, the stretches kept in the store) and the Gaia photometry catalog's signature |
-| `<store>.sources/` | Fitted backgrounds, the plate solve, the Linear tools' results | The store |
-| `<store>.late/` | The late tools' results | Each by its step's identity |
+| `sources/` | The Linear tools' results, the plate solve of the first stack and the fitted backgrounds, which every store of the document is prepared from: a new store after a change to the Linear steps reads the tools' results and the solve kept here, so a tool whose image did not change does not run again | The document |
+| `<store>.late/` | The late tools' results. When a store is written, the results its document's other stores kept are linked in: a result's name says what its image depends on, so one that still applies is found | Each by its step's identity |
 | `renders/<key>.png`, `.tif`, `.fits`, `.xisf`, `.avif` with `<key>.json` | A rendered file and its record | The SHA-256 of: the store's key, the document without its name and without what a file layer records of another computer (for a preview, without its Export stage too), each layer file's hash and whether the server has it, each late tool's identity and whether it has run, `seiza_compose::OUTPUT_VERSION`, `psf_studio_scene::SCENE_VERSION`, the output (preview size or export format) and the place |
 | `files/<sha256>.<extension>` | A layer file under a name its reader needs: a link to the Studio folder's copy, or a copy across volumes | Its content |
 
@@ -952,7 +952,9 @@ no profile to be, where PSF Studio's is in Display P3 with its profile.
 budget's timer, and when a document's store is written, the server sweeps
 the Studio cache. A document's stores other than the one its newest
 revision is prepared into go once no render has read them for an hour,
-with their sources and tool results. A rendered file nobody asked for in
+with their late tools' results. The document's `sources/` folder stays
+while the document does; the storage budget may cull it when none of the
+document's stores is in use. A rendered file nobody asked for in
 30 days goes, and a temporary file a stopped server left goes after a day.
 A deleted document's folder goes with the document, and again in each
 sweep. The storage budget culls stores, rendered files and copies of layer
@@ -4146,6 +4148,20 @@ follows and that file's modification time
 (`late_tools::without_machine_paths`). A file layer's content, its SHA-256
 and size, stays in the name. So a server's copy of a store and of a
 document gives a result the same name.
+
+A tool on a layer of one channel, an input or the stars taken out of one,
+is named by that channel alone. In place of the store's whole key it holds
+the channel's key from the store's record (`channel_keys`, written by
+`prepare_store`): the channel's stack and its steps, with any channel a
+shared step reads, color calibration and the baked stretches; the stars'
+key stops at their star removal. Of the document, it holds the Linear steps
+that change that channel, whose background strength the canvas applies as
+it draws, and that channel's stretches, not the other inputs'. So a change
+to another input, or a Background extraction after the stars were taken
+out, keeps the result. A store with continuum subtraction records no
+channel keys, and a tool on any layer of it goes by the store's whole key.
+The name made from the whole key (`LateStep::identity_of_whole_store`) is
+read too, so a result made before keeps.
 
 A result under one of the three earlier names
 (`LateStep::identity_before_versions`, `LateStep::identity_with_paths`,

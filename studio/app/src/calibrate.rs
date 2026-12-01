@@ -65,11 +65,14 @@ fn has_reference(picture: &Document) -> bool {
 /// its document asks for color calibration and the sources folder keeps
 /// no solve of this build of the file. The solve is kept in the folder
 /// for [`calibrate`]. A file that cannot be solved leaves the colors
-/// uncalibrated; the reason is returned for the run's line.
+/// uncalibrated; the reason is returned for the run's line. `solving` is
+/// called before a solve starts, so the run's line says so only when the
+/// stack is solved, not when a kept solve is read.
 pub(super) fn solve_first_file(
     picture: &Document,
     file: &Path,
     folder: &Path,
+    solving: &dyn Fn(),
 ) -> Result<Option<String>, String> {
     use psf_studio_core::calibration::{
         read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
@@ -91,6 +94,7 @@ pub(super) fn solve_first_file(
         return Ok(None);
     }
     let catalogs = super::settings::solve_folder();
+    solving();
     let solved = solve_stack_file(file, PointingHint::default(), catalogs.as_deref())?;
     let said = format!(
         "Plate solved the first stack: {} stars, {:.2} arcsec RMS",

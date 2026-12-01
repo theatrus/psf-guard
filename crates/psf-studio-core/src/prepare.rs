@@ -462,6 +462,15 @@ where
             .collect::<serde_json::Map<_, _>>(),
         "program": programs,
     });
+    let mut prepared_record = prepared_record;
+    if continuum.is_none() {
+        prepared_record["channel_keys"] = serde_json::Value::Object(channel_keys(
+            stacks,
+            &programs,
+            &calibration,
+            &input_stretches,
+        )?);
+    }
     write_atomically(&record, serde_json::to_string(&prepared_record)?)?;
     Ok(shape)
 }
@@ -549,6 +558,164 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
         .filter(|(_, stages)| stages.iter().any(needs_whole_image))
         .collect();
     Ok(short_digest(&serde_json::to_string(&baked)?))
+}
+
+/// The steps of `program`, a channel's program as [`input_program`] gives
+/// it, up to and with the step `through`; all of them without one.
+fn program_through(program: &[serde_json::Value], through: Option<&str>) -> Vec<serde_json::Value> {
+    match through {
+        None => program.to_vec(),
+        Some(step) => {
+            let at = program
+                .iter()
+                .position(|entry| entry["step"].as_str() == Some(step))
+                .map_or(program.len(), |at| at + 1);
+            program[..at].to_vec()
+        }
+    }
+}
+
+/// What each channel's planes in a store depend on, as a key per channel:
+/// for a channel and for the stars a star removal takes out of it.
+///
+/// A channel's key holds its stack's key and the steps that changed it,
+/// with every other channel those steps also read, as far as they read
+/// it: a color group's tool reads the group's channels, and a background
+/// extraction fitted over several channels reads each of them. The stars'
+/// key stops at the star removal that took them out, so a step after it,
+/// such as a background extraction, leaves it as it was. Both hold what
+/// color calibration did and the stretches baked into the store, and red's
+/// and blue's hold green's channel when calibration levels their sky with
+/// green's.
+///
+/// A tool PSF Studio runs on a layer of one channel keeps its result by
+/// that channel's key, so a change to another channel, or to a step after
+/// the stars were taken out, does not run it again. A store with continuum
+/// subtraction has none: a line's planes are made from other channels, and
+/// its tools go by the store's whole key.
+fn channel_keys(
+    stacks: &[PrepareStack],
+    programs: &serde_json::Map<String, serde_json::Value>,
+    calibration: &Calibration,
+    input_stretches: &InputStretches,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let stack_keys: BTreeMap<String, &str> = stacks
+        .iter()
+        .filter_map(|stack| Some((role_name(stack.role).ok()?, stack.key.as_str())))
+        .collect();
+    let program = |channel: &str| -> Vec<serde_json::Value> {
+        programs
+            .get(channel)
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let calibrated = short_digest(&serde_json::to_string(calibration)?);
+    let stretched = baked_stretches(input_stretches)?;
+    let neutral_sky = matches!(
+        calibration,
+        Calibration::Done {
+            neutral_sky: true,
+            ..
+        }
+    );
+    // Every channel, and how far into its program, that `channel` up to
+    // `through` reads: the steps it shares with another channel read that
+    // channel as it was when they ran.
+    let reads =
+        |channel: &str, through: Option<&str>| -> BTreeMap<String, Vec<serde_json::Value>> {
+            let mut read: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+            let mut waiting = vec![(channel.to_string(), through.map(str::to_string))];
+            while let Some((channel, through)) = waiting.pop() {
+                let steps = program_through(&program(&channel), through.as_deref());
+                if read
+                    .get(&channel)
+                    .is_some_and(|known| known.len() >= steps.len())
+                {
+                    continue;
+                }
+                for entry in &steps {
+                    let Some(step) = entry["step"].as_str() else {
+                        continue;
+                    };
+                    for other in programs.keys() {
+                        if *other != channel
+                            && program(other)
+                                .iter()
+                                .any(|theirs| theirs["step"].as_str() == Some(step))
+                        {
+                            waiting.push((other.clone(), Some(step.to_string())));
+                        }
+                    }
+                }
+                read.insert(channel, steps);
+            }
+            read
+        };
+    let key_of = |read: BTreeMap<String, Vec<serde_json::Value>>| -> Result<serde_json::Value> {
+        let read: BTreeMap<String, serde_json::Value> = read
+            .into_iter()
+            .map(|(channel, steps)| {
+                let stack = stack_keys.get(&channel).copied().unwrap_or_default();
+                (
+                    channel,
+                    serde_json::json!({ "stack": stack, "steps": steps }),
+                )
+            })
+            .collect();
+        Ok(serde_json::Value::String(short_digest(
+            &serde_json::to_string(&serde_json::json!({
+                "reads": read,
+                "calibration": calibrated,
+                "stretches": stretched,
+            }))?,
+        )))
+    };
+    let mut keys = serde_json::Map::new();
+    for channel in programs.keys() {
+        let mut read = reads(channel, None);
+        if neutral_sky && (channel == "red" || channel == "blue") {
+            read.extend(reads("green", None));
+        }
+        keys.insert(channel.clone(), key_of(read)?);
+        // The stars, up to the star removal that took them out. Whether
+        // they stay linear for the Star stretch decides how they are kept.
+        let own = program(channel);
+        let Some(removal) = own
+            .iter()
+            .rev()
+            .find(|entry| entry["operation"] == op::STAR_REMOVAL)
+            .and_then(|entry| entry["step"].as_str())
+        else {
+            continue;
+        };
+        let mut read = reads(channel, Some(removal));
+        if let Some(steps) = read.get_mut(channel) {
+            steps.extend(
+                own.iter()
+                    .filter(|entry| entry["operation"] == op::STAR_STRETCH)
+                    .cloned(),
+            );
+        }
+        keys.insert(stars_channel(channel), key_of(read)?);
+    }
+    Ok(keys)
+}
+
+/// The key of each channel's planes in the store at `store`, as
+/// [`prepare_store`] recorded them beside it, when the record is of the
+/// store whose key is `store_key`. `None` for a store prepared before the
+/// keys were recorded, or with continuum subtraction.
+pub fn recorded_channel_keys(
+    store: &Path,
+    store_key: &str,
+) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let text = std::fs::read_to_string(prepared_record_path(store)).ok()?;
+    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if record["store_key"].as_str() != Some(store_key) {
+        return None;
+    }
+    record["channel_keys"].as_object().cloned()
 }
 
 /// What a store prepared from `stacks` for `document` depends on, known
@@ -2394,6 +2561,111 @@ mod tests {
             first.last_state("ha").unwrap().data,
             second.last_state("ha").unwrap().data
         );
+    }
+
+    /// A channel's key follows its own steps and the channels they read;
+    /// the stars' key stops at the star removal that took them out.
+    #[test]
+    fn each_channels_key_follows_what_its_planes_are_made_from() {
+        let stack = |role| PrepareStack {
+            role,
+            path: PathBuf::new(),
+            source: String::new(),
+            revision: String::new(),
+            key: format!("{role:?}-1"),
+            clipping: None,
+        };
+        let stacks = [
+            stack(StackColorRole::Red),
+            stack(StackColorRole::Green),
+            stack(StackColorRole::Blue),
+        ];
+        let entry = |step: &str, operation: &str, band: Option<&str>, settings: f64| {
+            serde_json::json!({
+                "step": step, "operation": operation, "band": band, "settings": settings,
+            })
+        };
+        // Red: a star removal of its own, then one background over all
+        // three, then a noise reduction of its own.
+        let programs = |removal: f64, background: f64, after: f64| {
+            let shared = entry("bg", op::BACKGROUND, None, background);
+            let mut programs = serde_json::Map::new();
+            programs.insert(
+                "red".into(),
+                serde_json::json!([
+                    entry("sr", op::STAR_REMOVAL, Some("red"), removal),
+                    shared.clone(),
+                    entry("nr", op::NOISE_REDUCTION, Some("red"), after),
+                ]),
+            );
+            for channel in ["green", "blue"] {
+                programs.insert(channel.into(), serde_json::json!([shared.clone()]));
+            }
+            programs
+        };
+        let keys = |programs: &serde_json::Map<String, serde_json::Value>,
+                    calibration: &Calibration| {
+            channel_keys(&stacks, programs, calibration, &BTreeMap::new()).unwrap()
+        };
+        let not_asked = Calibration::NotAsked;
+        let before = keys(&programs(1.0, 1.0, 1.0), &not_asked);
+        assert!(before.contains_key("red@stars"));
+        assert!(!before.contains_key("green@stars"));
+
+        // A background change: every channel's key changes, the stars' not.
+        let background = keys(&programs(1.0, 0.5, 1.0), &not_asked);
+        for channel in ["red", "green", "blue"] {
+            assert_ne!(background[channel], before[channel], "{channel}");
+        }
+        assert_eq!(background["red@stars"], before["red@stars"]);
+
+        // A change to red's star removal: red's stars and red change, and
+        // so do green and blue, whose background was fitted with red.
+        let removal = keys(&programs(0.5, 1.0, 1.0), &not_asked);
+        assert_ne!(removal["red@stars"], before["red@stars"]);
+        assert_ne!(removal["green"], before["green"]);
+
+        // A step red alone takes after the background: only red changes.
+        let after = keys(&programs(1.0, 1.0, 0.5), &not_asked);
+        assert_ne!(after["red"], before["red"]);
+        assert_eq!(after["green"], before["green"]);
+        assert_eq!(after["blue"], before["blue"]);
+        assert_eq!(after["red@stars"], before["red@stars"]);
+
+        // A rebuilt stack changes the channels that read it.
+        let mut rebuilt = stacks
+            .iter()
+            .map(|stack| stack.key.clone())
+            .collect::<Vec<_>>();
+        rebuilt[2] = "Blue-2".into();
+        let restacked: Vec<PrepareStack> = stacks
+            .iter()
+            .zip(&rebuilt)
+            .map(|(stack, key)| PrepareStack {
+                key: key.clone(),
+                ..copy_stack(stack)
+            })
+            .collect();
+        let rebuilt = channel_keys(
+            &restacked,
+            &programs(1.0, 1.0, 1.0),
+            &not_asked,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert_ne!(rebuilt["blue"], before["blue"]);
+        assert_eq!(rebuilt["red@stars"], before["red@stars"]);
+    }
+
+    fn copy_stack(stack: &PrepareStack) -> PrepareStack {
+        PrepareStack {
+            role: stack.role,
+            path: stack.path.clone(),
+            source: stack.source.clone(),
+            revision: stack.revision.clone(),
+            key: stack.key.clone(),
+            clipping: stack.clipping.clone(),
+        }
     }
 
     /// The same through a picture's document: a tool step before the

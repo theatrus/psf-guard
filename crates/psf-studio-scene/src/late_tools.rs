@@ -39,6 +39,11 @@ pub struct LateStep {
     /// document up to the step, and the tool. The same on every computer
     /// that has the same build, store and document.
     pub identity: String,
+    /// The identity as it was made from the store's whole key and every
+    /// input's steps, before a tool on a layer of one channel went by that
+    /// channel's key. A result under this name is of the same store,
+    /// document and tool, so it is read as the step's own.
+    pub identity_of_whole_store: String,
     /// The identity as it was made before the versions were part of it. A
     /// result under this name, or under one of the two names below, is of
     /// the same store, document and tool, and was made from an image
@@ -252,6 +257,60 @@ fn strip_stars_shown(value: &mut Value) {
     }
 }
 
+/// `value`, the document as a tool on a layer of `band` reads it
+/// ([`upstream`]), without what the store's key of that band's planes
+/// already holds: the inputs' stacks and the Linear steps of every other
+/// channel. The steps that change `band` itself stay, as the canvas
+/// applies a background extraction's strength as it draws; the stars a
+/// star removal took out are drawn as the store keeps them. The stretches
+/// of other channels go too.
+fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
+    use crate::studio_model::changes_input;
+    let base = band.split('@').next().unwrap_or(band);
+    let stars = band.ends_with("@stars");
+    let own: Vec<String> = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| !stars && changes_input(step, band))
+        .map(|step| step.id.to_string())
+        .collect();
+    let stage = |kind: StageKind| kind as usize;
+    if let Some(stages) = value["stages"].as_array_mut() {
+        if let Some(sources) = stages.get_mut(stage(StageKind::Sources)) {
+            sources["steps"] = Value::Array(Vec::new());
+        }
+        if let Some(linear) = stages.get_mut(stage(StageKind::Linear))
+            && let Some(steps) = linear["steps"].as_array_mut()
+        {
+            steps.retain(|step| own.iter().any(|id| step["id"] == id.as_str()));
+        }
+        if let Some(stretch) = stages.get_mut(stage(StageKind::Stretch))
+            && let Some(steps) = stretch["steps"].as_array_mut()
+        {
+            steps.retain(|step| match step["band"].as_str() {
+                None => true,
+                Some(of) => of == base || of == band,
+            });
+        }
+    }
+}
+
+/// The channel a layer shows when it is one channel's: a band layer of an
+/// input, or of the stars taken out of one. Continuum subtraction's line
+/// channels and other made channels are read from several channels.
+fn one_channel(document: &Document, layer: Uuid) -> Option<String> {
+    let layer = document.layers().iter().find(|other| other.id == layer)?;
+    match &layer.source {
+        crate::studio_model::LayerSource::Band { band }
+            if !band.contains('@') || band.ends_with("@stars") =>
+        {
+            Some(band.clone())
+        }
+        _ => None,
+    }
+}
+
 /// The document's tool steps after the Linear stage, in the order they
 /// run: each layer's own, bottom layer first, then the Finish steps. The
 /// store's key is read from its file: see [`late_steps_with_key`].
@@ -289,6 +348,11 @@ fn late_steps_at(
             .map(|byte| format!("{byte:02x}"))
             .collect()
     };
+    // What each channel's planes depend on, as the store's record keeps
+    // it: a tool on a layer of one channel goes by its channel's key.
+    let channel_keys = Some(store_key)
+        .filter(|key| key.starts_with("channels:"))
+        .and_then(|key| psf_studio_core::prepare::recorded_channel_keys(store, key));
     let make = |step: &StepRecord, on: LateOn, words: String| -> Option<LateStep> {
         let tool = tool_of(step)?.clone();
         // Whether its stars are shown changes what is drawn, not what the
@@ -299,6 +363,18 @@ fn late_steps_at(
         }
         let made_by = serde_json::to_string(&made_by).unwrap_or_default();
         let rest = format!("{}|{made_by}", upstream(document, step, on, false));
+        let of_whole_store = digest(format!("{versions}|{key}|{rest}"));
+        let identity = match on {
+            LateOn::Layer(layer) => one_channel(document, layer).and_then(|band| {
+                let planes = channel_keys.as_ref()?.get(&band)?.as_str()?.to_string();
+                let mut read = upstream(document, step, on, false);
+                of_one_channel(document, &mut read, &band);
+                Some(digest(format!(
+                    "{versions}|channel:{band}:{planes}|{read}|{made_by}"
+                )))
+            }),
+            _ => None,
+        };
         // As identities were made before file layers' paths were left
         // out, so a result PSF Studio has is still found.
         let with_paths = format!("{}|{made_by}", upstream(document, step, on, true));
@@ -307,7 +383,8 @@ fn late_steps_at(
             on,
             enabled: step.enabled,
             tool,
-            identity: digest(format!("{versions}|{key}|{rest}")),
+            identity: identity.unwrap_or_else(|| of_whole_store.clone()),
+            identity_of_whole_store: of_whole_store,
             identity_before_versions: digest(format!("{key}|{rest}")),
             identity_with_paths: digest(format!("{key}|{with_paths}")),
             earlier_identity: digest(format!("{version}|{with_paths}")),
@@ -380,7 +457,8 @@ fn found_result_at(store: &Path, step: &LateStep, versions: (&str, &str)) -> Opt
         &step.identity_with_paths,
         &step.earlier_identity,
     ];
-    std::iter::once(&step.identity)
+    [&step.identity, &step.identity_of_whole_store]
+        .into_iter()
         .chain(earlier.into_iter().filter(|_| versions == EARLIER_VERSIONS))
         .find_map(|identity| {
             let result = result_path(store, identity);
@@ -784,6 +862,85 @@ mod tests {
             .find(|late| late.id == step)
             .map(|late| late.identity)
             .unwrap()
+    }
+
+    /// A tool on a layer of one channel goes by that channel's key in the
+    /// store's record and that channel's own steps: a change to another
+    /// channel, or to a background extraction after the stars were taken
+    /// out, names no new result. A store without the keys keeps the name
+    /// from its whole key.
+    #[test]
+    fn a_tool_on_one_channels_layer_follows_that_channel_only() {
+        use crate::studio_model::{band_layer, BlendMode};
+        let inputs = ["ha".to_string(), "oiii".to_string()];
+        let mut document = crate::scene::flow_document(&inputs);
+        let mut tool_on = |band: &str| {
+            let layer = band_layer(band, 0.0, 0.0, BlendMode::Add);
+            let id = layer.id;
+            document.insert_layer(usize::MAX, layer).unwrap();
+            let tool = tool_step(serde_json::json!({ "provider": "bxt" }));
+            let step = tool.id;
+            document.insert_layer_step(id, tool).unwrap();
+            step
+        };
+        let (on_ha, on_stars) = (tool_on("ha"), tool_on("ha@stars"));
+        let background = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == flow_operations::BACKGROUND)
+            .unwrap()
+            .id;
+        let place = tempfile::tempdir().unwrap();
+        let store = place.path().join("picture.pgtiles");
+        let late = |document: &Document, key: &str, keys: serde_json::Value| {
+            std::fs::write(
+                psf_studio_core::prepare::prepared_record_path(&store),
+                serde_json::json!({ "store_key": key, "channel_keys": keys }).to_string(),
+            )
+            .unwrap();
+            let steps = late_steps_with_key(document, &store, key);
+            let of = |id: Uuid| steps.iter().find(|late| late.id == id).unwrap().clone();
+            (of(on_ha), of(on_stars))
+        };
+        let keys = |ha: &str, stars: &str| serde_json::json!({ "ha": ha, "ha@stars": stars, "oiii": "o1" });
+        let (ha, stars) = late(&document, "channels:1", keys("h1", "s1"));
+        assert_ne!(ha.identity, ha.identity_of_whole_store);
+
+        // Another store, made after a change to oiii alone: the same names.
+        let (ha_again, stars_again) = late(&document, "channels:2", keys("h1", "s1"));
+        assert_eq!(ha_again.identity, ha.identity);
+        assert_eq!(stars_again.identity, stars.identity);
+        assert_ne!(ha_again.identity_of_whole_store, ha.identity_of_whole_store);
+
+        // A background extraction changed: H-alpha's layer is drawn from it,
+        // at its strength; the stars were taken out before it.
+        let mut changed = document.clone();
+        let (_, step) = changed.step(background).unwrap();
+        let StepKind::Operation { mut settings, .. } = step.kind.clone() else {
+            unreachable!()
+        };
+        settings["strength"] = serde_json::json!(0.5);
+        assert!(changed.set_step_settings(background, settings));
+        let (ha_changed, stars_changed) = late(&changed, "channels:3", keys("h2", "s1"));
+        assert_ne!(ha_changed.identity, ha.identity);
+        assert_eq!(stars_changed.identity, stars.identity);
+        // The canvas draws the strength alone, with the store as it was.
+        let (ha_strength, _) = late(&changed, "channels:1", keys("h1", "s1"));
+        assert_ne!(ha_strength.identity, ha.identity);
+
+        // A store prepared before channels had keys keeps the old names.
+        let (ha_old, stars_old) = late(&document, "channels:1", serde_json::Value::Null);
+        assert_eq!(ha_old.identity, ha.identity_of_whole_store);
+        assert_eq!(stars_old.identity, stars.identity_of_whole_store);
+        // A result kept under the old name is found under the new one.
+        std::fs::create_dir_all(folder(&store)).unwrap();
+        std::fs::write(result_path(&store, &ha.identity_of_whole_store), b"kept").unwrap();
+        let found = found_result(&store, &ha).unwrap();
+        assert_eq!(
+            found.result,
+            result_path(&store, &ha.identity_of_whole_store)
+        );
     }
 
     #[test]

@@ -491,8 +491,8 @@ fn prepare_here(
     // server gave none for its reference frame, Studio solves the stack
     // itself; a stack that cannot be solved leaves the colors as stacked.
     if let Some(first) = prepare_stacks.first() {
-        set_line(run, "Plate solving the first stack");
-        match super::calibrate::solve_first_file(&picture, &first.path, folder) {
+        let solving = || set_line(run, "Plate solving the first stack");
+        match super::calibrate::solve_first_file(&picture, &first.path, folder, &solving) {
             Ok(Some(solved)) => set_line(run, &solved),
             Ok(None) => {}
             Err(why) => set_line(run, &format!("Not plate solved: {why}")),

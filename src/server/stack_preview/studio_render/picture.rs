@@ -27,6 +27,14 @@ pub(crate) const RENDERS: &str = "renders";
 /// The folder in a document's cache folder that holds its layer files
 /// under names with the extension their reader needs.
 pub(crate) const FILES: &str = "files";
+/// The folder in a document's cache folder that every store of the
+/// document is prepared from: its processing tools' kept results, the
+/// plate solve of its first stack and the record of its backgrounds. A
+/// change to the document's Linear steps gives it a new store, and the new
+/// store reads the tools' results and the plate solve kept here, so a tool
+/// whose image did not change does not run again, and the first stack is
+/// not solved again.
+pub(crate) const SOURCES: &str = "sources";
 
 /// Where the server keeps what it prepares and renders of one document.
 pub(crate) fn document_cache(cache_dir: &Path, document_id: &str) -> PathBuf {
@@ -465,9 +473,74 @@ pub(crate) struct Plan {
     pub runs: Document,
     /// Those tools, in words, with why each cannot run.
     pub unavailable: Vec<String>,
-    /// The picture's tile store. Its record, its sources folder and the
-    /// results of its late tools are beside it.
+    /// The picture's tile store. Its record and the results of its late
+    /// tools are beside it.
     pub store: PathBuf,
+}
+
+impl Plan {
+    /// The folder the store is prepared from: the document's [`SOURCES`],
+    /// which every store of the document shares.
+    pub(crate) fn sources(&self) -> PathBuf {
+        sources_of(&self.store)
+    }
+}
+
+/// The folder every store of a document is prepared from ([`SOURCES`]),
+/// beside the store at `store`.
+pub(crate) fn sources_of(store: &Path) -> PathBuf {
+    store
+        .parent()
+        .map_or_else(|| PathBuf::from(SOURCES), |folder| folder.join(SOURCES))
+}
+
+/// Links into the late tools' folder of the store at `store` the results
+/// the document's other stores kept, so a late tool whose image is the
+/// same under the new store finds its result there: a result's name is
+/// made from everything its image depends on. Each is a hard link, or a
+/// copy where one cannot be made, and one the folder has is left as it is.
+pub(crate) fn share_late_results(store: &Path) {
+    let Some(folder) = store.parent() else {
+        return;
+    };
+    let own = psf_studio_scene::late_tools::folder(store);
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let other = entry.path();
+        if other == own
+            || other
+                .extension()
+                .is_none_or(|extension| extension != "late")
+            || !other.is_dir()
+        {
+            continue;
+        }
+        let Ok(results) = std::fs::read_dir(&other) else {
+            continue;
+        };
+        for result in results.flatten() {
+            let name = result.file_name();
+            let text = name.to_string_lossy();
+            // A tool's input image and a result being written are not
+            // results.
+            if text.starts_with('.') || text.contains(".input.") || !text.ends_with(".fits") {
+                continue;
+            }
+            let to = own.join(&name);
+            if to.exists() || std::fs::create_dir_all(&own).is_err() {
+                continue;
+            }
+            if std::fs::hard_link(result.path(), &to).is_err() {
+                let temporary = own.join(format!(".{text}.copying"));
+                if std::fs::copy(result.path(), &temporary).is_ok() {
+                    let _ = std::fs::rename(&temporary, &to);
+                }
+                let _ = std::fs::remove_file(&temporary);
+            }
+        }
+    }
 }
 
 /// Plans a picture's store. The store's file is named by the digest of the
