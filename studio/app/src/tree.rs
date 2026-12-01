@@ -80,6 +80,22 @@ const DROP_LINE: u32 = 0x7fb6ff;
 /// From a row's edge to the middle of the gap beside it.
 const GAP_TO_ROW: f32 = 8.0;
 
+/// Where a step's row is in the tree, and what it offers
+/// ([`Studio::step_row`]).
+struct StepRowAt {
+    /// The kind of row, for its element ids, and its number among them.
+    key: (&'static str, usize),
+    /// The row a click selects.
+    row: Row,
+    indent: f32,
+    /// Whether the step runs on others as well as the row above it: it
+    /// gets the mark of a shared step.
+    shared: bool,
+    /// Whether the row has its on and off switch and its menu, opened with
+    /// the right mouse button. A shadow has neither and is drawn dim.
+    controls: bool,
+}
+
 /// How far a row that belongs to the row above it is indented.
 const CHILD_INDENT: f32 = 22.0;
 
@@ -166,6 +182,53 @@ impl Studio {
             },
             _ => None,
         }
+    }
+
+    /// A step's row, wherever the step is kept: a step of an input, a
+    /// layer's own step, or the shadow of a step drawn on a group of
+    /// layers. The mark says whether the step is the row above's alone
+    /// or runs on others as well; `words` is the line under its name
+    /// ([`StepRowAt`]).
+    fn step_row(
+        &self,
+        at: StepRowAt,
+        step: &StepRecord,
+        words: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let StepRowAt {
+            key: (kind, key),
+            row,
+            indent,
+            shared,
+            controls,
+        } = at;
+        let (id, enabled) = (step.id, step.enabled);
+        let switch = match kind {
+            "input-step" => "input-step-on",
+            _ => "layer-step-on",
+        };
+        self.tree_row((kind, key), row.clone(), indent, cx)
+            .when(!controls, |row| row.opacity(0.55))
+            .child(if shared {
+                Self::linked_mark()
+            } else {
+                Self::child_mark()
+            })
+            .child(Self::named(step.kind.name().to_string(), words))
+            .when(controls, |element| {
+                element
+                    .child(Self::switch(
+                        (switch, key),
+                        enabled,
+                        ("on", "off"),
+                        cx,
+                        move |this| {
+                            this.document.set_step_enabled(id, !enabled);
+                        },
+                    ))
+                    .on_mouse_down(gpui::MouseButton::Right, self.opens_step_menu(row, cx))
+            })
     }
 
     /// The mark in front of a row that belongs to the row above it.
@@ -361,92 +424,74 @@ impl Studio {
         };
         // Under its group or under its input, by what it applies to.
         let indent = row.depth(&self.document) as f32 * CHILD_INDENT;
-        let enabled = step.enabled;
         let key = self.channel_index(channel) * 64 + at;
         let label: SharedString = step.kind.name().to_string().into();
         let own = channel.to_string();
         let target = channel.to_string();
         let drop = self.input_step_drop(channel, id);
         Some(
-            self.tree_row(("input-step", key), row, indent, cx)
-                .child(if listed[at].shared {
-                    Self::linked_mark()
-                } else {
-                    Self::child_mark()
-                })
-                .child(Self::named(
-                    step.kind.name().to_string(),
-                    self.step_words(stage, step, applies_to),
-                ))
-                .child(Self::switch(
-                    ("input-step-on", key),
-                    enabled,
-                    ("on", "off"),
-                    cx,
-                    move |this| {
-                        this.document.set_step_enabled(id, !enabled);
-                    },
-                ))
-                .on_mouse_down(
-                    gpui::MouseButton::Right,
-                    self.opens_step_menu(
-                        Row::InputStep {
-                            channel: channel.to_string(),
-                            step: id,
-                        },
-                        cx,
-                    ),
-                )
-                // Dragged beside another step of the same input, it goes in
-                // the gap above or below that step's row, by the half of the
-                // row the pointer is over; a line marks the gap.
-                .on_drag(
-                    DragInputStep {
-                        step: id,
-                        channel: own,
-                    },
-                    move |_, _, _, cx| cx.new(|_| DragLabel(label.clone())),
-                )
-                .relative()
-                .when_some(drop, |row, place| row.child(Self::drop_line(place)))
-                .on_drag_move(cx.listener(
-                    move |this, event: &DragMoveEvent<DragInputStep>, _, cx| {
-                        let position = event.event.position;
-                        let over = event.bounds.contains(&position).then(|| {
-                            (
-                                id,
-                                position.y > event.bounds.center().y,
-                                event.drag(cx).step,
-                            )
-                        });
-                        this.mark_drop(id, over, cx);
-                    },
-                ))
-                .on_drop(cx.listener(move |this, dragged: &DragInputStep, _, cx| {
-                    // Below the row is before `id` in the order the steps run.
-                    let after = !this
-                        .drop_lower
-                        .take()
-                        .is_some_and(|(over, lower)| over == id && lower);
-                    this.drop_dragged = None;
-                    if dragged.channel == target
-                        && crate::studio_model::move_input_step_beside(
-                            &mut this.document,
-                            dragged.step,
-                            &target,
+            self.step_row(
+                StepRowAt {
+                    key: ("input-step", key),
+                    row,
+                    indent,
+                    shared: listed[at].shared,
+                    controls: true,
+                },
+                step,
+                self.step_words(stage, step, applies_to),
+                cx,
+            )
+            // Dragged beside another step of the same input, it goes in
+            // the gap above or below that step's row, by the half of the
+            // row the pointer is over; a line marks the gap.
+            .on_drag(
+                DragInputStep {
+                    step: id,
+                    channel: own,
+                },
+                move |_, _, _, cx| cx.new(|_| DragLabel(label.clone())),
+            )
+            .relative()
+            .when_some(drop, |row, place| row.child(Self::drop_line(place)))
+            .on_drag_move(
+                cx.listener(move |this, event: &DragMoveEvent<DragInputStep>, _, cx| {
+                    let position = event.event.position;
+                    let over = event.bounds.contains(&position).then(|| {
+                        (
                             id,
-                            after,
+                            position.y > event.bounds.center().y,
+                            event.drag(cx).step,
                         )
-                    {
-                        this.selected = Row::InputStep {
-                            channel: target.clone(),
-                            step: dragged.step,
-                        };
-                        this.refresh_canvas();
-                    }
-                    cx.notify();
-                }))
-                .into_any_element(),
+                    });
+                    this.mark_drop(id, over, cx);
+                }),
+            )
+            .on_drop(cx.listener(move |this, dragged: &DragInputStep, _, cx| {
+                // Below the row is before `id` in the order the steps run.
+                let after = !this
+                    .drop_lower
+                    .take()
+                    .is_some_and(|(over, lower)| over == id && lower);
+                this.drop_dragged = None;
+                if dragged.channel == target
+                    && crate::studio_model::move_input_step_beside(
+                        &mut this.document,
+                        dragged.step,
+                        &target,
+                        id,
+                        after,
+                    )
+                {
+                    this.selected = Row::InputStep {
+                        channel: target.clone(),
+                        step: dragged.step,
+                    };
+                    this.refresh_canvas();
+                }
+                cx.notify();
+            }))
+            .into_any_element(),
         )
     }
 
@@ -1220,7 +1265,6 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = step.id;
-        let enabled = step.enabled;
         let row = Row::LayerStep {
             layer: layer.id,
             step: id,
@@ -1228,28 +1272,24 @@ impl Studio {
         let label: SharedString = step.kind.name().to_string().into();
         let draggable = matches!(step.kind, StepKind::Operation { .. });
         let indent = (self.document.ancestors(layer.id).len() + 1) as f32 * CHILD_INDENT;
-        self.tree_row(("layer-step", index), row.clone(), indent, cx)
-            .on_mouse_down(gpui::MouseButton::Right, self.opens_step_menu(row, cx))
-            .child(Self::child_mark())
-            .child(Self::named(
-                step.kind.name().to_string(),
-                self.step_words(StageKind::Combine, step, format!("{} only", layer.name)),
-            ))
-            .child(Self::switch(
-                ("layer-step-on", index),
-                enabled,
-                ("on", "off"),
-                cx,
-                move |this| {
-                    this.document.set_step_enabled(id, !enabled);
-                },
-            ))
-            .when(draggable, |row| {
-                row.on_drag(DragStep(id), move |_, _, _, cx| {
-                    cx.new(|_| DragLabel(label.clone()))
-                })
+        self.step_row(
+            StepRowAt {
+                key: ("layer-step", index),
+                row,
+                indent,
+                shared: false,
+                controls: true,
+            },
+            step,
+            self.step_words(StageKind::Combine, step, format!("{} only", layer.name)),
+            cx,
+        )
+        .when(draggable, |row| {
+            row.on_drag(DragStep(id), move |_, _, _, cx| {
+                cx.new(|_| DragLabel(label.clone()))
             })
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     /// The gaps beneath the layer at `index`, where a dragged row can be
@@ -1376,14 +1416,19 @@ impl Studio {
                     );
                     label.trim_start_matches("All of ").to_string()
                 });
-                self.tree_row(("combined-shadow", index * 64 + at), row, indent, cx)
-                    .opacity(0.55)
-                    .child(Self::linked_mark())
-                    .child(Self::named(
-                        step.kind.name().to_string(),
-                        format!("applied here · step of {inputs}"),
-                    ))
-                    .into_any_element()
+                self.step_row(
+                    StepRowAt {
+                        key: ("combined-shadow", index * 64 + at),
+                        row,
+                        indent,
+                        shared: true,
+                        controls: false,
+                    },
+                    step,
+                    format!("applied here · step of {inputs}"),
+                    cx,
+                )
+                .into_any_element()
             })
             .collect()
     }
