@@ -2456,6 +2456,7 @@ export interface AstrometryCapabilities {
     transients: AstrometryResourceCapability;
     minor_bodies: AstrometryResourceCapability;
     gaia_photometry?: AstrometryResourceCapability;
+    gaia_spectra?: AstrometryResourceCapability;
   };
   features: {
     object_association: boolean;
@@ -2485,7 +2486,8 @@ export type CatalogInstallPreset =
   | 'solver_gaia'
   | 'blind_deep'
   | 'blind_deep_gaia20'
-  | 'gaia_photometry';
+  | 'gaia_photometry'
+  | 'gaia_spectra';
 
 export interface CatalogInstallProgress {
   running: boolean;

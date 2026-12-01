@@ -23,10 +23,11 @@
   known too.
 
 - Calibration through curves now models each star as the black body with
-  the star's Gaia color, which fits real stars more closely. With Seiza's
-  Gaia spectra catalog (`stars-gaia-spectra.bin`) installed beside the
-  other catalogs, stars to G 13 are predicted from their own Gaia XP
-  spectra.
+  the star's Gaia color, which fits real stars more closely. Install
+  **Gaia spectra** in Settings → Storage & backups → Reference catalogs, or
+  in PSF Studio's Settings under Catalogs and models, and stars to G 13 are
+  predicted from their own Gaia XP spectra. A one-shot-color preview
+  calibrated before the spectra were installed is marked out of date.
 
 - A Bayer pattern is now read however the FITS header writes it: in
   lowercase, with spaces or without quotes, and under `COLORTYP` as well as

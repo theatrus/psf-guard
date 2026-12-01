@@ -358,18 +358,20 @@ impl StackColorCalibration {
     }
 
     /// [`Self::options_for`] for a `width` × `height` image solved by
-    /// `wcs`: with the Gaia XP spectra fetched for its field, when the
-    /// calibration predicts through curves.
+    /// `wcs`: with the Gaia XP spectra of its field from the spectra
+    /// catalog under `spectra`, when the calibration predicts through
+    /// curves.
     pub fn options_for_image(
         &self,
         roles: [StackColorRole; 3],
         wcs: &seiza::Wcs,
         width: usize,
         height: usize,
+        spectra: &GaiaSource,
     ) -> ColorCalibrationOptions {
         let mut options = self.options_for(roles);
         if options.spectral.is_some() {
-            options.star_spectra = crate::gaia_spectra::spectra_for(wcs, width, height);
+            options.star_spectra = crate::gaia_spectra::spectra_for(spectra, wcs, width, height);
         }
         options
     }
@@ -380,6 +382,7 @@ impl StackColorCalibration {
         wcs: &seiza::Wcs,
         width: usize,
         height: usize,
+        spectra: &GaiaSource,
     ) -> ColorCalibrationOptions {
         self.options_for_image(
             [
@@ -390,6 +393,7 @@ impl StackColorCalibration {
             wcs,
             width,
             height,
+            spectra,
         )
     }
 
@@ -629,13 +633,22 @@ pub fn neutralize_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>
     }
 }
 
+/// What a calibration measures stars against: the Gaia photometry catalog,
+/// open, and where the Gaia spectra catalog is, which a calibration through
+/// curves reads the stars' own spectra from when it is installed there.
+#[derive(Clone, Copy)]
+pub struct GaiaCatalogs<'a> {
+    pub photometry: &'a PhotometryCatalog,
+    pub spectra: &'a GaiaSource,
+}
+
 /// Calibrate the registered red, green and blue channels in place against
-/// `catalog`, through `wcs`, the solution of their shared grid. Seiza
+/// `catalogs`, through `wcs`, the solution of their shared grid. Seiza
 /// leaves the channels as they were when it cannot calibrate.
 pub fn calibrate_channels(
     channels: [&mut LinearImage; 3],
     wcs: &seiza::Wcs,
-    catalog: &PhotometryCatalog,
+    catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
     clipped: Option<&LinearImage>,
 ) -> StackColorCalibrationOutcome {
@@ -647,7 +660,7 @@ pub fn calibrate_channels(
             StackColorRole::Blue,
         ],
         wcs,
-        catalog,
+        catalogs,
         settings,
         clipped,
     )
@@ -659,7 +672,7 @@ pub fn calibrate_roles(
     channels: [&mut LinearImage; 3],
     roles: [StackColorRole; 3],
     wcs: &seiza::Wcs,
-    catalog: &PhotometryCatalog,
+    catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
     clipped: Option<&LinearImage>,
 ) -> StackColorCalibrationOutcome {
@@ -673,11 +686,11 @@ pub fn calibrate_roles(
             );
         }
     };
-    let options = settings.options_for_image(roles, wcs, rgb.width, rgb.height);
+    let options = settings.options_for_image(roles, wcs, rgb.width, rgb.height, catalogs.spectra);
     let outcome = seiza_compose::calibrate_color_image(
         &mut rgb,
         Some(wcs),
-        GaiaColors::Catalog(catalog),
+        GaiaColors::Catalog(catalogs.photometry),
         &options,
     );
     let mut outcome: StackColorCalibrationOutcome = outcome.into();
@@ -799,7 +812,7 @@ pub fn measure_color_gains(
     channels: [&LinearImage; 3],
     reference: &seiza::Wcs,
     layout: &SkyLayout,
-    catalog: &PhotometryCatalog,
+    catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
 ) -> ColorGains {
     measure_role_gains(
@@ -811,7 +824,7 @@ pub fn measure_color_gains(
         ],
         reference,
         layout,
-        catalog,
+        catalogs,
         settings,
     )
 }
@@ -823,7 +836,7 @@ pub fn measure_role_gains(
     roles: [StackColorRole; 3],
     reference: &seiza::Wcs,
     layout: &SkyLayout,
-    catalog: &PhotometryCatalog,
+    catalogs: GaiaCatalogs<'_>,
     settings: &StackColorCalibration,
 ) -> ColorGains {
     let skipped = |detail: String| ColorGains {
@@ -851,7 +864,7 @@ pub fn measure_role_gains(
         [&mut red, &mut green, &mut blue],
         roles,
         &wcs,
-        catalog,
+        catalogs,
         &settings,
         None,
     );
@@ -1025,7 +1038,7 @@ pub enum GaiaSource {
 }
 
 impl GaiaSource {
-    fn given(&self) -> Option<&Path> {
+    pub(crate) fn given(&self) -> Option<&Path> {
         match self {
             Self::Standard => None,
             Self::At(path) => Some(path),
@@ -1150,6 +1163,7 @@ pub fn calibrate_colors(
     sources_folder: &Path,
     document: &Document,
     gaia: &GaiaSource,
+    spectra: &GaiaSource,
 ) -> Calibration {
     const RGB: [StackColorRole; 3] = [
         StackColorRole::Red,
@@ -1225,7 +1239,10 @@ pub fn calibrate_colors(
             roles,
             &on_stack,
             &on_grid,
-            &catalog,
+            GaiaCatalogs {
+                photometry: &catalog,
+                spectra,
+            },
             &settings,
         );
         match (measured.outcome, measured.gains) {
@@ -1734,6 +1751,7 @@ mod tests {
             folder.path(),
             &document,
             &nowhere,
+            &nowhere,
         ));
         assert!(said.contains("no sky layout"), "{said}");
         let said = why(calibrate_colors(
@@ -1742,6 +1760,7 @@ mod tests {
             folder.path(),
             &document,
             &nowhere,
+            &nowhere,
         ));
         assert!(said.contains("no plate solve"), "{said}");
         let said = why(calibrate_colors(
@@ -1749,6 +1768,7 @@ mod tests {
             &first(layout("file")),
             folder.path(),
             &document,
+            &nowhere,
             &nowhere,
         ));
         assert!(said.contains("no plate solve"), "{said}");
@@ -1762,6 +1782,7 @@ mod tests {
             &first(layout(MOSAIC_CANVAS)),
             folder.path(),
             &document,
+            &nowhere,
             &nowhere,
         ));
         assert!(
@@ -1778,6 +1799,7 @@ mod tests {
             &first(layout(MOSAIC_CANVAS)),
             folder.path(),
             &document,
+            &nowhere,
             &nowhere,
         ));
         assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
@@ -1814,6 +1836,7 @@ mod tests {
             folder.path(),
             &document,
             &nowhere,
+            &nowhere,
         ));
         assert!(said.contains(GAIA_PHOTOMETRY_FILE), "{said}");
         assert!(said.contains("no-catalogs"), "{said}");
@@ -1835,6 +1858,7 @@ mod tests {
                 &first(layout("file")),
                 folder.path(),
                 &off,
+                &nowhere,
                 &nowhere
             ),
             Calibration::NotAsked
@@ -1847,6 +1871,7 @@ mod tests {
                 &first(layout("file")),
                 folder.path(),
                 &document,
+                &nowhere,
                 &nowhere
             ),
             Calibration::NotAsked
@@ -1865,6 +1890,7 @@ mod tests {
             &first(layout("file")),
             folder.path(),
             &odd,
+            &nowhere,
             &nowhere,
         ));
         assert!(said.contains("settings"), "{said}");

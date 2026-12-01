@@ -187,14 +187,9 @@ fn listed_models(models: &std::path::Path) -> Vec<Listed> {
 }
 
 /// Where this server's catalogs are looked for: the folder its settings
-/// name, or Seiza's standard places.
+/// give, or Seiza's standard places.
 pub(crate) fn catalog_source(state: &AppState) -> GaiaSource {
-    let folder = state.astrometry.catalog_install_dir();
-    if folder == seiza::data_paths::default_catalog_dir() {
-        GaiaSource::Standard
-    } else {
-        GaiaSource::At(folder)
-    }
+    state.astrometry.catalog_source()
 }
 
 /// Every file a linked PSF Studio may ask for, read from disk now.

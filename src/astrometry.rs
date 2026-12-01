@@ -134,6 +134,16 @@ impl AstrometryConfig {
 
     /// The Gaia photometry catalog color calibration reads. Optional: no
     /// install resolves to `Ok(None)`.
+    /// The optional Gaia XP spectra catalog (`stars-gaia-spectra.bin`) in
+    /// the bundle directory or Seiza's standard places; `Ok(None)` when it
+    /// is not installed. Spectral color calibration reads it.
+    pub fn gaia_spectra_path(&self) -> AstrometryResourcePath {
+        match seiza::data_paths::gaia_spectra(self.resolver_input(&None).as_deref()) {
+            Err(seiza::data_paths::DataPathError::NotFoundInDirectory { .. }) => Ok(None),
+            other => other,
+        }
+    }
+
     pub fn gaia_photometry_path(&self) -> AstrometryResourcePath {
         let explicit = self
             .gaia_photometry
@@ -208,6 +218,11 @@ pub struct AstrometryResources {
     pub transients: AstrometryResourceCapability,
     pub minor_bodies: AstrometryResourceCapability,
     pub gaia_photometry: AstrometryResourceCapability,
+    /// The optional Gaia XP spectra catalog a calibration through filter
+    /// and sensor curves predicts stars from. Absent from a server older
+    /// than it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gaia_spectra: Option<AstrometryResourceCapability>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -644,6 +659,19 @@ impl AstrometryContext {
             .filter(|path| !path.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(seiza::data_paths::default_catalog_dir)
+    }
+
+    /// Where this server's catalogs are looked for: the folder its settings
+    /// give, or Seiza's standard places. Color calibration reads the Gaia
+    /// spectra catalog from here, and Settings lists the catalogs found.
+    pub fn catalog_source(&self) -> psf_studio_core::calibration::GaiaSource {
+        use psf_studio_core::calibration::GaiaSource;
+        let folder = self.catalog_install_dir();
+        if folder == seiza::data_paths::default_catalog_dir() {
+            GaiaSource::Standard
+        } else {
+            GaiaSource::At(folder)
+        }
     }
 
     pub fn object_catalog(&self) -> Result<Arc<ObjectCatalog>, String> {
@@ -1601,6 +1629,11 @@ impl AstrometryContext {
             self.config.gaia_photometry_path(),
             self.load_gaia_photometry().map(|loaded| loaded.fingerprint),
         );
+        let gaia_spectra = capability(
+            "gaia_spectra",
+            self.config.gaia_spectra_path(),
+            open_gaia_spectra(&self.config.gaia_spectra_path()),
+        );
 
         // Feature flags describe executable PSF Guard paths, not merely files
         // found on disk. Hinted solving needs the star tiles; blind solving
@@ -1628,6 +1661,7 @@ impl AstrometryContext {
                 transients,
                 minor_bodies,
                 gaia_photometry,
+                gaia_spectra: Some(gaia_spectra),
             },
             features,
         }
@@ -1692,6 +1726,9 @@ impl AstrometryContext {
                 self.config.gaia_photometry_path(),
                 || self.load_gaia_photometry().map(|_| ()),
             ),
+            validate_resource("gaia_spectra", self.config.gaia_spectra_path(), || {
+                open_gaia_spectra(&self.config.gaia_spectra_path()).map(|_| ())
+            }),
         ];
         let configured: Vec<_> = resources
             .iter()
@@ -2503,6 +2540,17 @@ fn data_path_error_path(error: &seiza::data_paths::DataPathError) -> Option<Stri
         | DataPathError::EnvVar { path, .. } => Some(path.to_string_lossy().into_owned()),
         _ => None,
     }
+}
+
+/// Opens the Gaia spectra catalog at `path`, which reads its header and
+/// tile index, and fingerprints the file.
+fn open_gaia_spectra(path: &AstrometryResourcePath) -> Result<ResourceFingerprint, String> {
+    let Ok(Some(path)) = path else {
+        return Err("no Gaia spectra catalog is installed".into());
+    };
+    seiza::catalog::GaiaSpectraCatalog::open(path)
+        .map_err(|error| format!("failed to open {}: {error}", path.display()))?;
+    resource_fingerprint(path)
 }
 
 fn resource_fingerprint(path: &Path) -> Result<ResourceFingerprint, String> {

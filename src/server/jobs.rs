@@ -1734,10 +1734,10 @@ fn catalog_install_row(progress: &CatalogInstallProgress) -> JobRow {
         ..JobRow::new(
             format!("catalog:{}", progress.started_at.unwrap_or(0)),
             RowKind::Catalog,
-            if progress.preset == Some(CatalogInstallPreset::GaiaPhotometry) {
-                "Installing Gaia colors"
-            } else {
-                "Installing catalogs"
+            match progress.preset {
+                Some(CatalogInstallPreset::GaiaPhotometry) => "Installing Gaia colors",
+                Some(CatalogInstallPreset::GaiaSpectra) => "Installing Gaia spectra",
+                _ => "Installing catalogs",
             },
             "Seiza catalogs",
         )

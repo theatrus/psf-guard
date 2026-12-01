@@ -36,6 +36,7 @@ pub(super) fn calibrate(
             folder,
             picture,
             &super::settings::photometry_source(),
+            &super::settings::spectra_source(),
         ),
         Err(why) => Calibration::Skipped { why },
     }

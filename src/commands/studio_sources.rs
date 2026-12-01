@@ -443,6 +443,7 @@ fn calibrate_colors(
         folder,
         document,
         &GaiaSource::Standard,
+        &GaiaSource::Standard,
     )
 }
 

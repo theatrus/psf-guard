@@ -78,13 +78,42 @@ pub(super) struct ColorCalibrationPlan {
     pub(super) placement: Result<StarPlacement, StackColorCalibrationSkip>,
 }
 
+/// The Gaia catalogs a preview's calibration reads: the photometry catalog,
+/// open, and the folder of the server's catalogs, where a calibration
+/// through curves finds the Gaia spectra catalog when it is installed.
+pub(crate) struct OpenedGaia {
+    pub(crate) photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+    pub(crate) spectra: psf_studio_core::calibration::GaiaSource,
+}
+
+impl OpenedGaia {
+    /// The server's catalogs, with the photometry catalog opened.
+    pub(crate) fn open(astrometry: &crate::astrometry::AstrometryContext) -> Result<Self, String> {
+        let (photometry, _) = astrometry.gaia_photometry_catalog()?;
+        Ok(Self {
+            photometry,
+            spectra: astrometry.catalog_source(),
+        })
+    }
+
+    pub(crate) fn catalogs(&self) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
+        psf_studio_core::calibration::GaiaCatalogs {
+            photometry: &self.photometry,
+            spectra: &self.spectra,
+        }
+    }
+}
+
 /// Plan the calibration of a composition registered to `reference`'s grid.
+/// `spectra` is where the Gaia spectra catalog is looked for: its identity
+/// is part of the basis of a calibration through curves.
 pub(super) fn plan(
     settings: StackColorCalibration,
     reference_image_id: Option<i32>,
     orientation: Option<&StackSkyOrientation>,
     solution: Option<&AstrometrySolutionResponse>,
     catalog: Option<AstrometryCatalogFileSignature>,
+    spectra: &psf_studio_core::calibration::GaiaSource,
 ) -> ColorCalibrationPlan {
     let solution_fingerprint = solution.map(solution_fingerprint);
     let basis = StackColorCalibrationBasis {
@@ -97,7 +126,7 @@ pub(super) fn plan(
         sensor: settings.uses_curves().then_some(settings.sensor),
         gaia_spectra: settings
             .uses_curves()
-            .then(psf_studio_core::gaia_spectra::catalog_identity)
+            .then(|| psf_studio_core::gaia_spectra::catalog_identity(spectra))
             .flatten(),
     };
     let placement = match (solution, orientation) {
@@ -175,6 +204,9 @@ pub struct StackCalibrationSource {
     /// The camera the reference frame's FITS file names, which gives a
     /// color sensor's curves.
     pub(super) camera: Option<String>,
+    /// Where the server's catalogs are, for the Gaia spectra catalog a
+    /// color sensor's calibration reads.
+    pub(super) spectra: psf_studio_core::calibration::GaiaSource,
 }
 
 impl StackCalibrationSource {
@@ -216,6 +248,7 @@ impl StackCalibrationSource {
             self.orientation.as_ref(),
             self.solution.as_ref(),
             self.catalog.clone(),
+            &self.spectra,
         );
         plan.basis.mosaic_retry_fingerprint = self.mosaic_retry_fingerprint.clone();
         if let Err(skip) = &mut plan.placement
@@ -278,6 +311,21 @@ pub(super) fn calibration_outdated(
     if recorded.reference_image_id != now.reference_image_id {
         return Some("Out of date — the reference frame changed");
     }
+    // A calibration through a color sensor's curves read the Gaia spectra
+    // catalog, when one was installed.
+    if recorded.sensor.is_some() {
+        match (
+            &recorded.gaia_spectra,
+            &psf_studio_core::gaia_spectra::catalog_identity(&current.spectra),
+        ) {
+            (None, Some(_)) => return Some("Out of date — Gaia spectra were installed"),
+            (Some(_), None) => return Some("Out of date — Gaia spectra were removed"),
+            (Some(then), Some(now)) if then != now => {
+                return Some("Out of date — Gaia spectra changed");
+            }
+            _ => {}
+        }
+    }
     match (&recorded.solution_fingerprint, &now.solution_fingerprint) {
         (None, Some(_)) => return Some("Out of date — the reference frame is now plate solved"),
         (then, now) if then != now => {
@@ -299,7 +347,7 @@ pub(super) fn calibrate_stack(
     plan: &ColorCalibrationPlan,
     image: &LinearImage,
     clipped: Option<&LinearImage>,
-    open_catalog: &dyn Fn() -> Result<std::sync::Arc<seiza::catalog::PhotometryCatalog>, String>,
+    open_catalog: &dyn Fn() -> Result<OpenedGaia, String>,
 ) -> (Option<LinearImage>, StackColorCalibrationOutcome) {
     use StackColorCalibrationSkipReason as Reason;
 
@@ -349,13 +397,13 @@ pub(super) fn calibrate_stack(
         }
     };
     let mut calibrated = image.clone();
-    let options = plan
-        .settings
-        .options_for_rgb(&wcs, calibrated.width, calibrated.height);
+    let options =
+        plan.settings
+            .options_for_rgb(&wcs, calibrated.width, calibrated.height, &catalog.spectra);
     let outcome: StackColorCalibrationOutcome = seiza_compose::calibrate_color_image(
         &mut calibrated,
         Some(&wcs),
-        GaiaColors::Catalog(&catalog),
+        GaiaColors::Catalog(&catalog.photometry),
         &options,
     )
     .into();
@@ -415,6 +463,7 @@ pub(super) mod tests {
             Some(&layout),
             Some(&solved),
             Some(signature),
+            &NO_SPECTRA,
         );
         assert!(plan.basis.mosaic_canvas);
         assert_eq!(plan.basis.reference_image_id, None);
@@ -438,7 +487,7 @@ pub(super) mod tests {
         let outcome = calibrate_channels(
             [&mut red, &mut green, &mut blue],
             &placement.wcs_on(None).unwrap(),
-            &gaia,
+            photometry_only(&gaia),
             &StackColorCalibration::default(),
             None,
         );
@@ -449,7 +498,8 @@ pub(super) mod tests {
         assert!((report.gains[0] - 1.0 / 0.6).abs() < 0.03);
         assert!((report.gains[2] - 1.0 / 1.4).abs() < 0.03);
         let gaia = std::sync::Arc::new(gaia);
-        let (calibrated, outcome) = calibrate_stack(&plan, &stack, None, &|| Ok(gaia.clone()));
+        let (calibrated, outcome) =
+            calibrate_stack(&plan, &stack, None, &|| Ok(opened(gaia.clone())));
         assert!(calibrated.is_some(), "{outcome:?}");
         assert!(matches!(
             outcome,
@@ -464,7 +514,7 @@ pub(super) mod tests {
             ..orientation(1000, 800)
         };
         let settings = StackColorCalibration::default();
-        let missing = plan(settings, None, Some(&layout), None, None);
+        let missing = plan(settings, None, Some(&layout), None, None, &NO_SPECTRA);
         assert_eq!(
             missing.placement.unwrap_err().reason,
             StackColorCalibrationSkipReason::NoGaiaCatalog
@@ -486,6 +536,7 @@ pub(super) mod tests {
             solution: None,
             catalog: Some(signature),
             camera: None,
+            spectra: NO_SPECTRA.clone(),
         };
         let missing = current.plan(settings);
         assert_eq!(
@@ -520,6 +571,34 @@ pub(super) mod tests {
         );
     }
     use seiza_compose::GaiaColorSource;
+
+    /// A place with no Gaia spectra catalog, so a test never reads the one
+    /// installed on the computer that runs it.
+    pub(in crate::server::stack_preview) static NO_SPECTRA: std::sync::LazyLock<
+        psf_studio_core::calibration::GaiaSource,
+    > = std::sync::LazyLock::new(|| {
+        psf_studio_core::calibration::GaiaSource::At("no-gaia-spectra-here".into())
+    });
+
+    /// `photometry`, and no spectra catalog.
+    pub(in crate::server::stack_preview) fn photometry_only(
+        photometry: &seiza::catalog::PhotometryCatalog,
+    ) -> psf_studio_core::calibration::GaiaCatalogs<'_> {
+        psf_studio_core::calibration::GaiaCatalogs {
+            photometry,
+            spectra: &NO_SPECTRA,
+        }
+    }
+
+    /// `photometry` as the server opens it, with no spectra catalog.
+    pub(in crate::server::stack_preview) fn opened(
+        photometry: std::sync::Arc<seiza::catalog::PhotometryCatalog>,
+    ) -> OpenedGaia {
+        OpenedGaia {
+            photometry,
+            spectra: NO_SPECTRA.clone(),
+        }
+    }
 
     pub(in crate::server::stack_preview) fn orientation(
         width: usize,
@@ -698,7 +777,7 @@ pub(super) mod tests {
         let outcome = calibrate_channels(
             [&mut red, &mut green, &mut blue],
             &placement.wcs_on(None).unwrap(),
-            &catalog,
+            photometry_only(&catalog),
             &StackColorCalibration::default(),
             None,
         );
@@ -732,7 +811,7 @@ pub(super) mod tests {
         let outcome = calibrate_channels(
             [&mut red, &mut green, &mut blue],
             &placement.wcs_on(None).unwrap(),
-            &catalog,
+            photometry_only(&catalog),
             &StackColorCalibration::default(),
             None,
         );
@@ -773,8 +852,9 @@ pub(super) mod tests {
             solution: Some(solution),
             catalog: Some(signature),
             camera: None,
+            spectra: NO_SPECTRA.clone(),
         };
-        let open = || Ok(std::sync::Arc::clone(&catalog));
+        let open = || Ok(opened(std::sync::Arc::clone(&catalog)));
         let (calibrated, outcome) = calibrate_stack(
             &source.plan(StackColorCalibration::default()),
             &stack,
@@ -832,9 +912,8 @@ pub(super) mod tests {
             solution: None,
             ..source
         };
-        let unopened = || -> Result<std::sync::Arc<seiza::catalog::PhotometryCatalog>, String> {
-            panic!("an unsolved stack opens no catalog")
-        };
+        let unopened =
+            || -> Result<OpenedGaia, String> { panic!("an unsolved stack opens no catalog") };
         let (calibrated, outcome) = calibrate_stack(
             &unsolved.plan(StackColorCalibration::default()),
             &stack,
@@ -870,6 +949,7 @@ pub(super) mod tests {
             solution: solved.then(tests::solution),
             catalog: catalog.map(signature),
             camera: None,
+            spectra: NO_SPECTRA.clone(),
         };
         let ready = source(true, Some(10));
         let recorded = ready.basis();
@@ -919,6 +999,58 @@ pub(super) mod tests {
         assert_eq!(
             calibration_outdated(Some(&recorded), None, &resolved),
             Some("Out of date — the reference frame's plate solve changed")
+        );
+
+        // A color sensor's calibration read the Gaia spectra catalog: one
+        // installed, replaced or removed since puts it out of date. One
+        // without curves read no spectra.
+        let folder = tempfile::tempdir().unwrap();
+        let with_spectra = StackCalibrationSource {
+            spectra: psf_studio_core::calibration::GaiaSource::At(folder.path().into()),
+            ..ready.clone()
+        };
+        let through_sensor = StackColorCalibrationBasis {
+            sensor: Some(psf_studio_core::calibration::CalibrationSensor::SonyImx571Color),
+            gaia_spectra: None,
+            ..recorded.clone()
+        };
+        assert_eq!(
+            calibration_outdated(Some(&through_sensor), None, &with_spectra),
+            None
+        );
+        let file = folder
+            .path()
+            .join(psf_studio_core::gaia_spectra::GAIA_SPECTRA_FILE);
+        std::fs::write(&file, b"spectra").unwrap();
+        assert_eq!(
+            calibration_outdated(Some(&through_sensor), None, &with_spectra),
+            Some("Out of date — Gaia spectra were installed")
+        );
+        let installed = StackColorCalibrationBasis {
+            gaia_spectra: psf_studio_core::gaia_spectra::catalog_identity(&with_spectra.spectra),
+            ..through_sensor.clone()
+        };
+        assert_eq!(
+            calibration_outdated(Some(&installed), None, &with_spectra),
+            None
+        );
+        let without_curves = StackColorCalibrationBasis {
+            sensor: None,
+            ..recorded.clone()
+        };
+        assert_eq!(
+            calibration_outdated(Some(&without_curves), None, &with_spectra),
+            None
+        );
+        std::fs::write(&file, b"other spectra").unwrap();
+        assert_eq!(
+            calibration_outdated(Some(&installed), None, &with_spectra),
+            Some("Out of date — Gaia spectra changed")
+        );
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(
+            calibration_outdated(Some(&installed), None, &with_spectra),
+            Some("Out of date — Gaia spectra were removed")
         );
 
         // Recorded before the basis was kept: judged by its skip.
@@ -1007,6 +1139,7 @@ pub(super) mod tests {
             Some(&layout),
             None,
             Some(catalog.clone()),
+            &NO_SPECTRA,
         );
         assert_eq!(
             no_solve.placement.unwrap_err().reason,
@@ -1015,7 +1148,14 @@ pub(super) mod tests {
         assert_eq!(no_solve.basis.solution_fingerprint, None);
 
         let solution = solution();
-        let no_catalog = plan(settings, Some(7), Some(&layout), Some(&solution), None);
+        let no_catalog = plan(
+            settings,
+            Some(7),
+            Some(&layout),
+            Some(&solution),
+            None,
+            &NO_SPECTRA,
+        );
         assert_eq!(
             no_catalog.placement.unwrap_err().reason,
             StackColorCalibrationSkipReason::NoGaiaCatalog
@@ -1027,6 +1167,7 @@ pub(super) mod tests {
             None,
             Some(&solution),
             Some(catalog.clone()),
+            &NO_SPECTRA,
         );
         assert_eq!(
             no_layout.placement.unwrap_err().reason,
@@ -1039,6 +1180,7 @@ pub(super) mod tests {
             Some(&layout),
             Some(&solution),
             Some(catalog),
+            &NO_SPECTRA,
         );
         assert!(ready.placement.is_ok());
         assert!(ready.basis.solution_fingerprint.is_some());

@@ -395,10 +395,10 @@ fn tools() -> Value {
         },
         {
             "name": "studio_install",
-            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
+            "description": "Installs one row of Settings, as its button does: `key` is gaia_photometry, gaia_spectra, star_catalog, blind_index, noise_model, sharpen_model or onnx_runtime. Without `source`, the row's preferred source is used; `source` \"server\" downloads a connected PSF Guard server's copy (`address` chooses the server), and \"public\" downloads from Seiza's catalogs, or for ONNX Runtime its release. A catalog is hundreds of megabytes or more. Follow with studio_settings until the row's state is no longer installing.",
             "inputSchema": object(json!({
                 "instance": instance,
-                "key": { "type": "string", "enum": ["gaia_photometry", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
+                "key": { "type": "string", "enum": ["gaia_photometry", "gaia_spectra", "star_catalog", "blind_index", "noise_model", "sharpen_model", "onnx_runtime"] },
                 "source": { "type": "string", "enum": ["server", "public"] },
                 "address": { "type": "string", "description": "The server to download from, as studio_settings lists it." },
             }), &["key"]),

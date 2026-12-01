@@ -3084,19 +3084,27 @@ stars. When Seiza's Gaia spectra catalog, `stars-gaia-spectra.bin`, is
 installed beside its other catalogs, a star with a spectrum there is
 predicted from its own spectrum, absorption bands included. The catalog
 holds the 6.9 million stars to G 13, 716 MB, sampled every 10 nm from
-400 to 800 nm; beyond that each star continues as its black body. PSF
-Guard and a PSF Studio on the same computer read it from that folder; a
-server lists it with its other catalogs as **Gaia spectra**. Seiza builds
-it from GAVO's copy of Gaia DR3 (about 4 GB and 3 hours to download):
+400 to 800 nm; beyond that each star continues as its black body.
+
+To install it, open Settings → Storage & backups → Reference catalogs and
+click **Install** beside **Gaia spectra**, below Gaia colors. In PSF
+Studio, open Settings, Catalogs and models, and click **Install** in the
+**Gaia spectra** row. Both download Seiza's published copy, about 720 MB,
+into the catalogs folder; PSF Studio can also read the copy of a PSF Guard
+server on the same computer or download it from a server. On the command line, `seiza setup --gaia-spectra`
+installs it too. PSF Guard reads the catalog from its catalogs folder, the
+one its settings give, as it reads Gaia colors.
+
+To build the catalog yourself from GAVO's copy of Gaia DR3 (about 4 GB,
+resumable, about three hours):
 
 ```bash
 seiza download-data gaia-spectra --output raw/gaia-xp
 seiza build-data gaia-spectra --input raw/gaia-xp --output stars-gaia-spectra.bin
 ```
 
-The download is resumable and takes about an hour and a half. Every
-calibration through curves then uses the catalog, in PSF Guard's previews
-and in PSF Studio. Installing or replacing it marks previews calibrated
+Every calibration through curves then uses the catalog, in PSF Guard's
+previews and in PSF Studio. Installing or replacing it marks previews calibrated
 before as out of date. The card's calibration line says how many stars
 their spectra predicted, as `120 stars from their Gaia spectra`. Gaia's
 data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.

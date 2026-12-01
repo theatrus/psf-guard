@@ -4929,6 +4929,7 @@ fn only_a_color_stack_preview_goes_out_of_date_with_the_calibration() {
             sha256: None,
         }),
         camera: None,
+        spectra: color_calibration::tests::NO_SPECTRA.clone(),
     };
     let skipped = color_calibration::StackColorCalibrationOutcome::Skipped(
         color_calibration::StackColorCalibrationSkip {

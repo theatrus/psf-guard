@@ -2252,6 +2252,7 @@ fn plan_color_calibration(
         reference.and_then(|source| source.sky_orientation.as_ref()),
         solution.as_ref(),
         astrometry.gaia_photometry_signature(),
+        &astrometry.catalog_source(),
     );
     if mosaic && solution.is_none() && plan.basis.catalog.is_some() {
         plan.basis.mosaic_retry_fingerprint = Some(astrometry.solve_retry_fingerprint());
@@ -4183,12 +4184,7 @@ fn compose_color(
         let mut calibration: Option<StackColorCalibrationOutcome> = None;
         let mut deferred_stages: Option<Vec<super::stretch::StackStretchRequest>> = None;
         let mut rgb_stars = None;
-        let open_catalog = || {
-            state
-                .astrometry
-                .gaia_photometry_catalog()
-                .map(|(catalog, _)| catalog)
-        };
+        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry);
         let mut images = BTreeMap::new();
         images.insert(reference_role, reference_image);
         if reused_inputs {
@@ -4991,7 +4987,7 @@ const RGB_ROLES: [StackColorRole; 3] = [
 ];
 
 /// The Gaia photometry catalog Seiza reads, or why it cannot.
-type OpenCatalog<'a> = &'a dyn Fn() -> Result<Arc<seiza::catalog::PhotometryCatalog>, String>;
+type OpenCatalog<'a> = &'a dyn Fn() -> Result<color_calibration::OpenedGaia, String>;
 
 /// Calibrate the registered R, G and B channels in place, on the grid every
 /// channel is registered to, before anything stretches them: for LRGB,
@@ -5044,7 +5040,7 @@ fn calibrate_registered_channels(
     let outcome = color_calibration::calibrate_channels(
         [&mut red, &mut green, &mut blue],
         &wcs,
-        &catalog,
+        catalog.catalogs(),
         settings,
         clipped,
     );
@@ -5297,7 +5293,7 @@ fn calibrate_and_stretch_composition(
             )
         }
     };
-    let gaia = seiza_compose::GaiaColors::Catalog(&catalog);
+    let gaia = seiza_compose::GaiaColors::Catalog(&catalog.photometry);
     // The map is on the registered grid; the composition is its crop.
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
@@ -5306,7 +5302,7 @@ fn calibrate_and_stretch_composition(
             None
         }
     });
-    let options = settings.options_for_rgb(&wcs, image.width, image.height);
+    let options = settings.options_for_rgb(&wcs, image.width, image.height, &catalog.spectra);
     let Some(stack) = stack else {
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
@@ -10264,7 +10260,12 @@ mod tests {
         let settings = StackColorCalibration::default();
         let key = |settings| {
             rgb_star_calibration_key(Some(&color_calibration::plan(
-                settings, None, None, None, None,
+                settings,
+                None,
+                None,
+                None,
+                None,
+                &super::super::color_calibration::tests::NO_SPECTRA,
             )))
             .unwrap()
         };
@@ -10491,7 +10492,11 @@ mod tests {
             &placement,
             &StackColorCalibration::default(),
             &mut images,
-            &|| Ok(catalog.clone()),
+            &|| {
+                Ok(super::super::color_calibration::tests::opened(
+                    catalog.clone(),
+                ))
+            },
         );
         let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
             panic!("{outcome:?}");
@@ -10525,8 +10530,7 @@ mod tests {
                 (StackColorRole::Blue, mono(64, 48, 0.1)),
             ])
         };
-        let gone =
-            || -> Result<Arc<seiza::catalog::PhotometryCatalog>, String> { Err("gone".into()) };
+        let gone = || -> Result<color_calibration::OpenedGaia, String> { Err("gone".into()) };
         let reason = |outcome: StackColorCalibrationOutcome| match outcome {
             StackColorCalibrationOutcome::Skipped(skip) => skip.reason,
             calibrated => panic!("{calibrated:?}"),
@@ -10534,7 +10538,14 @@ mod tests {
         let settings = StackColorCalibration::default();
 
         // No solve or no catalog is known when the job is prepared.
-        let no_solve = plan(settings, Some(41), Some(&layout), None, catalog.clone());
+        let no_solve = plan(
+            settings,
+            Some(41),
+            Some(&layout),
+            None,
+            catalog.clone(),
+            &super::super::color_calibration::tests::NO_SPECTRA,
+        );
         assert_eq!(
             no_solve.placement.unwrap_err().reason,
             StackColorCalibrationSkipReason::NoPlateSolve
@@ -10547,6 +10558,7 @@ mod tests {
             Some(&layout),
             Some(&solution),
             catalog.clone(),
+            &super::super::color_calibration::tests::NO_SPECTRA,
         );
         let placement = ready.placement.as_ref().unwrap();
         let mut images = channels();
@@ -10570,8 +10582,9 @@ mod tests {
             Some(&mismatched),
             Some(&solution),
             catalog,
+            &super::super::color_calibration::tests::NO_SPECTRA,
         );
-        let unopened = || -> Result<Arc<seiza::catalog::PhotometryCatalog>, String> {
+        let unopened = || -> Result<color_calibration::OpenedGaia, String> {
             panic!("a stale layout opens no catalog")
         };
         assert_eq!(

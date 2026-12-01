@@ -23,6 +23,9 @@ pub enum CatalogInstallPreset {
     /// Gaia DR3 colors for color calibration; an addition to a solver
     /// package, not a solver package itself.
     GaiaPhotometry,
+    /// Gaia DR3 XP spectra, which a calibration through filter and sensor
+    /// curves predicts stars from; an addition, like Gaia colors.
+    GaiaSpectra,
 }
 
 impl CatalogInstallPreset {
@@ -59,6 +62,7 @@ impl CatalogInstallPreset {
                 Dataset::StarsLiteTycho2Identifiers,
             ],
             Self::GaiaPhotometry => &[Dataset::GaiaPhotometry],
+            Self::GaiaSpectra => &[Dataset::GaiaSpectra],
         }
     }
 
@@ -444,6 +448,7 @@ mod tests {
         for (preset, file_count) in presets {
             assert_eq!(preset.file_count(), file_count);
             assert!(!preset.datasets().contains(&Dataset::GaiaPhotometry));
+            assert!(!preset.datasets().contains(&Dataset::GaiaSpectra));
             assert!(
                 preset
                     .datasets()
@@ -461,6 +466,12 @@ mod tests {
         );
         let preset: CatalogInstallPreset = serde_json::from_str("\"gaia_photometry\"").unwrap();
         assert_eq!(preset, CatalogInstallPreset::GaiaPhotometry);
+        assert_eq!(
+            CatalogInstallPreset::GaiaSpectra.datasets(),
+            &[Dataset::GaiaSpectra]
+        );
+        let preset: CatalogInstallPreset = serde_json::from_str("\"gaia_spectra\"").unwrap();
+        assert_eq!(preset, CatalogInstallPreset::GaiaSpectra);
     }
 
     /// Starting returns at once, while the download runs in the background

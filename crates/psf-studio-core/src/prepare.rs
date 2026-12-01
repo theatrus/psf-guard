@@ -2289,6 +2289,176 @@ mod tests {
         }
     }
 
+    /// A tool that halves each image and counts the times it really runs,
+    /// not the times its result is read from the cache.
+    struct CountingTool(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl crate::tools::host::ToolEngine for CountingTool {
+        fn providers(&self) -> Vec<&'static str> {
+            vec![crate::tools::steps::NOISE_MODEL]
+        }
+
+        fn schema(&self, _provider: &str) -> Result<seiza_stacking::ExternalToolSchema, String> {
+            Ok(seiza_stacking::ExternalToolSchema {
+                schema_version: 6,
+                cli_version: "counting 1".into(),
+                key: crate::tools::steps::NOISE_MODEL.into(),
+                name: crate::tools::steps::NOISE_MODEL_NAME.into(),
+                ml_version: None,
+                licensed: true,
+                license_message: None,
+                parameters: Vec::new(),
+            })
+        }
+
+        fn run(
+            &self,
+            _schema: &seiza_stacking::ExternalToolSchema,
+            _request: &seiza_stacking::ExternalToolRequest,
+            image: &LinearImage,
+            _headers: &[(String, seiza_fits::HeaderValue)],
+            _stopped: &(dyn Fn() -> bool + Sync),
+            _progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<seiza_stacking::ProcessedStackImage, String> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut image = image.clone();
+            image.data.iter_mut().for_each(|sample| *sample *= 0.5);
+            Ok(seiza_stacking::ProcessedStackImage {
+                image,
+                stars: None,
+                device: None,
+                warnings: Vec::new(),
+            })
+        }
+    }
+
+    /// A Background extraction after an input's tool uses the tool's
+    /// result: a change to the background reads that result again rather
+    /// than running the tool.
+    #[test]
+    fn a_background_change_after_a_tool_does_not_run_the_tool_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let host = crate::tools::host::LocalHost::with_rc_astro(None)
+            .with_engine(Box::new(CountingTool(runs.clone())));
+        let tools = crate::tools::host::HostTools {
+            host: &host,
+            cache: &folder.path().join("cache"),
+            cancel: None,
+        };
+        let roles = [StackColorRole::Ha];
+        let (tool_step, background_step) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+        let prepare = |strength: f64| {
+            let steps = vec![
+                LinearStep::Tool {
+                    step: tool_step,
+                    roles: roles.to_vec(),
+                    label: "ha".into(),
+                    tool: crate::tools::chain::ProcessingStep {
+                        provider: crate::tools::steps::NOISE_MODEL.into(),
+                        parameters: BTreeMap::new(),
+                    },
+                    shifted: false,
+                },
+                LinearStep::Background {
+                    step: background_step,
+                    roles: roles.to_vec(),
+                    extraction: background(strength, Vec::new()),
+                    tool: None,
+                    reference: None,
+                },
+            ];
+            RegisteredChannels::prepare(
+                &[(roles[0], ha.as_path())],
+                Some(&program(Some(&tools), &roles, steps)),
+                None,
+                &seiza_stacking::GpuOptions::cpu(),
+            )
+            .unwrap()
+        };
+        let first = prepare(1.0);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let second = prepare(0.5);
+        assert_eq!(
+            runs.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the tool ran again for a change after it"
+        );
+        assert_ne!(
+            first.last_state("ha").unwrap().data,
+            second.last_state("ha").unwrap().data
+        );
+    }
+
+    /// The same through a picture's document: a tool step before the
+    /// Background extraction step, then a change to the background only.
+    #[test]
+    fn a_documents_background_change_reads_the_tools_kept_result() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = write_ha(folder.path());
+        let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
+        let mut document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        document
+            .insert_step(
+                StageKind::Linear,
+                0,
+                tool_step(serde_json::json!({ "provider": crate::tools::steps::NOISE_MODEL }))
+                    .for_band("ha"),
+            )
+            .unwrap();
+        let background = document
+            .stage(StageKind::Linear)
+            .steps
+            .iter()
+            .find(|step| step.kind.name() == op::BACKGROUND)
+            .expect("the default flow extracts the background")
+            .clone();
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let host = crate::tools::host::LocalHost::with_rc_astro(None)
+            .with_engine(Box::new(CountingTool(runs.clone())));
+        let output = folder.path().join("picture.pgtiles");
+        let sources = output.with_extension("sources");
+        let tools = crate::tools::host::HostTools {
+            host: &host,
+            cache: &sources,
+            cancel: None,
+        };
+        let prepare = |document: &Document| {
+            prepare_store(Prepare {
+                stacks: &[stack.stack()],
+                document,
+                tools: Some(&tools),
+                folder: &sources,
+                output: &output,
+                calibrate: &|_| Calibration::NotAsked,
+                report: &|_| {},
+                progress: &|_, _, _| {},
+                stopped: &|| false,
+            })
+            .unwrap();
+        };
+        prepare(&document);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let StepKind::Operation { mut settings, .. } = background.kind.clone() else {
+            unreachable!()
+        };
+        settings["strength"] = serde_json::json!(0.4);
+        settings["config"]["border_fraction"] = serde_json::json!(0.07);
+        assert!(document.set_step_settings(background.id, settings));
+        prepare(&document);
+        assert_eq!(
+            runs.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the tool ran again for a background change after it"
+        );
+    }
+
     /// The stretched plane of a channel with the layered stretch is made
     /// from the channel as the background extraction left it at its
     /// strength, not corrected in full.
