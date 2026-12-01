@@ -907,6 +907,9 @@ pub fn step_controls(operation: &str) -> StepControls {
         op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
             NoControls(NO_SETTINGS)
         }
+        op::LINEAR_FIT => NoControls(
+            "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha.",
+        ),
         _ => NoControls("PSF Studio has no controls for this step."),
     }
 }

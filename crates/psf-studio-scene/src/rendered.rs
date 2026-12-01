@@ -40,7 +40,7 @@ pub enum Drawing {
 
 /// Every operation a document's step can have, with what a render does
 /// for it.
-pub const RENDERED: [(&str, Drawing); 28] = [
+pub const RENDERED: [(&str, Drawing); 29] = [
     (own::TONE, Drawing::Drawn),
     (own::TONE_CURVE, Drawing::Drawn),
     (own::COLOR_MIXER, Drawing::Drawn),
@@ -58,6 +58,7 @@ pub const RENDERED: [(&str, Drawing); 28] = [
     (op::OUTPUT_STRETCH, Drawing::Drawn),
     (op::NARROWBAND, Drawing::Drawn),
     (op::DECONVOLUTION, Drawing::Prepared),
+    (op::LINEAR_FIT, Drawing::Prepared),
     (op::BACKGROUND, Drawing::Prepared),
     (op::COLOR_CALIBRATION, Drawing::Prepared),
     (op::EMISSION, Drawing::Prepared),
@@ -165,6 +166,7 @@ mod tests {
             op::RC_ASTRO_COLOR,
             op::EMISSION,
             op::COLOR_CALIBRATION,
+            op::LINEAR_FIT,
             op::STRETCH,
             op::STAR_STRETCH,
             op::NARROWBAND,

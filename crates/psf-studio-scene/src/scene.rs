@@ -506,7 +506,8 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 // holds an input after it.
                 || ((background
                     || crate::studio_model::is_tool_step(step)
-                    || operation == flow_operations::DECONVOLUTION)
+                    || operation == flow_operations::DECONVOLUTION
+                    || operation == flow_operations::LINEAR_FIT)
                     && bands.has_step_anywhere(step.id, background))
         }
         // Every stretch of an input is drawn, the layered ones included.

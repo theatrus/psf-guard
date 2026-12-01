@@ -80,7 +80,7 @@ pub enum Source {
 /// Every operation a document's step can have, with where its starting
 /// values come from. A test fails when PSF Studio offers an operation that
 /// is not listed.
-pub const STEP_OPERATIONS: [(&str, Source); 28] = [
+pub const STEP_OPERATIONS: [(&str, Source); 29] = [
     (own::TONE, Source::Seiza),
     (own::TONE_CURVE, Source::Seiza),
     (own::COLOR_MIXER, Source::Seiza),
@@ -106,6 +106,7 @@ pub const STEP_OPERATIONS: [(&str, Source); 28] = [
     (op::STAR_REMOVAL, Source::ProviderSchema),
     (op::PROCESSING_TOOL, Source::ProviderSchema),
     (op::CHANNEL_STACK, Source::NoSettings),
+    (op::LINEAR_FIT, Source::NoSettings),
     (op::FOLLOW_CHANNELS, Source::NoSettings),
     (op::RC_ASTRO_INPUT, Source::NoSettings),
     (op::OTHER, Source::NoSettings),
@@ -520,6 +521,7 @@ mod tests {
             op::RC_ASTRO_INPUT,
             op::EMISSION,
             op::COLOR_CALIBRATION,
+            op::LINEAR_FIT,
             op::STRETCH,
             op::STAR_STRETCH,
             op::NARROWBAND,

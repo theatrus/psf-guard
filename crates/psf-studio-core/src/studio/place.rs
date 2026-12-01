@@ -134,6 +134,7 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
                 Some(band)
                     if (super::flow::is_tool_step(step)
                         || step.kind.name() == super::flow_operations::DECONVOLUTION
+                        || step.kind.name() == super::flow_operations::LINEAR_FIT
                         || stage == StageKind::Stretch)
                         && super::is_input_group(band) =>
                 {

@@ -55,6 +55,11 @@ pub mod flow_operations {
     pub const RC_ASTRO_COLOR: &str = "Processing tools on color";
     /// Photometric color calibration against Gaia.
     pub const COLOR_CALIBRATION: &str = "Color calibration";
+    /// The inputs of a group brought to the levels of one of them, by an
+    /// offset and a gain each ([`crate::linear_fit`]), so they combine
+    /// while still linear without one tinting the picture. Its band is the
+    /// group's; the reference is [`super::fit_reference`].
+    pub const LINEAR_FIT: &str = "Linear fit";
     /// One display stretch of one channel.
     pub const STRETCH: &str = "Stretch";
     /// The stretch of the stars of red, green and blue, as one linked
@@ -202,6 +207,11 @@ pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     if step.kind.name() == op::BACKGROUND {
         // Preparing a store extracts the background of the stacks only.
         return !stars && band.is_none_or(|band| band == channel || of_group(band));
+    }
+    if step.kind.name() == op::LINEAR_FIT {
+        // Each stack of the group, the reference among them: its samples
+        // stay, and the others are read against it.
+        return !stars && band.is_some_and(of_group);
     }
     if !is_tool_step(step) && step.kind.name() != op::DECONVOLUTION {
         return false;
@@ -679,6 +689,32 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
             .position(|step| [op::EMISSION, op::COLOR_CALIBRATION].contains(&step.kind.name()))
             .unwrap_or(steps.len()),
     }
+}
+
+/// The input a Linear fit step for the group `band` fits the group's others
+/// to, among `channels`: the middle of the group's inputs, which is green
+/// for red, green and blue and H-alpha for the lines, or the first the
+/// picture has when it lacks that one. `None` for a band that is no group
+/// of stacks, or with fewer than two of its inputs.
+pub fn fit_reference(band: &str, channels: &[String]) -> Option<String> {
+    let (_, members) = super::stack_groups().find(|(group, _)| *group == band)?;
+    let present: Vec<&str> = members
+        .iter()
+        .copied()
+        .filter(|member| channels.iter().any(|channel| channel == member))
+        .collect();
+    if present.len() < 2 {
+        return None;
+    }
+    let middle = members[members.len() / 2];
+    Some(
+        if present.contains(&middle) {
+            middle
+        } else {
+            present[0]
+        }
+        .to_string(),
+    )
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a

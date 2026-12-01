@@ -133,6 +133,14 @@ pub enum LinearStep<T> {
         /// Whether it deconvolves the stars taken out of the channel.
         stars: bool,
     },
+    /// A linear fit of the channels given to one of them, `reference`:
+    /// each other channel takes the offset and gain that bring its levels
+    /// to the reference's ([`crate::linear_fit`]).
+    LinearFit {
+        step: uuid::Uuid,
+        roles: Vec<StackColorRole>,
+        reference: StackColorRole,
+    },
     /// A background extraction of the channels given, fitted with one model.
     Background {
         step: uuid::Uuid,
@@ -167,6 +175,7 @@ impl<T> LinearStep<T> {
         match self {
             LinearStep::Tool { step, .. }
             | LinearStep::Deconvolution { step, .. }
+            | LinearStep::LinearFit { step, .. }
             | LinearStep::Background { step, .. } => *step,
         }
     }
@@ -175,13 +184,15 @@ impl<T> LinearStep<T> {
     fn on_stars(&self) -> bool {
         match self {
             LinearStep::Tool { stars, .. } | LinearStep::Deconvolution { stars, .. } => *stars,
-            LinearStep::Background { .. } => false,
+            LinearStep::LinearFit { .. } | LinearStep::Background { .. } => false,
         }
     }
 
     fn roles(&self) -> &[StackColorRole] {
         match self {
-            LinearStep::Tool { roles, .. } | LinearStep::Background { roles, .. } => roles,
+            LinearStep::Tool { roles, .. }
+            | LinearStep::LinearFit { roles, .. }
+            | LinearStep::Background { roles, .. } => roles,
             LinearStep::Deconvolution { role, .. } => std::slice::from_ref(role),
         }
     }
@@ -950,7 +961,7 @@ impl RegisteredChannels {
                             .map_err(|error| anyhow!("the deconvolution of {label}: {error}"))?;
                         vec![(restored, kept)]
                     }
-                    LinearStep::Background { .. } => continue,
+                    LinearStep::LinearFit { .. } | LinearStep::Background { .. } => continue,
                 };
                 // Where the step's mask covers, the stars keep their samples
                 // from before it.
@@ -988,10 +999,12 @@ impl RegisteredChannels {
             // It runs alone: no tool joins a masked tool's chain.
             // Background extraction keeps a correction the canvas blends by
             // its strength, which a mask does not follow yet.
-            let mask = program
-                .masks
-                .get(&step.id())
-                .filter(|_| !matches!(step, LinearStep::Background { .. }));
+            let mask = program.masks.get(&step.id()).filter(|_| {
+                !matches!(
+                    step,
+                    LinearStep::Background { .. } | LinearStep::LinearFit { .. }
+                )
+            });
             let before: Vec<Vec<f32>> = match mask {
                 Some(_) => {
                     let mut kept = Vec::new();
@@ -1270,6 +1283,64 @@ impl RegisteredChannels {
                         plane,
                         correction: false,
                     });
+                }
+                LinearStep::LinearFit {
+                    step: id,
+                    reference,
+                    ..
+                } => {
+                    let Some(anchor) = position(reference) else {
+                        continue;
+                    };
+                    // Every channel on the reference grid, where a pixel of
+                    // one is the same place in another.
+                    let mut on_grid = Vec::with_capacity(members.len());
+                    for channel in &members {
+                        let track = &mut tracks[*channel];
+                        track.settle();
+                        on_grid.push(if track.on_grid {
+                            track.image.data.clone()
+                        } else {
+                            place(*channel, track.image.clone())?
+                        });
+                    }
+                    let Some(at) = members.iter().position(|channel| *channel == anchor) else {
+                        continue;
+                    };
+                    let reference_samples = on_grid[at].clone();
+                    let fitted_to = tracks[anchor].group_part();
+                    for (samples, channel) in on_grid.into_iter().zip(&members) {
+                        let name = channel_names[*channel].clone();
+                        (program.progress)(&name, "Linear fit", 0.0);
+                        // The reference keeps its samples; a channel no
+                        // line fits keeps its own too.
+                        let fit = (*channel != anchor)
+                            .then(|| crate::linear_fit::fit(&samples, &reference_samples))
+                            .flatten();
+                        let (samples, made) = match fit {
+                            Some(fit) => (
+                                fit.apply(&samples),
+                                format!(
+                                    "fit:{}",
+                                    short_digest(&format!(
+                                        "{}|{fitted_to}",
+                                        tracks[*channel].group_part()
+                                    ))
+                                ),
+                            ),
+                            None => (samples, tracks[*channel].group_part()),
+                        };
+                        let plane = step_channel(&name, *id);
+                        set(&mut names, &mut planes, plane.clone(), samples.clone())?;
+                        let track = &mut tracks[*channel];
+                        track.replace(LinearImage::new(width, height, 1, samples)?, made);
+                        track.on_grid = true;
+                        states.entry(name).or_default().push(ChannelState {
+                            step: *id,
+                            plane,
+                            correction: false,
+                        });
+                    }
                 }
                 LinearStep::Background {
                     step: id,

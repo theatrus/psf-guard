@@ -1627,6 +1627,26 @@ pub fn linear_steps<T: DeserializeOwned>(
             Some(band) => format!("{name} ({band})"),
             None => name.to_string(),
         };
+        if name == op::LINEAR_FIT {
+            // Each of the group's stacks the document has, fitted to the
+            // group's reference.
+            let channels: Vec<String> = roles
+                .iter()
+                .filter_map(|role| role_name(*role).ok())
+                .collect();
+            let fitted = step.band.as_deref().and_then(|band| {
+                let reference = crate::studio::fit_reference(band, &channels)?;
+                Some((members_of(band), role_of(&reference)?))
+            });
+            if let Some((roles, reference)) = fitted {
+                steps.push(LinearStep::LinearFit {
+                    step: step.id,
+                    roles,
+                    reference,
+                });
+            }
+            continue;
+        }
         if name == op::BACKGROUND {
             // A color group's background extraction is of each of the
             // group's stacks.
@@ -2694,6 +2714,81 @@ mod tests {
                 device: None,
                 warnings: Vec::new(),
             })
+        }
+    }
+
+    /// A linear fit brings each channel of its group to the levels of the
+    /// reference, which keeps its samples, and what follows starts from the
+    /// fitted channels.
+    #[test]
+    fn a_linear_fit_brings_a_groups_channels_to_the_reference() {
+        let folder = tempfile::tempdir().unwrap();
+        let green = write_sky(
+            folder.path(),
+            "green.xisf",
+            "G",
+            SimilarityTransform::IDENTITY,
+        );
+        // Red is the same sky at half the level, on a pedestal.
+        let (width, height) = (192, 128);
+        let dimmer: Vec<f32> = (0..width * height)
+            .map(|at| 0.5 * sky((at % width) as f64, (at / width) as f64) + 0.01)
+            .collect();
+        let red = folder.path().join("red.xisf");
+        seiza_xisf::write_f32_image(
+            &red,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&dimmer),
+            &[WriteHeaderCard::new(
+                "FILTER",
+                HeaderValue::String("R".into()),
+            )],
+        )
+        .unwrap();
+        let roles = [StackColorRole::Red, StackColorRole::Green];
+        let fit = uuid::Uuid::new_v4();
+        let steps: Vec<LinearStep<crate::tools::chain::ProcessingStep>> =
+            vec![LinearStep::LinearFit {
+                step: fit,
+                roles: roles.to_vec(),
+                reference: StackColorRole::Green,
+            }];
+        let prepared = RegisteredChannels::prepare(
+            &[(roles[0], red.as_path()), (roles[1], green.as_path())],
+            Some(&program(
+                None::<&crate::tools::host::HostTools<crate::tools::host::LocalHost>>,
+                &roles,
+                steps,
+            )),
+            None,
+            &seiza_stacking::GpuOptions::cpu(),
+        )
+        .unwrap();
+        let (stacked_red, stacked_green) = (
+            prepared.stacked(StackColorRole::Red).unwrap(),
+            prepared.stacked(StackColorRole::Green).unwrap(),
+        );
+        let (fitted, reference) = (
+            prepared.last_state("red").unwrap(),
+            prepared.last_state("green").unwrap(),
+        );
+        let far = |a: &[f32], b: &[f32]| {
+            a.iter()
+                .zip(b)
+                .filter(|(a, b)| a.is_finite() && b.is_finite())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max)
+        };
+        // Outside the stacks the grid has no samples.
+        assert_eq!(far(&reference.data, &stacked_green.data), 0.0);
+        assert!(far(&stacked_red.data, &stacked_green.data) > 0.02);
+        assert!(far(&fitted.data, &reference.data) < 2e-3);
+        // Both channels have a state after the step.
+        for channel in ["red", "green"] {
+            assert!(prepared.states[channel]
+                .iter()
+                .any(|state| state.step == fit));
         }
     }
 

@@ -46,6 +46,7 @@ pub mod color;
 pub mod gaia_spectra;
 pub mod image_io;
 pub mod image_steps;
+pub mod linear_fit;
 #[cfg(feature = "noise-model")]
 pub mod noise_model;
 pub mod osc;
