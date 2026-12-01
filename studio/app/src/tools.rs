@@ -744,17 +744,22 @@ impl Studio {
             .shown_chain(channel)
             .iter()
             .filter(|step| kind.is_none_or(|kind| self.is_of(Self::provider_of(step), kind)))
-            .flat_map(|step| self.settings_of_tool(step))
+            .flat_map(|step| self.settings_of_tool(step, true))
             .collect();
         listed.truncate(MAX_TOOL_SETTINGS);
         listed
     }
 
     /// The settings of one tool, as a tool step keeps it, that a person can
-    /// set: the tool, the setting, and its value now.
+    /// set: the tool, the setting, and its value now. On one channel
+    /// (`mono`), NoiseXTerminator's intensity and color settings are left
+    /// out: an image of one channel has no color, and its intensity is the
+    /// whole of it, so the tool reads them as its Denoise setting
+    /// ([`psf_studio_core::tools::chain::tool_setting_applies`]).
     fn settings_of_tool(
         &self,
         step: &serde_json::Value,
+        mono: bool,
     ) -> Vec<(String, Setting, serde_json::Value)> {
         let mut listed = Vec::new();
         {
@@ -776,6 +781,11 @@ impl Studio {
                     || matches!(setting.kind, SettingKind::Other)
                     || (removes_stars
                         && matches!(setting.name.as_str(), "stars" | "difference" | "unscreen"))
+                    || !psf_studio_core::tools::chain::tool_setting_applies(
+                        &provider,
+                        &setting.name,
+                        if mono { 1 } else { 3 },
+                    )
                 {
                     continue;
                 }
@@ -814,7 +824,8 @@ impl Studio {
     pub(super) fn tool_slider_moved(&mut self, index: usize, position: f32) {
         // A tool step on a layer or the picture keeps its own settings.
         if let Some((id, mut tool)) = self.selected_late_tool() {
-            let Some((_, setting, _)) = self.settings_of_tool(&tool).into_iter().nth(index) else {
+            let Some((_, setting, _)) = self.settings_of_tool(&tool, false).into_iter().nth(index)
+            else {
                 return;
             };
             let Some(value) = slider_value(&setting, position) else {
@@ -2250,7 +2261,7 @@ impl Studio {
             }
         };
         for (index, (_, setting, value)) in self
-            .settings_of_tool(&tool)
+            .settings_of_tool(&tool, false)
             .into_iter()
             .take(MAX_TOOL_SETTINGS)
             .enumerate()

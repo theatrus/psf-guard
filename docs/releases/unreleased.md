@@ -15,6 +15,11 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- NoiseXTerminator on one input no longer offers, or sends, its intensity
+  and color settings. A single channel has no color, so the tool reads
+  them as its Denoise setting and refused a run with both set; on one
+  channel, set **Denoise** and its high- and low-frequency forms.
+
 - In PSF Studio, an input takes adjustments after its stretch. Select an
   input, or one of its steps, and use the **Add to** row under **Inputs**
   (or under **Stars and lines** for stars): **Adjustment** adds Exposure or
