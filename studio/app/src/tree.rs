@@ -161,24 +161,6 @@ impl Studio {
         }
     }
 
-    /// A key to the rows' colors, under a section's heading.
-    fn kind_legend(kinds: &[(u32, &'static str)]) -> gpui::Div {
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .text_xs()
-            .text_color(rgb(QUIET))
-            .children(kinds.iter().map(|(color, label)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(div().w(px(8.0)).h(px(8.0)).rounded_sm().bg(rgb(*color)))
-                    .child(*label)
-            }))
-    }
-
     /// The mark in front of a row that belongs to the row above it.
     fn child_mark() -> gpui::Div {
         div().text_color(rgb(QUIET)).child("↳")
@@ -1689,12 +1671,6 @@ impl Studio {
                 },
             )
             .child(Self::heading("Inputs"))
-            .child(Self::kind_legend(&[
-                (KIND_LINEAR, "Linear"),
-                (KIND_STRETCHED, "Stretch"),
-                (KIND_TOOL, "Tool"),
-                (KIND_ADJUSTMENT, "Adjustment"),
-            ]))
             .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
@@ -1758,6 +1734,16 @@ impl Studio {
                 "Click an edit to see the picture after it. The edits after it stay, dimmed, until you make a new one.",
             ))
     }
+}
+
+/// `base` moved `share` of the way toward `toward`, channel by channel.
+fn mix_color(base: u32, toward: u32, share: f32) -> u32 {
+    let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as f32;
+    [16, 8, 0].iter().fold(0, |mixed, shift| {
+        let from = channel(base, *shift);
+        let value = from + (channel(toward, *shift) - from) * share;
+        mixed | ((value.round().clamp(0.0, 255.0) as u32) << shift)
+    })
 }
 
 #[cfg(test)]
@@ -1922,14 +1908,4 @@ mod tests {
             "as the star removal took them out of Ha"
         );
     }
-}
-
-/// `base` moved `share` of the way toward `toward`, channel by channel.
-fn mix_color(base: u32, toward: u32, share: f32) -> u32 {
-    let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as f32;
-    [16, 8, 0].iter().fold(0, |mixed, shift| {
-        let from = channel(base, *shift);
-        let value = from + (channel(toward, *shift) - from) * share;
-        mixed | ((value.round().clamp(0.0, 255.0) as u32) << shift)
-    })
 }
