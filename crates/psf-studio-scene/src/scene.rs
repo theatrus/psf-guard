@@ -2777,7 +2777,35 @@ fn scene_sampled_at(
         };
         // The layer before the tool and the tool's result, when mixed.
         let mut mixed_at: Option<[usize; 2]> = None;
+        // The layer's own steps that work on the whole image, such as Tone
+        // and color: the compositor runs a step over what is blended
+        // beneath it, so the layer and those steps are a group of their
+        // own, which takes the layer's opacity, blend and mask.
+        let own_step_layers: Vec<&StepRecord> = if mixed.is_none() && !gray {
+            layer
+                .steps
+                .iter()
+                .filter(|step| {
+                    after_baked.contains(&step.id)
+                        && matches!(step.kind, StepKind::Operation { .. })
+                        && !crate::studio_model::is_tool_step(step)
+                        && is_step_layer(step)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let wrapped = !own_step_layers.is_empty();
         match mixed {
+            None if wrapped => {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+                layers.push(Layer { color, ..shown });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+            }
             None => {
                 layers.push(Layer {
                     color,
@@ -2869,14 +2897,17 @@ fn scene_sampled_at(
             }
         }
         let shown_at = layers.len() - 1;
-        masked.push((shown_at, layer));
-        // Clipped to a layer behind a shared mask, it is behind that mask
-        // too.
-        if let Some(base) = base
-            && !gray
-            && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
-        {
-            shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
+        // A wrapped layer's mask is its group's, pushed after its steps.
+        if !wrapped {
+            masked.push((shown_at, layer));
+            // Clipped to a layer behind a shared mask, it is behind that
+            // mask too.
+            if let Some(base) = base
+                && !gray
+                && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+            {
+                shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
+            }
         }
         for step in input_heals {
             let mask = mask_for(heal_strokes(step));
@@ -2921,6 +2952,60 @@ fn scene_sampled_at(
             layer,
             &after_baked,
         );
+        if wrapped {
+            // Each step at its own opacity, within its own mask, over the
+            // layer alone.
+            for step in &own_step_layers {
+                let mut holder = LayerRecord::new(
+                    step.kind.name(),
+                    crate::studio_model::LayerSource::Adjust {
+                        step: (*step).clone(),
+                    },
+                );
+                holder.opacity = step.opacity;
+                holder.mask = step.mask.clone();
+                if sampled_at.is_none() && reads_samples(step) {
+                    sampled_at = Some(steps.len());
+                    stacked.clear();
+                }
+                let mut parts = StackParts {
+                    layers: &mut layers,
+                    layer_bands: &mut layer_bands,
+                    layer_stretches: &mut layer_stretches,
+                    heals: &mut heals,
+                    steps: &mut steps,
+                    stacked: &mut stacked,
+                };
+                push_step_layer(
+                    &mut parts,
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut stretches,
+                    StepContext {
+                        bands,
+                        picture_samples,
+                        chains,
+                    },
+                    &holder,
+                    step,
+                );
+            }
+            layers.push(Layer {
+                mark: Mark::GroupEnd,
+                opacity,
+                blend,
+                mask,
+                clip: clip_mask,
+                ..plain_layer()
+            });
+            let end_at = layers.len() - 1;
+            masked.push((end_at, layer));
+            if let Some(base) = base
+                && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+            {
+                shared_wanted.push((end_at, *mask, *inverted, layer.name.clone()));
+            }
+        }
         // The stars the layer's star removal took out go back right after
         // it, screened over the stack in the layer's color.
         let stars = baked.and_then(|(at, step)| {

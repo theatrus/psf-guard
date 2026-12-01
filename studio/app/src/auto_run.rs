@@ -3,7 +3,8 @@
 //! A change to an input's tools, to a deconvolution, or to how the stars
 //! are stretched shows only once the store is prepared again. Studio
 //! starts that run itself, a moment after the last change, so a slider
-//! being moved does not start one for every value on the way. A run a
+//! being moved does not start one for every value on the way. An input
+//! step's mask waits until the mask brush is put down. A run a
 //! person stopped, or one that failed, is not started again for the same
 //! tools: **Run tools** in the top bar starts it, and so does the next
 //! change to the tools.
@@ -128,10 +129,18 @@ impl Studio {
         let needed = self.run_needed();
         // A tool on the picture reads the planes Studio derives, so a run
         // waits for the ones still being worked out.
+        // An input step's mask applies when the picture is prepared, so a
+        // run waits while the mask brush is in hand on it: one run once the
+        // person puts the brush down or moves to another row, not one
+        // after every pause between strokes.
+        let painting_input_mask = self.tool == super::Tool::Brush
+            && matches!(&self.selected, crate::studio_model::Row::InputStep { step, .. }
+                if self.input_step_masks(*step));
         let busy = self.is_running()
             || self.store_opening.is_some()
             || self.drag.is_some()
-            || !self.derive_tasks.is_empty();
+            || !self.derive_tasks.is_empty()
+            || painting_input_mask;
         if self.auto_run.starts(needed, busy, Instant::now()) {
             self.run_tools();
         }

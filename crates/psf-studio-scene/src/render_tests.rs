@@ -1831,6 +1831,37 @@ fn an_inputs_adjustment_changes_the_input_wherever_it_is_shown() {
     ));
 }
 
+/// A layer's own step that works on the whole image, such as Tone and
+/// color, changes that layer alone: the layer and the step are drawn as a
+/// group of their own.
+#[test]
+fn a_layers_own_tone_changes_that_layer_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let red = document
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, crate::studio_model::LayerSource::Band { band } if band == "red"))
+        .unwrap()
+        .id;
+    let before = render(&document, &store, &Place::Final);
+    let tone = picture_step(crate::tone_step::OPERATION, json!({ "exposure": 1.0 }));
+    document.insert_layer_step(red, tone).unwrap();
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (10, 10);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    assert!(now[0] > was[0] * 1.2, "{was:?} and {now:?}");
+    // Green and blue move only by the red layer's share of them.
+    assert!(
+        now[1] / was[1] < now[0] / was[0] && now[2] / was[2] < now[0] / was[0],
+        "{was:?} and {now:?}"
+    );
+}
+
 /// Times a render of a real picture: `PSF_STUDIO_TIMING_DOC` and
 /// `PSF_STUDIO_TIMING_STORE` name a document and its store. Run with
 /// `--ignored --nocapture` and `PSF_STUDIO_TIMING=1` to see each plane.

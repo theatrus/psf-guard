@@ -15,6 +15,13 @@
   calibrates. With **Filters** at **None**, the default, calibration fits the
   stars' colors as before.
 
+- In PSF Studio, a layer's own Tone and color, color mixer, grading,
+  Tone curve, white balance or unsharp mask now changes that layer alone.
+  Such steps read a neighborhood or the whole image, so the layer and its
+  steps are drawn as a group of their own; before, they were not drawn on
+  a layer. Painting an input step's mask no longer prepares the picture
+  after every stroke: it is prepared once you put the mask brush down.
+
 - NoiseXTerminator on one input no longer offers, or sends, its intensity
   and color settings. A single channel has no color, so the tool reads
   them as its Denoise setting and refused a run with both set; on one

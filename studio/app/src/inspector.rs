@@ -407,7 +407,7 @@ impl Studio {
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| pane.child(Self::heading("Mask")))
                         .children(Self::help(
-                            "Paint with the mask brush where this step should leave the input as it was, such as a small nebula that sharpening would shrink. The mask applies when the picture is prepared: the tools run on their own, or when you click Run tools if automatic runs are off. The tool's result is kept, so a mask change does not run it again.",
+                            "Paint with the mask brush where this step should leave the input as it was, such as a small nebula that sharpening would shrink. The mask applies when the picture is prepared: once you put the mask brush down, the tools run on their own, or when you click Run tools if automatic runs are off. The tool's result is kept, so a mask change does not run it again.",
                         ))
                 },
             )
