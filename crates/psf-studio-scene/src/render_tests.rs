@@ -2101,7 +2101,7 @@ fn a_group_of_stacks_is_stretched_after_it_is_combined() {
 /// input, darkens each input it now applies to, and is drawn.
 #[test]
 fn an_adjustment_of_a_group_or_of_every_input_changes_each_of_them() {
-    use crate::studio_model::InputScope;
+    use crate::studio_model::StepTarget;
     let folder = tempfile::tempdir().unwrap();
     let names = ["red", "green", "blue"];
     let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
@@ -2119,10 +2119,11 @@ fn an_adjustment_of_a_group_or_of_every_input_changes_each_of_them() {
         .unwrap();
     let (x, y) = (350, 300);
     let was = at(&before, x, y);
-    for scope in [InputScope::Group("rgb".to_string()), InputScope::Every] {
-        document
-            .set_input_step_scope(id, "red", scope.clone())
-            .unwrap();
+    for scope in [
+        StepTarget::InputGroup("rgb".to_string()),
+        StepTarget::EveryInput,
+    ] {
+        document.set_step_target(id, Some("red"), &scope).unwrap();
         let after = render(&document, &store, &Place::Final);
         assert!(
             after.not_drawn.is_empty(),
@@ -2259,7 +2260,7 @@ fn time_a_real_render() {
 #[test]
 fn a_star_stretch_takes_the_stars_of_any_group_or_of_one_input() {
     use crate::derived::DerivedKind;
-    use crate::studio_model::InputScope;
+    use crate::studio_model::StepTarget;
     let folder = tempfile::tempdir().unwrap();
     let names = ["ha", "oiii", "ha@stars", "oiii@stars"];
     let pixel = starless_and_stars(SIZE.0, SIZE.1, 2);
@@ -2301,7 +2302,11 @@ fn a_star_stretch_takes_the_stars_of_any_group_or_of_one_input() {
     assert_eq!(stretched(&document), [(0, 4), (1, 4)]);
 
     document
-        .set_input_step_scope(id, "ha@stars", InputScope::Input("ha@stars".to_string()))
+        .set_step_target(
+            id,
+            Some("ha@stars"),
+            &StepTarget::Input("ha@stars".to_string()),
+        )
         .unwrap();
     assert_eq!(stretched(&document), [(0, 2)]);
 }

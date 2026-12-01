@@ -83,11 +83,12 @@ pub use controls::{
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
+pub(crate) use document::StepScope;
 pub use document::{
     can_be_own, is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode,
     CropRecord, Document, LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse,
-    SharedMask, Stage, StageKind, StepKind, StepRecord, StepScope, DOCUMENT_VERSION,
-    EDITED_LAYER_NAME, MAX_GROUP_DEPTH, UNTITLED_PICTURE,
+    SharedMask, Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME,
+    MAX_GROUP_DEPTH, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
@@ -100,9 +101,9 @@ pub use flow::{
     tool_operation, tool_step, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use input_name::{made_input, InputName, Made};
+pub(crate) use input_scope::InputScope;
 pub use input_scope::{
     input_group_members, input_group_of, is_input_adjustment, is_input_group, stack_groups,
-    InputScope,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};

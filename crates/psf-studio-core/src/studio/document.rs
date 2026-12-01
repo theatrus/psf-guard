@@ -1595,7 +1595,7 @@ impl Document {
     /// Where the adjustment or tool `step` applies now: one layer's own
     /// step (a group's own step changes all of the group), or a layer of
     /// the stack in a group or in none. `None` when no layer has the step.
-    pub fn step_scope(&self, step: Uuid) -> Option<StepScope> {
+    pub(crate) fn step_scope(&self, step: Uuid) -> Option<StepScope> {
         self.layers().iter().find_map(|layer| {
             if layer.steps.iter().any(|own| own.id == step) {
                 Some(StepScope::Own(layer.id))
@@ -1626,7 +1626,11 @@ impl Document {
     /// layer cannot have as its own ([`can_be_own`]) for an own place.
     /// Returns where the step is now: the layer it belongs to, or the
     /// adjustment layer that holds it.
-    pub fn set_step_scope(&mut self, step: Uuid, scope: StepScope) -> Result<Uuid, StudioError> {
+    pub(crate) fn set_step_scope(
+        &mut self,
+        step: Uuid,
+        scope: StepScope,
+    ) -> Result<Uuid, StudioError> {
         let refuse = |why: &str| StudioError::Document(why.to_string());
         let now = self
             .step_scope(step)

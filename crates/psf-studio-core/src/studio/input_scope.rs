@@ -87,7 +87,7 @@ pub fn is_input_adjustment(stage: StageKind, step: &StepRecord) -> bool {
 impl Document {
     /// What the input step `step` applies to, from its band. `None` for a
     /// step that is not a step of the inputs.
-    pub fn input_step_scope(&self, step: Uuid) -> Option<InputScope> {
+    pub(crate) fn input_step_scope(&self, step: Uuid) -> Option<InputScope> {
         let (stage, record) = self.step(step)?;
         if !matches!(stage, StageKind::Linear | StageKind::Stretch) {
             return None;
@@ -277,7 +277,7 @@ impl Document {
     /// - A stretch, a background extraction and the other steps that set
     ///   how an input is treated keep their own choice: an input's own step
     ///   takes the place of the one for every input.
-    pub fn input_scopes(&self, step: Uuid, channel: &str) -> Vec<InputScope> {
+    pub(crate) fn input_scopes(&self, step: Uuid, channel: &str) -> Vec<InputScope> {
         let Some((stage, record)) = self.step(step) else {
             return Vec::new();
         };
@@ -315,7 +315,7 @@ impl Document {
     /// its id, settings, mask and place among the steps that run; an
     /// adjustment that reaches more inputs moves after their stretches, so
     /// each lists it after its stretch.
-    pub fn set_input_step_scope(
+    pub(crate) fn set_input_step_scope(
         &mut self,
         step: Uuid,
         channel: &str,
