@@ -113,6 +113,39 @@ impl Document {
         })
     }
 
+    /// The group of inputs that the group of layers `group` shows together,
+    /// by its band: every layer in the group that shows pixels shows an
+    /// input of one group of inputs, and between them they show each input
+    /// of it the picture has. Adjustment layers among them do not count;
+    /// a nested group, a file or a tool's image does, so there is none.
+    ///
+    /// For such a group of layers, an adjustment of the group of inputs is
+    /// drawn once, on what the layers make together, as a group of layers'
+    /// own step is, in place of once on each input. A color step then
+    /// works on the color image: Saturation or White balance of red, green
+    /// and blue changes the picture's color, where on each input alone it
+    /// could only change one tinted channel.
+    pub fn inputs_shown_together(&self, group: Uuid) -> Option<String> {
+        let mut shown = Vec::new();
+        for member in self.group_members(group) {
+            match &member.source {
+                super::LayerSource::Band { band } => shown.push(band.clone()),
+                source if source.is_adjustment() => {}
+                _ => return None,
+            }
+        }
+        let (band, members) = input_group_of(shown.first()?)?;
+        let channels = self.channels();
+        let present: Vec<&String> = members
+            .iter()
+            .filter(|member| channels.contains(member))
+            .collect();
+        let whole = present.len() >= 2
+            && present.iter().all(|member| shown.contains(member))
+            && shown.iter().all(|band| members.contains(band));
+        whole.then_some(band)
+    }
+
     /// The scopes the input step `step`, listed under `channel`, can be
     /// given, in the order a person is offered them: `channel` alone, its
     /// group, every input. Empty for a step whose scope is not a choice:

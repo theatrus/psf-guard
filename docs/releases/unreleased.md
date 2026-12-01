@@ -54,8 +54,12 @@
   Saturation and Green reduction. The adjustment changes the input wherever
   it is shown, before any layer's own steps, and **Applies to** moves it
   to all of the input's group or to every input. An adjustment for a group
-  of inputs changes each input of the group on its own; it does not act on
-  the group's inputs combined into one color image, as a tool does.
+  of inputs works on the group's inputs combined when their layers are in
+  one group of layers that holds no other layers, as the R, G and B layers
+  of an RGB picture are. Saturation or White balance of R, G and B then
+  changes the picture's color, as it does on the group of layers. Anywhere
+  else, such as in one input's own pane, it changes each input on its own.
+  The step's inspector tells you which applies.
 
 - In PSF Studio's inspector, every row that can be moved or removed ends
   with the same block: **Order**, with **Move up** and **Move down**, then

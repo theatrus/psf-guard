@@ -3702,13 +3702,16 @@ entry, and every other one through `push_own_step_layer`, which a layer, a
 group of layers, a file layer and an input share: the entry and its steps
 are a group, and each step runs over what is in the group before it.
 
-Not shared yet: an adjustment for a group of inputs is applied to each
-input of the group on its own. A group of layers' own step works on what
-its members make together, and so does a tool on a group of inputs, which
-runs on them combined into one color image. An adjustment of an input
-group that works on the combined image needs the scene to draw the group's
-inputs as one image wherever any of them is shown, which no layer stack
-guarantees; it is an open design question.
+An adjustment for a group of inputs is drawn once, on what the group's
+inputs make together, where a group of layers shows them all and nothing
+else (`Document::inputs_shown_together`): the scene pushes it at that
+group's end, before the group's own steps, and leaves it out of each
+member layer. Decided on 2026-12-01. A color step such as Saturation or
+White balance then works on the color image, as a group of layers' own
+step does and as a tool on a group of inputs does. Where no such group of
+layers is drawn (the layers are apart, another layer shares their group,
+or a pane shows one input alone) the adjustment is applied to each input
+on its own, as before. The step's inspector says which applies.
 
 Linear tools run their passes through one helper (`run_passes` in
 `channels.rs`): one input, a group's inputs combined (`color_image`), and

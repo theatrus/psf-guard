@@ -2760,7 +2760,24 @@ impl Studio {
                     "Applies to {group}: their registered inputs combined into one color image."
                 )
             } else {
-                format!("Applies to {group}, each after its stretch.")
+                // A group of layers that shows all of these inputs takes
+                // the step once, on what they make together.
+                let together = step.band.as_deref().and_then(|band| {
+                    self.document.layers().iter().find(|layer| {
+                        layer.source == LayerSource::Group
+                            && self.document.inputs_shown_together(layer.id).as_deref()
+                                == Some(band)
+                    })
+                });
+                match together {
+                    Some(layers) => format!(
+                        "Applies to {group} together in {}, where their layers are combined, so a color step works on the color image. Anywhere else it applies to each of them after its stretch.",
+                        layers.name
+                    ),
+                    None => format!(
+                        "Applies to {group}, each after its stretch. Put their layers in one group, with no other layers, to apply it to them combined."
+                    ),
+                }
             }
         } else if shared && adds {
             "Applies to every input of stacks, after each one's stretch.".to_string()

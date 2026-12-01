@@ -2303,6 +2303,32 @@ fn scene_sampled_at(
     // step on top that reads the samples: the steps from there up are left
     // out of the samples.
     let mut sampled_at: Option<usize> = None;
+    // The groups of layers this view draws that show a whole group of
+    // inputs together, with that group's band: its adjustments are drawn
+    // once on such a group, as the group's own, and not on each input.
+    let together: HashMap<Uuid, String> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            StackEntry::GroupEnd { group } => {
+                Some((*group, document.inputs_shown_together(*group)?))
+            }
+            _ => None,
+        })
+        .collect();
+    // The adjustments of the group of inputs `band` that the view reaches:
+    // the canvas's own, or the steps that work on the whole image.
+    let of_input_group = |band: &str, canvas: bool| -> Vec<&StepRecord> {
+        let first = crate::studio_model::input_group_members(band)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|member| document.channels().contains(member));
+        first.map_or(Vec::new(), |first| {
+            input_adjustments(document, view.up_to, &first, canvas)
+                .into_iter()
+                .filter(|step| step.band.as_deref() == Some(band))
+                .collect()
+        })
+    };
     for entry in entries {
         let name = |layer: Option<&LayerRecord>| {
             layer.map_or("a layer".to_string(), |layer| layer.name.clone())
@@ -2352,7 +2378,12 @@ fn scene_sampled_at(
                         })
                         .collect()
                 });
-                for step in own_step_layers {
+                // The adjustments of the group of inputs these layers show
+                // come first, as an input's come before its layer's.
+                let shown_together = together.get(&group);
+                let inputs_step_layers =
+                    shown_together.map_or(Vec::new(), |band| of_input_group(band, false));
+                for step in inputs_step_layers.into_iter().chain(own_step_layers) {
                     let reads = reads_samples(step);
                     push_own_step_layer(
                         &mut StackParts {
@@ -2391,6 +2422,16 @@ fn scene_sampled_at(
                 });
                 if let Some(group) = found {
                     masked.push((layers.len() - 1, group));
+                }
+                if let (Some(group), Some(band)) = (found, shown_together) {
+                    push_adjustment_steps(
+                        &mut layers,
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut shared_wanted,
+                        &group.name,
+                        &of_input_group(band, true),
+                    );
                 }
                 if let Some(group) = found {
                     push_own_adjustments(
@@ -2812,10 +2853,21 @@ fn scene_sampled_at(
         };
         // The input's adjustments after its stretch, as far as the view
         // reaches.
-        let input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
+        //
+        // An adjustment of the input's group is left out here when the
+        // layer's group shows that whole group of inputs: it is drawn once
+        // on the group ([`Document::inputs_shown_together`]).
+        let on_group = layer
+            .and_then(|layer| layer.group)
+            .and_then(|group| together.get(&group));
+        let drawn_here = |step: &&StepRecord| on_group.is_none() || step.band.as_ref() != on_group;
+        let mut input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
+        input_adjusted.retain(drawn_here);
         // And its steps that work on the whole image, which run over the
         // input alone, in a group of their own.
-        let input_step_layers = input_adjustments(document, view.up_to, &channel.channel, false);
+        let mut input_step_layers =
+            input_adjustments(document, view.up_to, &channel.channel, false);
+        input_step_layers.retain(drawn_here);
         let input_label = crate::studio_model::channel_label(&channel.channel);
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.

@@ -1973,6 +1973,66 @@ fn an_input_takes_a_step_that_works_on_the_whole_image() {
     );
 }
 
+/// An adjustment of a group of inputs is drawn once on a group of layers
+/// that shows all of that group's inputs, on what they make together, so a
+/// color step works on the color image: Saturation of red, green and blue
+/// at its highest deepens the picture's color there. With the layers in no
+/// group it is drawn on each input alone, one tinted channel at a time,
+/// which does not deepen the picture's color.
+#[test]
+fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
+    use crate::studio_model::{InHand, StepTarget};
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut apart = bare(document(&names));
+    stretch_inputs_with(&mut apart, "asinh");
+    let plain = apart.clone();
+    let mut saturation = crate::scene::operation("Saturation", Accepts::Display);
+    let StepKind::Operation { settings, .. } = &mut saturation.kind else {
+        unreachable!()
+    };
+    let (_, highest) = crate::scene::amount_range("Saturation").unwrap();
+    settings["amount"] = json!(highest);
+    apart
+        .add_step(
+            &StepTarget::InputGroup("rgb".to_string()),
+            saturation,
+            &InHand::input("red"),
+        )
+        .unwrap();
+    // The same picture with its three layers in one group.
+    let mut grouped = apart.clone();
+    let ids: Vec<_> = grouped.layers().iter().map(|layer| layer.id).collect();
+    let group = grouped.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = grouped
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(grouped.place_layer(*id, under, Some(group)));
+    }
+    assert_eq!(apart.inputs_shown_together(group), None);
+    assert_eq!(grouped.inputs_shown_together(group).as_deref(), Some("rgb"));
+    let spread = |document: &Document| {
+        let rendered = render(document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let pixel = at(&rendered, 350, 300);
+        let (low, high) = pixel
+            .iter()
+            .take(3)
+            .fold((f32::MAX, f32::MIN), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        high - low
+    };
+    let (before, alone, together) = (spread(&plain), spread(&apart), spread(&grouped));
+    assert!(before > 0.02, "the sky has a color: {before}");
+    assert!(together > before * 1.3, "{together} and {before}");
+    assert!(alone < before, "{alone} and {before}");
+}
+
 /// An input's adjustment moved to all of its color group, then to every
 /// input, darkens each input it now applies to, and is drawn.
 #[test]
