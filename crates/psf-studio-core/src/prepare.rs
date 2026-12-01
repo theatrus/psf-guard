@@ -757,8 +757,37 @@ pub fn recorded_channel_keys(
     store: &Path,
     store_key: &str,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
-    let text = std::fs::read_to_string(prepared_record_path(store)).ok()?;
-    let record: serde_json::Value = serde_json::from_str(&text).ok()?;
+    type Read = (
+        PathBuf,
+        Option<std::time::SystemTime>,
+        u64,
+        Option<serde_json::Value>,
+    );
+    // The record last read, by its file's time and size. PSF Studio asks
+    // for a store's keys each time it draws its window, and the record of
+    // a large picture is long.
+    static LAST: std::sync::Mutex<Option<Read>> = std::sync::Mutex::new(None);
+    let path = prepared_record_path(store);
+    let stamp = std::fs::metadata(&path)
+        .ok()
+        .map(|file| (file.modified().ok(), file.len()))?;
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let read =
+        matches!(&*last, Some((known, time, len, _)) if *known == path && (*time, *len) == stamp);
+    if !read {
+        let record = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            // Only what this reads is kept.
+            .map(|record| {
+                serde_json::json!({
+                    "store_key": record["store_key"],
+                    "channel_keys": record["channel_keys"],
+                })
+            });
+        *last = Some((path, stamp.0, stamp.1, record));
+    }
+    let record = last.as_ref()?.3.as_ref()?;
     if record["store_key"].as_str() != Some(store_key) {
         return None;
     }

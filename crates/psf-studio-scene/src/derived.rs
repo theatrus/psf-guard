@@ -145,6 +145,122 @@ impl DerivedPlane {
     }
 }
 
+/// How many kept planes a picture's folder holds at most: the oldest are
+/// removed when a new one is kept.
+const KEPT_PLANES: usize = 16;
+
+/// What starts a kept plane's file.
+const KEPT_MAGIC: &[u8; 8] = b"PGPLANE1";
+
+/// The file a plane worked out from the store is kept in, so opening the
+/// picture again reads it and does not work it out again: in `folder`,
+/// named by the store's key, the plane's key and how its bands are read.
+/// `None` for a plane that is read from a file of its own, which is not
+/// kept twice.
+pub fn kept_path(
+    folder: &std::path::Path,
+    store_key: &str,
+    key: &DerivedKey,
+    reads: &[BandRead],
+) -> Option<std::path::PathBuf> {
+    use sha2::{Digest, Sha256};
+    if matches!(
+        key.kind,
+        DerivedKind::File { .. } | DerivedKind::Tool { .. }
+    ) || store_key.is_empty()
+    {
+        return None;
+    }
+    let named = format!("{}|{store_key}|{key:?}|{reads:?}", crate::SCENE_VERSION);
+    let digest: String = Sha256::digest(named.as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Some(folder.join(format!("plane-{digest}.bin")))
+}
+
+/// Reads the plane kept at `path` for `key`. `None` when there is none, or
+/// it is not whole.
+pub fn read_kept(path: &std::path::Path, key: &DerivedKey) -> Option<DerivedPlane> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut at = 0usize;
+    let mut take = |count: usize| -> Option<&[u8]> {
+        let part = bytes.get(at..at.checked_add(count)?)?;
+        at += count;
+        Some(part)
+    };
+    if take(8)? != KEPT_MAGIC {
+        return None;
+    }
+    let scale = f32::from_le_bytes(take(4)?.try_into().ok()?);
+    let count = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;
+    let mut levels = Vec::with_capacity(count);
+    for _ in 0..count {
+        let width = u64::from_le_bytes(take(8)?.try_into().ok()?) as usize;
+        let height = u64::from_le_bytes(take(8)?.try_into().ok()?) as usize;
+        let samples: Vec<f32> = take(width.checked_mul(height)?.checked_mul(4)?)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|sample| f32::from_le_bytes(*sample))
+            .collect();
+        levels.push((width, height, samples));
+    }
+    (!levels.is_empty() && at == bytes.len()).then(|| DerivedPlane {
+        key: key.clone(),
+        levels,
+        scale,
+    })
+}
+
+/// Keeps `plane` at `path`, written beside its place and renamed over it,
+/// and removes the oldest kept planes of the folder past
+/// [`KEPT_PLANES`]. A plane that cannot be kept is worked out again next
+/// time.
+pub fn keep(path: &std::path::Path, plane: &DerivedPlane) {
+    let Some(folder) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(folder).is_err() {
+        return;
+    }
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(KEPT_MAGIC);
+    bytes.extend_from_slice(&plane.scale.to_le_bytes());
+    bytes.extend_from_slice(&(plane.levels.len() as u32).to_le_bytes());
+    for (width, height, samples) in &plane.levels {
+        bytes.extend_from_slice(&(*width as u64).to_le_bytes());
+        bytes.extend_from_slice(&(*height as u64).to_le_bytes());
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+    }
+    let partial = path.with_extension("bin.partial");
+    let written = std::fs::write(&partial, &bytes).and_then(|()| std::fs::rename(&partial, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+        return;
+    }
+    // The oldest go once the folder holds more than it keeps.
+    let mut kept: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("plane-") && name.ends_with(".bin")
+        })
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    kept.sort();
+    let extra = kept.len().saturating_sub(KEPT_PLANES);
+    for (_, old) in kept.into_iter().take(extra) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 /// The plane `key` names, from the store at full resolution. `stop` is
 /// asked between strips of the store, and ends the work when it is true.
 pub fn work_out(
@@ -553,6 +669,60 @@ fn halve(samples: &[f32], width: usize, height: usize) -> (usize, usize, Vec<f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plane kept on disk reads back as it was, by the store's key and
+    /// its own; a file that is not whole is not read, and the oldest kept
+    /// planes go past the number a folder keeps.
+    #[test]
+    fn a_kept_plane_reads_back_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let key = DerivedKey {
+            kind: DerivedKind::Luminance,
+            bands: vec![0, 1, 2],
+            states: vec![BandState::default(); 3],
+            range: (0.0, 1.0),
+        };
+        let plane = DerivedPlane {
+            key: key.clone(),
+            levels: vec![(2, 2, vec![0.0, 0.25, f32::NAN, 1.0]), (1, 1, vec![0.5])],
+            scale: 1.5,
+        };
+        let reads = [BandRead {
+            plane: 0,
+            corrected: None,
+            scale: 1.0,
+            display: false,
+        }];
+        let path = kept_path(folder.path(), "channels:1", &key, &reads).unwrap();
+        assert_ne!(
+            Some(&path),
+            kept_path(folder.path(), "channels:2", &key, &reads).as_ref()
+        );
+        assert!(read_kept(&path, &key).is_none());
+        keep(&path, &plane);
+        let read = read_kept(&path, &key).unwrap();
+        assert_eq!(read.scale, 1.5);
+        assert_eq!(read.levels[1], plane.levels[1]);
+        assert!(read.levels[0].2[2].is_nan() && read.levels[0].2[3] == 1.0);
+        // Cut short, it is not a plane.
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &bytes[..bytes.len() - 3]).unwrap();
+        assert!(read_kept(&path, &key).is_none());
+        // A plane read from its own file is not kept.
+        let file = DerivedKey {
+            kind: DerivedKind::File {
+                layer: uuid::Uuid::nil(),
+                channel: 0,
+            },
+            ..key.clone()
+        };
+        assert!(kept_path(folder.path(), "channels:1", &file, &reads).is_none());
+        for at in 0..KEPT_PLANES + 3 {
+            keep(&folder.path().join(format!("plane-{at:02}.bin")), &plane);
+        }
+        let kept = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(kept, KEPT_PLANES);
+    }
 
     /// Without HDR the star curve is Seiza's RGB star stretch; with it, a
     /// star the curve draws white reaches the peak, stars brighter than the

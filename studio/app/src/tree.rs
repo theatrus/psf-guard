@@ -80,6 +80,47 @@ const DROP_LINE: u32 = 0x7fb6ff;
 /// From a row's edge to the middle of the gap beside it.
 const GAP_TO_ROW: f32 = 8.0;
 
+/// The color of the mark on a layer whose own work is not done yet.
+const UPDATING: u32 = 0xe0a030;
+
+/// Why a layer does not show the document yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    /// Work of its own is still to do.
+    Own,
+    /// It is drawn from a layer whose work is still to do.
+    Beneath,
+}
+
+impl Pending {
+    /// What the layer's row says.
+    fn words(self) -> &'static str {
+        match self {
+            Pending::Own => "updating",
+            Pending::Beneath => "waiting on a layer beneath",
+        }
+    }
+}
+
+/// The layers that do not show the document yet
+/// ([`Studio::layers_updating`]).
+struct Updating {
+    own: std::collections::HashSet<Uuid>,
+    beneath: std::collections::HashSet<Uuid>,
+}
+
+impl Updating {
+    fn of(&self, layer: Uuid) -> Option<Pending> {
+        if self.own.contains(&layer) {
+            Some(Pending::Own)
+        } else if self.beneath.contains(&layer) {
+            Some(Pending::Beneath)
+        } else {
+            None
+        }
+    }
+}
+
 /// Where a step's row is in the tree, and what it offers
 /// ([`Studio::step_row`]).
 struct StepRowAt {
@@ -1101,7 +1142,13 @@ impl Studio {
             .into_any_element()
     }
 
-    fn layer_row(&self, index: usize, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+    fn layer_row(
+        &self,
+        index: usize,
+        layer: &LayerRecord,
+        updating: &Updating,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The steps a dragged step must not light this row for.
         let own_steps: Vec<Uuid> = layer.steps.iter().map(|step| step.id).collect();
         let takes_steps = !layer.source.is_adjustment();
@@ -1110,7 +1157,14 @@ impl Studio {
         let is_adjustment = layer.source.is_adjustment();
         let is_group = layer.source == LayerSource::Group;
         // The core crate's words, which PSF Guard's web page shows too.
-        let words = crate::studio_model::layer_words(&self.document, layer);
+        let mut words = crate::studio_model::layer_words(&self.document, layer);
+        // A layer whose own work is not done yet, or that is drawn from
+        // one beneath it that is not, says so and is marked: what it shows
+        // is not the document's yet.
+        let pending = updating.of(id);
+        if let Some(why) = pending {
+            words = format!("{words} · {}", why.words());
+        }
         let name = layer.name.clone();
         let label: SharedString = name.clone().into();
         // A member is indented once for each group it is in.
@@ -1137,6 +1191,17 @@ impl Studio {
                 row.child(div().w(px(14.0)).text_color(rgb(QUIET)).child("▾"))
             })
             .child(Self::named(name, words))
+            .when_some(pending, |row, why| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(match why {
+                            Pending::Own => UPDATING,
+                            Pending::Beneath => QUIET,
+                        }))
+                        .child("⟳"),
+                )
+            })
             .child(Self::eye(
                 ("layer-shown", index),
                 visible,
@@ -1333,6 +1398,7 @@ impl Studio {
         // The layer whose rows are being drawn: the gaps beneath it follow
         // its last own edit.
         let mut open: Option<usize> = None;
+        let updating = self.layers_updating();
         // The shadows of the steps of a group of inputs that are drawn on
         // the group of layers whose rows are being drawn. They run before
         // the group's own edits, so they follow them.
@@ -1350,7 +1416,7 @@ impl Studio {
                     let Some(index) = layers.iter().position(|layer| layer.id == *id) else {
                         continue;
                     };
-                    drawn.push(self.layer_row(index, &layers[index], cx));
+                    drawn.push(self.layer_row(index, &layers[index], &updating, cx));
                     shadows = self.combined_step_shadows(index, &layers[index], cx);
                     open = Some(index);
                 }
@@ -1380,6 +1446,80 @@ impl Studio {
             drawn.extend(self.slots_beneath(above, cx));
         }
         drawn
+    }
+
+    /// The layers that do not show the document yet: those with work of
+    /// their own still to do, and those drawn from one of them.
+    ///
+    /// A layer's own work is a tool on it that has not run on what it reads
+    /// now, an input it shows whose steps the picture has not been prepared
+    /// with, or a plane worked out from the whole image that is not done,
+    /// such as its stars stretched. The layers that read it follow up the
+    /// stack: the groups it is in, and each adjustment or tool layer above
+    /// it that changes what is beneath.
+    fn layers_updating(&self) -> Updating {
+        use psf_studio_scene::late_tools::LateOn;
+        let layers = self.document.layers();
+        let mut own: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+        for late in self.late_to_run() {
+            match late.on {
+                LateOn::Layer(layer) | LateOn::Beneath(layer) => {
+                    own.insert(layer);
+                }
+                LateOn::Picture => {}
+            }
+        }
+        // The inputs to prepare again, and the bands of the planes not
+        // worked out yet.
+        let mut bands: Vec<String> = self.inputs_to_run();
+        let missing = self.canvas.read(|shared| {
+            shared
+                .canvas
+                .scenes
+                .iter()
+                .flat_map(|scene| scene.missing_planes())
+                .collect::<Vec<_>>()
+        });
+        for key in missing {
+            if self.derive_failed(&key) {
+                continue;
+            }
+            // A plane of stars is read by the layers that show those
+            // stars; the inputs it is worked out with are listed first.
+            let names = key
+                .bands
+                .iter()
+                .filter_map(|band| self.band_info.names.get(*band));
+            let (stars, others): (Vec<&String>, Vec<&String>) =
+                names.partition(|name| name.is_stars());
+            let read = if stars.is_empty() { others } else { stars };
+            bands.extend(read.into_iter().cloned());
+        }
+        for layer in layers {
+            if let LayerSource::Band { band } = &layer.source
+                && bands
+                    .iter()
+                    .any(|other| other == band || other == band.stack())
+            {
+                own.insert(layer.id);
+            }
+        }
+        let mut beneath = std::collections::HashSet::new();
+        for (at, layer) in layers.iter().enumerate() {
+            if !own.contains(&layer.id) {
+                continue;
+            }
+            let around = self.document.ancestors(layer.id);
+            beneath.extend(around.iter().copied());
+            for above in &layers[at + 1..] {
+                let reads_it = above.source.is_adjustment()
+                    && above.group.is_none_or(|group| around.contains(&group));
+                if reads_it {
+                    beneath.insert(above.id);
+                }
+            }
+        }
+        Updating { own, beneath }
     }
 
     /// A shadow row for each adjustment of a group of inputs that is drawn

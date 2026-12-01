@@ -1315,9 +1315,22 @@ impl Studio {
                 .iter()
                 .zip(&key.states)
                 .map(|(band, state)| self.base_bands.band_read(*band, *state))
-                .collect();
-            self.derive_tasks
-                .push(crate::derived::DeriveTask::start(store.clone(), key, reads));
+                .collect::<Vec<_>>();
+            // Kept beside the picture's tool results, by the store's key.
+            let kept = self.store_path().and_then(|path| {
+                psf_studio_scene::derived::kept_path(
+                    &psf_studio_scene::late_tools::folder(path),
+                    &self.late_store_key(path),
+                    &key,
+                    &reads,
+                )
+            });
+            self.derive_tasks.push(crate::derived::DeriveTask::start(
+                store.clone(),
+                key,
+                reads,
+                kept,
+            ));
         }
     }
 

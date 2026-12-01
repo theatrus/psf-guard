@@ -87,6 +87,26 @@
   so you can see where it takes effect; click the dimmed row to select
   the step.
 
+- PSF Studio no longer keeps a processor core busy while a picture is open
+  and nothing is changing. Each redraw of the window read the picture's
+  record of how it was prepared from disk several times; it is now read
+  once and kept until the picture is prepared again.
+
+- PSF Studio keeps the stars it stretches or reduces, and the other planes
+  it works out from the whole image, beside the picture. Opening the
+  picture again reads them and does not work them out again. Up to 16 are
+  kept for a picture; the oldest are removed.
+
+- In PSF Studio's layer list, a layer that does not show your latest
+  change yet is marked ⟳ and says “updating”: a tool on it has not run on
+  what it reads now, its input is waiting to be prepared, or its stars are
+  still being stretched. The layers drawn from it, up the stack, are
+  marked in gray and say “waiting on a layer beneath”.
+
+- A White balance, Tone or other whole-image step that belongs to one layer
+  or one group no longer says “recorded, not drawn yet”. It was drawn; the
+  row was wrong.
+
 - PSF Studio's inspector draws a line above the controls that add a step
   to the selected row, and above the row's block of **Order** and actions,
   so they stand apart from the row's settings.

@@ -533,8 +533,11 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 || (crate::studio_model::is_input_adjustment(StageKind::Stretch, step)
                     && is_drawn(StageKind::Finish, step, bands))
         }
+        // A layer's or a group's own step: one of the canvas's
+        // adjustments, or a step that works on the whole image, such as
+        // White balance or Tone, drawn over the layer or the group alone.
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
-            adjustment_kind(operation).is_some()
+            adjustment_kind(operation).is_some() || is_drawn(StageKind::Finish, step, bands)
         }
         // A heal of one input, of one layer, or of the whole picture.
         (StepKind::Heal { .. }, StageKind::Linear) => step.band.is_some(),
