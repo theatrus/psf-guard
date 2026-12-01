@@ -3083,10 +3083,11 @@ Gaia also measured a low resolution spectrum (an XP spectrum) of 220 million
 stars. When Seiza's Gaia spectra catalog, `stars-gaia-spectra.bin`, is
 installed beside its other catalogs, a star with a spectrum there is
 predicted from its own spectrum, absorption bands included. The catalog
-holds the 6 million stars to G 13, about 650 MB, sampled every 10 nm from
+holds the 6.9 million stars to G 13, 716 MB, sampled every 10 nm from
 400 to 800 nm; beyond that each star continues as its black body. PSF
-Studio's Settings lists it under **Gaia spectra**. Seiza builds it from
-GAVO's copy of Gaia DR3:
+Guard and a PSF Studio on the same computer read it from that folder; a
+server lists it with its other catalogs as **Gaia spectra**. Seiza builds
+it from GAVO's copy of Gaia DR3 (about 4 GB and 3 hours to download):
 
 ```bash
 seiza download-data gaia-spectra --output raw/gaia-xp

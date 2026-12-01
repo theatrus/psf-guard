@@ -26,9 +26,16 @@ use crate::server::api::ApiResponse;
 use crate::server::handlers::AppError;
 use crate::server::state::AppState;
 
-/// The keys of the three catalogs, in the order
-/// [`psf_studio_core::calibration::catalog_files`] lists them.
-const CATALOG_KEYS: [&str; 3] = ["gaia_photometry", "star_catalog", "blind_index"];
+/// The keys of the catalogs, in the order
+/// [`psf_studio_core::calibration::catalog_files`] lists them. A test checks
+/// that the two lists are the same length, as a catalog without a key is
+/// left out of the list.
+const CATALOG_KEYS: [&str; 4] = [
+    "gaia_photometry",
+    "star_catalog",
+    "blind_index",
+    "gaia_spectra",
+];
 /// The kind of a noise model's file, and the start of its key; the file's
 /// path under the models folder follows the key's `/`.
 const NOISE_MODEL_KIND: &str = "noise_model";
@@ -526,5 +533,19 @@ mod tests {
         assert_eq!(listed[0].file.key, "gaia_photometry");
         assert_eq!(listed[0].file.bytes, 4);
         assert_eq!(listed[0].file.kind, "catalog");
+    }
+
+    #[test]
+    fn every_catalog_has_a_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = GaiaSource::At(folder.path().to_path_buf());
+        assert_eq!(catalog_files(&source).len(), CATALOG_KEYS.len());
+        // The Gaia spectra catalog, the last one added, is listed when
+        // installed.
+        std::fs::write(folder.path().join("stars-gaia-spectra.bin"), b"spectra").unwrap();
+        let listed = listed_catalogs(&source);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].file.key, "gaia_spectra");
+        assert_eq!(listed[0].file.label, "Gaia spectra");
     }
 }
