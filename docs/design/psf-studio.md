@@ -3702,11 +3702,14 @@ entry, and every other one through `push_own_step_layer`, which a layer, a
 group of layers, a file layer and an input share: the entry and its steps
 are a group, and each step runs over what is in the group before it.
 
-An adjustment for a group of inputs is drawn once, on what the group's
+An adjustment for a group of inputs changes each input on its own unless
+it is set to work on them combined (`StepRecord::combined`, **Works on** in
+the inspector; off for a new step, decided on 2026-12-01 after trying it
+always on). Set so, it is drawn once, on what the group's
 inputs make together, where a group of layers shows them all and nothing
 else (`Document::inputs_shown_together`): the scene pushes it at that
 group's end, before the group's own steps, and leaves it out of each
-member layer. Decided on 2026-12-01. A color step such as Saturation or
+member layer. A color step such as Saturation or
 White balance then works on the color image, as a group of layers' own
 step does and as a tool on a group of inputs does. Where no such group of
 layers is drawn (the layers are apart, another layer shares their group,

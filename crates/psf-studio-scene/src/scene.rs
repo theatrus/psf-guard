@@ -2304,8 +2304,9 @@ fn scene_sampled_at(
     // out of the samples.
     let mut sampled_at: Option<usize> = None;
     // The groups of layers this view draws that show a whole group of
-    // inputs together, with that group's band: its adjustments are drawn
-    // once on such a group, as the group's own, and not on each input.
+    // inputs together, with that group's band: its adjustments set to
+    // work on the inputs combined are drawn once on such a group, as the
+    // group's own, and not on each input.
     let together: HashMap<Uuid, String> = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -2325,7 +2326,7 @@ fn scene_sampled_at(
         first.map_or(Vec::new(), |first| {
             input_adjustments(document, view.up_to, &first, canvas)
                 .into_iter()
-                .filter(|step| step.band.as_deref() == Some(band))
+                .filter(|step| step.combined && step.band.as_deref() == Some(band))
                 .collect()
         })
     };
@@ -2854,13 +2855,15 @@ fn scene_sampled_at(
         // The input's adjustments after its stretch, as far as the view
         // reaches.
         //
-        // An adjustment of the input's group is left out here when the
-        // layer's group shows that whole group of inputs: it is drawn once
-        // on the group ([`Document::inputs_shown_together`]).
+        // An adjustment of the input's group that works on the inputs
+        // combined is left out here when the layer's group shows that
+        // whole group of inputs: it is drawn once on the group ([`Document::inputs_shown_together`]).
         let on_group = layer
             .and_then(|layer| layer.group)
             .and_then(|group| together.get(&group));
-        let drawn_here = |step: &&StepRecord| on_group.is_none() || step.band.as_ref() != on_group;
+        let drawn_here = |step: &&StepRecord| {
+            !step.combined || on_group.is_none() || step.band.as_ref() != on_group
+        };
         let mut input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
         input_adjusted.retain(drawn_here);
         // And its steps that work on the whole image, which run over the

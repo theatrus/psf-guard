@@ -1596,6 +1596,7 @@ impl Studio {
             .children(Self::help(
                 "A clipped layer shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
+            .child(Self::divider())
             .child(Self::field("Adjust", self.adjustment_menu(
                 "adjust-own",
                 "Add to this",
@@ -1717,6 +1718,7 @@ impl Studio {
     ) -> gpui::Div {
         let moves = order.is_some();
         column()
+            .child(Self::divider())
             .child(Self::heading(heading))
             .children(order.map(|order| Self::field("Order", order)))
             .child(wrap().children(actions))
@@ -1878,6 +1880,7 @@ impl Studio {
             .child(self.palette_block(Some(id), cx))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
+            .child(Self::divider())
             .child(Self::field("Adjust", self.adjustment_menu(
                 "adjust-own",
                 "Add to this",
@@ -2636,6 +2639,10 @@ impl Studio {
             ),
             StepAt::Picture(_) => self.late_tool_block(step, "the picture", cx),
         });
+        let combined = match &at {
+            StepAt::Input { .. } => self.combined_block(stage, step, cx),
+            _ => None,
+        };
         let applies_to = match &at {
             StepAt::Input { channel, .. } => self.input_applies_to_block(id, channel, cx),
             _ if heal => None,
@@ -2729,6 +2736,7 @@ impl Studio {
             .children(controls)
             .children(tool_block)
             .children(applies_to)
+            .children(combined)
             .children(mask)
             .children(extras)
             .child(Self::row_block(
@@ -2747,6 +2755,63 @@ impl Studio {
             .into_any_element()
     }
 
+    /// For an adjustment of a group of inputs: whether it changes each
+    /// input on its own or works on them combined, where one group of
+    /// layers shows them all. `None` for any other step.
+    fn combined_block(
+        &self,
+        stage: StageKind,
+        step: &StepRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let band = step.band.as_deref()?;
+        if !crate::studio_model::is_input_group(band)
+            || !crate::studio_model::is_input_adjustment(stage, step)
+        {
+            return None;
+        }
+        let (id, combined) = (step.id, step.combined);
+        // The group of layers that shows all of these inputs, if any.
+        let layers = self.document.layers().iter().find(|layer| {
+            layer.source == LayerSource::Group
+                && self.document.inputs_shown_together(layer.id).as_deref() == Some(band)
+        });
+        let help = match (combined, layers) {
+            (false, _) => "Each input is changed on its own, after its stretch. Combined works on the inputs as one image, so a color step such as Saturation or White balance works on the picture's color.".to_string(),
+            (true, Some(layers)) => format!(
+                "The step works on these inputs combined in {}, where their layers are blended. Anywhere else, such as in one input's own pane, it changes each input on its own.",
+                layers.name
+            ),
+            (true, None) => "No group of layers shows all of these inputs and nothing else, so the step changes each input on its own for now. Put their layers in one group, with no other layers, to combine them.".to_string(),
+        };
+        Some(
+            column()
+                .child(Self::field(
+                    "Works on",
+                    Self::segmented()
+                        .child(Self::act(
+                            "Each input",
+                            "inputs-each",
+                            !combined,
+                            cx,
+                            move |this| {
+                                this.document.set_step_combined(id, false);
+                            },
+                        ))
+                        .child(Self::act(
+                            "Combined",
+                            "inputs-combined",
+                            combined,
+                            cx,
+                            move |this| {
+                                this.document.set_step_combined(id, true);
+                            },
+                        )),
+                ))
+                .children(Self::help(help)),
+        )
+    }
+
     /// What a step of the inputs applies to, in a sentence, for the step
     /// as listed under `channel`.
     fn input_step_words(&self, stage: StageKind, step: &StepRecord, channel: &str) -> String {
@@ -2760,24 +2825,7 @@ impl Studio {
                     "Applies to {group}: their registered inputs combined into one color image."
                 )
             } else {
-                // A group of layers that shows all of these inputs takes
-                // the step once, on what they make together.
-                let together = step.band.as_deref().and_then(|band| {
-                    self.document.layers().iter().find(|layer| {
-                        layer.source == LayerSource::Group
-                            && self.document.inputs_shown_together(layer.id).as_deref()
-                                == Some(band)
-                    })
-                });
-                match together {
-                    Some(layers) => format!(
-                        "Applies to {group} together in {}, where their layers are combined, so a color step works on the color image. Anywhere else it applies to each of them after its stretch.",
-                        layers.name
-                    ),
-                    None => format!(
-                        "Applies to {group}, each after its stretch. Put their layers in one group, with no other layers, to apply it to them combined."
-                    ),
-                }
+                format!("Applies to {group}, each after its stretch.")
             }
         } else if shared && adds {
             "Applies to every input of stacks, after each one's stretch.".to_string()
@@ -3305,6 +3353,7 @@ impl Studio {
             .child(self.blend_block(layer, cx))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
+            .child(Self::divider())
             .child(Self::field("Adjust", self.adjustment_menu(
                 "adjust-own",
                 "Add to this",

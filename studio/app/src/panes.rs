@@ -1361,6 +1361,13 @@ impl Studio {
         }))
     }
 
+    /// A thin line across the inspector that sets a block apart from the
+    /// controls above it: the controls that add to a row, and the row's
+    /// own block of order and actions.
+    pub(super) fn divider() -> gpui::Div {
+        div().mt_2().h(px(1.0)).w_full().bg(rgb(CONTROL))
+    }
+
     pub(super) fn heading(text: impl Into<SharedString>) -> gpui::Div {
         div()
             .pt_2()

@@ -119,7 +119,8 @@ impl Document {
     /// of it the picture has. Adjustment layers among them do not count;
     /// a nested group, a file or a tool's image does, so there is none.
     ///
-    /// For such a group of layers, an adjustment of the group of inputs is
+    /// For such a group of layers, an adjustment of the group of inputs
+    /// that is set to work on them combined ([`StepRecord::combined`]) is
     /// drawn once, on what the layers make together, as a group of layers'
     /// own step is, in place of once on each input. A color step then
     /// works on the color image: Saturation or White balance of red, green

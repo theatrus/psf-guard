@@ -1973,8 +1973,8 @@ fn an_input_takes_a_step_that_works_on_the_whole_image() {
     );
 }
 
-/// An adjustment of a group of inputs is drawn once on a group of layers
-/// that shows all of that group's inputs, on what they make together, so a
+/// An adjustment of a group of inputs set to work on them combined is
+/// drawn once on a group of layers that shows all of that group's inputs, on what they make together, so a
 /// color step works on the color image: Saturation of red, green and blue
 /// at its highest deepens the picture's color there. With the layers in no
 /// group it is drawn on each input alone, one tinted channel at a time,
@@ -2001,6 +2001,22 @@ fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
             &InHand::input("red"),
         )
         .unwrap();
+    // The step set to work on the inputs combined changes nothing while
+    // no group of layers shows them all.
+    let step = apart
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == "Saturation")
+        .unwrap()
+        .id;
+    let each = at(&render(&apart, &store, &Place::Final), 350, 300);
+    assert!(apart.set_step_combined(step, true));
+    assert!(close(
+        at(&render(&apart, &store, &Place::Final), 350, 300),
+        each,
+        1e-6
+    ));
     // The same picture with its three layers in one group.
     let mut grouped = apart.clone();
     let ids: Vec<_> = grouped.layers().iter().map(|layer| layer.id).collect();
@@ -2028,6 +2044,11 @@ fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
         high - low
     };
     let (before, alone, together) = (spread(&plain), spread(&apart), spread(&grouped));
+    // Set back to each input, the group of layers draws it as the layers
+    // apart do.
+    let mut split = grouped.clone();
+    assert!(split.set_step_combined(step, false));
+    assert!((spread(&split) - alone).abs() < 1e-4);
     assert!(before > 0.02, "the sky has a color: {before}");
     assert!(together > before * 1.3, "{together} and {before}");
     assert!(alone < before, "{alone} and {before}");

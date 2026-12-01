@@ -304,6 +304,12 @@ pub struct StepRecord {
     /// How strongly the step applies, from 0 to 1.
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub opacity: f32,
+    /// For an adjustment of a group of inputs: whether it works on the
+    /// group's inputs combined into one image, where a group of layers
+    /// shows them all ([`Document::inputs_shown_together`]). Off, which a
+    /// new step is, it changes each input of the group on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub combined: bool,
 }
 
 fn full() -> f32 {
@@ -324,6 +330,7 @@ impl StepRecord {
             mask: None,
             band: None,
             opacity: 1.0,
+            combined: false,
         }
     }
 
@@ -1782,6 +1789,15 @@ impl Document {
         }
         self.step_mut(id)
             .map(|(_, step)| step.enabled = enabled)
+            .is_some()
+    }
+
+    /// Sets whether an adjustment of a group of inputs works on the group's
+    /// inputs combined ([`StepRecord::combined`]). Returns whether the
+    /// document has the step.
+    pub fn set_step_combined(&mut self, id: Uuid, combined: bool) -> bool {
+        self.step_mut(id)
+            .map(|(_, step)| step.combined = combined)
             .is_some()
     }
 
