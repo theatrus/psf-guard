@@ -2790,6 +2790,21 @@ mod tests {
                 .iter()
                 .any(|state| state.step == fit));
         }
+
+        // Color calibration adjusts after the fit: its gain is what the
+        // channel's light becomes, as stacked, so the fitted state takes it
+        // over the fit's own gain of 2, and the stacked plane takes it
+        // whole. The fit's offset stays.
+        let mut prepared = prepared;
+        let at = (0..fitted.data.len())
+            .filter(|at| fitted.data[*at].is_finite())
+            .max_by(|a, b| fitted.data[*a].total_cmp(&fitted.data[*b]))
+            .unwrap();
+        prepared.scale_channel(StackColorRole::Red, 3.0);
+        let stacked_after = prepared.stacked(StackColorRole::Red).unwrap();
+        let fitted_after = prepared.last_state("red").unwrap();
+        assert!((stacked_after.data[at] / stacked_red.data[at] - 3.0).abs() < 1e-4);
+        assert!((fitted_after.data[at] / fitted.data[at] - 1.5).abs() < 0.01);
     }
 
     /// A tool on the stars a star removal took out runs on those stars, as

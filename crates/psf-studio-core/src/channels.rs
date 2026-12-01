@@ -86,6 +86,11 @@ pub struct RegisteredChannels {
     /// the steps after it took, and [`RegisteredChannels::last_state`]
     /// gives.
     strengths: BTreeMap<uuid::Uuid, f32>,
+    /// The gain each Linear fit gave each channel it fitted, by the
+    /// channel's name, with the fit's step: what the channel's states from
+    /// that step on were multiplied by. Color calibration takes it back
+    /// out of them ([`RegisteredChannels::scale_channel`]).
+    fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>>,
 }
 
 /// Continuum subtraction: its settings, and where each channel's stack
@@ -818,6 +823,7 @@ impl RegisteredChannels {
         let mut starless = BTreeMap::new();
         let mut backgrounds = Vec::new();
         let mut strengths = BTreeMap::new();
+        let mut fits: BTreeMap<String, Vec<(uuid::Uuid, f32)>> = BTreeMap::new();
         let mut tool_runs = Vec::new();
         let mut group: Option<GroupTrack<R::Tool>> = None;
         let position = |role: &StackColorRole| roles.iter().position(|other| other == role);
@@ -1319,6 +1325,9 @@ impl RegisteredChannels {
                                 crate::linear_fit::fit_images(&samples, &reference_samples, width)
                             })
                             .flatten();
+                        if let Some(fit) = &fit {
+                            fits.entry(name.clone()).or_default().push((*id, fit.gain));
+                        }
                         let (samples, made) = match fit {
                             Some(fit) => (
                                 fit.apply(&samples),
@@ -1674,6 +1683,7 @@ impl RegisteredChannels {
             states,
             starless,
             strengths,
+            fits,
         };
         if let Some(continuum) = continuum {
             prepared.subtract_continuum(continuum, &roles, &channel_names, &|channel, image| {
@@ -1933,22 +1943,75 @@ impl RegisteredChannels {
         true
     }
 
-    /// Multiplies every state of one channel by `gain`: the channel as
-    /// stacked, after its tools, its stars, and with its background
-    /// corrected. Color calibration's gains are applied this way, so every
-    /// state of red, green and blue keeps the same balance.
+    /// Scales one channel so that its light is `gain` times what it was as
+    /// stacked, in every state: as stacked, after its tools, its stars, and
+    /// with its background corrected. Color calibration's gains are applied
+    /// this way, so every state of red, green and blue has the balance
+    /// calibration measured on the stacks.
+    ///
+    /// A Linear fit multiplied the channel's states from its step on by a
+    /// gain of its own, which set a balance by the channels' levels. Those
+    /// states are multiplied by `gain` over the fit's gain, so calibration
+    /// adjusts the balance after the fit: the fit's gain is taken back out
+    /// and its offset, which levels the sky, stays.
     pub fn scale_channel(&mut self, role: StackColorRole, gain: f32) {
         let Ok(name) = role_name(role) else {
             return;
         };
         let state = format!("{name}@");
+        let fitted = self.fitted_gains(&name);
         for (plane, plane_name) in self.planes.iter_mut().zip(&self.names) {
             if *plane_name == name || plane_name.starts_with(&state) {
+                let by = gain / fitted.get(plane_name).copied().unwrap_or(1.0);
                 for sample in plane.iter_mut() {
-                    *sample *= gain;
+                    *sample *= by;
                 }
             }
         }
+    }
+
+    /// For the channel `name`, the gain Linear fits gave each of its planes
+    /// that holds the channel after a fit: the product of the fits that ran
+    /// by then. A plane from before every fit is not listed.
+    fn fitted_gains(&self, name: &str) -> BTreeMap<String, f32> {
+        let mut gains = BTreeMap::new();
+        let (Some(fits), Some(states)) = (self.fits.get(name), self.states.get(name)) else {
+            return gains;
+        };
+        // The gain by each state, in the order the steps ran.
+        let mut gain = 1.0_f32;
+        let mut after: BTreeMap<&str, f32> = BTreeMap::new();
+        for state in states {
+            if let Some((_, fit)) = fits.iter().find(|(step, _)| *step == state.step) {
+                gain *= fit;
+            }
+            after.insert(state.plane.as_str(), gain);
+        }
+        let last = gain;
+        // The stars a tool took out have the gain of the state they were
+        // taken from; the stacked plane has none.
+        let stars_gain = self
+            .starless
+            .get(name)
+            .and_then(|plane| after.get(plane.as_str()).copied())
+            .unwrap_or(1.0);
+        let stars = stars_channel(name);
+        let prefix = format!("{name}@");
+        for plane in &self.names {
+            if !plane.starts_with(&prefix) {
+                continue;
+            }
+            let by = match after.get(plane.as_str()) {
+                Some(by) => *by,
+                None if *plane == stars || plane.starts_with(&format!("{stars}@")) => stars_gain,
+                // Any other plane is made from the channel's last state.
+                None => last,
+            };
+            if by != 1.0 {
+                gains.insert(plane.clone(), by);
+            }
+        }
+        gains
     }
 }
 
@@ -2118,6 +2181,7 @@ impl RegisteredChannels {
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),
+            fits: BTreeMap::new(),
         }
     }
 }
@@ -2142,6 +2206,7 @@ mod tests {
             states: BTreeMap::new(),
             starless: BTreeMap::new(),
             strengths: BTreeMap::new(),
+            fits: BTreeMap::new(),
         }
     }
 

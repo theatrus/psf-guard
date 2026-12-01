@@ -63,9 +63,10 @@
   inputs combine while linear without one tinting the picture. The fit
   reads the sky and extended light and ignores stars that differ between
   the inputs. It has no settings, and the picture is prepared again when
-  you add, remove or switch it. A Linear fit sets the balance between the
-  inputs by their levels, which is a different balance from the one Color
-  calibration measures from star colors: use one or the other.
+  you add, remove or switch it. With Color calibration on, calibration adjusts after the
+  fit: the colors are the ones calibration measures from the stars, and
+  the fit still levels the inputs' skies. Without Color calibration, as
+  with narrowband lines, the fit sets the balance between the inputs.
 
 - In PSF Studio, an input takes every adjustment a layer takes. Select an
   input, or stars, and choose **Adjustment**: Tone and color, Tone curve,

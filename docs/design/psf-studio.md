@@ -3707,10 +3707,15 @@ choice a person can make:
   (M 27): noise in the channel being fitted flattens a least-squares line.
   The fit is PSF Guard's own until it has settled; it belongs in Seiza.
 
-The switch does not add a Linear fit, because a fit sets the balance
-between red, green and blue by their levels, which is not the balance
-Color calibration measures. How the two interact when both are on has not
-been checked.
+Color calibration adjusts after the fit. It measures red, green and blue
+on the stacks, which have their stars, and its gain for a channel is what
+that channel's light becomes, as stacked. A Linear fit multiplied the
+channel's states from its step on by a gain of its own, so
+`RegisteredChannels::scale_channel` multiplies those states by
+calibration's gain over the fit's (`fitted_gains`): the fit's gain is
+taken back out and its offset, which levels the sky, stays. With both on,
+the colors are calibration's. The switch does not add a Linear fit; a
+person adds it from **Step**.
 
 **One way to add, scope and show a step (2026-12-01).** A document keeps a
 step in three forms: a step of the inputs with a band, a layer's own step,
