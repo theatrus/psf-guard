@@ -46,9 +46,9 @@ pub enum Row {
     /// the stars or the line a tool took out of an input, what the tool
     /// took out. The bottom row of the input's group.
     InputStack(String),
-    /// A step, as it applies to one input. A step of a group of inputs is
-    /// listed once, under the group's row, with `channel` its first input
-    /// in the picture: its place is that input after the step.
+    /// A step, as it applies to one input. A step of a group of inputs or
+    /// of every input is listed under each input it runs on, at its place
+    /// in the order that input's steps run.
     InputStep { channel: String, step: Uuid },
     /// The head of a group of inputs that the tree nests its members under:
     /// a color group such as red, green and blue, or the stars a star
@@ -125,6 +125,9 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
         .flat_map(|stage| {
             let steps = &document.stage(stage).steps;
             steps.iter().filter_map(move |step| match &step.band {
+                // A setting of PSF Guard's color previews that Studio keeps
+                // for them and does not act on is no step of an input.
+                _ if step.kind.name() == super::flow_operations::FOLLOW_CHANNELS => None,
                 // A group's tools and deconvolutions belong to the group's
                 // inputs, and so do its adjustments after the stretch. The
                 // stars of a color group are a group of their own.
@@ -710,31 +713,10 @@ pub fn nesting_group(document: &Document, channel: &str) -> Option<(String, Vec<
     (present.len() >= 2).then_some((band, present))
 }
 
-/// The steps the tree lists under `channel` itself, in the order they run:
-/// [`input_steps`] without the steps of the group it is nested in, which
-/// the group's row lists.
-pub fn own_input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
-    let group = nesting_group(document, channel).map(|(band, _)| band);
-    input_steps(document, channel)
-        .into_iter()
-        .filter(|step| {
-            group
-                .as_deref()
-                .is_none_or(|band| !is_step_of_band(document, step.id, band))
-        })
-        .collect()
-}
-
-/// Whether the step `id` applies to the group of inputs `band`.
-fn is_step_of_band(document: &Document, id: Uuid, band: &str) -> bool {
-    document
-        .step(id)
-        .is_some_and(|(_, step)| step.band.as_deref() == Some(band))
-}
-
-/// Pushes the rows of one input: its head and, when it is open, its steps
-/// with the last to run on top and its stack. In a group, `group` is the
-/// group's band, and the group's own steps are left to the group's rows.
+/// Pushes the rows of one input: its head and, when it is open, every
+/// step that runs on it with the last to run on top, then its stack. A
+/// step of its group or of every input is among them, at its place in the
+/// order the steps run.
 fn push_input(
     push: &mut impl FnMut(TreeSection, Row),
     document: &Document,
@@ -742,16 +724,12 @@ fn push_input(
     folds: &TreeFolds,
     section: TreeSection,
     channel: &str,
-    group: Option<&str>,
 ) {
     push(section, Row::Input(channel.to_string()));
     if !folds.input_is_open(channel, selected) {
         return;
     }
     for step in input_steps(document, channel).into_iter().rev() {
-        if group.is_some_and(|band| is_step_of_band(document, step.id, band)) {
-            continue;
-        }
         push(
             section,
             Row::InputStep {
@@ -841,49 +819,25 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
                 continue;
             }
             let Some((band, members)) = nesting_group(document, channel) else {
-                push_input(&mut push, document, selected, folds, section, channel, None);
+                push_input(&mut push, document, selected, folds, section, channel);
                 continue;
             };
-            // A group: its head, its own steps with the last to run on
-            // top, then each input of it with the steps that are its own.
+            // A group: its head, then each of its inputs. Each input lists
+            // every step that runs on it, the group's among them, in the
+            // order they run: a group's step is in each member's list.
             let first = members[0].clone();
             push(
                 section,
                 Row::InputGroup {
                     band: band.clone(),
-                    first: first.clone(),
+                    first,
                 },
             );
-            // A group's step selected under another of its inputs is listed
-            // under that input's name, so the selection is in the tree.
-            let under = match selected {
-                Row::InputStep { channel, .. } if members.contains(channel) => channel.clone(),
-                _ => first.clone(),
-            };
-            for step in input_steps(document, &first).into_iter().rev() {
-                if is_step_of_band(document, step.id, &band) {
-                    push(
-                        section,
-                        Row::InputStep {
-                            channel: under.clone(),
-                            step: step.id,
-                        },
-                    );
-                }
-            }
             for member in &members {
                 if let Some(member) = channels.iter().find(|known| *known == member) {
                     listed.insert(member.as_str());
                 }
-                push_input(
-                    &mut push,
-                    document,
-                    selected,
-                    folds,
-                    section,
-                    member,
-                    Some(&band),
-                );
+                push_input(&mut push, document, selected, folds, section, member);
             }
         }
     }

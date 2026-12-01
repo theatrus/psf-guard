@@ -1553,7 +1553,8 @@ fn an_adjustment_applies_to_a_layer_a_group_or_the_stack() {
     assert!(matches!(&own.kind, StepKind::Operation { settings, .. } if settings["amount"] == 0.7));
     assert_eq!(document.layers().len(), 5);
 
-    // A step that reads the whole picture beneath it is not one layer's.
+    // A step that reads more than a pixel can be one layer's too: the
+    // canvas draws it over that layer alone.
     let tone = StepRecord::new(StepKind::Operation {
         operation: "Tone".to_string(),
         accepts: crate::image_steps::Accepts::Display,
@@ -1563,9 +1564,8 @@ fn an_adjustment_applies_to_a_layer_a_group_or_the_stack() {
     document
         .insert_layer_above(None, adjustment_layer(tone))
         .unwrap();
-    let before = document.clone();
-    assert!(document
+    document
         .set_step_scope(tone_id, StepScope::Own(red))
-        .is_err());
-    assert_eq!(document.to_json(), before.to_json());
+        .unwrap();
+    assert_eq!(document.step_scope(tone_id), Some(StepScope::Own(red)));
 }

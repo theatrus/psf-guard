@@ -166,6 +166,12 @@ impl Studio {
         div().text_color(rgb(QUIET)).child("↳")
     }
 
+    /// The mark in front of a step that runs on other inputs as well: a
+    /// step of a group or of every input, which each of them lists.
+    fn linked_mark() -> gpui::Div {
+        div().text_color(rgb(QUIET)).child("⇉")
+    }
+
     /// A row's name, with a quiet line under it that says what the row
     /// applies to.
     pub(super) fn named(
@@ -265,8 +271,7 @@ impl Studio {
     /// with the mark that folds its steps and its stack away.
     fn input_row(&self, channel: &str, to_run: &[String], cx: &mut Context<Self>) -> AnyElement {
         let index = self.channel_index(channel);
-        // In a group, the steps listed under the input itself.
-        let steps = crate::studio_model::own_input_steps(&self.document, channel).len();
+        let steps = input_steps(&self.document, channel).len();
         // An input's steps are folded away until a person opens them or
         // selects one, so the layers stay in sight.
         let folded = !self.folds.input_is_open(channel, &self.selected);
@@ -357,7 +362,11 @@ impl Studio {
         let drop = self.input_step_drop(channel, id);
         Some(
             self.tree_row(("input-step", key), row, indent, cx)
-                .child(Self::child_mark())
+                .child(if listed[at].shared {
+                    Self::linked_mark()
+                } else {
+                    Self::child_mark()
+                })
                 .child(Self::named(
                     step.kind.name().to_string(),
                     self.step_words(stage, step, applies_to),
@@ -1410,6 +1419,27 @@ impl Studio {
     /// made by the tool. With no input of the section selected, a note says
     /// to select one.
     fn input_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
+        let row = self.input_step_add_row(section, cx);
+        if section != TreeSection::Inputs {
+            return row;
+        }
+        // A new input, beside what is added to the selected one.
+        div().flex().flex_col().gap_1().child(row).child(
+            div().flex().child(
+                Self::button("Add input from a file…", "inputs-add-file", false)
+                    .tooltip(super::top_bar::tip(
+                        "Add input from a file",
+                        "Adds a stack file to the picture as a new input. Its channel is read from the file's FILTER header or its name, such as M42_Ha.fits. The picture is prepared again with it, and keeps its layers and steps.",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pick_input_file(cx);
+                        cx.stop_propagation();
+                    })),
+            ),
+        )
+    }
+
+    fn input_step_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
         let stars = section == TreeSection::Stars;
         // A group's row adds to the group's first input, which offers the
         // group's choices too.
@@ -1556,6 +1586,112 @@ impl Studio {
             .children(self.menu_picks(&adjustment_menu, adjustments))
             .children(takes_tools.then(|| self.menu_picks(&tool_menu, tools)).flatten())
             .children(self.menu_picks(&step_menu, steps))
+    }
+
+    /// Asks for a stack file, then adds it to the picture as a new input.
+    fn pick_input_file(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add input".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(file) = files.into_iter().next() {
+                    this.add_input_file(file);
+                    this.refresh_canvas();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Adds the stack `file` to the open picture as a new input: its
+    /// channel is read from its FILTER header or its name, the document
+    /// gets the input with a stretch, and the picture is prepared again
+    /// with the file among its stacks. The picture keeps its layers and
+    /// steps; the new input is shown once a layer is given it. Returns
+    /// whether the run that prepares the picture started.
+    pub(super) fn add_input_file(&mut self, file: std::path::PathBuf) -> bool {
+        use psf_studio_core::prepare::{channel_of_file, osc_origins, picture_files};
+        let Some(store) = self.store_path().map(std::path::Path::to_path_buf) else {
+            self.say("Not added: no picture is open");
+            return false;
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        let Some(mut files) = picture_files(&folder) else {
+            self.say("Not added: this picture's stacks come from a PSF Guard server. Add the stack to the target's build in PSF Guard, then open the target again.");
+            return false;
+        };
+        if self.is_running() {
+            self.say("Not added: wait for the run under way to end, then add the input");
+            return false;
+        }
+        // A stack of three planes is one-shot color.
+        if psf_studio_core::osc::planes(&file).is_ok_and(|planes| planes == 3) {
+            self.say("Not added: a one-shot-color stack is several channels. Open it as a picture of its own.");
+            return false;
+        }
+        let role = match channel_of_file(&file) {
+            Ok(role) => role,
+            Err(why) => {
+                self.say(&format!(
+                    "Not added: {why:#}. Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header."
+                ));
+                return false;
+            }
+        };
+        let Ok(channel) = psf_studio_core::color::role_name(role) else {
+            self.say("Not added: the file's filter is not one a picture takes");
+            return false;
+        };
+        if self.document.channels().contains(&channel) {
+            self.say(&format!(
+                "Not added: the picture already has a {} input",
+                channel_label(&channel)
+            ));
+            return false;
+        }
+        let source = StepRecord::new(StepKind::Operation {
+            operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: serde_json::json!({}),
+        })
+        .for_band(&channel);
+        if let Err(why) = self
+            .document
+            .insert_step(StageKind::Sources, usize::MAX, source)
+        {
+            self.say(&format!("Not added: {why}"));
+            return false;
+        }
+        self.add_input_stretch(&channel);
+        self.selected = Row::Input(channel);
+        // The run reads the document from its file.
+        if let Err(why) = self.save_document_now() {
+            self.say(&format!("Not added: the picture was not saved: {why}"));
+            return false;
+        }
+        files.push(file);
+        // The picture's one-shot-color stacks keep their modes.
+        let modes: std::collections::BTreeMap<_, _> = osc_origins(&folder)
+            .into_iter()
+            .map(|origin| (origin.file, origin.split.mode))
+            .collect();
+        let splits = files
+            .iter()
+            .map(|file| super::open::split_of_file(file, &modes))
+            .collect();
+        let name = store
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.prepare_files_here(&name, files, splits)
     }
 
     /// Gives the input `channel` the adjustment `name` after its last

@@ -283,7 +283,7 @@ fn the_stars_take_tools_as_any_input_does_and_a_stretch_has_no_scope() {
 }
 
 #[test]
-fn the_tree_nests_a_groups_inputs_under_the_group_with_its_steps() {
+fn the_tree_nests_a_groups_inputs_and_lists_its_steps_in_each_in_run_order() {
     let mut document = document();
     let exposure = operation("Exposure", Accepts::Display).for_band("rgb@stars");
     let group_step = exposure.id;
@@ -311,41 +311,33 @@ fn the_tree_nests_a_groups_inputs_under_the_group_with_its_steps() {
         band: "rgb@stars".to_string(),
         first: "red@stars".to_string(),
     };
+    // The group's step is in each member's list, at its place in the order
+    // that input's steps run: here before green's own Curves.
+    let step = |channel: &str, step| Row::InputStep {
+        channel: channel.to_string(),
+        step,
+    };
     assert_eq!(
         rows,
         [
             (group.clone(), 0),
-            (
-                Row::InputStep {
-                    channel: "red@stars".to_string(),
-                    step: group_step
-                },
-                1
-            ),
             (Row::Input("red@stars".to_string()), 1),
             (Row::Input("green@stars".to_string()), 1),
-            (
-                Row::InputStep {
-                    channel: "green@stars".to_string(),
-                    step: own_step
-                },
-                2
-            ),
+            (step("green@stars", own_step), 2),
+            (step("green@stars", group_step), 2),
             (Row::InputStack("green@stars".to_string()), 2),
             (Row::Input("blue@stars".to_string()), 1),
         ]
     );
     assert_eq!(group.name(&document).unwrap(), "R stars, G stars, B stars");
-    assert_eq!(group.words(&document), "group of 3 inputs · 1 step");
+    assert_eq!(group.words(&document), "group of 3 inputs · 1 shared step");
     assert_eq!(
         Row::Input("green@stars".to_string()).words(&document),
-        "1 step"
+        "2 steps"
     );
-    // A group's step selected under another of its inputs is listed there.
-    let selected = Row::InputStep {
-        channel: "blue@stars".to_string(),
-        step: group_step,
-    };
+    // An input lists it once it is open, as blue's stars are when the step
+    // is selected under them.
+    let selected = step("blue@stars", group_step);
     assert!(tree_rows(&document, &selected, &folds)
         .iter()
         .any(|listed| listed.row == selected));

@@ -106,8 +106,8 @@ pub use palette::{
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
 pub use place::{
-    input_steps, nesting_group, own_input_steps, panes, tree_rows, InputStep, Place, Row, Split,
-    StretchShown, TreeFolds, TreeRow, TreeSection,
+    input_steps, nesting_group, panes, tree_rows, InputStep, Place, Row, Split, StretchShown,
+    TreeFolds, TreeRow, TreeSection,
 };
 pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, RECIPES};
 pub use row_text::{

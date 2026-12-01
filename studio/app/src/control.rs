@@ -622,6 +622,12 @@ impl Studio {
             },
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
+            // Adds a stack file to the open picture as a new input, as Add
+            // input from a file does.
+            "add_input_file" => match params["path"].as_str() {
+                Some(path) => Ok(json!({ "started": self.add_input_file(path.into()) })),
+                None => Err("`path` is needed".to_string()),
+            },
             "add_tool" => match (params["band"].as_str(), params["provider"].as_str()) {
                 (Some(band), Some(provider)) => {
                     let tool = json!({

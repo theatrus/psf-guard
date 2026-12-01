@@ -261,7 +261,8 @@ fn the_server_renders_a_full_document_as_render_document_does() {
     let server = Server::new(Tools::None);
     let (document, shared, masked) = full_document(&server);
     let id = server.save(&document);
-    let linear = document.stage(StageKind::Linear).steps[0].id;
+    // Ha's first step, as the tree lists it.
+    let linear = psf_studio_core::studio::input_steps(&document, "ha")[0].id;
     let places = [
         Place::Final,
         Place::Input {

@@ -1988,6 +1988,31 @@ fn a_layers_own_tone_changes_that_layer_alone() {
     );
 }
 
+/// A white balance layer given to a group becomes the group's own step,
+/// as a saturation does, and is drawn: it changes what the group's members
+/// make together.
+#[test]
+fn a_white_balance_can_be_a_groups_own_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let bottom = document.layers()[0].id;
+    let group = document.group_layer(bottom).unwrap();
+    let before = render(&document, &store, &Place::Final);
+    let balance = picture_step("White balance", json!({ "temperature": 0.8 }));
+    let step = balance.id;
+    let layer = document.add_picture_step(balance);
+    let attached = document.attach_adjustment(layer, group).unwrap();
+    assert_eq!(attached, step);
+    assert_eq!(document.layer_of_step(step), Some(group));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    assert!(!close(at(&before, x, y), at(&after, x, y), 1e-4));
+}
+
 /// An adjustment of a color group, after the stretch, changes each of the
 /// group's inputs.
 #[test]

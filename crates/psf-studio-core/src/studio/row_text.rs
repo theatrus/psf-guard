@@ -9,7 +9,7 @@ use super::controls::{RANGE_BRIGHTEST, STRETCHES};
 use super::flow::is_tool_step;
 use super::input_scope::input_group_members;
 use super::palette::{channel_label, stack_label};
-use super::place::{input_steps, nesting_group, own_input_steps, Row};
+use super::place::{input_steps, nesting_group, Row};
 use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StageKind, StepRecord};
 use uuid::Uuid;
 
@@ -238,11 +238,13 @@ impl Row {
                 .find(|mask| mask.layer == *id)
                 .map(|mask| mask.made_of().join(" · "))
                 .unwrap_or_default(),
-            Row::Input(channel) => counted(own_input_steps(document, channel).len(), "step"),
+            Row::Input(channel) => counted(input_steps(document, channel).len(), "step"),
             Row::InputGroup { band, first } => {
                 let members =
                     nesting_group(document, first).map_or(0, |(_, members)| members.len());
-                let steps = input_steps(document, first)
+                // The steps that apply to the group as a whole, which each
+                // of its inputs lists.
+                let shared = input_steps(document, first)
                     .iter()
                     .filter(|step| {
                         document
@@ -253,7 +255,7 @@ impl Row {
                 format!(
                     "group of {} · {}",
                     counted(members, "input"),
-                    counted(steps, "step")
+                    counted(shared, "shared step")
                 )
             }
             Row::InputStep { channel, step } => document
@@ -278,19 +280,7 @@ impl Row {
             Row::InputGroup { .. } => 0,
             Row::Input(channel) => input_depth(channel),
             Row::InputStack(channel) => input_depth(channel) + 1,
-            // A group's step is listed under the group, beside its inputs;
-            // an input's own step under the input.
-            Row::InputStep { channel, step } => {
-                let group = nesting_group(document, channel).map(|(band, _)| band);
-                let of_group = document
-                    .step(*step)
-                    .is_some_and(|(_, step)| step.band.is_some() && step.band == group);
-                if of_group {
-                    1
-                } else {
-                    input_depth(channel) + 1
-                }
-            }
+            Row::InputStep { channel, .. } => input_depth(channel) + 1,
             Row::Layer(id) => document.ancestors(*id).len(),
             Row::LayerStep { layer, .. } => document.ancestors(*layer).len() + 1,
             _ => 0,

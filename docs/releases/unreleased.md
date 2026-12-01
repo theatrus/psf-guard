@@ -26,9 +26,10 @@
   stack to one layer alone, all of its group, the layers beneath it in its
   group, or every layer beneath it in the stack. Select the step, its
   adjustment layer, or a Tone or tool layer, and choose under **Applies
-  to**; the step keeps its settings and mask. Tone and other steps that
-  read the whole picture beneath them can move only between the group and
-  the stack.
+  to**; the step keeps its settings and mask. Every adjustment takes
+  all four: white balance, Tone and color, the Tone curve and the others
+  that read more than one pixel can be one layer's or one group's own, as
+  Saturation can, and dragging one onto a layer or a group nests it there.
 
 - In PSF Studio, inputs and stars take the same adjustments and tools as
   layers, and each applies where you choose. Exposure, Curves, Saturation
@@ -39,10 +40,24 @@
   combined into one color image; a tool for every input runs on each one
   alone. The step menu, opened with a right click on a step, offers the
   same choices for every step. The Inputs and Stars sections nest each
-  group's inputs under the group's row, with the steps for the whole group
-  right under it and each input's own steps under that input. A line with
+  group's inputs under the group's row. Each input lists every step that
+  runs on it, in the order the steps run, with the last on top. A step
+  shared with other inputs is marked with ⇉ and says which inputs it
+  applies to, so its place among the input's own steps is in view. A line with
   its continuum subtracted takes adjustments but not tools; put the tool
   on its input instead.
+
+- In PSF Studio, **Add input from a file…** in the Inputs section adds a
+  stack file to the open picture as a new input. Studio reads the channel
+  from the file's FILTER header or its name, such as `M42_Ha.fits`, and
+  prepares the picture again with it; the picture keeps its layers and
+  steps. Add a layer for the new input to show it. This works for a
+  picture opened from files. For a picture from a PSF Guard server, add
+  the stack to the target's build in PSF Guard.
+
+- PSF Studio no longer lists **Inputs follow their channel cards** under
+  each input. It is a setting of PSF Guard's color previews that Studio
+  keeps for them and does not act on.
 
 - In PSF Studio, painting a mask no longer starts the tools after every
   pause. While the mask brush or a gradient is in hand on a row with a

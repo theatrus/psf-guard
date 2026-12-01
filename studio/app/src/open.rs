@@ -244,7 +244,7 @@ impl Studio {
     /// thread of its own, and opens it when it is ready. `splits` gives,
     /// for each file that is a one-shot-color stack, how it is split.
     /// Returns whether the job started.
-    fn prepare_files_here(
+    pub(super) fn prepare_files_here(
         &mut self,
         name: &str,
         files: Vec<PathBuf>,
@@ -310,7 +310,10 @@ impl Studio {
 /// in the mode `modes` gives for it, or as its filter suggests. `None` for
 /// one channel's stack, and for a file that cannot be read, which preparing
 /// the picture reports.
-fn split_of_file(file: &std::path::Path, modes: &BTreeMap<PathBuf, OscMode>) -> Option<OscSplit> {
+pub(super) fn split_of_file(
+    file: &std::path::Path,
+    modes: &BTreeMap<PathBuf, OscMode>,
+) -> Option<OscSplit> {
     if psf_studio_core::osc::planes(file).ok()? != 3 {
         return None;
     }

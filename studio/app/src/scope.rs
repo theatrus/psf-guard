@@ -76,9 +76,8 @@ impl Studio {
     }
 
     /// One layer alone, all of its group, the layers beneath it in its
-    /// group, or every layer beneath it in the stack. A step that reads the
-    /// whole picture beneath it, such as Tone, is offered only the places
-    /// in the stack.
+    /// group, or every layer beneath it in the stack. Every operation is
+    /// offered all of them; a heal stays where it was painted.
     fn layer_scope_choices(&self, step: Uuid) -> Option<Choices> {
         let scope = self.document.step_scope(step)?;
         let (_, record) = self.document.step(step)?;

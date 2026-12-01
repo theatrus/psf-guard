@@ -1513,9 +1513,7 @@ impl Document {
             layer.id == adjustment && layer.source.adjustment_step().is_some_and(own_kind)
         });
         if !fits {
-            return Err(refuse(
-                "only an exposure, a curve, a saturation or a tool can be given to one layer",
-            ));
+            return Err(refuse("a heal cannot be given to another layer"));
         }
         let layer = self.remove_layer(adjustment).expect("the layer was found");
         let LayerSource::Adjust { mut step } = layer.source else {
@@ -2414,13 +2412,13 @@ pub enum StepScope {
     Beneath(Option<Uuid>),
 }
 
-/// Whether a layer can have `step` as its own: a step that changes one
-/// pixel at a time, or a processing tool. A step that reads the whole
-/// picture beneath it, such as an output stretch, stays a layer of the
-/// stack.
+/// Whether a layer or a group can have `step` as its own: any operation.
+/// An adjustment changes the layer a pixel at a time; a tool runs on it;
+/// a step that reads more than a pixel, such as white balance, Tone or an
+/// output stretch, is drawn over the layer alone, as a group of its own.
+/// A heal stays where it was painted.
 pub fn can_be_own(step: &StepRecord) -> bool {
-    ["Exposure", "Curves", "Saturation", "Green reduction"].contains(&step.kind.name())
-        || super::flow::is_tool_step(step)
+    matches!(step.kind, StepKind::Operation { .. })
 }
 
 /// The outermost of the groups around `group`, `group` among them, in

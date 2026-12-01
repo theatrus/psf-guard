@@ -2296,6 +2296,55 @@ fn scene_sampled_at(
                     shared_wanted.push((layers.len(), *mask, *inverted, name(found)));
                 }
                 let hidden_base = base.is_some_and(|base| !base.visible);
+                // The group's own steps that work on the whole image, such
+                // as white balance or Tone: each runs over what the
+                // members make together, inside the group, at its own
+                // opacity and within its own mask.
+                let own_step_layers: Vec<&StepRecord> = found.map_or(Vec::new(), |group| {
+                    group
+                        .steps
+                        .iter()
+                        .filter(|step| {
+                            planned.own_steps.contains(&step.id)
+                                && matches!(step.kind, StepKind::Operation { .. })
+                                && !crate::studio_model::is_tool_step(step)
+                                && is_step_layer(step)
+                        })
+                        .collect()
+                });
+                for step in own_step_layers {
+                    let mut holder = LayerRecord::new(
+                        step.kind.name(),
+                        crate::studio_model::LayerSource::Adjust { step: step.clone() },
+                    );
+                    holder.opacity = step.opacity;
+                    holder.mask = step.mask.clone();
+                    if sampled_at.is_none() && reads_samples(step) {
+                        sampled_at = Some(steps.len());
+                        stacked.clear();
+                    }
+                    let mut parts = StackParts {
+                        layers: &mut layers,
+                        layer_bands: &mut layer_bands,
+                        layer_stretches: &mut layer_stretches,
+                        heals: &mut heals,
+                        steps: &mut steps,
+                        stacked: &mut stacked,
+                    };
+                    push_step_layer(
+                        &mut parts,
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut stretches,
+                        StepContext {
+                            bands,
+                            picture_samples,
+                            chains,
+                        },
+                        &holder,
+                        step,
+                    );
+                }
                 layers.push(Layer {
                     mark: Mark::GroupEnd,
                     clip,
@@ -2391,6 +2440,48 @@ fn scene_sampled_at(
                             }),
                             matched: heal_match(matched),
                         });
+                    }
+                }
+                // Its own steps that work on the whole image run over the
+                // layer alone, as a group's do over the group.
+                if !stars {
+                    for step in made.steps.iter().filter(|step| {
+                        planned.own_steps.contains(&step.id)
+                            && matches!(step.kind, StepKind::Operation { .. })
+                            && !crate::studio_model::is_tool_step(step)
+                            && is_step_layer(step)
+                    }) {
+                        let mut holder = LayerRecord::new(
+                            step.kind.name(),
+                            crate::studio_model::LayerSource::Adjust { step: step.clone() },
+                        );
+                        holder.opacity = step.opacity;
+                        holder.mask = step.mask.clone();
+                        if sampled_at.is_none() && reads_samples(step) {
+                            sampled_at = Some(steps.len());
+                            stacked.clear();
+                        }
+                        let mut parts = StackParts {
+                            layers: &mut layers,
+                            layer_bands: &mut layer_bands,
+                            layer_stretches: &mut layer_stretches,
+                            heals: &mut heals,
+                            steps: &mut steps,
+                            stacked: &mut stacked,
+                        };
+                        push_step_layer(
+                            &mut parts,
+                            &mut omitted,
+                            &mut mask_for,
+                            &mut stretches,
+                            StepContext {
+                                bands,
+                                picture_samples,
+                                chains,
+                            },
+                            &holder,
+                            step,
+                        );
                     }
                 }
                 layers.push(Layer {

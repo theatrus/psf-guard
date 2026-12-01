@@ -3653,8 +3653,12 @@ places the step can go from where it is:
 - **Everything beneath**: a layer of the stack in no group, right above the
   outermost group it was in.
 
-A step that reads the whole picture beneath it, such as Tone or an output
-stretch, is offered only the last two (`can_be_own`). The step keeps its
+Every operation is offered all four (`can_be_own`): asked on 2026-12-01,
+"saturation can be dragged into a group in combine, but white balance
+doesn't nest like this - why?". A step that reads more than a pixel, such
+as white balance, Tone or an output stretch, is drawn over its layer or
+its group alone: the scene pushes it inside the group, before the group
+ends, as it wraps a layer with such a step in a group of its own. The step keeps its
 id, settings, mask and opacity; `Document::set_step_scope` makes each move
 from `detach_adjustment` and `attach_adjustment`.
 
@@ -3680,10 +3684,23 @@ the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
 The tree nests a group's inputs as it nests a group's layers
-(`nesting_group`, `Row::InputGroup`): the group's row, the steps that apply
-to the group right under it, then each input, indented, with the steps
-that are its own under it. A step's indent says what it applies to. A
-group of one input in the picture is not drawn as a group.
+(`nesting_group`, `Row::InputGroup`): the group's row, then each input,
+indented. Each input lists every step that runs on it, in the order they
+run, the group's and every input's among them, so position always means
+run order. A shared step is marked with ⇉ in place of ↳ and says what it
+applies to; selecting it under any input selects the one step. An earlier
+build listed a group's steps once, above its inputs, which read as if
+they ran after each input's stretch. A group of one input in the picture
+is not drawn as a group. **Inputs follow their channel cards**, a setting
+of PSF Guard's color previews that Studio only keeps, is no row.
+
+**Add input from a file…** in the Inputs section adds a stack file to a
+picture opened from files (`Studio::add_input_file`): the document gets a
+Channel stack step and a stretch for the file's channel, and the picture
+is prepared again from its files with the new one last, so the reference
+stack stays the same. A one-shot-color stack, a channel the picture
+already has, and a picture whose stacks come from a server are refused
+with the reason.
 
 A tool or a deconvolution runs on stars as on a stack. Preparing a store
 keeps the stars a star removal took out of each channel as a track of
