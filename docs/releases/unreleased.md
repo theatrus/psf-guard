@@ -34,8 +34,9 @@
   `BAYERPAT`.
 
 - In PSF Studio, you can reorder an input's steps, and the steps under
-  **Stars and lines**: drag a step onto another step of the same input, or
-  use **Move earlier** and **Move later**. Stretches now move among the
+  **Stars and lines**: drag a step above or below another step of the same
+  input, where a line shows the gap it will go in, or use **Move earlier**
+  and **Move later**. Stretches now move among the
   stretches too; before, only tools, deconvolution and background
   extraction could be moved, and only with the buttons. Every stretch still
   runs after an input's other steps.

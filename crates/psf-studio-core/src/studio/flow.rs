@@ -484,26 +484,53 @@ pub fn move_linear_step(
     }
 }
 
-/// Moves `step` to where `target` is among the steps listed for `channel`,
-/// as a drop onto `target`'s row does: `target` and the steps between move
-/// one place to make room. Both must be listed for `channel` in one stage.
-/// Returns whether the step moved.
-pub fn move_input_step_to(
+/// Where in its stage `step` goes when dropped beside `target` among the
+/// steps listed for `channel`: right after `target` in the order the steps
+/// run when `after`, else right before it. The tree lists the last step to
+/// run on top, so `after` is a drop in the gap above `target`'s row.
+///
+/// Returns `None` when the drop is refused or would change nothing: both
+/// steps must be listed for `channel` in one stage, and `step` must not
+/// already be in that place.
+pub fn input_step_drop_index(
+    document: &Document,
+    step: uuid::Uuid,
+    channel: &str,
+    target: uuid::Uuid,
+    after: bool,
+) -> Option<usize> {
+    if step == target {
+        return None;
+    }
+    let (stage, positions, here) = places_in_stage(document, step, channel)?;
+    let (target_stage, _, there) = places_in_stage(document, target, channel)?;
+    if stage != target_stage {
+        return None;
+    }
+    // Already next to `target` on that side.
+    if (after && here == there + 1) || (!after && here + 1 == there) {
+        return None;
+    }
+    // `move_step` takes the index in the stage once `step` is taken out.
+    let target_at = positions[there] - usize::from(positions[here] < positions[there]);
+    Some(target_at + usize::from(after))
+}
+
+/// Moves `step` beside `target` among the steps listed for `channel`, as a
+/// drop in the gap above or below `target`'s row does: right after `target`
+/// in the order the steps run when `after`, else right before it. See
+/// [`input_step_drop_index`]. Returns whether the step moved.
+pub fn move_input_step_beside(
     document: &mut Document,
     step: uuid::Uuid,
     channel: &str,
     target: uuid::Uuid,
+    after: bool,
 ) -> bool {
-    if step == target {
-        return false;
+    match input_step_drop_index(document, step, channel, target, after) {
+        Some(index) => document.move_step(step, index),
+        None => false,
     }
-    let (Some((stage, positions, _)), Some((target_stage, _, there))) = (
-        places_in_stage(document, step, channel),
-        places_in_stage(document, target, channel),
-    ) else {
-        return false;
-    };
-    stage == target_stage && document.move_step(step, positions[there])
 }
 
 /// The order of what tools do, as one chain runs them: sharpening, noise

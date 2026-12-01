@@ -1529,12 +1529,12 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
-    /// While a layer is dragged: the layer row under the pointer, and
-    /// whether the pointer is over its lower half, where a drop places the
-    /// dragged layer below it.
+    /// While a layer or an input's step is dragged: the row of that kind
+    /// under the pointer, and whether the pointer is over its lower half,
+    /// where a drop places the dragged row below it.
     drop_lower: Option<(uuid::Uuid, bool)>,
-    /// The layer being dragged while the pointer is over a layer's row,
-    /// for the mark of where it would go.
+    /// The layer or step being dragged while the pointer is over such a
+    /// row, for the mark of where it would go.
     drop_dragged: Option<uuid::Uuid>,
     /// The layer whose menu a right click opened, and where.
     layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,

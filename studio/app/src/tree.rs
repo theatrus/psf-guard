@@ -260,8 +260,8 @@ impl Studio {
         let key = self.channel_index(channel) * 64 + at;
         let label: SharedString = step.kind.name().to_string().into();
         let own = channel.to_string();
-        let over = channel.to_string();
         let target = channel.to_string();
+        let drop = self.input_step_drop(channel, id);
         Some(
             self.tree_row(("input-step", key), row, CHILD_INDENT, cx)
                 .child(Self::child_mark())
@@ -278,8 +278,9 @@ impl Studio {
                         this.document.set_step_enabled(id, !enabled);
                     },
                 ))
-                // Dragged onto another step of the same input, it takes that
-                // step's place in the order the steps run.
+                // Dragged beside another step of the same input, it goes in
+                // the gap above or below that step's row, by the half of the
+                // row the pointer is over; a line marks the gap.
                 .on_drag(
                     DragInputStep {
                         step: id,
@@ -287,20 +288,35 @@ impl Studio {
                     },
                     move |_, _, _, cx| cx.new(|_| DragLabel(label.clone())),
                 )
-                .drag_over::<DragInputStep>(move |style, dragged, _, _| {
-                    if dragged.channel == over && dragged.step != id {
-                        style.bg(rgb(SELECTED))
-                    } else {
-                        style
-                    }
-                })
+                .relative()
+                .when_some(drop, |row, place| row.child(Self::drop_line(place)))
+                .on_drag_move(cx.listener(
+                    move |this, event: &DragMoveEvent<DragInputStep>, _, cx| {
+                        let position = event.event.position;
+                        let over = event.bounds.contains(&position).then(|| {
+                            (
+                                id,
+                                position.y > event.bounds.center().y,
+                                event.drag(cx).step,
+                            )
+                        });
+                        this.mark_drop(id, over, cx);
+                    },
+                ))
                 .on_drop(cx.listener(move |this, dragged: &DragInputStep, _, cx| {
+                    // Below the row is before `id` in the order the steps run.
+                    let after = !this
+                        .drop_lower
+                        .take()
+                        .is_some_and(|(over, lower)| over == id && lower);
+                    this.drop_dragged = None;
                     if dragged.channel == target
-                        && crate::studio_model::move_input_step_to(
+                        && crate::studio_model::move_input_step_beside(
                             &mut this.document,
                             dragged.step,
                             &target,
                             id,
+                            after,
                         )
                     {
                         this.selected = Row::InputStep {
@@ -474,6 +490,63 @@ impl Studio {
                 DropPlace::Above
             },
         )
+    }
+
+    /// Where the input step being dragged would go if dropped on the row of
+    /// `target`, a step of `channel`, while the pointer is over that row:
+    /// above it or below it by the half of the row the pointer is over.
+    /// `None` when the drop would be refused or would change nothing.
+    fn input_step_drop(&self, channel: &str, target: Uuid) -> Option<DropPlace> {
+        let (over, lower) = self.drop_lower?;
+        let dragged = self.drop_dragged?;
+        if over != target {
+            return None;
+        }
+        // Above the row is after `target` in the order the steps run.
+        crate::studio_model::input_step_drop_index(&self.document, dragged, channel, target, !lower)
+            .map(|_| {
+                if lower {
+                    DropPlace::Below
+                } else {
+                    DropPlace::Above
+                }
+            })
+    }
+
+    /// The line in the gap above or below a row that marks where a dragged
+    /// row would go, as a child of that row (which must be `relative`).
+    fn drop_line(place: DropPlace) -> gpui::Div {
+        let line = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .h(px(2.0))
+            .rounded_sm()
+            .bg(rgb(DROP_LINE));
+        // In the middle of the gap between two rows.
+        if place == DropPlace::Below {
+            line.bottom(px(-GAP_TO_ROW))
+        } else {
+            line.top(px(-GAP_TO_ROW))
+        }
+    }
+
+    /// Records the row `row` the pointer is over during a drag, as `over`
+    /// gives it: the row, whether the pointer is over its lower half, and
+    /// what is dragged. `None` takes the mark away once the pointer leaves
+    /// the row that has it.
+    fn mark_drop(&mut self, row: Uuid, over: Option<(Uuid, bool, Uuid)>, cx: &mut Context<Self>) {
+        let was = self.drop_lower.zip(self.drop_dragged);
+        let now = match over {
+            Some((id, lower, dragged)) => Some(((id, lower), dragged)),
+            None if self.drop_lower.is_some_and(|(marked, _)| marked == row) => None,
+            None => was,
+        };
+        if now != was {
+            self.drop_lower = now.map(|(row, _)| row);
+            self.drop_dragged = now.map(|(_, dragged)| dragged);
+            cx.notify();
+        }
     }
 
     /// The menu a right click on a layer's row opens, at the pointer: what
@@ -693,21 +766,7 @@ impl Studio {
             .when(drop == Some(DropPlace::Into), |row| row.bg(rgb(SELECTED)))
             .when_some(
                 drop.filter(|place| *place != DropPlace::Into),
-                |row, place| {
-                    let line = div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.0))
-                        .rounded_sm()
-                        .bg(rgb(DROP_LINE));
-                    // In the middle of the gap between two rows.
-                    row.child(if place == DropPlace::Above {
-                        line.top(px(-GAP_TO_ROW))
-                    } else {
-                        line.bottom(px(-GAP_TO_ROW))
-                    })
-                },
+                |row, place| row.child(Self::drop_line(place)),
             )
             .drag_over::<DragStep>(|style, _, _, _| style.bg(rgb(SELECTED)))
             // Which half of the row the pointer is over, for the drop and
@@ -719,18 +778,7 @@ impl Studio {
                         .bounds
                         .contains(&position)
                         .then(|| (id, position.y > event.bounds.center().y, event.drag(cx).0));
-                    let was = this.drop_lower.zip(this.drop_dragged);
-                    let now = match over {
-                        Some((id, lower, dragged)) => Some(((id, lower), dragged)),
-                        // The pointer left this row: its mark goes.
-                        None if this.drop_lower.is_some_and(|(row, _)| row == id) => None,
-                        None => was,
-                    };
-                    if now != was {
-                        this.drop_lower = now.map(|(row, _)| row);
-                        this.drop_dragged = now.map(|(_, dragged)| dragged);
-                        cx.notify();
-                    }
+                    this.mark_drop(id, over, cx);
                 }),
             )
             // A right click opens the row's menu.
