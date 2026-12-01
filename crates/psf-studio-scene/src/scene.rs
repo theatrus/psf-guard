@@ -1200,7 +1200,7 @@ fn stretched_stars_planes(
     channel: &str,
     reduction: Option<f32>,
     asked: &mut LayerPlanes,
-) -> Option<(usize, Option<(usize, f32)>, Option<Transfer>)> {
+) -> Option<StarPlanes> {
     let colors = ["red", "green", "blue"];
     let pick = colors
         .iter()
@@ -1307,7 +1307,22 @@ fn stretched_stars_planes(
                 _ => None,
             })
         });
-    Some((plane, reduced, live.then(|| star_transfer(strength))))
+    Some(StarPlanes {
+        plane,
+        reduced,
+        live: live.then(|| star_transfer(strength)),
+    })
+}
+
+/// The planes a stars layer under the Star stretch is drawn from: see
+/// [`stretched_stars_planes`].
+struct StarPlanes {
+    /// The stars, stretched, or before the curve when `live` has it.
+    plane: usize,
+    /// The stars reduced, and how far toward them the layer blends.
+    reduced: Option<(usize, f32)>,
+    /// The curve the canvas applies to `plane` as it draws.
+    live: Option<Transfer>,
 }
 
 /// The Star stretch's curve at `amount` as a transfer of the plane of stars
@@ -2560,7 +2575,11 @@ fn scene_sampled_at(
         // Stretched stars are display samples already, or linear stars
         // that their row's own transfer stretches as the canvas draws.
         let (plane, blended, stretched_as, stages) = match stretched {
-            Some((stars, reduced, live)) => (
+            Some(StarPlanes {
+                plane: stars,
+                reduced,
+                live,
+            }) => (
                 stars,
                 reduced,
                 DISPLAY_ROW,
