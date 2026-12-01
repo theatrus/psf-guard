@@ -1555,7 +1555,7 @@ fn schema_entry(operation: &str) -> Value {
 pub fn control_schema() -> Value {
     let steps: serde_json::Map<String, Value> = STEP_OPERATIONS
         .iter()
-        .map(|(operation, _)| (operation.to_string(), schema_entry(operation)))
+        .map(|operation| (operation.name.to_string(), schema_entry(operation.name)))
         .collect();
     let addable: Vec<&str> = addable_picture_steps()
         .into_iter()
@@ -1651,7 +1651,7 @@ mod tests {
     /// why it has none.
     #[test]
     fn every_operation_has_controls_or_a_reason_for_none() {
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             match step_controls(operation) {
                 StepControls::Controls(controls) => {
                     assert!(!controls.is_empty(), "{operation}");
@@ -1689,7 +1689,7 @@ mod tests {
             picture_hdr: true,
             ..ControlContext::default()
         };
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             let settings = starting_settings(operation);
             for control in shown_controls(operation, &settings, &context) {
                 let Some((min, max)) = control.range() else {
@@ -2091,7 +2091,7 @@ mod tests {
     #[test]
     fn the_schema_lists_every_operation_and_the_steps_to_add() {
         let schema = control_schema();
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             let entry = &schema["steps"][operation];
             assert!(
                 entry["controls"].is_array() || entry["no_controls"].is_string(),

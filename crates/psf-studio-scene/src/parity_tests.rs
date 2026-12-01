@@ -6,7 +6,7 @@
 use crate::image_steps::Accepts;
 use crate::render::Rendered;
 use crate::render_tests::{bare, bytes, document, picture_step, render, sky, write_store};
-use crate::rendered::{Drawing, RENDERED};
+use crate::rendered::{rendered, Drawing};
 use crate::studio_model::InputName;
 use crate::studio_model::{
     adjustment_layer, flow_operations as op, starting_settings, step_operations as own, BlendMode,
@@ -265,7 +265,7 @@ fn each_drawn_operation_changes_the_picture() {
         std::fs::create_dir_all(&folder).unwrap();
         (inputs, store(&folder, inputs))
     });
-    for (operation, drawing) in RENDERED {
+    for (operation, drawing) in rendered() {
         if drawing != Drawing::Drawn {
             continue;
         }
@@ -966,7 +966,7 @@ fn the_document_with_everything_has_every_blend_mode() {
         );
     }
     // And each operation a render draws.
-    for (operation, drawing) in RENDERED {
+    for (operation, drawing) in rendered() {
         let used = document
             .stages()
             .iter()

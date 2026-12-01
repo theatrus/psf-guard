@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn the_step_controls_file_has_every_control_the_core_shows() {
         let file: Value = serde_json::from_str(&web_step_controls_text()).unwrap();
-        for (operation, _) in crate::studio::STEP_OPERATIONS {
+        for operation in crate::studio::STEP_OPERATIONS.map(|operation| operation.name) {
             for control in crate::studio::step_controls(operation).list() {
                 let listed = file["steps"][operation]["controls"]
                     .as_array()

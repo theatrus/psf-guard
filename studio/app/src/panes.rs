@@ -2255,7 +2255,10 @@ mod tests {
                 flow_operations::STAR_REMOVAL,
             ]);
         for name in added {
-            let Some((_, source)) = STEP_OPERATIONS.iter().find(|(listed, _)| *listed == name)
+            let Some(source) = STEP_OPERATIONS
+                .iter()
+                .find(|listed| listed.name == name)
+                .map(|listed| &listed.source)
             else {
                 panic!("{name} has no starting settings in the core crate");
             };
