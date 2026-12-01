@@ -518,7 +518,7 @@ fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
     assert!(!stars_follow_star_stretch(&document, "red"));
     let before = input_program(&document, "red");
 
-    document.add_star_stretch();
+    document.add_star_stretch("rgb@stars");
     for channel in ["red", "green", "blue"] {
         assert!(stars_follow_star_stretch(&document, channel));
     }

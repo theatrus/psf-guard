@@ -13,8 +13,8 @@ use super::panes::operation;
 use super::{Options, SliderId, Studio};
 use crate::image_steps::Accepts;
 use crate::studio_model::{
-    channel_label, color_group_of, flow_operations, BlendMode, LayerRecord, LayerSource, Row,
-    StageKind, StepKind, StepRecord,
+    channel_label, flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind,
+    StepRecord,
 };
 use gpui::{div, prelude::*, Context};
 use psf_studio_core::tools::host::LocalHost;
@@ -443,7 +443,7 @@ impl Studio {
         let together = (category == STARS)
             .then(|| self.stars_together(channel))
             .flatten();
-        let chain = match together {
+        let chain = match together.as_deref() {
             Some(band) => self.group_chain(band),
             None => self.chain(channel),
         };
@@ -454,7 +454,7 @@ impl Studio {
         if let Some(provider) = provider {
             chain.push(serde_json::json!({ "provider": provider, "parameters": {} }));
         }
-        match together {
+        match together.as_deref() {
             Some(band) => self.set_group_chain(band, chain),
             None => self.set_chain(channel, chain),
         }
@@ -555,17 +555,10 @@ impl Studio {
 
     // ---- star removal on a color group ----------------------------------
 
-    /// The color group an input belongs to, when the document has at least
-    /// two of the group's inputs: its band and those inputs.
-    fn group_of(&self, channel: &str) -> Option<(&'static str, Vec<String>)> {
-        let (band, inputs) = color_group_of(channel)?;
-        let present: Vec<String> = self
-            .document
-            .channels()
-            .into_iter()
-            .filter(|other| inputs.contains(&other.as_str()))
-            .collect();
-        (present.len() >= 2).then_some((band, present))
+    /// The group an input belongs to, when the document has at least two of
+    /// the group's inputs: its band and those inputs.
+    fn group_of(&self, channel: &str) -> Option<(String, Vec<String>)> {
+        crate::studio_model::nesting_group(&self.document, channel)
     }
 
     /// The inputs a group's step applies to, as a person reads them: "Ha,
@@ -587,9 +580,9 @@ impl Studio {
 
     /// The band of the group an input's stars are removed with, when they
     /// are removed with its group rather than on the input alone.
-    fn stars_together(&self, channel: &str) -> Option<&'static str> {
+    fn stars_together(&self, channel: &str) -> Option<String> {
         let (band, _) = self.group_of(channel)?;
-        self.group_chain(band)
+        self.group_chain(&band)
             .iter()
             .any(|step| self.is_of(Self::provider_of(step), STARS))
             .then_some(band)
@@ -624,21 +617,21 @@ impl Studio {
                 self.set_chain(input, chain);
             }
             let mut chain: Vec<_> = self
-                .group_chain(band)
+                .group_chain(&band)
                 .into_iter()
                 .filter(|step| !is_stars(self, step))
                 .collect();
             chain.push(tool);
-            self.set_group_chain(band, chain);
+            self.set_group_chain(&band, chain);
         } else {
             let (tools, rest): (Vec<_>, Vec<_>) = self
-                .group_chain(band)
+                .group_chain(&band)
                 .into_iter()
                 .partition(|step| is_stars(self, step));
             let Some(tool) = tools.into_iter().next() else {
                 return;
             };
-            self.set_group_chain(band, rest);
+            self.set_group_chain(&band, rest);
             for input in &inputs {
                 let mut chain: Vec<_> = self
                     .chain(input)
@@ -657,7 +650,7 @@ impl Studio {
         let mut chain = self.chain(channel);
         if let Some(band) = self.stars_together(channel) {
             chain.extend(
-                self.group_chain(band)
+                self.group_chain(&band)
                     .into_iter()
                     .filter(|step| self.is_of(Self::provider_of(step), STARS)),
             );
@@ -676,7 +669,7 @@ impl Studio {
         let together = self
             .stars_together(channel)
             .filter(|_| self.is_of(provider, STARS));
-        let mut chain = match together {
+        let mut chain = match together.as_deref() {
             Some(band) => self.group_chain(band),
             None => self.chain(channel),
         };
@@ -688,7 +681,7 @@ impl Studio {
                 step["parameters"][name] = value.clone();
             }
         }
-        match together {
+        match together.as_deref() {
             Some(band) => self.set_group_chain(band, chain),
             None => self.set_chain(channel, chain),
         }
@@ -1018,8 +1011,14 @@ impl Studio {
     }
 
     /// Takes the document as saved on disk: what a picture opened with.
+    /// A document that reading upgraded from an older form differs from
+    /// its file, so it is left to be saved at once.
     pub(super) fn document_is_saved(&mut self) {
-        self.tools.saved = self.document.to_json();
+        self.tools.saved = if std::mem::take(&mut self.document.upgraded).0 {
+            String::new()
+        } else {
+            self.document.to_json()
+        };
     }
 
     /// The open picture's store, if any.
@@ -2968,11 +2967,12 @@ mod tests {
                 .iter()
                 .any(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH);
             if !stretched {
-                let star_stretch = StepRecord::new(StepKind::Operation {
+                let mut star_stretch = StepRecord::new(StepKind::Operation {
                     operation: flow_operations::STAR_STRETCH.to_string(),
                     accepts: crate::image_steps::Accepts::Either,
                     settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
                 });
+                star_stretch.band = Some("rgb@stars".to_string());
                 document
                     .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
                     .unwrap();

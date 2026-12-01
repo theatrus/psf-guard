@@ -2,14 +2,14 @@
 //! together, or every input.
 //!
 //! A step's band says it ([`StepRecord::band`]): an input's name, a group's
-//! name, or none for every input. The groups are the color groups of
-//! stacks ([`COLOR_GROUPS`]) and, for each, the stars a star removal took
-//! out of its inputs, such as `rgb@stars` for the stars of red, green and
-//! blue. **Applies to** in PSF Studio's inspector moves a step among these
+//! name, or none for every input. The groups are the groups of channel
+//! stacks ([`stack_groups`]) and, for each, the inputs a tool made from its
+//! stacks, such as `rgb@stars` for the stars a star removal took out of red,
+//! green and blue. **Applies to** in PSF Studio's inspector moves a step among these
 //! with [`Document::set_input_step_scope`], as it moves a layer's step among
 //! a layer, a group and the stack ([`super::StepScope`]).
 
-use super::flow::{flow_operations as op, is_tool_step, COLOR_GROUPS};
+use super::flow::{flow_operations as op, is_tool_step};
 use super::{Document, StageKind, StepKind, StepRecord, StudioError, ADJUSTMENT_NAMES};
 use crate::image_steps::Accepts;
 use uuid::Uuid;
@@ -28,20 +28,41 @@ pub enum InputScope {
     Every,
 }
 
-/// The suffix of the name of the stars a star removal took out of an
-/// input, and of a group of such stars.
-const STARS: &str = "@stars";
+/// The groups of channel stacks: each group's band and its inputs, in the
+/// order a color image made of them holds them. This table is the one place
+/// that says which inputs go together; everything else asks
+/// [`input_group_members`] and [`input_group_of`].
+const STACK_GROUPS: [(&str, &[&str]); 2] = [
+    ("rgb", &["red", "green", "blue"]),
+    ("lines", &["sii", "ha", "oiii"]),
+];
+
+/// The suffixes of the names of inputs a tool made from another input: the
+/// stars a star removal took out of it, and its line with the continuum
+/// subtracted. Such inputs are grouped as the inputs they were made from
+/// are: `rgb@stars` is the stars of red, green and blue.
+const MADE_FROM: [&str; 2] = ["@stars", "@line"];
+
+/// `name` as the stack or group of stacks it is or was made from, and the
+/// suffix that says how it was made, empty for a stack.
+fn made_from(name: &str) -> (&str, &'static str) {
+    MADE_FROM
+        .iter()
+        .find_map(|suffix| Some((name.strip_suffix(suffix)?, *suffix)))
+        .unwrap_or((name, ""))
+}
+
+/// The groups of channel stacks, by band, with each one's inputs.
+pub fn stack_groups() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
+    STACK_GROUPS.iter().copied()
+}
 
 /// The inputs of the group named `band`, such as `red`, `green` and `blue`
 /// for `rgb`, or their stars for `rgb@stars`. `None` when `band` names no
 /// group.
 pub fn input_group_members(band: &str) -> Option<Vec<String>> {
-    let (group, suffix) = match band.strip_suffix(STARS) {
-        Some(group) => (group, STARS),
-        None => (band, ""),
-    };
-    COLOR_GROUPS
-        .iter()
+    let (group, suffix) = made_from(band);
+    stack_groups()
         .find(|(name, _)| *name == group)
         .map(|(_, members)| {
             members
@@ -52,14 +73,11 @@ pub fn input_group_members(band: &str) -> Option<Vec<String>> {
 }
 
 /// The group `channel` is in, by the group's band, with the group's
-/// inputs: a color group for an input of stacks, the stars of that group
-/// for the stars a star removal took out of one of its inputs.
+/// inputs: a group of stacks for a stack, and for an input a tool made from
+/// a stack, the group of the inputs made the same way from that group.
 pub fn input_group_of(channel: &str) -> Option<(String, Vec<String>)> {
-    let (input, suffix) = match channel.strip_suffix(STARS) {
-        Some(input) => (input, STARS),
-        None => (channel, ""),
-    };
-    let (group, _) = super::flow::color_group_of(input)?;
+    let (input, suffix) = made_from(channel);
+    let (group, _) = stack_groups().find(|(_, members)| members.contains(&input))?;
     let band = format!("{group}{suffix}");
     let members = input_group_members(&band)?;
     Some((band, members))
@@ -105,6 +123,8 @@ impl Document {
     ///   color image; one for every input runs on each input alone. A line
     ///   with its continuum subtracted takes none: it is made after the
     ///   tools run, from its input.
+    /// - A Star stretch takes the stars of one input, or of its group
+    ///   together, so each star keeps its color.
     /// - A stretch, a background extraction and the other steps that set
     ///   how an input is treated keep their own choice: an input's own step
     ///   takes the place of the one for every input.
@@ -112,12 +132,20 @@ impl Document {
         let Some((stage, record)) = self.step(step) else {
             return Vec::new();
         };
-        let group = input_group_of(channel).map(|(band, _)| InputScope::Group(band));
+        // A group the picture has one input of is that input.
+        let group = super::nesting_group(self, channel).map(|(band, _)| InputScope::Group(band));
         let alone = InputScope::Input(channel.to_string());
         if is_input_adjustment(stage, record) {
             let mut scopes = vec![alone];
             scopes.extend(group);
             scopes.push(InputScope::Every);
+            return scopes;
+        }
+        // A Star stretch stretches the stars of one input alone, or of its
+        // group together.
+        if record.kind.name() == op::STAR_STRETCH {
+            let mut scopes = vec![alone];
+            scopes.extend(group);
             return scopes;
         }
         // A line with its continuum subtracted is made after the tools run.

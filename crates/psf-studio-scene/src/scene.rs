@@ -1183,15 +1183,18 @@ fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMa
     }
 }
 
-/// The planes of the stars of red, green or blue stretched by the document's
-/// star stretch, and of them reduced by `reduction`, when the
-/// stars layer `channel` shows has them: worked out from the whole image,
+/// The planes of the stars `channel` stretched by the Star stretch that
+/// stretches them ([`star_stretch_step`]), and of them reduced by
+/// `reduction`, when the store has them: worked out from the whole image,
 /// so a plane not done yet is asked for in `asked` and the stars are drawn
-/// as their input is stretched until then. `None` for any other channel,
-/// with the star stretch off, or for a store that stretched its stars.
+/// as their input is stretched until then. `None` for a channel no enabled
+/// Star stretch stretches, or for a store that stretched its stars.
+///
+/// A Star stretch of a group stretches the stars of each of the group's
+/// inputs the store has over one range, so each star keeps its color.
 ///
 /// With no reduction and no HDR boost, the plane is the stars over the
-/// range of the three channels with them, before the curve, and the third
+/// range of those inputs with them, before the curve, and the third
 /// value is the curve as a transfer the canvas applies as it draws
 /// ([`star_transfer`]): a change of the Star stretch's amount then needs no
 /// plane worked out again. A reduction reads the stretched stars and the
@@ -1204,15 +1207,21 @@ fn stretched_stars_planes(
     reduction: Option<f32>,
     asked: &mut LayerPlanes,
 ) -> Option<StarPlanes> {
-    let colors = ["red", "green", "blue"];
-    let pick = colors
+    let step =
+        crate::studio_model::star_stretch_step(document, channel).filter(|step| step.enabled)?;
+    // The stars stretched together that the store has, with the input
+    // each was taken out of.
+    let members: Vec<(String, usize, usize)> = crate::studio_model::star_stretch_members(step)
+        .into_iter()
+        .filter_map(|stars| {
+            let input = stars.strip_suffix("@stars")?.to_string();
+            let (from, band) = (bands.band_of(&input)?, bands.band_of(&stars)?);
+            Some((input, from, band))
+        })
+        .collect();
+    let pick = members
         .iter()
-        .position(|color| crate::studio_model::stars_channel(color) == channel)?;
-    let step = document
-        .stage(StageKind::Stretch)
-        .steps
-        .iter()
-        .find(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH)?;
+        .position(|(input, _, _)| crate::studio_model::stars_channel(input) == channel)?;
     let strength = amount(step).clamp(0.0, 8.0);
     let reduced_wanted = reduction
         .map(reduction_milli)
@@ -1233,23 +1242,16 @@ fn stretched_stars_planes(
             )
         })
     });
-    let starless: Vec<usize> = colors
-        .iter()
-        .map(|color| bands.band_of(color))
-        .collect::<Option<_>>()?;
-    let stars: Vec<usize> = colors
-        .iter()
-        .map(|color| bands.band_of(&crate::studio_model::stars_channel(color)))
-        .collect::<Option<_>>()?;
+    let starless: Vec<usize> = members.iter().map(|(_, from, _)| *from).collect();
+    let stars: Vec<usize> = members.iter().map(|(_, _, band)| *band).collect();
     if stars.iter().any(|band| bands.is_display(*band)) {
         return None;
     }
     // Each channel as its star removal left it: the Linear steps up to and
     // including that one.
-    let states: Vec<BandState> = colors
+    let states: Vec<BandState> = members
         .iter()
-        .zip(&starless)
-        .map(|(color, band)| {
+        .map(|(color, band, _)| {
             let mut reached = Vec::new();
             for listed in crate::studio_model::input_steps(document, color) {
                 let Some((stage, step)) = document.step(listed.id) else {
@@ -2603,8 +2605,8 @@ fn scene_sampled_at(
         let (state, plane, blended, own_stages, display) =
             band_source(document, bands, band, channel, view_stretch, &mut omitted);
         states[band] = state;
-        // The stars of red, green and blue under the star stretch are drawn
-        // from the planes of them stretched, worked out from the whole
+        // Stars under a Star stretch are drawn from the planes of them
+        // stretched, worked out from the whole
         // image at the amount set, or from them reduced.
         // A pane of the stars alone draws them so too, once the view has
         // reached the Star stretch step, so the step shows in its own pane.
@@ -4655,11 +4657,12 @@ mod tests {
             flow_operations, input_steps, StageKind, StepKind, StepRecord, UpTo,
         };
         let mut document = flow_document(&["red".to_string(), "red@stars".to_string()]);
-        let star_stretch = StepRecord::new(StepKind::Operation {
+        let mut star_stretch = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Either,
             settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
         });
+        star_stretch.band = Some("red@stars".to_string());
         let id = star_stretch.id;
         document
             .insert_step(StageKind::Stretch, usize::MAX, star_stretch)

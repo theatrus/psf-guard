@@ -70,7 +70,9 @@ fn the_stars_of_a_color_group_are_a_group_of_their_own() {
         ))
     );
     assert_eq!(input_group_of("oiii").unwrap().0, "lines");
-    assert_eq!(input_group_of("ha@line"), None);
+    // So are the lines continuum subtraction made from a group's inputs.
+    assert_eq!(input_group_of("ha@line").unwrap().0, "lines@line");
+    assert_eq!(input_group_of("luminance"), None);
     assert!(is_input_group("rgb") && is_input_group("lines@stars"));
     assert!(!is_input_group("red") && !is_input_group("red@stars"));
 }
@@ -343,4 +345,76 @@ fn the_tree_nests_a_groups_inputs_and_lists_its_steps_in_each_in_run_order() {
         .any(|listed| listed.row == selected));
     // Ha is in no group with another input of the picture: not nested.
     assert_eq!(Row::Input("ha".to_string()).depth(&document), 0);
+}
+
+/// A Star stretch is a step of the stars it stretches: one input's, or a
+/// group's together. Any stars take one, and a document from before the
+/// step said whose stars it stretches keeps the stars of red, green and
+/// blue.
+#[test]
+fn a_star_stretch_is_a_step_of_the_stars_it_stretches() {
+    use crate::studio::{
+        flow_operations as op, input_steps, star_stretch_members, star_stretch_step,
+        stars_follow_star_stretch, tool_step,
+    };
+    let names = ["ha", "oiii", "ha@stars", "oiii@stars", "red", "red@stars"].map(String::from);
+    let mut document = crate::studio::document_from_color_setup(
+        "Stars",
+        &serde_json::json!({}),
+        &names.iter().map(String::as_str).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert!(star_stretch_step(&document, "ha@stars").is_none());
+    document.add_star_stretch("lines@stars");
+    let id = star_stretch_step(&document, "ha@stars").unwrap().id;
+    let listed = |document: &Document, channel: &str| {
+        input_steps(document, channel)
+            .iter()
+            .any(|step| step.id == id)
+    };
+    assert!(listed(&document, "ha@stars") && listed(&document, "oiii@stars"));
+    assert!(!listed(&document, "red@stars") && !listed(&document, "ha"));
+    assert_eq!(
+        star_stretch_members(star_stretch_step(&document, "oiii@stars").unwrap()),
+        ["sii@stars", "ha@stars", "oiii@stars"]
+    );
+    // The stars stay linear for it once a star removal takes them out.
+    assert!(!stars_follow_star_stretch(&document, "ha"));
+    let mut removal = tool_step(serde_json::json!({ "provider": "sxt" }));
+    assert_eq!(removal.kind.name(), op::STAR_REMOVAL);
+    removal.band = Some("ha".to_string());
+    document
+        .insert_step(StageKind::Linear, usize::MAX, removal)
+        .unwrap();
+    assert!(stars_follow_star_stretch(&document, "ha"));
+    assert!(!stars_follow_star_stretch(&document, "oiii"));
+
+    // Its scope is one input's stars or the group's, never every input.
+    assert_eq!(
+        document.input_scopes(id, "ha@stars"),
+        [
+            InputScope::Input("ha@stars".to_string()),
+            InputScope::Group("lines@stars".to_string())
+        ]
+    );
+    document
+        .set_input_step_scope(id, "ha@stars", InputScope::Input("ha@stars".to_string()))
+        .unwrap();
+    assert!(listed(&document, "ha@stars") && !listed(&document, "oiii@stars"));
+
+    // An older document's Star stretch had no band.
+    let mut older: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    let stretch = StageKind::Stretch as usize;
+    for step in older["stages"][stretch]["steps"].as_array_mut().unwrap() {
+        if step["id"] == id.to_string() {
+            step["band"] = serde_json::Value::Null;
+        }
+    }
+    let read = Document::from_json(&older.to_string()).unwrap();
+    // Reading upgraded it, so PSF Studio saves it in the new form; a
+    // document already in that form is left as its file has it.
+    assert!(read.upgraded.0);
+    assert!(!Document::from_json(&read.to_json()).unwrap().upgraded.0);
+    assert_eq!(read.step(id).unwrap().1.band.as_deref(), Some("rgb@stars"));
+    assert!(listed(&read, "red@stars") && !listed(&read, "ha@stars"));
 }

@@ -335,7 +335,7 @@ fn a_layer_that_leaves_its_part_is_not_replaced_by_another_palette() {
 
     // A recipe without RGB stars has no Star stretch step.
     let mut stars = document.clone();
-    stars.add_star_stretch();
+    stars.add_star_stretch("rgb@stars");
     assert!(stars.use_recipe(recipe("RGB"), &inputs));
     assert!(stars
         .stage(StageKind::Stretch)

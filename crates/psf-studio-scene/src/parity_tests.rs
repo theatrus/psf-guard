@@ -156,7 +156,7 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
         op::STAR_STRETCH => {
             document = bare(crate::render_tests::document(&COLOR_WITH_STARS));
             let end = document.stage(StageKind::Stretch).steps.len();
-            let mut step = crate::scene::operation(op::STAR_STRETCH, Accepts::Linear);
+            let mut step = crate::render_tests::rgb_star_stretch();
             let id = step.id;
             if let StepKind::Operation { settings, .. } = &mut step.kind {
                 settings["amount"] = json!(7.0);
@@ -430,7 +430,7 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         );
     }
     let end = document.stage(StageKind::Stretch).steps.len();
-    let mut star_stretch = crate::scene::operation(op::STAR_STRETCH, Accepts::Linear);
+    let mut star_stretch = crate::render_tests::rgb_star_stretch();
     if let StepKind::Operation { settings, .. } = &mut star_stretch.kind {
         settings["amount"] = json!(6.0);
     }

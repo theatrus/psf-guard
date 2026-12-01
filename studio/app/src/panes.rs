@@ -136,14 +136,51 @@ impl Studio {
         }
     }
 
-    /// The document's Star stretch step: its id, whether it is on, and its
-    /// amount. `None` when the document has none.
+    /// The stars the selected row is about: the stars of a selected input
+    /// or one of its steps, the stars a selected layer shows, or the first
+    /// stars a selected group of layers shows. `None` for any other row.
+    pub(super) fn selected_stars(&self) -> Option<String> {
+        let is_stars = |channel: &str| channel.ends_with("@stars");
+        match &self.selected {
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputStep { channel, .. }
+            | Row::InputGroup { first: channel, .. } => is_stars(channel).then(|| channel.clone()),
+            Row::Layer(id) | Row::LayerStep { layer: id, .. } | Row::LayerMask(id) => {
+                self.stars_shown_by(self.layer(*id)?)
+            }
+            Row::Mask(_) | Row::Combined | Row::Finish(_) | Row::Final => None,
+        }
+    }
+
+    /// The stars `layer` shows, or the first stars a group's members show.
+    pub(super) fn stars_shown_by(&self, layer: &LayerRecord) -> Option<String> {
+        let of = |layer: &LayerRecord| match &layer.source {
+            LayerSource::Band { band } if band.ends_with("@stars") => Some(band.clone()),
+            _ => None,
+        };
+        match layer.source {
+            LayerSource::Group => self.document.group_members(layer.id).find_map(of),
+            _ => of(layer),
+        }
+    }
+
+    /// The Star stretch step the selected row is about: the selected step
+    /// when it is one, or else the one that stretches the selected stars.
+    /// Its id, whether it is on, and its amount; `None` when there is none.
     pub(super) fn star_stretch(&self) -> Option<(Uuid, bool, f32)> {
-        self.document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        let selected = match &self.selected {
+            Row::InputStep { step, .. } => self
+                .document
+                .step(*step)
+                .map(|(_, step)| step)
+                .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH),
+            _ => None,
+        };
+        selected
+            .or_else(|| {
+                crate::studio_model::star_stretch_step(&self.document, &self.selected_stars()?)
+            })
             .map(|step| (step.id, step.enabled, amount(step).clamp(0.0, 8.0)))
     }
 
@@ -187,17 +224,25 @@ impl Studio {
         }
     }
 
-    /// Chooses how the stars of red, green and blue are stretched: by the
-    /// Star stretch, which the document gets when it has none, or without
-    /// it, each input's stars as their input or with a stretch of their
-    /// own. The store keeps the stars differently for the two, so the
+    /// Chooses how the selected stars are stretched: by a Star stretch,
+    /// which they get when they have none, or without it, each input's
+    /// stars as their input or with a stretch of their own. A new Star
+    /// stretch is for the stars of the whole group, so each star keeps its
+    /// color. The store keeps the stars differently for the two, so the
     /// tools need to run again after a change.
     pub(super) fn use_star_stretch(&mut self, on: bool) {
         match (self.star_stretch(), on) {
             (Some((id, enabled, _)), _) if enabled != on => {
                 self.document.set_step_enabled(id, on);
             }
-            (None, true) => self.document.add_star_stretch(),
+            (None, true) => {
+                let Some(stars) = self.selected_stars() else {
+                    return;
+                };
+                let band = crate::studio_model::nesting_group(&self.document, &stars)
+                    .map_or(stars, |(band, _)| band);
+                self.document.add_star_stretch(&band);
+            }
             _ => return,
         }
         // The store keeps the stars as stacked for the Star stretch and
@@ -609,15 +654,10 @@ impl Studio {
         if name != flow_operations::STAR_STRETCH {
             return place;
         }
-        // The stars of this input when they follow the Star stretch, and
-        // red's otherwise.
-        let input = channel.strip_suffix("@stars").unwrap_or(channel);
-        let stars = ["red", "green", "blue"]
-            .contains(&input)
-            .then_some(input)
-            .into_iter()
-            .chain(["red"])
-            .map(crate::studio_model::stars_channel)
+        // The stars the step is listed under, or else the first of the
+        // stars it stretches that the store has.
+        let stars = std::iter::once(channel.clone())
+            .chain(crate::studio_model::star_stretch_members(record))
             .find(|stars| self.band_info.band_of(stars).is_some());
         match stars {
             Some(channel) => Place::Input {

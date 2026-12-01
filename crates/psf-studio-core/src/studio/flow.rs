@@ -29,7 +29,7 @@ pub mod flow_operations {
     /// One processing tool that sharpens, by a provider such as RC-Astro's
     /// BlurXTerminator or Seiza's sharpen model. Its settings are one step of PSF Guard's tool
     /// chains: `{"provider": "bxt", "parameters": {...}}`. A tool step's
-    /// band is an input, or a color group ([`super::COLOR_GROUPS`]), whose
+    /// band is an input, or a group of inputs ([`super::stack_groups`]), whose
     /// registered inputs it runs on combined into one color image.
     pub const SHARPENING: &str = "Sharpening";
     /// One processing tool that reduces noise, such as RC-Astro's
@@ -242,19 +242,49 @@ pub fn calibration_settings(document: &Document) -> Value {
     }
 }
 
-/// Whether the stars a star removal takes out of `channel` are kept linear
-/// in the store, for PSF Studio to stretch with the document's Star stretch
-/// as it draws: `channel` is red, green or blue, an enabled Star stretch is
-/// in the document, and an enabled star removal changes the channel.
-/// Otherwise a channel stretched by the layered stretch has its stars
-/// stretched with it when the store is prepared.
-pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
-    ["red", "green", "blue"].contains(&channel)
-        && document
-            .stage(StageKind::Stretch)
-            .steps
+/// The Star stretch step that stretches the stars `stars`, such as
+/// `red@stars`: a Star stretch of those stars alone, or else one of their
+/// group, which stretches the group's stars together so each star keeps its
+/// color. An enabled step comes before a disabled one.
+pub fn star_stretch_step<'a>(document: &'a Document, stars: &str) -> Option<&'a StepRecord> {
+    let group = super::input_group_of(stars).map(|(group, _)| group);
+    let steps = &document.stage(StageKind::Stretch).steps;
+    let of = |band: &str| -> Vec<&'a StepRecord> {
+        steps
             .iter()
-            .any(|step| step.enabled && step.kind.name() == op::STAR_STRETCH)
+            .filter(|step| {
+                step.kind.name() == op::STAR_STRETCH && step.band.as_deref() == Some(band)
+            })
+            .collect()
+    };
+    let mut found = of(stars);
+    if let Some(group) = &group {
+        found.extend(of(group));
+    }
+    found
+        .iter()
+        .find(|step| step.enabled)
+        .or(found.first())
+        .copied()
+}
+
+/// The stars a Star stretch step stretches together, by their names: the
+/// stars its band names, or each of the group its band names.
+pub fn star_stretch_members(step: &StepRecord) -> Vec<String> {
+    match step.band.as_deref() {
+        Some(band) => super::input_group_members(band).unwrap_or_else(|| vec![band.to_string()]),
+        None => Vec::new(),
+    }
+}
+
+/// Whether the stars a star removal takes out of `channel` are kept linear
+/// in the store, for PSF Studio to stretch with a Star stretch as it draws:
+/// an enabled Star stretch stretches them ([`star_stretch_step`]), and an
+/// enabled star removal changes the channel. Otherwise a channel stretched
+/// by the layered stretch has its stars stretched with it when the store is
+/// prepared.
+pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
+    star_stretch_step(document, &stars_channel(channel)).is_some_and(|step| step.enabled)
         && document.stage(StageKind::Linear).steps.iter().any(|step| {
             step.enabled && step.kind.name() == op::STAR_REMOVAL && changes_input(step, channel)
         })
@@ -396,19 +426,17 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
 /// `channels`: red, green and blue when it has two of them, else the
 /// narrowband lines.
 fn color_tools_group(channels: &[String]) -> &'static str {
-    let present = |members: &[&str; 3]| {
+    let present = |members: &[&str]| {
         members
             .iter()
             .filter(|member| channels.iter().any(|channel| channel == *member))
             .count()
     };
-    match COLOR_GROUPS
-        .iter()
+    let mut groups = super::stack_groups();
+    let first = groups.next().map_or("rgb", |(group, _)| group);
+    super::stack_groups()
         .find(|(_, members)| present(members) >= 2)
-    {
-        Some((group, _)) => group,
-        None => COLOR_GROUPS[0].0,
-    }
+        .map_or(first, |(group, _)| group)
 }
 
 /// The tool steps one chain of PSF Guard's settings makes, in its order.
@@ -617,10 +645,9 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     if let Some(of) = band.strip_suffix("@stars") {
         let takes_out = |other: &str| {
             other == of
-                || color_group_of(of).is_some_and(|(group, _)| group == other)
-                || COLOR_GROUPS
-                    .iter()
-                    .any(|(group, members)| *group == of && members.contains(&other))
+                || super::input_group_of(of).is_some_and(|(group, _)| group == other)
+                || super::input_group_members(of)
+                    .is_some_and(|members| members.iter().any(|member| member == other))
         };
         return steps
             .iter()
@@ -630,11 +657,7 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
             .map_or(steps.len(), |at| at + 1);
     }
     // A group's tool follows its members' own tools.
-    let members: Vec<&str> = COLOR_GROUPS
-        .iter()
-        .find(|(group, _)| *group == band)
-        .map(|(_, members)| members.to_vec())
-        .unwrap_or_else(|| vec![band]);
+    let members = super::input_group_members(band).unwrap_or_else(|| vec![band.to_string()]);
     let after_members = steps
         .iter()
         .rposition(|step| {
@@ -642,7 +665,7 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
                 && step
                     .band
                     .as_deref()
-                    .is_some_and(|other| members.contains(&other))
+                    .is_some_and(|other| members.iter().any(|member| member == other))
         })
         .map(|at| at + 1);
     let background = steps
@@ -656,23 +679,6 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
             .position(|step| [op::EMISSION, op::COLOR_CALIBRATION].contains(&step.kind.name()))
             .unwrap_or(steps.len()),
     }
-}
-
-/// The groups whose inputs' tools can run together, as one color image:
-/// the band of the group's tools step and its inputs in the order the
-/// color image holds them. PSF Guard removes stars on each channel stack
-/// alone, so these steps are Studio's only.
-pub const COLOR_GROUPS: [(&str, [&str; 3]); 2] = [
-    ("rgb", ["red", "green", "blue"]),
-    ("lines", ["sii", "ha", "oiii"]),
-];
-
-/// The color group an input belongs to, if any.
-pub fn color_group_of(channel: &str) -> Option<(&'static str, [&'static str; 3])> {
-    COLOR_GROUPS
-        .iter()
-        .find(|(_, inputs)| inputs.contains(&channel))
-        .copied()
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a
@@ -979,17 +985,12 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
                 let tool = &value[crate::background_method::TOOL_KEY];
                 // Every input, one input, or each input of a color group.
                 let inputs = document.channels();
-                let group = step.band.as_deref().and_then(|band| {
-                    COLOR_GROUPS
-                        .iter()
-                        .find(|(group, _)| *group == band)
-                        .map(|(_, members)| *members)
-                });
+                let group = step.band.as_deref().and_then(super::input_group_members);
                 let bands: Vec<String> = match (&step.band, group) {
                     (None, _) => inputs,
                     (Some(_), Some(members)) => inputs
                         .into_iter()
-                        .filter(|input| members.contains(&input.as_str()))
+                        .filter(|input| members.contains(input))
                         .collect(),
                     (Some(band), None) => vec![band.clone()],
                 };
@@ -1037,7 +1038,7 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
             name if op::TOOLS.contains(&name) && step.band.is_none() => {}
             name if op::TOOLS.contains(&name) => {
                 let band = channel()?;
-                let group = COLOR_GROUPS.iter().any(|(group, _)| *group == band);
+                let group = super::stack_groups().any(|(group, _)| group == band);
                 if group && name == op::STAR_REMOVAL {
                     continue;
                 }

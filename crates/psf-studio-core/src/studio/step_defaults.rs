@@ -873,7 +873,7 @@ mod tests {
         let mut document =
             super::super::document_from_color_setup("New", &setup, &channels).unwrap();
         document.use_starting_stretch();
-        document.add_star_stretch();
+        document.add_star_stretch("rgb@stars");
         let layers = document
             .layers()
             .iter()

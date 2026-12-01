@@ -47,6 +47,18 @@
   its continuum subtracted takes adjustments but not tools; put the tool
   on its input instead.
 
+- In PSF Studio, **Star stretch** works on any stars, not only the stars of
+  R, G and B. Select a stars input and choose **Star stretch** under
+  **Stretch**. A new Star stretch applies to the stars of the whole group,
+  such as Ha, OIII and SII stars, and stretches them together so each star
+  keeps its color. To stretch one input's stars alone, select the Star
+  stretch step and choose that input under **Applies to**. Each group of
+  stars can have its own Star stretch with its own Amount. Your pictures
+  keep the Star stretch they have, on the R, G and B stars: PSF Studio
+  saves a picture in the new form when you open it. Lines with
+  their continuum subtracted are now a group too, so an adjustment can
+  apply to all of them.
+
 - In PSF Studio, **Add input from a file…** in the Inputs section adds a
   stack file to the open picture as a new input. Studio reads the channel
   from the file's FILTER header or its name, such as `M42_Ha.fits`, and

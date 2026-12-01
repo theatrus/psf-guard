@@ -668,11 +668,29 @@ pub struct Stage {
     pub junction: Junction,
 }
 
+/// Whether reading a document changed it from what its file holds
+/// ([`Document::upgraded`]). It says how the document was read, not what it
+/// holds, so two documents are equal whatever each one's is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Upgraded(pub bool);
+
+impl PartialEq for Upgraded {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// A processing attempt: six stages in a fixed order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     /// The format version the document was written with.
     pub version: u32,
+    /// Whether reading the document changed it from what its file holds:
+    /// a step of an older build took the form this build writes
+    /// ([`Self::from_json`]). PSF Studio saves such a document as soon as
+    /// it opens, so the file is upgraded without an edit. Not saved.
+    #[serde(skip)]
+    pub upgraded: Upgraded,
     /// The document's name.
     pub name: String,
     stages: Vec<Stage>,
@@ -798,6 +816,7 @@ impl Document {
     pub fn new(name: &str) -> Self {
         Self {
             version: DOCUMENT_VERSION,
+            upgraded: Upgraded(false),
             name: name.to_string(),
             stages: StageKind::ALL
                 .into_iter()
@@ -2369,6 +2388,17 @@ impl Document {
         self.stages[StageKind::Combine as usize].layers.push(layer);
     }
 
+    /// Gives a Star stretch step with no band the band it had by rule, for
+    /// a document from before the step said whose stars it stretches: the
+    /// stars of red, green and blue.
+    fn name_star_stretch_stars(&mut self) {
+        for step in &mut self.stages[StageKind::Stretch as usize].steps {
+            if step.kind.name() == super::flow_operations::STAR_STRETCH && step.band.is_none() {
+                step.band = Some("rgb@stars".to_string());
+            }
+        }
+    }
+
     /// The document as JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a document is always valid JSON")
@@ -2391,12 +2421,19 @@ impl Document {
                 "its stages are missing or out of order".to_string(),
             ));
         }
+        // Each change below takes what an older build wrote to the form
+        // this build writes. A document any of them changed says so, and is
+        // saved in the new form when it opens.
+        let read = document.clone();
         // A document from before each tool was a step of its own.
         super::flow::split_tool_chains(&mut document);
         // And from before the Finish stage was adjustment layers.
         document.adopt_adjustment_layers();
         // And from before a picture edited in another app was a file layer.
         document.adopt_edited_file();
+        // And from before a Star stretch said whose stars it stretches.
+        document.name_star_stretch_stars();
+        document.upgraded = Upgraded(document != read);
         Ok(document)
     }
 }

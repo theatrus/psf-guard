@@ -30,11 +30,13 @@ pub enum DerivedKind {
     /// drawn smaller about its center, with the stars found once from the
     /// brightest of the bands so the bands' colors keep.
     ReducedStars { pick: usize, amount_milli: u32 },
-    /// The stars of red, green or blue (`pick`), stretched as Seiza's RGB
-    /// star stretch does at `amount_milli` thousandths: each star sample
-    /// over the range of the three channels with their stars, then a
-    /// midtones curve. `bands` are red, green and blue as their star
-    /// removal left them, then their stars. Above 0, `reduced_milli`
+    /// The stars of one input (`pick`) of those a Star stretch stretches
+    /// together, stretched as Seiza's RGB star stretch does at
+    /// `amount_milli` thousandths: each star sample over the range of the
+    /// inputs with their stars, then a midtones curve. `bands` are the
+    /// inputs as their star removal left them, then the stars of each in
+    /// the same order: red, green and blue and their stars for the stars
+    /// of that group, or one input and its stars. Above 0, `reduced_milli`
     /// thousandths of Seiza's star reduction then draw the stretched stars
     /// smaller. In an HDR picture, `hdr` holds where the stars leave the
     /// curve for the headroom and how far above SDR white the brightest
@@ -317,8 +319,8 @@ impl DerivedPlane {
 }
 
 /// The stretched stars `key` names, from the store at full resolution: two
-/// passes, the first for the range of red, green and blue with their stars,
-/// the second for the stars stretched over it, as Seiza's RGB star stretch.
+/// passes, the first for the range of the inputs with their stars, the
+/// second for the stars stretched over it, as Seiza's RGB star stretch.
 /// What a plane of stretched stars is asked for: see
 /// [`DerivedKind::StretchedStars`].
 struct StarStretch {
@@ -328,8 +330,8 @@ struct StarStretch {
     hdr: Option<(u32, u32)>,
 }
 
-/// The Star stretch's curve of a star sample over the range of the three
-/// channels with their stars (0 to 1), at an amount of `amount_milli`
+/// The Star stretch's curve of a star sample over the range of the inputs
+/// with their stars (0 to 1), at an amount of `amount_milli`
 /// thousandths: Seiza's RGB star stretch, the midtones curve
 /// `g x / (1 + (g − 1) x)` with `g = 3^amount`, which is PixInsight's
 /// histogram transformation with its midtones at `1 / (1 + g)`.
@@ -378,6 +380,10 @@ pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f64) -
     (map, peak)
 }
 
+/// What a pass over the store is handed for each pixel: the pixel's place,
+/// the inputs with their stars, and their stars.
+type EachPixel<'a> = dyn FnMut(usize, &[f32], &[f32]) + 'a;
+
 fn stretched_stars(
     store: &StoreTiles,
     key: &DerivedKey,
@@ -391,12 +397,12 @@ fn stretched_stars(
     progress: &AtomicU32,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
-    let [red, green, blue, red_stars, green_stars, blue_stars] = reads else {
-        return Err("stretched stars read red, green and blue and their stars".to_string());
-    };
-    let (starless, stars) = ([red, green, blue], [red_stars, green_stars, blue_stars]);
-    if pick > 2 {
-        return Err("no such channel of stars".to_string());
+    if reads.is_empty() || !reads.len().is_multiple_of(2) {
+        return Err("stretched stars read each input and then the stars of each".to_string());
+    }
+    let (starless, stars) = reads.split_at(reads.len() / 2);
+    if pick >= stars.len() {
+        return Err("no such input of stars".to_string());
     }
     let level = store
         .full_level()
@@ -405,9 +411,10 @@ fn stretched_stars(
     let (width, height) = (shape.width, shape.height);
     let channels = store.bands();
     let strip = 256.min(height.max(1));
-    // Each pass reads the store in strips and hands each pixel's three
-    // channels with their stars, and their stars, to `each`.
-    let pass = |each: &mut dyn FnMut(usize, [f32; 3], [f32; 3]), part: u32| -> Result<(), String> {
+    // Each pass reads the store in strips and hands each pixel's inputs
+    // with their stars, and their stars, to `each`.
+    let pass = |each: &mut EachPixel, part: u32| -> Result<(), String> {
+        let (mut with, mut star) = (vec![0.0; stars.len()], vec![0.0; stars.len()]);
         let mut y = 0;
         while y < height {
             if stop() {
@@ -426,10 +433,11 @@ fn stretched_stars(
                 value
             };
             for pixel in 0..width * rows {
-                let star = stars.map(|read| value(read, pixel));
-                let with =
-                    std::array::from_fn(|channel| value(starless[channel], pixel) + star[channel]);
-                each(y * width + pixel, with, star);
+                for (channel, read) in stars.iter().enumerate() {
+                    star[channel] = value(read, pixel);
+                    with[channel] = value(&starless[channel], pixel) + star[channel];
+                }
+                each(y * width + pixel, &with, &star);
             }
             y += rows;
             progress.store(part * 400 + (400 * y / height) as u32, Ordering::Relaxed);
@@ -437,21 +445,21 @@ fn stretched_stars(
         Ok(())
     };
     let timing_start = std::time::Instant::now();
-    // The range of the three channels with their stars.
+    // The range of the inputs with their stars.
     let (mut floor, mut peak) = (f32::INFINITY, f32::NEG_INFINITY);
     pass(
         &mut |_, with, _| {
             if with.iter().all(|value| value.is_finite()) {
                 for value in with {
-                    floor = floor.min(value);
-                    peak = peak.max(value);
+                    floor = floor.min(*value);
+                    peak = peak.max(*value);
                 }
             }
         },
         0,
     )?;
     if !peak.is_finite() {
-        return Err("red, green and blue have no samples".to_string());
+        return Err("the inputs of the stars have no samples".to_string());
     }
     // As Seiza's RGB star stretch: a range of at least 1.
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
@@ -469,10 +477,9 @@ fn stretched_stars(
             if with.iter().any(|value| !value.is_finite()) {
                 return;
             }
-            let stretched = star.map(stretch);
-            values[at] = stretched[pick];
+            values[at] = stretch(star[pick]);
             if reduced {
-                brightest[at] = stretched.into_iter().fold(0.0, f32::max);
+                brightest[at] = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
             }
         },
         1,

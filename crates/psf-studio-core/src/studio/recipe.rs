@@ -380,7 +380,10 @@ impl Document {
                     .map(|name| (name.to_string(), stars_channel(name)))
                     .collect();
                 self.apply_palette_in(Some(group), rgb(), &stars);
-                self.add_star_stretch();
+                // The stars of the color inputs, stretched together.
+                let band = super::input_group_of(&stars_channel(COLOR[0]))
+                    .map_or_else(|| stars_channel(COLOR[0]), |(band, _)| band);
+                self.add_star_stretch(&band);
                 group
             }
             PartKind::Lines => {
@@ -410,24 +413,24 @@ impl Document {
         Some(group)
     }
 
-    /// Adds the Star stretch step, at the amount a new one starts with
-    /// ([`super::starting_settings`]), unless the
-    /// document has one. With it the stars of red, green and blue are one
-    /// linked display layer, as PSF Guard's RGB stars are.
-    pub fn add_star_stretch(&mut self) {
-        let has = self
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .any(|step| step.kind.name() == flow_operations::STAR_STRETCH);
+    /// Adds a Star stretch step for `band`, the stars of one input or of a
+    /// group such as `rgb@stars`, at the amount a new one starts with
+    /// ([`super::starting_settings`]), unless the document has one for that
+    /// band. With it a group's stars are one linked display layer, as PSF
+    /// Guard's RGB stars are.
+    pub fn add_star_stretch(&mut self, band: &str) {
+        let has = self.stage(StageKind::Stretch).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::STAR_STRETCH && step.band.as_deref() == Some(band)
+        });
         if has {
             return;
         }
-        let step = StepRecord::new(StepKind::Operation {
+        let mut step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Linear,
             settings: super::starting_settings(flow_operations::STAR_STRETCH),
         });
+        step.band = Some(band.to_string());
         // A step the stage refuses leaves the stars with their inputs'
         // stretch, which is what they had.
         let _ = self.insert_step(StageKind::Stretch, usize::MAX, step);

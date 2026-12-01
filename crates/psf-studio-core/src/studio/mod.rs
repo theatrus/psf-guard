@@ -88,15 +88,16 @@ pub use document::{
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
 pub use flow::{
-    adjustment_layer, calibration_settings, changes_input, color_group_of,
-    color_setup_from_document, document_from_color_setup, flow_operations, input_program,
-    input_step_drop_index, is_tool_step, move_input_step_beside, move_linear_step,
-    new_tool_step_index, split_tool_chains, stars_channel, stars_follow_star_stretch, stars_layer,
-    step_channel, stretched_channel, tool_of, tool_operation, tool_step, COLOR_GROUPS,
-    SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
+    adjustment_layer, calibration_settings, changes_input, color_setup_from_document,
+    document_from_color_setup, flow_operations, input_program, input_step_drop_index, is_tool_step,
+    move_input_step_beside, move_linear_step, new_tool_step_index, split_tool_chains,
+    star_stretch_members, star_stretch_step, stars_channel, stars_follow_star_stretch, stars_layer,
+    step_channel, stretched_channel, tool_of, tool_operation, tool_step, SHIFTED_PASS_KEY,
+    STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
 pub use input_scope::{
-    input_group_members, input_group_of, is_input_adjustment, is_input_group, InputScope,
+    input_group_members, input_group_of, is_input_adjustment, is_input_group, stack_groups,
+    InputScope,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};

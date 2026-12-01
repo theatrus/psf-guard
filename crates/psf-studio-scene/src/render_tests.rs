@@ -350,11 +350,7 @@ fn stars_layers_are_drawn_from_stretched_and_reduced_planes() {
     let mut document = bare(document(&names));
     let end = document.stage(StageKind::Stretch).steps.len();
     document
-        .insert_step(
-            StageKind::Stretch,
-            end,
-            crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear),
-        )
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
         .unwrap();
     let unreduced = render(&document, &store, &Place::Final);
     assert!(unreduced.not_drawn.is_empty(), "{:?}", unreduced.not_drawn);
@@ -409,11 +405,7 @@ fn the_star_stretch_takes_stars_into_the_headroom() {
     let mut document = bare(document(&names));
     let end = document.stage(StageKind::Stretch).steps.len();
     document
-        .insert_step(
-            StageKind::Stretch,
-            end,
-            crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear),
-        )
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
         .unwrap();
     let step = document
         .stage(StageKind::Stretch)
@@ -2070,4 +2062,63 @@ fn time_a_real_render() {
         started.elapsed(),
         rendered.not_drawn
     );
+}
+
+/// A Star stretch stretches the stars of any group together, over one
+/// range, or the stars of one input alone.
+#[test]
+fn a_star_stretch_takes_the_stars_of_any_group_or_of_one_input() {
+    use crate::derived::DerivedKind;
+    use crate::studio_model::InputScope;
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["ha", "oiii", "ha@stars", "oiii@stars"];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 2);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    // Each plane of stretched stars the picture waits for: which of the
+    // stars it is, and how many bands it reads.
+    let stretched = |document: &Document| -> Vec<(usize, usize)> {
+        let (_, bands) = crate::store_tiles::open_store(&store).unwrap();
+        let (mut scene, states) = crate::scene::scene(
+            document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        scene.stretches = std::sync::Arc::new(bands.stretches(&states).unwrap());
+        let mut found: Vec<(usize, usize)> = scene
+            .missing_planes()
+            .into_iter()
+            .filter_map(|key| match key.kind {
+                DerivedKind::StretchedStars { pick, .. } => Some((pick, key.bands.len())),
+                _ => None,
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    assert!(stretched(&document).is_empty());
+
+    let mut step = crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear);
+    step.band = Some("lines@stars".to_string());
+    let id = step.id;
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document.insert_step(StageKind::Stretch, end, step).unwrap();
+    // Both inputs and the stars of both, for each of the two.
+    assert_eq!(stretched(&document), [(0, 4), (1, 4)]);
+
+    document
+        .set_input_step_scope(id, "ha@stars", InputScope::Input("ha@stars".to_string()))
+        .unwrap();
+    assert_eq!(stretched(&document), [(0, 2)]);
+}
+
+/// A Star stretch step of the stars of red, green and blue together.
+pub(crate) fn rgb_star_stretch() -> crate::studio_model::StepRecord {
+    let mut step = crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear);
+    step.band = Some("rgb@stars".to_string());
+    step
 }

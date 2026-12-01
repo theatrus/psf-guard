@@ -3683,6 +3683,27 @@ stars. An adjustment for every input adds to each input's own adjustments,
 the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
+One table says which stacks go together (`STACK_GROUPS` in
+`studio/input_scope.rs`): red, green and blue, and the lines. Nothing else
+names an input to decide what it is grouped with: code asks
+`input_group_members`, `input_group_of` or `nesting_group`. An input a tool
+made from a stack is grouped as its stack is, whatever made it: `rgb@stars`
+is the stars of red, green and blue, and `lines@line` the lines with their
+continuum subtracted. A group of two members is a group; a tool that runs
+on a group's inputs combined repeats the last of two to fill a color
+image.
+
+A Star stretch is a step of the stars it stretches (2026-12-01): its band
+is one stars input, or a group of stars, whose stars it stretches over one
+range so each star keeps its color. Before, the step had no band and
+belonged by rule to the stars of red, green and blue; a document read with
+such a step gives it the band `rgb@stars`. `star_stretch_step` finds the
+step for some stars, an input's own before its group's, and
+`star_stretch_members` the stars a step stretches together. The plane of
+stretched stars reads those inputs and their stars, however many there
+are. **Applies to** on the step chooses one input's stars or the group's;
+it is never for every input.
+
 The tree nests a group's inputs as it nests a group's layers
 (`nesting_group`, `Row::InputGroup`): the group's row, then each input,
 indented. Each input lists every step that runs on it, in the order they

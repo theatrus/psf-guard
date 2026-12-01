@@ -1605,11 +1605,8 @@ pub fn linear_steps<T: DeserializeOwned>(
     // A band's stacks: the input's, or each of a color group's that the
     // document has.
     let members_of = |band: &str| -> Vec<StackColorRole> {
-        match crate::studio::COLOR_GROUPS
-            .iter()
-            .find(|(group, _)| *group == band)
-        {
-            Some((_, members)) => members
+        match crate::studio::input_group_members(band) {
+            Some(members) => members
                 .iter()
                 .filter_map(|member| role_of(member))
                 .collect(),

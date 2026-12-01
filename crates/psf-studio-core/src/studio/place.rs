@@ -143,13 +143,6 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
                         shared: true,
                     })
                 }
-                // The star stretch belongs to the stars of red, green and
-                // blue, and to no other input.
-                None if step.kind.name() == super::flow_operations::STAR_STRETCH
-                    && !["red@stars", "green@stars", "blue@stars"].contains(&channel) =>
-                {
-                    None
-                }
                 // An adjustment for every input adds to each input's own,
                 // the stars and lines a tool took out among them: no
                 // input's own adjustment takes its place.
