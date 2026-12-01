@@ -32,7 +32,7 @@ use super::chain::{
 };
 use super::deconvolution::ChannelDeconvolution;
 use super::steps::{self, Category, Engine};
-use crate::channels::{shifted_passes, ChainResult, ChainRun, LinearTools, Pass};
+use crate::channels::{tool_passes, ChainResult, ChainRun, LinearTools, Pass};
 
 /// What offers and runs processing steps.
 pub trait ToolHost {
@@ -377,22 +377,25 @@ pub fn run_tool<H: ToolHost + ?Sized>(
         )
         .map_err(anyhow::Error::msg)
     };
-    let mut outcome = pass(&frame.image, &digest, "")?;
-    if run.shifted {
-        let first = Pass {
-            image: outcome.image,
-            stars: outcome.stars,
+    let mut result = None;
+    let made = tool_passes(&frame.image, run.shifted, &mut |image, suffix| {
+        let made = match suffix {
+            None => pass(image, &digest, "")?,
+            Some(suffix) => pass(image, &format!("{digest}:{suffix}"), ", shifted")?,
         };
-        let both = shifted_passes(&frame.image, first, &mut |image, suffix| {
-            let moved = pass(image, &format!("{digest}:{suffix}"), ", shifted")?;
-            Ok(Pass {
-                image: moved.image,
-                stars: moved.stars,
-            })
-        })?;
-        outcome.image = both.image;
-        outcome.stars = both.stars;
-    }
+        if suffix.is_none() {
+            result = Some(made.result);
+        }
+        Ok(Pass {
+            image: made.image,
+            stars: made.stars,
+        })
+    })?;
+    let mut outcome = RcAstroOutcome {
+        image: made.image,
+        stars: made.stars,
+        result: result.context("the tool ran")?,
+    };
     if scale > 1.0 {
         for image in std::iter::once(&mut outcome.image).chain(outcome.stars.as_mut()) {
             for sample in &mut image.data {

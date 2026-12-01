@@ -528,6 +528,111 @@ pub fn shifted_passes(
     })
 }
 
+/// Runs `run`'s chain of tools on its image, for the input or group named
+/// `label`, and with `shifted` the passes on the image shifted that are
+/// averaged with it ([`shifted_passes`]). Each shifted pass is kept under
+/// the run's revision with the pass's suffix. Every place a Linear tool
+/// runs goes through here: one input, a group's inputs combined, or stars.
+fn run_passes<R: LinearTools>(
+    tools: &R,
+    run: &ChainRun<'_, R::Tool>,
+    shifted: bool,
+    label: &str,
+    progress: &dyn Fn(&str, &str, f32),
+) -> Result<ChainResult> {
+    let once = |image: &LinearImage, revision: &str, how: &str| {
+        tools
+            .run_chain(
+                &ChainRun {
+                    chain: run.chain,
+                    source: run.source,
+                    revision,
+                    deconvolution: run.deconvolution,
+                    image,
+                    headers: run.headers,
+                },
+                &|running, fraction| progress(label, &format!("{running}{how}"), fraction),
+            )
+            .map_err(|error| anyhow!("the tools of {label}: {error}"))
+    };
+    let mut ids = Vec::new();
+    let made = tool_passes(run.image, shifted, &mut |image, suffix| {
+        let outcome = match suffix {
+            None => once(image, run.revision, "")?,
+            Some(suffix) => once(image, &format!("{}:{suffix}", run.revision), ", shifted")?,
+        };
+        if suffix.is_none() {
+            ids = outcome.ids;
+        }
+        Ok(Pass {
+            image: outcome.image,
+            stars: outcome.stars,
+        })
+    })?;
+    Ok(ChainResult {
+        image: made.image,
+        stars: made.stars,
+        ids,
+    })
+}
+
+/// A tool's result on `start`: what `run` makes of it, and with `shifted`
+/// that averaged with the passes on the image shifted ([`shifted_passes`]).
+/// `run` is given the image and, for a shifted pass, the suffix that names
+/// the pass for its cache. A tool on an input and a tool on a layer both
+/// run their passes through here.
+pub fn tool_passes(
+    start: &LinearImage,
+    shifted: bool,
+    run: &mut dyn FnMut(&LinearImage, Option<&str>) -> Result<Pass>,
+) -> Result<Pass> {
+    let first = run(start, None)?;
+    if !shifted {
+        return Ok(first);
+    }
+    shifted_passes(start, first, &mut |image, suffix| run(image, Some(suffix)))
+}
+
+/// The inputs of a group as the one color image a tool runs on. A color
+/// image has three channels: a group of two repeats its last.
+fn color_image(mut images: Vec<LinearImage>) -> Result<LinearImage> {
+    while images.len() < 3 {
+        let last = images.last().context("a group has an input")?.clone();
+        images.push(last);
+    }
+    interleave(&images[0], &images[1], &images[2]).map_err(anyhow::Error::msg)
+}
+
+/// The channel `at` of a color image [`color_image`] made.
+fn color_channel(image: &LinearImage, at: usize) -> Vec<f32> {
+    image.data.iter().skip(at).step_by(3).copied().collect()
+}
+
+/// Where a Linear step's mask covers, from 0 to 1 for each pixel of the
+/// reference grid.
+fn covered_by(mask: &StepMask, width: usize, height: usize) -> Vec<f32> {
+    seiza_compose::render::paint_mask(
+        &mask.parts,
+        seiza_compose::ReferenceRegion {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        },
+    )
+}
+
+/// A step's result mixed with the samples from before it through the
+/// step's mask: where the mask covers, the samples from before.
+fn keep_covered(after: &[f32], before: &[f32], covered: &[f32]) -> Vec<f32> {
+    after
+        .iter()
+        .zip(before)
+        .zip(covered)
+        .map(|((after, before), cover)| after + (before - after) * cover)
+        .collect()
+}
+
 /// The mean of two images of one size.
 pub fn average(a: &LinearImage, b: &LinearImage) -> Result<LinearImage> {
     if a.data.len() != b.data.len() {
@@ -775,66 +880,40 @@ impl RegisteredChannels {
                                 revision_of(members[0]),
                             )
                         } else {
-                            let mut images = before.clone();
-                            // A color image has three channels: a group of
-                            // two repeats its last.
-                            while images.len() < 3 {
-                                images.push(images[images.len() - 1].clone());
-                            }
+                            let join = |part: &dyn Fn(usize) -> String| {
+                                members
+                                    .iter()
+                                    .map(|channel| part(*channel))
+                                    .collect::<Vec<_>>()
+                                    .join("+")
+                            };
                             (
-                                interleave(&images[0], &images[1], &images[2])
-                                    .map_err(anyhow::Error::msg)?,
-                                members
-                                    .iter()
-                                    .map(|channel| source_of(*channel))
-                                    .collect::<Vec<_>>()
-                                    .join("+"),
-                                members
-                                    .iter()
-                                    .map(|channel| revision_of(*channel))
-                                    .collect::<Vec<_>>()
-                                    .join("+"),
+                                color_image(before.clone())?,
+                                join(&source_of),
+                                join(&revision_of),
                             )
                         };
-                        let headers = &frames[members[0]].headers;
-                        let chain = std::slice::from_ref(tool);
-                        let run = |image: &LinearImage, revision: &str, how: &str| {
-                            tools
-                                .run_chain(
-                                    &ChainRun {
-                                        chain,
-                                        source: &source,
-                                        revision,
-                                        deconvolution: None,
-                                        image,
-                                        headers,
-                                    },
-                                    &|running, fraction| {
-                                        (program.progress)(
-                                            label,
-                                            &format!("{running}{how}"),
-                                            fraction,
-                                        )
-                                    },
-                                )
-                                .map_err(|error| anyhow!("the tools of {label}: {error}"))
+                        let outcome = run_passes(
+                            tools,
+                            &ChainRun {
+                                chain: std::slice::from_ref(tool),
+                                source: &source,
+                                revision: &revision,
+                                deconvolution: None,
+                                image: &start,
+                                headers: &frames[members[0]].headers,
+                            },
+                            *shifted,
+                            label,
+                            program.progress,
+                        )?;
+                        let image = outcome.image;
+                        let made = outcome.ids.last().cloned().unwrap_or_default();
+                        let made = if *shifted {
+                            format!("{made}:shifted")
+                        } else {
+                            made
                         };
-                        let outcome = run(&start, &revision, "")?;
-                        let mut image = outcome.image;
-                        let mut made = outcome.ids.last().cloned().unwrap_or_default();
-                        if *shifted {
-                            let first = Pass { image, stars: None };
-                            let both = shifted_passes(&start, first, &mut |image, suffix| {
-                                let moved =
-                                    run(image, &format!("{revision}:{suffix}"), ", shifted")?;
-                                Ok(Pass {
-                                    image: moved.image,
-                                    stars: None,
-                                })
-                            })?;
-                            image = both.image;
-                            made = format!("{made}:shifted");
-                        }
                         let wanted = if members.len() == 1 { 1 } else { 3 };
                         if (image.width, image.height, image.channels) != (width, height, wanted) {
                             bail!(
@@ -850,7 +929,7 @@ impl RegisteredChannels {
                             let samples: Vec<f32> = if wanted == 1 {
                                 image.data.clone()
                             } else {
-                                image.data.iter().skip(at).step_by(3).copied().collect()
+                                color_channel(&image, at)
                             };
                             results
                                 .push((LinearImage::new(width, height, 1, samples)?, made.clone()));
@@ -876,17 +955,7 @@ impl RegisteredChannels {
                 // Where the step's mask covers, the stars keep their samples
                 // from before it.
                 let mask = program.masks.get(&id);
-                let covered = mask.map(|mask| {
-                    seiza_compose::render::paint_mask(
-                        &mask.parts,
-                        seiza_compose::ReferenceRegion {
-                            x: 0,
-                            y: 0,
-                            width,
-                            height,
-                        },
-                    )
-                });
+                let covered = mask.map(|mask| covered_by(mask, width, height));
                 for (at, (image, made)) in results.into_iter().enumerate() {
                     let channel = members[at];
                     let name = &stars_names[at];
@@ -894,13 +963,7 @@ impl RegisteredChannels {
                     set(&mut names, &mut planes, plane.clone(), image.data.clone())?;
                     let (image, made) = match (&covered, mask) {
                         (Some(covered), Some(mask)) => {
-                            let mixed: Vec<f32> = image
-                                .data
-                                .iter()
-                                .zip(&before[at].data)
-                                .zip(covered)
-                                .map(|((after, before), cover)| after + (before - after) * cover)
-                                .collect();
+                            let mixed = keep_covered(&image.data, &before[at].data, covered);
                             set(&mut names, &mut planes, plane.clone(), mixed.clone())?;
                             (
                                 LinearImage::new(width, height, 1, mixed)?,
@@ -986,55 +1049,20 @@ impl RegisteredChannels {
                         }
                     };
                     let source = &program.sources[&roles[channel]].0;
-                    let mut outcome = tools
-                        .run_chain(
-                            &ChainRun {
-                                chain: &chain,
-                                source,
-                                revision: &track.revision,
-                                deconvolution: track.deconvolution.as_deref(),
-                                image: &track.start,
-                                headers: &frames[channel].headers,
-                            },
-                            &|running, fraction| (program.progress)(label, running, fraction),
-                        )
-                        .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
-                    if *shifted {
-                        // More passes, on the channel shifted down and right,
-                        // mirrored at its edges, each kept by its own id.
-                        let first = Pass {
-                            image: outcome.image,
-                            stars: outcome.stars,
-                        };
-                        let both = shifted_passes(&track.start, first, &mut |image, suffix| {
-                            let revision = format!("{}:{suffix}", track.revision);
-                            let moved = tools
-                                .run_chain(
-                                    &ChainRun {
-                                        chain: &chain,
-                                        source,
-                                        revision: &revision,
-                                        deconvolution: track.deconvolution.as_deref(),
-                                        image,
-                                        headers: &frames[channel].headers,
-                                    },
-                                    &|running, fraction| {
-                                        (program.progress)(
-                                            label,
-                                            &format!("{running}, shifted"),
-                                            fraction,
-                                        )
-                                    },
-                                )
-                                .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
-                            Ok(Pass {
-                                image: moved.image,
-                                stars: moved.stars,
-                            })
-                        })?;
-                        outcome.image = both.image;
-                        outcome.stars = both.stars;
-                    }
+                    let outcome = run_passes(
+                        tools,
+                        &ChainRun {
+                            chain: &chain,
+                            source,
+                            revision: &track.revision,
+                            deconvolution: track.deconvolution.as_deref(),
+                            image: &track.start,
+                            headers: &frames[channel].headers,
+                        },
+                        *shifted,
+                        label,
+                        program.progress,
+                    )?;
                     if *shifted {
                         // The average is no chain's result: what follows
                         // starts from it.
@@ -1110,13 +1138,7 @@ impl RegisteredChannels {
                                     )?
                                 });
                             }
-                            // A color image has three channels: a group of
-                            // two repeats its last.
-                            while images.len() < 3 {
-                                images.push(images[images.len() - 1].clone());
-                            }
-                            let start = interleave(&images[0], &images[1], &images[2])
-                                .map_err(anyhow::Error::msg)?;
+                            let start = color_image(images)?;
                             let source = format!(
                                 "{label}:{}",
                                 members
@@ -1141,56 +1163,20 @@ impl RegisteredChannels {
                         }
                     };
                     let headers = &frames[members[0]].headers;
-                    let mut outcome = tools
-                        .run_chain(
-                            &ChainRun {
-                                chain: &track.chain,
-                                source: &track.source,
-                                revision: &track.revision,
-                                deconvolution: None,
-                                image: &track.start,
-                                headers,
-                            },
-                            &|running, fraction| (program.progress)(label, running, fraction),
-                        )
-                        .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
-                    if *shifted {
-                        // More passes, on the group's color image shifted
-                        // down and right, mirrored at its edges, each kept
-                        // by its own id.
-                        let first = Pass {
-                            image: outcome.image,
-                            stars: outcome.stars,
-                        };
-                        let both = shifted_passes(&track.start, first, &mut |image, suffix| {
-                            let revision = format!("{}:{suffix}", track.revision);
-                            let moved = tools
-                                .run_chain(
-                                    &ChainRun {
-                                        chain: &track.chain,
-                                        source: &track.source,
-                                        revision: &revision,
-                                        deconvolution: None,
-                                        image,
-                                        headers,
-                                    },
-                                    &|running, fraction| {
-                                        (program.progress)(
-                                            label,
-                                            &format!("{running}, shifted"),
-                                            fraction,
-                                        )
-                                    },
-                                )
-                                .map_err(|error| anyhow!("the tools of {label}: {error}"))?;
-                            Ok(Pass {
-                                image: moved.image,
-                                stars: moved.stars,
-                            })
-                        })?;
-                        outcome.image = both.image;
-                        outcome.stars = both.stars;
-                    }
+                    let outcome = run_passes(
+                        tools,
+                        &ChainRun {
+                            chain: &track.chain,
+                            source: &track.source,
+                            revision: &track.revision,
+                            deconvolution: None,
+                            image: &track.start,
+                            headers,
+                        },
+                        *shifted,
+                        label,
+                        program.progress,
+                    )?;
                     let check = |image: &LinearImage, what: &str| -> Result<()> {
                         if (image.width, image.height, image.channels) != (width, height, 3) {
                             bail!(
@@ -1208,9 +1194,6 @@ impl RegisteredChannels {
                     if let Some(stars) = &outcome.stars {
                         check(stars, "stars")?;
                     }
-                    let split = |image: &LinearImage, at: usize| -> Vec<f32> {
-                        image.data.iter().skip(at).step_by(3).copied().collect()
-                    };
                     // The average of shifted passes is no chain's result,
                     // and what follows starts from it.
                     let id_now = outcome.ids.last().cloned().unwrap_or_default();
@@ -1221,7 +1204,7 @@ impl RegisteredChannels {
                     };
                     for (at, channel) in members.iter().enumerate() {
                         let name = &channel_names[*channel];
-                        let samples = split(&outcome.image, at);
+                        let samples = color_channel(&outcome.image, at);
                         let plane = step_channel(name, *id);
                         set(&mut names, &mut planes, plane.clone(), samples.clone())?;
                         if let Some(stars) = &outcome.stars {
@@ -1229,7 +1212,7 @@ impl RegisteredChannels {
                                 &mut names,
                                 &mut planes,
                                 stars_channel(name),
-                                split(stars, at),
+                                color_channel(stars, at),
                             )?;
                             starless.insert(name.clone(), plane.clone());
                         }
@@ -1552,15 +1535,7 @@ impl RegisteredChannels {
                 }
             }
             if let Some(mask) = mask {
-                let covered = seiza_compose::render::paint_mask(
-                    &mask.parts,
-                    seiza_compose::ReferenceRegion {
-                        x: 0,
-                        y: 0,
-                        width,
-                        height,
-                    },
-                );
+                let covered = covered_by(mask, width, height);
                 let id = step.id();
                 for (at, channel) in members.iter().enumerate() {
                     let name = channel_names[*channel].clone();
@@ -1570,12 +1545,7 @@ impl RegisteredChannels {
                         // not run on it.
                         continue;
                     };
-                    let mixed: Vec<f32> = planes[index]
-                        .iter()
-                        .zip(&before[at])
-                        .zip(&covered)
-                        .map(|((after, before), cover)| after + (before - after) * cover)
-                        .collect();
+                    let mixed = keep_covered(&planes[index], &before[at], &covered);
                     planes[index] = mixed.clone();
                     // Stars the step took out where the mask covers stay
                     // in the channel, so none are taken out there.
