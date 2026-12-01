@@ -7930,11 +7930,12 @@ mod tests {
         // 0.1.0), and when its star reduction began drawing stars smaller
         // (output 0.3.0), and when seiza-stacking began to read the Bayer
         // pattern N.I.N.A. writes in an XISF frame (output 0.67.0), and for
-        // the Seiza 0.59 release (seiza-background 0.5.0); each recomposes
-        // every color build.
+        // the Seiza 0.59 release (seiza-background 0.5.0), and when
+        // registration kept Lanczos-3's full kernel where it clamps (output
+        // 0.68.0, theatrus/seiza#540); each recomposes every color build.
         assert_eq!(
             id,
-            "598992c366acea1c4d5f4ad2bc072c613a1badf5cec1b1c4d15e099d938bc767"
+            "a08a5858929feca9f2bd6440507f16dd4ff7449b8472290bb51114b1a6cc32f1"
         );
     }
 

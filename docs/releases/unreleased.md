@@ -273,6 +273,12 @@
   because Seiza's stacking version moved; rebuild the stacks of such a
   camera.
 
+- Stacks keep small stars sharp. Registration resampled stars of about
+  2 pixels FWHM with a softer kernel, so they came out 7–10% wider than
+  PixInsight's StarAlignment makes them. Every stack is marked out of date
+  once more after this update, and every color preview is composed again;
+  rebuild a stack to get the sharper stars.
+
 - Background extraction has a second method, **Multiscale**, for a
   gradient that a plane or a gentle curve cannot follow, such as a glow
   from one corner of the frame. It models the background from the whole
