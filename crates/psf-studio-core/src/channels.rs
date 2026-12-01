@@ -119,12 +119,19 @@ pub enum LinearStep<T> {
         /// the seams between the tiles BlurXTerminator works in fall in
         /// different places and blur out.
         shifted: bool,
+        /// Whether the tool runs on the stars a star removal took out of
+        /// `roles`' channels, rather than on the channels. The stars are
+        /// an input like any other; a channel with no stars taken out yet
+        /// is passed over.
+        stars: bool,
     },
-    /// Seiza's deconvolution of one channel.
+    /// Seiza's deconvolution of one channel, or of its stars.
     Deconvolution {
         step: uuid::Uuid,
         role: StackColorRole,
         config: seiza_deconvolution::DeconvolutionConfig,
+        /// Whether it deconvolves the stars taken out of the channel.
+        stars: bool,
     },
     /// A background extraction of the channels given, fitted with one model.
     Background {
@@ -161,6 +168,14 @@ impl<T> LinearStep<T> {
             LinearStep::Tool { step, .. }
             | LinearStep::Deconvolution { step, .. }
             | LinearStep::Background { step, .. } => *step,
+        }
+    }
+
+    /// Whether the step runs on the stars taken out of its channels.
+    fn on_stars(&self) -> bool {
+        match self {
+            LinearStep::Tool { stars, .. } | LinearStep::Deconvolution { stars, .. } => *stars,
+            LinearStep::Background { .. } => false,
         }
     }
 
@@ -690,6 +705,10 @@ impl RegisteredChannels {
         let mut tool_runs = Vec::new();
         let mut group: Option<GroupTrack<R::Tool>> = None;
         let position = |role: &StackColorRole| roles.iter().position(|other| other == role);
+        // The stars a star removal took out of each channel, as an input
+        // a later step runs on, from when they are taken out. On the
+        // reference grid.
+        let mut star_tracks: Vec<Option<Track<R::Tool>>> = (0..roles.len()).map(|_| None).collect();
 
         for step in program.map_or(&[][..], |program| program.steps.as_slice()) {
             let program = program.expect("steps come with their program");
@@ -698,6 +717,207 @@ impl RegisteredChannels {
             }
             let members: Vec<usize> = step.roles().iter().filter_map(position).collect();
             if members.is_empty() {
+                continue;
+            }
+            if step.on_stars() {
+                // The channels whose stars have been taken out by now.
+                let members: Vec<usize> = members
+                    .into_iter()
+                    .filter(|channel| star_tracks[*channel].is_some())
+                    .collect();
+                let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
+                    continue;
+                };
+                if members.is_empty() {
+                    continue;
+                }
+                let id = step.id();
+                let stars_names: Vec<String> = members
+                    .iter()
+                    .map(|channel| stars_channel(&channel_names[*channel]))
+                    .collect();
+                let before: Vec<LinearImage> = members
+                    .iter()
+                    .map(|channel| {
+                        star_tracks[*channel]
+                            .as_ref()
+                            .expect("filtered")
+                            .image
+                            .clone()
+                    })
+                    .collect();
+                let source_of = |channel: usize| {
+                    format!(
+                        "stars:{}",
+                        program.sources[&roles[channel]]
+                            .0
+                            .trim_start_matches("mono:")
+                    )
+                };
+                let revision_of = |channel: usize| {
+                    star_tracks[channel]
+                        .as_ref()
+                        .map_or(String::new(), |track| track.revision.clone())
+                };
+                // Each result, in the order of `members`, with the id that
+                // names it for what follows.
+                let results: Vec<(LinearImage, String)> = match step {
+                    LinearStep::Tool {
+                        label,
+                        tool,
+                        shifted,
+                        ..
+                    } => {
+                        let (start, source, revision) = if members.len() == 1 {
+                            (
+                                before[0].clone(),
+                                source_of(members[0]),
+                                revision_of(members[0]),
+                            )
+                        } else {
+                            let mut images = before.clone();
+                            // A color image has three channels: a group of
+                            // two repeats its last.
+                            while images.len() < 3 {
+                                images.push(images[images.len() - 1].clone());
+                            }
+                            (
+                                interleave(&images[0], &images[1], &images[2])
+                                    .map_err(anyhow::Error::msg)?,
+                                members
+                                    .iter()
+                                    .map(|channel| source_of(*channel))
+                                    .collect::<Vec<_>>()
+                                    .join("+"),
+                                members
+                                    .iter()
+                                    .map(|channel| revision_of(*channel))
+                                    .collect::<Vec<_>>()
+                                    .join("+"),
+                            )
+                        };
+                        let headers = &frames[members[0]].headers;
+                        let chain = std::slice::from_ref(tool);
+                        let run = |image: &LinearImage, revision: &str, how: &str| {
+                            tools
+                                .run_chain(
+                                    &ChainRun {
+                                        chain,
+                                        source: &source,
+                                        revision,
+                                        deconvolution: None,
+                                        image,
+                                        headers,
+                                    },
+                                    &|running, fraction| {
+                                        (program.progress)(
+                                            label,
+                                            &format!("{running}{how}"),
+                                            fraction,
+                                        )
+                                    },
+                                )
+                                .map_err(|error| anyhow!("the tools of {label}: {error}"))
+                        };
+                        let outcome = run(&start, &revision, "")?;
+                        let mut image = outcome.image;
+                        let mut made = outcome.ids.last().cloned().unwrap_or_default();
+                        if *shifted {
+                            let first = Pass { image, stars: None };
+                            let both = shifted_passes(&start, first, &mut |image, suffix| {
+                                let moved =
+                                    run(image, &format!("{revision}:{suffix}"), ", shifted")?;
+                                Ok(Pass {
+                                    image: moved.image,
+                                    stars: None,
+                                })
+                            })?;
+                            image = both.image;
+                            made = format!("{made}:shifted");
+                        }
+                        let wanted = if members.len() == 1 { 1 } else { 3 };
+                        if (image.width, image.height, image.channels) != (width, height, wanted) {
+                            bail!(
+                                "the tools of {label} gave an image of {} x {} pixels with {} \
+                                 channel(s), and the picture is {width} x {height} pixels",
+                                image.width,
+                                image.height,
+                                image.channels
+                            );
+                        }
+                        let mut results = Vec::new();
+                        for at in 0..members.len() {
+                            let samples: Vec<f32> = if wanted == 1 {
+                                image.data.clone()
+                            } else {
+                                image.data.iter().skip(at).step_by(3).copied().collect()
+                            };
+                            results
+                                .push((LinearImage::new(width, height, 1, samples)?, made.clone()));
+                            tool_runs.push((roles[members[at]], tools.name(tool)));
+                        }
+                        results
+                    }
+                    LinearStep::Deconvolution { config, .. } => {
+                        let channel = members[0];
+                        let label = &stars_names[0];
+                        (program.progress)(label, "Seiza deconvolution", 0.0);
+                        let frame = seiza_stacking::FitsFrame {
+                            image: before[0].clone(),
+                            ..frames[channel].clone()
+                        };
+                        let (restored, kept) = tools
+                            .deconvolve(*config, &source_of(channel), &revision_of(channel), &frame)
+                            .map_err(|error| anyhow!("the deconvolution of {label}: {error}"))?;
+                        vec![(restored, kept)]
+                    }
+                    LinearStep::Background { .. } => continue,
+                };
+                // Where the step's mask covers, the stars keep their samples
+                // from before it.
+                let mask = program.masks.get(&id);
+                let covered = mask.map(|mask| {
+                    seiza_compose::render::paint_mask(
+                        &mask.parts,
+                        seiza_compose::ReferenceRegion {
+                            x: 0,
+                            y: 0,
+                            width,
+                            height,
+                        },
+                    )
+                });
+                for (at, (image, made)) in results.into_iter().enumerate() {
+                    let channel = members[at];
+                    let name = &stars_names[at];
+                    let plane = step_channel(name, id);
+                    set(&mut names, &mut planes, plane.clone(), image.data.clone())?;
+                    let (image, made) = match (&covered, mask) {
+                        (Some(covered), Some(mask)) => {
+                            let mixed: Vec<f32> = image
+                                .data
+                                .iter()
+                                .zip(&before[at].data)
+                                .zip(covered)
+                                .map(|((after, before), cover)| after + (before - after) * cover)
+                                .collect();
+                            set(&mut names, &mut planes, plane.clone(), mixed.clone())?;
+                            (
+                                LinearImage::new(width, height, 1, mixed)?,
+                                format!("{id}:mask:{}", mask.key),
+                            )
+                        }
+                        _ => (image, made),
+                    };
+                    states.entry(name.clone()).or_default().push(ChannelState {
+                        step: id,
+                        plane,
+                        correction: false,
+                    });
+                    if let Some(track) = star_tracks[channel].as_mut() {
+                        track.replace(image, made);
+                    }
+                }
                 continue;
             }
             // A masked step keeps its channels' samples from before it,
@@ -749,6 +969,7 @@ impl RegisteredChannels {
                     label,
                     tool,
                     shifted,
+                    ..
                 } if wanted.len() == 1 => {
                     let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
@@ -854,6 +1075,7 @@ impl RegisteredChannels {
                     label,
                     tool,
                     shifted,
+                    ..
                 } => {
                     let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
@@ -1028,6 +1250,7 @@ impl RegisteredChannels {
                     step: id,
                     role,
                     config,
+                    ..
                 } => {
                     let Some(tools) = program.tools.filter(|tools| tools.runs_tools()) else {
                         continue;
@@ -1372,6 +1595,24 @@ impl RegisteredChannels {
                     );
                     track.on_grid = true;
                 }
+            }
+            // The stars this step took out are an input from now on, named
+            // for the cache by the channel's state they were taken from.
+            let id = step.id();
+            for channel in &members {
+                let name = &channel_names[*channel];
+                if starless.get(name) != Some(&step_channel(name, id)) {
+                    continue;
+                }
+                let Some(at) = names.iter().position(|other| *other == stars_channel(name)) else {
+                    continue;
+                };
+                let mut track = Track::new(
+                    LinearImage::new(width, height, 1, planes[at].clone())?,
+                    &format!("{}:stars", tracks[*channel].group_part()),
+                );
+                track.on_grid = true;
+                star_tracks[*channel] = Some(track);
             }
         }
 

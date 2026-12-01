@@ -3668,7 +3668,7 @@ choice (`InputScope`, `input_scope.rs`):
 | Step | One input | Its group | Every input |
 |---|---|---|---|
 | Adjustment (Exposure, Curves…) after the stretch | Yes | Color group, or a group's stars (`rgb@stars`) | Yes, stars and lines too |
-| Tool, Deconvolution | Yes | Color group: a tool runs on the inputs combined | No |
+| Tool, Deconvolution | Yes, stars too | Color group or a group's stars: a tool runs on the inputs combined | Yes: on each input alone, stars too |
 | Stretch, Background extraction, others | Their own choice: **Own settings** | No | No |
 
 Decided on 2026-12-01: the stars and lines a tool took out are inputs like
@@ -3685,11 +3685,23 @@ to the group right under it, then each input, indented, with the steps
 that are its own under it. A step's indent says what it applies to. A
 group of one input in the picture is not drawn as a group.
 
-Not built yet: a tool or a deconvolution on stars or lines. Preparation
-keeps one track per channel stack (`channels.rs`), so a tool's output is
-not yet an input a later tool reads; until it is, **Applies to** does not
-offer stars a tool. A tool for every input is not offered either:
-preparation would run it once per input.
+A tool or a deconvolution runs on stars as on a stack. Preparing a store
+keeps the stars a star removal took out of each channel as a track of
+their own from that step on (`RegisteredChannels::prepare`), and a
+`LinearStep` with `stars` set runs on those tracks: one set alone, or a
+group's combined into one color image. The result is a state of the stars
+channel, kept in the store as a stack's states are, so the canvas draws
+the stars after it; the stars' store key adds their own steps to what they
+were taken from (`channel_keys`). A step on stars placed before the star
+removal that takes them out has nothing to run on and is passed over; a
+new one goes after that removal (`new_tool_step_index`). A tool or a
+deconvolution for every input runs on each stack and on the stars of each,
+one at a time; PSF Guard's settings have no place for it, so it stays
+Studio's own.
+
+Not built: tools on a line with its continuum subtracted, which preparing
+a store makes after the Linear steps, from its input's last state. A tool
+on that input comes before the subtraction.
 
 A tool on a layer reads the layer at full strength, without the layer's
 mask, clipping, opacity or blend (`late_tools::tool_reads`), since they

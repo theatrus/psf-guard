@@ -30,15 +30,19 @@
   read the whole picture beneath them can move only between the group and
   the stack.
 
-- In PSF Studio, steps on inputs and on stars have **Applies to** too. An
-  adjustment on an input or on stars applies to that input only, to all of
-  its group (such as R, G and B, or R, G and B stars), or to every input. A tool or a
-  deconvolution on an input applies to that input only, or to its color
-  group: a tool then runs on the group's inputs combined into one color
-  image. The step menu, opened with a right click on a step, offers the
+- In PSF Studio, inputs and stars take the same adjustments and tools as
+  layers, and each applies where you choose. Exposure, Curves, Saturation
+  and Green reduction can go on any input or set of stars, and so can any
+  tool or a deconvolution, on stars as on stacks. **Applies to** on the
+  step chooses that input only, all of its group (such as R, G and B, or
+  R, G and B stars), or every input. A tool on a group runs on its inputs
+  combined into one color image; a tool for every input runs on each one
+  alone. The step menu, opened with a right click on a step, offers the
   same choices for every step. The Inputs and Stars sections nest each
   group's inputs under the group's row, with the steps for the whole group
-  right under it and each input's own steps under that input.
+  right under it and each input's own steps under that input. A line with
+  its continuum subtracted takes adjustments but not tools; put the tool
+  on its input instead.
 
 - In PSF Studio, painting a mask no longer starts the tools after every
   pause. While the mask brush or a gradient is in hand on a row with a

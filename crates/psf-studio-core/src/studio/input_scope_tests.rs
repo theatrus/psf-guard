@@ -182,7 +182,7 @@ fn the_stars_adjustments_apply_as_any_inputs_do() {
 }
 
 #[test]
-fn a_tool_or_a_deconvolution_applies_to_one_input_or_its_color_group() {
+fn a_tool_or_a_deconvolution_applies_to_one_input_its_group_or_every_input() {
     let mut document = document();
     let tool = tool_step(json!({ "provider": "nxt" })).for_band("blue");
     let tool_id = tool.id;
@@ -195,17 +195,14 @@ fn a_tool_or_a_deconvolution_applies_to_one_input_or_its_color_group() {
         .insert_step(StageKind::Linear, usize::MAX, tool)
         .unwrap();
     for id in [tool_id, deconvolution_id] {
-        // A tool for every input is not run, so it is not offered.
         assert_eq!(
             document.input_scopes(id, "blue"),
             [
                 InputScope::Input("blue".to_string()),
                 InputScope::Group("rgb".to_string()),
+                InputScope::Every,
             ]
         );
-        assert!(document
-            .set_input_step_scope(id, "blue", InputScope::Every)
-            .is_err());
         document
             .set_input_step_scope(id, "blue", InputScope::Group("rgb".to_string()))
             .unwrap();
@@ -214,6 +211,17 @@ fn a_tool_or_a_deconvolution_applies_to_one_input_or_its_color_group() {
             assert!(changes_input(document.step(id).unwrap().1, channel));
         }
         assert!(!listed(&document, "ha").contains(&id));
+        // Every input runs it on each, the stars taken out among them.
+        document
+            .set_input_step_scope(id, "blue", InputScope::Every)
+            .unwrap();
+        for channel in ["red", "ha", "blue@stars"] {
+            assert!(listed(&document, channel).contains(&id), "{channel}");
+            assert!(changes_input(document.step(id).unwrap().1, channel));
+        }
+        document
+            .set_input_step_scope(id, "blue", InputScope::Group("rgb".to_string()))
+            .unwrap();
     }
     // The two keep their order among the Linear steps.
     let linear: Vec<uuid::Uuid> = document
@@ -230,18 +238,48 @@ fn a_tool_or_a_deconvolution_applies_to_one_input_or_its_color_group() {
 }
 
 #[test]
-fn a_stretch_and_the_stars_tools_have_no_scope_to_choose() {
-    let document = document();
+fn the_stars_take_tools_as_any_input_does_and_a_stretch_has_no_scope() {
+    let mut document = document();
     let stretch = document.stage(StageKind::Stretch).steps[0].id;
     assert!(document.input_scopes(stretch, "red").is_empty());
-    let mut document = document;
-    // The stars a tool took out are not stacks: no tool is run on them.
-    let tool = tool_step(json!({ "provider": "nxt" })).for_band("red@stars");
-    let id = tool.id;
+    // A star removal of red, green and blue together, then a tool on the
+    // stars of red: it goes after the removal, and takes the same choices
+    // as a tool on a stack.
+    let removal = tool_step(json!({ "provider": "sxt" })).for_band("rgb");
     document
-        .insert_step(StageKind::Linear, usize::MAX, tool)
+        .insert_step(StageKind::Linear, usize::MAX, removal)
         .unwrap();
-    assert!(document.input_scopes(id, "red@stars").is_empty());
+    let tool = tool_step(json!({ "provider": "nxt" })).for_band("red@stars");
+    let at = new_tool_step_index(&document, "red@stars", tool.kind.name());
+    assert_eq!(at, document.stage(StageKind::Linear).steps.len());
+    let id = tool.id;
+    document.insert_step(StageKind::Linear, at, tool).unwrap();
+    assert_eq!(
+        document.input_scopes(id, "red@stars"),
+        [
+            InputScope::Input("red@stars".to_string()),
+            InputScope::Group("rgb@stars".to_string()),
+            InputScope::Every,
+        ]
+    );
+    assert!(changes_input(document.step(id).unwrap().1, "red@stars"));
+    assert!(!changes_input(document.step(id).unwrap().1, "red"));
+    document
+        .set_input_step_scope(id, "red@stars", InputScope::Group("rgb@stars".to_string()))
+        .unwrap();
+    for channel in ["red@stars", "green@stars", "blue@stars"] {
+        assert!(
+            changes_input(document.step(id).unwrap().1, channel),
+            "{channel}"
+        );
+    }
+    // A line with its continuum subtracted is made after the tools run.
+    let line_tool = tool_step(json!({ "provider": "nxt" })).for_band("ha@line");
+    let line_id = line_tool.id;
+    document
+        .insert_step(StageKind::Linear, usize::MAX, line_tool)
+        .unwrap();
+    assert!(document.input_scopes(line_id, "ha@line").is_empty());
 }
 
 #[test]

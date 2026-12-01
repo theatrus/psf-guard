@@ -184,25 +184,31 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
 }
 
 /// Whether a Linear step changes the samples of `channel` when a store is
-/// prepared: a tool step or a deconvolution of the input or of its color
-/// group, or a Background extraction step for every input or for this
-/// one. The stars a tool took out, and the other states a store keeps of
-/// an input, are changed by none.
+/// prepared: a tool step or a deconvolution of the input, of its group or
+/// of every input, or a Background extraction step for every input or for
+/// this one. The stars a star removal took out are an input like any other,
+/// though no background is extracted from them; a line with its continuum
+/// subtracted is changed by none.
 pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
-    if channel.contains('@') {
+    // A line with its continuum subtracted is made after the Linear steps,
+    // from its input's last state.
+    if channel.ends_with("@line") {
         return false;
     }
+    let stars = channel.ends_with("@stars");
     let band = step.band.as_deref();
+    let of_group =
+        |band: &str| super::input_group_of(channel).is_some_and(|(group, _)| group == band);
     if step.kind.name() == op::BACKGROUND {
-        return band.is_none_or(|band| {
-            band == channel || color_group_of(channel).is_some_and(|(group, _)| group == band)
-        });
+        // Preparing a store extracts the background of the stacks only.
+        return !stars && band.is_none_or(|band| band == channel || of_group(band));
     }
     if !is_tool_step(step) && step.kind.name() != op::DECONVOLUTION {
         return false;
     }
-    band == Some(channel)
-        || band.is_some_and(|band| color_group_of(channel).is_some_and(|(group, _)| group == band))
+    // A tool or a deconvolution for every input runs on each input, the
+    // stars taken out of each among them.
+    band.is_none_or(|band| band == channel || of_group(band))
 }
 
 /// What the document asks of color calibration, as preparing a store reads
@@ -606,6 +612,23 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     if let Some(last) = own.last() {
         return last + 1;
     }
+    // A tool on stars follows the last star removal that takes them out:
+    // of the input, or of its color group.
+    if let Some(of) = band.strip_suffix("@stars") {
+        let takes_out = |other: &str| {
+            other == of
+                || color_group_of(of).is_some_and(|(group, _)| group == other)
+                || COLOR_GROUPS
+                    .iter()
+                    .any(|(group, members)| *group == of && members.contains(&other))
+        };
+        return steps
+            .iter()
+            .rposition(|step| {
+                step.kind.name() == op::STAR_REMOVAL && step.band.as_deref().is_some_and(takes_out)
+            })
+            .map_or(steps.len(), |at| at + 1);
+    }
     // A group's tool follows its members' own tools.
     let members: Vec<&str> = COLOR_GROUPS
         .iter()
@@ -1004,10 +1027,14 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
             op::FOLLOW_CHANNELS => {
                 settings.insert("input_processing".to_string(), value.clone());
             }
+            // A deconvolution for every input is Studio's own.
+            op::DECONVOLUTION if step.band.is_none() => {}
             op::DECONVOLUTION => into_channel_map("input_deconvolutions")?,
             // An input's tool steps are its chain, in their order; a color
             // group's are PSF Guard's color tools, except star removal,
             // which PSF Guard runs on channel stacks only.
+            // A tool for every input is Studio's own.
+            name if op::TOOLS.contains(&name) && step.band.is_none() => {}
             name if op::TOOLS.contains(&name) => {
                 let band = channel()?;
                 let group = COLOR_GROUPS.iter().any(|(group, _)| *group == band);

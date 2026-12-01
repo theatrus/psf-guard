@@ -154,6 +154,16 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
                     id: step.id,
                     shared: true,
                 }),
+                // So does a tool or a deconvolution for every input, which
+                // runs on each input but a line ([`super::changes_input`]).
+                None if super::flow::is_tool_step(step)
+                    || step.kind.name() == super::flow_operations::DECONVOLUTION =>
+                {
+                    super::changes_input(step, channel).then_some(InputStep {
+                        id: step.id,
+                        shared: true,
+                    })
+                }
                 Some(band) if band == channel => Some(InputStep {
                     id: step.id,
                     shared: false,

@@ -80,11 +80,6 @@ pub fn is_input_adjustment(stage: StageKind, step: &StepRecord) -> bool {
             if *accepts == Accepts::Display || ADJUSTMENT_NAMES.contains(&operation.as_str()))
 }
 
-/// Whether `channel` is the stars or the line a tool took out of an input.
-fn is_taken_out(channel: &str) -> bool {
-    channel.contains('@')
-}
-
 impl Document {
     /// What the input step `step` applies to, from its band. `None` for a
     /// step that is not a step of the inputs.
@@ -105,9 +100,11 @@ impl Document {
     /// group, every input. Empty for a step whose scope is not a choice:
     ///
     /// - An adjustment takes all three.
-    /// - A tool or a deconvolution takes `channel` alone or its color
-    ///   group. Preparing a picture runs them on stacks only, so neither is
-    ///   offered for stars, and a tool for every input is not run.
+    /// - A tool or a deconvolution takes all three too, on stars as on
+    ///   stacks. A tool for a group runs on its inputs combined into one
+    ///   color image; one for every input runs on each input alone. A line
+    ///   with its continuum subtracted takes none: it is made after the
+    ///   tools run, from its input.
     /// - A stretch, a background extraction and the other steps that set
     ///   how an input is treated keep their own choice: an input's own step
     ///   takes the place of the one for every input.
@@ -123,11 +120,14 @@ impl Document {
             scopes.push(InputScope::Every);
             return scopes;
         }
-        let runs_on_stacks = stage == StageKind::Linear
-            && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION);
-        if runs_on_stacks && !is_taken_out(channel) {
+        // A line with its continuum subtracted is made after the tools run.
+        let runs = stage == StageKind::Linear
+            && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION)
+            && !channel.ends_with("@line");
+        if runs {
             let mut scopes = vec![alone];
             scopes.extend(group);
+            scopes.push(InputScope::Every);
             return scopes;
         }
         Vec::new()

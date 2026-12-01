@@ -696,24 +696,16 @@ fn channel_keys(
             }))?,
         )))
     };
-    let mut keys = serde_json::Map::new();
-    for channel in programs.keys() {
-        let mut read = reads(channel, None);
-        if neutral_sky && (channel == "red" || channel == "blue") {
-            read.extend(reads("green", None));
-        }
-        keys.insert(channel.clone(), key_of(read)?);
-        // The stars, up to the star removal that took them out. Whether
-        // they stay linear for the Star stretch decides how they are kept.
+    // What the stars taken out of `channel` are made from: the channel up
+    // to the star removal that took them out, and the Star stretch when
+    // they stay linear for it. `None` when no step takes them out.
+    let taken_from = |channel: &str| -> Option<BTreeMap<String, Vec<serde_json::Value>>> {
         let own = program(channel);
-        let Some(removal) = own
+        let removal = own
             .iter()
             .rev()
             .find(|entry| entry["operation"] == op::STAR_REMOVAL)
-            .and_then(|entry| entry["step"].as_str())
-        else {
-            continue;
-        };
+            .and_then(|entry| entry["step"].as_str())?;
         let mut read = reads(channel, Some(removal));
         if let Some(steps) = read.get_mut(channel) {
             steps.extend(
@@ -722,7 +714,39 @@ fn channel_keys(
                     .cloned(),
             );
         }
-        keys.insert(stars_channel(channel), key_of(read)?);
+        Some(read)
+    };
+    let mut keys = serde_json::Map::new();
+    for channel in programs
+        .keys()
+        .filter(|channel| !channel.ends_with("@stars"))
+    {
+        let mut read = reads(channel, None);
+        if neutral_sky && (channel == "red" || channel == "blue") {
+            read.extend(reads("green", None));
+        }
+        keys.insert(channel.clone(), key_of(read)?);
+        let Some(mut read) = taken_from(channel) else {
+            continue;
+        };
+        // The stars are an input like any other: their own steps, and the
+        // stars those steps read with them, each with what it was taken
+        // from.
+        let stars = stars_channel(channel);
+        for (other, steps) in reads(&stars, None) {
+            if steps.is_empty() {
+                continue;
+            }
+            if let Some(of) = other.strip_suffix("@stars").filter(|of| *of != channel)
+                && let Some(theirs) = taken_from(of)
+            {
+                for (from, steps) in theirs {
+                    read.entry(from).or_insert(steps);
+                }
+            }
+            read.insert(other, steps);
+        }
+        keys.insert(stars, key_of(read)?);
     }
     Ok(keys)
 }
@@ -1647,9 +1671,25 @@ pub fn linear_steps<T: DeserializeOwned>(
             });
         } else if name == op::DECONVOLUTION {
             // A color group's deconvolution deconvolves each of its stacks
-            // on its own, with the same settings.
-            let roles = step.band.as_deref().map(members_of).unwrap_or_default();
-            if roles.is_empty() {
+            // on its own, with the same settings; one for every input, each
+            // stack and the stars taken out of each.
+            let targets: Vec<(StackColorRole, bool)> = match step.band.as_deref() {
+                None => roles
+                    .iter()
+                    .flat_map(|role| [(*role, false), (*role, true)])
+                    .collect(),
+                Some(band) => match band.strip_suffix("@stars") {
+                    Some(of) => members_of(of)
+                        .into_iter()
+                        .map(|role| (role, true))
+                        .collect(),
+                    None => members_of(band)
+                        .into_iter()
+                        .map(|role| (role, false))
+                        .collect(),
+                },
+            };
+            if targets.is_empty() {
                 continue;
             }
             if !tools {
@@ -1661,34 +1701,56 @@ pub fn linear_steps<T: DeserializeOwned>(
             let config: seiza_deconvolution::DeconvolutionConfig =
                 serde_json::from_value(crate::studio::filled_settings(name, settings))
                     .with_context(|| format!("the settings of {}", what()))?;
-            for role in roles {
+            for (role, stars) in targets {
                 steps.push(LinearStep::Deconvolution {
                     step: step.id,
                     role,
                     config,
+                    stars,
                 });
             }
         } else if is_tool_step(step) {
-            let Some(band) = step.band.as_deref() else {
-                continue;
+            // One input or a color group's combined, its stars or a
+            // group's stars, or every input: each stack and the stars
+            // taken out of each, one at a time.
+            let runs: Vec<(Vec<StackColorRole>, String, bool)> = match step.band.as_deref() {
+                None => roles
+                    .iter()
+                    .filter_map(|role| Some((*role, role_name(*role).ok()?)))
+                    .flat_map(|(role, name)| {
+                        [
+                            (vec![role], name.clone(), false),
+                            (vec![role], crate::studio::stars_channel(&name), true),
+                        ]
+                    })
+                    .collect(),
+                Some(band) => match band.strip_suffix("@stars") {
+                    Some(of) => vec![(members_of(of), band.to_string(), true)],
+                    None => vec![(members_of(band), band.to_string(), false)],
+                },
             };
-            let roles = members_of(band);
-            if roles.is_empty() {
+            let runs: Vec<_> = runs
+                .into_iter()
+                .filter(|(roles, _, _)| !roles.is_empty())
+                .collect();
+            if runs.is_empty() {
                 continue;
             }
             if !tools {
                 skipped.insert(step.id);
                 continue;
             }
-            let tool = serde_json::from_value(settings.clone())
-                .with_context(|| format!("the settings of {}", what()))?;
-            steps.push(LinearStep::Tool {
-                step: step.id,
-                roles,
-                label: band.to_string(),
-                tool,
-                shifted: crate::studio::shifted_pass(settings),
-            });
+            for (roles, label, stars) in runs {
+                steps.push(LinearStep::Tool {
+                    step: step.id,
+                    roles,
+                    label,
+                    tool: serde_json::from_value(settings.clone())
+                        .with_context(|| format!("the settings of {}", what()))?,
+                    shifted: crate::studio::shifted_pass(settings),
+                    stars,
+                });
+            }
         }
     }
     Ok((steps, skipped))
@@ -2574,6 +2636,169 @@ mod tests {
         }
     }
 
+    /// A star removal that keeps a quarter of each sample as stars, and a
+    /// noise reduction that halves an image and counts its runs.
+    struct SplittingTool(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl crate::tools::host::ToolEngine for SplittingTool {
+        fn providers(&self) -> Vec<&'static str> {
+            vec!["sxt", crate::tools::steps::NOISE_MODEL]
+        }
+
+        fn schema(&self, provider: &str) -> Result<seiza_stacking::ExternalToolSchema, String> {
+            Ok(seiza_stacking::ExternalToolSchema {
+                schema_version: 6,
+                cli_version: "splitting 1".into(),
+                key: provider.into(),
+                name: provider.into(),
+                ml_version: None,
+                licensed: true,
+                license_message: None,
+                // A star removal saves the stars it takes out.
+                parameters: (provider == "sxt")
+                    .then(|| seiza_stacking::ExternalToolParameter {
+                        name: "stars".into(),
+                        flag: Some("--stars".into()),
+                        label: "Stars".into(),
+                        description: "Save the stars.".into(),
+                        kind: seiza_stacking::ExternalParameterKind::Bool { default: true },
+                    })
+                    .into_iter()
+                    .collect(),
+            })
+        }
+
+        fn run(
+            &self,
+            schema: &seiza_stacking::ExternalToolSchema,
+            _request: &seiza_stacking::ExternalToolRequest,
+            image: &LinearImage,
+            _headers: &[(String, seiza_fits::HeaderValue)],
+            _stopped: &(dyn Fn() -> bool + Sync),
+            _progress: &(dyn Fn(f32) + Sync),
+        ) -> Result<seiza_stacking::ProcessedStackImage, String> {
+            let scaled = |by: f32| {
+                let mut scaled = image.clone();
+                scaled.data.iter_mut().for_each(|sample| *sample *= by);
+                scaled
+            };
+            if schema.key == "sxt" {
+                return Ok(seiza_stacking::ProcessedStackImage {
+                    image: scaled(0.75),
+                    stars: Some(scaled(0.25)),
+                    device: None,
+                    warnings: Vec::new(),
+                });
+            }
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(seiza_stacking::ProcessedStackImage {
+                image: scaled(0.5),
+                stars: None,
+                device: None,
+                warnings: Vec::new(),
+            })
+        }
+    }
+
+    /// A tool on the stars a star removal took out runs on those stars, as
+    /// on any input, and leaves the channel they came from as it was. A
+    /// tool on the stars before they are taken out is passed over.
+    #[test]
+    fn a_tool_on_the_stars_runs_on_the_stars_a_removal_took_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let ha = write_sky(
+            folder.path(),
+            "ha.xisf",
+            "Ha",
+            SimilarityTransform::IDENTITY,
+        );
+        let runs = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let host = crate::tools::host::LocalHost::with_rc_astro(None)
+            .with_engine(Box::new(SplittingTool(runs.clone())));
+        let tools = crate::tools::host::HostTools {
+            host: &host,
+            cache: &folder.path().join("cache"),
+            cancel: None,
+        };
+        let roles = [StackColorRole::Ha];
+        let tool = |provider: &str, stars: bool| LinearStep::Tool {
+            step: uuid::Uuid::new_v4(),
+            roles: roles.to_vec(),
+            label: if stars { "ha@stars" } else { "ha" }.into(),
+            tool: crate::tools::chain::ProcessingStep {
+                provider: provider.into(),
+                parameters: BTreeMap::new(),
+            },
+            shifted: false,
+            stars,
+        };
+        let removal = tool("sxt", false);
+        let noise = tool(crate::tools::steps::NOISE_MODEL, true);
+        let LinearStep::Tool { step: noise_id, .. } = &noise else {
+            unreachable!()
+        };
+        let noise_id = *noise_id;
+        let prepare = |steps: Vec<LinearStep<crate::tools::chain::ProcessingStep>>| {
+            RegisteredChannels::prepare(
+                &[(roles[0], ha.as_path())],
+                Some(&program(Some(&tools), &roles, steps)),
+                None,
+                &seiza_stacking::GpuOptions::cpu(),
+            )
+            .unwrap()
+        };
+        let tool_with_id = |id: uuid::Uuid, provider: &str, stars: bool| LinearStep::Tool {
+            step: id,
+            roles: roles.to_vec(),
+            label: "ha".into(),
+            tool: crate::tools::chain::ProcessingStep {
+                provider: provider.into(),
+                parameters: BTreeMap::new(),
+            },
+            shifted: false,
+            stars,
+        };
+        let removal_id = match &removal {
+            LinearStep::Tool { step, .. } => *step,
+            _ => unreachable!(),
+        };
+        let prepared = prepare(vec![removal, noise]);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let taken_out = prepared.plane("ha@stars").unwrap();
+        let stars = prepared.last_state("ha@stars").unwrap();
+        for (after, before) in stars.data.iter().zip(&taken_out.data) {
+            assert!((after - before * 0.5).abs() < 1e-6);
+        }
+        assert_eq!(
+            prepared.states["ha@stars"]
+                .iter()
+                .map(|state| state.step)
+                .collect::<Vec<_>>(),
+            [noise_id]
+        );
+        // Ha is the removal's starless result, untouched by the stars' tool.
+        let stacked = prepared.stacked(StackColorRole::Ha).unwrap();
+        let starless = prepared.last_state("ha").unwrap();
+        for (after, before) in starless.data.iter().zip(&stacked.data) {
+            assert!((after - before * 0.75).abs() < 1e-4 * before.abs().max(1.0));
+        }
+
+        // Prepared again: the stars' tool is read from the cache.
+        let again = prepare(vec![
+            tool_with_id(removal_id, "sxt", false),
+            tool_with_id(noise_id, crate::tools::steps::NOISE_MODEL, true),
+        ]);
+        assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(again.last_state("ha@stars").unwrap().data, stars.data);
+
+        // Before the stars are taken out, there are none to run on.
+        let early = prepare(vec![
+            tool_with_id(noise_id, crate::tools::steps::NOISE_MODEL, true),
+            tool_with_id(removal_id, "sxt", false),
+        ]);
+        assert!(!early.states.contains_key("ha@stars"));
+    }
+
     /// A Background extraction after an input's tool uses the tool's
     /// result: a change to the background reads that result again rather
     /// than running the tool.
@@ -2607,6 +2832,7 @@ mod tests {
                         parameters: BTreeMap::new(),
                     },
                     shifted: false,
+                    stars: false,
                 },
                 LinearStep::Background {
                     step: background_step,
@@ -2682,6 +2908,7 @@ mod tests {
                         parameters: BTreeMap::new(),
                     },
                     shifted: false,
+                    stars: false,
                 }]
             } else {
                 Vec::new()
@@ -2718,6 +2945,52 @@ mod tests {
         assert_eq!(runs.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(at(&moved, 150, 64), at(&stacked, 150, 64));
         assert!((at(&moved, 40, 64) - at(&stacked, 40, 64) * 0.5).abs() < 1e-6);
+    }
+
+    /// A tool on the stars changes the stars' key and no other: the stars
+    /// are an input with steps of their own.
+    #[test]
+    fn a_tool_on_the_stars_changes_the_stars_key_alone() {
+        let stack = |role| PrepareStack {
+            role,
+            path: PathBuf::new(),
+            source: String::new(),
+            revision: String::new(),
+            key: format!("{role:?}-1"),
+            clipping: None,
+        };
+        let stacks = [stack(StackColorRole::Red)];
+        let entry = |step: &str, operation: &str, band: &str, settings: f64| {
+            serde_json::json!({
+                "step": step, "operation": operation, "band": band, "settings": settings,
+            })
+        };
+        let programs = |stars: Option<f64>| {
+            let mut programs = serde_json::Map::new();
+            programs.insert(
+                "red".into(),
+                serde_json::json!([entry("sr", op::STAR_REMOVAL, "red", 1.0)]),
+            );
+            programs.insert(
+                "red@stars".into(),
+                serde_json::Value::Array(
+                    stars
+                        .map(|settings| entry("nr", op::NOISE_REDUCTION, "red@stars", settings))
+                        .into_iter()
+                        .collect(),
+                ),
+            );
+            programs
+        };
+        let keys = |programs| {
+            channel_keys(&stacks, &programs, &Calibration::NotAsked, &BTreeMap::new()).unwrap()
+        };
+        let without = keys(programs(None));
+        let with = keys(programs(Some(1.0)));
+        let changed = keys(programs(Some(0.5)));
+        assert_eq!(with["red"], without["red"]);
+        assert_ne!(with["red@stars"], without["red@stars"]);
+        assert_ne!(changed["red@stars"], with["red@stars"]);
     }
 
     /// A channel's key follows its own steps and the channels they read;
@@ -3043,6 +3316,7 @@ mod tests {
             label: "rgb".to_string(),
             tool: serde_json::json!({ "provider": "bxt" }),
             shifted: true,
+            stars: false,
         }];
         let prepared = RegisteredChannels::prepare(
             &stacks,
@@ -3092,6 +3366,7 @@ mod tests {
             label: "ha".to_string(),
             tool: serde_json::json!({ "provider": "nxt" }),
             shifted: false,
+            stars: false,
         }];
         let error = RegisteredChannels::prepare(
             &[(roles[0], ha.as_path())],
