@@ -1283,6 +1283,11 @@ pub struct Studio {
     /// loupe is on.
     loupe_at: Option<Point<Pixels>>,
     drag: Option<Drag>,
+    /// The pane a drag on the canvas began in, and the scene under the
+    /// pointer there: the drag stays that pane's until the button is let
+    /// go, wherever the pointer goes. A split view's other pane has its own
+    /// place for every window position, so a drag read there would jump.
+    drag_pane: Option<(usize, usize)>,
     scale_factor: f32,
     /// The document the panes show and edit.
     document: Document,
@@ -1862,6 +1867,7 @@ impl Studio {
             loupe_on: false,
             loupe_at: None,
             drag: None,
+            drag_pane: None,
             scale_factor: window.scale_factor(),
             document,
             selected: Row::Combined,
@@ -2028,20 +2034,11 @@ impl Studio {
         self.canvas.read(|shared| {
             let canvas = &shared.canvas;
             let count = canvas.scenes.len().max(1);
-            let pane = (0..count)
-                .rev()
-                .map(|index| canvas.pane(index))
-                .find(|pane| x >= pane[0] as f64 && y >= pane[1] as f64)
-                .unwrap_or_else(|| canvas.pane(0));
-            let over = (0..count)
-                .find(|index| {
-                    let part = canvas.pane_rects(*index).1;
-                    x >= part[0] as f64
-                        && x < (part[0] + part[2]) as f64
-                        && y >= part[1] as f64
-                        && y < (part[1] + part[3]) as f64
-                })
-                .unwrap_or(0);
+            let (at, over) = self
+                .drag_pane
+                .filter(|(at, over)| *at < count && *over < count)
+                .unwrap_or_else(|| Self::pane_under(canvas, count, [x, y]));
+            let pane = canvas.pane(at);
             (
                 over,
                 canvas.document_at([
@@ -2050,6 +2047,40 @@ impl Studio {
                 ]),
             )
         })
+    }
+
+    /// The pane whose place a canvas position is read in, and the scene the
+    /// position is over, for `position` in canvas pixels.
+    fn pane_under(canvas: &CanvasState, count: usize, [x, y]: [f64; 2]) -> (usize, usize) {
+        let at = (0..count)
+            .rev()
+            .find(|index| {
+                let pane = canvas.pane(*index);
+                x >= pane[0] as f64 && y >= pane[1] as f64
+            })
+            .unwrap_or(0);
+        let over = (0..count)
+            .find(|index| {
+                let part = canvas.pane_rects(*index).1;
+                x >= part[0] as f64
+                    && x < (part[0] + part[2]) as f64
+                    && y >= part[1] as f64
+                    && y < (part[1] + part[3]) as f64
+            })
+            .unwrap_or(0);
+        (at, over)
+    }
+
+    /// Keeps a drag on the canvas in the pane it begins in, at `position`.
+    fn lock_drag_pane(&mut self, position: Point<Pixels>) {
+        let bounds = self.canvas_bounds.get();
+        let scale = self.scale_factor as f64;
+        let x = f64::from(position.x - bounds.origin.x) * scale;
+        let y = f64::from(position.y - bounds.origin.y) * scale;
+        self.drag_pane = Some(self.canvas.read(|shared| {
+            let canvas = &shared.canvas;
+            Self::pane_under(canvas, canvas.scenes.len().max(1), [x, y])
+        }));
     }
 
     /// The brush's radius in document pixels at the current zoom.
@@ -2065,6 +2096,8 @@ impl Studio {
     }
 
     fn canvas_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // Whatever the press starts stays in the pane it is in.
+        self.lock_drag_pane(event.position);
         if self.loupe_on {
             self.point_loupe(event.position);
         }
@@ -2172,6 +2205,7 @@ impl Studio {
         }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            self.drag_pane = None;
             // The brush's outline follows the pointer over the canvas.
             self.point_brush(event.position);
             return;
@@ -2288,7 +2322,13 @@ impl Studio {
         }
     }
 
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The release is read in the pane the drag began in, and ends it.
+        self.released(event, window, cx);
+        self.drag_pane = None;
+    }
+
+    fn released(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A new width of the right pane is kept for the next start.
         if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
             self.keep_panel_width();

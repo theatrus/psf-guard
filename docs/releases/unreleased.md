@@ -87,6 +87,11 @@
   so you can see where it takes effect; click the dimmed row to select
   the step.
 
+- In a split view, a drag on PSF Studio's canvas stays in the pane it
+  began in. Panning, painting, healing, cropping or drawing a gradient
+  past the edge of one pane no longer jumps as the pointer crosses into
+  the other pane.
+
 - PSF Studio can save a picture as a variant in PSF Guard. For a picture
   that is on a server, click **Save as a variant** in the top bar. The
   picture becomes a new document on the same target, named after the one
