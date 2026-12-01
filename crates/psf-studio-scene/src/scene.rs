@@ -524,8 +524,12 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
             operation == flow_operations::STRETCH
                 || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
                 // An adjustment of one input, a group's inputs or every
-                // input, after each one's stretch.
+                // input, after each one's stretch: one of the canvas's
+                // adjustments, or a step that works on the whole image,
+                // drawn as a layer's own such step is.
                 || adjustment_kind(operation).is_some()
+                || (crate::studio_model::is_input_adjustment(StageKind::Stretch, step)
+                    && is_drawn(StageKind::Finish, step, bands))
         }
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
             adjustment_kind(operation).is_some()
@@ -1091,6 +1095,34 @@ fn push_step_layer(
     Pushed::Layer
 }
 
+/// Adds an own step that works on the whole image, such as Tone or white
+/// balance, over what was pushed before it in its group: the step of a
+/// layer, of a group of layers, or of an input wherever the input is shown.
+/// It applies at its own opacity, within its own mask. `sampled` is where
+/// the picture is first sampled, and whether this step reads samples.
+fn push_own_step_layer(
+    parts: &mut StackParts,
+    omitted: &mut Vec<String>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
+    stretches: &mut HashMap<Uuid, Result<seiza_stretch::StretchPlan, output_stretch::NotDrawn>>,
+    context: StepContext,
+    sampled: (&mut Option<usize>, bool),
+    step: &StepRecord,
+) -> Pushed {
+    let mut holder = LayerRecord::new(
+        step.kind.name(),
+        crate::studio_model::LayerSource::Adjust { step: step.clone() },
+    );
+    holder.opacity = step.opacity;
+    holder.mask = step.mask.clone();
+    let (sampled_at, reads) = sampled;
+    if sampled_at.is_none() && reads {
+        *sampled_at = Some(parts.steps.len());
+        parts.stacked.clear();
+    }
+    push_step_layer(parts, omitted, mask_for, stretches, context, &holder, step)
+}
+
 /// Adds the image a tool made, channel by channel over black in the
 /// working space: three channels in their primaries, or one in white.
 /// Stars are screened over what is beneath them.
@@ -1518,11 +1550,15 @@ fn push_own_adjustments(
 
 /// The adjustments of the input `channel` after its stretch that the view
 /// reaches, in order: they change the input wherever it is shown, before a
-/// layer's own steps.
+/// layer's own steps. With `canvas`, the canvas's own adjustments, such as
+/// Exposure and Curves; without, the steps that work on the whole image,
+/// such as Tone and the Tone curve, which are drawn as a layer's own such
+/// steps are ([`push_own_step_layer`]).
 fn input_adjustments<'a>(
     document: &'a Document,
     up_to: UpTo,
     channel: &str,
+    canvas: bool,
 ) -> Vec<&'a StepRecord> {
     let listed = crate::studio_model::input_steps(document, channel);
     let last = match up_to {
@@ -1538,8 +1574,10 @@ fn input_adjustments<'a>(
         .filter(|(stage, step)| {
             *stage == StageKind::Stretch
                 && step.enabled
+                && crate::studio_model::is_input_adjustment(*stage, step)
+                && !crate::studio_model::is_tool_step(step)
                 && matches!(&step.kind, StepKind::Operation { operation, .. }
-                    if adjustment_kind(operation).is_some())
+                    if adjustment_kind(operation).is_some() == canvas)
         })
         .map(|(_, step)| step)
         .collect()
@@ -2315,26 +2353,16 @@ fn scene_sampled_at(
                         .collect()
                 });
                 for step in own_step_layers {
-                    let mut holder = LayerRecord::new(
-                        step.kind.name(),
-                        crate::studio_model::LayerSource::Adjust { step: step.clone() },
-                    );
-                    holder.opacity = step.opacity;
-                    holder.mask = step.mask.clone();
-                    if sampled_at.is_none() && reads_samples(step) {
-                        sampled_at = Some(steps.len());
-                        stacked.clear();
-                    }
-                    let mut parts = StackParts {
-                        layers: &mut layers,
-                        layer_bands: &mut layer_bands,
-                        layer_stretches: &mut layer_stretches,
-                        heals: &mut heals,
-                        steps: &mut steps,
-                        stacked: &mut stacked,
-                    };
-                    push_step_layer(
-                        &mut parts,
+                    let reads = reads_samples(step);
+                    push_own_step_layer(
+                        &mut StackParts {
+                            layers: &mut layers,
+                            layer_bands: &mut layer_bands,
+                            layer_stretches: &mut layer_stretches,
+                            heals: &mut heals,
+                            steps: &mut steps,
+                            stacked: &mut stacked,
+                        },
                         &mut omitted,
                         &mut mask_for,
                         &mut stretches,
@@ -2343,7 +2371,7 @@ fn scene_sampled_at(
                             picture_samples,
                             chains,
                         },
-                        &holder,
+                        (&mut sampled_at, reads),
                         step,
                     );
                 }
@@ -2453,26 +2481,16 @@ fn scene_sampled_at(
                             && !crate::studio_model::is_tool_step(step)
                             && is_step_layer(step)
                     }) {
-                        let mut holder = LayerRecord::new(
-                            step.kind.name(),
-                            crate::studio_model::LayerSource::Adjust { step: step.clone() },
-                        );
-                        holder.opacity = step.opacity;
-                        holder.mask = step.mask.clone();
-                        if sampled_at.is_none() && reads_samples(step) {
-                            sampled_at = Some(steps.len());
-                            stacked.clear();
-                        }
-                        let mut parts = StackParts {
-                            layers: &mut layers,
-                            layer_bands: &mut layer_bands,
-                            layer_stretches: &mut layer_stretches,
-                            heals: &mut heals,
-                            steps: &mut steps,
-                            stacked: &mut stacked,
-                        };
-                        push_step_layer(
-                            &mut parts,
+                        let reads = reads_samples(step);
+                        push_own_step_layer(
+                            &mut StackParts {
+                                layers: &mut layers,
+                                layer_bands: &mut layer_bands,
+                                layer_stretches: &mut layer_stretches,
+                                heals: &mut heals,
+                                steps: &mut steps,
+                                stacked: &mut stacked,
+                            },
                             &mut omitted,
                             &mut mask_for,
                             &mut stretches,
@@ -2481,7 +2499,7 @@ fn scene_sampled_at(
                                 picture_samples,
                                 chains,
                             },
-                            &holder,
+                            (&mut sampled_at, reads),
                             step,
                         );
                     }
@@ -2794,10 +2812,20 @@ fn scene_sampled_at(
         };
         // The input's adjustments after its stretch, as far as the view
         // reaches.
-        let input_adjusted = input_adjustments(document, view.up_to, &channel.channel);
+        let input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
+        // And its steps that work on the whole image, which run over the
+        // input alone, in a group of their own.
+        let input_step_layers = input_adjustments(document, view.up_to, &channel.channel, false);
         let input_label = crate::studio_model::channel_label(&channel.channel);
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
+            let wrapped = !input_step_layers.is_empty();
+            if wrapped {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+            }
             layers.push(shown);
             layer_bands.push(stretched_as);
             layer_stretches.push(stages.clone());
@@ -2813,6 +2841,35 @@ fn scene_sampled_at(
                 &input_label,
                 &input_adjusted,
             );
+            for step in &input_step_layers {
+                let reads = reads_samples(step);
+                push_own_step_layer(
+                    &mut StackParts {
+                        layers: &mut layers,
+                        layer_bands: &mut layer_bands,
+                        layer_stretches: &mut layer_stretches,
+                        heals: &mut heals,
+                        steps: &mut steps,
+                        stacked: &mut stacked,
+                    },
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut stretches,
+                    StepContext {
+                        bands,
+                        picture_samples,
+                        chains,
+                    },
+                    (&mut sampled_at, reads),
+                    step,
+                );
+            }
+            if wrapped {
+                layers.push(Layer {
+                    mark: Mark::GroupEnd,
+                    ..plain_layer()
+                });
+            }
             continue;
         };
         let mask = mask_for(layer_strokes(layer));
@@ -2875,18 +2932,31 @@ fn scene_sampled_at(
         // and color: the compositor runs a step over what is blended
         // beneath it, so the layer and those steps are a group of their
         // own, which takes the layer's opacity, blend and mask.
+        //
+        // The input's own such steps come first: they change the input
+        // wherever it is shown, before any layer's steps.
         let own_step_layers: Vec<&StepRecord> = if mixed.is_none() && !gray {
-            layer
-                .steps
+            input_step_layers
                 .iter()
-                .filter(|step| {
+                .copied()
+                .chain(layer.steps.iter().filter(|step| {
                     after_baked.contains(&step.id)
                         && matches!(step.kind, StepKind::Operation { .. })
                         && !crate::studio_model::is_tool_step(step)
                         && is_step_layer(step)
-                })
+                }))
                 .collect()
         } else {
+            // A tool mixed with the layer before it is a group already.
+            if mixed.is_some() {
+                for step in &input_step_layers {
+                    omitted.push(format!(
+                        "{} of {input_label} (on {}, where a tool is mixed in)",
+                        step.kind.name(),
+                        layer.name
+                    ));
+                }
+            }
             Vec::new()
         };
         let wrapped = !own_step_layers.is_empty();
@@ -3050,28 +3120,16 @@ fn scene_sampled_at(
             // Each step at its own opacity, within its own mask, over the
             // layer alone.
             for step in &own_step_layers {
-                let mut holder = LayerRecord::new(
-                    step.kind.name(),
-                    crate::studio_model::LayerSource::Adjust {
-                        step: (*step).clone(),
+                let reads = reads_samples(step);
+                push_own_step_layer(
+                    &mut StackParts {
+                        layers: &mut layers,
+                        layer_bands: &mut layer_bands,
+                        layer_stretches: &mut layer_stretches,
+                        heals: &mut heals,
+                        steps: &mut steps,
+                        stacked: &mut stacked,
                     },
-                );
-                holder.opacity = step.opacity;
-                holder.mask = step.mask.clone();
-                if sampled_at.is_none() && reads_samples(step) {
-                    sampled_at = Some(steps.len());
-                    stacked.clear();
-                }
-                let mut parts = StackParts {
-                    layers: &mut layers,
-                    layer_bands: &mut layer_bands,
-                    layer_stretches: &mut layer_stretches,
-                    heals: &mut heals,
-                    steps: &mut steps,
-                    stacked: &mut stacked,
-                };
-                push_step_layer(
-                    &mut parts,
                     &mut omitted,
                     &mut mask_for,
                     &mut stretches,
@@ -3080,7 +3138,7 @@ fn scene_sampled_at(
                         picture_samples,
                         chains,
                     },
-                    &holder,
+                    (&mut sampled_at, reads),
                     step,
                 );
             }

@@ -1907,6 +1907,72 @@ fn an_inputs_adjustment_changes_the_input_wherever_it_is_shown() {
     ));
 }
 
+/// An input takes the steps that work on the whole image too, as a layer
+/// does: Tone on red darkens red wherever red is shown, in the picture
+/// and in the input's own pane, and is drawn. For its group, it darkens
+/// each of the group's inputs.
+#[test]
+fn an_input_takes_a_step_that_works_on_the_whole_image() {
+    use crate::studio_model::{InHand, StepTarget};
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let tone = picture_step(crate::tone_step::OPERATION, json!({ "exposure": -1.0 }));
+    let id = tone.id;
+    let row = document
+        .add_step(
+            &StepTarget::Input("red".to_string()),
+            tone,
+            &InHand::input("red"),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        crate::studio_model::Row::InputStep {
+            channel: "red".to_string(),
+            step: id
+        }
+    );
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    assert!(now[0] < was[0] * 0.8, "{was:?} and {now:?}");
+    assert!(now[1] / was[1] > now[0] / was[0], "{was:?} and {now:?}");
+    // The input's own pane shows it from the step on.
+    let alone = |document: &Document, after| {
+        render(
+            document,
+            &store,
+            &Place::Input {
+                channel: "red".to_string(),
+                after: Some(after),
+            },
+        )
+    };
+    let stretch = crate::studio_model::input_steps(&document, "red")
+        .into_iter()
+        .find(|listed| document.step(listed.id).unwrap().1.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    assert!(at(&alone(&document, id), x, y)[0] < at(&alone(&document, stretch), x, y)[0] * 0.8);
+
+    // For the group, green and blue darken as red does.
+    document
+        .set_step_target(id, Some("red"), &StepTarget::InputGroup("rgb".to_string()))
+        .unwrap();
+    let grouped = render(&document, &store, &Place::Final);
+    assert!(grouped.not_drawn.is_empty(), "{:?}", grouped.not_drawn);
+    let all = at(&grouped, x, y);
+    assert!(
+        all[1] < was[1] * 0.8 && all[2] < was[2] * 0.8,
+        "{was:?} and {all:?}"
+    );
+}
+
 /// An input's adjustment moved to all of its color group, then to every
 /// input, darkens each input it now applies to, and is drawn.
 #[test]

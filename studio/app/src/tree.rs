@@ -36,10 +36,16 @@ struct DragInputStep {
     channel: String,
 }
 
-/// The adjustments an input takes after its stretch: every adjustment a
-/// layer takes. Each layer that shows the input draws it first among its
-/// own steps, so Saturation and Green reduction work on the layer's color.
-const INPUT_ADJUSTMENTS: [&str; 4] = crate::studio_model::ADJUSTMENT_NAMES;
+/// The adjustments an input takes after its stretch: every step a layer
+/// takes, in the order the layers' menu lists them. Each layer that shows
+/// the input draws them first among its own steps, so a step that works on
+/// color works on the layer's color.
+fn input_adjustments() -> Vec<&'static str> {
+    crate::studio_model::addable_picture_steps()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
 
 /// What follows the pointer while a row is dragged.
 struct DragLabel(SharedString);
@@ -1458,7 +1464,7 @@ impl Studio {
             }));
         };
         let label = channel_label(&channel);
-        let mut adjustments: Vec<super::widgets::Pick> = INPUT_ADJUSTMENTS
+        let mut adjustments: Vec<super::widgets::Pick> = input_adjustments()
             .iter()
             .enumerate()
             .map(|(index, name)| {
@@ -1484,7 +1490,7 @@ impl Studio {
                 .map(|member| channel_label(member))
                 .collect::<Vec<_>>()
                 .join(", ");
-            for (index, name) in INPUT_ADJUSTMENTS.iter().enumerate() {
+            for (index, name) in input_adjustments().iter().enumerate() {
                 let (name, channel, group) = (*name, channel.clone(), group.clone());
                 adjustments.push(Self::pick(
                     format!("{name} on all of {together}"),
