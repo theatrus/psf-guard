@@ -1292,12 +1292,17 @@ impl Studio {
         // The layer whose rows are being drawn: the gaps beneath it follow
         // its last own edit.
         let mut open: Option<usize> = None;
+        // The shadows of the steps of a group of inputs that are drawn on
+        // the group of layers whose rows are being drawn. They run before
+        // the group's own edits, so they follow them.
+        let mut shadows: Vec<AnyElement> = Vec::new();
         for listed in rows
             .iter()
             .filter(|listed| listed.section == TreeSection::Layers)
         {
             match &listed.row {
                 Row::Layer(id) => {
+                    drawn.append(&mut shadows);
                     if let Some(above) = open.take() {
                         drawn.extend(self.slots_beneath(above, cx));
                     }
@@ -1305,6 +1310,7 @@ impl Studio {
                         continue;
                     };
                     drawn.push(self.layer_row(index, &layers[index], cx));
+                    shadows = self.combined_step_shadows(index, &layers[index], cx);
                     open = Some(index);
                 }
                 Row::LayerStep { layer, step } => {
@@ -1328,10 +1334,57 @@ impl Studio {
                 _ => {}
             }
         }
+        drawn.append(&mut shadows);
         if let Some(above) = open {
             drawn.extend(self.slots_beneath(above, cx));
         }
         drawn
+    }
+
+    /// A shadow row for each adjustment of a group of inputs that is drawn
+    /// on the group of layers `layer`, on what its members make together
+    /// ([`crate::studio_model::Document::combined_steps_on`]). The step
+    /// itself is a step of the inputs, listed under each of them; the
+    /// shadow shows where it takes effect. A click selects the step under
+    /// its first input, where its settings are.
+    fn combined_step_shadows(
+        &self,
+        index: usize,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if layer.source != LayerSource::Group {
+            return Vec::new();
+        }
+        let indent = (self.document.ancestors(layer.id).len() + 1) as f32 * CHILD_INDENT;
+        self.document
+            .combined_steps_on(layer.id)
+            .into_iter()
+            .rev()
+            .enumerate()
+            .map(|(at, (step, channel))| {
+                let row = Row::InputStep {
+                    channel,
+                    step: step.id,
+                };
+                // "R stars, G stars, B stars", from "All of R stars, ...".
+                let inputs = step.band.as_deref().map_or(String::new(), |band| {
+                    let label = self.document.target_label(
+                        &crate::studio_model::StepTarget::InputGroup(band.to_string()),
+                        false,
+                    );
+                    label.trim_start_matches("All of ").to_string()
+                });
+                self.tree_row(("combined-shadow", index * 64 + at), row, indent, cx)
+                    .opacity(0.55)
+                    .child(Self::linked_mark())
+                    .child(Self::named(
+                        step.kind.name().to_string(),
+                        format!("applied here · step of {inputs}"),
+                    ))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     /// The document's masks, each a row of its own, between the layers

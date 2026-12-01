@@ -708,6 +708,9 @@ impl Studio {
                             Some(Err(error)) => Err(format!("`mask` is not a mask: {error}")),
                             mask => {
                                 step.mask = mask.and_then(Result::ok);
+                                // An adjustment of a group of inputs that
+                                // works on them combined.
+                                step.combined = params["combined"].as_bool().unwrap_or(false);
                                 let id = step.id;
                                 // Where the step applies: one layer, the
                                 // picture, or the inputs its band names.

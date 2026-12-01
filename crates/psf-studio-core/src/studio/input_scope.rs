@@ -147,6 +147,36 @@ impl Document {
         whole.then_some(band)
     }
 
+    /// The adjustments of a group of inputs that are drawn on the group of
+    /// layers `group`, on what its members make together: those set to
+    /// work on the inputs combined ([`StepRecord::combined`]), when the
+    /// group of layers shows that group of inputs
+    /// ([`Self::inputs_shown_together`]). In the order they run, each with
+    /// the first of the inputs it is listed under.
+    pub fn combined_steps_on(&self, group: Uuid) -> Vec<(&StepRecord, String)> {
+        let Some(band) = self.inputs_shown_together(group) else {
+            return Vec::new();
+        };
+        let channels = self.channels();
+        let Some(first) = input_group_members(&band)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|member| channels.contains(member))
+        else {
+            return Vec::new();
+        };
+        self.stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| {
+                step.combined
+                    && step.band.as_deref() == Some(band.as_str())
+                    && is_input_adjustment(StageKind::Stretch, step)
+            })
+            .map(|step| (step, first.clone()))
+            .collect()
+    }
+
     /// The scopes the input step `step`, listed under `channel`, can be
     /// given, in the order a person is offered them: `channel` alone, its
     /// group, every input. Empty for a step whose scope is not a choice:

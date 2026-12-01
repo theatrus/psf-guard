@@ -3714,7 +3714,12 @@ White balance then works on the color image, as a group of layers' own
 step does and as a tool on a group of inputs does. Where no such group of
 layers is drawn (the layers are apart, another layer shares their group,
 or a pane shows one input alone) the adjustment is applied to each input
-on its own, as before. The step's inspector says which applies.
+on its own, as before. The step's inspector says which applies. The tree
+shows a shadow of such a step under the group of layers it is drawn on
+(`Document::combined_steps_on`, `combined_step_shadows` in the app's
+`tree.rs`): a dimmed row that selects the step under its first input, where
+its settings are. The shadow is the app's alone and is no `Row` of the
+tree.
 
 Linear tools run their passes through one helper (`run_passes` in
 `channels.rs`): one input, a group's inputs combined (`color_image`), and

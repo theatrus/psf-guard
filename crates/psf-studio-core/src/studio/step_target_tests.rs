@@ -197,3 +197,67 @@ fn the_places_a_step_can_apply_are_listed_and_chosen_one_way() {
         Some(StepTarget::Beneath(None))
     );
 }
+
+/// A group of layers lists the adjustments of a group of inputs that are
+/// drawn on it: those set to work on the inputs combined, while the group
+/// of layers shows all of those inputs and nothing else.
+#[test]
+fn a_group_of_layers_lists_the_combined_steps_drawn_on_it() {
+    let mut document = document();
+    let curves = operation("Curves", Accepts::Display);
+    let id = curves.id;
+    document
+        .add_step(
+            &StepTarget::InputGroup("rgb".to_string()),
+            curves,
+            &InHand::input("red"),
+        )
+        .unwrap();
+    // Red, green and blue in one group of layers, and H-alpha outside it.
+    for layer in document
+        .layers()
+        .iter()
+        .map(|layer| layer.id)
+        .collect::<Vec<_>>()
+    {
+        document.remove_layer(layer);
+    }
+    let mut made = std::collections::BTreeMap::new();
+    for band in ["red", "green", "blue", "ha"] {
+        let layer = band_layer(band, 0.0, 0.0, BlendMode::Add);
+        made.insert(band, layer.id);
+        document.insert_layer(usize::MAX, layer).unwrap();
+    }
+    let shows = |_: &Document, band: &str| made[band];
+    let group = document.group_layer(shows(&document, "red")).unwrap();
+    for band in ["green", "blue"] {
+        let under = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(shows(&document, band), under, Some(group)));
+    }
+    assert_eq!(
+        document.inputs_shown_together(group).as_deref(),
+        Some("rgb")
+    );
+    // Each input on its own: nothing is drawn on the group.
+    assert!(document.combined_steps_on(group).is_empty());
+    assert!(document.set_step_combined(id, true));
+    let on: Vec<(Uuid, String)> = document
+        .combined_steps_on(group)
+        .into_iter()
+        .map(|(step, input)| (step.id, input))
+        .collect();
+    assert_eq!(on, [(id, "red".to_string())]);
+    // Another layer in the group, and the inputs are no longer alone.
+    let ha = shows(&document, "ha");
+    let under = document
+        .layers()
+        .iter()
+        .position(|layer| layer.id == group)
+        .unwrap();
+    assert!(document.place_layer(ha, under, Some(group)));
+    assert!(document.combined_steps_on(group).is_empty());
+}

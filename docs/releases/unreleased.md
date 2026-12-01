@@ -61,7 +61,10 @@
   balance of R, G and B then changes the picture's color. Anywhere else,
   such as in one input's own pane, a combined adjustment still changes
   each input on its own. The step's row in the Inputs or Stars
-  section says “combined”, with the group of layers it is combined in.
+  section says “combined”, with the group of layers it is combined in. That
+  group of layers shows a dimmed row for the step, under its own steps,
+  so you can see where it takes effect; click the dimmed row to select
+  the step.
 
 - PSF Studio's inspector draws a line above the controls that add a step
   to the selected row, and above the row's block of **Order** and actions,
