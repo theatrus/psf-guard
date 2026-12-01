@@ -1594,6 +1594,45 @@ impl Studio {
                 move |this| this.add_deconvolution(&channel),
             ));
         }
+        // A group of stacks takes a Linear fit, once.
+        let channels = self.document.channels();
+        let fits =
+            crate::studio_model::nesting_group(&self.document, &channel).filter(|(group, _)| {
+                crate::studio_model::fit_reference(group, &channels).is_some()
+                    && !self
+                        .document
+                        .stage(StageKind::Linear)
+                        .steps
+                        .iter()
+                        .any(|step| {
+                            step.kind.name() == crate::studio_model::flow_operations::LINEAR_FIT
+                                && step.band.as_deref() == Some(group.as_str())
+                        })
+            });
+        if let Some((group, members)) = fits {
+            let together = members
+                .iter()
+                .map(|member| channel_label(member))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let channel = channel.clone();
+            steps.push(Self::pick(
+                format!("Linear fit of {together}"),
+                (SharedString::from(format!("{key}-add-step")), 2),
+                false,
+                cx,
+                move |this| {
+                    this.add_step_to(
+                        crate::studio_model::StepTarget::InputGroup(group.clone()),
+                        super::panes::operation(
+                            crate::studio_model::flow_operations::LINEAR_FIT,
+                            crate::image_steps::Accepts::Linear,
+                        ),
+                        crate::studio_model::InHand::input(&channel),
+                    )
+                },
+            ));
+        }
         let adjustment_menu = format!("{key}-add-adjustment");
         let tool_menu = format!("{key}-add-tool");
         let step_menu = format!("{key}-add-step");

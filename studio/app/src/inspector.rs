@@ -1929,6 +1929,7 @@ impl Studio {
             .children(Self::help(
                 "A clipped group shows only inside the mask of the layer beneath it, and not at all while that layer is hidden.",
             ))
+            .children(self.stretch_place_block(layer, cx))
             .child(Self::row_block(
                 "Group",
                 Some(self.order_block(id, cx)),
@@ -2753,6 +2754,50 @@ impl Studio {
                 order_help,
             ))
             .into_any_element()
+    }
+
+    /// For a group of layers that shows a whole group of stacks: whether
+    /// each input is stretched before they are combined, or the group is
+    /// stretched after, while the inputs are still linear. `None` for any
+    /// other group.
+    fn stretch_place_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let after = self.document.stretches_after_combining(layer.id)?;
+        let id = layer.id;
+        let help = if after {
+            "The inputs are combined while still linear, and this group is stretched as one image: select its Output stretch step to set it. Each input's Stretch step is off, with its settings kept. A Linear fit of the inputs, under Step in the Inputs section, brings them to one level first."
+        } else {
+            "Each input is stretched by its own Stretch step, then the stretched inputs are combined. After combining keeps the inputs linear, combines them, and stretches this group as one image."
+        };
+        Some(
+            column()
+                .child(Self::field(
+                    "Stretch",
+                    Self::segmented()
+                        .child(Self::act(
+                            "Each input",
+                            "stretch-each",
+                            !after,
+                            cx,
+                            move |this| {
+                                this.document.set_stretch_after_combining(id, false);
+                            },
+                        ))
+                        .child(Self::act(
+                            "After combining",
+                            "stretch-after",
+                            after,
+                            cx,
+                            move |this| {
+                                this.document.set_stretch_after_combining(id, true);
+                            },
+                        )),
+                ))
+                .children(Self::help(help)),
+        )
     }
 
     /// For an adjustment of a group of inputs: whether it changes each

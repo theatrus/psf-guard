@@ -2054,6 +2054,49 @@ fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
     assert!(alone < before, "{alone} and {before}");
 }
 
+/// A group of layers that shows red, green and blue can be stretched after
+/// they are combined, while still linear: the inputs' stretches are turned
+/// off and the group gets an Output stretch of its own, which is drawn.
+/// Turned back, the picture is as it was.
+#[test]
+fn a_group_of_stacks_is_stretched_after_it_is_combined() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
+    let group = document.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(*id, under, Some(group)));
+    }
+    assert_eq!(document.stretches_after_combining(group), Some(false));
+    let each = render(&document, &store, &Place::Final);
+
+    assert!(document.set_stretch_after_combining(group, true));
+    assert_eq!(document.stretches_after_combining(group), Some(true));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&each, x, y), at(&after, x, y));
+    // Stretched, and by another stretch than each input's.
+    assert!(now[1] > 0.05, "{now:?}");
+    assert!(!close(now, was, 1e-3), "{was:?} and {now:?}");
+
+    assert!(document.set_stretch_after_combining(group, false));
+    assert_eq!(document.stretches_after_combining(group), Some(false));
+    assert!(close(
+        at(&render(&document, &store, &Place::Final), x, y),
+        was,
+        1e-5
+    ));
+}
+
 /// An input's adjustment moved to all of its color group, then to every
 /// input, darkens each input it now applies to, and is drawn.
 #[test]

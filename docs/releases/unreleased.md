@@ -47,6 +47,26 @@
   its continuum subtracted takes adjustments but not tools; put the tool
   on its input instead.
 
+- PSF Studio can combine inputs while they are still linear and stretch
+  the result, as well as stretching each input first. Select a group of
+  layers that shows R, G and B, or the narrowband lines, and nothing else,
+  and set **Stretch** to **After combining**. PSF Studio turns off each
+  input's Stretch step, keeping its settings, and gives the group an
+  Output stretch of its own; select that step to set the stretch. **Each
+  input** puts it back. Both orders can give the same picture; choose the
+  one that matches how you think about the work.
+
+- PSF Studio has a **Linear fit** step. Select an input of a group in the
+  Inputs section, open **Step**, and choose **Linear fit of R, G, B** (or
+  of the lines). Each input of the group takes the offset and gain that
+  bring its levels to the group's middle input, green or H-alpha, so the
+  inputs combine while linear without one tinting the picture. The fit
+  reads the sky and extended light and ignores stars that differ between
+  the inputs. It has no settings, and the picture is prepared again when
+  you add, remove or switch it. A Linear fit sets the balance between the
+  inputs by their levels, which is a different balance from the one Color
+  calibration measures from star colors: use one or the other.
+
 - In PSF Studio, an input takes every adjustment a layer takes. Select an
   input, or stars, and choose **Adjustment**: Tone and color, Tone curve,
   White balance, Color mixer, Color grading, Multiscale HDR, HDR to SDR,

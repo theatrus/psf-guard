@@ -1315,7 +1315,9 @@ impl RegisteredChannels {
                         // The reference keeps its samples; a channel no
                         // line fits keeps its own too.
                         let fit = (*channel != anchor)
-                            .then(|| crate::linear_fit::fit(&samples, &reference_samples))
+                            .then(|| {
+                                crate::linear_fit::fit_images(&samples, &reference_samples, width)
+                            })
                             .flatten();
                         let (samples, made) = match fit {
                             Some(fit) => (

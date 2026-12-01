@@ -147,6 +147,105 @@ impl Document {
         whole.then_some(band)
     }
 
+    /// The stacks the group of layers `group` combines, when stretching
+    /// can move between them and the group: the group shows a whole group
+    /// of channel stacks and nothing else
+    /// ([`Self::inputs_shown_together`]). Stars and lines a tool made keep
+    /// their own ways of being stretched.
+    fn stacks_combined_by(&self, group: Uuid) -> Option<Vec<String>> {
+        let band = self.inputs_shown_together(group)?;
+        if !stack_groups().any(|(name, _)| name == band) {
+            return None;
+        }
+        let channels = self.channels();
+        Some(
+            input_group_members(&band)?
+                .into_iter()
+                .filter(|member| channels.contains(member))
+                .collect(),
+        )
+    }
+
+    /// Whether the group of layers `group` is stretched after its inputs
+    /// are combined, while they are still linear: the group has an Output
+    /// stretch of its own that is on, and none of its inputs has a Stretch
+    /// step that is on. `None` for a group of layers the choice is not
+    /// offered for ([`Self::set_stretch_after_combining`]).
+    pub fn stretches_after_combining(&self, group: Uuid) -> Option<bool> {
+        let inputs = self.stacks_combined_by(group)?;
+        let own = self
+            .layers()
+            .iter()
+            .find(|layer| layer.id == group)?
+            .steps
+            .iter()
+            .any(|step| step.enabled && step.kind.name() == op::OUTPUT_STRETCH);
+        let each = self.stage(StageKind::Stretch).steps.iter().any(|step| {
+            step.enabled
+                && step.kind.name() == op::STRETCH
+                && step.band.as_ref().is_some_and(|band| inputs.contains(band))
+        });
+        Some(own && !each)
+    }
+
+    /// Moves the stretch of the inputs a group of layers combines between
+    /// the two places it can be, for a group that shows a whole group of
+    /// channel stacks and nothing else:
+    ///
+    /// - `after`: the inputs stay linear and are combined so, and the
+    ///   group is stretched as one image. Each input's Stretch steps are
+    ///   turned off, and the group gets an Output stretch of its own, or
+    ///   the one it has is turned on.
+    /// - not `after`: each input is stretched and then combined. The
+    ///   inputs' Stretch steps are turned on, and the group's own Output
+    ///   stretch off.
+    ///
+    /// The steps turned off stay in the document with their settings, so
+    /// the choice goes back and forth. Returns whether the group takes the
+    /// choice.
+    pub fn set_stretch_after_combining(&mut self, group: Uuid, after: bool) -> bool {
+        let Some(inputs) = self.stacks_combined_by(group) else {
+            return false;
+        };
+        let stretches: Vec<Uuid> = self
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .filter(|step| {
+                step.kind.name() == op::STRETCH
+                    && step.band.as_ref().is_some_and(|band| inputs.contains(band))
+            })
+            .map(|step| step.id)
+            .collect();
+        for id in stretches {
+            self.set_step_enabled(id, !after);
+        }
+        let own: Vec<Uuid> =
+            self.layers()
+                .iter()
+                .find(|layer| layer.id == group)
+                .map_or(Vec::new(), |layer| {
+                    layer
+                        .steps
+                        .iter()
+                        .filter(|step| step.kind.name() == op::OUTPUT_STRETCH)
+                        .map(|step| step.id)
+                        .collect()
+                });
+        if own.is_empty() && after {
+            let step = StepRecord::new(StepKind::Operation {
+                operation: op::OUTPUT_STRETCH.to_string(),
+                accepts: Accepts::Display,
+                settings: super::starting_settings(op::OUTPUT_STRETCH),
+            });
+            return self.insert_layer_step(group, step).is_ok();
+        }
+        for id in own {
+            self.set_step_enabled(id, after);
+        }
+        true
+    }
+
     /// The adjustments of a group of inputs that are drawn on the group of
     /// layers `group`, on what its members make together: those set to
     /// work on the inputs combined ([`StepRecord::combined`]), when the

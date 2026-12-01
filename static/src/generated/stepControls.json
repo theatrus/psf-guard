@@ -1112,6 +1112,9 @@
     "Inputs follow their channel cards": {
       "no_controls": "The step has no settings. Turn it on or off."
     },
+    "Linear fit": {
+      "no_controls": "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha."
+    },
     "Multiscale HDR": {
       "controls": [
         {

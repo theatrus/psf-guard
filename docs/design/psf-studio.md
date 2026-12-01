@@ -3683,6 +3683,35 @@ stars. An adjustment for every input adds to each input's own adjustments,
 the stars' among them; it does not give way to an input's own one, as a
 shared stretch does.
 
+**Linear combine (2026-12-01).** A picture's inputs are usually stretched
+one by one and then combined. The other order, combining linear inputs and
+stretching the result, needed nothing new to draw: an input with no Stretch
+step that is on stays linear under an Output stretch. Two things make it a
+choice a person can make:
+
+- `Document::set_stretch_after_combining` moves the stretch between the
+  two places for a group of layers that shows a whole group of channel
+  stacks and nothing else (`stacks_combined_by`). After combining, each
+  input's Stretch steps are off and the group has an Output stretch of its
+  own; the other way round, the reverse. Steps are turned off, not
+  removed, so the choice goes back and forth. The group's inspector has
+  it as **Stretch**: **Each input** or **After combining**.
+- A **Linear fit** step (`flow_operations::LINEAR_FIT`, band a group of
+  stacks, no settings) brings each input of the group to the levels of the
+  group's middle input (`fit_reference`: green, or H-alpha). Preparing a
+  store runs it on the reference grid (`LinearStep::LinearFit`), and every
+  input of the group, the reference too, has a state after it.
+  `crate::linear_fit` finds the line by least squares through the means of
+  8 by 8 blocks, then again without the blocks far from it. Fitting the
+  pixels was tried first and dimmed the fitted channel on a real picture
+  (M 27): noise in the channel being fitted flattens a least-squares line.
+  The fit is PSF Guard's own until it has settled; it belongs in Seiza.
+
+The switch does not add a Linear fit, because a fit sets the balance
+between red, green and blue by their levels, which is not the balance
+Color calibration measures. How the two interact when both are on has not
+been checked.
+
 **One way to add, scope and show a step (2026-12-01).** A document keeps a
 step in three forms: a step of the inputs with a band, a layer's own step,
 and an adjustment layer. `StepTarget` (`studio/step_target.rs`) covers all
