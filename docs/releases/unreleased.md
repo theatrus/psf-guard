@@ -103,7 +103,11 @@
 - PSF Studio no longer keeps a processor core busy while a picture is open
   and nothing is changing. Each redraw of the window read the picture's
   record of how it was prepared from disk several times; it is now read
-  once and kept until the picture is prepared again.
+  once and kept until the picture is prepared again. PSF Studio also
+  worked out every input's stretch curve again at each tick and redraw,
+  only to list which planes it was waiting for; with many inputs and an
+  HDR picture that held a core. The list is now kept until the canvas
+  draws other scenes.
 
 - PSF Studio keeps the stars it stretches or reduces, and the other planes
   it works out from the whole image, beside the picture. Opening the

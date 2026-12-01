@@ -197,17 +197,14 @@ impl Studio {
             busy.push(task.describe().to_string());
         }
         // A plane a scene reads that no task has started yet.
-        let waiting = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .flat_map(|scene| scene.missing_planes())
-                .filter(|key| self.derived.iter().all(|plane| plane.key != *key))
-                // A plane that failed is not worked out again.
-                .filter(|key| !self.derive_failed(key))
-                .count()
-        });
+        let waiting = self
+            .scene_planes()
+            .missing
+            .iter()
+            .filter(|key| self.derived.iter().all(|plane| plane.key != **key))
+            // A plane that failed is not worked out again.
+            .filter(|key| !self.derive_failed(key))
+            .count();
         if self.derive_tasks.is_empty() && waiting > 0 {
             busy.push(format!("{waiting} planes to work out"));
         }

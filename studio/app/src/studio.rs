@@ -1288,6 +1288,9 @@ pub struct Studio {
     /// go, wherever the pointer goes. A split view's other pane has its own
     /// place for every window position, so a drag read there would jump.
     drag_pane: Option<(usize, usize)>,
+    /// The planes the canvas's scenes wait for and read, kept for the
+    /// scenes they were listed from ([`Studio::scene_planes`]).
+    scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
     scale_factor: f32,
     /// The document the panes show and edit.
     document: Document,
@@ -1868,6 +1871,7 @@ impl Studio {
             loupe_at: None,
             drag: None,
             drag_pane: None,
+            scene_planes: Default::default(),
             scale_factor: window.scale_factor(),
             document,
             selected: Row::Combined,

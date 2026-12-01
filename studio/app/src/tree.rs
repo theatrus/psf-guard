@@ -1472,15 +1472,7 @@ impl Studio {
         // The inputs to prepare again, and the bands of the planes not
         // worked out yet.
         let mut bands: Vec<String> = self.inputs_to_run();
-        let missing = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .flat_map(|scene| scene.missing_planes())
-                .collect::<Vec<_>>()
-        });
-        for key in missing {
+        for key in self.scene_planes().missing.iter().cloned() {
             if self.derive_failed(&key) {
                 continue;
             }
