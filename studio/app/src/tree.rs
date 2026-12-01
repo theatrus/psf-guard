@@ -14,7 +14,10 @@
 //! that order, and [`Studio::tree`] draws them from it. Setup is not part
 //! of that order: its row is fixed at the foot of the pane.
 
-use super::panes::{counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
+use super::panes::{
+    counted, is_drawn, mask_words, swatch, CONTROL, KIND_ADJUSTMENT, KIND_GROUP, KIND_LINEAR,
+    KIND_STRETCHED, KIND_TOOL, PANE, QUIET, SELECTED, TEXT,
+};
 use super::Studio;
 use crate::studio_model::{
     channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
@@ -83,6 +86,13 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let selected = self.selected == row;
+        // What the row is shows as a colored edge and a faint tint.
+        let kind = self.row_kind(&row);
+        let background = match (selected, kind) {
+            (true, _) => SELECTED,
+            (false, Some(kind)) => mix_color(CONTROL, kind, 0.12),
+            (false, None) => CONTROL,
+        };
         div()
             .id(id)
             .pl(px(8.0 + indent))
@@ -93,10 +103,79 @@ impl Studio {
             .flex()
             .items_center()
             .gap_2()
-            .bg(rgb(if selected { SELECTED } else { CONTROL }))
+            .bg(rgb(background))
+            .when_some(kind, |row, kind| row.border_l_2().border_color(rgb(kind)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select(row.clone());
                 cx.notify();
+            }))
+    }
+
+    /// What kind of row `row` is, by its color: an input's linear step or
+    /// its stack, an input's step after its stretch, a processing tool, an
+    /// adjustment, or a group. `None` for an input, a layer that shows one,
+    /// and the picture's rows.
+    fn row_kind(&self, row: &Row) -> Option<u32> {
+        let step_kind = |step: &StepRecord, stage: StageKind| {
+            if crate::studio_model::is_tool_step(step) {
+                KIND_TOOL
+            } else if matches!(step.kind, StepKind::Heal { .. }) {
+                if stage == StageKind::Linear {
+                    KIND_LINEAR
+                } else {
+                    KIND_ADJUSTMENT
+                }
+            } else {
+                match stage {
+                    StageKind::Linear | StageKind::Sources => KIND_LINEAR,
+                    StageKind::Stretch => {
+                        let name = step.kind.name();
+                        if name == crate::studio_model::flow_operations::STRETCH
+                            || name == crate::studio_model::flow_operations::STAR_STRETCH
+                        {
+                            KIND_STRETCHED
+                        } else {
+                            KIND_ADJUSTMENT
+                        }
+                    }
+                    _ => KIND_ADJUSTMENT,
+                }
+            }
+        };
+        match row {
+            Row::InputStack(_) => Some(KIND_LINEAR),
+            Row::InputStep { step, .. } | Row::Finish(step) => {
+                let (stage, step) = self.document.step(*step)?;
+                Some(step_kind(step, stage))
+            }
+            Row::LayerStep { step, .. } => {
+                let (_, step) = self.document.step(*step)?;
+                Some(step_kind(step, StageKind::Combine))
+            }
+            Row::Layer(id) => match &self.layer(*id)?.source {
+                LayerSource::Group => Some(KIND_GROUP),
+                LayerSource::Adjust { step } => Some(step_kind(step, StageKind::Combine)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A key to the rows' colors, under a section's heading.
+    fn kind_legend(kinds: &[(u32, &'static str)]) -> gpui::Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .text_xs()
+            .text_color(rgb(QUIET))
+            .children(kinds.iter().map(|(color, label)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().w(px(8.0)).h(px(8.0)).rounded_sm().bg(rgb(*color)))
+                    .child(*label)
             }))
     }
 
@@ -1610,6 +1689,12 @@ impl Studio {
                 },
             )
             .child(Self::heading("Inputs"))
+            .child(Self::kind_legend(&[
+                (KIND_LINEAR, "Linear"),
+                (KIND_STRETCHED, "Stretch"),
+                (KIND_TOOL, "Tool"),
+                (KIND_ADJUSTMENT, "Adjustment"),
+            ]))
             .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
@@ -1837,4 +1922,14 @@ mod tests {
             "as the star removal took them out of Ha"
         );
     }
+}
+
+/// `base` moved `share` of the way toward `toward`, channel by channel.
+fn mix_color(base: u32, toward: u32, share: f32) -> u32 {
+    let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as f32;
+    [16, 8, 0].iter().fold(0, |mixed, shift| {
+        let from = channel(base, *shift);
+        let value = from + (channel(toward, *shift) - from) * share;
+        mixed | ((value.round().clamp(0.0, 255.0) as u32) << shift)
+    })
 }

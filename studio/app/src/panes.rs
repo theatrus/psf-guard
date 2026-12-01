@@ -40,6 +40,15 @@ pub(super) const PANE: u32 = 0x1e2126;
 pub(super) const CONTROL: u32 = 0x2a2e34;
 pub(super) const SELECTED: u32 = 0x3b6ea8;
 pub(super) const TEXT: u32 = 0xd8dee6;
+/// The edge of a tree row, by what the row is, so the parts of the flow
+/// read apart at a glance: an input's linear steps, its steps after the
+/// stretch, processing tools, adjustments, and groups. Muted, so they mark
+/// the rows without drawing the eye from the picture.
+pub(super) const KIND_LINEAR: u32 = 0x4f7396;
+pub(super) const KIND_STRETCHED: u32 = 0xa07e45;
+pub(super) const KIND_TOOL: u32 = 0x7d65a3;
+pub(super) const KIND_ADJUSTMENT: u32 = 0x478c80;
+pub(super) const KIND_GROUP: u32 = 0x6f7684;
 pub(super) const QUIET: u32 = 0x8a93a0;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
