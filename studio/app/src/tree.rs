@@ -1410,7 +1410,7 @@ impl Studio {
             }));
         };
         let label = channel_label(&channel);
-        let adjustments: Vec<super::widgets::Pick> = INPUT_ADJUSTMENTS
+        let mut adjustments: Vec<super::widgets::Pick> = INPUT_ADJUSTMENTS
             .iter()
             .enumerate()
             .map(|(index, name)| {
@@ -1426,6 +1426,28 @@ impl Studio {
                 )
             })
             .collect();
+        // An input of a color group can take one for the whole group, which
+        // each of its inputs lists.
+        if let Some((group, members)) = crate::studio_model::color_group_of(&channel) {
+            let together = members
+                .iter()
+                .map(|member| channel_label(member))
+                .collect::<Vec<_>>()
+                .join(", ");
+            for (index, name) in INPUT_ADJUSTMENTS.iter().enumerate() {
+                let (name, channel) = (*name, channel.clone());
+                adjustments.push(Self::pick(
+                    format!("{name} on {together} together"),
+                    (
+                        SharedString::from(format!("{key}-add-group-adjustment")),
+                        index,
+                    ),
+                    false,
+                    cx,
+                    move |this| this.add_group_adjustment(group, &channel, name),
+                ));
+            }
+        }
         let tools = {
             let channel = channel.clone();
             Self::tool_picks(
@@ -1515,6 +1537,26 @@ impl Studio {
     fn add_input_adjustment(&mut self, channel: &str, name: &str) {
         let step =
             super::panes::operation(name, crate::image_steps::Accepts::Display).for_band(channel);
+        let at = self.after_input_stretch_steps(channel);
+        let id = step.id;
+        if self
+            .document
+            .insert_step(StageKind::Stretch, at, step)
+            .is_ok()
+        {
+            self.selected = Row::InputStep {
+                channel: channel.to_string(),
+                step: id,
+            };
+        }
+    }
+
+    /// Gives the color group `group` the adjustment `name` after the
+    /// Stretch-stage steps of `channel`, one of its inputs, and selects it
+    /// under that input. Each input of the group lists it.
+    fn add_group_adjustment(&mut self, group: &str, channel: &str, name: &str) {
+        let step =
+            super::panes::operation(name, crate::image_steps::Accepts::Display).for_band(group);
         let at = self.after_input_stretch_steps(channel);
         let id = step.id;
         if self

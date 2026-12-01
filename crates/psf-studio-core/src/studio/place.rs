@@ -117,9 +117,10 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
         .flat_map(|stage| {
             let steps = &document.stage(stage).steps;
             steps.iter().filter_map(move |step| match &step.band {
-                // A color group's tools belong to the group's inputs.
+                // A color group's tools belong to the group's inputs, and so
+                // do its adjustments after the stretch.
                 Some(band)
-                    if super::flow::is_tool_step(step)
+                    if (super::flow::is_tool_step(step) || stage == StageKind::Stretch)
                         && super::COLOR_GROUPS.iter().any(|(group, _)| group == band) =>
                 {
                     let (group, _) = super::flow::color_group_of(channel)?;

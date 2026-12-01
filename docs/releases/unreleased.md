@@ -32,7 +32,9 @@
   (or under **Stars and lines** for stars): **Adjustment** adds Exposure or
   Curves, which change the input wherever it is shown, before each layer's
   own steps; **Tool** adds a processing tool; **Step** adds another Stretch
-  or a Deconvolution. Stars take adjustments and a Stretch.
+  or a Deconvolution. Stars take adjustments and a Stretch. An input of R,
+  G and B, or of the lines, can also take one for its group together,
+  which each input of the group lists.
 
 - PSF Studio's **Star stretch** amount now changes the stars at once. The
   stars of red, green and blue are worked out once, and the canvas applies

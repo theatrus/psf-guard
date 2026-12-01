@@ -1862,6 +1862,43 @@ fn a_layers_own_tone_changes_that_layer_alone() {
     );
 }
 
+/// An adjustment of a color group, after the stretch, changes each of the
+/// group's inputs.
+#[test]
+fn a_color_groups_adjustment_changes_each_of_its_inputs() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("rgb");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    for channel in names {
+        assert_eq!(
+            crate::studio_model::input_steps(&document, channel)
+                .iter()
+                .filter(|listed| listed.shared)
+                .filter(|listed| document.step(listed.id).unwrap().1.kind.name() == "Exposure")
+                .count(),
+            1,
+            "{channel}"
+        );
+    }
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (was, now) = (at(&before, 350, 300), at(&after, 350, 300));
+    for channel in 0..3 {
+        assert!(now[channel] < was[channel] * 0.8, "{was:?} and {now:?}");
+    }
+}
+
 /// Times a render of a real picture: `PSF_STUDIO_TIMING_DOC` and
 /// `PSF_STUDIO_TIMING_STORE` name a document and its store. Run with
 /// `--ignored --nocapture` and `PSF_STUDIO_TIMING=1` to see each plane.
