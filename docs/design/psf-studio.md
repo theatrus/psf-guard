@@ -3636,6 +3636,46 @@ Every drag shows where the step will go and what it will change:
 A step keeps its place in its new owner's list by where it is dropped, as an
 input's steps now do.
 
+### Choosing what a step applies to (built 2026-12-01)
+
+Asked for on 2026-12-01: "It should be easy to clip to a group, or single
+layer, or the whole stack, at each junction and change the association".
+A layer's own adjustment or tool, an adjustment layer, and a step layer
+such as Tone or a tool layer show **Applies to** in the inspector, with the
+places the step can go from where it is:
+
+- **<layer> only**: the own step of the layer it belongs to, or of the
+  layer beneath it in its group;
+- **All of <group>**: the own step of the group it is in, which changes
+  the group's members blended together;
+- **Beneath it in <group>**: a layer of that group, which changes the
+  members beneath it;
+- **Everything beneath**: a layer of the stack in no group, right above the
+  outermost group it was in.
+
+A step that reads the whole picture beneath it, such as Tone or an output
+stretch, is offered only the last two (`can_be_own`). The step keeps its
+id, settings, mask and opacity; `Document::set_step_scope` makes each move
+from `detach_adjustment` and `attach_adjustment`. Input steps are not yet
+part of this choice: an input's or a color group's adjustment moves with
+the step menu's **Move to group**.
+
+A tool on a layer reads the layer at full strength, without the layer's
+mask, clipping, opacity or blend (`late_tools::tool_reads`), since they
+decide how the layer joins the picture after the tool. Before, painting the
+mask of a layer with a tool, such as an L layer with NoiseXTerminator, made
+the tool's result out of date at every stroke, and Studio ran the tool
+again after each pause. Results kept before this change are still found for
+a layer with no mask that is not clipped.
+
+A mask stroke on any layer beneath a tool on the picture, or beneath a
+tool layer, does change that tool's input, so automatic runs also wait
+while the mask brush or a gradient is in hand on a row with a mask, or the
+heal or protect tool is (`Studio::editing_by_hand`). The tools run once
+when the tool is put down or another row is selected. Reported on
+2026-12-01 from a server picture: painting an Exposure layer's mask ran
+the picture's tool after every pause.
+
 ### The step menu
 
 A right click on any step's row (an input's, a layer's, a group's, the

@@ -2371,9 +2371,105 @@ impl Studio {
             })
     }
 
+    /// Where an adjustment or a tool in the layer stack applies, as a row
+    /// of choices: one layer alone, all of its group, the layers beneath
+    /// it in its group, or every layer beneath it in the stack. A click
+    /// moves it there and selects it. A step that reads the whole picture
+    /// beneath it, such as Tone, is offered only the places in the stack.
+    /// `None` for a step that is not in the layer stack.
+    fn applies_to_block(&self, step: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        use crate::studio_model::StepScope;
+        let scope = self.document.step_scope(step)?;
+        let (_, record) = self.document.step(step)?;
+        let own_ok = crate::studio_model::can_be_own(record);
+        // The layer it would change alone, and the group it is in.
+        let (alone, group) = match scope {
+            StepScope::Own(owner) => {
+                let owner = self.layer(owner)?;
+                if owner.source == LayerSource::Group {
+                    (None, Some(owner.id))
+                } else {
+                    (Some(owner.id), owner.group)
+                }
+            }
+            StepScope::Beneath(group) => {
+                let holder = self.document.layers().iter().find(|layer| {
+                    layer
+                        .source
+                        .adjustment_step()
+                        .is_some_and(|own| own.id == step)
+                })?;
+                let alone = self.layer_beneath(holder.id).filter(|beneath| {
+                    self.layer(*beneath)
+                        .is_some_and(|layer| layer.group == group)
+                });
+                (alone, group)
+            }
+        };
+        let name = |id: Uuid| {
+            self.layer(id)
+                .map_or_else(String::new, |layer| layer.name.clone())
+        };
+        let mut choices: Vec<(String, &'static str, StepScope)> = Vec::new();
+        if let Some(alone) = alone.filter(|_| own_ok) {
+            // A group's own step changes all of the group.
+            let label = match self.layer(alone) {
+                Some(layer) if layer.source == LayerSource::Group => {
+                    format!("All of {}", layer.name)
+                }
+                _ => format!("{} only", name(alone)),
+            };
+            choices.push((label, "scope-own", StepScope::Own(alone)));
+        }
+        if let Some(group) = group {
+            if own_ok {
+                choices.push((
+                    format!("All of {}", name(group)),
+                    "scope-group",
+                    StepScope::Own(group),
+                ));
+            }
+            choices.push((
+                format!("Beneath it in {}", name(group)),
+                "scope-in-group",
+                StepScope::Beneath(Some(group)),
+            ));
+        }
+        choices.push((
+            "Everything beneath".to_string(),
+            "scope-stack",
+            StepScope::Beneath(None),
+        ));
+        if choices.len() < 2 && choices.iter().all(|(_, _, choice)| *choice == scope) {
+            return None;
+        }
+        let row = choices
+            .into_iter()
+            .fold(wrap(), |row, (label, id, choice)| {
+                row.child(Self::act(label, id, choice == scope, cx, move |this| {
+                    let Ok(at) = this.document.set_step_scope(step, choice) else {
+                        return;
+                    };
+                    this.selected = match choice {
+                        StepScope::Own(layer) => Row::LayerStep { layer, step },
+                        StepScope::Beneath(_) => Row::Layer(at),
+                    };
+                }))
+            });
+        Some(
+            column()
+                .child(Self::heading("Applies to"))
+                .child(row)
+                .children(Self::help(
+                    "One layer alone; all of a group, its members blended together; the layers beneath it in its group; or every layer beneath it in the stack. Dragging an adjustment layer onto a layer, or between layers, does the same.",
+                )),
+        )
+    }
+
     fn inspect_adjustment_layer(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
         let id = layer.id;
         let Some(StepRecord {
+            id: step_id,
             kind:
                 StepKind::Operation {
                     operation,
@@ -2385,6 +2481,7 @@ impl Studio {
         else {
             return div().into_any_element();
         };
+        let step_id = *step_id;
         let value = amount_in(operation, settings);
         let slider = amount_range(operation).map(|(low, high)| {
             self.value_slider(
@@ -2398,10 +2495,6 @@ impl Studio {
                 cx,
             )
         });
-        let beneath = self.layer_beneath(id);
-        let beneath_name = beneath
-            .and_then(|id| self.layer(id))
-            .map(|layer| layer.name.clone());
         column()
             .child(Self::title(
                 layer.name.clone(),
@@ -2414,36 +2507,19 @@ impl Studio {
                 layer.opacity,
                 cx,
             ))
-            .child(Self::heading("Applies to"))
-            .child(
-                wrap()
-                    .child(Self::button("Beneath", "scope-stack", true))
-                    .when_some(beneath.zip(beneath_name), |row, (target, name)| {
-                        row.child(Self::act(
-                            format!("{name} only"),
-                            "scope-own",
-                            false,
-                            cx,
-                            move |this| {
-                                if let Ok(step) = this.document.attach_adjustment(id, target) {
-                                    this.selected = Row::LayerStep {
-                                        layer: target,
-                                        step,
-                                    };
-                                }
-                            },
-                        ))
-                    }),
-            )
-            .children(Self::help(
-                "Dragging does the same: onto a layer for that layer only, between layers for every layer beneath.",
-            ))
+            .children(self.applies_to_block(step_id, cx))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
-            .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
-                this.document.remove_layer(id);
-                this.selected = Row::Combined;
-            }))
+            .child(Self::act(
+                "Remove",
+                "layer-remove",
+                false,
+                cx,
+                move |this| {
+                    this.document.remove_layer(id);
+                    this.selected = Row::Combined;
+                },
+            ))
             .child(self.order_block(id, cx))
             .into_any_element()
     }
@@ -2486,7 +2562,8 @@ impl Studio {
                 ))
             })
             .when(!heal, |pane| {
-                pane.child(self.mask_block(layer, cx))
+                pane.children(self.applies_to_block(step.id, cx))
+                    .child(self.mask_block(layer, cx))
                     .child(self.shared_mask_block(layer, cx))
             })
             .child(Self::act("Remove", "layer-remove", false, cx, move |this| {
@@ -2511,34 +2588,12 @@ impl Studio {
             .when(crate::studio_model::is_tool_step(step), |pane| {
                 pane.child(self.late_tool_block(step, &format!("{} alone", owner.name), cx))
             })
-            .when(
-                is_adjustment && !crate::studio_model::is_tool_step(step),
-                |pane| {
-                    pane.child(Self::heading("Applies to"))
-                        .child(
-                            wrap()
-                                .child(Self::button(
-                                    format!("{} only", owner.name),
-                                    "scope-own",
-                                    true,
-                                ))
-                                .child(Self::act(
-                                    "Beneath",
-                                    "scope-stack",
-                                    false,
-                                    cx,
-                                    move |this| {
-                                        if let Ok(new) = this.document.detach_adjustment(id) {
-                                            this.selected = Row::Layer(new);
-                                        }
-                                    },
-                                )),
-                        )
-                        .children(Self::help(
-                            "Paint with the mask brush to limit where this adjustment applies.",
-                        ))
-                },
-            )
+            .when(is_adjustment, |pane| {
+                pane.children(self.applies_to_block(id, cx))
+                    .children(Self::help(
+                        "Paint with the mask brush to limit where this applies.",
+                    ))
+            })
             .child(Self::act("Remove", "step-remove", false, cx, move |this| {
                 this.document.remove_step(id);
                 this.selected = Row::Layer(layer);

@@ -1486,3 +1486,86 @@ fn a_place_whose_row_is_gone_is_told_apart() {
         Some("its step is no longer in the picture")
     );
 }
+
+/// An adjustment moves between one layer, a group, the layers beneath it
+/// in a group and every layer beneath it in the stack, and keeps its id
+/// and settings on the way.
+#[test]
+fn an_adjustment_applies_to_a_layer_a_group_or_the_stack() {
+    let (mut document, [blue, _, red], inner, outer) = nested_groups();
+    let step = StepRecord::new(StepKind::Operation {
+        operation: "Exposure".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({ "amount": 0.7 }),
+    });
+    let id = step.id;
+    document.insert_layer_step(blue, step).unwrap();
+    assert_eq!(document.step_scope(id), Some(StepScope::Own(blue)));
+    let at = |document: &Document, id: Uuid| {
+        document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == id)
+            .unwrap()
+    };
+
+    // All of S: S's own step.
+    assert_eq!(
+        document.set_step_scope(id, StepScope::Own(inner)).unwrap(),
+        inner
+    );
+    assert_eq!(document.step_scope(id), Some(StepScope::Own(inner)));
+    assert!(document.layers()[at(&document, blue)].steps.is_empty());
+
+    // The layers beneath it in S: a layer at the top of S's members.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(Some(inner)))
+        .unwrap();
+    assert_eq!(
+        document.step_scope(id),
+        Some(StepScope::Beneath(Some(inner)))
+    );
+    assert_eq!(document.ancestors(holder), [outer, inner]);
+    assert_eq!(at(&document, holder) + 1, at(&document, inner));
+
+    // The layers beneath it in G: at the top of G's members.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(Some(outer)))
+        .unwrap();
+    assert_eq!(document.ancestors(holder), [outer]);
+    assert_eq!(at(&document, holder) + 1, at(&document, outer));
+
+    // Every layer beneath it: out of the groups, right above G.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(None))
+        .unwrap();
+    assert_eq!(document.step_scope(id), Some(StepScope::Beneath(None)));
+    assert!(document.ancestors(holder).is_empty());
+    assert_eq!(at(&document, holder), at(&document, outer) + 1);
+    assert!(at(&document, holder) < at(&document, red));
+
+    // Red alone, with the same id and settings.
+    assert_eq!(
+        document.set_step_scope(id, StepScope::Own(red)).unwrap(),
+        red
+    );
+    let (_, own) = document.step(id).unwrap();
+    assert!(matches!(&own.kind, StepKind::Operation { settings, .. } if settings["amount"] == 0.7));
+    assert_eq!(document.layers().len(), 5);
+
+    // A step that reads the whole picture beneath it is not one layer's.
+    let tone = StepRecord::new(StepKind::Operation {
+        operation: "Tone".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({}),
+    });
+    let tone_id = tone.id;
+    document
+        .insert_layer_above(None, adjustment_layer(tone))
+        .unwrap();
+    let before = document.clone();
+    assert!(document
+        .set_step_scope(tone_id, StepScope::Own(red))
+        .is_err());
+    assert_eq!(document.to_json(), before.to_json());
+}

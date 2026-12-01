@@ -1190,6 +1190,90 @@ fn a_tools_result_is_read_and_a_tool_not_run_is_listed() {
     }
 }
 
+/// A tool among a layer's own steps reads the layer at full strength,
+/// without the layer's mask, opacity, blend or clipping: they decide how
+/// the layer joins the picture after the tool. Painting the layer's mask
+/// or moving its opacity keeps the tool's result, and a result made before
+/// the tool read the layer this way is still found for a layer with no
+/// mask.
+#[test]
+fn a_layers_mask_and_opacity_do_not_change_what_its_tool_reads() {
+    use crate::late_tools::{found_result, late_steps, render_input, result_path, write_fits};
+    use crate::studio_model::{BlendMode, LayerSource, Stroke, StrokeMode};
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let oiii = document
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "oiii"))
+        .map(|layer| layer.id)
+        .unwrap();
+    let tool = crate::studio_model::tool_step(json!({ "provider": "nxt" }));
+    let tool_id = tool.id;
+    document.insert_layer_step(oiii, tool).unwrap();
+    let late = |document: &Document| {
+        late_steps(document, &store)
+            .into_iter()
+            .find(|step| step.id == tool_id)
+            .unwrap()
+    };
+    let reads = |document: &Document| {
+        render_input(
+            document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &late(document),
+            None,
+        )
+        .unwrap()
+        .image
+        .data
+    };
+    let plain = late(&document);
+    let plain_image = reads(&document);
+
+    let mut changed = document.clone();
+    let layer = changed.layer_mut(oiii).unwrap();
+    layer.opacity = 0.4;
+    layer.blend = BlendMode::Multiply;
+    layer.name = "OIII signal".to_string();
+    changed
+        .paint_layer_mask(
+            oiii,
+            Stroke {
+                points: vec![[350.0, 300.0]],
+                radius: 60.0,
+                hardness: 1.0,
+                mode: StrokeMode::Add,
+                opacity: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(late(&changed).identity, plain.identity);
+    assert_eq!(reads(&changed), plain_image);
+
+    // A result kept under the name the layer's whole record gave it is
+    // read while the layer has no mask, and not once it has one.
+    std::fs::create_dir_all(crate::late_tools::folder(&store)).unwrap();
+    let kept = result_path(&store, &plain.identities_with_layer_look[0]);
+    assert_ne!(plain.identities_with_layer_look[0], plain.identity);
+    write_fits(
+        &kept,
+        &crate::late_tools::seiza_stacking_image::Image {
+            width: SIZE.0,
+            height: SIZE.1,
+            channels: 1,
+            data: vec![0.5; SIZE.0 * SIZE.1],
+        },
+    )
+    .unwrap();
+    assert_eq!(found_result(&store, &plain).unwrap().result, kept);
+    assert!(found_result(&store, &late(&changed)).is_none());
+}
+
 /// A result's identity follows what the store was prepared from, not the
 /// store file's size and time: the same store written again keeps it.
 #[test]

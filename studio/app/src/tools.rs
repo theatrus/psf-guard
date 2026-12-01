@@ -2067,6 +2067,8 @@ impl Studio {
                     "No layer uses the inputs whose tools changed, so they have not run: a run prepares every input again. Run tools runs them now, and they run when a layer uses one."
                 } else if waits {
                     "The store was prepared with other tools. Run tools to update the picture."
+                } else if self.editing_by_hand() {
+                    "The store was prepared with other tools. They run when you put the brush down or select another row."
                 } else {
                     "The store was prepared with other tools. They run in a moment."
                 }));

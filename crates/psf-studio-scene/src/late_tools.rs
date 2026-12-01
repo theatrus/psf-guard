@@ -59,6 +59,13 @@ pub struct LateStep {
     /// modification time in the key's place. A result under this name is
     /// of the store file as it is now.
     pub earlier_identity: String,
+    /// For a tool on a layer with no mask that is not clipped, its names
+    /// from before the tool read the layer without the layer's mask,
+    /// clipping, opacity and blend ([`tool_reads`]): the identity and the
+    /// identity from the whole store, made from the document with all of
+    /// the layer's record. A result under one of these was made from the
+    /// same image. Empty for any other step.
+    pub identities_with_layer_look: Vec<String>,
     /// The step in a few words, for messages: the tool, with the layer or
     /// the group it runs in when it is not the whole picture's, as in
     /// "Noise reduction on Ha".
@@ -215,6 +222,54 @@ fn upstream(document: &Document, step: &StepRecord, on: LateOn, paths: bool) -> 
     value
 }
 
+/// `document` as a tool step on `on` reads it. A tool among a layer's own
+/// steps reads the layer as it is before the tool, at full strength: the
+/// layer's mask, clipping, opacity, blend mode and whether it is shown
+/// decide how the layer joins the picture, which happens after the tool,
+/// so painting the layer's mask or moving its opacity runs no tool again.
+/// Its name changes nothing drawn. Any other step reads `document` as it
+/// is.
+pub fn tool_reads(document: &Document, on: LateOn) -> std::borrow::Cow<'_, Document> {
+    let LateOn::Layer(id) = on else {
+        return std::borrow::Cow::Borrowed(document);
+    };
+    let mut read = document.clone();
+    if let Some(layer) = read.layer_mut(id) {
+        layer.name = String::new();
+        layer.visible = true;
+        layer.opacity = 1.0;
+        layer.blend = crate::studio_model::BlendMode::Normal;
+        layer.mask = None;
+        layer.painted_too = None;
+        layer.clipped = false;
+    }
+    std::borrow::Cow::Owned(read)
+}
+
+/// Whether the layer `id` has a mask or is clipped to the layer beneath:
+/// before [`tool_reads`], a tool on such a layer read the layer with them.
+fn masked_or_clipped(document: &Document, id: Uuid) -> bool {
+    document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == id)
+        .is_some_and(|layer| layer.mask.is_some() || layer.painted_too.is_some() || layer.clipped)
+}
+
+/// [`upstream`] of `document` as [`tool_reads`] gives it. A tool on a
+/// layer reads only the shared masks that what it reads uses, so painting
+/// another shared mask runs it no more than painting an unshared one.
+fn read_upstream(document: &Document, step: &StepRecord, on: LateOn) -> Value {
+    let mut value = upstream(document, step, on, false);
+    if let LateOn::Layer(_) = on {
+        let used = value["stages"].to_string();
+        if let Some(masks) = value["masks"].as_array_mut() {
+            masks.retain(|mask| mask["id"].as_str().is_some_and(|id| used.contains(id)));
+        }
+    }
+    value
+}
+
 /// Takes out of `value`, a document as JSON, what a file layer records of
 /// the computer it was added on: the file it follows, and that file's
 /// modification time when it was copied. The layer's content is its
@@ -362,32 +417,50 @@ fn late_steps_at(
             settings.remove(STARS_SHOWN_KEY);
         }
         let made_by = serde_json::to_string(&made_by).unwrap_or_default();
-        let rest = format!("{}|{made_by}", upstream(document, step, on, false));
-        let of_whole_store = digest(format!("{versions}|{key}|{rest}"));
-        let identity = match on {
-            LateOn::Layer(layer) => one_channel(document, layer).and_then(|band| {
-                let planes = channel_keys.as_ref()?.get(&band)?.as_str()?.to_string();
-                let mut read = upstream(document, step, on, false);
-                of_one_channel(document, &mut read, &band);
-                Some(digest(format!(
-                    "{versions}|channel:{band}:{planes}|{read}|{made_by}"
-                )))
-            }),
-            _ => None,
+        // The identity from `read`, the document up to the step as
+        // `document` has it, and the identity from the whole store.
+        let names = |document: &Document, read: Value| -> (String, String) {
+            let of_whole_store = digest(format!("{versions}|{key}|{read}|{made_by}"));
+            let of_channel = match on {
+                LateOn::Layer(layer) => one_channel(document, layer).and_then(|band| {
+                    let planes = channel_keys.as_ref()?.get(&band)?.as_str()?.to_string();
+                    let mut read = read.clone();
+                    of_one_channel(document, &mut read, &band);
+                    Some(digest(format!(
+                        "{versions}|channel:{band}:{planes}|{read}|{made_by}"
+                    )))
+                }),
+                _ => None,
+            };
+            (
+                of_channel.unwrap_or_else(|| of_whole_store.clone()),
+                of_whole_store,
+            )
         };
-        // As identities were made before file layers' paths were left
-        // out, so a result PSF Studio has is still found.
+        let reads = tool_reads(document, on);
+        let (identity, of_whole_store) = names(&reads, read_upstream(&reads, step, on));
+        let identities_with_layer_look = match on {
+            LateOn::Layer(layer) if !masked_or_clipped(document, layer) => {
+                let (identity, of_whole_store) =
+                    names(document, upstream(document, step, on, false));
+                vec![identity, of_whole_store]
+            }
+            _ => Vec::new(),
+        };
+        // The names results had before: see the fields of `LateStep`.
+        let rest = format!("{}|{made_by}", upstream(document, step, on, false));
         let with_paths = format!("{}|{made_by}", upstream(document, step, on, true));
         Some(LateStep {
             id: step.id,
             on,
             enabled: step.enabled,
             tool,
-            identity: identity.unwrap_or_else(|| of_whole_store.clone()),
+            identity,
             identity_of_whole_store: of_whole_store,
             identity_before_versions: digest(format!("{key}|{rest}")),
             identity_with_paths: digest(format!("{key}|{with_paths}")),
             earlier_identity: digest(format!("{version}|{with_paths}")),
+            identities_with_layer_look,
             words,
         })
     };
@@ -459,6 +532,7 @@ fn found_result_at(store: &Path, step: &LateStep, versions: (&str, &str)) -> Opt
     ];
     [&step.identity, &step.identity_of_whole_store]
         .into_iter()
+        .chain(&step.identities_with_layer_look)
         .chain(earlier.into_iter().filter(|_| versions == EARLIER_VERSIONS))
         .find_map(|identity| {
             let result = result_path(store, identity);
@@ -545,6 +619,7 @@ pub fn render_input(
     step: &LateStep,
     stop: Option<psf_studio_core::tools::host::CancelSignal>,
 ) -> Result<Input, String> {
+    let document = &*tool_reads(document, step.on);
     let view = match step.on {
         LateOn::Beneath(layer) => {
             let layers = document.layers();
@@ -1000,9 +1075,22 @@ mod tests {
             other.opacity = 0.5;
         }
         assert_eq!(identity(&document, tool_id), on_layer);
+        // Its own opacity applies after the tool; a step before it does
+        // change what it reads.
         if let Some(own) = document.layer_mut(layers[0]) {
             own.opacity = 0.5;
         }
+        assert_eq!(identity(&document, tool_id), on_layer);
+        let before = StepRecord::new(StepKind::Operation {
+            operation: "Exposure".to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: serde_json::json!({ "amount": 0.5 }),
+        });
+        let before_id = before.id;
+        document.insert_layer_step(layers[0], before).unwrap();
+        let tool = document.remove_step(tool_id).unwrap();
+        document.insert_layer_step(layers[0], tool).unwrap();
+        assert!(document.layers()[0].steps[0].id == before_id);
         assert_ne!(identity(&document, tool_id), on_layer);
         let late = late_steps(&document, Path::new("/nonexistent/picture.pgtiles"));
         assert_eq!(late[0].on, LateOn::Layer(layers[0]));

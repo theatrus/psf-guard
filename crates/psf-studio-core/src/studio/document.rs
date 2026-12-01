@@ -1494,13 +1494,7 @@ impl Document {
         if target.source.is_adjustment() {
             return Err(refuse("an adjustment has no pixels of its own to adjust"));
         }
-        // A layer's own edits are those that change one pixel at a time and
-        // processing tools; a step that reads the whole picture beneath it,
-        // such as an output stretch, stays a layer of the stack.
-        let own_kind = |step: &StepRecord| {
-            ["Exposure", "Curves", "Saturation", "Green reduction"].contains(&step.kind.name())
-                || super::flow::is_tool_step(step)
-        };
+        let own_kind = can_be_own;
         // A layer kept the older way is brought up to date first.
         if let Some(layer) = self.layer_mut(adjustment)
             && let LayerSource::Adjustment {
@@ -1572,6 +1566,146 @@ impl Document {
         layers.insert(at + 1, layer);
         self.keep_groups_together();
         Ok(id)
+    }
+
+    /// Where the adjustment or tool `step` applies now: one layer's own
+    /// step (a group's own step changes all of the group), or a layer of
+    /// the stack in a group or in none. `None` when no layer has the step.
+    pub fn step_scope(&self, step: Uuid) -> Option<StepScope> {
+        self.layers().iter().find_map(|layer| {
+            if layer.steps.iter().any(|own| own.id == step) {
+                Some(StepScope::Own(layer.id))
+            } else if layer
+                .source
+                .adjustment_step()
+                .is_some_and(|own| own.id == step)
+            {
+                Some(StepScope::Beneath(layer.group))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Moves the adjustment or tool `step` to apply to `scope`:
+    ///
+    /// - [`StepScope::Own`] makes it the own step of that layer, or of that
+    ///   group, which it then changes alone ([`Self::attach_adjustment`]);
+    /// - [`StepScope::Beneath`] with a group makes it a layer at the top of
+    ///   that group's members beneath it, or right above the layer it
+    ///   belonged to when that layer is in the group;
+    /// - [`StepScope::Beneath`] with no group makes it a layer of the stack
+    ///   in no group, right above the group it was in, which changes every
+    ///   layer beneath it.
+    ///
+    /// The step keeps its id, settings, mask and opacity. Refuses a step a
+    /// layer cannot have as its own ([`can_be_own`]) for an own place.
+    /// Returns where the step is now: the layer it belongs to, or the
+    /// adjustment layer that holds it.
+    pub fn set_step_scope(&mut self, step: Uuid, scope: StepScope) -> Result<Uuid, StudioError> {
+        let refuse = |why: &str| StudioError::Document(why.to_string());
+        let now = self
+            .step_scope(step)
+            .ok_or_else(|| refuse("the step does not belong to a layer"))?;
+        if now == scope {
+            return match now {
+                StepScope::Own(layer) => Ok(layer),
+                StepScope::Beneath(_) => self
+                    .holder_of(step)
+                    .ok_or_else(|| refuse("the step does not belong to a layer")),
+            };
+        }
+        let target = match scope {
+            StepScope::Own(layer) | StepScope::Beneath(Some(layer)) => Some(layer),
+            StepScope::Beneath(None) => None,
+        };
+        if let Some(target) = target
+            && !self.layers().iter().any(|layer| layer.id == target)
+        {
+            return Err(refuse("the layer is not in the document"));
+        }
+        if let StepScope::Beneath(Some(group)) = scope
+            && !self
+                .layers()
+                .iter()
+                .any(|layer| layer.id == group && layer.source == LayerSource::Group)
+        {
+            return Err(refuse("only a group has members to adjust"));
+        }
+        if let StepScope::Own(_) = scope {
+            let own = self
+                .step(step)
+                .map(|(_, record)| record.clone())
+                .ok_or_else(|| refuse("the step does not belong to a layer"))?;
+            if !can_be_own(&own) {
+                return Err(refuse(
+                    "only an exposure, a curve, a saturation, a green reduction or a tool can be one layer's own",
+                ));
+            }
+        }
+        // Where it was: the layer it belonged to.
+        let owner = match now {
+            StepScope::Own(layer) => Some(layer),
+            StepScope::Beneath(_) => None,
+        };
+        let holder = match now {
+            StepScope::Own(_) => self.detach_adjustment(step)?,
+            StepScope::Beneath(_) => self
+                .holder_of(step)
+                .ok_or_else(|| refuse("the step does not belong to a layer"))?,
+        };
+        match scope {
+            StepScope::Own(target) => {
+                self.attach_adjustment(holder, target)?;
+                Ok(target)
+            }
+            StepScope::Beneath(group) => {
+                let layers = &mut self.stages[StageKind::Combine as usize].layers;
+                let at = layers
+                    .iter()
+                    .position(|layer| layer.id == holder)
+                    .expect("the holder was found");
+                let mut layer = layers.remove(at);
+                // Whether it belonged to a member of `group`, above which
+                // the detached layer already is.
+                let beside_owner = group.is_some()
+                    && owner.is_some_and(|owner| {
+                        layers
+                            .iter()
+                            .any(|other| other.id == owner && other.group == group)
+                    });
+                let index = match group {
+                    _ if beside_owner => at,
+                    // At the top of the group's members: right beneath the
+                    // group's own record.
+                    Some(group) => layers
+                        .iter()
+                        .position(|other| other.id == group)
+                        .unwrap_or(at),
+                    // Right above the outermost group it was in.
+                    None => outermost_group(layers, layer.group)
+                        .and_then(|group| layers.iter().position(|other| other.id == group))
+                        .map_or(at, |group| group + 1),
+                };
+                layer.group = group;
+                layers.insert(index.min(layers.len()), layer);
+                self.keep_groups_together();
+                Ok(holder)
+            }
+        }
+    }
+
+    /// The adjustment layer that holds `step`.
+    fn holder_of(&self, step: Uuid) -> Option<Uuid> {
+        self.layers()
+            .iter()
+            .find(|layer| {
+                layer
+                    .source
+                    .adjustment_step()
+                    .is_some_and(|own| own.id == step)
+            })
+            .map(|layer| layer.id)
     }
 
     /// Replaces an operation's settings. Returns whether the document has
@@ -2267,6 +2401,43 @@ impl Document {
         document.adopt_edited_file();
         Ok(document)
     }
+}
+
+/// Where an adjustment or a tool in the layer stack applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepScope {
+    /// One layer's own step: it changes that layer alone, or for a group
+    /// the group's members blended together.
+    Own(Uuid),
+    /// A layer of the stack: it changes every layer beneath it in this
+    /// group, or with none every layer beneath it in the stack.
+    Beneath(Option<Uuid>),
+}
+
+/// Whether a layer can have `step` as its own: a step that changes one
+/// pixel at a time, or a processing tool. A step that reads the whole
+/// picture beneath it, such as an output stretch, stays a layer of the
+/// stack.
+pub fn can_be_own(step: &StepRecord) -> bool {
+    ["Exposure", "Curves", "Saturation", "Green reduction"].contains(&step.kind.name())
+        || super::flow::is_tool_step(step)
+}
+
+/// The outermost of the groups around `group`, `group` among them, in
+/// `layers`. `None` for no group.
+fn outermost_group(layers: &[LayerRecord], group: Option<Uuid>) -> Option<Uuid> {
+    let mut at = group?;
+    for _ in 0..layers.len() {
+        match layers
+            .iter()
+            .find(|layer| layer.id == at)
+            .and_then(|layer| layer.group)
+        {
+            Some(parent) => at = parent,
+            None => break,
+        }
+    }
+    Some(at)
 }
 
 #[cfg(test)]

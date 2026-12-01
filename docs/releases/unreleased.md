@@ -22,6 +22,26 @@
   a layer. Painting an input step's mask no longer prepares the picture
   after every stroke: it is prepared once you put the mask brush down.
 
+- In PSF Studio, **Applies to** moves an adjustment or a tool in the layer
+  stack to one layer alone, all of its group, the layers beneath it in its
+  group, or every layer beneath it in the stack. Select the step, its
+  adjustment layer, or a Tone or tool layer, and choose under **Applies
+  to**; the step keeps its settings and mask. Tone and other steps that
+  read the whole picture beneath them can move only between the group and
+  the stack.
+
+- In PSF Studio, painting a mask no longer starts the tools after every
+  pause. While the mask brush or a gradient is in hand on a row with a
+  mask, or the heal or protect tool is, automatic runs wait; the tools run
+  once when you put the tool down or select another row. Before, a stroke
+  on any layer beneath a tool on the picture, or beneath a tool layer,
+  started that tool again at each pause.
+
+- A layer's own tool in PSF Studio now works on the layer without the
+  layer's mask, clipping, opacity or blend mode, which apply after the
+  tool, so changing them does not run the tool again. If one of your layers
+  with a tool already had a mask or was clipped, its tool runs once more.
+
 - NoiseXTerminator on one input no longer offers, or sends, its intensity
   and color settings. A single channel has no color, so the tool reads
   them as its Denoise setting and refused a run with both set; on one

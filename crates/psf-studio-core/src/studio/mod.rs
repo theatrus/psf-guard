@@ -77,10 +77,10 @@ pub use controls::{
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;
 pub use document::{
-    is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode, CropRecord,
-    Document, LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, SharedMask,
-    Stage, StageKind, StepKind, StepRecord, DOCUMENT_VERSION, EDITED_LAYER_NAME, MAX_GROUP_DEPTH,
-    UNTITLED_PICTURE,
+    can_be_own, is_generated_name, layer_files_folder, shown_name, stored_file_name, BlendMode,
+    CropRecord, Document, LayerFile, LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse,
+    SharedMask, Stage, StageKind, StepKind, StepRecord, StepScope, DOCUMENT_VERSION,
+    EDITED_LAYER_NAME, MAX_GROUP_DEPTH, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;
