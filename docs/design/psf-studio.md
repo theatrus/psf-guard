@@ -3696,9 +3696,20 @@ store runs each kind of Linear step in a method of `Run`
 `scene_tests.rs`, `scene_stars.rs` and `scene_masks.rs`; the inspector's
 step controls, inputs and step panel are `inspect_controls.rs`,
 `inspect_input.rs` and `inspect_step.rs`; the tree draws every step's row
-with `step_row`. Still three ways a document keeps a step (a step of the
-inputs, a layer's own step, an adjustment layer): one form would change
-the document format, and is left for a change of its own. The Linear fit
+with `step_row`. A document still keeps a step in three places (a step of the
+inputs, a layer's own step, an adjustment layer), and that is kept on
+purpose. The place is what the step applies to: an adjustment layer's place
+in the stack is the layers beneath it, which no list of steps apart from
+the layers can say. One record does hold every step, a `StepRecord`. The
+one difference is that an adjustment layer keeps its step's switch,
+opacity and mask as the layer's own, so every part that treats layers
+alike (the eye, the masks section, clipping, the brush) treats it as a
+layer. Moving them onto the step would put a special case in each of
+those parts in place of the three that exist. The seam is closed in the
+document instead: `set_step_enabled`, `set_step_opacity` and
+`step_mask_mut` write to whichever keeps them, and `step_as_applied` reads
+the step with the ones in force, so no caller adapts one form to the
+other. The format is unchanged. The Linear fit
 is still PSF Guard's and belongs in Seiza.
 
 The control socket has `step_targets`, `set_step_target` and

@@ -1957,6 +1957,27 @@ impl Document {
         Ok(())
     }
 
+    /// The step `id` as it applies: its record with the switch, the opacity
+    /// and the mask that are in force for it. For a step an adjustment
+    /// layer holds those are the layer's, which is what
+    /// [`Self::set_step_enabled`], [`Self::set_step_opacity`] and
+    /// [`Self::step_mask_mut`] change; for any other step they are its
+    /// own. Whoever shows or draws a step reads it here, so no caller
+    /// needs to know which of the two keeps them.
+    pub fn step_as_applied(&self, id: Uuid) -> Option<(StageKind, StepRecord)> {
+        let (stage, step) = self.step(id)?;
+        let mut step = step.clone();
+        if let Some(holder) = self
+            .layer_of_adjustment(id)
+            .and_then(|layer| self.layers().iter().find(|other| other.id == layer))
+        {
+            step.enabled = holder.visible;
+            step.opacity = holder.opacity;
+            step.mask = holder.mask.clone();
+        }
+        Some((stage, step))
+    }
+
     /// Sets how strongly a step applies, from 0 to 1. Returns whether the
     /// document has the step.
     pub fn set_step_opacity(&mut self, id: Uuid, opacity: f32) -> bool {

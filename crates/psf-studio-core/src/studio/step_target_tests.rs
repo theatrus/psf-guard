@@ -261,3 +261,47 @@ fn a_group_of_layers_lists_the_combined_steps_drawn_on_it() {
     assert!(document.place_layer(ha, under, Some(group)));
     assert!(document.combined_steps_on(group).is_empty());
 }
+
+/// A step is read as it applies through the document, whichever of its
+/// step and its adjustment layer keeps its switch, opacity and mask.
+#[test]
+fn a_step_is_read_as_it_applies_wherever_it_is_kept() {
+    let mut document = document();
+    let layer = document.layers()[0].id;
+    // A layer's own step keeps them itself.
+    let own = operation("Exposure", Accepts::Display);
+    let own_id = own.id;
+    document
+        .add_step(&StepTarget::Own(layer), own, &InHand::default())
+        .unwrap();
+    assert!(document.set_step_opacity(own_id, 0.4));
+    assert!(document.set_step_enabled(own_id, false));
+    let (_, applied) = document.step_as_applied(own_id).unwrap();
+    assert_eq!((applied.enabled, applied.opacity), (false, 0.4));
+    // An adjustment layer keeps them for the step it holds.
+    let held = operation("Curves", Accepts::Display);
+    let held_id = held.id;
+    let Row::Layer(holder) = document
+        .add_step(&StepTarget::Beneath(None), held, &InHand::default())
+        .unwrap()
+    else {
+        panic!("an adjustment layer");
+    };
+    assert!(document.set_step_opacity(held_id, 0.25));
+    assert!(document.set_step_enabled(held_id, false));
+    let (_, applied) = document.step_as_applied(held_id).unwrap();
+    assert_eq!((applied.enabled, applied.opacity), (false, 0.25));
+    let layer = document
+        .layers()
+        .iter()
+        .find(|layer| layer.id == holder)
+        .unwrap();
+    assert_eq!((layer.visible, layer.opacity), (false, 0.25));
+    // Moved to be one layer's own, it keeps them itself and they hold.
+    let first = document.layers()[0].id;
+    document
+        .set_step_target(held_id, None, &StepTarget::Own(first))
+        .unwrap();
+    let (_, moved) = document.step_as_applied(held_id).unwrap();
+    assert_eq!(moved.opacity, 0.25);
+}

@@ -156,10 +156,11 @@ impl Studio {
         // its layer's opacity, which are what a step's own switch and
         // opacity are elsewhere; its mask has a block of its own.
         let controls: Vec<AnyElement> = match &at {
-            StepAt::Holder(layer) if self.selected_step_layer().is_some() => {
-                let mut shown = step.clone();
-                shown.enabled = layer.visible;
-                shown.opacity = layer.opacity;
+            StepAt::Holder(_) if self.selected_step_layer().is_some() => {
+                let mut shown = self
+                    .document
+                    .step_as_applied(id)
+                    .map_or_else(|| step.clone(), |(_, applied)| applied);
                 shown.mask = None;
                 vec![self
                     .step_controls(StageKind::Finish, &shown, cx)
