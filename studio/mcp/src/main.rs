@@ -111,13 +111,14 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_step",
-            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off, and `opacity` (0 to 1) sets how much of a layer's or the picture's step shows. The document is saved as Studio saves every edit.",
+            "description": "Changes a step: `settings` is merged into its settings, key by key (for a stretch, {\"model\": {\"target_background\": 0.12}}). A null removes its key, and a stretch whose `type` changes starts from that kind's settings, as the inspector's choice does ({\"model\": {\"type\": \"auto-mtf\"}} switches a stretch to automatic midtones). `enabled` turns it on or off, and `opacity` (0 to 1) sets how much of a layer's or the picture's step shows. The document is saved as Studio saves every edit. `combined` is Works on, for an adjustment of a group of inputs: true has it work on the group's inputs combined, where one group of layers shows them all; false on each input on its own.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },
                 "settings": { "type": "object" },
                 "enabled": { "type": "boolean" },
-                "opacity": { "type": "number" }
+                "opacity": { "type": "number" },
+                "combined": { "type": "boolean" }
             }), &["step"]),
         },
         {
@@ -151,7 +152,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_move_step",
-            "description": "Moves a Linear step that changes an input, such as a tool or Background extraction, past the step before it (`later`: false) or after it (`later`: true) in `channel`'s list, as Move earlier and Move later do. Preparing the store runs the steps in that order, so a tool moved after Background extraction runs on the corrected stack. The tree lists a step that runs later above the steps before it. It takes effect when the tools run again.",
+            "description": "Moves a Linear step that changes an input, such as a tool or Background extraction, past the step before it (`later`: false) or after it (`later`: true) in `channel`'s list, as Move down and Move up do. Preparing the store runs the steps in that order, so a tool moved after Background extraction runs on the corrected stack. The tree lists a step that runs later above the steps before it. It takes effect when the tools run again.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "step": { "type": "string" },
@@ -161,7 +162,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_add_step",
-            "description": "Adds a step at the end of a stage, as the inspector's Add step does. `stage` is sources, linear, stretch, combine, finish or export; `operation` the step's name, such as \"Tone and color\", \"Tone curve\", \"Color mixer\", \"Color grading\", \"Multiscale HDR\", \"HDR to SDR\", \"Curves\" or \"Stretch\"; `band` the input it is for, when it is one input's; `layer` the layer's id for a layer's own step (stage combine); `settings` its settings (for a tool, {\"provider\": \"nxt\", \"parameters\": {}}: a tool step runs on that layer, or on the layers beneath it, when the tools run; for a Color mixer or Color grading, one number per control, keyed by group and name, such as {\"green_hue\": -0.5} or {\"shadows_hue\": 220, \"shadows_saturation\": 0.4, \"blending\": 0.5}; for a Tone curve, {\"shadows\": 0.5, \"darks\": 0, \"lights\": 0, \"highlights\": -0.3, \"splits\": [0.25, 0.5, 0.75], \"points\": [[0.2, 0.3]], \"channels\": \"luminance\"}, where a point is a brightness the regions give and the value it becomes; for a Multiscale HDR, {\"amount\": 0.5, \"starts_at\": 0.6, \"scale\": 64, \"detail\": 0.5, \"into_headroom\": 0.5}, and for an HDR to SDR, {\"starts_at\": 0.8, \"scale\": 64, \"detail\": 0}, where `starts_at` is a brightness of the picture and `scale` is in picture pixels); `mask` a mask as the document stores it, such as {\"kind\": \"range\", \"low\": 0.5, \"high\": 1.0, \"feather\": 0.1}. A finish step is added as an adjustment layer on top of every layer, which can then be moved anywhere in the stack; a star removal also adds a layer of the stars it took out. Returns the step's id and, for a finish step, its layer's id.",
+            "description": "Adds a step where a new step of its kind goes, as the inspector's menus do: among an input's steps for `stage` linear or stretch (with `band` an input, a group of inputs such as \"rgb\", or none for every input), as a layer's own step with `layer`, or on top of every layer for `stage` finish. `combined`: true makes an adjustment of a group of inputs work on them combined. `stage` is sources, linear, stretch, combine, finish or export; `operation` the step's name, such as \"Tone and color\", \"Tone curve\", \"Color mixer\", \"Color grading\", \"Multiscale HDR\", \"HDR to SDR\", \"Curves\" or \"Stretch\"; `band` the input it is for, when it is one input's; `layer` the layer's id for a layer's own step (stage combine); `settings` its settings (for a tool, {\"provider\": \"nxt\", \"parameters\": {}}: a tool step runs on that layer, or on the layers beneath it, when the tools run; for a Color mixer or Color grading, one number per control, keyed by group and name, such as {\"green_hue\": -0.5} or {\"shadows_hue\": 220, \"shadows_saturation\": 0.4, \"blending\": 0.5}; for a Tone curve, {\"shadows\": 0.5, \"darks\": 0, \"lights\": 0, \"highlights\": -0.3, \"splits\": [0.25, 0.5, 0.75], \"points\": [[0.2, 0.3]], \"channels\": \"luminance\"}, where a point is a brightness the regions give and the value it becomes; for a Multiscale HDR, {\"amount\": 0.5, \"starts_at\": 0.6, \"scale\": 64, \"detail\": 0.5, \"into_headroom\": 0.5}, and for an HDR to SDR, {\"starts_at\": 0.8, \"scale\": 64, \"detail\": 0}, where `starts_at` is a brightness of the picture and `scale` is in picture pixels); `mask` a mask as the document stores it, such as {\"kind\": \"range\", \"low\": 0.5, \"high\": 1.0, \"feather\": 0.1}. A finish step is added as an adjustment layer on top of every layer, which can then be moved anywhere in the stack; a star removal also adds a layer of the stars it took out. Returns the step's id and, for a finish step, its layer's id.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "stage": { "type": "string" },
@@ -169,8 +170,37 @@ fn tools() -> Value {
                 "band": { "type": "string" },
                 "layer": { "type": "string" },
                 "settings": {},
-                "mask": {}
+                "mask": {},
+                "combined": { "type": "boolean" }
             }), &["stage", "operation"]),
+        },
+        {
+            "name": "studio_step_targets",
+            "description": "Lists where a step can apply, as the inspector's Applies to does: each place as a `target` with its `label` and whether the step is there now (`on`), and `now`, where it is. A target is {\"input\": \"red\"}, {\"input_group\": \"rgb\"}, \"every_input\", {\"own\": \"<layer or group id>\"} or {\"beneath\": \"<group id>\" or null}. `input` is the input a step of the inputs is listed under; leave it out for a step in the layer stack.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "input": { "type": "string" }
+            }), &["step"]),
+        },
+        {
+            "name": "studio_set_step_target",
+            "description": "Moves a step to apply to `target`, one of studio_step_targets, as a click on Applies to does. The step keeps its id, settings and mask. Returns the row now selected.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "step": { "type": "string" },
+                "input": { "type": "string" },
+                "target": {}
+            }), &["step", "target"]),
+        },
+        {
+            "name": "studio_set_stretch_place",
+            "description": "For a group of layers that shows a whole group of channel stacks and nothing else (R, G and B, or the narrowband lines): `after` true stretches the group after its linear inputs are combined (each input's Stretch step is turned off and the group gets an Output stretch of its own); false stretches each input first. The group's Stretch choice in the inspector.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "layer": { "type": "string" },
+                "after": { "type": "boolean" }
+            }), &["layer", "after"]),
         },
         {
             "name": "studio_heal",
@@ -512,6 +542,25 @@ impl Server {
                     "parameters": arguments.get("parameters").cloned().unwrap_or(Value::Null),
                 }),
             ),
+            "studio_step_targets" => forward(
+                self.instance(arguments)?,
+                "step_targets",
+                json!({ "step": arguments["step"], "input": arguments["input"] }),
+            ),
+            "studio_set_step_target" => forward(
+                self.instance(arguments)?,
+                "set_step_target",
+                json!({
+                    "step": arguments["step"],
+                    "input": arguments["input"],
+                    "target": arguments["target"],
+                }),
+            ),
+            "studio_set_stretch_place" => forward(
+                self.instance(arguments)?,
+                "set_stretch_place",
+                json!({ "layer": arguments["layer"], "after": arguments["after"] }),
+            ),
             "studio_move_step" => forward(
                 self.instance(arguments)?,
                 "move_step",
@@ -562,6 +611,7 @@ impl Server {
                     "layer": arguments["layer"],
                     "settings": arguments.get("settings").cloned().unwrap_or(Value::Null),
                     "mask": arguments.get("mask").cloned().unwrap_or(Value::Null),
+                    "combined": arguments.get("combined").cloned().unwrap_or(Value::Null),
                 }),
             ),
             "studio_remove_step" => forward(

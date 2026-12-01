@@ -21,7 +21,12 @@ use crate::image_steps::Accepts;
 use uuid::Uuid;
 
 /// What a step applies to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// As JSON, for PSF Studio's control socket: `{"input": "red"}`,
+/// `{"input_group": "rgb"}`, `"every_input"`, `{"own": "<layer id>"}`, and
+/// `{"beneath": "<group id>"}` or `{"beneath": null}`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StepTarget {
     /// One input alone.
     Input(String),

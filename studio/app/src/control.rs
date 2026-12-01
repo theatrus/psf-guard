@@ -620,6 +620,55 @@ impl Studio {
                 }
                 _ => Err("`step` (an id) and `channel` are needed".to_string()),
             },
+            // Where a step can apply, as the inspector's Applies to lists
+            // it: each place with its label and whether the step is there
+            // now. `input` is the input a step of the inputs is listed
+            // under.
+            "step_targets" => uuid_param(params, "step").map(|step| {
+                let choices: Vec<Value> = self
+                    .document
+                    .step_targets(step, params["input"].as_str())
+                    .into_iter()
+                    .map(|choice| {
+                        json!({
+                            "target": choice.target,
+                            "label": choice.label,
+                            "on": choice.on,
+                        })
+                    })
+                    .collect();
+                json!({ "now": self.document.step_target(step), "targets": choices })
+            }),
+            // Moves a step to apply to `target`, one of `step_targets`, as
+            // a click on Applies to does, and selects it where it now is.
+            "set_step_target" => uuid_param(params, "step").and_then(|step| {
+                let target: crate::studio_model::StepTarget =
+                    serde_json::from_value(params["target"].clone())
+                        .map_err(|error| format!("`target` is not a target: {error}"))?;
+                let row = self
+                    .document
+                    .set_step_target(step, params["input"].as_str(), &target)
+                    .map_err(|error| error.to_string())?;
+                self.selected = row.clone();
+                self.refresh_canvas();
+                Ok(json!({ "selected": row }))
+            }),
+            // Whether a group of layers that shows a whole group of stacks
+            // is stretched after its linear inputs are combined (`after`),
+            // or each input is stretched first: the group's Stretch choice.
+            "set_stretch_place" => uuid_param(params, "layer").and_then(|layer| {
+                let after = params["after"]
+                    .as_bool()
+                    .ok_or_else(|| "`after` (true or false) is needed".to_string())?;
+                if !self.document.set_stretch_after_combining(layer, after) {
+                    return Err(
+                        "that layer is not a group that shows a whole group of stacks and nothing else"
+                            .to_string(),
+                    );
+                }
+                self.refresh_canvas();
+                Ok(json!({ "after": self.document.stretches_after_combining(layer) }))
+            }),
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
             // Adds a stack file to the open picture as a new input, as Add
@@ -1449,6 +1498,10 @@ impl Studio {
         if let Some(enabled) = params["enabled"].as_bool() {
             self.document.set_step_enabled(id, enabled);
         }
+        // Works on, for an adjustment of a group of inputs.
+        if let Some(combined) = params["combined"].as_bool() {
+            self.document.set_step_combined(id, combined);
+        }
         if let Some(opacity) = params["opacity"].as_f64() {
             self.document
                 .set_step_opacity(id, (opacity as f32).clamp(0.0, 1.0));
@@ -1458,6 +1511,7 @@ impl Studio {
         Ok(json!({
             "enabled": step.enabled,
             "opacity": step.opacity,
+            "combined": step.combined,
             "settings": settings_of(step),
         }))
     }
