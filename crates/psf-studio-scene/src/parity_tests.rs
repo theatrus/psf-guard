@@ -7,6 +7,7 @@ use crate::image_steps::Accepts;
 use crate::render::Rendered;
 use crate::render_tests::{bare, bytes, document, picture_step, render, sky, write_store};
 use crate::rendered::{Drawing, RENDERED};
+use crate::studio_model::InputName;
 use crate::studio_model::{
     adjustment_layer, flow_operations as op, starting_settings, step_operations as own, BlendMode,
     CropRecord, Document, HealSurface, LayerSource, MaskRecord, MaskShape, Place, SharedMask,
@@ -883,7 +884,7 @@ fn parts_of_everything(document: &Document) -> Vec<Change> {
             // the stars are stretched by the Star stretch, not their own.
             step.band
                 .as_deref()
-                .is_none_or(|band| EVERY_INPUT.contains(&band) && !band.ends_with("@stars"))
+                .is_none_or(|band| EVERY_INPUT.contains(&band) && !band.is_stars())
         })
         .map(|step| (StageKind::Stretch, step))
         .chain(

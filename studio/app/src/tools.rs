@@ -12,6 +12,7 @@
 use super::panes::operation;
 use super::{Options, SliderId, Studio};
 use crate::image_steps::Accepts;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     channel_label, flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind,
     StepRecord,
@@ -468,7 +469,7 @@ impl Studio {
         let mut inputs: Vec<String> = Vec::new();
         for layer in self.document.layers() {
             if let LayerSource::Band { band } = &layer.source {
-                let input = band.strip_suffix("@stars").unwrap_or(band).to_string();
+                let input = band.stars_of().unwrap_or(band).to_string();
                 if !inputs.contains(&input) {
                     inputs.push(input);
                 }
@@ -485,7 +486,7 @@ impl Studio {
             .iter()
             .any(|layer| match &layer.source {
                 LayerSource::Band { band } => {
-                    band.ends_with("@stars") && self.band_info.band_of(band).is_none()
+                    band.is_stars() && self.band_info.band_of(band).is_none()
                 }
                 _ => false,
             })
@@ -508,9 +509,10 @@ impl Studio {
     /// The inputs of a color group, such as red, green and blue, lose their
     /// stars together, so the stars keep their colors.
     pub(super) fn separate_stars(&mut self) {
-        let shows_stars = self.document.layers().iter().any(
-            |layer| matches!(&layer.source, LayerSource::Band { band } if band.ends_with("@stars")),
-        );
+        let shows_stars =
+            self.document.layers().iter().any(
+                |layer| matches!(&layer.source, LayerSource::Band { band } if band.is_stars()),
+            );
         if !shows_stars {
             return;
         }
@@ -2613,12 +2615,12 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
             _ => None,
         })
         .collect();
-    let shows_stars = read.iter().any(|band| band.ends_with("@stars"));
+    let shows_stars = read.iter().any(|band| band.is_stars());
     for name in names.iter().filter(|name| !known.contains(name)) {
         let source = operation(flow_operations::CHANNEL_STACK, Accepts::Linear).for_band(name);
         let _ = document.insert_step(StageKind::Sources, usize::MAX, source);
-        let stars = name.ends_with("@stars");
-        if name.ends_with("@line") || read.contains(name) || (stars && shows_stars) {
+        let stars = name.is_stars();
+        if name.is_line() || read.contains(name) || (stars && shows_stars) {
             continue;
         }
         let mut layer = LayerRecord::new(

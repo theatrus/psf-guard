@@ -16,6 +16,7 @@
 //! step's `stars_shown` setting is false.
 
 use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
+use crate::studio_model::InputName;
 use crate::studio_model::{
     flow_operations, is_tool_step, tool_of, Document, Place, StageKind, StepRecord, STARS_SHOWN_KEY,
 };
@@ -321,8 +322,8 @@ fn strip_stars_shown(value: &mut Value) {
 /// of other channels go too.
 fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
     use crate::studio_model::changes_input;
-    let base = band.split('@').next().unwrap_or(band);
-    let stars = band.ends_with("@stars");
+    let base = band.stack();
+    let stars = band.is_stars();
     // A step for the band's group changes the band as its own steps do.
     let group = crate::studio_model::input_group_of(band).map(|(group, _)| group);
     let own: Vec<String> = document
@@ -359,9 +360,7 @@ fn of_one_channel(document: &Document, value: &mut Value, band: &str) {
 fn one_channel(document: &Document, layer: Uuid) -> Option<String> {
     let layer = document.layers().iter().find(|other| other.id == layer)?;
     match &layer.source {
-        crate::studio_model::LayerSource::Band { band }
-            if !band.contains('@') || band.ends_with("@stars") =>
-        {
+        crate::studio_model::LayerSource::Band { band } if band.is_stack() || band.is_stars() => {
             Some(band.clone())
         }
         _ => None,

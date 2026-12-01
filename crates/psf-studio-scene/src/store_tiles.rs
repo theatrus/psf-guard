@@ -3,6 +3,7 @@
 
 use crate::derived::{BandRead, DerivedKey, DerivedKind, DerivedPlane};
 use crate::image_steps::Region;
+use crate::studio_model::InputName;
 use crate::studio_model::{RegionReader, StoreLevel, StudioError, TileStore};
 use crate::tiles::{Pyramid, TileKey, TileSource, TILE};
 use seiza_compose::picture::{CoreStage, LayeredStage, Transfer, TransferStage};
@@ -85,7 +86,7 @@ fn record_states(
     }
     let background_first = record["background_first"].as_bool().unwrap_or(false);
     let mut states = BTreeMap::new();
-    for name in names.iter().filter(|name| !name.contains('@')) {
+    for name in names.iter().filter(|name| name.is_stack()) {
         let has = |plane: &str| names.iter().any(|other| other == plane);
         let tools = format!("{name}@tools");
         let corrected = format!("{name}@background");
@@ -771,7 +772,7 @@ impl Bands {
 
     /// Whether the store holds the stars a tool took out of an input.
     pub fn has_stars(&self) -> bool {
-        self.names.iter().any(|name| name.ends_with("@stars"))
+        self.names.iter().any(|name| name.is_stars())
     }
 
     /// Whether red, green and blue were calibrated and share one stretch.
@@ -1256,11 +1257,7 @@ impl StoreTiles {
         // in another state, and is not a band of its own.
         let named = |name: String| self.names.iter().position(|other| *other == name);
         // The stars a tool took out of a channel are an input of their own.
-        let is_band = |channel: usize| {
-            self.names.get(channel).is_none_or(|name| {
-                !name.contains('@') || name.ends_with("@stars") || name.ends_with("@line")
-            })
-        };
+        let is_band = |channel: usize| self.names.get(channel).is_none_or(|name| name.is_input());
         let mut bands = Bands::default();
         for channel in (0..self.bands).filter(|channel| is_band(*channel)) {
             let name = self.names.get(channel).cloned();
@@ -1291,7 +1288,7 @@ impl StoreTiles {
             // so one stretch serves both.
             let scale = name
                 .as_deref()
-                .and_then(|name| name.strip_suffix("@stars"))
+                .and_then(|name| name.stars_of())
                 .and_then(|input| bands.names.iter().position(|other| other == input))
                 .map_or(scale, |input| bands.scales[input]);
             // A plane stretched for display is drawn as it is, up to the

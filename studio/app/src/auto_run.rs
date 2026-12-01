@@ -11,6 +11,7 @@
 //! change to the tools.
 
 use super::Studio;
+use crate::studio_model::InputName;
 use std::time::{Duration, Instant};
 
 /// How long the tools to run must stay the same before they run on their
@@ -109,7 +110,7 @@ impl Studio {
     /// it, such as its stars, or a shared mask is made from it.
     pub(super) fn input_in_use(&self, input: &str) -> bool {
         // A state of an input, such as `red@stars`, is in use with it.
-        let base = |name: &str| name.split('@').next().unwrap_or(name).to_string();
+        let base = |name: &str| name.stack().to_string();
         let input = base(input);
         let of = |name: &str| base(name) == input;
         self.document

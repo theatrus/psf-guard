@@ -15,6 +15,7 @@
 //! only lay that out with GPUI, and turn a place into what the canvas draws.
 
 use super::{picture_patches, Drag, SliderId, Studio, Tool};
+use crate::studio_model::InputName;
 // The scene a document becomes, and the settings of the steps a person
 // adds, are in `psf-studio-scene`. They keep their paths here.
 use crate::image_steps::Accepts;
@@ -140,7 +141,7 @@ impl Studio {
     /// or one of its steps, the stars a selected layer shows, or the first
     /// stars a selected group of layers shows. `None` for any other row.
     pub(super) fn selected_stars(&self) -> Option<String> {
-        let is_stars = |channel: &str| channel.ends_with("@stars");
+        let is_stars = |channel: &str| channel.is_stars();
         match &self.selected {
             Row::Input(channel)
             | Row::InputStack(channel)
@@ -156,7 +157,7 @@ impl Studio {
     /// The stars `layer` shows, or the first stars a group's members show.
     pub(super) fn stars_shown_by(&self, layer: &LayerRecord) -> Option<String> {
         let of = |layer: &LayerRecord| match &layer.source {
-            LayerSource::Band { band } if band.ends_with("@stars") => Some(band.clone()),
+            LayerSource::Band { band } if band.is_stars() => Some(band.clone()),
             _ => None,
         };
         match layer.source {

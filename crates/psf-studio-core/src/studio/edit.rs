@@ -14,6 +14,7 @@ use super::flow_operations as op;
 use super::palette::{layer_name, palettes_for};
 use super::recipe::recipes_for;
 use super::step_defaults::starting_settings;
+use super::InputName;
 use super::{
     BlendMode, Document, LayerSource, MaskRecord, StageKind, StepKind, StepRecord, StudioError,
 };
@@ -423,7 +424,7 @@ impl Document {
                 let channels = self.channels();
                 let without_stars = self.layers().iter().any(|layer| {
                     matches!(&layer.source, LayerSource::Band { band }
-                        if band.contains('@') && !channels.contains(band))
+                        if !band.is_stack() && !channels.contains(band))
                 });
                 if without_stars {
                     return Err(refused(format!(
@@ -466,7 +467,7 @@ impl Document {
     pub fn inputs(&self) -> Vec<String> {
         self.channels()
             .into_iter()
-            .filter(|channel| !channel.contains('@'))
+            .filter(|channel| channel.is_stack())
             .collect()
     }
 }

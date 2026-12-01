@@ -10,6 +10,7 @@ use super::flow::is_tool_step;
 use super::input_scope::input_group_members;
 use super::palette::{channel_label, stack_label};
 use super::place::{input_steps, nesting_group, Row};
+use super::InputName;
 use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StageKind, StepRecord};
 use uuid::Uuid;
 
@@ -55,12 +56,12 @@ pub fn mask_words(document: &Document, mask: &Option<MaskRecord>) -> Option<Stri
 
 /// What the bottom row of an input's group says under its name.
 pub fn stack_words(channel: &str) -> String {
-    if let Some(input) = channel.strip_suffix("@stars") {
+    if let Some(input) = channel.stars_of() {
         format!(
             "as the star removal took them out of {}",
             channel_label(input)
         )
-    } else if let Some(input) = channel.strip_suffix("@line") {
+    } else if let Some(input) = channel.line_of() {
         format!(
             "{} with its continuum subtracted, before any step",
             channel_label(input)

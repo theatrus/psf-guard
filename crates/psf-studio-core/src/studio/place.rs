@@ -29,6 +29,7 @@
 
 use super::palette::channel_label;
 use super::view::{plan, DisplayStretch, OwnUntil, PlannedStretch, Subject, UpTo, View};
+use super::InputName;
 use super::{Document, StageKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -690,7 +691,7 @@ impl TreeFolds {
 /// Whether `channel` is the stars or the line a tool took out of an input,
 /// which the tree lists in its Stars part.
 fn is_taken_out(channel: &str) -> bool {
-    channel.contains('@')
+    !channel.is_stack()
 }
 
 /// The group the tree nests `channel` under, by the group's band, with the

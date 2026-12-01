@@ -14,6 +14,7 @@ use crate::derived::{DerivedKey, DerivedKind};
 use crate::image_steps::Accepts;
 use crate::output_stretch::needs_image;
 use crate::store_tiles::{BandState, BandStretch, Bands, Stretch};
+use crate::studio_model::InputName;
 use crate::studio_model::{
     band_layer, channel_label, document_from_color_setup, flow_operations, plan, BlendMode,
     ChannelPlan, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch,
@@ -1247,7 +1248,7 @@ fn stretched_stars_planes(
     let members: Vec<(String, usize, usize)> = crate::studio_model::star_stretch_members(step)
         .into_iter()
         .filter_map(|stars| {
-            let input = stars.strip_suffix("@stars")?.to_string();
+            let input = stars.stars_of()?.to_string();
             let (from, band) = (bands.band_of(&input)?, bands.band_of(&stars)?);
             Some((input, from, band))
         })
@@ -1743,7 +1744,7 @@ fn band_source(
 /// keep. Only stars a tool took out of an input are reduced.
 fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<String>)> {
     let is_stars = |layer: &LayerRecord| match &layer.source {
-        LayerSource::Band { band } if band.ends_with("@stars") => Some(band.clone()),
+        LayerSource::Band { band } if band.is_stars() => Some(band.clone()),
         _ => None,
     };
     let own = is_stars(layer)?;
@@ -1818,8 +1819,8 @@ fn stretch_source(
     plan: &ChannelPlan,
 ) -> (usize, ChannelPlan) {
     plan.channel
-        .strip_suffix("@stars")
-        .or_else(|| plan.channel.strip_suffix("@line"))
+        .stars_of()
+        .or_else(|| plan.channel.line_of())
         // Stars the store holds stretched for display are drawn as they
         // are, not through their input's stretch.
         .filter(|_| !bands.is_display(band))

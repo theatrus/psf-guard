@@ -17,6 +17,7 @@
 //! has no step of its own of the same kind.
 
 use super::flow::flow_operations as op;
+use super::InputName;
 use super::{Document, LayerSource, StageKind, StepKind, StepRecord};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -279,8 +280,8 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         let own = stretches_of(channel);
         let stretches = if own.is_empty() {
             let stretched_as = channel
-                .strip_suffix("@stars")
-                .or_else(|| channel.strip_suffix("@line"))
+                .stars_of()
+                .or_else(|| channel.line_of())
                 .unwrap_or(channel);
             stretches_of(stretched_as)
         } else {

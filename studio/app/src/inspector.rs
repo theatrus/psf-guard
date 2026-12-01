@@ -11,6 +11,7 @@ use super::panes::{
 };
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     balance_colors, channel_label, flow_operations, hue_of, input_steps, layer_name,
     level_for_zoom, own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord,
@@ -449,7 +450,7 @@ impl Studio {
         // input's filters: narrowband for a line, LRGB for the others.
         let line_input = match &self.selected {
             Row::InputStep { channel, .. } => {
-                let base = channel.split('@').next().unwrap_or(channel);
+                let base = channel.stack();
                 Some(["ha", "oiii", "sii"].contains(&base))
             }
             _ => None,
@@ -1104,7 +1105,7 @@ impl Studio {
     /// or removed, so there is nothing here to change.
     fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
         let label = channel_label(channel);
-        let (title, what) = if let Some(input) = channel.strip_suffix("@stars") {
+        let (title, what) = if let Some(input) = channel.stars_of() {
             (
                 stack_label(channel),
                 format!(
@@ -1112,7 +1113,7 @@ impl Studio {
                     channel_label(input)
                 ),
             )
-        } else if let Some(input) = channel.strip_suffix("@line") {
+        } else if let Some(input) = channel.line_of() {
             (
                 stack_label(channel),
                 format!(
@@ -1127,7 +1128,7 @@ impl Studio {
             )
         };
         // The stars and the line of an input come from that input's file.
-        let of = channel.split('@').next().unwrap_or(channel);
+        let of = channel.stack();
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
         let mut facts = vec![format!("Input: {}", channel_label(of))];
         if width > 0 && height > 0 {
@@ -1155,7 +1156,7 @@ impl Studio {
     /// For an input as stacked: its Deconvolution step, or a button that
     /// adds one. The stars and the line taken out of an input have none.
     fn deconvolution_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        if channel.contains('@') {
+        if !channel.is_stack() {
             return None;
         }
         let own: Option<Uuid> = self
@@ -1222,7 +1223,7 @@ impl Studio {
     /// by a Star stretch, as their input, or with a Stretch step of their
     /// own.
     fn stars_stretch_block(&self, channel: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let input = channel.strip_suffix("@stars")?.to_string();
+        let input = channel.stars_of()?.to_string();
         let star_stretch = self.star_stretch();
         // The stars a Star stretch would stretch with these.
         let together =
@@ -1396,7 +1397,7 @@ impl Studio {
         self.stars_shown_by(layer)?;
         let on = self.document.group_members(layer.id).any(|member| {
             matches!(&member.source, LayerSource::Band { band }
-            if band.strip_suffix("@stars").is_some_and(|input| {
+            if band.stars_of().is_some_and(|input| {
                 crate::studio_model::stars_follow_star_stretch(&self.document, input)
             }))
         });
@@ -1797,7 +1798,7 @@ impl Studio {
         layer: &LayerRecord,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        let is_stars = |layer: &LayerRecord| matches!(&layer.source, LayerSource::Band { band } if band.ends_with("@stars"));
+        let is_stars = |layer: &LayerRecord| matches!(&layer.source, LayerSource::Band { band } if band.is_stars());
         let group = matches!(layer.source, LayerSource::Group);
         let shows_stars = if group {
             self.document.group_members(layer.id).any(is_stars)

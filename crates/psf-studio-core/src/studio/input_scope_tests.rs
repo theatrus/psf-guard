@@ -1,6 +1,7 @@
 //! What a step of the inputs applies to, and moving it among one input,
 //! its group and every input.
 
+use super::InputName;
 use super::*;
 use crate::image_steps::Accepts;
 use serde_json::json;
@@ -38,7 +39,7 @@ fn document() -> Document {
         document
             .insert_step(StageKind::Sources, usize::MAX, source(band))
             .unwrap();
-        if !band.contains('@') {
+        if band.is_stack() {
             let stretch = operation(flow_operations::STRETCH, Accepts::Linear).for_band(band);
             document
                 .insert_step(StageKind::Stretch, usize::MAX, stretch)

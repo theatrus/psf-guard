@@ -10,6 +10,7 @@
 //! a layer, a group and the stack ([`super::StepScope`]).
 
 use super::flow::{flow_operations as op, is_tool_step};
+use super::InputName;
 use super::{Document, StageKind, StepKind, StepRecord, StudioError, ADJUSTMENT_NAMES};
 use crate::image_steps::Accepts;
 use uuid::Uuid;
@@ -37,21 +38,6 @@ const STACK_GROUPS: [(&str, &[&str]); 2] = [
     ("lines", &["sii", "ha", "oiii"]),
 ];
 
-/// The suffixes of the names of inputs a tool made from another input: the
-/// stars a star removal took out of it, and its line with the continuum
-/// subtracted. Such inputs are grouped as the inputs they were made from
-/// are: `rgb@stars` is the stars of red, green and blue.
-const MADE_FROM: [&str; 2] = ["@stars", "@line"];
-
-/// `name` as the stack or group of stacks it is or was made from, and the
-/// suffix that says how it was made, empty for a stack.
-fn made_from(name: &str) -> (&str, &'static str) {
-    MADE_FROM
-        .iter()
-        .find_map(|suffix| Some((name.strip_suffix(suffix)?, *suffix)))
-        .unwrap_or((name, ""))
-}
-
 /// The groups of channel stacks, by band, with each one's inputs.
 pub fn stack_groups() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
     STACK_GROUPS.iter().copied()
@@ -61,7 +47,7 @@ pub fn stack_groups() -> impl Iterator<Item = (&'static str, &'static [&'static 
 /// for `rgb`, or their stars for `rgb@stars`. `None` when `band` names no
 /// group.
 pub fn input_group_members(band: &str) -> Option<Vec<String>> {
-    let (group, suffix) = made_from(band);
+    let (group, suffix) = band.stack_and_suffix();
     stack_groups()
         .find(|(name, _)| *name == group)
         .map(|(_, members)| {
@@ -76,7 +62,7 @@ pub fn input_group_members(band: &str) -> Option<Vec<String>> {
 /// inputs: a group of stacks for a stack, and for an input a tool made from
 /// a stack, the group of the inputs made the same way from that group.
 pub fn input_group_of(channel: &str) -> Option<(String, Vec<String>)> {
-    let (input, suffix) = made_from(channel);
+    let (input, suffix) = channel.stack_and_suffix();
     let (group, _) = stack_groups().find(|(_, members)| members.contains(&input))?;
     let band = format!("{group}{suffix}");
     let members = input_group_members(&band)?;
@@ -314,7 +300,7 @@ impl Document {
         // A line with its continuum subtracted is made after the tools run.
         let runs = stage == StageKind::Linear
             && (is_tool_step(record) || record.kind.name() == op::DECONVOLUTION)
-            && !channel.ends_with("@line");
+            && !channel.is_line();
         if runs {
             let mut scopes = vec![alone];
             scopes.extend(group);

@@ -9,6 +9,7 @@
 
 use super::panes::{swatch, CONTROL};
 use super::Studio;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     channel_label, palettes_for, recipes_for, stars_channel, BlendMode, Document, LayerRecord,
     PartKind, Row,
@@ -28,7 +29,7 @@ impl Studio {
         self.document
             .channels()
             .into_iter()
-            .filter(|channel| !channel.contains('@'))
+            .filter(|channel| channel.is_stack())
             .collect()
     }
 

@@ -466,6 +466,7 @@ fn prepare_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::studio_model::InputName;
 
     #[test]
     fn opening_a_stack_again_keeps_the_document_in_a_path_with_spaces_and_unicode() {
@@ -602,7 +603,7 @@ mod tests {
                 .unwrap();
         assert_eq!(picture.name, "NGC 2238");
         let mut channels = picture.channels();
-        channels.retain(|channel| !channel.contains('@'));
+        channels.retain(|channel| channel.is_stack());
         channels.sort();
         assert_eq!(channels, ["ha", "oiii"]);
         assert!(crate::store_tiles::open_store(&store).is_ok());

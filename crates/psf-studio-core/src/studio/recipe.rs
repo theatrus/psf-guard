@@ -11,6 +11,7 @@
 //! Setup, the page that shows what goes where, reads [`Document::routes`]
 //! and so shows the layers as they are, however they were made.
 
+use super::InputName;
 use std::collections::BTreeMap;
 
 use uuid::Uuid;
@@ -238,7 +239,7 @@ impl Document {
                 let LayerSource::Band { band } = &layer.source else {
                     return None;
                 };
-                let input = band.split('@').next().unwrap_or(band).to_string();
+                let input = band.stack().to_string();
                 Some(Route {
                     input,
                     shows: band.clone(),
@@ -316,11 +317,9 @@ impl Document {
     /// The hue and blend a new layer for `shows` gets by default: a
     /// narrowband input in its line's hue, screened; anything else white.
     pub fn default_tone(shows: &str) -> (f32, f32, BlendMode) {
-        let input = shows.split('@').next().unwrap_or(shows);
+        let input = shows.stack();
         match LINES.iter().find(|(line, _)| *line == input) {
-            Some((_, hue)) if !shows.contains('@') || shows.ends_with("@line") => {
-                (*hue, 1.0, BlendMode::Screen)
-            }
+            Some((_, hue)) if shows.is_stack() || shows.is_line() => (*hue, 1.0, BlendMode::Screen),
             _ => match COLOR.iter().position(|name| *name == input) {
                 Some(at) => (at as f32 * 120.0, 1.0, BlendMode::Screen),
                 None => (0.0, 0.0, BlendMode::Screen),
@@ -398,7 +397,7 @@ impl Document {
                     let (hue, saturation, blend) = Self::default_tone(&input);
                     // The line with its continuum subtracted, when the store
                     // has it: what adds only the line's own light.
-                    let line = format!("{input}@line");
+                    let line = super::made_input(&input, super::Made::Line);
                     let shows = if channels.contains(&line) {
                         line
                     } else {

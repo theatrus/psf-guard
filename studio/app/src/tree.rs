@@ -19,6 +19,7 @@ use super::panes::{
     KIND_STRETCHED, KIND_TOOL, PANE, QUIET, SELECTED, TEXT,
 };
 use super::Studio;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
     StepKind, StepRecord, TreeRow, TreeSection,
@@ -1506,7 +1507,7 @@ impl Studio {
                 Row::InputGroup { first, .. } => Some(first.as_str()),
                 _ => None,
             })
-            .filter(|channel| channel.contains('@') == stars)
+            .filter(|channel| !channel.is_stack() == stars)
             .map(str::to_string);
         let key = if stars { "stars" } else { "inputs" };
         let Some(channel) = channel else {
@@ -1571,7 +1572,7 @@ impl Studio {
         };
         // A line with its continuum subtracted is made after the tools run,
         // from its input's last state: tools go on that input.
-        let takes_tools = !channel.ends_with("@line");
+        let takes_tools = !channel.is_line();
         let mut steps = vec![{
             let channel = channel.clone();
             Self::pick(
@@ -1929,7 +1930,7 @@ impl Studio {
             // The stars and lines are taken out of the inputs, so they are
             // listed above them.
             .when(
-                self.document.channels().iter().any(|c| c.contains('@')),
+                self.document.channels().iter().any(|c| !c.is_stack()),
                 |tree| {
                     tree.child(self.stars_head(cx))
                         .child(self.input_add_row(TreeSection::Stars, cx))

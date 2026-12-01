@@ -103,7 +103,7 @@ pub struct ChannelContinuum {
 /// The name of the channel that holds an emission line with the continuum
 /// under it subtracted, in a store that keeps both.
 pub fn line_channel(channel: &str) -> String {
-    format!("{channel}@line")
+    crate::studio::made_input(channel, crate::studio::Made::Line)
 }
 
 /// One Linear step that changes the samples of the channels it is for, as

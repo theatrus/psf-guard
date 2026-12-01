@@ -10,6 +10,7 @@
 //! does not depend on the preview pipeline. PSF Guard's own tests hold it to
 //! the typed form.
 
+use super::InputName;
 use super::{Document, LayerRecord, LayerSource, StageKind, StepKind, StepRecord, StudioError};
 use crate::image_steps::Accepts;
 use serde_json::{Map, Value};
@@ -197,10 +198,10 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
 pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
     // A line with its continuum subtracted is made after the Linear steps,
     // from its input's last state.
-    if channel.ends_with("@line") {
+    if channel.is_line() {
         return false;
     }
-    let stars = channel.ends_with("@stars");
+    let stars = channel.is_stars();
     let band = step.band.as_deref();
     let of_group =
         |band: &str| super::input_group_of(channel).is_some_and(|(group, _)| group == band);
@@ -652,7 +653,7 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     }
     // A tool on stars follows the last star removal that takes them out:
     // of the input, or of its color group.
-    if let Some(of) = band.strip_suffix("@stars") {
+    if let Some(of) = band.stars_of() {
         let takes_out = |other: &str| {
             other == of
                 || super::input_group_of(of).is_some_and(|(group, _)| group == other)
@@ -727,7 +728,7 @@ pub fn stretched_channel(channel: &str) -> String {
 /// The name of the channel that holds the stars a star removal tool took
 /// out of `channel`.
 pub fn stars_channel(channel: &str) -> String {
-    format!("{channel}@stars")
+    super::made_input(channel, super::Made::Stars)
 }
 
 /// The settings keys this module turns into steps.
@@ -987,7 +988,7 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
         // A channel that is another's in another state, such as the stars
         // a tool took out of it, is Studio's: PSF Guard's settings have no
         // place for it.
-        .filter(|step| step.band.as_deref().is_none_or(|band| !band.contains('@')));
+        .filter(|step| step.band.as_deref().is_none_or(|band| band.is_stack()));
     for step in steps {
         let StepKind::Operation {
             operation,
@@ -1033,7 +1034,7 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
                 let map = per_channel
                     .entry("input_rc_astro".to_string())
                     .or_insert_with(|| Value::Object(Map::new()));
-                for band in bands.into_iter().filter(|band| !band.contains('@')) {
+                for band in bands.into_iter().filter(|band| band.is_stack()) {
                     let Value::Object(map) = &mut *map else {
                         break;
                     };

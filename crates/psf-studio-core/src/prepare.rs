@@ -17,6 +17,7 @@ use crate::color::{
     StackStretchRequest,
 };
 use crate::osc::OscSplit;
+use crate::studio::InputName;
 use crate::studio::{
     calibration_settings, color_setup_from_document, flow_operations as op, input_program,
     is_tool_step, stars_channel, stars_follow_star_stretch, stretched_channel, Document, StageKind,
@@ -717,10 +718,7 @@ fn channel_keys(
         Some(read)
     };
     let mut keys = serde_json::Map::new();
-    for channel in programs
-        .keys()
-        .filter(|channel| !channel.ends_with("@stars"))
-    {
+    for channel in programs.keys().filter(|channel| !channel.is_stars()) {
         let mut read = reads(channel, None);
         if neutral_sky && (channel == "red" || channel == "blue") {
             read.extend(reads("green", None));
@@ -737,7 +735,7 @@ fn channel_keys(
             if steps.is_empty() {
                 continue;
             }
-            if let Some(of) = other.strip_suffix("@stars").filter(|of| *of != channel)
+            if let Some(of) = other.stars_of().filter(|of| *of != channel)
                 && let Some(theirs) = taken_from(of)
             {
                 for (from, steps) in theirs {
@@ -1695,7 +1693,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                     .iter()
                     .flat_map(|role| [(*role, false), (*role, true)])
                     .collect(),
-                Some(band) => match band.strip_suffix("@stars") {
+                Some(band) => match band.stars_of() {
                     Some(of) => members_of(of)
                         .into_iter()
                         .map(|role| (role, true))
@@ -1741,7 +1739,7 @@ pub fn linear_steps<T: DeserializeOwned>(
                         ]
                     })
                     .collect(),
-                Some(band) => match band.strip_suffix("@stars") {
+                Some(band) => match band.stars_of() {
                     Some(of) => vec![(members_of(of), band.to_string(), true)],
                     None => vec![(members_of(band), band.to_string(), false)],
                 },
@@ -1962,7 +1960,7 @@ fn automatic_crop(prepared: &RegisteredChannels) -> Option<[usize; 4]> {
     let inputs: Vec<(String, LinearImage)> = prepared
         .names
         .iter()
-        .filter(|name| !name.contains('@'))
+        .filter(|name| name.is_stack())
         .filter_map(|name| Some((name.clone(), prepared.plane(name)?)))
         .collect();
     let samples: Vec<seiza_compose::ChannelSamples<'_>> = inputs
