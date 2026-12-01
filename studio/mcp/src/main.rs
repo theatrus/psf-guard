@@ -326,6 +326,11 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance }), &[]),
         },
         {
+            "name": "studio_save_as_variant",
+            "description": "Saves the open picture as a new document in PSF Guard, on the same server target, named as a variant of the one it was (\"M 27 (variant)\"), as Save as a variant does. The document it was stays on the server as last saved; this computer goes on with the variant, which the next save creates. Refused for a picture on no server, and while a save is under way. Returns the variant's name with the servers' state.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
             "name": "studio_resolve_conflict",
             "description": "When another computer saved the picture's document first, keeps this computer's edits as a new document (`keep` \"copy\"), as Save as a copy does, or discards them and opens the server's newest revision (`keep` \"newer\"), as Open the newer version does.",
             "inputSchema": object(json!({ "instance": instance, "keep": { "type": "string" } }), &["keep"]),
@@ -673,6 +678,9 @@ impl Server {
                 "save_picture_to_server",
                 json!({}),
             ),
+            "studio_save_as_variant" => {
+                forward(self.instance(arguments)?, "save_as_variant", json!({}))
+            }
             "studio_resolve_conflict" => forward(
                 self.instance(arguments)?,
                 "resolve_conflict",

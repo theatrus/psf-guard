@@ -72,7 +72,7 @@ pub(super) fn brand_mark() -> Arc<gpui::Image> {
 }
 
 /// The most characters a picture's name keeps, as PSF Guard's server does.
-const MAX_PICTURE_NAME: usize = 120;
+pub(super) const MAX_PICTURE_NAME: usize = 120;
 
 /// The names documents had before they were named after their picture.
 pub(super) const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];

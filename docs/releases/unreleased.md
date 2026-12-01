@@ -87,6 +87,14 @@
   so you can see where it takes effect; click the dimmed row to select
   the step.
 
+- PSF Studio can save a picture as a variant in PSF Guard. For a picture
+  that is on a server, click **Save as a variant** in the top bar. The
+  picture becomes a new document on the same target, named after the one
+  it was, such as “M 27 (variant)”, and the document it was stays in PSF
+  Guard as it was last saved. PSF Studio goes on with the variant. Edits
+  PSF Studio had not saved to the server yet go to the variant only. To go
+  back to the first document, open it from PSF Guard or from **Servers**.
+
 - PSF Studio no longer keeps a processor core busy while a picture is open
   and nothing is changing. Each redraw of the window read the picture's
   record of how it was prepared from disk several times; it is now read
