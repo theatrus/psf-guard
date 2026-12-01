@@ -142,6 +142,18 @@ impl Studio {
             || !self.derive_tasks.is_empty()
             || painting_input_mask;
         if self.auto_run.starts(needed, busy, Instant::now()) {
+            // What started it, for PSF_STUDIO_TIMING: the inputs Studio
+            // takes for out of date, and the tools on layers not run.
+            if std::env::var_os("PSF_STUDIO_TIMING").is_some() {
+                eprintln!(
+                    "automatic run: inputs {:?}, late {:?}",
+                    self.inputs_to_run(),
+                    self.late_to_run()
+                        .into_iter()
+                        .map(|step| step.identity)
+                        .collect::<Vec<_>>()
+                );
+            }
             self.run_tools();
         }
     }

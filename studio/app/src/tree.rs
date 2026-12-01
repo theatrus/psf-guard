@@ -864,9 +864,8 @@ impl Studio {
                 ));
             }
         }
-        // A layer's own step goes to the layer's group, or, an adjustment,
-        // into the stack above the layer, where it changes every layer
-        // beneath it.
+        // A layer's own step goes to the layer's group, or into the stack
+        // above the layer, where it changes every layer beneath it.
         if let Row::LayerStep { layer, .. } = &row {
             let layer = *layer;
             let group = self
@@ -890,7 +889,9 @@ impl Studio {
                     }),
                 ));
             }
-            if !super::panes::is_step_layer(step) {
+            // Any adjustment or tool can be a layer of the stack, where it
+            // changes every layer beneath it; a heal stays with its layer.
+            if matches!(step.kind, StepKind::Operation { .. }) {
                 menu = menu.child(item(
                     "Move into the stack".to_string(),
                     "step-menu-stack",
@@ -1028,6 +1029,9 @@ impl Studio {
     }
 
     fn layer_row(&self, index: usize, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+        // The steps a dragged step must not light this row for.
+        let own_steps: Vec<Uuid> = layer.steps.iter().map(|step| step.id).collect();
+        let takes_steps = !layer.source.is_adjustment();
         let id = layer.id;
         let visible = layer.visible;
         let is_adjustment = layer.source.is_adjustment();
@@ -1083,7 +1087,16 @@ impl Studio {
                 drop.filter(|place| *place != DropPlace::Into),
                 |row, place| row.child(Self::drop_line(place)),
             )
-            .drag_over::<DragStep>(|style, _, _, _| style.bg(rgb(SELECTED)))
+            // A step lights the row when dropping it there makes it this
+            // layer's own: not its own step, which would stay where it is,
+            // and not onto an adjustment layer, which takes no steps.
+            .drag_over::<DragStep>(move |style, dragged, _, _| {
+                if takes_steps && !own_steps.contains(&dragged.0) {
+                    style.bg(rgb(SELECTED))
+                } else {
+                    style
+                }
+            })
             // Which half of the row the pointer is over, for the drop and
             // for its mark.
             .on_drag_move(
