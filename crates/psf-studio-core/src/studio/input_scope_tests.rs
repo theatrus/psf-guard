@@ -418,3 +418,22 @@ fn a_star_stretch_is_a_step_of_the_stars_it_stretches() {
     assert_eq!(read.step(id).unwrap().1.band.as_deref(), Some("rgb@stars"));
     assert!(listed(&read, "red@stars") && !listed(&read, "ha@stars"));
 }
+
+/// The tree's row for an adjustment of a group of inputs says when it
+/// works on them combined.
+#[test]
+fn a_combined_adjustment_says_so_in_its_row() {
+    let mut document = document();
+    let mut curves = operation("Curves", Accepts::Display);
+    curves.band = Some("rgb".to_string());
+    let id = curves.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, curves)
+        .unwrap();
+    let words = |document: &Document| {
+        crate::studio::group_applies_to(document, document.step(id).unwrap().1).unwrap()
+    };
+    assert_eq!(words(&document), "R, G, B");
+    assert!(document.set_step_combined(id, true));
+    assert_eq!(words(&document), "R, G, B combined");
+}

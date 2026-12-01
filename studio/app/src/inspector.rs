@@ -2825,7 +2825,11 @@ impl Studio {
                     "Applies to {group}: their registered inputs combined into one color image."
                 )
             } else {
-                format!("Applies to {group}, each after its stretch.")
+                if step.combined {
+                    format!("Applies to {group}.")
+                } else {
+                    format!("Applies to {group}, each after its stretch.")
+                }
             }
         } else if shared && adds {
             "Applies to every input of stacks, after each one's stretch.".to_string()

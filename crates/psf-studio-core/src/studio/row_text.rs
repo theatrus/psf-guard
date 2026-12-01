@@ -72,8 +72,10 @@ pub fn stack_words(channel: &str) -> String {
 
 /// The inputs a group's step applies to, such as "Red, Green, Blue
 /// together" for a color group's tool, which runs on them combined, or "R
-/// stars, G stars, B stars" for an adjustment of each. `None` for a step of
-/// one input or of every input.
+/// stars, G stars, B stars" for an adjustment of each, or "R, G, B combined
+/// in RGB" for an adjustment set to work on them combined
+/// ([`StepRecord::combined`]). `None` for a step of one input or of every
+/// input.
 pub fn group_applies_to(document: &Document, step: &StepRecord) -> Option<String> {
     let band = step.band.as_deref()?;
     // In the group's own order: R, G, B.
@@ -85,6 +87,17 @@ pub fn group_applies_to(document: &Document, step: &StepRecord) -> Option<String
         .collect();
     Some(if is_tool_step(step) {
         format!("{} together", present.join(", "))
+    } else if step.combined {
+        // Combined in the group of layers that shows them all, when the
+        // picture has one.
+        let layers = document.layers().iter().find(|layer| {
+            layer.source == super::LayerSource::Group
+                && document.inputs_shown_together(layer.id).as_deref() == Some(band)
+        });
+        match layers {
+            Some(layers) => format!("{} combined in {}", present.join(", "), layers.name),
+            None => format!("{} combined", present.join(", ")),
+        }
     } else {
         present.join(", ")
     })
