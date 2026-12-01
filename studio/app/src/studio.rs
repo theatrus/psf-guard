@@ -8,6 +8,11 @@ use gpui::{
 };
 
 actions!(studio, [Undo, Redo, Quit]);
+
+/// How long the window goes without being drawn while nothing it shows
+/// changes: the tick draws it again this often for what
+/// [`Studio::shown_mark`] does not watch.
+const IDLE_REDRAW: Duration = Duration::from_secs(2);
 #[cfg(target_os = "macos")]
 use gpui::{rgb, Menu, MenuItem, NativeView};
 #[cfg(target_os = "macos")]
@@ -1288,6 +1293,10 @@ pub struct Studio {
     /// go, wherever the pointer goes. A split view's other pane has its own
     /// place for every window position, so a drag read there would jump.
     drag_pane: Option<(usize, usize)>,
+    /// What the window showed of the work under way when the tick last
+    /// had it drawn ([`Studio::shown_mark`]), and when that was.
+    tick_mark: u64,
+    tick_drawn: Instant,
     /// The planes the canvas's scenes wait for and read, kept for the
     /// scenes they were listed from ([`Studio::scene_planes`]).
     scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
@@ -1746,8 +1755,9 @@ impl Studio {
                 .await;
             let updated = this.update(cx, |this, cx| {
                 this.control.as_ref()?;
-                this.follow_control();
-                cx.notify();
+                if this.follow_control() {
+                    cx.notify();
+                }
                 this.control
                     .as_mut()
                     .map(|control| (std::mem::take(&mut control.inputs), control.resize.take()))
@@ -1785,18 +1795,21 @@ impl Studio {
                 cx.background_executor()
                     .timer(Duration::from_millis(30))
                     .await;
-                let updated = this.update(cx, |this, cx| {
-                    if !this.loupe_on {
-                        return;
-                    }
-                    let readings = this.canvas.read(|shared| shared.loupe_readings);
-                    if readings != drawn {
-                        drawn = readings;
-                        cx.notify();
-                    }
+                // Looked at without updating Studio: an update has the
+                // window drawn again, and this runs thirty times a second.
+                let readings = this.read_with(cx, |this, _| {
+                    this.loupe_on
+                        .then(|| this.canvas.read(|shared| shared.loupe_readings))
                 });
-                if updated.is_err() {
-                    break;
+                match readings {
+                    Ok(Some(readings)) if readings != drawn => {
+                        drawn = readings;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => break,
                 }
             }
         })
@@ -1842,7 +1855,18 @@ impl Studio {
                         layer.as_ref().is_some_and(|(_, extended)| *extended);
                     shared.readout.layer = layer.map(|(described, _)| described);
                 }
-                cx.notify();
+                // The window is drawn again when something it shows has
+                // changed since it was last drawn, and at a slow beat for
+                // anything this does not watch. Drawn at every tick, a
+                // window with many rows held a third of a core while
+                // nothing on it changed.
+                let mark = this.shown_mark();
+                let now = Instant::now();
+                if mark != this.tick_mark || now.duration_since(this.tick_drawn) >= IDLE_REDRAW {
+                    this.tick_mark = mark;
+                    this.tick_drawn = now;
+                    cx.notify();
+                }
             });
             if updated.is_err() {
                 break;
@@ -1871,6 +1895,8 @@ impl Studio {
             loupe_at: None,
             drag: None,
             drag_pane: None,
+            tick_mark: 0,
+            tick_drawn: Instant::now(),
             scene_planes: Default::default(),
             scale_factor: window.scale_factor(),
             document,
@@ -2452,7 +2478,7 @@ impl Studio {
         ))
     }
 
-    fn readout(&self) -> Vec<String> {
+    pub(crate) fn readout(&self) -> Vec<String> {
         self.canvas.read(|shared| {
             let (canvas, readout) = (&shared.canvas, &shared.readout);
             if let Some(error) = &readout.error {

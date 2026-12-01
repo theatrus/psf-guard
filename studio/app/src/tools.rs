@@ -1328,6 +1328,11 @@ impl Studio {
         }
     }
 
+    /// The status line, as the window shows it.
+    pub(super) fn status_line(&self) -> &str {
+        &self.tools.status
+    }
+
     /// The planes the canvas's scenes wait for and read, with those its
     /// probes read. Listing them resolves every band's stretch into the
     /// curve the canvas draws, which is long for a picture with many

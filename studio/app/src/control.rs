@@ -232,12 +232,17 @@ fn uuid_param(params: &Value, name: &str) -> Result<uuid::Uuid, String> {
 
 impl Studio {
     /// Answers the requests the control socket has read, and the captures
-    /// the render thread has drawn.
-    pub(super) fn follow_control(&mut self) {
+    /// the render thread has drawn. Returns whether there was a request,
+    /// or a capture is still waiting for its frame: the window is drawn
+    /// again then, and not otherwise. This runs many times a second, and
+    /// drawing the window each time held a third of a core with no one
+    /// asking anything.
+    pub(super) fn follow_control(&mut self) -> bool {
         let Some(control) = self.control.as_mut() else {
-            return;
+            return false;
         };
         let requests: Vec<Request> = control.incoming.try_iter().collect();
+        let asked = !requests.is_empty();
         for request in requests {
             let answer = self.handle(&request.method, &request.params, &request.reply);
             if let Some(answer) = answer {
@@ -245,6 +250,11 @@ impl Studio {
             }
         }
         self.follow_captures();
+        asked
+            || self
+                .control
+                .as_ref()
+                .is_some_and(|control| !control.captures.is_empty())
     }
 
     /// One request's answer, or `None` when it is answered later.

@@ -108,6 +108,10 @@
   only to list which planes it was waiting for; with many inputs and an
   HDR picture that held a core. The list is now kept until the canvas
   draws other scenes.
+  And the window itself was drawn about thirty times a second with
+  nothing on it changing. It is now drawn when something it shows
+  changes, when you do something, and every two seconds otherwise. An
+  idle PSF Studio now uses a few percent of a core.
 
 - PSF Studio keeps the stars it stretches or reduces, and the other planes
   it works out from the whole image, beside the picture. Opening the

@@ -143,6 +143,33 @@ fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec
 }
 
 impl Studio {
+    /// A mark of what the window shows that changes with no one touching
+    /// it: the work under way and how far it has got, the lines about
+    /// saving and the server, what failed, and the canvas's readout. The
+    /// tick has the window drawn again when the mark changes. Anything a
+    /// person does asks for a redraw itself.
+    pub(super) fn shown_mark(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut mark = std::collections::hash_map::DefaultHasher::new();
+        self.busy().hash(&mut mark);
+        // Progress to a thousandth, and the time shown in whole seconds.
+        if let Some((what, share, elapsed)) = self.run_progress() {
+            what.hash(&mut mark);
+            share.map(|share| (share * 1000.0) as i64).hash(&mut mark);
+            elapsed.as_secs().hash(&mut mark);
+        }
+        self.server_save_line().hash(&mut mark);
+        self.newer_revision_line().hash(&mut mark);
+        self.sampling_failures().len().hash(&mut mark);
+        // The canvas's readout counts frames as they are drawn, so it is
+        // watched only while its section is open to show it.
+        if self.toggled.contains("readout") {
+            self.readout().hash(&mut mark);
+        }
+        self.status_line().hash(&mut mark);
+        mark.finish()
+    }
+
     /// What Studio is still doing before the canvas shows the document as
     /// it is: empty when it is idle.
     pub(super) fn busy(&self) -> Vec<String> {
