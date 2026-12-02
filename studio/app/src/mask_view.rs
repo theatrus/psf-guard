@@ -176,6 +176,23 @@ impl Studio {
         let own = mask.own.words();
         let ranged = mask.own.range;
         let clip = mask.clip.clone();
+        // The mask computed from inputs that the layer is behind, with
+        // whether the layer takes its inverse and how many layers use it.
+        let shared = self
+            .document
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .and_then(|layer| match &layer.mask {
+                Some(crate::studio_model::MaskRecord::Shared { mask, inverted }) => {
+                    self.document.mask(*mask).map(|_| (*mask, *inverted))
+                }
+                _ => None,
+            });
+        let shared = shared.map(|(mask, inverted)| {
+            let users = self.document.layers_using_mask(mask).count();
+            (mask, inverted, users)
+        });
         div()
             .flex()
             .flex_col()
@@ -213,8 +230,25 @@ impl Studio {
             }))
             .when(ranged, |pane| {
                 pane.child(Self::note(
-                    "The range of brightness follows the picture beneath the layer, so the mask view leaves it out.",
+                    "The range of brightness follows the picture beneath the layer, so the mask view does not show it.",
                 ))
+            })
+            .when_some(shared, |pane, (mask, inverted, users)| {
+                let mut notes = Vec::new();
+                if inverted {
+                    notes.push(
+                        "This layer uses the inverse of the expression: it shows where the expression is low."
+                            .to_string(),
+                    );
+                }
+                if users > 1 {
+                    notes.push(format!(
+                        "{users} layers use this mask. If you edit the expression, the mask changes for all of them."
+                    ));
+                }
+                pane.child(Self::heading("Pixel math"))
+                    .child(self.mask_math_field(mask, cx))
+                    .children(notes.into_iter().map(Self::note))
             })
             .child(Self::act(
                 format!("Select {layer_name}"),
@@ -279,7 +313,7 @@ impl Studio {
                             )),
                     )
                     .children(Self::help(
-                        "To change the mask a clipped layer takes, select the layer it is clipped to and paint that layer's mask.",
+                        "To change the mask that limits a clipped layer, select the layer it is clipped to and paint that layer's mask.",
                     ))
             })
             .into_any_element()

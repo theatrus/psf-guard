@@ -1400,6 +1400,14 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- In PSF Studio, the mask view of a layer behind a mask computed from
+  inputs now shows that mask's **Pixel math**, which you can edit there. A
+  note says when the layer uses the inverse of the expression, and when
+  other layers share the mask and an edit would change it for all of
+  them.
+- About 35 of PSF Studio's help texts and tooltips are reworded to say
+  what you do and what PSF Studio does, for example "Closes the Crop tool
+  without changing the picture's crop. You can also press Escape."
 - PSF Studio's top bar shows icons where it had words: **Open**, **PSF
   Guard**, **Fit**, **Fill**, **100%**, **Second window**, **View
   stretch** and **HDR**. Each button does what it did. Hold the pointer

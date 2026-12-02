@@ -278,7 +278,7 @@ impl Studio {
         // The store keeps the stars one way for the Star stretch and
         // another without it.
         let rerun = Some(
-            "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
+            "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run automatically, or when you click Run tools if automatic runs are off.",
         );
         Some(
             column()
@@ -391,7 +391,7 @@ impl Studio {
         sliders.extend(
             Self::help(
                 if hdr {
-                    "Stars brighter than Headroom from take more light, up to Headroom amount of the picture's headroom at 100%; at 0% the stars end at white. Lower Headroom from to take fainter stars, and more of each star's glow, above white."
+                    "Stars brighter than Headroom from become brighter than white, by up to Headroom amount of the picture's headroom at 100%. At 0% the stars end at white. Lower Headroom from to include fainter stars and more of each star's glow."
                 } else {
                     "Headroom amount gives bright stars more color. Each of a star's channels rises above white by its own brightness, and PSF Studio then brings the star back under white with its channels scaled alike, so a blue star's blue stays well above its red where the curve alone would draw them both near white. At 0% the stars are stretched as before. Stars brighter than Headroom from are changed; lower it to give fainter stars and more of each star's glow the same color. With Headroom amount above 0% the stars are worked out again from the whole image when a setting changes, which takes a few seconds."
                 },
@@ -458,7 +458,7 @@ impl Studio {
                     "Each input's stars are stretched as that input is, or by a Stretch step of their own: select the stars' input, under Stars and lines, to choose."
                 }))
                 .children(Self::help(
-                    "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run on their own, or when you click Run tools if automatic runs are off.",
+                    "A change to or from Star stretch prepares the stars again, which takes a few seconds: the tools run automatically, or when you click Run tools if automatic runs are off.",
                 )),
         )
     }

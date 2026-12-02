@@ -291,7 +291,7 @@ impl Studio {
                 }),
             ))
             .children(Self::help(
-                "A tool here runs on this layer alone, as its stretch and its edits before the tool leave it, when the tools run. The stars a star removal takes out go back right after it.",
+                "When the tools run, a tool here runs on this layer alone, after the layer's stretch and the edits before the tool. PSF Studio adds the stars that a star removal removes back right after the tool.",
             ))
             .child(Self::row_block(
                 "Layer",
@@ -484,7 +484,7 @@ impl Studio {
             .flatten()
             .filter(|amount| *amount > 0.0);
         let help = if group {
-            "Makes the group's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. The stars of its layers are reduced together, so their colors keep. Each new amount works out the reduced stars from the whole image, which takes a moment."
+            "Makes the group's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. PSF Studio reduces the stars of its layers together, so their colors are kept. Each new amount works out the reduced stars from the whole image, which takes a moment."
         } else {
             "Makes this layer's stars smaller: at 100% each star is drawn at about half its size, bright cores are dimmed more than faint stars, and the faintest stars fade out. Above 0%, this layer's amount is used in place of its group's. Each new amount works out the reduced stars from the whole image, which takes a moment."
         };
@@ -718,7 +718,7 @@ impl Studio {
 
     /// A shared mask as pixel math: the expression, which a click turns
     /// into a field to change it.
-    fn mask_math_field(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn mask_math_field(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
         let Some(mask) = self.document.mask(id) else {
             return column();
         };
@@ -1161,7 +1161,7 @@ impl Studio {
                 cx,
             ))
             .children(Self::help(
-                "Below 1 the mask reaches further into faint signal. Above 1 it keeps to strong signal.",
+                "Below 1 the mask reaches further into faint signal. Above 1 the mask is limited to strong signal.",
             ))
             .child(self.labelled_slider(
                 format!("Smoothing {smoothing:.1} px"),
@@ -1913,7 +1913,7 @@ impl Studio {
                 |block, (width, height)| block.child(Self::note(format!("{width} × {height} pixels"))),
             )
             .children(Self::help(
-                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn takes the Crop tool in hand: set its frame, which can be rotated, and commit it.",
+                "Auto crops to the largest rectangle every input covers, removing the empty edges left by registration. Drawn opens the Crop tool: set its frame, which you can rotate, and commit the crop.",
             ))
     }
 
@@ -2144,7 +2144,7 @@ impl Studio {
         } else if measuring {
             "Studio is measuring the match along the stroke. Until the match is measured, the heal copies its source without the new match."
         } else if matched.is_some() {
-            "Matched: the copy takes the brightness and color around the stroke, all along it."
+            "Matched: PSF Studio adjusts the copy to the brightness and color around the stroke, along its whole length."
         } else if is_matched {
             "Matched by one brightness for the whole stroke, as documents saved before this version did. Click Matched to match it along the stroke."
         } else {

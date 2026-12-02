@@ -498,7 +498,7 @@ impl SecondWindow {
                 "second-pin",
                 if pinned { "Pinned" } else { "Pin" },
                 pinned,
-                "Keeps this window on what it shows now, while the selection in the main window changes. A second click follows the selection again.",
+                "Keeps this window on its current row while the selection in the main window changes. Click again to follow the selection.",
                 cx,
                 move |this, cx| {
                     this.tell_studio(cx, move |studio| {

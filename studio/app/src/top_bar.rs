@@ -263,7 +263,7 @@ impl Tool {
                 "Drag to add a gradient to the selected row's mask, which limits where the row applies. For a linear gradient, press where the row starts to apply and drag to where it applies in full. For a radial gradient, press at the centre and drag out to set its width and height. Shape and Gradient are in the bar above the canvas."
             }
             Tool::Protect => {
-                "Press at a region's centre and drag out to set its width and height. The selected background extraction keeps the region out of the sky it measures."
+                "Press at a region's centre and drag out to set its width and height. The selected Background extraction step leaves the region out when it measures the sky."
             }
         }
     }
@@ -286,10 +286,10 @@ impl Studio {
                 "Not available for the selected row, which has no mask to paint. Select a layer, a layer's adjustment, a Finish step or a shared mask.",
             ),
             Tool::Gradient if self.gradient_target().is_none() => Some(
-                "Not available for the selected row, which takes no gradient. Select a layer, a layer's adjustment or a Finish step.",
+                "Not available for the selected row, which cannot have a gradient. Select a layer, a layer's adjustment or a Finish step.",
             ),
             Tool::Protect if self.selected_background_step().is_none() => Some(
-                "Not available until a Background extraction step is selected: the regions drawn are the ones that step keeps out of the sky it measures.",
+                "Not available until a Background extraction step is selected: the regions you draw are the ones that step leaves out when it measures the sky.",
             ),
             _ => None,
         }
@@ -452,7 +452,7 @@ impl Studio {
                     .child(line)
                     .tooltip(tip(
                         "A newer version is on the server",
-                        "This picture was saved on the server after this computer opened it. Open the newer version to go on from it; edits made here since are discarded. If you keep editing, the next save here is refused and Studio offers Save as a copy.",
+                        "This picture was saved on the server after this computer opened it. Open the newer version to continue from it; PSF Studio discards the edits made here since. If you keep editing, the next save here is refused and Studio offers Save as a copy.",
                     ))
                     .into_any_element(),
             );
@@ -517,7 +517,7 @@ impl Studio {
                 "undo",
                 icons::UNDO,
                 "Undo",
-                format!("Puts the document back as it was before the last edit ({undo_keys}). The History list in the tree shows every edit."),
+                format!("Reverses the last edit ({undo_keys}). The History list in the tree shows every edit."),
                 false,
                 Self::undo as fn(&mut Self),
             ),
@@ -525,7 +525,7 @@ impl Studio {
                 "redo",
                 icons::REDO,
                 "Redo",
-                format!("Makes the last edit undone again ({redo_keys})."),
+                format!("Applies again the last edit you undid ({redo_keys})."),
                 true,
                 Self::redo as fn(&mut Self),
             ),
@@ -576,7 +576,7 @@ impl Studio {
                     icons::ZOOM_FIT,
                     Look::Mode(fit),
                     "Fit",
-                    "Shows the whole picture in its pane. Z goes between this and the zoom you chose last.",
+                    "Shows the whole picture in its pane. Press Z to switch between this and the zoom you chose last.",
                     cx,
                     |this| this.zoom_fit(),
                 ))
@@ -585,7 +585,7 @@ impl Studio {
                     icons::ZOOM_FILL,
                     Look::Mode(fill),
                     "Fill",
-                    "Fills the pane with the picture: its longer side runs past the pane's edges. Z then goes between this and the zoom you chose last.",
+                    "Fills the pane with the picture: its longer side runs past the pane's edges. Press Z to switch between this and the zoom you chose last.",
                     cx,
                     |this| this.zoom_fill(),
                 ))

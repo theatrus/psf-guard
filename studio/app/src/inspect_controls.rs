@@ -241,7 +241,7 @@ impl Studio {
                 |pane| {
                     pane.when(step.mask.is_none(), |pane| pane.child(Self::heading("Mask")))
                         .children(Self::help(
-                            "Paint with the mask brush where this step should leave the input as it was, such as a small nebula that sharpening would shrink. The mask applies when the picture is prepared: once you put the mask brush down, the tools run on their own, or when you click Run tools if automatic runs are off. The tool's result is kept, so a mask change does not run it again.",
+                            "Paint with the mask brush where this step should leave the input as it was, such as a small nebula that sharpening would shrink. The mask applies when the picture is prepared: after you finish with the mask brush, the tools run automatically, or when you click Run tools if automatic runs are off. The tool's result is kept, so a mask change does not run it again.",
                         ))
                 },
             )
@@ -351,7 +351,7 @@ impl Studio {
             };
         }
         block.children(Self::help(
-            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run on their own, or when you click Run tools if automatic runs are off.",
+            "Selected from an L, R, G or B input, the step shows its LRGB filters: with a set chosen, each star's colors are predicted through the filters and the sensor, from its Gaia spectrum when the Gaia spectra catalog is installed. Selected from an H-alpha, OIII or SII input, it shows the Narrowband filters: choosing them calibrates the lines so that lines of equal flux come out equal, and None leaves the lines as they are. Chroma Sloan takes i′ as red, r′ as green and g′ as blue. The IMX571 is in the ASI2600 and QHY268, the IMX455 in the ASI6200 and QHY600, the IMX585 in the ASI585 and Uranus, the IMX533 in the ASI533 and Saturn, the IMX294 in the ASI294. A change calibrates the picture again when it is prepared: the tools run automatically, or when you click Run tools if automatic runs are off.",
         ))
     }
 
@@ -473,7 +473,7 @@ impl Studio {
                     cx,
                 ))
                 .children(Self::help(
-                    "Takes the stretched sky up to this level to black, and stretches the range above it so white stays white, as the layered stretches' Sky floor does. Use it for what background extraction leaves. 0 leaves the stretch as it is.",
+                    "Sets stretched sky up to this level to black, and stretches the range above it so that white stays white, as Sky floor does in the layered stretches. Use it to remove what background extraction leaves behind. At 0, the stretch is unchanged.",
                 ));
         }
         // Core compression before an input's first stretch, unless that is
@@ -562,9 +562,9 @@ impl Studio {
             }
             block = block
                 .child(Self::note(if own_start {
-                    "This stretch leaves for the headroom at its own Headroom from. The picture's Knee does not move it."
+                    "This stretch starts using the headroom at its own Headroom from. The picture's Knee does not change that."
                 } else {
-                    "This stretch leaves for the headroom at the picture's Knee, until you set Headroom from."
+                    "This stretch starts using the headroom at the picture's Knee until you set Headroom from."
                 }))
                 .children(Self::help(
                     "Headroom from is a brightness this stretch receives, between its Black point (0) and its White point (1). Up to that brightness the curve is the one the settings above describe. Above it, the curve continues into the picture's headroom with no step or kink, up to the input's brightest sample. A lower start gives a bright core more of the headroom and more contrast there. Headroom amount is how far into the headroom the brightest sample goes: at 1 it reaches the top of the headroom, at 0.5 half of the headroom's stops, and at 0 it ends at white, so nothing in this input is brighter than white.",

@@ -2285,7 +2285,7 @@ impl Studio {
                 } else if waits {
                     "The store was prepared with other tools. Run tools to update the picture."
                 } else if self.editing_by_hand() {
-                    "The store was prepared with other tools. They run when you put the brush down or select another row."
+                    "The store was prepared with other tools. The tools run when you finish with the brush or select another row."
                 } else {
                     "The store was prepared with other tools. They run in a moment."
                 }));

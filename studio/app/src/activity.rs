@@ -518,7 +518,7 @@ impl Studio {
                     .child("Save as a variant")
                     .tooltip(tip(
                         "Save as a variant",
-                        "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The document it was stays there as it was last saved. This computer goes on with the variant; edits not saved yet go to the variant only.",
+                        "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The original document stays on the server as last saved. PSF Studio continues with the variant, and saves unsaved edits to the variant only.",
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.save_menu = None;
