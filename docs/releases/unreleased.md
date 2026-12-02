@@ -1358,3 +1358,14 @@
   stars are worked out again from the whole image when you change the Star
   stretch, which takes a few seconds. Faint stars inside a bright star's
   glow take the bright star's color.
+- PSF Studio's picture settings have **Above white**, next to **HDR**,
+  with two choices. **Clip**, the default, is what PSF Studio did before:
+  where layers that add, an Exposure or another step leave the finished
+  picture brighter than white, each of red, green and blue stops at white,
+  so a star core that goes past white is pure white. **Roll off**
+  compresses brightness above the **Knee** so that it approaches white
+  without reaching it, and scales a pixel's three channels alike, so the
+  core keeps its color. Roll off also darkens what is between the Knee and
+  white a little; a higher Knee changes less of the picture. The canvas,
+  exports and PSF Guard's copy of the picture all follow the choice. You
+  can set it only in PSF Studio, not on PSF Guard's page for the picture.

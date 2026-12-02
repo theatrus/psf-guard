@@ -1341,8 +1341,51 @@ impl Studio {
                     .child(warning),
             );
         }
+        block = block.child(self.above_white_block(cx));
         block.children(Self::help(
             "With HDR on, the whole picture may be brighter than SDR white, up to the headroom (each stop doubles the light): the stretches, the combined picture and every Finish step. Every stretch continues above its knee into the headroom, so the band's brightest sample reaches the top; Layered, HDR also compresses the core. A lower knee gives the bright core more of the headroom and more contrast there. Every view of the picture shows it brighter than white on an HDR display. Export it as AVIF, a 32-bit float TIFF, FITS or XISF to keep it.",
+        ))
+    }
+
+    /// Above white: whether the finished picture clips values above its
+    /// peak or rolls them off, and the roll-off's knee.
+    fn above_white_block(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let roll_off = self.document.roll_off;
+        let mut block = column().child(Self::field(
+            "Above white",
+            Self::act(
+                if roll_off.is_some() {
+                    "Roll off"
+                } else {
+                    "Clip"
+                },
+                "picture-above-white",
+                roll_off.is_some(),
+                cx,
+                move |this| {
+                    this.document.set_roll_off(
+                        roll_off
+                            .is_none()
+                            .then_some(crate::tone_step::DEFAULT_ROLL_OFF_KNEE),
+                    );
+                },
+            ),
+        ));
+        if let Some(knee) = roll_off {
+            let (_, label, low, high) = crate::tone_step::ROLL_OFF_KNEE;
+            block = block.child(self.value_slider(
+                label.to_string(),
+                f64::from(knee),
+                low,
+                high,
+                false,
+                SliderId::RollOffKnee,
+                303,
+                cx,
+            ));
+        }
+        block.children(Self::help(
+            "Layers that add, an Exposure and other steps can leave parts of the finished picture brighter than white. Clip stops each channel at white, so a star core that goes past white turns pure white. Roll off compresses brightness above the Knee so that it approaches white without reaching it, and scales a pixel's three channels alike, so the core keeps its color. Roll off also darkens what is between the Knee and white a little; a higher Knee changes less of the picture. In an HDR picture, white here is the top of the headroom.",
         ))
     }
 

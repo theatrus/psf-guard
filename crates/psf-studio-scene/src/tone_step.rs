@@ -6,7 +6,9 @@ use seiza_compose::tone::{Tone, CONTROLS, MAX_HEADROOM};
 
 /// The picture's HDR controls, which the core crate holds for PSF Studio
 /// and for PSF Guard's web page.
-pub use crate::studio_model::{DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, HDR_KNEE, HEADROOM};
+pub use crate::studio_model::{
+    DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, DEFAULT_ROLL_OFF_KNEE, HDR_KNEE, HEADROOM, ROLL_OFF_KNEE,
+};
 
 /// Control `index` of a Tone and color step: one of [`CONTROLS`].
 pub fn control(index: usize) -> Option<(&'static str, &'static str, f32, f32)> {

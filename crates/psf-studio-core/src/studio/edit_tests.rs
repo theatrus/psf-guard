@@ -306,6 +306,22 @@ fn a_picture_step_is_added_with_its_starting_settings_and_removed() {
     assert!(of_input.contains("PSF Studio"), "{of_input}");
 }
 
+/// A picture clips above white unless it is told to roll off, and the
+/// choice is saved only when it is a roll-off.
+#[test]
+fn a_picture_clips_above_white_unless_it_rolls_off() {
+    let mut document = document(&["ha", "oiii", "sii"]);
+    assert_eq!(document.roll_off, None);
+    assert!(!document.to_json().contains("roll_off"));
+    document.set_roll_off(Some(0.1));
+    assert_eq!(document.roll_off, Some(ROLL_OFF_KNEE.2));
+    document.set_roll_off(Some(0.8));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.roll_off, Some(0.8));
+    document.set_roll_off(Some(f32::NAN));
+    assert_eq!(document.roll_off, None);
+}
+
 #[test]
 fn hdr_its_headroom_and_its_knee() {
     let document = document(&["ha", "oiii", "sii"]);

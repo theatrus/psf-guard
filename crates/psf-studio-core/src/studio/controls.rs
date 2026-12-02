@@ -305,6 +305,18 @@ pub const HEADROOM: (&str, &str, f32, f32) = (
 /// the headroom starts, as the stretch's output.
 pub const HDR_KNEE: (&str, &str, f32, f32) = ("hdr_knee", "Knee", 0.3, 0.95);
 
+/// The knee of the picture's roll-off above its peak: where the roll-off
+/// starts, as a share of the peak. Seiza's range and default.
+pub const ROLL_OFF_KNEE: (&str, &str, f32, f32) = (
+    "roll_off",
+    "Knee",
+    seiza_compose::roll_off::KNEE.2,
+    seiza_compose::roll_off::KNEE.3,
+);
+
+/// The knee a roll-off starts with when it is turned on.
+pub const DEFAULT_ROLL_OFF_KNEE: f32 = seiza_compose::roll_off::DEFAULT_KNEE;
+
 /// The HDR knee of a picture that sets none: three quarters of white.
 pub const DEFAULT_HDR_KNEE: f32 = 0.75;
 

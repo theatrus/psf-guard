@@ -977,6 +977,11 @@ impl Studio {
                 let (_, _, low, high) = tone_step::HDR_KNEE;
                 self.document.hdr_knee = Some(low + (high - low) * position);
             }
+            SliderId::RollOffKnee => {
+                let (_, _, low, high) = tone_step::ROLL_OFF_KNEE;
+                self.document
+                    .set_roll_off(Some(low + (high - low) * position));
+            }
             SliderId::CoreAmount | SliderId::CoreThreshold | SliderId::CoreScale => {
                 let Some(id) = self.selected_step() else {
                     return;

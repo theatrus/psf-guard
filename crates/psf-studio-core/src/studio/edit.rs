@@ -8,7 +8,7 @@
 
 use super::controls::{
     addable_picture_steps, set_control, ControlContext, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM,
-    HDR_KNEE, HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION,
+    HDR_KNEE, HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
 };
 use super::flow_operations as op;
 use super::palette::{layer_name, palettes_for};
@@ -202,6 +202,16 @@ impl Document {
     pub fn set_hdr_knee(&mut self, knee: f32) {
         let (_, _, low, high) = HDR_KNEE;
         self.hdr_knee = Some(knee.clamp(low, high));
+    }
+
+    /// Sets what the finished picture does with values above its peak:
+    /// a roll-off from `knee`, held to the knee control's range, or a clip
+    /// at the peak with `None`.
+    pub fn set_roll_off(&mut self, knee: Option<f32>) {
+        let (_, _, low, high) = ROLL_OFF_KNEE;
+        self.roll_off = knee
+            .filter(|knee| knee.is_finite())
+            .map(|knee| knee.clamp(low, high));
     }
 
     /// Sets the numbers of the mask by brightness that limits the layer or

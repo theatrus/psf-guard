@@ -150,6 +150,7 @@ enum SliderId {
     Headroom,
     /// Where an HDR picture's stretches continue into the headroom.
     HdrKnee,
+    RollOffKnee,
     /// The selected stretch step's sky floor, for a stretch with none of
     /// its own.
     SkyFloor,

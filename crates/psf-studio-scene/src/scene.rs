@@ -88,6 +88,9 @@ pub struct Scene {
     pub headroom: f32,
     /// Where each stretch continues into the headroom, as its output.
     pub knee: f32,
+    /// The knee of the roll-off the finished picture ends with, as a share
+    /// of its peak. `None` leaves values above the peak to be clipped.
+    pub roll_off: Option<f32>,
     /// The planes worked out from the store, and their tile channels.
     pub planes: Arc<Vec<(crate::derived::DerivedKey, usize)>>,
     /// Planes worked out from the whole image that the layers read, such as
@@ -248,7 +251,7 @@ impl Scene {
     /// The scene as the Seiza picture the canvas draws, with each band's
     /// stretch moved by `nudges`.
     pub fn picture(&self, nudges: &[f64]) -> Picture {
-        Picture {
+        let mut picture = Picture {
             headroom: self.headroom,
             ..crate::canvas::picture(
                 &SceneParts {
@@ -261,7 +264,21 @@ impl Scene {
                 },
                 &self.transfers(nudges),
             )
+        };
+        // The roll-off is the picture's last step, after every Finish
+        // step, so it is not one of `finish`, whose steps are the
+        // document's. Seiza sets the peak it works up to.
+        if let Some(knee) = self.roll_off {
+            picture.finish.push(seiza_compose::picture::FinishStep {
+                kind: seiza_compose::picture::FinishKind::RollOff(
+                    seiza_compose::roll_off::RollOff { knee, peak: 1.0 },
+                ),
+                opacity: 1.0,
+                mask: None,
+                range: None,
+            });
         }
+        picture
     }
 
     /// The combined picture, before the Finish steps: what the canvas
@@ -1650,9 +1667,10 @@ impl Scene {
         std::hash::Hash::hash(&(source_generation, bands_generation), &mut hasher);
         std::hash::Hash::hash(
             &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
                 self.headroom,
                 self.knee,
+                self.roll_off,
                 self.layers,
                 self.steps,
                 self.layer_bands,
@@ -1768,6 +1786,8 @@ pub fn sampled_scene(
         scene.layers.truncate(cut);
         scene.heals.retain(|heal| heal.layer < cut);
     }
+    // The steps that read these samples come before the roll-off.
+    scene.roll_off = None;
     (scene, states)
 }
 
@@ -3207,6 +3227,15 @@ fn scene_sampled_at(
         version,
         headroom: document.headroom.unwrap_or(0.0),
         knee: document.hdr_knee.unwrap_or(tone_step::DEFAULT_HDR_KNEE),
+        // Only the finished picture ends with the roll-off: a view of an
+        // input, of a layer or of the picture before a step shows what
+        // that place holds.
+        roll_off: document.roll_off.filter(|_| {
+            let finished = Place::Final.view();
+            view.subject == finished.subject
+                && view.up_to == finished.up_to
+                && view.own_until.is_none()
+        }),
         planes: Arc::new(bands.derived_planes()),
         wanted_planes: layer_planes.wanted,
         found_planes: layer_planes.found,

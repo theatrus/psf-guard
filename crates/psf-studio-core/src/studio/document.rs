@@ -725,6 +725,13 @@ pub struct Document {
     /// own knee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_knee: Option<f32>,
+    /// What the finished picture does with values above its peak, SDR
+    /// white or the top of the headroom. `None` clips each channel there.
+    /// A number is the knee of a roll-off, as a share of the peak: values
+    /// above it are brought under the peak with each pixel's color kept,
+    /// after every layer and step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll_off: Option<f32>,
 }
 
 /// What part of the image a picture keeps.
@@ -840,6 +847,7 @@ impl Document {
             crop: CropRecord::Automatic,
             headroom: None,
             hdr_knee: None,
+            roll_off: None,
         }
     }
 

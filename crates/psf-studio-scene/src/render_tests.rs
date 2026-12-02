@@ -820,6 +820,59 @@ fn an_hdr_picture_keeps_its_headroom() {
     assert!(close(at(&hdr, 10, 10), at(&sdr, 10, 10), 1e-5));
 }
 
+/// A white balance takes star cores past white. Clipped, the picture's
+/// default, each channel of a core stops at white; with the roll-off no
+/// value reaches white, and a core keeps one channel above the others.
+#[test]
+fn values_above_white_are_clipped_or_rolled_off_as_the_picture_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    document.add_picture_step(picture_step("White balance", json!({ "temperature": 1.0 })));
+    assert_eq!(document.roll_off, None);
+    let clipped = render(&document, &store, &Place::Final);
+    document.set_roll_off(Some(0.8));
+    let rolled = render(&document, &store, &Place::Final);
+    assert!(rolled.not_drawn.is_empty(), "{:?}", rolled.not_drawn);
+    assert_eq!(rolled.peak, 1.0);
+
+    let at_white = |rendered: &Rendered| {
+        rendered
+            .image
+            .data
+            .iter()
+            .filter(|value| **value >= 1.0)
+            .count()
+    };
+    assert!(at_white(&clipped) > 20, "{}", at_white(&clipped));
+    assert_eq!(at_white(&rolled), 0);
+    // The brightest pixel, a star's core: red at white when clipped, and
+    // under it, in the same order as the other two, when rolled off.
+    let pixels = clipped.image.data.len() / 3;
+    let core = (0..pixels)
+        .max_by(|a, b| {
+            let sum = |at: usize| -> f32 { rolled.image.data[at * 3..at * 3 + 3].iter().sum() };
+            sum(*a).total_cmp(&sum(*b))
+        })
+        .unwrap();
+    let (x, y) = (core % clipped.image.width, core / clipped.image.width);
+    let (was, now) = (at(&clipped, x, y), at(&rolled, x, y));
+    assert_eq!(was[0], 1.0, "{was:?}");
+    assert!(
+        now[0] > 0.9 && now[0] < 1.0 && now[0] > now[1] && now[1] > now[2],
+        "{now:?}"
+    );
+    // The sky, under the knee, is not changed.
+    assert_eq!(at(&clipped, 10, 10), at(&rolled, 10, 10));
+    // A view of one input is not the finished picture and has no roll-off.
+    let input = Place::InputResult("red".to_string());
+    let of_input = render(&document, &store, &input);
+    document.set_roll_off(None);
+    assert_eq!(bytes(&of_input), bytes(&render(&document, &store, &input)));
+}
+
 /// An upright crop is that part of the picture, and a crop turned by a
 /// quarter turn is the same pixels turned.
 #[test]

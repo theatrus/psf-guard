@@ -3412,6 +3412,35 @@ PSF Studio's own Color calibration step does not read the clipping maps
 yet: it measures gains and applies them, so a clipped core keeps the tint
 the gains give it.
 
+### Above white: clip or roll off (2026-12-02)
+
+A stretch ends under white, but the finished picture can still go past
+it: layers that add, an Exposure, a white balance. The render clips each
+channel at the picture's peak, which turns such a star core white.
+
+The user asked for the other behavior to be a choice, with the clip as
+the default. `Document::roll_off` is `None` for the clip, or the knee of a
+roll-off as a share of the peak (0.3 to 0.95, 0.8 when turned on). The
+inspector shows it as **Above white** under **HDR**, with a **Knee** slider
+when it is **Roll off**; the control socket's `set_roll_off { knee }` sets
+it, and `null` clips.
+
+`Scene::picture` appends Seiza's `FinishKind::RollOff`
+(`seiza_compose::roll_off`, theatrus/seiza#546) after the document's
+Finish steps, so the canvas and `render_document` draw the same thing. The
+pixel's brightest channel follows `start + room * (1 - exp(-(v - start) /
+room))`, which leaves the knee with slope 1 and never reaches the peak,
+and the other two channels are scaled by the same factor. Seiza sets the
+peak the step works up to, so in an HDR picture the roll-off approaches
+the top of the headroom.
+
+Only the finished picture has the step. A view of an input, of a layer or
+of the picture before a step does not, and neither does the scene the
+canvas samples for output stretches and Texture, which come before it.
+
+The web page for a Studio picture has no control for it and no edit
+command; a picture saved with the roll-off is rendered with it.
+
 ### The second window (2026-12-01, macOS)
 
 **Second window** in the top bar, or **F11**, opens another window with

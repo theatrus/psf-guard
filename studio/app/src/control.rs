@@ -979,6 +979,13 @@ impl Studio {
                     "knee": self.document.hdr_knee.unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE),
                 }))
             }
+            "set_roll_off" => {
+                // A knee makes values above white roll off; null clips them.
+                self.document
+                    .set_roll_off(params["knee"].as_f64().map(|knee| knee as f32));
+                self.refresh_canvas();
+                Ok(json!({ "roll_off": self.document.roll_off }))
+            }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
                 match crate::studio_model::recipes_for(&self.inputs())
