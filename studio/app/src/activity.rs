@@ -39,12 +39,13 @@ fn tiles(count: u32) -> String {
 /// histogram's sampling, the loupe and the preview. A tile two of them wait
 /// for is counted for each.
 fn tiles_loading(stats: &psf_studio_render::FrameStats) -> Vec<String> {
-    let [picture, histogram, loupe] = stats.tiles_loading_for_samplings;
+    let [picture, histogram, loupe, range] = stats.tiles_loading_for_samplings;
     let mut lines: Vec<String> = [
         (stats.tiles_loading_for_view, "for the canvas"),
         (picture, "to sample the picture"),
         (histogram, "for the histogram"),
         (loupe, "for the loupe"),
+        (range, "to measure a Pixel math layer"),
         (stats.tiles_loading_for_preview, "for a preview"),
     ]
     .into_iter()
@@ -612,7 +613,7 @@ mod tests {
         assert!(tiles_loading(&FrameStats::default()).is_empty());
         let stats = FrameStats {
             tiles_loading_for_view: 1,
-            tiles_loading_for_samplings: [0, 7, 0],
+            tiles_loading_for_samplings: [0, 7, 0, 0],
             tiles_in_flight: 5,
             ..Default::default()
         };

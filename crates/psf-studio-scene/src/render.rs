@@ -714,9 +714,14 @@ pub fn render_view(
     // here, one step after another, since a step's range depends on the
     // rescaled steps beneath it.
     while let Some((key, unscaled)) = drawn.ranges_wanted().into_iter().next() {
-        let range = work
-            .extremes(&unscaled, region_of(None, size))?
-            .unwrap_or([0.0, 0.0]);
+        let [x, y, width, height] = crate::math_range::measured_region(automatic, size);
+        let region = ReferenceRegion {
+            x: x as usize,
+            y: y as usize,
+            width: width as usize,
+            height: height as usize,
+        };
+        let range = work.extremes(&unscaled, region)?.unwrap_or([0.0, 0.0]);
         drawn
             .ranges
             .lock()

@@ -109,9 +109,50 @@ pub(crate) enum MathField {
     Step(uuid::Uuid, &'static str),
 }
 
+/// A Pixel math step's result for the render thread to measure on the GPU:
+/// the picture up to the step, with the step's result as computed, read
+/// back whole, a few patches at a time.
+pub(crate) struct RangeRequest {
+    /// What the range is kept by: `Scene::range_key`.
+    pub key: u64,
+    /// The version of the scene the picture was made from, whose inputs
+    /// the picture's are: the render thread measures once it draws scenes
+    /// of this version.
+    pub version: u64,
+    pub picture: seiza_compose::picture::Picture,
+    /// The part of the document measured: x, y, width and height.
+    pub region: [u32; 4],
+}
+
+/// A measuring of a [`RangeRequest`] on the render thread.
+struct RangeRun {
+    key: u64,
+    /// The version of the scene the picture measured was made from.
+    version: u64,
+    scene: GpuScene,
+    patches: Vec<[u32; 2]>,
+    size: u32,
+    /// The patches read so far.
+    read: usize,
+    extremes: Option<[f32; 2]>,
+}
+
+/// How many patches of a range the GPU draws and returns together.
+const RANGE_BATCH: usize = 8;
+
+/// The side of a patch a range is read in, in document pixels.
+const RANGE_PATCH: u32 = 512;
+
 /// The measuring of a Pixel math step's result that is under way.
 #[derive(Default)]
 pub(crate) struct RangeTask {
+    /// The range's key.
+    pub key: u64,
+    /// The version of the scene the picture being measured was made from.
+    pub version: u64,
+    /// Whether the render thread measures it on the GPU. Otherwise a
+    /// thread of its own does on the CPU.
+    pub on_gpu: bool,
     /// Set once the range is measured and kept.
     pub done: std::sync::atomic::AtomicBool,
     /// How far the measuring is, in thousandths.
@@ -303,6 +344,9 @@ pub struct CanvasState {
     /// The final picture to sample for the histogram: the same patches,
     /// with every Finish step drawn by the GPU.
     final_probe: Option<Arc<PictureRequest>>,
+    /// A Pixel math step's result to measure on the GPU: see
+    /// [`RangeRequest`].
+    pub range_probe: Option<Arc<RangeRequest>>,
     /// A small picture of the whole final picture to draw, for the list of
     /// a server's documents.
     pub preview: Option<Arc<PreviewRequest>>,
@@ -400,6 +444,7 @@ impl CanvasState {
             gpu_frame_ms: None,
             probe: None,
             final_probe: None,
+            range_probe: None,
             preview: None,
         }
     }
@@ -731,6 +776,13 @@ struct Shared {
     picture: Option<Arc<PictureSamples>>,
     /// The samples of the final picture last read, likewise.
     final_picture: Option<(u64, Arc<Vec<f32>>)>,
+    /// The range last measured for a [`RangeRequest`], by its key: set by
+    /// the render thread, taken by the UI. `None` for a range the GPU
+    /// could not measure, which the UI then measures on the CPU.
+    range_measured: Option<(u64, Option<[f32; 2]>)>,
+    /// How many patches of the range being measured are read, and of how
+    /// many.
+    range_progress: (usize, usize),
     /// The pixels last read for the loupe: set by the render thread, read
     /// by the UI.
     loupe: Option<Arc<loupe::LoupePixels>>,
@@ -882,6 +934,8 @@ fn render_thread(
     let mut probe_scene: Option<(u64, GpuScene, [f64; MAX_LAYERS])> = None;
     let mut final_scene: Option<(u64, GpuScene)> = None;
     let mut final_sampled: Option<u64> = None;
+    let mut range_run: Option<RangeRun> = None;
+    let mut range_done: Option<(u64, u64)> = None;
     // The samplings that stopped because the GPU did not return their
     // patches, each with why. They are not asked for again.
     let mut picture_failed: Option<(u64, String)> = None;
@@ -950,6 +1004,7 @@ fn render_thread(
             canvas.scenes = shared.canvas.scenes.clone();
             canvas.probe = shared.canvas.probe.clone();
             canvas.final_probe = shared.canvas.final_probe.clone();
+            canvas.range_probe = shared.canvas.range_probe.clone();
             canvas.preview = shared.canvas.preview.clone();
             canvas.wipe = shared.canvas.wipe;
             canvas.crop = shared.canvas.crop;
@@ -1278,7 +1333,7 @@ fn render_thread(
             || stats.tiles_uploaded > 0
             || stats.tiles_loading_for_view > 0
             || stats.tiles_loading_for_preview > 0
-            || stats.tiles_loading_for_samplings != [0; 3]
+            || stats.tiles_loading_for_samplings != [0; 4]
             || preview_pending;
         // A sampling no document asks for any more is stopped.
         if canvas.probe.is_none() && probe_scene.take().is_some() {
@@ -1457,6 +1512,76 @@ fn render_thread(
                     eprintln!("the picture was not sampled: {why}");
                     picture_failed = Some((request.id, why));
                 }
+            }
+        }
+        // A Pixel math step's result, read back whole to measure it.
+        if canvas.range_probe.is_none() && range_run.take().is_some() {
+            renderer.stop_sampling(ProbeSlot::Fourth);
+        }
+        if let Some(request) = canvas.range_probe.clone()
+            && range_done != Some((request.key, request.version))
+            && canvas
+                .scenes
+                .iter()
+                .any(|scene| scene.version == request.version)
+        {
+            if range_run
+                .as_ref()
+                .is_none_or(|run| (run.key, run.version) != (request.key, request.version))
+            {
+                let (patches, size) =
+                    psf_studio_scene::math_range::patches_over(request.region, RANGE_PATCH);
+                range_run = Some(RangeRun {
+                    key: request.key,
+                    version: request.version,
+                    scene: GpuScene::new(&request.picture, &canvas.inputs),
+                    patches,
+                    size,
+                    read: 0,
+                    extremes: None,
+                });
+            }
+            let run = range_run.as_mut().expect("the request's measuring");
+            // `Some` once the measuring has ended, with the range or with
+            // none when the GPU cannot give it.
+            let mut ended: Option<Option<[f32; 2]>> = None;
+            if !run.scene.left_out.is_empty() {
+                // The GPU would draw another picture than the CPU does.
+                ended = Some(None);
+            } else {
+                let batch = &run.patches[run.read..(run.read + RANGE_BATCH).min(run.patches.len())];
+                match renderer.sample_picture(
+                    ProbeSlot::Fourth,
+                    request
+                        .key
+                        .wrapping_add(request.version)
+                        .wrapping_add(run.read as u64),
+                    &run.scene,
+                    None,
+                    batch,
+                    run.size,
+                ) {
+                    Sampled::Ready(samples) => {
+                        run.extremes =
+                            psf_studio_scene::math_range::extremes_of(&samples, run.extremes);
+                        run.read += batch.len();
+                        if run.read >= run.patches.len() {
+                            ended = Some(Some(run.extremes.unwrap_or([0.0, 0.0])));
+                        }
+                        animate = true;
+                    }
+                    Sampled::Pending { .. } => animate = true,
+                    Sampled::Failed(why) => {
+                        eprintln!("a Pixel math result was not measured on the GPU: {why}");
+                        ended = Some(None);
+                    }
+                }
+            }
+            let mut state = lock.lock().expect("canvas state");
+            state.range_progress = (run.read, run.patches.len());
+            if let Some(range) = ended {
+                range_done = Some((request.key, request.version));
+                state.range_measured = Some((request.key, range));
             }
         }
         if let Some(bench) = &mut bench {
@@ -1685,6 +1810,8 @@ pub struct Studio {
     /// The measuring of a Pixel math step's result over the whole picture
     /// that is under way: set once it is done.
     range_task: Option<Arc<RangeTask>>,
+    /// The range the GPU could not measure, which is measured on the CPU.
+    range_not_on_gpu: Option<u64>,
     /// The task that samples every band over the whole image, for the
     /// stretches, while it runs.
     whole_samples: Option<WholeSampling>,
@@ -1894,6 +2021,8 @@ impl Studio {
                 readout: Readout::default(),
                 picture: None,
                 final_picture: None,
+                range_measured: None,
+                range_progress: (0, 0),
                 loupe: None,
                 loupe_readings: 0,
                 preview_image: None,
@@ -2257,6 +2386,7 @@ impl Studio {
             derived: Vec::new(),
             derive_tasks: Vec::new(),
             range_task: None,
+            range_not_on_gpu: None,
             whole_samples: None,
             store_opening: None,
             picture_samples: None,

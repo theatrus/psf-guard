@@ -3492,9 +3492,28 @@ is rendered on the CPU into a sink that keeps the extremes. A scene keeps
 ranges by `Scene::range_key`, a hash of everything beneath the step, in a
 cache its bands share (`Bands::math_ranges`), which is empty again when
 the bands are read anew. `render_document` measures before it renders.
-PSF Studio measures on a thread of its own from `follow_derived`, one
-step at a time, and draws the canvas again when a range arrives; until
-then the step is drawn as computed. The activity list shows the
+PSF Studio measures from `follow_derived`, one step at a time, and draws
+the canvas again when a range arrives; until then the step is drawn as
+computed.
+
+The range is measured over the rectangle every input covers, the store's
+automatic crop (`math_range::measured_region`): outside it some input has
+no pixel, the CPU gives no number there and the GPU gives black, so the
+two would not agree, and the picture there is not a result of the
+expressions.
+
+In PSF Studio the render thread measures on the GPU (`RangeRequest`,
+`ProbeSlot::Fourth`): the picture up to the step is read back at full
+resolution in patches of 512 pixels, eight at a time, with the sampler
+the output stretches' patches use, and the extremes are kept as the
+patches return. That took 2 to 3 seconds on a 26-megapixel picture where
+the CPU took 8. The readback is half floats, so the range is right to
+about one part in a thousand, where the CPU's is exact. A request is for
+one scene version, whose inputs the picture's are; when the canvas moves
+to newer scenes the measuring starts again. A picture the GPU would draw
+otherwise than the CPU (`GpuScene::left_out`), or a readback that fails,
+is measured on the CPU on a thread of its own, as exports and the server
+always measure. The activity list shows the
 measurement and its progress.
 
 One shader runs every expression: `run_program` in Seiza's shaders reads

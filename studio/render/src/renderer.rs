@@ -182,7 +182,7 @@ pub struct FrameStats {
     /// tiles, their coarser fallback and the ring past the view's edge.
     pub tiles_loading_for_view: u32,
     /// Tiles each sampling of the picture waits for, by [`ProbeSlot`].
-    pub tiles_loading_for_samplings: [u32; 3],
+    pub tiles_loading_for_samplings: [u32; 4],
     /// Tiles the preview waits for.
     pub tiles_loading_for_preview: u32,
     pub cache_tiles: u32,
@@ -385,10 +385,10 @@ pub struct Renderer {
     pub uploads_per_frame: u32,
     last: LastFrame,
     /// The samplings of the picture under way, one per [`ProbeSlot`].
-    probes: [Option<PictureProbe>; 3],
+    probes: [Option<PictureProbe>; 4],
     /// The tiles each sampling holds in the cache: those of the patches it
     /// reads next. The ones not loaded are asked for after the view's.
-    probe_held: [Vec<TileKey>; 3],
+    probe_held: [Vec<TileKey>; 4],
     /// A small picture of the whole document under way.
     preview: Option<PreviewRender>,
     /// The tiles the preview holds in the cache until it is drawn. The
@@ -407,6 +407,9 @@ pub enum ProbeSlot {
     First,
     Second,
     Third,
+    /// The picture up to a Pixel math step, read whole to measure the
+    /// step's result.
+    Fourth,
 }
 
 impl ProbeSlot {
@@ -415,6 +418,7 @@ impl ProbeSlot {
             Self::First => 0,
             Self::Second => 1,
             Self::Third => 2,
+            Self::Fourth => 3,
         }
     }
 }
@@ -1101,11 +1105,11 @@ impl Renderer {
             frame: 0,
             uploads_per_frame: 6,
             last: LastFrame::default(),
-            probes: [None, None, None],
+            probes: [None, None, None, None],
             preview: None,
             preview_held: Vec::new(),
             last_wanted: Vec::new(),
-            probe_held: [Vec::new(), Vec::new(), Vec::new()],
+            probe_held: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
@@ -1372,6 +1376,7 @@ impl Renderer {
                 &self.probe_held[0],
                 &self.probe_held[1],
                 &self.probe_held[2],
+                &self.probe_held[3],
             ],
             &self.preview_held,
             self.cache.pinned(),

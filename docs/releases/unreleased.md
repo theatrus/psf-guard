@@ -1411,9 +1411,10 @@
   picture and maps them onto 0 to the peak. A result that only goes above
   the peak is scaled down with black left where it was, and a result
   already within the range is not changed. The measurement reads every
-  pixel, so it takes several seconds after each change to the layer or to
-  what is beneath it (about 8 seconds on a 26-megapixel picture), and the
-  canvas shows the result as computed until it is done. The activity list
+  pixel of the part of the picture that every input covers, so it takes a
+  moment after each change to the layer or to what is beneath it (2 to 3
+  seconds on a 26-megapixel picture, on the GPU), and the canvas shows the
+  result as computed until it is done. The activity list
   shows the measurement and how far it is. Exports and PSF Guard's copy of
   the picture measure before they render.
 - On PSF Studio's canvas, a mask computed from inputs now reads an input

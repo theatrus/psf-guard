@@ -63,6 +63,57 @@ pub fn unscaled_up_to(picture: &Picture, at: StepAt) -> Option<Picture> {
     Some(ending)
 }
 
+/// The part of a picture a result is measured over (x, y, width and
+/// height): the rectangle every input covers, which the store records as
+/// its automatic crop, or all of a picture `width` by `height` whose store
+/// records none. Outside that rectangle some input has no pixel, and the
+/// picture there is not a result of the expressions.
+pub fn measured_region(automatic: Option<[u32; 4]>, (width, height): (u32, u32)) -> [u32; 4] {
+    match automatic {
+        Some([x, y, w, h]) if w > 0 && h > 0 && x + w <= width && y + h <= height => [x, y, w, h],
+        _ => [0, 0, width, height],
+    }
+}
+
+/// Square patches that together cover `region` (x, y, width, height), for
+/// a canvas that reads the picture back from the GPU a patch at a time:
+/// their top-left corners and their side, `side` or the region's shorter
+/// side when that is less. The last patch of a row or a column lies
+/// against the region's edge, over part of the patch before it.
+pub fn patches_over(region: [u32; 4], side: u32) -> (Vec<[u32; 2]>, u32) {
+    let [left, top, width, height] = region;
+    let side = side.min(width).min(height).max(1);
+    let along = |from: u32, length: u32| -> Vec<u32> {
+        let count = length.div_ceil(side).max(1);
+        (0..count)
+            .map(|at| from + (at * side).min(length.saturating_sub(side)))
+            .collect()
+    };
+    let columns = along(left, width);
+    let patches = along(top, height)
+        .into_iter()
+        .flat_map(|y| columns.iter().map(move |x| [*x, y]))
+        .collect();
+    (patches, side)
+}
+
+/// The lowest and the highest of `samples` that are numbers, with
+/// `so_far`.
+pub fn extremes_of(samples: &[f32], so_far: Option<[f32; 2]>) -> Option<[f32; 2]> {
+    let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+    for value in samples.iter().filter(|value| value.is_finite()) {
+        low = low.min(*value);
+        high = high.max(*value);
+    }
+    if low > high {
+        return so_far;
+    }
+    Some(match so_far {
+        Some([least, most]) => [least.min(low), most.max(high)],
+        None => [low, high],
+    })
+}
+
 /// The lowest and the highest value of red, green and blue a sink is
 /// handed.
 #[derive(Default)]
@@ -70,19 +121,9 @@ struct Extremes(Mutex<Option<[f32; 2]>>);
 
 impl Sink for Extremes {
     fn put(&self, _: ReferenceRegion, rgb: &[f32]) -> Result<(), seiza_compose::Error> {
-        let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
         // A pixel no input covers is not a number, and is no result.
-        for value in rgb.iter().filter(|value| value.is_finite()) {
-            low = low.min(*value);
-            high = high.max(*value);
-        }
-        if low <= high {
-            let mut extremes = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
-            *extremes = Some(match *extremes {
-                Some([least, most]) => [least.min(low), most.max(high)],
-                None => [low, high],
-            });
-        }
+        let mut extremes = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        *extremes = extremes_of(rgb, *extremes);
         Ok(())
     }
 }
@@ -101,4 +142,36 @@ pub fn extremes(
         .0
         .into_inner()
         .unwrap_or_else(|poison| poison.into_inner()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patches_cover_a_region_and_stay_inside_it() {
+        let (patches, side) = patches_over([10, 20, 1100, 700], 512);
+        assert_eq!(side, 512);
+        assert_eq!(
+            patches,
+            [
+                [10, 20],
+                [522, 20],
+                [598, 20],
+                [10, 208],
+                [522, 208],
+                [598, 208]
+            ]
+        );
+        // A region smaller than a patch is one patch of its shorter side.
+        assert_eq!(
+            patches_over([0, 0, 300, 200], 512),
+            (vec![[0, 0], [100, 0]], 200)
+        );
+        assert_eq!(
+            extremes_of(&[f32::NAN, 0.5, -1.0], Some([0.0, 0.2])),
+            Some([-1.0, 0.5])
+        );
+        assert_eq!(extremes_of(&[f32::NAN], None), None);
+    }
 }

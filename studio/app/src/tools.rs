@@ -1195,14 +1195,54 @@ impl Studio {
     /// drawn in place of those layers: dropped, the scene would ask for it
     /// again. A plane whose task failed is not worked out again while the
     /// scenes still ask for it.
-    /// Measures, one at a time and on a thread of its own, the result of
-    /// each Pixel math step that rescales and has no range yet: the whole
-    /// picture up to the step, every pixel. The canvas draws the step as
-    /// computed until then, and is drawn again when the range is known.
+    /// Measures, one at a time, the result of each Pixel math step that
+    /// rescales and has no range yet: the picture up to the step, every
+    /// pixel of the part every input covers. The render thread measures on
+    /// the GPU, reading the picture back a few patches at a time; a range
+    /// the GPU cannot give, since it would draw the picture otherwise than
+    /// the CPU does, is measured on the CPU on a thread of its own. The
+    /// canvas draws the step as computed until then, and is drawn again
+    /// when the range is known.
     fn follow_math_ranges(&mut self) {
         use std::sync::atomic::Ordering;
-        if let Some(task) = &self.range_task {
-            if !task.done.load(Ordering::Relaxed) {
+        if let Some(task) = self.range_task.clone() {
+            if task.on_gpu {
+                // The canvas draws other scenes now, whose inputs may be
+                // numbered otherwise than the picture's: the measuring
+                // starts again from the scenes it has.
+                let drawn = self.canvas.read(|shared| {
+                    shared
+                        .canvas
+                        .scenes
+                        .iter()
+                        .any(|scene| scene.version == task.version)
+                });
+                if !drawn {
+                    self.canvas.edit(|canvas| canvas.range_probe = None);
+                    self.range_task = None;
+                    return;
+                }
+                let (measured, (read, of)) = self.canvas.read_mut(|shared| {
+                    let measured = shared.range_measured.take_if(|(key, _)| *key == task.key);
+                    (measured, shared.range_progress)
+                });
+                task.progress
+                    .store((1000 * read / of.max(1)) as u32, Ordering::Relaxed);
+                let Some((key, range)) = measured else {
+                    return;
+                };
+                self.canvas.edit(|canvas| canvas.range_probe = None);
+                match range {
+                    Some(range) => {
+                        self.band_info
+                            .math_ranges
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner())
+                            .insert(key, range);
+                    }
+                    None => self.range_not_on_gpu = Some(key),
+                }
+            } else if !task.done.load(Ordering::Relaxed) {
                 return;
             }
             self.range_task = None;
@@ -1212,36 +1252,64 @@ impl Studio {
             return;
         };
         let scenes = self.canvas.read(|shared| shared.canvas.scenes.clone());
-        let Some((key, picture)) = scenes
+        let Some((version, key, picture)) = scenes
             .iter()
             .filter(|scene| scene.rescales())
-            .flat_map(|scene| scene.ranges_wanted())
+            .flat_map(|scene| {
+                scene
+                    .ranges_wanted()
+                    .into_iter()
+                    .map(|(key, picture)| (scene.version, key, picture))
+            })
             .next()
         else {
             return;
         };
+        let size = self.canvas.read(|shared| shared.canvas.document_size);
+        let region =
+            psf_studio_scene::math_range::measured_region(self.band_info.automatic_crop, size);
+        if self.range_not_on_gpu != Some(key) {
+            self.range_task = Some(Arc::new(super::RangeTask {
+                key,
+                version,
+                on_gpu: true,
+                ..Default::default()
+            }));
+            self.canvas.edit(|canvas| {
+                canvas.range_probe = Some(Arc::new(super::RangeRequest {
+                    key,
+                    version,
+                    picture,
+                    region,
+                }));
+            });
+            return;
+        }
         let ranges = self.band_info.math_ranges.clone();
         let planes = self.derived.clone();
-        let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
-        let task = Arc::new(super::RangeTask::default());
+        let task = Arc::new(super::RangeTask {
+            key,
+            ..Default::default()
+        });
         self.range_task = Some(task.clone());
         let spawned = std::thread::Builder::new()
             .name("pixel math range".into())
             .spawn(move || {
                 let source = crate::store_tiles::StoreSource::of(store).with_planes(planes);
+                let [x, y, width, height] = region;
                 let region = seiza_compose::ReferenceRegion {
-                    x: 0,
-                    y: 0,
+                    x: x as usize,
+                    y: y as usize,
                     width: width as usize,
                     height: height as usize,
                 };
-                // A picture with no pixel, or one that cannot be read, is
-                // given a range that rescales nothing, so it is not
-                // measured again at every tick.
                 let progress = |share: f32| {
                     task.progress
                         .store((share.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
                 };
+                // A picture with no pixel, or one that cannot be read, is
+                // given a range that rescales nothing, so it is not
+                // measured again at every tick.
                 let range = psf_studio_scene::math_range::extremes(
                     &picture,
                     &source,
