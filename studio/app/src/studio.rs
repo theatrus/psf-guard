@@ -463,6 +463,23 @@ impl CanvasState {
         };
     }
 
+    /// The zoom at which the picture fills its pane: its shorter side
+    /// reaches the pane's edges and its longer side runs past them.
+    pub fn fill_zoom(&self) -> f64 {
+        let [_, _, width, height] = self.pane(0);
+        let (_, size) = self.fitted();
+        (width as f64 / size[0].max(1.0)).max(height as f64 / size[1].max(1.0))
+    }
+
+    /// Fills the pane with the picture, about its middle.
+    pub fn fill(&mut self) {
+        let (center, _) = self.fitted();
+        self.view = View {
+            center,
+            zoom: self.allowed_zoom(self.fill_zoom()),
+        };
+    }
+
     /// Draws the crop as given: `crop`, the frame before the picture is
     /// turned, the picture turned by `turn` degrees, and with `marks` the
     /// frame being set (see [`Self::crop_marks`]). When the turn changes,
@@ -1293,6 +1310,13 @@ pub struct Studio {
     /// go, wherever the pointer goes. A split view's other pane has its own
     /// place for every window position, so a drag read there would jump.
     drag_pane: Option<(usize, usize)>,
+    /// When the work under way began, for the activity mark
+    /// ([`Studio::busy_shown`]).
+    busy_since: Cell<Option<Instant>>,
+    /// The fitted view chosen last, Fit or Fill, which Z goes back to.
+    fitted: zoom::Fitted,
+    /// The zoom chosen last, which Z comes back to: 100% to begin with.
+    zoomed: f64,
     /// What the window showed of the work under way when the tick last
     /// had it drawn ([`Studio::shown_mark`]), and when that was.
     tick_mark: u64,
@@ -1791,15 +1815,20 @@ impl Studio {
         // its pixels, not at the panel's pace.
         cx.spawn(async move |this, cx| {
             let mut drawn = 0;
+            // With the loupe on, its pixels show within a frame of being
+            // read; with it off there is nothing to wait for.
+            let mut pause = Duration::from_millis(100);
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(30))
-                    .await;
+                cx.background_executor().timer(pause).await;
                 // Looked at without updating Studio: an update has the
                 // window drawn again, and this runs thirty times a second.
                 let readings = this.read_with(cx, |this, _| {
                     this.loupe_on
                         .then(|| this.canvas.read(|shared| shared.loupe_readings))
+                });
+                pause = Duration::from_millis(match readings {
+                    Ok(Some(_)) => 8,
+                    _ => 100,
                 });
                 match readings {
                     Ok(Some(readings)) if readings != drawn => {
@@ -1895,6 +1924,9 @@ impl Studio {
             loupe_at: None,
             drag: None,
             drag_pane: None,
+            busy_since: Cell::new(None),
+            fitted: zoom::Fitted::Fit,
+            zoomed: 1.0,
             tick_mark: 0,
             tick_drawn: Instant::now(),
             scene_planes: Default::default(),
@@ -2933,6 +2965,8 @@ mod widgets;
 mod windows_canvas;
 #[path = "workspace.rs"]
 mod workspace;
+#[path = "zoom.rs"]
+mod zoom;
 
 #[cfg(all(test, target_os = "macos"))]
 mod output_tests {

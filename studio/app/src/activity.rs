@@ -142,6 +142,10 @@ fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec
     words
 }
 
+/// How long work is under way before the activity mark says so
+/// ([`Studio::busy_shown`]).
+const BUSY_SHOWN_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
 impl Studio {
     /// A mark of what the window shows that changes with no one touching
     /// it: the work under way and how far it has got, the lines about
@@ -151,7 +155,7 @@ impl Studio {
     pub(super) fn shown_mark(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut mark = std::collections::hash_map::DefaultHasher::new();
-        self.busy().hash(&mut mark);
+        self.busy_shown().hash(&mut mark);
         // Progress to a thousandth, and the time shown in whole seconds.
         if let Some((what, share, elapsed)) = self.run_progress() {
             what.hash(&mut mark);
@@ -354,8 +358,31 @@ impl Studio {
 
     /// The activity mark: lit while Studio is still working toward what
     /// the document asks for.
-    pub(super) fn activity_mark(&self) -> AnyElement {
+    /// The work under way that has lasted long enough to say so: the work
+    /// [`Self::busy`] lists, once some has been under way for a third of a
+    /// second. One frame drawn, as each move of the loupe asks for, is
+    /// over in a hundredth of a second, and a mark that came on for each
+    /// one flickered.
+    pub(super) fn busy_shown(&self) -> Vec<String> {
         let busy = self.busy();
+        if busy.is_empty() {
+            self.busy_since.set(None);
+            return busy;
+        }
+        let since = self.busy_since.get().unwrap_or_else(|| {
+            let now = std::time::Instant::now();
+            self.busy_since.set(Some(now));
+            now
+        });
+        if since.elapsed() >= BUSY_SHOWN_AFTER {
+            busy
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(super) fn activity_mark(&self) -> AnyElement {
+        let busy = self.busy_shown();
         let failures = self.sampling_failures();
         if busy.is_empty() && !failures.is_empty() {
             Self::bar_mark(

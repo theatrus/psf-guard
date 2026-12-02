@@ -1998,7 +1998,10 @@ impl Render for Studio {
                 } else if escape {
                     this.view_stretch_open = false;
                 }
-                if closes || this.press_brush_key(&event.keystroke) {
+                if closes
+                    || this.press_brush_key(&event.keystroke)
+                    || this.press_zoom_key(&event.keystroke)
+                {
                     cx.stop_propagation();
                     cx.notify();
                 }

@@ -585,6 +585,35 @@ impl Studio {
                 }))
                 .into_any_element(),
         );
+        // The zoom, as Lightroom's Navigator has it.
+        let [fit, fill, hundred] = self.zoom_in_force();
+        bar.push(
+            Self::segmented()
+                .flex_none()
+                .child(
+                    Self::act("Fit", "zoom-fit", fit, cx, |this| this.zoom_fit()).tooltip(tip(
+                        "Fit",
+                        "Shows the whole picture in its pane. Z goes between this and the zoom you chose last.",
+                    )),
+                )
+                .child(
+                    Self::act("Fill", "zoom-fill", fill, cx, |this| this.zoom_fill()).tooltip(
+                        tip(
+                            "Fill",
+                            "Fills the pane with the picture: its longer side runs past the pane's edges. Z then goes between this and the zoom you chose last.",
+                        ),
+                    ),
+                )
+                .child(
+                    Self::act("100%", "zoom-100", hundred, cx, |this| this.zoom_to(1.0)).tooltip(
+                        tip(
+                            "100%",
+                            "Draws one pixel of the picture on one pixel of the screen. Command-Option-0. Command-= zooms in and Command-minus zooms out.",
+                        ),
+                    ),
+                )
+                .into_any_element(),
+        );
         bar.push(
             Self::act(
                 "View stretch",

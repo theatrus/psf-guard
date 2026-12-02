@@ -1,0 +1,172 @@
+//! The zoom buttons and keys: Fit, Fill and 100%, as Lightroom's Navigator
+//! has them, with Lightroom Classic's keys.
+//!
+//! - **Fit** shows the whole picture in its pane; **Fill** fills the pane
+//!   with it, so its longer side runs past the edges; **100%** draws one
+//!   pixel of the picture on one pixel of the screen.
+//! - **Z** goes between the fitted view chosen last, Fit or Fill, and the
+//!   zoom chosen last, which starts as 100%: Lightroom's Toggle Zoom View.
+//! - **Command-Option-0** (Control-Alt-0) is 100%, **Command-=** zooms in
+//!   and **Command-minus** zooms out.
+
+use super::Studio;
+use gpui::Keystroke;
+
+/// The fitted view **Z** goes back to: the one chosen last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Fitted {
+    #[default]
+    Fit,
+    Fill,
+}
+
+/// What the zoom keys do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ZoomKey {
+    /// Between the fitted view and the zoom chosen last.
+    Toggle,
+    /// One pixel of the picture on one pixel of the screen.
+    Hundred,
+    In,
+    Out,
+}
+
+/// How much one press of a zoom key changes the zoom.
+const ZOOM_STEP: f64 = 1.5;
+
+/// Two zooms as near as makes no difference to the eye or to a button
+/// that shows which one is in force.
+fn same_zoom(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-3 * a.abs().max(b.abs()).max(1e-9)
+}
+
+/// The zoom key a keystroke is, if it is one. A bare Z, so Command-Z stays
+/// Undo; the others with Command or Control.
+pub(super) fn zoom_key(keystroke: &Keystroke) -> Option<ZoomKey> {
+    let modifiers = &keystroke.modifiers;
+    let command = modifiers.platform || modifiers.control;
+    match keystroke.key.as_str() {
+        "z" if !command && !modifiers.alt && !modifiers.shift => Some(ZoomKey::Toggle),
+        // Option-0 types "º" on a Mac's keyboard.
+        "0" | "º" if command && modifiers.alt => Some(ZoomKey::Hundred),
+        "=" | "+" if command => Some(ZoomKey::In),
+        "-" if command => Some(ZoomKey::Out),
+        _ => None,
+    }
+}
+
+impl Studio {
+    /// Shows the whole picture in its pane.
+    pub(super) fn zoom_fit(&mut self) {
+        self.fitted = Fitted::Fit;
+        self.canvas.edit(|canvas| canvas.fit());
+    }
+
+    /// Fills the pane with the picture.
+    pub(super) fn zoom_fill(&mut self) {
+        self.fitted = Fitted::Fill;
+        self.canvas.edit(|canvas| canvas.fill());
+    }
+
+    /// Draws the picture at `zoom` about the middle of the view, and keeps
+    /// it as the zoom **Z** comes back to.
+    pub(super) fn zoom_to(&mut self, zoom: f64) {
+        let zoom = self.canvas.edit(|canvas| {
+            canvas.view.zoom = canvas.allowed_zoom(zoom);
+            canvas.view.zoom
+        });
+        self.zoomed = zoom;
+    }
+
+    /// Which of the zoom buttons is in force: Fit, Fill, 100%.
+    pub(super) fn zoom_in_force(&self) -> [bool; 3] {
+        let (zoom, fit, fill) = self.canvas.read(|shared| {
+            let canvas = &shared.canvas;
+            (canvas.view.zoom, canvas.fit_zoom(), canvas.fill_zoom())
+        });
+        [
+            same_zoom(zoom, fit),
+            same_zoom(zoom, fill) && !same_zoom(fit, fill),
+            same_zoom(zoom, 1.0),
+        ]
+    }
+
+    /// Goes between the fitted view chosen last and the zoom chosen last.
+    pub(super) fn toggle_zoom(&mut self) {
+        let (zoom, home) = self.canvas.read(|shared| {
+            let canvas = &shared.canvas;
+            (
+                canvas.view.zoom,
+                match self.fitted {
+                    Fitted::Fit => canvas.fit_zoom(),
+                    Fitted::Fill => canvas.fill_zoom(),
+                },
+            )
+        });
+        if same_zoom(zoom, home) {
+            // A zoom that is the fitted view itself would go nowhere.
+            let to = if same_zoom(self.zoomed, home) {
+                1.0
+            } else {
+                self.zoomed
+            };
+            self.zoom_to(to);
+        } else {
+            self.zoomed = zoom;
+            match self.fitted {
+                Fitted::Fit => self.canvas.edit(|canvas| canvas.fit()),
+                Fitted::Fill => self.canvas.edit(|canvas| canvas.fill()),
+            }
+        }
+    }
+
+    /// Does what a zoom key asks. Returns whether the keystroke was one.
+    pub(super) fn press_zoom_key(&mut self, keystroke: &Keystroke) -> bool {
+        let Some(key) = zoom_key(keystroke) else {
+            return false;
+        };
+        match key {
+            ZoomKey::Toggle => self.toggle_zoom(),
+            ZoomKey::Hundred => self.zoom_to(1.0),
+            ZoomKey::In | ZoomKey::Out => {
+                let now = self.canvas.read(|shared| shared.canvas.view.zoom);
+                self.zoom_to(if key == ZoomKey::In {
+                    now * ZOOM_STEP
+                } else {
+                    now / ZOOM_STEP
+                });
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &'static str) -> Keystroke {
+        Keystroke::parse(text).unwrap()
+    }
+
+    #[test]
+    fn the_zoom_keys_are_lightrooms() {
+        assert_eq!(zoom_key(&key("z")), Some(ZoomKey::Toggle));
+        // Command-Z is Undo, and Shift-Z is no zoom key.
+        assert_eq!(zoom_key(&key("cmd-z")), None);
+        assert_eq!(zoom_key(&key("shift-z")), None);
+        assert_eq!(zoom_key(&key("cmd-alt-0")), Some(ZoomKey::Hundred));
+        assert_eq!(zoom_key(&key("ctrl-alt-0")), Some(ZoomKey::Hundred));
+        assert_eq!(zoom_key(&key("cmd-0")), None);
+        assert_eq!(zoom_key(&key("cmd-=")), Some(ZoomKey::In));
+        assert_eq!(zoom_key(&key("cmd--")), Some(ZoomKey::Out));
+        assert_eq!(zoom_key(&key("-")), None);
+    }
+
+    #[test]
+    fn zooms_a_hair_apart_are_the_same_button() {
+        assert!(same_zoom(1.0, 1.0004));
+        assert!(!same_zoom(1.0, 1.01));
+        assert!(same_zoom(0.0989, 0.09891));
+    }
+}

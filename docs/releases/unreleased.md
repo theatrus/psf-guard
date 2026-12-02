@@ -87,6 +87,18 @@
   so you can see where it takes effect; click the dimmed row to select
   the step.
 
+- PSF Studio's top bar has **Fit**, **Fill** and **100%**, as Lightroom's
+  Navigator does, with Lightroom Classic's keys. **Fit** shows the whole
+  picture in its pane, **Fill** fills the pane with it, and **100%** draws
+  one pixel of the picture on one pixel of the screen. Press **Z** to go
+  between the fitted view you chose last and the zoom you chose last,
+  which starts as 100%. **Command-Option-0** is 100%, **Command-=** zooms
+  in and **Command-minus** zooms out (Control on Windows).
+
+- PSF Studio's loupe shows the pixels under the pointer sooner, and the
+  activity mark in the top bar no longer flickers as the loupe moves: it
+  now comes on once work has been under way for a third of a second.
+
 - In a split view, a drag on PSF Studio's canvas stays in the pane it
   began in. Panning, painting, healing, cropping or drawing a gradient
   past the edge of one pane no longer jumps as the pointer crosses into
