@@ -32,6 +32,20 @@ pub enum StackColorRole {
 }
 
 impl StackColorRole {
+    /// The name of the role's input in a picture, which is also the name
+    /// the role has in saved settings ([`role_name`]).
+    pub fn input_name(self) -> &'static str {
+        match self {
+            Self::Luminance => "luminance",
+            Self::Red => "red",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Ha => "ha",
+            Self::Oiii => "oiii",
+            Self::Sii => "sii",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Luminance => "L",

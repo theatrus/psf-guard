@@ -73,6 +73,43 @@ pub fn input_group_of(channel: &str) -> Option<(String, Vec<String>)> {
     Some((band, members))
 }
 
+/// What a step's `band` is while set `number` of a picture's stacks is
+/// prepared, or `None` when the step is not for that set.
+///
+/// A picture with several stacks of a channel is prepared a set at a time
+/// ([`super::numbered`]): set 2 is each channel's second stack, with the
+/// first stack of a channel that has no second. `own` are the roles whose
+/// stack in the set is the set's own. While a set is prepared its stacks
+/// go by their roles' plain names, so the same code prepares every set:
+///
+/// - A step for one of the set's own stacks, or for what a tool made from
+///   it, takes the plain name: `ha.2@stars` is `ha@stars` in set 2. A
+///   step for another stack of that channel is not for this set.
+/// - A step for the first stack of a channel the set has no stack of
+///   stays, so that stack is prepared as it is in the first set, for the
+///   steps of this set that read it.
+/// - A step for the set's group, `rgb.2`, takes the group's plain name. A
+///   step for the first set's group stays only when the set has none of
+///   that group's stacks.
+pub fn band_in_set(band: &str, number: u32, own: &[&str]) -> Option<String> {
+    let (role, of_set) = band.role_and_number();
+    // What follows the stack's name: how the input was made from it.
+    let rest = &band[band.stack().len()..];
+    let plain = || format!("{role}{rest}");
+    match stack_groups().find(|(name, _)| *name == role) {
+        Some((_, members)) => {
+            if of_set == number {
+                Some(plain())
+            } else {
+                (of_set == 1 && !members.iter().any(|member| own.contains(member)))
+                    .then(|| band.to_string())
+            }
+        }
+        None if own.contains(&role) => (of_set == number).then(plain),
+        None => (of_set == 1).then(|| band.to_string()),
+    }
+}
+
 /// Whether `band` names a group of inputs rather than one input.
 pub fn is_input_group(band: &str) -> bool {
     input_group_members(band).is_some()
@@ -403,5 +440,29 @@ mod tests {
         assert_eq!(input_group_of("red").unwrap().0, "rgb".to_string());
         assert!(is_input_group("rgb.2") && !is_input_group("red.2"));
         assert_eq!(input_group_of("luminance.2"), None);
+    }
+
+    /// While a set is prepared, its stacks go by their plain names and the
+    /// steps of other sets are left out.
+    #[test]
+    fn a_set_s_steps_take_the_plain_names() {
+        let all = ["red", "green", "blue", "ha"];
+        // The first set keeps its own steps and no numbered ones.
+        assert_eq!(band_in_set("ha", 1, &all), Some("ha".into()));
+        assert_eq!(band_in_set("rgb@stars", 1, &all), Some("rgb@stars".into()));
+        assert_eq!(band_in_set("ha.2", 1, &all), None);
+        assert_eq!(band_in_set("rgb.2", 1, &all), None);
+        // The second set has a second H-alpha and nothing else.
+        let own = ["ha"];
+        assert_eq!(band_in_set("ha.2", 2, &own), Some("ha".into()));
+        assert_eq!(band_in_set("ha.2@stars", 2, &own), Some("ha@stars".into()));
+        assert_eq!(band_in_set("ha", 2, &own), None);
+        assert_eq!(band_in_set("ha.3", 2, &own), None);
+        // Red is the first set's there, prepared as it is in that set.
+        assert_eq!(band_in_set("red", 2, &own), Some("red".into()));
+        assert_eq!(band_in_set("rgb", 2, &own), Some("rgb".into()));
+        // The first set's group of lines is not this set's.
+        assert_eq!(band_in_set("lines", 2, &own), None);
+        assert_eq!(band_in_set("lines.2", 2, &own), Some("lines".into()));
     }
 }

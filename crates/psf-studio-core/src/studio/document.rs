@@ -931,6 +931,77 @@ impl Document {
         &self.stages[kind as usize]
     }
 
+    /// Adds the input `name`, a further stack of a channel the document
+    /// has the first stack of, such as `ha.2`: the input itself, and a
+    /// copy of each step that is the first stack's own, so it starts out
+    /// prepared and stretched as the first is. It gets no layer: a person
+    /// adds one where the picture is to use it. A step for a group the
+    /// first stack is in is not copied; the further stack is in another
+    /// group, its own set's. Returns whether the input was added: not
+    /// when the document has it, or has no first stack of its channel.
+    pub fn add_numbered_input(&mut self, name: &str) -> bool {
+        use super::InputName;
+        let (role, number) = name.role_and_number();
+        let inputs = self.channels();
+        if number < 2
+            || !name.is_stack()
+            || inputs.iter().any(|input| input == name)
+            || !inputs.iter().any(|input| input == role)
+        {
+            return false;
+        }
+        for kind in [StageKind::Sources, StageKind::Linear, StageKind::Stretch] {
+            let steps = &mut self.stages[kind as usize].steps;
+            // After the first stack's steps, and after those of the
+            // stacks numbered before this one.
+            let mut at = 0;
+            while at < steps.len() {
+                if steps[at].band.as_deref() == Some(role) {
+                    let mut copy = steps[at].clone();
+                    copy.id = Uuid::new_v4();
+                    copy.band = Some(name.to_string());
+                    let mut after = at + 1;
+                    while steps.get(after).is_some_and(|next| {
+                        next.band
+                            .as_deref()
+                            .is_some_and(|band| band.is_stack() && band.role() == role)
+                            && next.kind == copy.kind
+                    }) {
+                        after += 1;
+                    }
+                    steps.insert(after, copy);
+                    at = after;
+                }
+                at += 1;
+            }
+        }
+        true
+    }
+
+    /// The document as set `number` of the picture's stacks is prepared
+    /// from it: the steps for that set, by the plain names its stacks go
+    /// by while it is prepared ([`super::band_in_set`]). `own` are the
+    /// roles whose stack in the set is the set's own. The layers are left
+    /// as they are; preparing a store does not read them by input.
+    pub fn for_stack_set(&self, number: u32, own: &[&str]) -> Document {
+        let mut set = self.clone();
+        for stage in &mut set.stages {
+            stage.steps.retain_mut(|step| {
+                let Some(band) = step.band.as_deref() else {
+                    return true;
+                };
+                match super::band_in_set(band, number, own) {
+                    Some(band) => {
+                        step.band = Some(band);
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+        set
+    }
+
     /// One stage's junction, to record an export or an edit.
     pub fn junction_mut(&mut self, kind: StageKind) -> &mut Junction {
         &mut self.stages[kind as usize].junction

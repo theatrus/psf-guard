@@ -17,6 +17,7 @@ use crate::color::{
     StackStretchRequest,
 };
 use crate::osc::OscSplit;
+use crate::studio::numbered;
 use crate::studio::InputName;
 use crate::studio::{
     calibration_settings, color_setup_from_document, flow_operations as op, input_program,
@@ -158,181 +159,66 @@ where
     if stacks.is_empty() {
         bail!("there are no channel stacks to prepare");
     }
-    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-    for (at, role) in roles.iter().enumerate() {
-        if roles[..at].contains(role) {
-            bail!(
-                "two stacks are given for {}: a picture takes one stack per channel",
-                role.label()
-            );
-        }
-    }
-    // Tools that run nothing count as none: their steps are left to run
-    // later.
-    let tools = tools.filter(|tools| tools.runs_tools());
-    let (emission, input_stretches) = continuum_and_stretches(document)?;
-
-    // The Linear steps that change the channels, in the document's order.
-    // Without tools, the tool and deconvolution steps are left to run later.
-    let (mut steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
-    place_references(&mut steps, folder, report)?;
-    let inputs: Vec<_> = stacks
-        .iter()
-        .map(|stack| (stack.role, stack.path.as_path()))
-        .collect();
-    // A map counts by the test `planned_key` makes, so the store's key is
-    // the one a cache planned for it.
-    let mut clipping = BTreeMap::new();
-    if emission.is_some() {
-        for stack in stacks {
-            let Some(path) = stack.clipping.as_deref() else {
-                continue;
-            };
-            match clipping_map_usable(path) {
-                Ok(false) => {}
-                Ok(true) => match read_clipping_map(path) {
-                    Ok(Some(map)) => {
-                        clipping.insert(stack.role, map);
-                    }
-                    Ok(None) => bail!(
-                        "the clipping map {} was removed while the picture was prepared",
-                        path.display()
-                    ),
-                    Err(error) => bail!("the clipping map could not be used: {error}"),
-                },
-                Err(error) => report(&format!("  Ignoring a clipping map: {error}")),
-            }
-        }
-    }
-    let continuum = emission
-        .clone()
-        .map(|config| ChannelContinuum { config, clipping });
+    // A picture with several stacks of a channel is prepared a set at a
+    // time: see `stack_sets`.
+    let sets = stack_sets(stacks);
     let started = Instant::now();
-    let program = LinearProgram {
+    let first = &sets[0];
+    let SetPrepared {
+        mut prepared,
+        calibration,
+        mut display,
+        mut skipped,
+        continuum,
+        input_stretches,
+    } = prepare_set(
+        &first.stacks,
+        None,
+        &document.for_stack_set(1, &first.own),
         tools,
-        sources: stacks
-            .iter()
-            .map(|stack| (stack.role, (stack.source.clone(), stack.revision.clone())))
-            .collect(),
-        steps,
+        folder,
+        calibrate,
+        report,
         progress,
         stopped,
-        masks: step_masks(document),
-    };
-    let mut prepared = RegisteredChannels::prepare(
-        &inputs,
-        Some(&program),
-        continuum.as_ref(),
-        &seiza_stacking::GpuOptions::cpu(),
     )?;
-    if stopped() {
-        bail!("stopped");
-    }
-    let calibration = calibrate(&mut prepared);
-    match &calibration {
-        Calibration::NotAsked => {}
-        Calibration::Skipped { why } => report(&format!("  Colors not calibrated: {why}")),
-        Calibration::Done {
-            gains,
-            stars,
-            with_spectra,
-            lines,
-            ..
-        } => {
-            report(&format!(
-                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}{}",
-                gains[0],
-                gains[2],
-                if *with_spectra > 0 {
-                    format!("; {with_spectra} stars predicted from their Gaia spectra")
-                } else {
-                    String::new()
-                }
-            ));
-            if let Some(lines) = lines {
-                report(&line_words(lines));
-            }
+    for set in &sets[1..] {
+        if stopped() {
+            bail!("stopped");
         }
-        Calibration::Lines(lines) => report(&line_words(lines)),
+        report(&format!(
+            "Stacks numbered {}: {}",
+            set.number,
+            set.own.join(", ")
+        ));
+        // A set whose first stack is the first set's is on its grid as
+        // it is.
+        let grid =
+            (!std::ptr::eq(set.stacks[0], first.stacks[0])).then(|| first.stacks[0].path.as_path());
+        let more = prepare_set(
+            &set.stacks,
+            grid,
+            &document.for_stack_set(set.number, &set.own),
+            tools,
+            folder,
+            calibrate,
+            report,
+            progress,
+            stopped,
+        )?;
+        // The set's own channels join the picture under their numbered
+        // names; the first set's channels it was prepared with are the
+        // first set's already.
+        let renamed = |plane: &str| set.numbered_plane(plane);
+        display.extend(more.display.iter().filter_map(|plane| renamed(plane)));
+        skipped.extend(more.skipped);
+        prepared.absorb(more.prepared, &set.own_roles(), &renamed)?;
     }
     // The largest rectangle every input covers: what the picture keeps
     // unless a person crops it otherwise. Registration leaves empty edges
     // where the inputs do not overlap.
     let crop = automatic_crop(&prepared);
-    // The stars stay linear: PSF Studio stretches them on the canvas, so
-    // the star stretch's amount redraws without preparing again.
-    let mut display: Vec<String> = Vec::new();
     let star_stretch: Option<f64> = None;
-    if let Calibration::Done {
-        neutral_sky: true, ..
-    } = calibration
-    {
-        prepared.level_sky(
-            StackColorRole::Green,
-            &[StackColorRole::Red, StackColorRole::Blue],
-        );
-    }
-    let calibrated = matches!(calibration, Calibration::Done { .. });
-    // The stars of red, green and blue under a Star stretch stay linear:
-    // PSF Studio stretches them by its amount as it draws.
-    let linear_stars: Vec<String> = document
-        .channels()
-        .iter()
-        .filter(|channel| stars_follow_star_stretch(document, channel))
-        .map(|channel| stars_channel(channel))
-        .collect();
-    for name in stretch_whole_images(
-        &mut prepared,
-        &input_stretches,
-        calibrated,
-        &display,
-        &linear_stars,
-        report,
-    ) {
-        report(&format!("  {name}: stretched for display"));
-        display.push(name);
-    }
-    for (role, tool) in &prepared.tools {
-        report(&format!("  {role:?} tools: {tool}"));
-    }
-    for (role, words) in &prepared.continuum {
-        report(&format!("  {} continuum: {words}", role.label()));
-    }
-    for placement in &prepared.placements {
-        match &placement.registration {
-            None => report(&format!("  {:?} is the reference", placement.role)),
-            Some(registration) => report(&format!(
-                "  {:?} registered: {:.3} px RMS, {:.1} px drift, {} stars",
-                placement.role,
-                registration.rms_error_pixels,
-                registration.drift_pixels,
-                registration.matched_stars
-            )),
-        }
-    }
-    for (role, fit) in &prepared.backgrounds {
-        let model = match &fit.model {
-            seiza_background::FittedModel::Polynomial { degree, .. } => {
-                format!("polynomial of degree {degree}")
-            }
-            seiza_background::FittedModel::RadialBasis { .. } => "radial basis".to_string(),
-            seiza_background::FittedModel::Grid { columns, rows, .. } => {
-                format!("multiscale, {columns} by {rows} nodes")
-            }
-            _ => "another model".to_string(),
-        };
-        let against = match fit.diagnostics.reference_scale.as_deref() {
-            None => String::new(),
-            Some(scales) if scales.iter().any(|scale| *scale != 0.0) => format!(
-                ", against the reference image at {:.4} of its brightness",
-                scales[0]
-            ),
-            Some(_) => ", from the image alone: the reference image shows no structure the two \
-                        share"
-                .to_string(),
-        };
-        report(&format!("  {role:?} background: {model}{against}"));
-    }
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     write_atomically(
         &folder.join("backgrounds.json"),
@@ -476,6 +362,289 @@ where
     }
     write_atomically(&record, serde_json::to_string(&prepared_record)?)?;
     Ok(shape)
+}
+
+/// One set of a picture's stacks: one stack for each channel.
+///
+/// A picture takes every stack it is given. Where it has several of one
+/// channel, the first is that channel's stack in the first set and the
+/// others are numbered from 2 in the order given, as their inputs are
+/// named ([`crate::studio::numbered`]). Set `number` has each channel's
+/// stack of that number, and the first stack of a channel that has none,
+/// so a step that reads another channel has one to read.
+struct StackSet<'a> {
+    number: u32,
+    /// One stack per channel, in the order the channels were first given.
+    stacks: Vec<&'a PrepareStack>,
+    /// The names of the channels whose stack in this set is the set's own,
+    /// as the stacks go by while the set is prepared: their roles' names.
+    own: Vec<&'static str>,
+}
+
+impl StackSet<'_> {
+    fn own_roles(&self) -> Vec<StackColorRole> {
+        self.stacks
+            .iter()
+            .map(|stack| stack.role)
+            .filter(|role| self.own.contains(&role.input_name()))
+            .collect()
+    }
+
+    /// The name in the picture of a plane this set was prepared with, or
+    /// `None` for a plane of a channel that is not the set's own.
+    fn numbered_plane(&self, plane: &str) -> Option<String> {
+        let stack = plane.stack();
+        self.own
+            .contains(&stack)
+            .then(|| format!("{}{}", numbered(stack, self.number), &plane[stack.len()..]))
+    }
+}
+
+/// The sets a picture's stacks make: see [`StackSet`].
+fn stack_sets(stacks: &[PrepareStack]) -> Vec<StackSet<'_>> {
+    let mut by_role: Vec<(StackColorRole, Vec<&PrepareStack>)> = Vec::new();
+    for stack in stacks {
+        match by_role.iter_mut().find(|(role, _)| *role == stack.role) {
+            Some((_, of_role)) => of_role.push(stack),
+            None => by_role.push((stack.role, vec![stack])),
+        }
+    }
+    let most = by_role
+        .iter()
+        .map(|(_, of_role)| of_role.len())
+        .max()
+        .unwrap_or(0);
+    (0..most)
+        .map(|at| StackSet {
+            number: at as u32 + 1,
+            stacks: by_role
+                .iter()
+                .map(|(_, of_role)| *of_role.get(at).unwrap_or(&of_role[0]))
+                .collect(),
+            own: by_role
+                .iter()
+                .filter(|(_, of_role)| of_role.len() > at)
+                .map(|(role, _)| role.input_name())
+                .collect(),
+        })
+        .collect()
+}
+
+/// The name of each stack's input in the picture, in the stacks' order:
+/// its role's name, numbered from the second stack of a channel on.
+pub fn stack_input_names(stacks: &[PrepareStack]) -> Vec<String> {
+    let mut seen: Vec<StackColorRole> = Vec::new();
+    stacks
+        .iter()
+        .map(|stack| {
+            seen.push(stack.role);
+            let number = seen.iter().filter(|role| **role == stack.role).count();
+            numbered(stack.role.input_name(), number as u32)
+        })
+        .collect()
+}
+/// One set of a picture's stacks, prepared: its channels on the picture's
+/// grid, with what the store's key and record take from the set.
+struct SetPrepared {
+    prepared: RegisteredChannels,
+    calibration: Calibration,
+    /// The planes stretched for display.
+    display: Vec<String>,
+    /// The steps that did not run.
+    skipped: BTreeSet<uuid::Uuid>,
+    continuum: Option<ChannelContinuum>,
+    input_stretches: InputStretches,
+}
+
+/// Registers one set of a picture's stacks, one stack per channel, runs
+/// `document`'s Linear steps on them and calibrates them. `document` is
+/// the picture's as the set reads it ([`Document::for_stack_set`]). With
+/// `grid`, the set is placed on that stack's grid, the first set's.
+#[allow(clippy::too_many_arguments)]
+fn prepare_set<R: LinearTools>(
+    stacks: &[&PrepareStack],
+    grid: Option<&Path>,
+    document: &Document,
+    tools: Option<&R>,
+    folder: &Path,
+    calibrate: &dyn Fn(&mut RegisteredChannels) -> Calibration,
+    report: &dyn Fn(&str),
+    progress: &dyn Fn(&str, &str, f32),
+    stopped: &dyn Fn() -> bool,
+) -> Result<SetPrepared>
+where
+    R::Tool: DeserializeOwned,
+{
+    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+    // Tools that run nothing count as none: their steps are left to run
+    // later.
+    let tools = tools.filter(|tools| tools.runs_tools());
+    let (emission, input_stretches) = continuum_and_stretches(document)?;
+
+    // The Linear steps that change the channels, in the document's order.
+    // Without tools, the tool and deconvolution steps are left to run later.
+    let (mut steps, skipped) = linear_steps::<R::Tool>(document, &roles, tools.is_some())?;
+    place_references(&mut steps, folder, report)?;
+    let inputs: Vec<_> = stacks
+        .iter()
+        .map(|stack| (stack.role, stack.path.as_path()))
+        .collect();
+    // A map counts by the test `planned_key` makes, so the store's key is
+    // the one a cache planned for it.
+    let mut clipping = BTreeMap::new();
+    if emission.is_some() {
+        for stack in stacks {
+            let Some(path) = stack.clipping.as_deref() else {
+                continue;
+            };
+            match clipping_map_usable(path) {
+                Ok(false) => {}
+                Ok(true) => match read_clipping_map(path) {
+                    Ok(Some(map)) => {
+                        clipping.insert(stack.role, map);
+                    }
+                    Ok(None) => bail!(
+                        "the clipping map {} was removed while the picture was prepared",
+                        path.display()
+                    ),
+                    Err(error) => bail!("the clipping map could not be used: {error}"),
+                },
+                Err(error) => report(&format!("  Ignoring a clipping map: {error}")),
+            }
+        }
+    }
+    let continuum = emission
+        .clone()
+        .map(|config| ChannelContinuum { config, clipping });
+    let program = LinearProgram {
+        tools,
+        sources: stacks
+            .iter()
+            .map(|stack| (stack.role, (stack.source.clone(), stack.revision.clone())))
+            .collect(),
+        steps,
+        progress,
+        stopped,
+        masks: step_masks(document),
+    };
+    let mut prepared = RegisteredChannels::prepare_on(
+        &inputs,
+        grid,
+        Some(&program),
+        continuum.as_ref(),
+        &seiza_stacking::GpuOptions::cpu(),
+    )?;
+    if stopped() {
+        bail!("stopped");
+    }
+    let calibration = calibrate(&mut prepared);
+    match &calibration {
+        Calibration::NotAsked => {}
+        Calibration::Skipped { why } => report(&format!("  Colors not calibrated: {why}")),
+        Calibration::Done {
+            gains,
+            stars,
+            with_spectra,
+            lines,
+            ..
+        } => {
+            report(&format!(
+                "  Colors calibrated against Gaia from {stars} stars: red x{:.3}, blue x{:.3}{}",
+                gains[0],
+                gains[2],
+                if *with_spectra > 0 {
+                    format!("; {with_spectra} stars predicted from their Gaia spectra")
+                } else {
+                    String::new()
+                }
+            ));
+            if let Some(lines) = lines {
+                report(&line_words(lines));
+            }
+        }
+        Calibration::Lines(lines) => report(&line_words(lines)),
+    }
+    // The stars stay linear: PSF Studio stretches them on the canvas, so
+    // the star stretch's amount redraws without preparing again.
+    let mut display: Vec<String> = Vec::new();
+    if let Calibration::Done {
+        neutral_sky: true, ..
+    } = calibration
+    {
+        prepared.level_sky(
+            StackColorRole::Green,
+            &[StackColorRole::Red, StackColorRole::Blue],
+        );
+    }
+    let calibrated = matches!(calibration, Calibration::Done { .. });
+    // The stars of red, green and blue under a Star stretch stay linear:
+    // PSF Studio stretches them by its amount as it draws.
+    let linear_stars: Vec<String> = document
+        .channels()
+        .iter()
+        .filter(|channel| stars_follow_star_stretch(document, channel))
+        .map(|channel| stars_channel(channel))
+        .collect();
+    for name in stretch_whole_images(
+        &mut prepared,
+        &input_stretches,
+        calibrated,
+        &display,
+        &linear_stars,
+        report,
+    ) {
+        report(&format!("  {name}: stretched for display"));
+        display.push(name);
+    }
+    for (role, tool) in &prepared.tools {
+        report(&format!("  {role:?} tools: {tool}"));
+    }
+    for (role, words) in &prepared.continuum {
+        report(&format!("  {} continuum: {words}", role.label()));
+    }
+    for placement in &prepared.placements {
+        match &placement.registration {
+            None => report(&format!("  {:?} is the reference", placement.role)),
+            Some(registration) => report(&format!(
+                "  {:?} registered: {:.3} px RMS, {:.1} px drift, {} stars",
+                placement.role,
+                registration.rms_error_pixels,
+                registration.drift_pixels,
+                registration.matched_stars
+            )),
+        }
+    }
+    for (role, fit) in &prepared.backgrounds {
+        let model = match &fit.model {
+            seiza_background::FittedModel::Polynomial { degree, .. } => {
+                format!("polynomial of degree {degree}")
+            }
+            seiza_background::FittedModel::RadialBasis { .. } => "radial basis".to_string(),
+            seiza_background::FittedModel::Grid { columns, rows, .. } => {
+                format!("multiscale, {columns} by {rows} nodes")
+            }
+            _ => "another model".to_string(),
+        };
+        let against = match fit.diagnostics.reference_scale.as_deref() {
+            None => String::new(),
+            Some(scales) if scales.iter().any(|scale| *scale != 0.0) => format!(
+                ", against the reference image at {:.4} of its brightness",
+                scales[0]
+            ),
+            Some(_) => ", from the image alone: the reference image shows no structure the two \
+                        share"
+                .to_string(),
+        };
+        report(&format!("  {role:?} background: {model}{against}"));
+    }
+    Ok(SetPrepared {
+        prepared,
+        calibration,
+        display,
+        skipped,
+        continuum,
+        input_stretches,
+    })
 }
 
 /// Each input's stretches, in order.
@@ -625,10 +794,19 @@ fn channel_keys(
     calibration: &Calibration,
     input_stretches: &InputStretches,
 ) -> Result<serde_json::Map<String, serde_json::Value>> {
-    let stack_keys: BTreeMap<String, &str> = stacks
-        .iter()
-        .filter_map(|stack| Some((role_name(stack.role).ok()?, stack.key.as_str())))
+    let stack_keys: BTreeMap<String, &str> = stack_input_names(stacks)
+        .into_iter()
+        .zip(stacks.iter().map(|stack| stack.key.as_str()))
         .collect();
+    // A numbered stack is prepared with the first stacks of the channels
+    // its set has none of, so its planes depend on all of those.
+    let first_set = short_digest(&serde_json::to_string(&(
+        stack_keys
+            .iter()
+            .filter(|(name, _)| name.role_and_number().1 == 1)
+            .collect::<Vec<_>>(),
+        programs,
+    ))?);
     let program = |channel: &str| -> Vec<serde_json::Value> {
         programs
             .get(channel)
@@ -723,10 +901,21 @@ fn channel_keys(
         if neutral_sky && (channel == "red" || channel == "blue") {
             read.extend(reads("green", None));
         }
+        let numbered_stack = channel.role_and_number().1 > 1;
+        let with_first_set = |read: &mut BTreeMap<String, Vec<serde_json::Value>>| {
+            if numbered_stack {
+                read.insert(
+                    "the first set".to_string(),
+                    vec![serde_json::Value::String(first_set.clone())],
+                );
+            }
+        };
+        with_first_set(&mut read);
         keys.insert(channel.clone(), key_of(read)?);
         let Some(mut read) = taken_from(channel) else {
             continue;
         };
+        with_first_set(&mut read);
         // The stars are an input like any other: their own steps, and the
         // stars those steps read with them, each with what it was taken
         // from.
@@ -805,14 +994,29 @@ pub fn recorded_channel_keys(
 /// clipping map when [`clipping_map_usable`] says its map's file can be
 /// used, which is the test [`prepare_store`] makes.
 pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) -> Result<String> {
-    let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-    let (emission, input_stretches) = continuum_and_stretches(document)?;
-    let (_, skipped) = linear_steps::<serde_json::Value>(document, &roles, tools)?;
+    // As `prepare_store` works them out: the steps that do not run, from
+    // every set of the stacks, and continuum subtraction and the baked
+    // stretches from the first set.
+    let sets = stack_sets(stacks);
+    let Some(first) = sets.first() else {
+        bail!("there are no channel stacks to prepare");
+    };
+    let (emission, input_stretches) =
+        continuum_and_stretches(&document.for_stack_set(1, &first.own))?;
     let mut ran = document.clone();
-    for id in &skipped {
-        ran.set_step_enabled(*id, false);
+    for set in &sets {
+        let roles: Vec<StackColorRole> = set.stacks.iter().map(|stack| stack.role).collect();
+        let (_, skipped) = linear_steps::<serde_json::Value>(
+            &document.for_stack_set(set.number, &set.own),
+            &roles,
+            tools,
+        )?;
+        for id in &skipped {
+            ran.set_step_enabled(*id, false);
+        }
     }
-    let clipping: Vec<StackColorRole> = stacks
+    let clipping: Vec<StackColorRole> = first
+        .stacks
         .iter()
         .filter(|stack| {
             emission.is_some()
@@ -1497,8 +1701,15 @@ pub fn picture_document(
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut document = Document::from_json(&text)?;
+    let mut changed = false;
     if SETUP_NAMES.contains(&document.name.as_str()) && title != document.name {
         document.name = title.to_string();
+        changed = true;
+    }
+    // A further stack of a channel the picture did not have when the
+    // document was saved becomes an input of it.
+    changed |= add_numbered_inputs(&mut document, roles);
+    if changed {
         write_atomically(path, document.to_json())?;
     }
     Ok(document)
@@ -1549,9 +1760,21 @@ impl LinearTools for NoTools {
 
 /// A new picture's document: PSF Guard's default color setup for these
 /// channels, with the Layered, HDR stretch Studio starts from.
+///
+/// `roles` are the picture's stacks' roles, in the stacks' order. Where a
+/// role comes more than once, the picture has several stacks of that
+/// channel: the default setup is made for the first of each, and every
+/// further one is an input with the first's own steps and no layer
+/// ([`Document::add_numbered_input`]).
 pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
     let settings: serde_json::Value = serde_json::from_str(crate::DEFAULT_COLOR_SETTINGS)?;
-    let names = roles
+    let mut first_of_each: Vec<StackColorRole> = Vec::new();
+    for role in roles {
+        if !first_of_each.contains(role) {
+            first_of_each.push(*role);
+        }
+    }
+    let names = first_of_each
         .iter()
         .map(|role| role_name(*role))
         .collect::<Result<Vec<_>, _>>()?;
@@ -1564,7 +1787,22 @@ pub fn new_document(title: &str, roles: &[StackColorRole]) -> Result<Document> {
         document.use_recipe(recipe, &inputs);
     }
     document.use_starting_stretch();
+    add_numbered_inputs(&mut document, roles);
     Ok(document)
+}
+
+/// Gives `document` an input for each further stack of a channel among
+/// `roles`, the picture's stacks' roles in order, that it has none for.
+/// Returns whether it added one.
+fn add_numbered_inputs(document: &mut Document, roles: &[StackColorRole]) -> bool {
+    let mut added = false;
+    for (at, role) in roles.iter().enumerate() {
+        let number = roles[..=at].iter().filter(|other| *other == role).count() as u32;
+        if number > 1 {
+            added |= document.add_numbered_input(&numbered(role.input_name(), number));
+        }
+    }
+    added
 }
 
 /// Places the reference image of each background extraction that has one
@@ -3628,20 +3866,61 @@ mod tests {
         );
     }
 
-    /// Two stacks of one channel are refused before anything is read.
+    /// Two stacks of one channel are both inputs of the picture: the first
+    /// by the channel's name and the second numbered, each with its own
+    /// states, on one grid. One set of stacks still takes one stack per
+    /// channel.
     #[test]
-    fn two_stacks_of_one_channel_are_refused() {
+    fn two_stacks_of_one_channel_are_both_inputs() {
         let folder = tempfile::tempdir().unwrap();
         let file = write_ha(folder.path());
         let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
-        let document = new_document("M 42", &[StackColorRole::Ha]).unwrap();
+        let roles = [StackColorRole::Ha, StackColorRole::Ha];
+        let document = new_document("M 42", &roles).unwrap();
+        assert_eq!(document.channels(), ["ha", "ha.2"]);
+        // The second stack starts with the first's own steps, and is in
+        // no layer.
+        let own = |band: &str| {
+            document
+                .stages()
+                .iter()
+                .flat_map(|stage| &stage.steps)
+                .filter(|step| step.band.as_deref() == Some(band))
+                .map(|step| step.kind.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(own("ha"), own("ha.2"));
+        assert!(!document.to_json().contains("\"channel\":\"ha.2\""));
         let output = folder.path().join("picture.pgtiles");
-        let error = prepare(&[stack.stack(), stack.stack()], &document, &output, &|_| {
-            Calibration::NotAsked
-        })
-        .unwrap_err();
-        assert!(error.to_string().contains("two stacks"), "{error}");
-        assert!(!output.exists());
+        let stacks = [stack.stack(), stack.stack()];
+        assert_eq!(stack_input_names(&stacks), ["ha", "ha.2"]);
+        prepare(&stacks, &document, &output, &|_| Calibration::NotAsked).unwrap();
+        let record = read_prepared_record(&output).unwrap();
+        let program = record["program"].as_object().unwrap();
+        assert!(program.contains_key("ha") && program.contains_key("ha.2"));
+        let keys = record["channel_keys"].as_object().unwrap();
+        assert!(keys.contains_key("ha") && keys.contains_key("ha.2"));
+        assert_ne!(keys["ha"], keys["ha.2"]);
+        // The store planned for these stacks is the one written.
+        let store = TileStore::open(&output).unwrap();
+        let planned = planned_key(&stacks, &document, false).unwrap();
+        let (before, stretches) = planned.rsplit_once("|stretches:").unwrap();
+        let key = store.key().strip_prefix("channels:").unwrap();
+        assert!(key.starts_with(&format!("{before}|calibration:")), "{key}");
+        assert!(key.ends_with(&format!("|stretches:{stretches}")), "{key}");
+        // A document saved before the second stack was there gains it.
+        let saved = folder.path().join("saved.json");
+        std::fs::write(
+            &saved,
+            new_document("M 42", &[StackColorRole::Ha])
+                .unwrap()
+                .to_json(),
+        )
+        .unwrap();
+        let opened = picture_document("M 42", &roles, Some(&saved)).unwrap();
+        assert_eq!(opened.channels(), ["ha", "ha.2"]);
+        let reread = Document::from_json(&std::fs::read_to_string(&saved).unwrap()).unwrap();
+        assert_eq!(reread.channels(), ["ha", "ha.2"]);
         let error = RegisteredChannels::prepare(
             &[
                 (StackColorRole::Ha, file.as_path()),

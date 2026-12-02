@@ -698,9 +698,9 @@ struct Run<'a, 'b, R: LinearTools> {
     /// Places one channel's image, in the channel's own frame, on the
     /// reference grid.
     place: &'a dyn Fn(usize, LinearImage) -> Result<Vec<f32>>,
-    /// How each channel after the first is moved onto the reference grid,
-    /// in the channels' order.
-    transforms: &'a [seiza_stacking::SimilarityTransform],
+    /// How each channel is moved onto the reference grid, in the channels'
+    /// order: `None` for a channel that is not moved, the reference.
+    transforms: &'a [Option<seiza_stacking::SimilarityTransform>],
     names: Vec<String>,
     planes: Vec<Vec<f32>>,
     tracks: Vec<Track<R::Tool>>,
@@ -1819,13 +1819,13 @@ impl<'a, 'b, R: LinearTools> Run<'a, 'b, R> {
             .map(|channel| {
                 let regions = &extraction.config.protected_regions;
                 let track = &tracks[*channel];
-                let regions = match channel.checked_sub(1) {
-                    Some(other) if !track.on_grid && !regions.is_empty() => {
+                let regions = match transforms[*channel] {
+                    Some(transform) if !track.on_grid && !regions.is_empty() => {
                         protected_regions_in_frame(
                             regions,
                             (width, height),
                             (track.image.width, track.image.height),
-                            transforms[other],
+                            transform,
                         )
                     }
                     _ => regions.clone(),
@@ -2048,6 +2048,103 @@ impl RegisteredChannels {
         continuum: Option<&ChannelContinuum>,
         gpu: &GpuOptions,
     ) -> Result<Self> {
+        Self::prepare_on(stacks, None, program, continuum, gpu)
+    }
+
+    /// Adds the channels of `other`, a further set of the picture's
+    /// stacks prepared on this grid, that `renamed` gives a name in the
+    /// picture: the set's own channels, with their states and what a tool
+    /// made from them. `own` are those channels' roles. A plane `renamed`
+    /// gives no name is left out: it is a channel of the first set that
+    /// the further set was prepared with.
+    pub fn absorb(
+        &mut self,
+        other: RegisteredChannels,
+        own: &[StackColorRole],
+        renamed: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<()> {
+        if (other.shape.width, other.shape.height) != (self.shape.width, self.shape.height) {
+            bail!(
+                "a further set of stacks came out {} x {} pixels, and the picture is {} x {}",
+                other.shape.width,
+                other.shape.height,
+                self.shape.width,
+                self.shape.height
+            );
+        }
+        for (name, plane) in other.names.iter().zip(other.planes) {
+            if let Some(name) = renamed(name) {
+                self.names.push(name);
+                self.planes.push(plane);
+            }
+        }
+        self.shape.channels = self.planes.len();
+        self.placements.extend(
+            other
+                .placements
+                .into_iter()
+                .filter(|placement| own.contains(&placement.role)),
+        );
+        self.backgrounds.extend(
+            other
+                .backgrounds
+                .into_iter()
+                .filter(|(role, _)| own.contains(role)),
+        );
+        self.tools.extend(
+            other
+                .tools
+                .into_iter()
+                .filter(|(role, _)| own.contains(role)),
+        );
+        self.continuum.extend(
+            other
+                .continuum
+                .into_iter()
+                .filter(|(role, _)| own.contains(role)),
+        );
+        for (channel, states) in other.states {
+            let Some(channel) = renamed(&channel) else {
+                continue;
+            };
+            let states = states
+                .into_iter()
+                .filter_map(|state| {
+                    Some(ChannelState {
+                        plane: renamed(&state.plane)?,
+                        ..state
+                    })
+                })
+                .collect();
+            self.states.insert(channel, states);
+        }
+        for (channel, plane) in other.starless {
+            if let (Some(channel), Some(plane)) = (renamed(&channel), renamed(&plane)) {
+                self.starless.insert(channel, plane);
+            }
+        }
+        for (step, strength) in other.strengths {
+            self.strengths.entry(step).or_insert(strength);
+        }
+        for (channel, fits) in other.fits {
+            if let Some(channel) = renamed(&channel) {
+                self.fits.insert(channel, fits);
+            }
+        }
+        Ok(())
+    }
+
+    /// As [`Self::prepare`], with every channel placed on the grid of the
+    /// stack at `grid` when one is given, and on the first stack's
+    /// otherwise. A further set of a picture's stacks is prepared on the
+    /// first set's grid this way, so every input of the picture lines up.
+    pub fn prepare_on<R: LinearTools>(
+        stacks: &[(StackColorRole, &Path)],
+        grid: Option<&Path>,
+        program: Option<&LinearProgram<'_, R>>,
+        continuum: Option<&ChannelContinuum>,
+        gpu: &GpuOptions,
+    ) -> Result<Self> {
         if stacks.is_empty() {
             bail!("a document needs at least one channel stack");
         }
@@ -2064,34 +2161,62 @@ impl RegisteredChannels {
             .map(|(_, path)| open_mono(path))
             .collect::<Result<Vec<_>>>()?;
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
-        let reference = (roles[0], frames[0].image.width, frames[0].image.height);
-        let (width, height) = (reference.1, reference.2);
-
-        let others: Vec<(StackColorRole, &LinearImage)> = roles
-            .iter()
-            .copied()
-            .zip(frames.iter().map(|frame| &frame.image))
-            .skip(1)
-            .collect();
-        let registrations =
-            register_channels((roles[0], &frames[0].image), &others, gpu, |_, _| Ok(()))
-                .map_err(anyhow::Error::msg)?;
-        let mut placements = vec![ChannelPlacement {
-            role: roles[0],
-            registration: None,
-        }];
-        placements.extend(
-            registrations
+        // The grid is the first stack's, which is then not moved, or
+        // another stack's, which every channel is registered to.
+        let grid = grid.map(open_mono).transpose()?;
+        let images = || {
+            roles
                 .iter()
-                .map(|(role, registration)| ChannelPlacement {
-                    role: *role,
-                    registration: Some(ChannelRegistration {
+                .copied()
+                .zip(frames.iter().map(|frame| &frame.image))
+        };
+        let (reference, registrations) = match &grid {
+            Some(grid) => {
+                let every: Vec<(StackColorRole, &LinearImage)> = images().collect();
+                let registered =
+                    register_channels((roles[0], &grid.image), &every, gpu, |_, _| Ok(()))
+                        .map_err(anyhow::Error::msg)?;
+                (
+                    (roles[0], grid.image.width, grid.image.height),
+                    registered
+                        .into_iter()
+                        .map(|(_, registration)| Some(registration))
+                        .collect::<Vec<_>>(),
+                )
+            }
+            None => {
+                let others: Vec<(StackColorRole, &LinearImage)> = images().skip(1).collect();
+                let registered =
+                    register_channels((roles[0], &frames[0].image), &others, gpu, |_, _| Ok(()))
+                        .map_err(anyhow::Error::msg)?;
+                (
+                    (roles[0], frames[0].image.width, frames[0].image.height),
+                    std::iter::once(None)
+                        .chain(
+                            registered
+                                .into_iter()
+                                .map(|(_, registration)| Some(registration)),
+                        )
+                        .collect::<Vec<_>>(),
+                )
+            }
+        };
+        drop(grid);
+        let (width, height) = (reference.1, reference.2);
+        let placements: Vec<ChannelPlacement> = roles
+            .iter()
+            .zip(&registrations)
+            .map(|(role, registration)| ChannelPlacement {
+                role: *role,
+                registration: registration
+                    .as_ref()
+                    .map(|registration| ChannelRegistration {
                         rms_error_pixels: registration.rms_error_pixels,
                         drift_pixels: registration.drift_pixels,
                         matched_stars: registration.matched_stars,
                     }),
-                }),
-        );
+            })
+            .collect();
         // Places one channel's image, in the channel's own frame, on the
         // reference grid. An image of another size than the channel's stack
         // is refused: the registration is the stack's.
@@ -2109,12 +2234,11 @@ impl RegisteredChannels {
                     stack.height
                 );
             }
-            match channel.checked_sub(1) {
+            match &registrations[channel] {
                 None => Ok(image.data),
-                Some(other) => {
-                    let (role, registration) = &registrations[other];
+                Some(registration) => {
                     Ok(
-                        place_on_reference(*role, &image, reference, registration, gpu)
+                        place_on_reference(roles[channel], &image, reference, registration, gpu)
                             .map_err(anyhow::Error::msg)?
                             .data,
                     )
@@ -2153,9 +2277,13 @@ impl RegisteredChannels {
         // reference grid.
         let star_tracks: Vec<Option<Track<R::Tool>>> = (0..roles.len()).map(|_| None).collect();
 
-        let transforms: Vec<seiza_stacking::SimilarityTransform> = registrations
+        let transforms: Vec<Option<seiza_stacking::SimilarityTransform>> = registrations
             .iter()
-            .map(|(_, registration)| registration.transform)
+            .map(|registration| {
+                registration
+                    .as_ref()
+                    .map(|registration| registration.transform)
+            })
             .collect();
         if let Some(program) = program {
             let mut run = Run {

@@ -103,7 +103,8 @@ pub use flow::{
 pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;
 pub use input_scope::{
-    input_group_members, input_group_of, is_input_adjustment, is_input_group, stack_groups,
+    band_in_set, input_group_members, input_group_of, is_input_adjustment, is_input_group,
+    stack_groups,
 };
 pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, JunctionState};
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
