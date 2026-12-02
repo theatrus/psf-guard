@@ -1386,22 +1386,28 @@
   shape with the buttons writes the pixel math again as their product.
   The inputs here are read as their own Stretch steps leave them.
 - PSF Studio has a **Pixel math** adjustment layer: **Add**, **Adjustment**,
-  **Pixel math**. It has an expression for each of **Red**, **Green** and
-  **Blue**, in the same language as a mask's pixel math. `r`, `g` and `b`
-  are the picture beneath the layer, and an input's name, such as `Ha` or
-  `OIII`, is that input as its own Stretch step leaves it. So one layer
-  can write a whole Foraxx mix, for example Red
-  `m = OIII ^ ~OIII; m * SII + ~m * Ha`, or change what is beneath, for
-  example Red `r + 0.3 * SII * ~OIII`. A new layer starts as `r`, `g` and
-  `b`, which changes nothing. Click an expression, type, and press Return;
-  a message under the field shows what is wrong when it cannot be read.
-  The layer has an opacity, a painted or shared mask, a mask by brightness
-  and **Applies to**, as other adjustments have. It reads four inputs at
-  most. On the canvas, an input stretched with **Layered** is read with
-  its curve alone, without the stretch's local contrast; an export reads
-  the full stretch, so the two can differ a little for such inputs. You
-  can change the expressions only in PSF Studio, not on PSF Guard's page
-  for the picture.
+  **Pixel math**. Choose **One for RGB** to write one expression that runs
+  for each of red, green and blue, or **Split** to write an expression for
+  each channel; each keeps what you wrote in it. The language is the same
+  as a mask's pixel math. `r`, `g` and `b` are the picture beneath the
+  layer, `t` (or PixelMath's `$T`) is the channel being worked out, and an
+  input's name, such as `Ha` or `OIII`, is that input as its own Stretch
+  step leaves it. So one layer can write a whole Foraxx mix with **Split**,
+  for example Red `m = OIII ^ ~OIII; m * SII + ~m * Ha`, or change what is
+  beneath with one expression, for example `t + 0.2 * OIII * ~t`. A new
+  layer starts as `t`, which changes nothing. Click an expression, type,
+  and press Return; a message under the field shows what is wrong when it
+  cannot be read. The layer has an opacity, a painted or shared mask, a
+  mask by brightness and **Applies to**, as other adjustments have. It
+  reads four inputs at most. You can change the expressions only in PSF
+  Studio, not on PSF Guard's page for the picture.
+- On PSF Studio's canvas, a mask computed from inputs now reads an input
+  stretched with **Layered** as that stretch draws it, local contrast
+  included. Before, the canvas read such an input with the stretch's curve
+  alone, so the mask on the canvas differed a little from the mask in an
+  export. A Pixel math layer reads inputs the same way. A picture with
+  several layers of one input also draws more of them in full: they share
+  one stretch on the canvas where each took one of twelve places.
 - A Star stretch's **Preserve highlights** and **Keep star color** now
   show in PSF Studio, under the Star stretch's **Amount**. They were added
   to the document earlier but had no controls in the window.

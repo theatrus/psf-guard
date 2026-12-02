@@ -919,13 +919,9 @@ struct StepContext<'a> {
 /// does not read.
 fn pixel_math_step(settings: &serde_json::Value) -> Option<seiza_compose::pixel_math::PixelMath> {
     use seiza_compose::pixel_math::{Expression, PixelMath};
-    let settings = crate::studio_model::filled_settings(
-        crate::studio_model::step_operations::PIXEL_MATH,
-        settings,
-    );
     let mut channels = Vec::with_capacity(3);
-    for channel in crate::studio_model::PIXEL_MATH_CHANNELS {
-        channels.push(Expression::parse(settings[channel].as_str()?).ok()?);
+    for written in crate::studio_model::pixel_math_expressions(settings) {
+        channels.push(Expression::parse(&written).ok()?);
     }
     let channels: [Expression; 3] = channels.try_into().ok()?;
     PixelMath::new(channels, |_| {

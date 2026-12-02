@@ -850,34 +850,59 @@ impl Studio {
             .children(help.and_then(Self::help))
     }
 
-    /// A Pixel math step's controls: the expression of each channel.
+    /// A Pixel math step's controls: one expression for red, green and
+    /// blue or one for each, and the expressions.
     pub(super) fn pixel_math_controls(
         &self,
         step: Uuid,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        let split = crate::studio_model::pixel_math_is_split(settings);
         let settings = crate::studio_model::filled_settings(
             crate::studio_model::step_operations::PIXEL_MATH,
             settings,
         );
-        let mut block = column();
-        for (channel, label, id) in [
-            ("red", "Red", "math-red"),
-            ("green", "Green", "math-green"),
-            ("blue", "Blue", "math-blue"),
-        ] {
-            let written = settings[channel].as_str().unwrap_or_default().to_string();
-            block = block.child(Self::heading(label)).child(self.math_field(
-                MathField::Step(step, channel),
-                id,
-                written,
-                None,
-                cx,
-            ));
+        let choose = move |this: &mut Self, split: bool| {
+            if let Err(reason) = this.document.set_pixel_math_split(step, split) {
+                this.say(&reason);
+            }
+            this.mask_math = None;
+        };
+        let mut block = column().child(
+            Self::segmented()
+                .child(Self::act(
+                    "One for RGB",
+                    "math-one",
+                    !split,
+                    cx,
+                    move |this| choose(this, false),
+                ))
+                .child(Self::act("Split", "math-split", split, cx, move |this| {
+                    choose(this, true)
+                })),
+        );
+        let fields: &[(&'static str, &str, &'static str)] = if split {
+            &[
+                ("red", "Red", "math-red"),
+                ("green", "Green", "math-green"),
+                ("blue", "Blue", "math-blue"),
+            ]
+        } else {
+            &[(
+                crate::studio_model::PIXEL_MATH_RGB,
+                "Red, green and blue",
+                "math-rgb",
+            )]
+        };
+        for (channel, label, id) in fields {
+            let written = settings[*channel].as_str().unwrap_or_default().to_string();
+            block = block
+                .child(Self::heading(label.to_string()))
+                .child(self.math_field(MathField::Step(step, channel), id, written, None, cx));
         }
         block.children(Self::help(
-            "Each expression is that channel of the picture after this step. r, g and b are the picture beneath the step. An input by its name, such as Ha or OIII, is that input as its own Stretch step leaves it, wherever its layers are. ~x is 1 - x and ^ is a power; min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of an expression a name. The step reads four inputs at most. Its opacity and its mask limit it as they limit any adjustment. Click an expression to change it.",
+            "One for RGB runs one expression for each of red, green and blue, in which t is that channel of the picture beneath this step; Split has an expression for each channel. Each keeps what you wrote in it. r, g and b are the picture beneath the step. An input by its name, such as Ha or OIII, is that input as its own Stretch step leaves it, wherever its layers are. ~x is 1 - x and ^ is a power; min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of an expression a name. The step reads four inputs at most. Its opacity and its mask limit it as they limit any adjustment. Click an expression to change it.",
         ))
     }
 

@@ -115,7 +115,7 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
         // The picture beneath and an input by name.
         own::PIXEL_MATH => on_picture(
             &mut document,
-            json!({ "red": "g", "green": "mean(r, OIII)", "blue": "~b * Ha" }),
+            json!({ "mode": "split", "red": "g", "green": "mean(r, OIII)", "blue": "~b * Ha" }),
         ),
         own::EXPOSURE => on_picture(&mut document, json!({ "amount": 1.0 })),
         own::CURVES => on_picture(&mut document, json!({ "amount": 0.9 })),
@@ -691,7 +691,9 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
     on_picture(
         &mut document,
         own::PIXEL_MATH,
-        json!({ "red": "r", "green": "mean(g, g, Ha)", "blue": "b + 0.1 * OIII * ~r" }),
+        json!({
+            "mode": "split", "red": "r", "green": "mean(g, g, Ha)", "blue": "b + 0.1 * OIII * ~r",
+        }),
         None,
         0.6,
     );

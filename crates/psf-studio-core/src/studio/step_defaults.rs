@@ -560,7 +560,10 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
         // Each channel as the picture beneath has it: a step that changes
         // nothing until a person writes it.
-        own::PIXEL_MATH => json!({ "red": "r", "green": "g", "blue": "b" }),
+        // `t` is each channel as the picture beneath has it.
+        own::PIXEL_MATH => json!({
+            "mode": "rgb", "rgb": "t", "red": "r", "green": "g", "blue": "b",
+        }),
         op::STRETCH | op::OUTPUT_STRETCH => stretch_fill(operation, settings),
         op::DECONVOLUTION => written(seiza_deconvolution::DeconvolutionConfig::conservative(
             STARTING_STAR_WIDTH,

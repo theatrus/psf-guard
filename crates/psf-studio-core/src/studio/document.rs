@@ -294,8 +294,39 @@ impl SharedMask {
     }
 }
 
-/// The settings of a Pixel math step: the expression of each channel.
+/// The settings of a Pixel math step that are the expression of one
+/// channel each, read when the step's `mode` is `split`.
 pub const PIXEL_MATH_CHANNELS: [&str; 3] = ["red", "green", "blue"];
+
+/// The setting of a Pixel math step that is one expression for all three
+/// channels, read when the step's `mode` is `rgb`. In it `t` is the channel
+/// being worked out, as the picture beneath has it.
+pub const PIXEL_MATH_RGB: &str = "rgb";
+
+/// Whether a Pixel math step with these settings, as the document holds
+/// them, has an expression for each channel and not one for all three. A
+/// step written before the choice existed has no `mode` and holds an
+/// expression for each channel.
+pub fn pixel_math_is_split(settings: &serde_json::Value) -> bool {
+    match settings["mode"].as_str() {
+        Some(mode) => mode == "split",
+        None => PIXEL_MATH_CHANNELS
+            .iter()
+            .any(|channel| settings[*channel].is_string()),
+    }
+}
+
+/// The expressions of red, green and blue a Pixel math step with these
+/// settings runs: its three, or its one for each.
+pub fn pixel_math_expressions(settings: &serde_json::Value) -> [String; 3] {
+    let filled = super::filled_settings(super::step_operations::PIXEL_MATH, settings);
+    let written = |key: &str| filled[key].as_str().unwrap_or_default().to_string();
+    if pixel_math_is_split(settings) {
+        PIXEL_MATH_CHANNELS.map(written)
+    } else {
+        [(); 3].map(|()| written(PIXEL_MATH_RGB))
+    }
+}
 
 /// The palette a document's layers were made from, and the input each of
 /// its slots shows. A slot is one of the palette's own names, such as `ha`;
@@ -956,12 +987,13 @@ impl Document {
         Ok(())
     }
 
-    /// Writes one channel of the Pixel math step `step`: `channel` is
-    /// `red`, `green` or `blue`, and `source` an expression of `r`, `g` and
-    /// `b`, the picture beneath the step, and of the document's inputs by
-    /// name. Refused, with what is wrong, when the expression does not
-    /// read, names something that is neither, or the step's three
-    /// expressions together would name more than
+    /// Writes an expression of the Pixel math step `step`: `channel` is
+    /// `rgb`, the one expression for all three channels, or `red`, `green`
+    /// or `blue`. `source` is an expression of `r`, `g` and `b`, the
+    /// picture beneath the step, of `t`, the channel being worked out, and
+    /// of the document's inputs by name. Refused, with what is wrong, when
+    /// the expression does not read, names something that is none of
+    /// those, or the expressions the step runs would name more than
     /// [`SharedMask::MAX_INPUTS`] inputs.
     pub fn set_pixel_math(
         &mut self,
@@ -969,43 +1001,72 @@ impl Document {
         channel: &str,
         source: &str,
     ) -> Result<(), String> {
-        use seiza_compose::pixel_math::{Expression, BENEATH};
-        if !PIXEL_MATH_CHANNELS.contains(&channel) {
+        if channel != PIXEL_MATH_RGB && !PIXEL_MATH_CHANNELS.contains(&channel) {
             return Err(format!("A picture has no channel `{channel}`."));
         }
-        Expression::parse(source).map_err(|error| error.to_string())?;
-        let channels = self.channels();
+        seiza_compose::pixel_math::Expression::parse(source).map_err(|error| error.to_string())?;
+        let mut settings = self.pixel_math_settings(step)?;
+        settings[channel] = source.trim().into();
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// Chooses whether the Pixel math step `step` has an expression for
+    /// each channel (`split`) or one for all three. Each keeps what was
+    /// written in it. Refused as [`Self::set_pixel_math`] refuses when the
+    /// expressions the step would then run cannot be.
+    pub fn set_pixel_math_split(&mut self, step: Uuid, split: bool) -> Result<(), String> {
+        let mut settings = self.pixel_math_settings(step)?;
+        settings["mode"] = if split { "split" } else { "rgb" }.into();
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// The settings of the Pixel math step `step`, with its mode written
+    /// out and every expression it does not hold filled in.
+    fn pixel_math_settings(&self, step: Uuid) -> Result<serde_json::Value, String> {
         let Some((_, record)) = self.step(step) else {
             return Err("The picture has no such step.".to_string());
         };
-        let StepKind::Operation {
-            operation,
-            settings,
-            ..
-        } = &record.kind
-        else {
-            return Err("That step is not pixel math.".to_string());
-        };
-        if operation != super::step_operations::PIXEL_MATH {
-            return Err("That step is not pixel math.".to_string());
+        match &record.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == super::step_operations::PIXEL_MATH => {
+                let mut filled = super::filled_settings(operation, settings);
+                filled["mode"] = if pixel_math_is_split(settings) {
+                    "split"
+                } else {
+                    "rgb"
+                }
+                .into();
+                Ok(filled)
+            }
+            _ => Err("That step is not pixel math.".to_string()),
         }
-        let mut settings = super::filled_settings(operation, settings);
-        settings[channel] = source.trim().into();
-        // The inputs the three expressions name together.
+    }
+
+    /// Whether the expressions a Pixel math step with `settings` runs name
+    /// only the picture beneath and inputs of the document, and no more
+    /// inputs than a step reads.
+    fn check_pixel_math(&self, settings: &serde_json::Value) -> Result<(), String> {
+        use seiza_compose::pixel_math::{Expression, BENEATH, THIS_CHANNEL};
+        let channels = self.channels();
         let mut named: Vec<String> = Vec::new();
-        for channel in PIXEL_MATH_CHANNELS {
-            let written = settings[channel].as_str().unwrap_or_default();
-            let Ok(expression) = Expression::parse(written) else {
-                continue;
-            };
+        for written in pixel_math_expressions(settings) {
+            let expression = Expression::parse(&written).map_err(|error| error.to_string())?;
             for name in expression.inputs() {
-                if BENEATH.contains(&name.as_str()) || named.contains(name) {
+                if BENEATH.contains(&name.as_str()) || name == THIS_CHANNEL || named.contains(name)
+                {
                     continue;
                 }
                 if !channels.contains(name) {
                     let known: Vec<&str> = channels.iter().map(String::as_str).collect();
                     return Err(format!(
-                        "There is no input `{name}`. Write r, g or b for the picture beneath, or one of the inputs: {}.",
+                        "There is no input `{name}`. Write r, g or b for the picture beneath, t for the channel being worked out, or one of the inputs: {}.",
                         known.join(", ")
                     ));
                 }
@@ -1014,12 +1075,11 @@ impl Document {
         }
         if named.len() > SharedMask::MAX_INPUTS {
             return Err(format!(
-                "A pixel math step reads {} inputs at most, and its three expressions name {}.",
+                "A pixel math step reads {} inputs at most, and its expressions name {}.",
                 SharedMask::MAX_INPUTS,
                 named.len()
             ));
         }
-        self.set_step_settings(step, settings);
         Ok(())
     }
 

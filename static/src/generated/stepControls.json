@@ -120,8 +120,7 @@
     "Color grading",
     "Multiscale HDR",
     "HDR to SDR",
-    "Unsharp mask",
-    "Pixel math"
+    "Unsharp mask"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [

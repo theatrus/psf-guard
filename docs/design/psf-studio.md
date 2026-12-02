@@ -3471,9 +3471,23 @@ inputs. A Finish step has only the picture, with no tiles, so the scene
 keeps a Pixel math step that reads inputs in the stack and does not move
 it to the Finish steps with the other steps on top.
 
-An input read with a layered stretch is drawn on the canvas with its
-curve alone, as a shared mask's is; the CPU render reads the whole
-stretch.
+The step's `mode` is `rgb`, one expression (`rgb`) run for each channel
+with `t`, PixelMath's `$T`, as that channel beneath, or `split`, the
+expressions `red`, `green` and `blue`. Each keeps what was written in it
+(`pixel_math_expressions`, `Document::set_pixel_math_split`). A step with
+no `mode` and a channel's expression is split: the first build wrote such
+steps.
+
+The user asked why the canvas did not read the full stretch of an input
+stretched with Layered. It could not: a mask's read was a band and a row
+of the stretch table, which holds a curve and no maps. A read now carries
+the place of a layered stretch as well (`row + 256 * (place + 1)` in the
+read's fourth float), and the shader runs it past the row as it does for
+a layer (`layered_at`). Layers, masks and steps that read one input the
+same way share one of the twelve places. That sharing first failed on
+real stacks: a stretch's maps hold samples that are not numbers where no
+frame covers the picture, so by the numbers' own comparison no read
+equalled another, and `LayeredMaps` now compares by bits.
 
 Still to do, asked for on 2026-12-02: an editor with a cursor, syntax
 highlighting and autocomplete, and canned templates that write what the

@@ -996,9 +996,16 @@ impl Studio {
             // Writes one channel of a Pixel math step: `step`, its id,
             // `channel` (red, green or blue) and `expression`.
             "set_pixel_math" => uuid_param(params, "step").and_then(|step| {
-                let channel = params["channel"].as_str().unwrap_or_default();
-                let source = params["expression"].as_str().unwrap_or_default();
-                self.document.set_pixel_math(step, channel, source)?;
+                // `split`, when given, chooses an expression for each
+                // channel (true) or one for all three (false).
+                if let Some(split) = params["split"].as_bool() {
+                    self.document.set_pixel_math_split(step, split)?;
+                }
+                let channel = params["channel"].as_str();
+                if let Some(channel) = channel {
+                    let source = params["expression"].as_str().unwrap_or_default();
+                    self.document.set_pixel_math(step, channel, source)?;
+                }
                 self.refresh_canvas();
                 Ok(json!({ "channel": channel }))
             }),

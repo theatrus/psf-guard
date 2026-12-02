@@ -953,6 +953,25 @@ fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
     assert!(unchanged.not_drawn.is_empty(), "{:?}", unchanged.not_drawn);
     assert_eq!(bytes(&unchanged), bytes(&before));
 
+    // One expression for all three, of the channel it is worked out for.
+    document
+        .set_pixel_math(id, "rgb", "$T * 0.5 + 0.25 * g")
+        .unwrap();
+    let halved = render(&document, &store, &Place::Final);
+    let (was, now) = (at(&before, 350, 300), at(&halved, 350, 300));
+    for channel in 0..3 {
+        let expected = was[channel] * 0.5 + 0.25 * was[1];
+        assert!(
+            (now[channel] - expected).abs() < 1e-6,
+            "{was:?} and {now:?}"
+        );
+    }
+    // An expression for each channel; the one for all three is kept.
+    document.set_pixel_math_split(id, true).unwrap();
+    assert_eq!(
+        bytes(&render(&document, &store, &Place::Final)),
+        bytes(&before)
+    );
     document.set_pixel_math(id, "red", "b").unwrap();
     document.set_pixel_math(id, "blue", "r * 0.5").unwrap();
     let swapped = render(&document, &store, &Place::Final);
@@ -998,6 +1017,12 @@ fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
         "{refused}"
     );
     assert!(document.set_pixel_math(id, "alpha", "r").is_err());
+    // Back to the one expression, as it was written.
+    document.set_pixel_math_split(id, false).unwrap();
+    assert_eq!(
+        bytes(&render(&document, &store, &Place::Final)),
+        bytes(&halved)
+    );
 }
 
 /// A layer behind a mask written as pixel math: the expression of the
