@@ -64,15 +64,20 @@ pub const GHS_HEADROOM_START: &str = "headroom_start";
 /// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
 pub const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
 
-/// Where the Star stretch's stars continue above SDR white in an HDR
-/// picture: the stretched stars' brightness, from 0.1 to 0.95, above which
-/// they rise into the headroom. Lower, more and fainter stars do. Unset, it
-/// is the picture's Knee.
+/// Where the Star stretch's stars continue above SDR white: the stretched
+/// stars' brightness, from 0.1 to 0.95, above which they rise into the
+/// headroom. Lower, more and fainter stars do. Unset, it is the picture's
+/// Knee. In an SDR picture the stars come back under white from here, with
+/// each pixel's color kept.
 pub const STAR_HEADROOM_FROM: &str = "headroom_from";
 
-/// The share of an HDR picture's headroom, in stops, that the Star
-/// stretch's brightest star reaches, from 0 to 1. Unset, it is 0: the stars
-/// end at SDR white, as they did before the setting.
+/// The share of the picture's headroom, in stops, that the Star stretch's
+/// brightest star reaches, from 0 to 1. Unset, it is 0: the stars end at
+/// SDR white, as they did before the setting. An SDR picture's stars rise
+/// by this share of [`DEFAULT_HEADROOM`] and are then brought back under
+/// white, the brightest of a pixel's channels along a roll-off and the
+/// others scaled with it, so a star's channels end further apart than the
+/// curve alone leaves them and the star has more color.
 pub const STAR_HEADROOM_AMOUNT: &str = "headroom_amount";
 
 /// How much the Star stretch holds its brightest stars back from white,
@@ -863,12 +868,8 @@ pub fn step_controls(operation: &str) -> StepControls {
             Control::slider(amount_key(operation), "Amount", plain(low), plain(high)),
             Control::slider(STAR_PRESERVE_HIGHLIGHTS, "Preserve highlights", 0.0, 1.0),
             Control::switch(STAR_KEEP_COLOR, "Keep star color"),
-            Control::slider(STAR_HEADROOM_FROM, "Headroom from", 0.1, 0.95)
-                .under("HDR")
-                .when(Shown::PictureHdr),
-            Control::slider(STAR_HEADROOM_AMOUNT, "Headroom amount", 0.0, 1.0)
-                .under("HDR")
-                .when(Shown::PictureHdr),
+            Control::slider(STAR_HEADROOM_FROM, "Headroom from", 0.1, 0.95).under("Headroom"),
+            Control::slider(STAR_HEADROOM_AMOUNT, "Headroom amount", 0.0, 1.0).under("Headroom"),
         ]);
     }
     if let Some((low, high)) = amount_range(operation).filter(|_| operation != op::BACKGROUND) {

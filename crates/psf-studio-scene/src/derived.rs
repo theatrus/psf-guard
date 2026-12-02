@@ -53,6 +53,10 @@ pub enum DerivedKind {
         keep_color: bool,
         reduced_milli: u32,
         hdr: Option<(u32, u32)>,
+        /// Whether the stars, taken above white by `hdr`, are brought back
+        /// under it with each pixel's color kept: an SDR picture's Star
+        /// stretch with a Headroom amount.
+        under_white: bool,
     },
     /// One channel of the file a file layer shows, read from the
     /// picture's copy of it.
@@ -289,6 +293,7 @@ pub fn work_out(
         keep_color,
         reduced_milli,
         hdr,
+        under_white,
     } = key.kind
     {
         return stretched_stars(
@@ -302,6 +307,7 @@ pub fn work_out(
                 keep_color,
                 reduced_milli,
                 hdr,
+                under_white,
             },
             progress,
             stop,
@@ -456,6 +462,7 @@ struct StarStretch {
     keep_color: bool,
     reduced_milli: u32,
     hdr: Option<(u32, u32)>,
+    under_white: bool,
 }
 
 /// The Star stretch's curve of a star sample over the range of the inputs
@@ -573,6 +580,7 @@ fn stretched_stars(
         keep_color,
         reduced_milli,
         hdr,
+        under_white,
     }: StarStretch,
     progress: &AtomicU32,
     stop: &(dyn Fn() -> bool + Sync),
@@ -645,6 +653,20 @@ fn stretched_stars(
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
     let (curve, top) = star_curve(amount_milli, preserve_milli, hdr);
     let stretch = |star: f32| curve(f64::from(star) / scale);
+    // In an SDR picture the stars that the headroom took above white come
+    // back under it: the brightest of a pixel's channels along a roll-off
+    // from where the stars left the curve, and the others scaled with it.
+    // Each channel rose by its own brightness, so a blue star's blue is
+    // further above its red than the curve alone leaves it, and the
+    // roll-off keeps that.
+    let roll_off = (under_white && top > 1.0).then(|| seiza_compose::roll_off::RollOff {
+        knee: hdr.map_or(1.0, |(from, _)| from as f32 / 1000.0),
+        peak: 1.0,
+    });
+    let under = |brightest: f32| match roll_off {
+        Some(roll_off) => roll_off.curve(brightest),
+        None => brightest,
+    };
     let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
     let mut brightest = if reduced {
@@ -717,9 +739,10 @@ fn stretched_stars(
             let star = stars_found
                 .star_at(at)
                 .and_then(|found| Some(colors[found]?[pick.min(MAX_STAR_CHANNELS - 1)]));
-            values[at] = stretch(lead[at]) * star_share(own[at], lead[at], star);
+            let stretched = under(stretch(lead[at]));
+            values[at] = stretched * star_share(own[at], lead[at], star);
             if reduced {
-                brightest[at] = stretch(lead[at]);
+                brightest[at] = stretched;
             }
         }
     } else {
@@ -728,9 +751,20 @@ fn stretched_stars(
                 if with.iter().any(|value| !value.is_finite()) {
                     return;
                 }
-                values[at] = stretch(star[pick]);
+                let own = stretch(star[pick]);
+                if roll_off.is_none() && !reduced {
+                    values[at] = own;
+                    return;
+                }
+                let lead = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
+                let stretched = under(lead);
+                values[at] = if lead > 0.0 {
+                    own * (stretched / lead)
+                } else {
+                    own
+                };
                 if reduced {
-                    brightest[at] = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
+                    brightest[at] = stretched;
                 }
             },
             1,
@@ -758,7 +792,7 @@ fn stretched_stars(
         key: key.clone(),
         levels,
         // Stretched stars run from 0 to 1, or up to the HDR peak.
-        scale: top,
+        scale: if roll_off.is_some() { 1.0 } else { top },
     })
 }
 

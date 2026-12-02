@@ -487,6 +487,69 @@ fn the_star_stretch_takes_stars_into_the_headroom() {
     );
 }
 
+/// In an SDR picture the Star stretch's Headroom amount gives a bright
+/// star more color: its channels rise above white each by its own
+/// brightness and come back under it scaled alike, so they end further
+/// apart than the curve alone leaves them, and nothing is above white.
+#[test]
+fn the_star_stretchs_headroom_gives_stars_more_color_in_an_sdr_picture() {
+    use crate::studio_model::STAR_HEADROOM_AMOUNT;
+    let folder = tempfile::tempdir().unwrap();
+    let names = [
+        "red",
+        "green",
+        "blue",
+        "red@stars",
+        "green@stars",
+        "blue@stars",
+    ];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 3);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
+        .unwrap();
+    let step = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .unwrap()
+        .id;
+    // The stars alone.
+    for layer in document
+        .layers()
+        .iter()
+        .map(|layer| (layer.id, layer.name.contains("stars")))
+        .collect::<Vec<_>>()
+    {
+        document.layer_mut(layer.0).unwrap().visible = layer.1;
+    }
+    assert!(document.headroom.is_none());
+    let before = render(&document, &store, &Place::Final);
+    let mut settings = match &document.step(step).unwrap().1.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => unreachable!(),
+    };
+    settings[STAR_HEADROOM_AMOUNT] = 1.0.into();
+    assert!(document.set_step_settings(step, settings));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    assert_eq!(after.peak, 1.0);
+    let brightest = after.image.data.iter().copied().fold(f32::MIN, f32::max);
+    assert!(brightest < 1.0, "{brightest}");
+    // The star's core: red is the brightest channel and blue the faintest.
+    let (was, now) = (at(&before, 140, 180), at(&after, 140, 180));
+    assert!(was[0] > was[2] && now[0] > now[2], "{was:?} and {now:?}");
+    assert!(
+        now[2] / now[0] < was[2] / was[0] - 0.05,
+        "{was:?} and {now:?}"
+    );
+    // The sky between the stars, under Headroom from, is as it was.
+    assert!(close(at(&before, 10, 10), at(&after, 10, 10), 1e-5));
+}
+
 /// Stars a tool took out of H-alpha, reduced with no star stretch: a plane
 /// of reduced stars.
 #[test]

@@ -1369,3 +1369,13 @@
   white a little; a higher Knee changes less of the picture. The canvas,
   exports and PSF Guard's copy of the picture all follow the choice. You
   can set it only in PSF Studio, not on PSF Guard's page for the picture.
+- A Star stretch's **Headroom from** and **Headroom amount** now work in an
+  SDR picture too, and give bright stars more color. Raise **Headroom
+  amount** above 0: each of a star's channels rises above white by its own
+  brightness, and PSF Studio then brings the star back under white with
+  its channels scaled alike. A blue star's blue stays well above its red,
+  where the Star stretch alone draws both near white. Stars brighter than
+  **Headroom from** are changed; lower it to include fainter stars. At 0,
+  the default, stars are stretched as before. Above 0, the stars are
+  worked out again from the whole image when you change the Star stretch,
+  which takes a few seconds.

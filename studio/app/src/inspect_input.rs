@@ -318,18 +318,16 @@ impl Studio {
             .map(|step| step.id)
     }
 
-    /// While the picture is HDR, the Star stretch's sliders for how its
-    /// stars rise above white: Headroom from, the stars' brightness where
-    /// they start to, and Headroom amount, how far toward the picture's
-    /// peak the brightest star goes. None for an SDR picture or with no
-    /// Star stretch.
+    /// The Star stretch's sliders for how its stars rise above white:
+    /// Headroom from, the stars' brightness where they start to, and
+    /// Headroom amount, how far toward the picture's peak the brightest
+    /// star goes. In an SDR picture the stars come back under white with
+    /// their colors kept. None with no Star stretch.
     pub(in super::super) fn star_hdr_sliders(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some((id, _, _)) = self.star_stretch() else {
             return Vec::new();
         };
-        if self.document.headroom.is_none() {
-            return Vec::new();
-        }
+        let hdr = self.document.headroom.is_some();
         let knee = self
             .document
             .hdr_knee
@@ -340,7 +338,7 @@ impl Studio {
         };
         let (from, amount) = crate::studio_model::star_hdr(&settings, f64::from(knee));
         let mut sliders = vec![
-            Self::heading("HDR").into_any_element(),
+            Self::heading("Headroom").into_any_element(),
             self.labelled_slider(
                 format!("Headroom from {from:.2}"),
                 SliderId::StarHeadroomFrom,
@@ -358,7 +356,11 @@ impl Studio {
         ];
         sliders.extend(
             Self::help(
-                "Stars brighter than Headroom from take more light, up to Headroom amount of the picture's headroom at 100%; at 0% the stars end at white. Lower Headroom from to take fainter stars, and more of each star's glow, above white.",
+                if hdr {
+                    "Stars brighter than Headroom from take more light, up to Headroom amount of the picture's headroom at 100%; at 0% the stars end at white. Lower Headroom from to take fainter stars, and more of each star's glow, above white."
+                } else {
+                    "Headroom amount gives bright stars more color. Each of a star's channels rises above white by its own brightness, and PSF Studio then brings the star back under white with its channels scaled alike, so a blue star's blue stays well above its red where the curve alone would draw them both near white. At 0% the stars are stretched as before. Stars brighter than Headroom from are changed; lower it to give fainter stars and more of each star's glow the same color. With Headroom amount above 0% the stars are worked out again from the whole image when a setting changes, which takes a few seconds."
+                },
             )
             .map(IntoElement::into_any_element),
         );

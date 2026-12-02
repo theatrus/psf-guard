@@ -2851,6 +2851,7 @@ mod tests {
                 keep_color: false,
                 reduced_milli: 0,
                 hdr: None,
+                under_white: false,
             },
             bands: vec![0, 1, 2],
             states: Vec::new(),

@@ -1972,36 +1972,26 @@
         {
           "by_ratio": false,
           "decimals": 2,
-          "heading": "HDR",
+          "heading": "Headroom",
           "id": "headroom_from",
           "kind": "slider",
           "label": "Headroom from",
           "max": 0.95,
           "min": 0.1,
           "path": "headroom_from",
-          "shown_when": [
-            {
-              "when": "picture_hdr"
-            }
-          ],
           "signed": false,
           "step": 0.01
         },
         {
           "by_ratio": false,
           "decimals": 2,
-          "heading": "HDR",
+          "heading": "Headroom",
           "id": "headroom_amount",
           "kind": "slider",
           "label": "Headroom amount",
           "max": 1.0,
           "min": 0.0,
           "path": "headroom_amount",
-          "shown_when": [
-            {
-              "when": "picture_hdr"
-            }
-          ],
           "signed": false,
           "step": 0.01
         }

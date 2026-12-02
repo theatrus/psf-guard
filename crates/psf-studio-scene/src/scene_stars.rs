@@ -46,9 +46,14 @@ pub(super) fn stretched_stars_planes(
     let reduced_wanted = reduction
         .map(reduction_milli)
         .is_some_and(|milli| milli > 0);
-    // In an HDR picture the stars may rise above white: from the Star
-    // stretch's Headroom from, by its Headroom amount of the headroom.
-    let hdr = document.headroom.and_then(|headroom| {
+    // The stars may rise above white: from the Star stretch's Headroom
+    // from, by its Headroom amount of the headroom. An SDR picture has no
+    // headroom of its own, so its stars rise by the amount of the headroom
+    // a picture made HDR starts with, and come back under white with their
+    // colors kept (`under_white`).
+    let under_white = document.headroom.is_none();
+    let headroom = document.headroom.unwrap_or(tone_step::DEFAULT_HEADROOM);
+    let hdr = Some(headroom).and_then(|headroom| {
         let StepKind::Operation { settings, .. } = &step.kind else {
             return None;
         };
@@ -124,6 +129,7 @@ pub(super) fn stretched_stars_planes(
             keep_color,
             reduced_milli,
             hdr,
+            under_white: under_white && hdr.is_some(),
         },
         bands: starless.iter().chain(&stars).copied().collect(),
         states: states.clone(),

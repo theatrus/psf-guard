@@ -5198,6 +5198,25 @@ until set, so a picture made before keeps its stars at white. The plane of
 stretched stars carries both in its key (`DerivedKind::StretchedStars::hdr`)
 and its scale is the peak.
 
+**Headroom outside HDR (2026-12-02).** The user asked for the same
+vibrant star color in an SDR picture: "we also want to allow vibrant color
+in stars like blues by giving them headroom". The two settings now show
+under **Headroom** in any picture. An SDR picture has no headroom of its
+own, so its stars rise by Headroom amount times `DEFAULT_HEADROOM` (2
+stops), exactly as in an HDR picture, and the plane then brings them back
+under white (`DerivedKind::StretchedStars::under_white`): the brightest of
+a pixel's stretched channels follows `seiza_compose::roll_off::RollOff`
+from Headroom from, and the pixel's other channels are scaled by the same
+factor. The star curve alone draws a bright star's channels all near
+white. With the headroom each channel rises by its own brightness, so they
+are further apart above white, and the scaling keeps that difference. The
+plane's scale is 1 and nothing in it reaches white.
+
+This is done in the plane and not left to the picture's **Above white**
+roll-off, because a stars layer that blends with Screen is held to the
+picture's peak when it is blended. With Headroom amount above 0 the plane
+holds the stretched stars, so the curve is not drawn live.
+
 A stars input can have a stretch of its own: in the stars input's
 inspector, **Stretch on their own** copies its input's Stretch step for
 `<input>@stars`, and **Follow the input's stretch** removes it again.
