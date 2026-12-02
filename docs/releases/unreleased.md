@@ -1422,7 +1422,9 @@
   numbers. They are Exposure, Midtones, Contrast curve, Saturation, White
   balance, Green reduction and Invert, and, when the picture has the
   inputs they read, Foraxx SHO, Foraxx HOO, Ha into red, and OIII into
-  green and blue. Hold the pointer over a template to read what it does;
+  green and blue. The Exposure and Saturation templates give exactly what
+  those adjustments give, and `l` in an expression is the luminance of
+  the picture beneath the layer. Hold the pointer over a template to read what it does;
   click it to write its expressions in place of the ones shown.
 - A Pixel math layer has **Result**, with two choices. **As computed**,
   the default, leaves each value as the expression gives it. In an HDR

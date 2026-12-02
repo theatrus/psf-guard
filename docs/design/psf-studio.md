@@ -3555,10 +3555,12 @@ role name in other capitals, and by its role name otherwise.
 
 The templates are `PIXEL_MATH_TEMPLATES` in the core crate, each with the
 inputs it names; `Document::pixel_math_templates` lists those a document
-can fill, and a test parses every one. The expressions are plain
-arithmetic on the stretched values, so Exposure and Saturation here are
-not the same curves as the adjustments of those names, which work in
-light.
+can fill, and a test parses every one. The Exposure and Saturation
+templates are those adjustments' own arithmetic: Exposure multiplies by 2
+to the stops, and Saturation moves each channel away from `l`, the
+luminance beneath with the working space's weights, which the user asked
+for ("proper exposure and sat arithmetic"). A render test holds each to
+its adjustment.
 
 Not built: placing the cursor or selecting with the mouse, more than one
 line, and undo within the editor.

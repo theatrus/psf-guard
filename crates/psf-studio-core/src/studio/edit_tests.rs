@@ -354,7 +354,7 @@ fn a_mask_is_written_as_pixel_math() {
 /// is offered only to a document that has them.
 #[test]
 fn pixel_math_templates_read_and_are_offered_for_the_inputs_a_document_has() {
-    use seiza_compose::pixel_math::{Expression, BENEATH, THIS_CHANNEL};
+    use seiza_compose::pixel_math::{Expression, BENEATH, LUMINANCE, THIS_CHANNEL};
     for template in PIXEL_MATH_TEMPLATES {
         let expressions: Vec<&str> = match template.expressions {
             TemplateExpressions::Rgb(expression) => vec![expression],
@@ -367,6 +367,7 @@ fn pixel_math_templates_read_and_are_offered_for_the_inputs_a_document_has() {
             for name in expression.inputs() {
                 if !BENEATH.contains(&name.as_str())
                     && name != THIS_CHANNEL
+                    && name != LUMINANCE
                     && !named.contains(name)
                 {
                     named.push(name.clone());

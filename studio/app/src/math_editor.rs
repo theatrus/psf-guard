@@ -3,7 +3,7 @@
 //! be completed to. The inspector draws it (`inspector.rs`).
 
 use super::MathField;
-use seiza_compose::pixel_math::{spans, SpanKind, BENEATH, FUNCTION_HELP, THIS_CHANNEL};
+use seiza_compose::pixel_math::{spans, SpanKind, BENEATH, FUNCTION_HELP, LUMINANCE, THIS_CHANNEL};
 
 /// A pixel math expression while a person types it.
 #[derive(Clone, Debug, PartialEq)]
@@ -175,7 +175,9 @@ impl MathEdit {
                     if named.contains(&name) {
                         Shown::Named
                     } else if self.has_beneath()
-                        && (BENEATH.contains(&name.as_str()) || name == THIS_CHANNEL)
+                        && (BENEATH.contains(&name.as_str())
+                            || name == THIS_CHANNEL
+                            || name == LUMINANCE)
                     {
                         Shown::Beneath
                     } else if inputs.contains(&name) {
@@ -253,6 +255,7 @@ impl MathEdit {
                 ("r", "red of the picture beneath this layer"),
                 ("g", "green of the picture beneath this layer"),
                 ("b", "blue of the picture beneath this layer"),
+                ("l", "luminance of the picture beneath this layer"),
             ];
             offered.extend(
                 beneath

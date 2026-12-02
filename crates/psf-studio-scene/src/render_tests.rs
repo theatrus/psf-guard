@@ -1013,7 +1013,7 @@ fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
 
     let refused = document.set_pixel_math(id, "red", "nii + r").unwrap_err();
     assert!(
-        refused.starts_with("There is no input `nii`. Write r, g or b"),
+        refused.starts_with("There is no input `nii`. Enter r, g or b"),
         "{refused}"
     );
     assert!(document.set_pixel_math(id, "alpha", "r").is_err());
@@ -1023,6 +1023,48 @@ fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
         bytes(&render(&document, &store, &Place::Final)),
         bytes(&halved)
     );
+}
+
+/// The Exposure and Saturation templates draw what the adjustments of
+/// those names draw, at the same amounts.
+#[test]
+fn the_exposure_and_saturation_templates_match_the_adjustments() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let base = {
+        let mut document = bare(document(&NARROWBAND));
+        stretch_inputs_with(&mut document, "asinh");
+        document
+    };
+    let adjusted = |operation: &str, amount: f64| {
+        let mut document = base.clone();
+        document.add_picture_step(picture_step(operation, json!({ "amount": amount })));
+        render(&document, &store, &Place::Final)
+    };
+    let written = |template: &str| {
+        let mut document = base.clone();
+        let step = picture_step("Pixel math", json!({}));
+        let id = step.id;
+        document.add_picture_step(step);
+        document.use_pixel_math_template(id, template).unwrap();
+        render(&document, &store, &Place::Final)
+    };
+    for (operation, amount) in [("Exposure", 0.5), ("Saturation", 1.4)] {
+        let (adjustment, template) = (adjusted(operation, amount), written(operation));
+        assert!(template.not_drawn.is_empty(), "{:?}", template.not_drawn);
+        assert_ne!(
+            bytes(&adjustment),
+            bytes(&render(&base, &store, &Place::Final))
+        );
+        let widest = adjustment
+            .image
+            .data
+            .iter()
+            .zip(&template.image.data)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(widest < 1e-5, "{operation}: {widest}");
+    }
 }
 
 /// A Pixel math step whose result leaves the picture's range: as computed

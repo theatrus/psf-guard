@@ -331,8 +331,8 @@ pub enum TemplateExpressions {
 pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     PixelMathTemplate {
         name: "Exposure",
-        does: "Multiplies every value by 1.5, which brightens the picture. Change 1.5 to adjust the amount; a number below 1 darkens.",
-        expressions: TemplateExpressions::Rgb("t * 1.5"),
+        does: "Brightens the picture by half a stop, exactly as the Exposure adjustment does at 0.5. Change 0.5 to set the stops; a negative number darkens.",
+        expressions: TemplateExpressions::Rgb("t * 2 ^ 0.5"),
         needs: &[],
     },
     PixelMathTemplate {
@@ -351,10 +351,8 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Saturation",
-        does: "Moves each channel away from the pixel's luminance, which strengthens color. 1.4 gives 40% more; a number below 1 gives less.",
-        expressions: TemplateExpressions::Rgb(
-            "l = 0.2126 * r + 0.7152 * g + 0.0722 * b; l + (t - l) * 1.4",
-        ),
+        does: "Strengthens color exactly as the Saturation adjustment does at 1.4: each channel moves away from the pixel's luminance, l. Change 1.4 to set the amount; a number below 1 weakens color, and 0 gives gray.",
+        expressions: TemplateExpressions::Rgb("max(l + (t - l) * 1.4, 0)"),
         needs: &[],
     },
     PixelMathTemplate {
@@ -1222,20 +1220,23 @@ impl Document {
     /// only the picture beneath and inputs of the document, and no more
     /// inputs than a step reads.
     fn check_pixel_math(&self, settings: &serde_json::Value) -> Result<(), String> {
-        use seiza_compose::pixel_math::{Expression, BENEATH, THIS_CHANNEL};
+        use seiza_compose::pixel_math::{Expression, BENEATH, LUMINANCE, THIS_CHANNEL};
         let channels = self.channels();
         let mut named: Vec<String> = Vec::new();
         for written in pixel_math_expressions(settings) {
             let expression = Expression::parse(&written).map_err(|error| error.to_string())?;
             for name in expression.inputs() {
-                if BENEATH.contains(&name.as_str()) || name == THIS_CHANNEL || named.contains(name)
+                if BENEATH.contains(&name.as_str())
+                    || name == THIS_CHANNEL
+                    || name == LUMINANCE
+                    || named.contains(name)
                 {
                     continue;
                 }
                 if !channels.contains(name) {
                     let known: Vec<&str> = channels.iter().map(String::as_str).collect();
                     return Err(format!(
-                        "There is no input `{name}`. Write r, g or b for the picture beneath, t for the channel being worked out, or one of the inputs: {}.",
+                        "There is no input `{name}`. Enter r, g or b for the picture beneath, t for the current channel, l for the luminance beneath, or one of the inputs: {}.",
                         known.join(", ")
                     ));
                 }
