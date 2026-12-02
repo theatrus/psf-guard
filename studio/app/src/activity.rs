@@ -231,7 +231,7 @@ impl Studio {
         if let Some(task) = &self.range_task {
             let share = task.progress.load(std::sync::atomic::Ordering::Relaxed) / 10;
             busy.push(format!(
-                "measuring a Pixel math layer's result over the whole picture, to rescale it: {share}%"
+                "measuring a Pixel math layer over the whole picture to rescale it: {share}%"
             ));
         }
         // A plane a scene reads that no task has started yet.

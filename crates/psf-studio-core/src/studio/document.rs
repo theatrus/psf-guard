@@ -331,19 +331,19 @@ pub enum TemplateExpressions {
 pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     PixelMathTemplate {
         name: "Exposure",
-        does: "Brightens the picture by a half: change 1.5 to taste, below 1 to darken.",
+        does: "Multiplies every value by 1.5, which brightens the picture. Change 1.5 to adjust the amount; a number below 1 darkens.",
         expressions: TemplateExpressions::Rgb("t * 1.5"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Midtones",
-        does: "Lifts the midtones and keeps black and white: a lower first number lifts more, above 0.5 darkens.",
+        does: "Brightens the midtones and leaves black and white where they are. Lower the first number to brighten more; a number above 0.5 darkens.",
         expressions: TemplateExpressions::Rgb("mtf(0.4, t)"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Contrast curve",
-        does: "An S curve about the middle: darker below a half, brighter above.",
+        does: "Applies an S curve: values below one half become darker, and values above it brighter.",
         expressions: TemplateExpressions::Rgb(
             "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
         ),
@@ -351,7 +351,7 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Saturation",
-        does: "Moves each channel away from the pixel's luminance: 1.4 is 40% more color, below 1 less.",
+        does: "Moves each channel away from the pixel's luminance, which strengthens color. 1.4 gives 40% more; a number below 1 gives less.",
         expressions: TemplateExpressions::Rgb(
             "l = 0.2126 * r + 0.7152 * g + 0.0722 * b; l + (t - l) * 1.4",
         ),
@@ -359,25 +359,25 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "White balance",
-        does: "A gain for each channel: here red up and blue down a tenth, which warms the picture.",
+        does: "Multiplies each channel by its own number. As written, red goes up and blue down by a tenth, which warms the picture.",
         expressions: TemplateExpressions::Split(["r * 1.1", "g", "b * 0.9"]),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Green reduction",
-        does: "Holds green to the brighter of red and blue, which takes a green cast off a narrowband palette.",
+        does: "Limits green to the brighter of red and blue, which removes a green cast from a narrowband palette.",
         expressions: TemplateExpressions::Split(["r", "min(g, max(r, b))", "b"]),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Invert",
-        does: "White becomes black and black white.",
+        does: "Inverts the picture: white becomes black, and black becomes white.",
         expressions: TemplateExpressions::Rgb("~t"),
         needs: &[],
     },
     PixelMathTemplate {
         name: "Foraxx, SHO",
-        does: "The dynamic SHO palette from the inputs alone: red is SII where OIII is strong and Ha elsewhere, green is Ha where Ha and OIII are both strong and OIII elsewhere, blue is OIII.",
+        does: "Builds the dynamic SHO palette from the inputs. Red is SII where OIII is strong and Ha elsewhere. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
         expressions: TemplateExpressions::Split([
             "m = OIII ^ ~OIII; m * SII + ~m * Ha",
             "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
@@ -387,7 +387,7 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Foraxx, HOO",
-        does: "The dynamic HOO palette from the inputs alone: red is Ha, green is Ha where Ha and OIII are both strong and OIII elsewhere, blue is OIII.",
+        does: "Builds the dynamic HOO palette from the inputs. Red is Ha. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
         expressions: TemplateExpressions::Split([
             "Ha",
             "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
@@ -397,13 +397,13 @@ pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
     },
     PixelMathTemplate {
         name: "Ha into red",
-        does: "Red takes H-alpha wherever H-alpha is the brighter, which adds the nebula to a broadband picture.",
+        does: "Sets red to H-alpha wherever H-alpha is brighter, which adds the nebula to a broadband picture.",
         expressions: TemplateExpressions::Split(["max(r, Ha)", "g", "b"]),
         needs: &["ha"],
     },
     PixelMathTemplate {
         name: "OIII into green and blue",
-        does: "Green and blue take OIII wherever OIII is the brighter.",
+        does: "Sets green and blue to OIII wherever OIII is brighter.",
         expressions: TemplateExpressions::Split(["r", "max(g, OIII)", "max(b, OIII)"]),
         needs: &["oiii"],
     },

@@ -1400,15 +1400,21 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- PSF Studio's top bar shows icons where it had words: **Open**, **PSF
+  Guard**, **Fit**, **Fill**, **100%**, **Second window**, **View
+  stretch** and **HDR**. Each button does what it did. Hold the pointer
+  over an icon to read its name and what it does; a screen reader reads
+  the same name.
 - Pixel math in PSF Studio, for a mask and for a Pixel math layer, is now
   written in an editor. Click an expression to edit it. The text is
   colored by what each part is: numbers, inputs, `r`, `g`, `b` and `t`,
   functions, and in red any name or character the expression cannot use.
   The left and right arrows, Home and End move the cursor, and Backspace
   and Delete remove text at it. While you type a name, the editor lists
-  the functions and inputs that start with it, each with what it gives;
-  Tab takes the one marked, the up and down arrows mark another, and a
-  click takes any. Return applies the expression and Esc cancels. An
+  the functions and inputs that start with it, each with a short
+  description. Press Tab to accept the highlighted suggestion, the up and
+  down arrows to highlight another, or click any suggestion. Press Return
+  to apply the expression, or Esc to cancel. An
   expression is still one line, with `;` between its parts, and the mouse
   does not place the cursor or select text yet.
 - A Pixel math layer has **Templates**: expressions to start from, most of

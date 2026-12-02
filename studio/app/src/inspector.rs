@@ -726,7 +726,7 @@ impl Studio {
             MathField::Mask(id),
             "mask-math",
             mask.pixel_math(),
-            Some("The mask is this expression of the inputs, from 0 to 1, worked out at each pixel before Reach and Smoothing. Write an input by its name, such as Ha or OIII; ~x is 1 - x and ^ is a power. min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of it a name. A mask reads four inputs at most."),
+            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it first with name = ...; and then enter the name. A mask can read up to four inputs."),
             cx,
         )
     }
@@ -796,7 +796,7 @@ impl Studio {
                         })),
                 )
                 .children(help.and_then(|help| {
-                    Self::help(format!("Click the expression to change it. {help}"))
+                    Self::help(format!("Click the expression to edit it. {help}"))
                 }));
         };
         let label = |input: &str| channel_label(input);
@@ -928,7 +928,7 @@ impl Studio {
                     .child(problem)
             }))
             .child(Self::note(
-                "Return applies, Esc cancels, Tab takes the name offered".to_string(),
+                "Press Return to apply or Esc to cancel. Press Tab to accept the highlighted suggestion.".to_string(),
             ))
             .children(help.and_then(Self::help))
     }
@@ -1001,7 +1001,7 @@ impl Studio {
                 },
             )))
             .children(Self::help(
-                "A template writes its expressions in place of the ones shown, most of them what another adjustment does, written out so you can change it. Hold the pointer over one to read what it does.",
+                "Click a template to replace the expressions shown with its own. Most templates reproduce another adjustment as an expression, so you can change its numbers. Hold the pointer over a template to see what it does.",
             ));
         let rescales = crate::studio_model::pixel_math_rescales(&settings);
         let result = move |this: &mut Self, rescale: bool| {
@@ -1021,10 +1021,10 @@ impl Studio {
                     })),
             )
             .children(Self::help(
-                "As computed leaves each value as the expression gives it: in an HDR picture a value above white is in the headroom, and what is above the picture's peak, or white in an SDR picture, is cut there when the picture ends. Rescale brings a result that leaves that range back into it in proportion: PSF Studio measures the lowest and highest value the expressions give over the whole picture, which takes a few seconds after each change to this layer or to what is beneath it, and the canvas shows the result as computed until then. A result already within the range is not changed.",
+                "As computed keeps each value the expression produces. In an HDR picture, values above white use the headroom. PSF Studio clips values above the picture's peak (white in an SDR picture) when it finishes the picture. Rescale scales a result that goes outside that range back into it, in proportion. To do this, PSF Studio measures the lowest and highest values over the whole picture. The measurement takes a few seconds after each change to this layer or to the layers beneath it, and the canvas shows the unscaled result until the measurement finishes. Rescale does not change a result that is already within the range.",
             ));
         block.children(Self::help(
-            "One for RGB runs one expression for each of red, green and blue, in which t is that channel of the picture beneath this step; Split has an expression for each channel. Each keeps what you wrote in it. r, g and b are the picture beneath the step. An input by its name, such as Ha or OIII, is that input as its own Stretch step leaves it, wherever its layers are. ~x is 1 - x and ^ is a power; min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of an expression a name. The step reads four inputs at most. Its opacity and its mask limit it as they limit any adjustment. Click an expression to change it.",
+            "Choose One for RGB to enter one expression that PSF Studio applies to red, green and blue in turn; in it, t is the current channel of the picture beneath this layer. Choose Split to enter a separate expression for each channel. PSF Studio keeps what you entered in both. r, g and b are the red, green and blue of the picture beneath this layer. An input name, such as Ha or OIII, is that input after its own Stretch step, wherever its layers are. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it first with name = ...; and then enter the name. A layer can read up to four inputs. Opacity and masks limit this layer as they limit any adjustment. Click an expression to edit it.",
         ))
     }
 
@@ -1134,7 +1134,7 @@ impl Studio {
             .child(Self::heading("Inputs"))
             .child(wrap().children(inputs))
             .children(Self::help(
-                "Each input is read as its own Stretch step leaves it, so the mask follows the inputs. Choosing inputs here, or a shape, writes the pixel math again as their product.",
+                "The mask reads each input after its own Stretch step, so the mask follows the inputs. If you choose inputs or a shape here, PSF Studio replaces the pixel math with the product of those inputs.",
             ))
             .child(Self::heading("Shape"))
             .child(

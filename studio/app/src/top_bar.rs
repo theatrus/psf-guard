@@ -470,16 +470,13 @@ impl Studio {
         bar.push(
             // Settings covers the start page, so Open is lit only while the
             // start page is the one in front.
-            Self::button(
-                "Open",
+            icon_button(
                 "open-files",
-                self.start_shown() && !self.settings_shown(),
+                icons::OPEN,
+                Look::Toggle(self.start_shown() && !self.settings_shown()),
+                "Open",
+                "Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again.",
             )
-            .flex_none()
-                .tooltip(tip(
-                    "Open",
-                    "Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again.",
-                ))
                 .on_click(cx.listener(|this, _, _, cx| {
                     // From Settings, Open goes to the start page.
                     let shown = this.start_shown() && !this.settings_shown();
@@ -489,13 +486,13 @@ impl Studio {
                 .into_any_element(),
         );
         bar.push(
-            Self::button("PSF Guard", "open-server", self.servers.open)
-                .flex_none()
-                .whitespace_nowrap()
-                .tooltip(tip(
-                    "PSF Guard",
-                    "Shows the PSF Guard servers Studio is connected to, with their targets and the pictures saved on them.",
-                ))
+            icon_button(
+                "open-server",
+                icons::SERVER,
+                Look::Toggle(self.servers.open),
+                "PSF Guard",
+                "Shows the PSF Guard servers Studio is connected to, with their targets and the pictures saved on them.",
+            )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_server_panel(window, cx);
                     cx.notify();
@@ -574,36 +571,45 @@ impl Studio {
         bar.push(
             Self::segmented()
                 .flex_none()
-                .child(
-                    Self::act("Fit", "zoom-fit", fit, cx, |this| this.zoom_fit()).tooltip(tip(
-                        "Fit",
-                        "Shows the whole picture in its pane. Z goes between this and the zoom you chose last.",
-                    )),
-                )
-                .child(
-                    Self::act("Fill", "zoom-fill", fill, cx, |this| this.zoom_fill()).tooltip(
-                        tip(
-                            "Fill",
-                            "Fills the pane with the picture: its longer side runs past the pane's edges. Z then goes between this and the zoom you chose last.",
-                        ),
-                    ),
-                )
-                .child(
-                    Self::act("100%", "zoom-100", hundred, cx, |this| this.zoom_to(1.0)).tooltip(
-                        tip(
-                            "100%",
-                            "Draws one pixel of the picture on one pixel of the screen. Command-Option-0. Command-= zooms in and Command-minus zooms out.",
-                        ),
-                    ),
-                )
+                .child(Self::icon_act(
+                    "zoom-fit",
+                    icons::ZOOM_FIT,
+                    Look::Mode(fit),
+                    "Fit",
+                    "Shows the whole picture in its pane. Z goes between this and the zoom you chose last.",
+                    cx,
+                    |this| this.zoom_fit(),
+                ))
+                .child(Self::icon_act(
+                    "zoom-fill",
+                    icons::ZOOM_FILL,
+                    Look::Mode(fill),
+                    "Fill",
+                    "Fills the pane with the picture: its longer side runs past the pane's edges. Z then goes between this and the zoom you chose last.",
+                    cx,
+                    |this| this.zoom_fill(),
+                ))
+                .child(Self::icon_act(
+                    "zoom-100",
+                    icons::ZOOM_ACTUAL,
+                    Look::Mode(hundred),
+                    "100%",
+                    "Draws one pixel of the picture on one pixel of the screen. Command-Option-0. Command-= zooms in and Command-minus zooms out.",
+                    cx,
+                    |this| this.zoom_to(1.0),
+                ))
                 .into_any_element(),
         );
         // A second canvas of the picture, for a second display.
         #[cfg(target_os = "macos")]
         bar.push(
-            Self::button("Second window", "second-window", self.second.open())
-                .flex_none()
-                .whitespace_nowrap()
+            icon_button(
+                "second-window",
+                icons::SECOND_WINDOW,
+                Look::Toggle(self.second.open()),
+                "Second window",
+                "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. F11.",
+            )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.second.open() {
                         this.close_second_window(cx);
@@ -613,28 +619,20 @@ impl Studio {
                     cx.stop_propagation();
                     cx.notify();
                 }))
-                .tooltip(tip(
-                    "Second window",
-                    "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. F11.",
-                ))
                 .into_any_element(),
         );
         bar.push(
-            Self::act(
-                "View stretch",
+            Self::icon_act(
                 "view-stretch",
-                self.view_stretch_open,
+                icons::STRETCH,
+                Look::Toggle(self.view_stretch_open),
+                "View stretch",
+                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture.",
                 cx,
                 |this| this.view_stretch_open = !this.view_stretch_open,
             )
-            .flex_none()
             .relative()
-            .whitespace_nowrap()
             .child(self.view_stretch_anchor())
-            .tooltip(tip(
-                "View stretch",
-                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture.",
-            ))
             .into_any_element(),
         );
 
@@ -642,22 +640,18 @@ impl Studio {
         // in the bar, wherever the work is.
         bar.push(separator().into_any_element());
         bar.push(
-            Self::act(
-                "HDR",
+            Self::icon_act(
                 "toolbar-hdr",
-                self.document.headroom.is_some(),
+                icons::HDR,
+                Look::Toggle(self.document.headroom.is_some()),
+                "HDR",
+                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white.",
                 cx,
                 |this| {
                     let on = this.document.headroom.is_none();
                     this.set_hdr(on);
                 },
             )
-            .flex_none()
-            .whitespace_nowrap()
-            .tooltip(tip(
-                "HDR",
-                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white.",
-            ))
             .into_any_element(),
         );
         // An HDR picture on a canvas that cannot show it brighter than

@@ -249,10 +249,10 @@ impl MathEdit {
         let mut offered: Vec<Completion> = Vec::new();
         if self.has_beneath() {
             let beneath = [
-                ("t", "the channel being worked out, beneath this layer"),
-                ("r", "red beneath this layer"),
-                ("g", "green beneath this layer"),
-                ("b", "blue beneath this layer"),
+                ("t", "the current channel of the picture beneath this layer"),
+                ("r", "red of the picture beneath this layer"),
+                ("g", "green of the picture beneath this layer"),
+                ("b", "blue of the picture beneath this layer"),
             ];
             offered.extend(
                 beneath
@@ -281,7 +281,7 @@ impl MathEdit {
                     Completion {
                         shown: insert.clone(),
                         insert,
-                        note: format!("the input {read}, as stretched"),
+                        note: format!("the {read} input, after its stretch"),
                     }
                 }),
         );
