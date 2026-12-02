@@ -10,6 +10,7 @@
 //! a layer, a group and the stack ([`super::StepScope`]).
 
 use super::flow::{flow_operations as op, is_tool_step};
+use super::input_name::numbered;
 use super::InputName;
 use super::{Document, StageKind, StepKind, StepRecord, StudioError, ADJUSTMENT_NAMES};
 use crate::image_steps::Accepts;
@@ -44,16 +45,18 @@ pub fn stack_groups() -> impl Iterator<Item = (&'static str, &'static [&'static 
 }
 
 /// The inputs of the group named `band`, such as `red`, `green` and `blue`
-/// for `rgb`, or their stars for `rgb@stars`. `None` when `band` names no
-/// group.
+/// for `rgb`, or their stars for `rgb@stars`. A numbered group is a
+/// further set of stacks: `red.2`, `green.2` and `blue.2` for `rgb.2`.
+/// `None` when `band` names no group.
 pub fn input_group_members(band: &str) -> Option<Vec<String>> {
-    let (group, suffix) = band.stack_and_suffix();
+    let (_, suffix) = band.stack_and_suffix();
+    let (group, number) = band.role_and_number();
     stack_groups()
         .find(|(name, _)| *name == group)
         .map(|(_, members)| {
             members
                 .iter()
-                .map(|member| format!("{member}{suffix}"))
+                .map(|member| format!("{}{suffix}", numbered(member, number)))
                 .collect()
         })
 }
@@ -62,9 +65,10 @@ pub fn input_group_members(band: &str) -> Option<Vec<String>> {
 /// inputs: a group of stacks for a stack, and for an input a tool made from
 /// a stack, the group of the inputs made the same way from that group.
 pub fn input_group_of(channel: &str) -> Option<(String, Vec<String>)> {
-    let (input, suffix) = channel.stack_and_suffix();
-    let (group, _) = stack_groups().find(|(_, members)| members.contains(&input))?;
-    let band = format!("{group}{suffix}");
+    let (_, suffix) = channel.stack_and_suffix();
+    let (role, number) = channel.role_and_number();
+    let (group, _) = stack_groups().find(|(_, members)| members.contains(&role))?;
+    let band = format!("{}{suffix}", numbered(group, number));
     let members = input_group_members(&band)?;
     Some((band, members))
 }
@@ -374,5 +378,30 @@ fn scope_words(scope: &InputScope) -> String {
         InputScope::Input(input) => super::channel_label(input),
         InputScope::Group(group) => group.clone(),
         InputScope::Every => "every input".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A further set of stacks is a group of its own, named by its number.
+    #[test]
+    fn numbered_stacks_group_with_their_own_set() {
+        assert_eq!(
+            input_group_members("rgb.2").unwrap(),
+            ["red.2", "green.2", "blue.2"]
+        );
+        assert_eq!(
+            input_group_members("lines.2@stars").unwrap(),
+            ["sii.2@stars", "ha.2@stars", "oiii.2@stars"]
+        );
+        assert_eq!(
+            input_group_of("ha.2@line").unwrap().0,
+            "lines.2@line".to_string()
+        );
+        assert_eq!(input_group_of("red").unwrap().0, "rgb".to_string());
+        assert!(is_input_group("rgb.2") && !is_input_group("red.2"));
+        assert_eq!(input_group_of("luminance.2"), None);
     }
 }

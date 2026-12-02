@@ -100,7 +100,7 @@ pub use flow::{
     stars_follow_star_stretch, stars_layer, step_channel, stretched_channel, tool_of,
     tool_operation, tool_step, SHIFTED_PASS_KEY, STARS_SHOWN_KEY, TOOL_PROVIDERS,
 };
-pub use input_name::{made_input, InputName, Made};
+pub use input_name::{made_input, numbered, InputName, Made};
 pub(crate) use input_scope::InputScope;
 pub use input_scope::{
     input_group_members, input_group_of, is_input_adjustment, is_input_group, stack_groups,

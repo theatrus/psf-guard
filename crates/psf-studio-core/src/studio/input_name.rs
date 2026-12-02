@@ -6,6 +6,14 @@
 //! `ha@line` is H-alpha with its continuum subtracted. A group of inputs is
 //! named the same way, from its group of stacks: `rgb@stars`.
 //!
+//! A picture can have several stacks of one channel, such as an H-alpha
+//! stack of 60 s frames and one of 300 s frames. The first is named by its
+//! role alone, `ha`, and each further one by its role and its number among
+//! them: `ha.2`, `ha.3`. The stacks with one number are a set: `red.2`,
+//! `green.2` and `blue.2` are the group `rgb.2`, as `red`, `green` and
+//! `blue` are `rgb`. What a tool makes from a numbered stack is named the
+//! same way: `ha.2@stars`.
+//!
 //! Code asks these questions through [`InputName`] and never reads a
 //! name's suffix itself, so an input made a new way is added here once.
 
@@ -77,6 +85,29 @@ pub trait InputName {
     /// how it was made, empty for a stack.
     fn stack_and_suffix(&self) -> (&str, &'static str);
 
+    /// The stack's role and its number among the stacks of that role:
+    /// `("ha", 1)` for `ha` and for `ha@stars`, `("ha", 2)` for `ha.2` and
+    /// for `ha.2@line`. For a group of stacks, the group's name and the
+    /// number of its set: `("rgb", 2)` for `rgb.2@stars`. A number that
+    /// does not read as one from 2 up is part of the name.
+    fn role_and_number(&self) -> (&str, u32) {
+        let stack = self.stack();
+        match stack.rsplit_once('.') {
+            Some((role, number)) if !role.is_empty() => match number.parse::<u32>() {
+                // No name is written with a 1, or with a number that does
+                // not round-trip, such as `ha.02`.
+                Ok(parsed) if parsed >= 2 && parsed.to_string() == number => (role, parsed),
+                _ => (stack, 1),
+            },
+            _ => (stack, 1),
+        }
+    }
+
+    /// The stack's role, without its number: `ha` for `ha.2@stars`.
+    fn role(&self) -> &str {
+        self.role_and_number().0
+    }
+
     /// Whether the name is an input's: a stack, or an input made from one.
     /// A store names its other planes after an input too, such as an
     /// input's state after a step; those are no inputs.
@@ -113,6 +144,17 @@ impl InputName for str {
     }
 }
 
+/// The name of stack `number` of the channel `role`, counted from 1: the
+/// role alone for the first, and the role with the number for the others.
+/// A group's set is named the same way from the group's name.
+pub fn numbered(role: &str, number: u32) -> String {
+    if number <= 1 {
+        role.to_string()
+    } else {
+        format!("{role}.{number}")
+    }
+}
+
 /// The name of the input `made` from the stack `stack`.
 pub fn made_input(stack: &str, made: Made) -> String {
     format!("{stack}{}", made.suffix())
@@ -138,6 +180,22 @@ mod tests {
         assert!(!"ha@3f2a".is_input() && !"ha@3f2a@stars".is_input());
         assert!("ha".is_stack() && !"ha@stars".is_stack());
         assert_eq!("ha@stars@3f2a".stack(), "ha");
+        // A further stack of a channel carries its number.
+        assert_eq!("ha".role_and_number(), ("ha", 1));
+        assert_eq!("ha.2".role_and_number(), ("ha", 2));
+        assert_eq!("ha.2@stars".role_and_number(), ("ha", 2));
+        assert_eq!("rgb.3@stars".role_and_number(), ("rgb", 3));
+        assert_eq!("ha.2@line".stack(), "ha.2");
+        assert_eq!("ha.2@line".role(), "ha");
+        assert_eq!("ha.2@line".line_of(), Some("ha.2"));
+        assert!("ha.2".is_stack() && "ha.2@stars".is_input());
+        // Only a number from 2 up, written plainly, is one.
+        assert_eq!("ha.1".role_and_number(), ("ha.1", 1));
+        assert_eq!("ha.02".role_and_number(), ("ha.02", 1));
+        assert_eq!("ha.x".role_and_number(), ("ha.x", 1));
+        assert_eq!(numbered("ha", 1), "ha");
+        assert_eq!(numbered("ha", 2), "ha.2");
+        assert_eq!(numbered("rgb", 2), "rgb.2");
         // Through a String or a reference to one.
         let owned = String::from("red@stars");
         let borrowed: &String = &owned;
