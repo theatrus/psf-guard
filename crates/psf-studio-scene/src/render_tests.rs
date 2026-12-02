@@ -242,7 +242,7 @@ const PLACES: [(usize, usize); 4] = [(10, 10), (350, 300), (300, 250), (141, 181
 /// stretch resolved from every pixel of the band.
 #[test]
 fn an_input_stretch_is_resolved_from_the_whole_band() {
-    use seiza_stretch::{StretchAnalysis, StretchConfig};
+    use seiza_stretch::{SampleDomain, SampleNormalization, StretchAnalysis, StretchConfig};
     let folder = tempfile::tempdir().unwrap();
     let store = narrowband_store(folder.path());
     let mut document = bare(document(&NARROWBAND));
@@ -254,11 +254,12 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     assert_eq!((rendered.image.width, rendered.image.height), SIZE);
     // The same stretch, resolved by Seiza from the band's samples.
     let samples = ha_samples();
-    // The range ends at the band's brightest sample, so no sample is above
-    // the stretch's white.
-    let domain = psf_studio_core::color::stretch_range(&samples, 1, None).unwrap();
+    let domain = SampleDomain::PhysicalLinear {
+        normalization: SampleNormalization::default(),
+    }
+    .resolve(&samples, 1)
+    .unwrap();
     let unit = domain.apply(&samples, 1).unwrap();
-    assert!(unit.iter().all(|sample| *sample <= 1.0));
     let analysis = StretchAnalysis::analyze(&unit, 1, 300_000).unwrap();
     let plan = StretchConfig {
         model: serde_json::from_value(crate::scene::new_stretch("auto-mtf")).unwrap(),
@@ -268,14 +269,28 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     .resolve(&analysis)
     .unwrap();
     let curve = plan.curves()[0];
+    // Below the knee the picture is Seiza's curve. Above it the curve rolls
+    // off to white at the band's brightest sample, so the picture is no
+    // brighter than the curve and no darker than the knee.
+    let knee = crate::tone_step::DEFAULT_HDR_KNEE;
+    let mut above = 0;
     for (x, y) in PLACES {
         let expected = curve.map(unit[y * SIZE.0 + x]).min(1.0);
-        assert!(
-            close(at(&rendered, x, y), [expected; 3], 1e-5),
-            "{x},{y}: {:?} and {expected}",
-            at(&rendered, x, y)
-        );
+        let drawn = at(&rendered, x, y);
+        if expected < knee {
+            assert!(
+                close(drawn, [expected; 3], 1e-5),
+                "{x},{y}: {drawn:?} and {expected}"
+            );
+        } else {
+            above += 1;
+            assert!(
+                drawn[0] <= expected + 1e-5 && drawn[0] >= knee - 1e-3,
+                "{x},{y}: {drawn:?} and {expected}"
+            );
+        }
     }
+    assert!(above > 0, "a place above the knee is compared");
 }
 
 /// Red, green and blue that color calibration balanced share one layered
@@ -299,7 +314,7 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     assert!(nebula
         .iter()
         .zip(sky)
-        .all(|(nebula, sky)| *nebula > sky + 0.1));
+        .all(|(nebula, sky)| *nebula > sky + 0.15));
     // As this build renders it, kept so a change shows.
     for ((x, y), expected) in PLACES.into_iter().zip(LAYERED_RGB) {
         assert!(
@@ -313,10 +328,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
-    [0.04824647, 0.035717107, 0.021571904],
-    [0.43780294, 0.36745697, 0.14384638],
-    [0.44451922, 0.22632624, 0.2299778],
-    [0.9546208, 0.87199056, 0.59649706],
+    [0.04150694, 0.030727798, 0.018558534],
+    [0.64601654, 0.5422149, 0.21225792],
+    [0.5463868, 0.27819192, 0.28268027],
+    [0.9418493, 0.8194356, 0.5585557],
 ];
 
 /// The red light within 8 pixels of the star at 140, 180.
@@ -413,6 +428,14 @@ fn the_star_stretch_takes_stars_into_the_headroom() {
         .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
         .unwrap()
         .id;
+    // Highlights not preserved, so the brightest star is at white and the
+    // headroom's gain on it can be read.
+    let mut settings = match &document.step(step).unwrap().1.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => unreachable!(),
+    };
+    settings[crate::studio_model::STAR_PRESERVE_HIGHLIGHTS] = 0.0.into();
+    assert!(document.set_step_settings(step, settings));
     // The red stars alone, each layer tinted as it is in the picture.
     let red_stars = document
         .layers()
@@ -645,10 +668,10 @@ fn a_narrowband_balance_is_resolved_and_drawn() {
 
 /// [`a_narrowband_balance_is_resolved_and_drawn`]'s picture at [`PLACES`].
 const BALANCED: [[f32; 3]; 4] = [
-    [0.080594294, 0.046667807, 0.044529926],
-    [0.5668452, 0.74121463, 0.7533901],
-    [0.5036241, 0.5029487, 0.5035138],
-    [0.9399732, 0.9723922, 0.9756661],
+    [0.07066653, 0.03742256, 0.035317637],
+    [0.8193198, 0.9406694, 0.9496569],
+    [0.72849846, 0.60424566, 0.5969404],
+    [0.9771442, 0.99230915, 0.9944911],
 ];
 
 /// A layer's painted mask and a heal of the picture, both already in the
@@ -1973,11 +1996,11 @@ fn an_input_takes_a_step_that_works_on_the_whole_image() {
 }
 
 /// An adjustment of a group of inputs set to work on them combined is
-/// drawn once on a group of layers that shows all of that group's inputs,
-/// on what they make together, so a color step works on the color image:
-/// Saturation of red, green and blue at its highest deepens the picture's
-/// color there. With the layers in no group it is drawn on each input
-/// alone, one tinted channel at a time, which deepens the color less.
+/// drawn once on a group of layers that shows all of that group's inputs, on what they make together, so a
+/// color step works on the color image: Saturation of red, green and blue
+/// at its highest deepens the picture's color there. With the layers in no
+/// group it is drawn on each input alone, one tinted channel at a time,
+/// which does not deepen the picture's color.
 #[test]
 fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
     use crate::studio_model::{InHand, StepTarget};
@@ -2050,7 +2073,7 @@ fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
     assert!((spread(&split) - alone).abs() < 1e-4);
     assert!(before > 0.02, "the sky has a color: {before}");
     assert!(together > before * 1.3, "{together} and {before}");
-    assert!(together > alone + 0.02, "{together} and {alone}");
+    assert!(alone < before, "{alone} and {before}");
 }
 
 /// A group of layers that shows red, green and blue can be stretched after

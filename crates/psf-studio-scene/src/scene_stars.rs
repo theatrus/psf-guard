@@ -90,18 +90,38 @@ pub(super) fn stretched_stars_planes(
         })
         .chain(stars.iter().map(|_| BandState::default()))
         .collect();
+    // Keeping each star's color takes every channel of the star at a pixel,
+    // which a band's curve on the canvas does not have. One input alone has
+    // no other channel to keep in proportion.
+    let keep_color = members.len() > 1
+        && match &step.kind {
+            StepKind::Operation { settings, .. } => crate::studio_model::star_keeps_color(settings),
+            _ => false,
+        };
     // Drawn live: the plane holds the stars before the curve, which an
     // amount of 0 leaves as they are.
-    let live = !reduced_wanted && hdr.is_none();
-    let amount_milli = if live {
-        0
+    let live = !reduced_wanted && hdr.is_none() && !keep_color;
+    let preserve = match &step.kind {
+        StepKind::Operation { settings, .. } => {
+            crate::studio_model::star_preserve_highlights(settings)
+        }
+        _ => crate::studio_model::STAR_PRESERVE_HIGHLIGHTS_DEFAULT,
+    };
+    // Drawn live, the plane holds the stars before the whole curve.
+    let (amount_milli, preserve_milli) = if live {
+        (0, 0)
     } else {
-        (strength * 1000.0).round() as u32
+        (
+            (strength * 1000.0).round() as u32,
+            (preserve * 1000.0).round() as u32,
+        )
     };
     let key = |reduced_milli: u32| DerivedKey {
         kind: DerivedKind::StretchedStars {
             pick,
             amount_milli,
+            preserve_milli,
+            keep_color,
             reduced_milli,
             hdr,
         },
@@ -135,23 +155,20 @@ pub(super) fn stretched_stars_planes(
     Some(StarPlanes {
         plane,
         reduced,
-        live: live.then(|| star_transfer(strength)),
+        live: live.then(|| star_transfer(strength, preserve)),
     })
 }
 
-/// The Star stretch's curve at `amount` as a transfer of the plane of stars
-/// before the curve: Seiza's RGB star stretch, the midtones transfer
-/// function `g x / (1 + (g − 1) x)` with `g = 3^amount`, which is the MTF
-/// curve with its midtones at `1 / (1 + g)`.
-pub(super) fn star_transfer(amount: f32) -> Transfer {
-    let gain = 3.0_f64.powf(f64::from(amount));
-    Transfer::of([seiza_compose::picture::TransferStage::Curve(
-        seiza_stretch::ResolvedCurve::Mtf {
-            shadows: 0.0,
-            midtone: 1.0 / (1.0 + gain),
-            highlights: 1.0,
-        },
-    )])
+/// The Star stretch's curve at `amount`, with its highlights preserved by
+/// `preserve`, as a transfer of the plane of stars before the curve: see
+/// [`crate::derived::star_sdr_curve`].
+pub(super) fn star_transfer(amount: f32, preserve: f64) -> Transfer {
+    use seiza_compose::picture::TransferStage;
+    let (curve, tail) = crate::derived::star_sdr_curve(f64::from(amount), preserve);
+    Transfer::of([match tail {
+        Some(tail) => TransferStage::TailedCurve { curve, tail },
+        None => TransferStage::Curve(curve),
+    }])
 }
 
 /// A star reduction in thousandths.

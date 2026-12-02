@@ -3307,30 +3307,85 @@ for a numbered input, such as "Ha (60 s)", in the tree; and a faster
 preparation that does not prepare the first set's channels again for
 each further set.
 
-### Where a stretch's range ends (2026-12-01)
+### Above a stretch's white (2026-12-02)
 
 A stack holds physical values, and a stretch works on values from 0 to 1.
-`color::stretch_range` maps one onto the other for both paths that stretch
-an input: the canvas (`BandStretch::analyse`) and the planes stretched
-while a store is prepared (`stretch_for_display`). Black is at the 0.1st
-percentile, as Seiza resolves it. White is at the brightest sample.
+Seiza's default range puts 1 at the 99.9th percentile, so one pixel in a
+thousand is above it: the cores of stars and of a bright nebula. On six
+real stacks of 61 megapixels that was about 61,000 pixels of each channel,
+at up to 156 times the white, and between 2 and 6,447 of them were
+saturated. Outside HDR a stretch ended at 1, so all of them were drawn as
+white and no later step could bring them back.
 
-White used to be at Seiza's default, the 99.9th percentile. On six real
-stacks of 61 megapixels that left about 61,000 pixels of each channel above
-1, at up to 156 times the white, and between 2 and 6,447 of them were
-saturated. Outside HDR a stretch is followed by a clamp to 1, so all of
-them were drawn as white and no later step could bring them back.
+The range stays where it was, so a curve means what it did. What changed
+is what happens above the picture's Knee. Outside HDR the first stretch of
+an input now continues as Seiza's tail with no headroom: a roll-off that
+reaches white at the band's brightest sample. In an HDR picture the same
+tail reaches the top of the headroom, as before.
 
-The canvas takes the brightest sample from the scale its tiles are divided
-by, which bands stretched together share. `stretch_for_display` reads the
-whole image and takes its brightest finite sample.
+- **The canvas** (`BandStretch::transfer_noting`) draws the first stretch
+  as a `TailedCurve` whether or not the picture is HDR. The tail's white is
+  the scale the band's tiles are divided by, which bands stretched together
+  share. A generalized hyperbolic stretch's own HDR settings are left out
+  of the roll-off: they have no sliders outside HDR.
+- **Layered stretches.** The HDR layered stretch runs with no headroom, in
+  a store's stretched planes and in PSF Guard's previews
+  (`StackStretchRequest::config`). Seiza ended its tail at the brightest
+  large structure, measured at a quarter of the resolution, which star
+  cores are far above; theatrus/seiza#546 ends it at the brightest sample.
+  The plain layered stretch runs as the HDR one without core compression,
+  unless it compresses star cores itself, which the HDR one cannot do.
+- **The turn.** With no headroom the tail turns from the curve's slope to
+  its own within `seiza_stretch::ROLL_OFF_RELAX`, a quarter of a
+  natural-log unit, and under a steep curve within less. At Seiza's
+  default of 1 the tail was within a ten-thousandth of white for nearly
+  every pixel above the range's white.
 
-An automatic stretch puts the background where it did. What is above the
-old white now takes the top of the curve, so bright nebulosity is dimmer
-than it was. Settings a person gave as numbers in the 0 to 1 range, such as
-a midtones stretch's points, mean other brightnesses than before.
-`SCENE_VERSION` went to 2 with this, and a store that keeps stretched
-planes has another key, so both are made again.
+On the real OIII stack, the default stretch alone: the median and 99th
+percentile of the nebula's core are unchanged (0.249 and 0.442), and the
+pixels at 0.9999 or above fall from 55,610 to 3.
+
+`SCENE_VERSION` went to 2 and `seiza_stretch::OUTPUT_VERSION` to 0.7.0 with
+this, and a store that keeps stretched planes has another key, so pictures,
+previews and those planes are made again.
+
+**Still open.** A second or later stretch of a chain, and a layered stretch
+that compresses star cores, end at 1 as before.
+
+### The Star stretch's Preserve highlights (2026-12-02)
+
+Seiza's star stretch, `g x / (1 + (g − 1) x)` with `g = 3^amount`, is run
+on each channel. At the starting amount of 5 a star a tenth as bright as
+the brightest is at 0.96 in every channel, so every bright star was white.
+
+`preserve_highlights`, from 0 to 1 and 0.5 when a step does not give it,
+keeps the curve up to a knee at `0.95 − 0.65 · preserve` of white and
+rolls off above it to white at the brightest star
+(`derived::star_sdr_curve`, the same tail with no headroom). At 0.5 a star
+a tenth as bright as the brightest is at about 0.8. It is one curve per
+channel, so it is drawn live on the canvas like the amount, and the plane
+of stretched stars that Star reduction and the HDR boost read holds it too.
+
+The curve is still run on each channel. It keeps the channels' difference
+in a core, and it flattens a bright star's glow toward gray at a high
+setting. Keeping a star's hue exactly would take the curve on the
+brightest channel and the same gain on the others, which needs a canvas
+stage Seiza does not have.
+
+### Clipped star cores after color calibration (2026-12-02)
+
+A star's core clips in the frames, at a different level in each channel
+once the stack scales them, and color calibration's gains tint it. PSF
+Guard rendered those pixels neutral (`seiza_compose::neutralize_clipped`),
+which made every star bright enough to clip white in the middle.
+`calibration::recolor_clipped` now gives each clipped pixel the color of
+the unclipped light around it (`seiza_compose::recolor_clipped`,
+theatrus/seiza#546), and `STACK_COLOR_CACHE_VERSION` went to 18, so PSF
+Guard's color previews are made again.
+
+PSF Studio's own Color calibration step does not read the clipping maps
+yet: it measures gains and applies them, so a clipped core keeps the tint
+the gains give it.
 
 ### The second window (2026-12-01, macOS)
 

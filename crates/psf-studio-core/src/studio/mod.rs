@@ -74,12 +74,14 @@ pub use controls::{
     addable_picture_steps, amount_key, amount_range, control_label, control_schema, control_value,
     ghs_hdr_value, is_hdr_setting, is_layered_stretch, keep_stretch_valid, layer_controls,
     opacity_control, picture_controls, range_mask_controls, set_control, shown_controls, star_hdr,
-    step_control_label, step_controls, stretch_settings, Choice, Control, ControlContext,
-    ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES,
-    CORE_SCALE, CORE_THRESHOLD, CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE,
-    DEFAULT_HEADROOM, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
-    HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER,
-    RANGE_TOP_POSITION, SPLIT_LABELS, STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM, STRETCHES,
+    star_keeps_color, star_preserve_highlights, step_control_label, step_controls,
+    stretch_settings, Choice, Control, ControlContext, ControlKind, Shown, StepControls,
+    ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES, CORE_SCALE, CORE_THRESHOLD,
+    CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, GHS_HEADROOM_START,
+    GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE, HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS,
+    PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, SPLIT_LABELS,
+    STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM, STAR_KEEP_COLOR, STAR_PRESERVE_HIGHLIGHTS,
+    STAR_PRESERVE_HIGHLIGHTS_DEFAULT, STRETCHES,
 };
 pub use crop::{crop_limit, turned, CropFrame, CropGrip, CropHandle, MIN_CROP};
 pub use describe::describe_edit;

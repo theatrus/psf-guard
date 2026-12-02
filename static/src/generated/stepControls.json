@@ -1954,6 +1954,24 @@
         {
           "by_ratio": false,
           "decimals": 2,
+          "id": "preserve_highlights",
+          "kind": "slider",
+          "label": "Preserve highlights",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "preserve_highlights",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "id": "keep_color",
+          "kind": "switch",
+          "label": "Keep star color",
+          "path": "keep_color"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
           "heading": "HDR",
           "id": "headroom_from",
           "kind": "slider",

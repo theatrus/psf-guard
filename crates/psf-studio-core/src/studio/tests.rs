@@ -951,6 +951,63 @@ fn a_stage_is_spelled_as_a_word() {
     assert_eq!(StageKind::Combine.works_on(), Domain::Display);
 }
 
+/// A layer's own steps are put in another order by a drop beside one of
+/// them: above its row is after it in the order the steps run.
+#[test]
+fn a_layer_s_own_steps_are_reordered_by_a_drop_beside_one() {
+    let mut document = Document::new("RGB");
+    for name in ["Stars", "Nebula"] {
+        let layer = LayerRecord::new(
+            name,
+            LayerSource::Band {
+                band: name.to_string(),
+            },
+        );
+        document.insert_layer(usize::MAX, layer).unwrap();
+    }
+    let stars = document.layers()[0].id;
+    let nebula = document.layers()[1].id;
+    for (layer, name) in [
+        (stars, "Exposure"),
+        (stars, "Saturation"),
+        (stars, "Curves"),
+        (nebula, "Curves"),
+    ] {
+        document
+            .insert_layer_step(layer, operation(name, Accepts::Display))
+            .unwrap();
+    }
+    let [exposure, saturation, curves] = [0, 1, 2].map(|at| document.layers()[0].steps[at].id);
+    let other = document.layers()[1].steps[0].id;
+    let order = |document: &Document| -> Vec<Uuid> {
+        document.layers()[0]
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .collect()
+    };
+    assert_eq!(order(&document), [exposure, saturation, curves]);
+    // Saturation dropped below Exposure's row runs before it.
+    assert!(document.move_layer_step_beside(saturation, exposure, false));
+    assert_eq!(order(&document), [saturation, exposure, curves]);
+    // Dropped above Curves' row it runs last.
+    assert!(document.move_layer_step_beside(saturation, curves, true));
+    assert_eq!(order(&document), [exposure, curves, saturation]);
+    // A drop where the step already is, on itself, or beside another
+    // layer's step changes nothing.
+    assert_eq!(
+        document.layer_step_drop_index(saturation, curves, true),
+        None
+    );
+    assert_eq!(
+        document.layer_step_drop_index(curves, saturation, false),
+        None
+    );
+    assert!(!document.move_layer_step_beside(saturation, saturation, true));
+    assert!(!document.move_layer_step_beside(saturation, other, true));
+    assert_eq!(order(&document), [exposure, curves, saturation]);
+}
+
 #[test]
 fn combine_holds_layers_with_their_own_steps_and_order() {
     let mut document = Document::new("SHO");

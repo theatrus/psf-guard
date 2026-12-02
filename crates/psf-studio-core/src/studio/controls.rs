@@ -75,6 +75,49 @@ pub const STAR_HEADROOM_FROM: &str = "headroom_from";
 /// end at SDR white, as they did before the setting.
 pub const STAR_HEADROOM_AMOUNT: &str = "headroom_amount";
 
+/// How much the Star stretch holds its brightest stars back from white,
+/// from 0 to 1. At 0 the curve is Seiza's star stretch alone, which draws
+/// every star brighter than a few hundredths of the brightest as white in
+/// every channel, so the cores have no color. Above 0 the curve rolls off
+/// from a knee to white at the brightest star, and the cores keep their
+/// brightness apart, channel by channel. The knee is at 0.95 of white at
+/// the smallest setting and at 0.3 at 1. Unset, it is
+/// [`STAR_PRESERVE_HIGHLIGHTS_DEFAULT`].
+pub const STAR_PRESERVE_HIGHLIGHTS: &str = "preserve_highlights";
+
+/// [`STAR_PRESERVE_HIGHLIGHTS`] of a Star stretch that does not give it.
+pub const STAR_PRESERVE_HIGHLIGHTS_DEFAULT: f64 = 0.5;
+
+/// [`STAR_PRESERVE_HIGHLIGHTS`] of `settings`, held to its slider's range.
+pub fn star_preserve_highlights(settings: &Value) -> f64 {
+    settings[STAR_PRESERVE_HIGHLIGHTS]
+        .as_f64()
+        .unwrap_or(STAR_PRESERVE_HIGHLIGHTS_DEFAULT)
+        .clamp(0.0, 1.0)
+}
+
+/// Whether the Star stretch keeps each star's color. On, the curve is run
+/// on the brightest of a star's channels at each pixel and the others take
+/// the same gain, so red, green and blue keep their proportions all the
+/// way into the core. Off, the curve is run on each channel, which draws
+/// the channels of a bright star closer together the brighter it is, until
+/// the core is white. Unset, it is off.
+///
+/// It is off to start with because it shows what the other curve hides: a
+/// core that clipped in the frames keeps the tint color calibration's
+/// gains give it, and channels whose stars differ in size or place show as
+/// colored rings.
+///
+/// On, the stars are worked out again from the whole image when the Star
+/// stretch's settings change, as they are with a Star reduction. Off, the
+/// curve is drawn on the canvas as the slider moves.
+pub const STAR_KEEP_COLOR: &str = "keep_color";
+
+/// [`STAR_KEEP_COLOR`] of `settings`: off unless it is set to on.
+pub fn star_keeps_color(settings: &Value) -> bool {
+    settings[STAR_KEEP_COLOR].as_bool().unwrap_or(false)
+}
+
 /// The Star stretch's HDR settings ([`STAR_HEADROOM_FROM`] and
 /// [`STAR_HEADROOM_AMOUNT`]) of `settings`, the first defaulting to the
 /// picture's `knee`, each held to its slider's range.
@@ -811,6 +854,8 @@ pub fn step_controls(operation: &str) -> StepControls {
         let (low, high) = amount_range(operation).unwrap_or((0.0, 8.0));
         return Controls(vec![
             Control::slider(amount_key(operation), "Amount", plain(low), plain(high)),
+            Control::slider(STAR_PRESERVE_HIGHLIGHTS, "Preserve highlights", 0.0, 1.0),
+            Control::switch(STAR_KEEP_COLOR, "Keep star color"),
             Control::slider(STAR_HEADROOM_FROM, "Headroom from", 0.1, 0.95)
                 .under("HDR")
                 .when(Shown::PictureHdr),
@@ -1204,6 +1249,8 @@ pub fn control_value(
                     "core_compression/threshold" => Some(core.threshold),
                     _ => Some(core.scale),
                 }
+            } else if operation == op::STAR_STRETCH && control.path == STAR_PRESERVE_HIGHLIGHTS {
+                Some(star_preserve_highlights(settings))
             } else if operation == op::STAR_STRETCH
                 && (control.path == STAR_HEADROOM_FROM || control.path == STAR_HEADROOM_AMOUNT)
             {

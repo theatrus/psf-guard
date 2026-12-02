@@ -1322,12 +1322,38 @@
   picture. The top bar shows who saved it, such as **Changed in PSF Guard
   by ana**, with **Open the newer version**. Studio does not replace the
   open picture by itself.
-- PSF Studio no longer draws the cores of stars and bright nebulae as flat
-  white outside HDR. A stretch used to end at the brightness that one pixel
-  in a thousand exceeds, and every pixel above it was drawn as white. A
-  stretch now ends at the stack's brightest pixel, so Tone, Star stretch,
-  Star reduction and core compression have the cores to work with. A
-  picture you saved before looks different when you open it: bright
-  nebulosity is a little dimmer with an automatic stretch, and a stretch
-  with numbers you set by hand needs setting again. PSF Guard renders its
+- PSF Studio and PSF Guard no longer draw the cores of stars and bright
+  nebulae as flat white outside HDR. A stretch used to end at the
+  brightness that one pixel in a thousand exceeds, and every pixel above it
+  was drawn as white. A stretch now keeps its curve up to the picture's
+  Knee and rolls off above it, reaching white only at the stack's brightest
+  pixel. Sky and nebulosity below the Knee are as bright as before. Tone,
+  Star stretch, Star reduction and core compression now have the cores to
+  work with. PSF Guard renders its stack previews, color previews and
   copies of your Studio pictures again.
+- A Star stretch in PSF Studio has **Preserve highlights**, from 0 to 1,
+  which starts at 0.5. The Star stretch alone draws every star brighter
+  than a few hundredths of the brightest as white in red, green and blue,
+  so bright stars had no color. With **Preserve highlights** the brightest
+  stars are held back from white, more at a higher setting, and red, green
+  and blue keep their difference in the core. At 0 the stars are drawn as
+  before. Near 1 a bright star's glow turns gray.
+- Color calibration no longer turns the cores of bright stars white. A
+  star's core clips in the frames, so it has no color of its own, and PSF
+  Guard rendered it neutral. A clipped core now takes the color of the
+  star's own light just outside it. Color previews and PSF Studio pictures
+  with color calibration are made again.
+- In PSF Studio you can drag one of a layer's or a group's own adjustments
+  above or below another to change the order they run in. A line marks
+  where the adjustment will go. Before, such an adjustment could only be
+  dragged to another layer or out into the stack.
+- A Star stretch in PSF Studio has **Keep star color**, off to start with.
+  On, the stretch is worked out from the brightest of a star's red, green
+  and blue at each pixel and the other two keep their proportion to it, so
+  a star keeps its color into the core. Off, each channel is stretched
+  alone, which draws a bright star's channels together until its core is
+  white. With it on, the stars are worked out again from the whole image
+  when you change the Star stretch, which takes a few seconds. It also
+  shows what the other way hides: a core that clipped in the frames has a
+  pink or cyan tint, and stars whose channels differ in size or position
+  have colored rings.

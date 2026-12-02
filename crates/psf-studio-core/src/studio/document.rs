@@ -1604,6 +1604,52 @@ impl Document {
             .chain(self.stage(StageKind::Finish).steps.iter())
     }
 
+    /// Where among its layer's own steps `step` goes when dropped beside
+    /// `target`, another of that layer's own steps: right after `target`
+    /// in the order the steps run when `after`, else right before it. The
+    /// tree lists the last step to run on top, so `after` is a drop in the
+    /// gap above `target`'s row. The index is the place in the layer's
+    /// steps once `step` is taken out.
+    ///
+    /// `None` when the drop is refused or would change nothing: the steps
+    /// must be two of one layer's own, and `step` not already there.
+    pub fn layer_step_drop_index(&self, step: Uuid, target: Uuid, after: bool) -> Option<usize> {
+        if step == target {
+            return None;
+        }
+        let layer = self.layers().iter().find(|layer| {
+            layer.steps.iter().any(|own| own.id == step)
+                && layer.steps.iter().any(|own| own.id == target)
+        })?;
+        let place = |id: Uuid| layer.steps.iter().position(|own| own.id == id);
+        let (here, there) = (place(step)?, place(target)?);
+        if (after && here == there + 1) || (!after && here + 1 == there) {
+            return None;
+        }
+        Some(there - usize::from(here < there) + usize::from(after))
+    }
+
+    /// Moves one of a layer's own steps beside another of them, as a drop
+    /// in the gap above or below `target`'s row does. See
+    /// [`Self::layer_step_drop_index`]. Returns whether the step moved.
+    pub fn move_layer_step_beside(&mut self, step: Uuid, target: Uuid, after: bool) -> bool {
+        let Some(index) = self.layer_step_drop_index(step, target, after) else {
+            return false;
+        };
+        let Some(layer) = self
+            .layer_of_step(step)
+            .and_then(|layer| self.layer_mut(layer))
+        else {
+            return false;
+        };
+        let Some(from) = layer.steps.iter().position(|own| own.id == step) else {
+            return false;
+        };
+        let moved = layer.steps.remove(from);
+        layer.steps.insert(index.min(layer.steps.len()), moved);
+        true
+    }
+
     /// The layer a step belongs to, when it is one layer's own step.
     pub fn layer_of_step(&self, id: Uuid) -> Option<Uuid> {
         self.layers()

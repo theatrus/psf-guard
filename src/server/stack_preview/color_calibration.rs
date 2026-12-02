@@ -11,7 +11,7 @@
 
 // The settings, the outcome and the calibration of three channels are in
 // the crate PSF Studio shares, which calibrates a picture the same way.
-pub(crate) use psf_studio_core::calibration::{calibrate_channels, neutralize_clipped};
+pub(crate) use psf_studio_core::calibration::{calibrate_channels, recolor_clipped};
 pub use psf_studio_core::calibration::{
     StackColorCalibration, StackColorCalibrationOutcome, StackColorCalibrationReport,
     StackColorCalibrationSkip, StackColorCalibrationSkipReason, StackColorFit,
@@ -409,7 +409,7 @@ pub(super) fn calibrate_stack(
     )
     .into();
     if outcome.is_calibrated() {
-        neutralize_clipped(&mut calibrated, clipped);
+        recolor_clipped(&mut calibrated, clipped);
         (Some(calibrated), outcome)
     } else {
         (None, outcome)
@@ -870,8 +870,9 @@ pub(super) mod tests {
         let calibrated = calibrated.unwrap();
         assert_ne!(calibrated, stack);
 
-        // A clipped map renders its fully clipped pixel neutral, at its
-        // brightest channel, and leaves every other pixel as calibrated.
+        // A clipped map gives its fully clipped pixel the color of the
+        // unclipped pixels around it, at its own brightest channel's level,
+        // and leaves every other pixel as calibrated.
         let brightest = (0..stack.width * stack.height)
             .max_by(|&a, &b| stack.data[3 * a].total_cmp(&stack.data[3 * b]))
             .unwrap();
@@ -891,12 +892,14 @@ pub(super) mod tests {
         let before = pixel(&calibrated, brightest);
         let top = before.iter().copied().fold(f32::MIN, f32::max);
         assert_ne!(before, [top; 3], "the test pixel must start tinted");
-        for value in pixel(&neutral, brightest) {
-            assert!(
-                (value - top).abs() <= 1.0e-5 * top.abs(),
-                "{value} against {top}"
-            );
-        }
+        let recolored = pixel(&neutral, brightest);
+        let recolored_top = recolored.iter().copied().fold(f32::MIN, f32::max);
+        assert!(
+            (recolored_top - top).abs() <= 1.0e-5 * top.abs(),
+            "{recolored:?} against {top}"
+        );
+        assert_ne!(recolored, before, "the pixel takes another color");
+        assert!(recolored.iter().all(|value| *value <= top * (1.0 + 1.0e-5)));
         for at in (0..stack.width * stack.height).filter(|&at| at != brightest) {
             assert_eq!(pixel(&neutral, at), pixel(&calibrated, at), "pixel {at}");
         }

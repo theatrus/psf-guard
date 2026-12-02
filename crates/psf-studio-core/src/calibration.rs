@@ -729,15 +729,19 @@ impl StackColorCalibrationOutcome {
     }
 }
 
-/// Render neutral the pixels of calibrated RGB `image` that `clipped` marks,
-/// when there is a map. One that does not fit the image, as a stack whose
-/// map was written for another grid, is logged and left out: the image
-/// stays calibrated, only its clipped cores keep the gains' tint.
-pub fn neutralize_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
+/// Give the pixels of calibrated RGB `image` that `clipped` marks the color
+/// of the unclipped light around them, when there is a map: a star's
+/// clipped core takes the color of the star's own halo, where it was
+/// rendered neutral before and every bright star was white in the middle.
+/// A clipped pixel with nothing unclipped in reach is still neutral. A map
+/// that does not fit the image, as a stack whose map was written for
+/// another grid, is logged and left out: the image stays calibrated, only
+/// its clipped cores keep the gains' tint.
+pub fn recolor_clipped(image: &mut LinearImage, clipped: Option<&LinearImage>) {
     if let Some(clipped) = clipped
-        && let Err(error) = seiza_compose::neutralize_clipped(image, clipped)
+        && let Err(error) = seiza_compose::recolor_clipped(image, clipped)
     {
-        tracing::warn!("Not rendering clipped pixels neutral: {error}");
+        tracing::warn!("Not coloring clipped pixels from their surroundings: {error}");
     }
 }
 
@@ -806,7 +810,7 @@ pub fn calibrate_roles(
         report.without_curves = settings.curves_unavailable().map(str::to_string);
     }
     if outcome.is_calibrated() {
-        neutralize_clipped(&mut rgb, clipped);
+        recolor_clipped(&mut rgb, clipped);
         for (channel, image) in [red, green, blue].into_iter().enumerate() {
             for (sample, pixel) in image.data.iter_mut().zip(rgb.data.as_chunks::<3>().0) {
                 *sample = pixel[channel];

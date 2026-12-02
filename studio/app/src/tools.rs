@@ -2847,6 +2847,8 @@ mod tests {
             kind: crate::derived::DerivedKind::StretchedStars {
                 pick: 0,
                 amount_milli,
+                preserve_milli: 0,
+                keep_color: false,
                 reduced_milli: 0,
                 hdr: None,
             },

@@ -62,7 +62,7 @@ use crate::server::state::AppState;
 pub(crate) use psf_studio_core::color::classify_filter;
 pub use psf_studio_core::color::{StackBackgroundExtraction, StackColorRole};
 
-const STACK_COLOR_CACHE_VERSION: u32 = 17;
+const STACK_COLOR_CACHE_VERSION: u32 = 18;
 const COLOR_INPUT_CACHE_VERSION: u32 = 4;
 /// Where a build's deconvolution and RC-Astro tools run, and how. 1: on each
 /// channel's own stack, before background extraction and registration, in
@@ -5298,7 +5298,7 @@ fn calibrate_and_stretch_composition(
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
         Err(error) => {
-            tracing::warn!("Not rendering clipped pixels neutral: {error}");
+            tracing::warn!("Not coloring clipped pixels from their surroundings: {error}");
             None
         }
     });
@@ -5307,7 +5307,7 @@ fn calibrate_and_stretch_composition(
         let mut image = image;
         let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
         if outcome.calibration().is_some() {
-            color_calibration::neutralize_clipped(&mut image, clipped.as_ref());
+            color_calibration::recolor_clipped(&mut image, clipped.as_ref());
         }
         return Ok(StretchedComposition {
             image,
@@ -7932,10 +7932,13 @@ mod tests {
         // pattern N.I.N.A. writes in an XISF frame (output 0.67.0), and for
         // the Seiza 0.59 release (seiza-background 0.5.0), and when
         // registration kept Lanczos-3's full kernel where it clamps (output
-        // 0.68.0, theatrus/seiza#540); each recomposes every color build.
+        // 0.68.0, theatrus/seiza#540), and when a clipped core began to take
+        // the color of the light around it (color composition output 0.5.0,
+        // theatrus/seiza#546, and this cache's version 18); each recomposes
+        // every color build.
         assert_eq!(
             id,
-            "a08a5858929feca9f2bd6440507f16dd4ff7449b8472290bb51114b1a6cc32f1"
+            "fb268b836bc75dab4f3726dec7962e96c3e5b2eb3f30392e4e8d942b65aac92a"
         );
     }
 

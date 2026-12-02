@@ -1354,7 +1354,64 @@ impl Studio {
                 cx.new(|_| DragLabel(label.clone()))
             })
         })
+        // Another of this layer's own steps dragged here goes in the gap
+        // above or below this row, by the half of the row the pointer is
+        // over; a line marks the gap.
+        .relative()
+        .when_some(self.layer_step_drop(id), |row, place| {
+            row.child(Self::drop_line(place))
+        })
+        .on_drag_move(
+            cx.listener(move |this, event: &DragMoveEvent<DragStep>, _, cx| {
+                let position = event.event.position;
+                let over = event
+                    .bounds
+                    .contains(&position)
+                    .then(|| (id, position.y > event.bounds.center().y, event.drag(cx).0));
+                this.mark_drop(id, over, cx);
+            }),
+        )
+        .on_drop(cx.listener(move |this, dragged: &DragStep, _, cx| {
+            // Below the row is before `id` in the order the steps run.
+            let after = !this
+                .drop_lower
+                .take()
+                .is_some_and(|(over, lower)| over == id && lower);
+            this.drop_dragged = None;
+            if this.document.move_layer_step_beside(dragged.0, id, after) {
+                if let Some(layer) = this.document.layer_of_step(dragged.0) {
+                    this.selected = Row::LayerStep {
+                        layer,
+                        step: dragged.0,
+                    };
+                }
+                this.refresh_canvas();
+            }
+            cx.notify();
+        }))
         .into_any_element()
+    }
+
+    /// Where the layer's own step being dragged would go if dropped on the
+    /// row of `target`, another own step of the same layer, while the
+    /// pointer is over that row: above it or below it. `None` when the drop
+    /// would be refused or would change nothing.
+    fn layer_step_drop(&self, target: Uuid) -> Option<DropPlace> {
+        let (over, lower) = self.drop_lower?;
+        let dragged = self.drop_dragged?;
+        if over != target {
+            return None;
+        }
+        // Above the row is after `target` in the order the steps run.
+        self.document
+            .layer_step_drop_index(dragged, target, !lower)
+            .map(|_| {
+                if lower {
+                    DropPlace::Below
+                } else {
+                    DropPlace::Above
+                }
+            })
     }
 
     /// The gaps beneath the layer at `index`, where a dragged row can be

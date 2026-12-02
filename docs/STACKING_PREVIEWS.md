@@ -3161,17 +3161,25 @@ Where calibration runs depends on the stretches:
 Bright star cores clip in the raw frames, at a different level in each
 channel once the stack scales them, so calibration's gains would tint them
 cyan or blue. Each stack therefore keeps where its frames clipped, in
-`group-N-clipped.fits` beside its FITS. After calibrating, Seiza renders those
-pixels neutral, from none where under 5% of a pixel's frames clipped to fully
-at half. A composition takes, at each pixel, the largest share any colour
-channel clipped, carried through that channel's registration; luminance does
-not count. A stack built before PSF Guard kept the map, a WBPP stack, or a
-sensor whose saturation level is unknown has no map, and its cores calibrate
-as before. A starless image, from StarXTerminator in the stack's or a channel's
-RC-Astro steps, is not rendered neutral: its clipped cores became nebula. A
-composition whose channels share their stretch is rendered neutral even when
-calibration cannot run, since Seiza does so before it stretches; elsewhere
-only a calibrated image is.
+`group-N-clipped.fits` beside its FITS. After calibrating, Seiza gives each
+of those pixels the color of the unclipped light around it: it looks
+outward in eight directions for the first pixel that did not clip, up to 48
+pixels away, and the clipped pixel takes the mean of those colors at its own
+brightest channel's level. A star's clipped core takes the color of the
+star's halo. A clipped pixel with nothing unclipped in reach is rendered
+neutral. The change is none where under 5% of a pixel's frames clipped and
+full at half. A composition takes, at each pixel, the largest share any
+color channel clipped, carried through that channel's registration;
+luminance does not count. A stack built before PSF Guard kept the map, a
+WBPP stack, or a sensor whose saturation level is unknown has no map, and
+its cores calibrate as before. A starless image, from StarXTerminator in the
+stack's or a channel's RC-Astro steps, is left as it is: its clipped cores
+became nebula. A composition whose channels share their stretch has its
+clipped cores colored even when calibration cannot run, since Seiza does so
+before it stretches; elsewhere only a calibrated image has.
+
+Before 0.15 those pixels were rendered neutral, so every star bright enough
+to clip was white in the middle.
 
 PSF Guard hands the shared stages to Seiza as per-channel stretches. Once
 Seiza has calibrated, it links them, so the balance survives. When

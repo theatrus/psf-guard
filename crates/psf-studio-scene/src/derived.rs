@@ -45,6 +45,12 @@ pub enum DerivedKind {
     StretchedStars {
         pick: usize,
         amount_milli: u32,
+        /// The Star stretch's Preserve highlights, in thousandths.
+        preserve_milli: u32,
+        /// Whether the curve is run on the brightest of the stars' channels
+        /// at each pixel, with its gain given to the others, so each star
+        /// keeps its color.
+        keep_color: bool,
         reduced_milli: u32,
         hdr: Option<(u32, u32)>,
     },
@@ -279,6 +285,8 @@ pub fn work_out(
     if let DerivedKind::StretchedStars {
         pick,
         amount_milli,
+        preserve_milli,
+        keep_color,
         reduced_milli,
         hdr,
     } = key.kind
@@ -290,6 +298,8 @@ pub fn work_out(
             StarStretch {
                 pick,
                 amount_milli,
+                preserve_milli,
+                keep_color,
                 reduced_milli,
                 hdr,
             },
@@ -442,6 +452,8 @@ impl DerivedPlane {
 struct StarStretch {
     pick: usize,
     amount_milli: u32,
+    preserve_milli: u32,
+    keep_color: bool,
     reduced_milli: u32,
     hdr: Option<(u32, u32)>,
 }
@@ -469,9 +481,56 @@ struct StarStretch {
 /// whole boost: see [`star_curve`].
 const STAR_HDR_RAMP: f64 = 0.25;
 
-pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f64) -> f32, f32) {
+/// The Star stretch's curve up to SDR white at `amount`, and the roll-off
+/// that preserves its highlights at `preserve`, from 0 to 1.
+///
+/// The curve is Seiza's RGB star stretch, `g x / (1 + (g − 1) x)` with
+/// `g = 3^amount`. At the starting amount of 5 it draws a star at a
+/// twentieth of the brightest at 0.93 and one at a tenth at 0.96, in every
+/// channel, so every core is white. With `preserve` above 0 the curve is
+/// kept up to a knee, at `0.95 − 0.65 · preserve` of white, and above it
+/// continues as Seiza's tail with no headroom does: a roll-off that
+/// reaches white at the brightest star. A star at a tenth of the brightest
+/// is then at about 0.8 at a `preserve` of a half, and red, green and blue
+/// keep their difference in the core. `None` at 0, or when the curve
+/// leaves the tail no room.
+pub fn star_sdr_curve(
+    amount: f64,
+    preserve: f64,
+) -> (seiza_stretch::ResolvedCurve, Option<seiza_stretch::HdrTail>) {
+    let gain = 3.0_f64.powf(amount);
+    let curve = seiza_stretch::ResolvedCurve::Mtf {
+        shadows: 0.0,
+        midtone: 1.0 / (1.0 + gain),
+        highlights: 1.0,
+    };
+    let preserve = preserve.clamp(0.0, 1.0);
+    let tail = (preserve > 0.0)
+        .then(|| {
+            seiza_stretch::HdrTail::resolve(
+                curve,
+                seiza_stretch::HdrTailParams {
+                    knee: 0.95 - 0.65 * preserve,
+                    headroom: 0.0,
+                    white: 1.0,
+                    relax: seiza_stretch::ROLL_OFF_RELAX,
+                },
+            )
+        })
+        .flatten();
+    (curve, tail)
+}
+
+pub fn star_curve(
+    amount_milli: u32,
+    preserve_milli: u32,
+    hdr: Option<(u32, u32)>,
+) -> (impl Fn(f64) -> f32, f32) {
     use seiza_stretch::{extended_srgb_decode, extended_srgb_encode};
-    let gain = 3.0_f64.powf(f64::from(amount_milli) / 1000.0);
+    let (curve, tail) = star_sdr_curve(
+        f64::from(amount_milli) / 1000.0,
+        f64::from(preserve_milli) / 1000.0,
+    );
     let boost = hdr.filter(|(_, stops)| *stops > 0).map(|(from, stops)| {
         (
             (f64::from(from) / 1000.0).clamp(0.0, 0.99),
@@ -481,7 +540,10 @@ pub fn star_curve(amount_milli: u32, hdr: Option<(u32, u32)>) -> (impl Fn(f64) -
     let peak = boost.map_or(1.0, |(_, stops)| extended_srgb_encode(stops.exp2() as f32));
     let map = move |x: f64| {
         let x = x.clamp(0.0, 1.0);
-        let sdr = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
+        let sdr = match &tail {
+            Some(tail) => tail.map(curve, x as f32),
+            None => curve.map(x as f32),
+        };
         match boost {
             Some((from, stops)) if f64::from(sdr) > from => {
                 let ramp = STAR_HDR_RAMP.min(1.0 - from);
@@ -507,6 +569,8 @@ fn stretched_stars(
     StarStretch {
         pick,
         amount_milli,
+        preserve_milli,
+        keep_color,
         reduced_milli,
         hdr,
     }: StarStretch,
@@ -579,7 +643,7 @@ fn stretched_stars(
     }
     // As Seiza's RGB star stretch: a range of at least 1.
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
-    let (curve, top) = star_curve(amount_milli, hdr);
+    let (curve, top) = star_curve(amount_milli, preserve_milli, hdr);
     let stretch = |star: f32| curve(f64::from(star) / scale);
     let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
@@ -593,7 +657,7 @@ fn stretched_stars(
             if with.iter().any(|value| !value.is_finite()) {
                 return;
             }
-            values[at] = stretch(star[pick]);
+            values[at] = kept_color(star, pick, keep_color, &stretch);
             if reduced {
                 brightest[at] = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
             }
@@ -624,6 +688,20 @@ fn stretched_stars(
         // Stretched stars run from 0 to 1, or up to the HDR peak.
         scale: top,
     })
+}
+
+/// One channel, `pick`, of a pixel of stars after the Star stretch's curve
+/// `stretch`. Keeping color, the curve is run on the brightest channel of
+/// the pixel and the picked channel takes the same gain, so the channels
+/// keep their proportions; a pixel with no light is as the curve leaves
+/// it. Not keeping color, the curve is run on the picked channel.
+fn kept_color(star: &[f32], pick: usize, keep_color: bool, stretch: &dyn Fn(f32) -> f32) -> f32 {
+    let lead = star.iter().copied().fold(0.0_f32, f32::max);
+    if keep_color && lead > 0.0 {
+        stretch(lead) * (star[pick].max(0.0) / lead)
+    } else {
+        stretch(star[pick])
+    }
 }
 
 /// One band's stars, `stars`, reduced by `amount_milli` thousandths with
@@ -724,19 +802,78 @@ mod tests {
         assert_eq!(kept, KEPT_PLANES);
     }
 
+    /// Keeping color, a star's channels keep their proportions through the
+    /// curve, however bright the star; run on each channel, the curve draws
+    /// them together toward white.
+    #[test]
+    fn keeping_color_gives_every_channel_the_brightest_one_s_gain() {
+        let (curve, _) = star_curve(5000, 0, None);
+        let stretch = |star: f32| curve(f64::from(star));
+        // A blue star's core: blue twice red.
+        let star = [0.2_f32, 0.3, 0.4];
+        let each: Vec<f32> = (0..3)
+            .map(|pick| kept_color(&star, pick, false, &stretch))
+            .collect();
+        let kept: Vec<f32> = (0..3)
+            .map(|pick| kept_color(&star, pick, true, &stretch))
+            .collect();
+        assert!(each[0] / each[2] > 0.98, "each channel alone: {each:?}");
+        assert!((kept[0] / kept[2] - 0.5).abs() < 1e-5, "{kept:?}");
+        assert!((kept[1] / kept[2] - 0.75).abs() < 1e-5, "{kept:?}");
+        // The brightest channel is where the curve alone puts it.
+        assert_eq!(kept[2], each[2]);
+        // No light, or light below nothing, stays as the curve leaves it.
+        assert_eq!(kept_color(&[0.0; 3], 1, true, &stretch), 0.0);
+        assert_eq!(kept_color(&[-0.1, 0.2, 0.1], 0, true, &stretch), 0.0);
+    }
+
+    /// Preserve highlights keeps the Star stretch's curve below a knee and
+    /// rolls off above it to white at the brightest star, so stars a tenth
+    /// and a half as bright as the brightest are drawn apart. At 0 the
+    /// curve is Seiza's star stretch alone, which draws both near white.
+    #[test]
+    fn preserve_highlights_keeps_bright_stars_apart() {
+        let (plain, _) = star_curve(5000, 0, None);
+        let gain = 3.0_f64.powi(5);
+        for x in [0.001, 0.05, 0.5] {
+            let expected = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
+            assert!((plain(x) - expected).abs() < 1e-5, "{x}");
+        }
+        assert!(plain(0.1) > 0.96 && plain(0.5) > 0.995);
+        let (kept, top) = star_curve(5000, 500, None);
+        assert_eq!(top, 1.0);
+        // The knee is at 0.625: below it the curve is as it was.
+        assert!((kept(0.001) - plain(0.001)).abs() < 1e-5);
+        assert!(kept(0.1) < 0.9 && kept(0.1) > 0.625, "{}", kept(0.1));
+        assert!(kept(0.5) > kept(0.1) + 0.05, "{} {}", kept(0.1), kept(0.5));
+        assert!((kept(1.0) - 1.0).abs() < 1e-3, "{}", kept(1.0));
+        let mut last = 0.0;
+        for step in 0..=1000 {
+            let value = kept(f64::from(step) / 1000.0);
+            assert!(value >= last, "{step}");
+            last = value;
+        }
+        // More of it holds the stars further back.
+        let (most, _) = star_curve(5000, 1000, None);
+        assert!(most(0.1) < kept(0.1));
+        // In an HDR picture the boost starts from the preserved curve.
+        let (hdr, peak) = star_curve(5000, 500, Some((750, 2000)));
+        assert!((hdr(1.0) - peak).abs() < 1e-3 && peak > 1.5);
+    }
+
     /// Without HDR the star curve is Seiza's RGB star stretch; with it, a
     /// star the curve draws white reaches the peak, stars brighter than the
     /// start rise above white, and below the start nothing changes.
     #[test]
     fn the_star_curve_takes_white_stars_to_the_peak() {
-        let (plain, top) = star_curve(5000, None);
+        let (plain, top) = star_curve(5000, 0, None);
         let gain = 243.0_f64;
         for x in [0.0_f64, 0.001, 0.01, 0.2, 1.0] {
             let expected = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
             assert!((plain(x) - expected).abs() < 1e-6, "{x}");
         }
         assert_eq!(top, 1.0);
-        let (hdr, peak) = star_curve(5000, Some((750, 2000)));
+        let (hdr, peak) = star_curve(5000, 0, Some((750, 2000)));
         assert!((peak - 1.8248).abs() < 1e-3, "{peak}");
         assert!((hdr(1.0) - peak).abs() < 1e-4, "{}", hdr(1.0));
         // A star core the curve draws at 0.96 is well above white.
@@ -750,7 +887,7 @@ mod tests {
             last = value;
         }
         // A lower start takes more of a star's glow above white.
-        let (lower, _) = star_curve(5000, Some((400, 2000)));
+        let (lower, _) = star_curve(5000, 0, Some((400, 2000)));
         assert!(lower(0.02) > hdr(0.02));
     }
 

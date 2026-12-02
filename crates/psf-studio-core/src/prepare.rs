@@ -752,14 +752,10 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
         .iter()
         .filter(|(_, stages)| stages.iter().any(needs_whole_image))
         .collect();
-    // Stretched planes kept before the range ended at the brightest sample
-    // were stretched over another range, so they are made again. A store
-    // that keeps none has the key it had.
-    let range = if baked.is_empty() {
-        ""
-    } else {
-        "|white:brightest"
-    };
+    // Stretched planes kept before a layered stretch rolled off to white at
+    // the brightest sample have their star cores at white, so they are
+    // made again. A store that keeps none has the key it had.
+    let range = if baked.is_empty() { "" } else { "|roll-off" };
     Ok(short_digest(&format!(
         "{}{range}",
         serde_json::to_string(&baked)?
