@@ -78,6 +78,22 @@ impl ListedStack {
         })
     }
 
+    /// How a stack ranks among several of one channel, the greater the
+    /// better: whether the picture was opened from it before (one of
+    /// `kept`), then its integrated exposure in milliseconds, then its
+    /// frames.
+    fn preference(&self, kept: &[(String, u64)]) -> (bool, u64, u64) {
+        let was_open = kept
+            .iter()
+            .any(|(job, group)| *job == self.job && *group == self.group);
+        let exposure = self.record["total_exposure_seconds"]
+            .as_f64()
+            .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+            .map_or(0, |seconds| (seconds * 1000.0) as u64);
+        let frames = self.record["accepted_frames"].as_u64().unwrap_or(0);
+        (was_open, exposure, frames)
+    }
+
     /// What tells one build of a stack from another.
     fn identity(&self) -> String {
         format!("{}:{}:{}", self.job, self.group, self.revision)
@@ -96,10 +112,18 @@ impl ListedStack {
 
 /// A target's name and its current channel stacks, one per channel, from a
 /// project's list of color stacks.
+///
+/// A target can have several current stacks of one channel, such as an
+/// H-alpha stack of 60 s frames and one of 300 s frames. The picture then
+/// opens from the stack it was opened from before, one of `kept` (each a
+/// stack's job and group); a new picture opens from the stack with the
+/// most integrated exposure, then the most frames, then the first listed.
+/// Choosing between them by hand is not built yet.
 pub(super) fn stacks_of_target(
     catalog: &Value,
     target: i32,
     wbpp: bool,
+    kept: &[(String, u64)],
 ) -> Result<(String, Vec<ListedStack>), String> {
     let listed = catalog["targets"]
         .as_array()
@@ -117,13 +141,14 @@ pub(super) fn stacks_of_target(
         .collect();
     for record in of_one_maker(&candidates, wbpp) {
         let stack = ListedStack::read(record)?;
-        if stacks.iter().any(|kept| kept.role == stack.role) {
-            return Err(format!(
-                "the target has more than one current {} stack; choosing between them is not built yet",
-                stack.filter
-            ));
+        match stacks.iter_mut().find(|chosen| chosen.role == stack.role) {
+            Some(chosen) => {
+                if stack.preference(kept) > chosen.preference(kept) {
+                    *chosen = stack;
+                }
+            }
+            None => stacks.push(stack),
         }
-        stacks.push(stack);
     }
     if stacks.is_empty() {
         return Err(format!("target {target} has no channel stacks"));
@@ -184,6 +209,22 @@ fn keep_maker(folder: &Path, wbpp: bool) -> Result<(), String> {
         serde_json::json!({ "wbpp": wbpp }).to_string(),
     )
     .map_err(|error| format!("{error:#}"))
+}
+
+/// The stacks a sources folder lists, each by its job and group: the
+/// stacks the picture was opened from before.
+fn kept_stacks(folder: &Path) -> Vec<(String, u64)> {
+    std::fs::read_to_string(folder.join(SOURCES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
+        .map(|records| {
+            records
+                .iter()
+                .filter_map(|record| ListedStack::read(record).ok())
+                .map(|stack| (stack.job, stack.group))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The builds a sources folder lists, as [`ListedStack::identity`] gives
@@ -324,7 +365,7 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         .map_err(said)?;
     let folder = open.store.with_extension("sources");
     let wbpp = open.wbpp.unwrap_or_else(|| kept_from_wbpp(&folder));
-    let (title, stacks) = stacks_of_target(&catalog, open.target, wbpp)?;
+    let (title, stacks) = stacks_of_target(&catalog, open.target, wbpp, &kept_stacks(&folder))?;
     // The store may be older than the downloaded stacks: a preparation
     // that was stopped or failed leaves the store of the builds before.
     let prepared = prepared_identities(&folder, &open.store);
@@ -543,7 +584,7 @@ mod tests {
 
     #[test]
     fn a_target_s_stacks_are_read_from_the_project_s_list() {
-        let (name, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
+        let (name, stacks) = stacks_of_target(&catalog(), 7, false, &[]).unwrap();
         assert_eq!(name, "M 27");
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[1].role, StackColorRole::Ha);
@@ -551,23 +592,31 @@ mod tests {
         assert_eq!(stacks[0].reference_image, Some(41));
         // The record is kept whole, for PSF Guard to read back.
         assert_eq!(stacks[0].record["label"], "kept as the server sent it");
-        assert!(stacks_of_target(&catalog(), 3, false)
+        assert!(stacks_of_target(&catalog(), 3, false, &[])
             .unwrap_err()
             .contains("no channel stacks"));
-        assert!(stacks_of_target(&catalog(), 9, false).is_err());
-        // Two current stacks of one channel are refused.
+        assert!(stacks_of_target(&catalog(), 9, false, &[]).is_err());
+        // Of two current stacks of one channel, the one with the most
+        // integrated exposure is opened.
         let mut twice = catalog();
+        let mut longer = listed("red", "R", 'c', "r9");
+        longer["total_exposure_seconds"] = json!(7200.0);
         twice["targets"][1]["source_candidates"]
             .as_array_mut()
             .unwrap()
-            .push(listed("red", "R", 'c', "r9"));
-        assert!(stacks_of_target(&twice, 7, false)
-            .unwrap_err()
-            .contains("more than one"));
+            .push(longer);
+        let (_, stacks) = stacks_of_target(&twice, 7, false, &[]).unwrap();
+        assert_eq!(stacks.len(), 2);
+        assert_eq!(stacks[0].job, "c".repeat(64));
+        // A picture opened from the other stack before opens from it
+        // again.
+        let before = [("a".repeat(64), 0)];
+        let (_, stacks) = stacks_of_target(&twice, 7, false, &before).unwrap();
+        assert_eq!(stacks[0].job, "a".repeat(64));
         // A job id that is not one never reaches a path.
         let mut odd = catalog();
         odd["targets"][1]["source_candidates"][0]["job_id"] = json!("../../etc");
-        assert!(stacks_of_target(&odd, 7, false).is_err());
+        assert!(stacks_of_target(&odd, 7, false, &[]).is_err());
     }
 
     /// A mosaic project's mosaic is listed like a target, under the
@@ -583,7 +632,7 @@ mod tests {
             "target_name": "Heart and Soul mosaic",
             "source_candidates": [ha, listed("oiii", "OIII", 'f', "m2")],
         }));
-        let (name, stacks) = stacks_of_target(&with_mosaic, -21, false).unwrap();
+        let (name, stacks) = stacks_of_target(&with_mosaic, -21, false, &[]).unwrap();
         assert_eq!(name, "Heart and Soul mosaic");
         assert_eq!(stacks.len(), 2);
         assert_eq!(stacks[0].reference_image, None);
@@ -610,7 +659,7 @@ mod tests {
             ] },
         ] });
         let jobs = |wanted: bool| -> Vec<char> {
-            stacks_of_target(&both, 26, wanted)
+            stacks_of_target(&both, 26, wanted, &[])
                 .unwrap()
                 .1
                 .iter()
@@ -625,7 +674,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert!(!kept_from_wbpp(folder.path()));
         let listed_from = |wanted: bool| {
-            let (_, stacks) = stacks_of_target(&both, 26, wanted).unwrap();
+            let (_, stacks) = stacks_of_target(&both, 26, wanted, &[]).unwrap();
             let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
             std::fs::write(
                 folder.path().join(SOURCES_FILE),
@@ -655,7 +704,7 @@ mod tests {
         let document = folder.path().join("m27.json");
         let sources = store.with_extension("sources");
         std::fs::create_dir_all(&sources).unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false, &[]).unwrap();
         let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
         std::fs::write(
             sources.join(SOURCES_FILE),
@@ -673,7 +722,7 @@ mod tests {
         // One stack built again: its revision differs.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
-        let (_, newer) = stacks_of_target(&rebuilt, 7, false).unwrap();
+        let (_, newer) = stacks_of_target(&rebuilt, 7, false, &[]).unwrap();
         assert!(!opens_as_it_is(&kept, &newer, &store, &document));
         // A channel added on the server.
         let mut more = catalog();
@@ -681,7 +730,7 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(listed("oiii", "OIII", 'd', "o1"));
-        let (_, wider) = stacks_of_target(&more, 7, false).unwrap();
+        let (_, wider) = stacks_of_target(&more, 7, false, &[]).unwrap();
         assert!(!opens_as_it_is(&kept, &wider, &store, &document));
         // A folder with no list keeps nothing.
         assert!(kept_identities(folder.path()).is_empty());
@@ -703,7 +752,7 @@ mod tests {
             .unwrap();
         };
         // The picture was prepared from the first builds.
-        let (_, first) = stacks_of_target(&catalog(), 7, false).unwrap();
+        let (_, first) = stacks_of_target(&catalog(), 7, false, &[]).unwrap();
         list(&first);
         for file in [&store, &store.with_extension("prepared.json"), &document] {
             std::fs::write(file, b"{}").unwrap();
@@ -717,7 +766,7 @@ mod tests {
         // made from the first builds.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][1]["artifact_revision"] = json!("h2");
-        let (_, second) = stacks_of_target(&rebuilt, 7, false).unwrap();
+        let (_, second) = stacks_of_target(&rebuilt, 7, false, &[]).unwrap();
         list(&second);
         assert_eq!(
             kept_identities(&sources)[1],
@@ -739,7 +788,7 @@ mod tests {
         let store = folder.path().join("m27.pgtiles");
         let sources = store.with_extension("sources");
         std::fs::create_dir_all(&sources).unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false, &[]).unwrap();
         let records: Vec<&Value> = stacks.iter().map(|stack| &stack.record).collect();
         let list = sources.join(SOURCES_FILE);
         std::fs::write(&list, serde_json::to_string(&records).unwrap()).unwrap();
@@ -769,7 +818,7 @@ mod tests {
     #[test]
     fn a_stack_another_picture_holds_is_taken_from_it() {
         let folder = tempfile::tempdir().unwrap();
-        let (_, stacks) = stacks_of_target(&catalog(), 7, false).unwrap();
+        let (_, stacks) = stacks_of_target(&catalog(), 7, false, &[]).unwrap();
         let first = folder.path().join("one.sources");
         let second = folder.path().join("two.sources");
         std::fs::create_dir_all(&first).unwrap();
@@ -789,7 +838,7 @@ mod tests {
         // Another build of the stack is not the same file.
         let mut rebuilt = catalog();
         rebuilt["targets"][1]["source_candidates"][0]["artifact_revision"] = json!("r2");
-        let (_, newer) = stacks_of_target(&rebuilt, 7, false).unwrap();
+        let (_, newer) = stacks_of_target(&rebuilt, 7, false, &[]).unwrap();
         assert_eq!(kept_elsewhere(&second, &newer[0]), None);
         share_file(
             &first.join(stacks[0].file()),

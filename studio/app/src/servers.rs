@@ -516,10 +516,18 @@ pub fn stacks_changed(recorded: &[StackFingerprint], now: &[ChannelStack]) -> St
             && old.group_index == new.group_index
             && old.artifact_revision == new.artifact_revision
     };
-    if recorded.len() == now.len()
-        && recorded
-            .iter()
-            .all(|old| now.iter().any(|new| same(old, new)))
+    // The same when every stack the document was made from is still
+    // current and the target has no stack of a filter the document has
+    // none of. A target may list several stacks of one filter, of which
+    // the document was made from one.
+    if recorded
+        .iter()
+        .all(|old| now.iter().any(|new| same(old, new)))
+        && now.iter().all(|new| {
+            recorded
+                .iter()
+                .any(|old| old.filter_name == new.filter_name)
+        })
     {
         return StacksChanged::No;
     }
@@ -1395,6 +1403,28 @@ mod tests {
         assert_eq!(
             stacks_changed(&[recorded("r", 1, 6000)], &[now("r2", 1, 6100)]),
             StacksChanged::Reframed
+        );
+        // A second current stack of the same filter, which the document
+        // was not made from, is no change.
+        let other = ChannelStack {
+            job_id: "k".to_string(),
+            ..now("r", 1, 6000)
+        };
+        assert_eq!(
+            stacks_changed(
+                &[recorded("r", 1, 6000)],
+                &[now("r", 1, 6000), other.clone()]
+            ),
+            StacksChanged::No
+        );
+        // A stack of a filter the document has none of is one.
+        let oiii = ChannelStack {
+            filter_name: "OIII".to_string(),
+            ..other
+        };
+        assert_eq!(
+            stacks_changed(&[recorded("r", 1, 6000)], &[now("r", 1, 6000), oiii]),
+            StacksChanged::Rebuilt
         );
     }
 

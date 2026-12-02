@@ -106,8 +106,10 @@ impl Server {
     }
 
     /// A target's name and its current channel stacks, one per channel, in
-    /// the server's order. A channel with several current stacks is
-    /// refused: the caller must say which stack it means.
+    /// the server's order. Of several current stacks of one channel, the
+    /// one with the most integrated exposure is taken, then the one with
+    /// the most frames, then the first listed, as PSF Studio takes it for
+    /// a new picture.
     pub async fn channel_stacks(
         &self,
         project_id: i32,
@@ -154,14 +156,22 @@ impl Server {
             .into_iter()
             .filter(|stack| !stack.wbpp || !own_roles.contains(&stack.role));
         let mut one_each: Vec<StackColorSource> = Vec::new();
+        let preference = |stack: &StackColorSource| {
+            let exposure = stack
+                .total_exposure_seconds
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+                .map_or(0, |seconds| (seconds * 1000.0) as u64);
+            (exposure, stack.accepted_frames)
+        };
         for stack in stacks {
-            if one_each.iter().any(|kept| kept.role == stack.role) {
-                bail!(
-                    "target {target_id} has more than one current {} stack; choosing between them is not built yet",
-                    stack.filter_name
-                );
+            match one_each.iter_mut().find(|chosen| chosen.role == stack.role) {
+                Some(chosen) => {
+                    if preference(&stack) > preference(chosen) {
+                        *chosen = stack;
+                    }
+                }
+                None => one_each.push(stack),
             }
-            one_each.push(stack);
         }
         let name = target["target_name"]
             .as_str()

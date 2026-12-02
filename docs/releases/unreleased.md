@@ -95,6 +95,13 @@
   which starts as 100%. **Command-Option-0** is 100%, **Command-=** zooms
   in and **Command-minus** zooms out (Control on Windows).
 
+- PSF Studio opens a target that has more than one current stack of a
+  channel, such as an H-alpha stack of 60 s frames and one of 300 s
+  frames. Before, it refused the target. A new picture opens from the
+  stack with the most integrated exposure. A picture you opened before
+  opens from the stack it was made from. You cannot choose the stack by
+  hand yet. `psf-guard studio-sources` chooses the same way.
+
 - PSF Studio on macOS can show the picture in a second window, to put on
   a second display. Click **Second window** in the top bar, or press
   **F11**. The window has the picture and a bar that chooses what it
