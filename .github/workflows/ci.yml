@@ -23,6 +23,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Test builds keep line numbers for backtraces and drop the rest of the
+  # debug information. With full debug information the Linux runner ran out
+  # of memory while it compiled and linked the test binaries: GitHub shut it
+  # down (exit code 143) a few minutes into `cargo nextest run`.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   test:
