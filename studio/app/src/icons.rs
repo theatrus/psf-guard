@@ -153,7 +153,9 @@ pub(super) const ZOOM_ACTUAL: &str = icon!(
     r#"<path d="M3.5 7.5 5.5 6v8.5"/><path d="M10 8.5h0M10 12.5h0"/><path d="M13.5 7.5 15.5 6v8.5"/>"#
 );
 
-/// Two windows, one over the other.
+/// Two windows, one over the other. Only macOS has the second window, so
+/// only its top bar draws this.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) const SECOND_WINDOW: &str = icon!(
     r#"<rect x="2.5" y="3" width="11" height="8.5" rx="1.2"/><rect x="6.5" y="8.5" width="11" height="8.5" rx="1.2" fill="black" fill-opacity="0.45"/>"#
 );
