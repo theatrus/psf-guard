@@ -1460,6 +1460,10 @@ fn band_source(
     let stages = match &plan.stretch {
         // A channel nothing stretches yet is drawn with the view stretch,
         // and an output leaves it linear.
+        // A view stretch of None is the band in proportion, not a curve.
+        PlannedStretch::Preview if matches!(view_stretch, [StretchModel::Identity]) => {
+            vec![Stretch::Unstretched]
+        }
         PlannedStretch::Preview => view_stretch.iter().cloned().map(Stretch::from).collect(),
         PlannedStretch::Document(steps) => steps
             .iter()

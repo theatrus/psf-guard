@@ -125,6 +125,8 @@ enum SliderId {
     StarHeadroomFrom,
     /// The Star stretch's Headroom amount, in an HDR picture.
     StarHeadroomAmount,
+    /// The Star stretch's Preserve highlights.
+    StarPreserveHighlights,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),

@@ -3412,6 +3412,22 @@ PSF Studio's own Color calibration step does not read the clipping maps
 yet: it measures gains and applies them, so a clipped core keeps the tint
 the gains give it.
 
+### A view with no stretch (2026-12-02)
+
+The user reported that stars-only inputs viewed before their stretch, with
+the view stretch at None, showed every star near 0.99. The stacks were not
+the cause: on the Teddy Bear red, green and blue stacks only 5 to 8 percent
+of the brightest stars have a flat, clipped top. The range's white is the
+brightness one sample in a thousand exceeds, the star peaks are 6 to 9
+times above it, and the curve of None, like any first stretch, rolls
+everything above the Knee off to white at the brightest sample.
+
+A view stretch of None is now `Stretch::Unstretched`: the band after its
+range's black, divided by its brightest sample, with no roll-off
+(`BandStretch::transfer_noting`). `layer_stages` makes it only for
+`PlannedStretch::Preview`; a Stretch step of None in the document is drawn
+as before, since changing it would change pictures.
+
 ### Above white: clip or roll off (2026-12-02)
 
 A stretch ends under white, but the finished picture can still go past

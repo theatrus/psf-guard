@@ -205,6 +205,11 @@ pub enum Stretch {
     /// The whole transfer of a plane that is not one of the store's bands:
     /// the only stage of its row, which no analysis resolves.
     Fixed(seiza_compose::picture::Transfer),
+    /// The band with no stretch, for looking: a view stretch of None. The
+    /// band is drawn in proportion, from its range's black to its brightest
+    /// sample at white, so a star's value is its share of the brightest
+    /// star's. The only stage of its row.
+    Unstretched,
 }
 
 impl From<StretchModel> for Stretch {
@@ -453,6 +458,25 @@ impl BandStretch {
             return Transfer::of([unit]);
         }
         let mut transfer = vec![TransferStage::Domain(self.domain)];
+        // A band looked at with no stretch is drawn in proportion up to its
+        // brightest sample. The range's white is the brightness one sample
+        // in a thousand exceeds, so with white there every star would be
+        // above it, and all of them would be drawn at or near white.
+        if stages
+            .iter()
+            .cloned()
+            .any(|stage| stage.into() == Stretch::Unstretched)
+        {
+            let white = self.brightest_unit().map_or(1.0, |unit| unit.max(1.0));
+            transfer.extend([
+                TransferStage::Curve(ResolvedCurve::Linear {
+                    black: 0.0,
+                    white: f64::from(white),
+                }),
+                unit,
+            ]);
+            return Transfer::of(transfer);
+        }
         // The band's samples as the stages so far left them. They are only
         // needed from the second stage on.
         let mut seen: Option<Vec<f32>> = None;
@@ -467,7 +491,7 @@ impl BandStretch {
                 model,
                 StretchModel::Layered(_) | StretchModel::LayeredHdr(_)
             )),
-            Stretch::Core(_) | Stretch::Fixed(_) => None,
+            Stretch::Core(_) | Stretch::Fixed(_) | Stretch::Unstretched => None,
         });
         let mut compressed_white = None;
         if first_layered == Some(false)
@@ -485,7 +509,7 @@ impl BandStretch {
             .into_iter()
             .filter_map(|stage| match stage {
                 Stretch::Model(model) => Some(model),
-                Stretch::Core(_) | Stretch::Fixed(_) => None,
+                Stretch::Core(_) | Stretch::Fixed(_) | Stretch::Unstretched => None,
             })
             .collect();
         for (at, stage) in stages.iter().enumerate() {
@@ -1922,6 +1946,41 @@ mod tests {
         let mut drawn = [20_000.0, 60_000.0];
         two.apply(&mut drawn);
         assert!(drawn[0] < drawn[1], "{drawn:?}");
+    }
+
+    /// A band looked at with no stretch is drawn in proportion up to its
+    /// brightest sample: a star a third as bright as the brightest is at a
+    /// third, where the curve of None would draw both near white.
+    #[test]
+    fn a_band_viewed_with_no_stretch_is_drawn_in_proportion() {
+        let mut samples: Vec<f32> = (0..40_000)
+            .map(|at| 100.0 + (at % 211) as f32 * 0.5)
+            .collect();
+        samples[..5].fill(20_000.0);
+        samples[5..10].fill(60_000.0);
+        let mut band = BandStretch::analyse(&samples).unwrap();
+        let (black, _) = band.domain.input_range();
+        band.brightest = Some(60_000.0);
+        let draw = |stage: Stretch| {
+            let transfer = band.transfer(
+                std::slice::from_ref(&stage),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut drawn = [20_000.0, 60_000.0];
+            transfer.apply(&mut drawn);
+            drawn
+        };
+        let [fainter, brightest] = draw(Stretch::Unstretched);
+        assert!((brightest - 1.0).abs() < 1e-4, "{brightest}");
+        let share = (20_000.0 - black) / (60_000.0 - black);
+        assert!((fainter - share).abs() < 1e-3, "{fainter} and {share}");
+        // The curve of None keeps the range's white, so both are above its
+        // knee.
+        let [fainter, _] = draw(Stretch::Model(StretchModel::Identity));
+        assert!(fainter > 0.75, "{fainter}");
     }
 
     #[test]

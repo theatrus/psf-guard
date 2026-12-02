@@ -204,7 +204,12 @@ impl Studio {
     }
 
     /// Sets one of the Star stretch step's settings, `key`, to `value`.
-    fn set_star_setting(&mut self, step: Uuid, key: &str, value: f64) {
+    pub(super) fn set_star_setting(
+        &mut self,
+        step: Uuid,
+        key: &str,
+        value: impl Into<serde_json::Value>,
+    ) {
         let settings = self
             .document
             .step(step)
@@ -1254,6 +1259,15 @@ impl Studio {
             SliderId::StarStretch => {
                 if let Some((id, _, _)) = self.star_stretch() {
                     self.set_star_stretch_amount(id, position * 8.0);
+                }
+            }
+            SliderId::StarPreserveHighlights => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    self.set_star_setting(
+                        id,
+                        crate::studio_model::STAR_PRESERVE_HIGHLIGHTS,
+                        f64::from(position),
+                    );
                 }
             }
             SliderId::StarHeadroomFrom | SliderId::StarHeadroomAmount => {

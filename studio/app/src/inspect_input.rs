@@ -337,7 +337,41 @@ impl Studio {
             _ => return Vec::new(),
         };
         let (from, amount) = crate::studio_model::star_hdr(&settings, f64::from(knee));
+        let preserve = crate::studio_model::star_preserve_highlights(&settings);
+        let keeps_color = crate::studio_model::star_keeps_color(&settings);
         let mut sliders = vec![
+            self.labelled_slider(
+                format!("Preserve highlights {preserve:.2}"),
+                SliderId::StarPreserveHighlights,
+                preserve as f32,
+                cx,
+            )
+            .into_any_element(),
+            Self::field(
+                "Keep star color",
+                Self::act(
+                    if keeps_color { "On" } else { "Off" },
+                    "star-keep-color",
+                    keeps_color,
+                    cx,
+                    move |this| {
+                        this.set_star_setting(
+                            id,
+                            crate::studio_model::STAR_KEEP_COLOR,
+                            !keeps_color,
+                        );
+                    },
+                ),
+            )
+            .into_any_element(),
+        ];
+        sliders.extend(
+            Self::help(
+                "Preserve highlights holds the brightest stars back from white, more at a higher setting, so red, green and blue keep their difference in the core; at 0 every bright star is white. Keep star color finds each star, measures its color from all of its light outside the core, and draws the whole star in that one color. It applies to stars of red, green and blue stretched together. With it on, the stars are worked out again from the whole image when you change the Star stretch, which takes a few seconds.",
+            )
+            .map(IntoElement::into_any_element),
+        );
+        sliders.extend([
             Self::heading("Headroom").into_any_element(),
             self.labelled_slider(
                 format!("Headroom from {from:.2}"),
@@ -353,7 +387,7 @@ impl Studio {
                 cx,
             )
             .into_any_element(),
-        ];
+        ]);
         sliders.extend(
             Self::help(
                 if hdr {

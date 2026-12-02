@@ -1369,6 +1369,18 @@
   white a little; a higher Knee changes less of the picture. The canvas,
   exports and PSF Guard's copy of the picture all follow the choice. You
   can set it only in PSF Studio, not on PSF Guard's page for the picture.
+- A Star stretch's **Preserve highlights** and **Keep star color** now
+  show in PSF Studio, under the Star stretch's **Amount**. They were added
+  to the document earlier but had no controls in the window.
+- In PSF Studio, an input viewed before its Stretch step with the view
+  stretch set to **None** is now drawn in proportion, up to its brightest
+  pixel. Before, white was at the brightness one pixel in a thousand
+  exceeds, so every star was above it and all of them were drawn at or
+  near white, about 0.99, whatever their real brightness. Now a star a
+  third as bright as the brightest reads a third. The sky and nebula are
+  much darker in this view than before, because they are far fainter than
+  the stars. The other view stretches, and every stretch in the document,
+  are unchanged.
 - A Star stretch's **Headroom from** and **Headroom amount** now work in an
   SDR picture too, and give bright stars more color. Raise **Headroom
   amount** above 0: each of a star's channels rises above white by its own

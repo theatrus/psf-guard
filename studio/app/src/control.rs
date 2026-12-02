@@ -423,7 +423,13 @@ impl Studio {
             // Opens or closes the View stretch panel: `open`.
             "view_stretch" => {
                 self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
-                Ok(json!({ "open": self.view_stretch_open }))
+                // `type`, when given, chooses the view stretch, as the
+                // panel's menu does.
+                if let Some(kind) = params["type"].as_str() {
+                    self.view_stretch = super::panes::new_stretch(kind);
+                    self.refresh_canvas();
+                }
+                Ok(json!({ "open": self.view_stretch_open, "stretch": self.view_stretch }))
             }
             "crop" => self.control_crop(params),
             "show_clipping" => {
