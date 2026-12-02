@@ -51,6 +51,13 @@ pub(super) const KIND_TOOL: u32 = 0x7d65a3;
 pub(super) const KIND_ADJUSTMENT: u32 = 0x478c80;
 pub(super) const KIND_GROUP: u32 = 0x6f7684;
 pub(super) const QUIET: u32 = 0x8a93a0;
+/// Pixel math as it is typed: a number, an input, the picture beneath a
+/// step, a function, and a name or a character the expression cannot use.
+pub(super) const MATH_NUMBER: u32 = 0xd9a85b;
+pub(super) const MATH_INPUT: u32 = 0x6cc5b3;
+pub(super) const MATH_BENEATH: u32 = 0x7fb2e5;
+pub(super) const MATH_FUNCTION: u32 = 0xb99be0;
+pub(super) const MATH_WRONG: u32 = 0xe07a6e;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
 /// The ground of a warning: something is not shown as the document has it.

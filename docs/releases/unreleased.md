@@ -1381,8 +1381,7 @@
   `mtf(midtones, x)`, and `name = ...;` to name part of it. A mask reads
   four inputs at most. If the expression cannot be read, a message under
   the field shows what is wrong and at which character, and the mask stays
-  as it was. The field adds and removes text at its end only; to change
-  the middle of a long expression, paste a new one. Choosing inputs or a
+  as it was. Choosing inputs or a
   shape with the buttons writes the pixel math again as their product.
   The inputs here are read as their own Stretch steps leave them.
 - PSF Studio has a **Pixel math** adjustment layer: **Add**, **Adjustment**,
@@ -1401,6 +1400,24 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- Pixel math in PSF Studio, for a mask and for a Pixel math layer, is now
+  written in an editor. Click an expression to edit it. The text is
+  colored by what each part is: numbers, inputs, `r`, `g`, `b` and `t`,
+  functions, and in red any name or character the expression cannot use.
+  The left and right arrows, Home and End move the cursor, and Backspace
+  and Delete remove text at it. While you type a name, the editor lists
+  the functions and inputs that start with it, each with what it gives;
+  Tab takes the one marked, the up and down arrows mark another, and a
+  click takes any. Return applies the expression and Esc cancels. An
+  expression is still one line, with `;` between its parts, and the mouse
+  does not place the cursor or select text yet.
+- A Pixel math layer has **Templates**: expressions to start from, most of
+  them what another adjustment does, written out so you can change the
+  numbers. They are Exposure, Midtones, Contrast curve, Saturation, White
+  balance, Green reduction and Invert, and, when the picture has the
+  inputs they read, Foraxx SHO, Foraxx HOO, Ha into red, and OIII into
+  green and blue. Hold the pointer over a template to read what it does;
+  click it to write its expressions in place of the ones shown.
 - A Pixel math layer has **Result**, with two choices. **As computed**,
   the default, leaves each value as the expression gives it. In an HDR
   picture a value above white is in the headroom; what is above the

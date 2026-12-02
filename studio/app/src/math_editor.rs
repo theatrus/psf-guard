@@ -1,0 +1,465 @@
+//! The pixel math editor's text: what is typed, where the cursor is, what
+//! each stretch of it is for coloring, and what the name being typed could
+//! be completed to. The inspector draws it (`inspector.rs`).
+
+use super::MathField;
+use seiza_compose::pixel_math::{spans, SpanKind, BENEATH, FUNCTION_HELP, THIS_CHANNEL};
+
+/// A pixel math expression while a person types it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MathEdit {
+    /// What is being written: a mask's expression or a channel of a step.
+    pub field: MathField,
+    text: Vec<char>,
+    /// Where the next character goes: a place between characters, from 0.
+    cursor: usize,
+    /// What is wrong with the text last applied.
+    pub problem: Option<String>,
+    /// The completion Tab takes, among those offered.
+    pub chosen: usize,
+}
+
+/// What a stretch of the text is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shown {
+    Space,
+    Number,
+    /// An input of the picture.
+    Input,
+    /// The picture beneath a step: `r`, `g`, `b` or `t`.
+    Beneath,
+    /// A value named earlier in the text.
+    Named,
+    Function,
+    Mark,
+    /// A name or a character the expression cannot use.
+    Wrong,
+    /// The cursor.
+    Cursor,
+}
+
+/// A name the text before the cursor could be completed to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Completion {
+    /// What is written in place of the name being typed.
+    pub insert: String,
+    /// The line shown for it.
+    pub shown: String,
+    /// What it is, after the line.
+    pub note: String,
+}
+
+/// The most completions offered at once.
+const OFFERED: usize = 6;
+
+impl MathEdit {
+    /// An edit of `text`, with the cursor at its end.
+    pub fn new(field: MathField, text: &str) -> Self {
+        let text: Vec<char> = text.chars().collect();
+        Self {
+            field,
+            cursor: text.len(),
+            text,
+            problem: None,
+            chosen: 0,
+        }
+    }
+
+    pub fn text(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    /// Writes `typed` at the cursor. A line end becomes a space: an
+    /// expression pasted from several lines is one line here, its lines
+    /// ending with semicolons.
+    pub fn insert(&mut self, typed: &str) {
+        for character in typed.chars() {
+            let character = if character == '\n' || character == '\r' || character == '\t' {
+                ' '
+            } else {
+                character
+            };
+            if !character.is_control() {
+                self.text.insert(self.cursor, character);
+                self.cursor += 1;
+            }
+        }
+        self.chosen = 0;
+    }
+
+    /// Removes the character before the cursor, or the whole word and the
+    /// spaces before it with `word`.
+    pub fn backspace(&mut self, word: bool) {
+        let mut from = self.cursor;
+        if word {
+            while from > 0 && self.text[from - 1].is_whitespace() {
+                from -= 1;
+            }
+            while from > 0 && !self.text[from - 1].is_whitespace() {
+                from -= 1;
+            }
+        } else {
+            from = from.saturating_sub(1);
+        }
+        self.text.drain(from..self.cursor);
+        self.cursor = from;
+        self.chosen = 0;
+    }
+
+    /// Removes the character after the cursor.
+    pub fn delete(&mut self) {
+        if self.cursor < self.text.len() {
+            self.text.remove(self.cursor);
+        }
+        self.chosen = 0;
+    }
+
+    /// Moves the cursor by `by` characters, held within the text.
+    pub fn step(&mut self, by: isize) {
+        self.cursor = self.cursor.saturating_add_signed(by).min(self.text.len());
+        self.chosen = 0;
+    }
+
+    /// Moves the cursor to the start of the text, or to its end.
+    pub fn jump(&mut self, to_end: bool) {
+        self.cursor = if to_end { self.text.len() } else { 0 };
+        self.chosen = 0;
+    }
+
+    /// Whether names of the picture beneath a step mean anything here.
+    fn has_beneath(&self) -> bool {
+        matches!(self.field, MathField::Step(..))
+    }
+
+    /// The values the text gives names to: each name before a single `=`.
+    fn named(&self) -> Vec<String> {
+        let found = spans(&self.text());
+        found
+            .windows(2)
+            .filter(|pair| {
+                pair[0].kind == SpanKind::Name
+                    && pair[1].kind == SpanKind::Mark
+                    && self.text[pair[1].start..pair[1].end] == ['=']
+            })
+            .map(|pair| self.word(pair[0].start, pair[0].end))
+            .collect()
+    }
+
+    /// The text from `start` to `end` as a name: in lower case, with
+    /// PixelMath's `$` before `T` left off.
+    fn word(&self, start: usize, end: usize) -> String {
+        self.text[start..end]
+            .iter()
+            .filter(|character| **character != '$')
+            .collect::<String>()
+            .to_lowercase()
+    }
+
+    /// The text as stretches to draw, in order, with the cursor among
+    /// them. `inputs` are the picture's inputs by role name.
+    pub fn shown(&self, inputs: &[String]) -> Vec<(String, Shown)> {
+        let named = self.named();
+        let mut pieces: Vec<(usize, usize, Shown)> = Vec::new();
+        let mut at = 0;
+        for span in spans(&self.text()) {
+            if span.start > at {
+                pieces.push((at, span.start, Shown::Space));
+            }
+            let kind = match span.kind {
+                SpanKind::Number => Shown::Number,
+                SpanKind::Function => Shown::Function,
+                SpanKind::Mark => Shown::Mark,
+                SpanKind::UnknownFunction | SpanKind::Unknown => Shown::Wrong,
+                SpanKind::Name => {
+                    let name = self.word(span.start, span.end);
+                    if named.contains(&name) {
+                        Shown::Named
+                    } else if self.has_beneath()
+                        && (BENEATH.contains(&name.as_str()) || name == THIS_CHANNEL)
+                    {
+                        Shown::Beneath
+                    } else if inputs.contains(&name) {
+                        Shown::Input
+                    } else {
+                        Shown::Wrong
+                    }
+                }
+            };
+            pieces.push((span.start, span.end, kind));
+            at = span.end;
+        }
+        if at < self.text.len() {
+            pieces.push((at, self.text.len(), Shown::Space));
+        }
+        let mut shown = Vec::new();
+        let mut placed = false;
+        let text = |from: usize, to: usize| -> String { self.text[from..to].iter().collect() };
+        for (start, end, kind) in pieces {
+            if !placed && self.cursor <= start {
+                shown.push((String::new(), Shown::Cursor));
+                placed = true;
+            }
+            if !placed && self.cursor < end {
+                shown.push((text(start, self.cursor), kind));
+                shown.push((String::new(), Shown::Cursor));
+                shown.push((text(self.cursor, end), kind));
+                placed = true;
+            } else {
+                shown.push((text(start, end), kind));
+            }
+        }
+        if !placed {
+            shown.push((String::new(), Shown::Cursor));
+        }
+        shown
+    }
+
+    /// The name being typed: where it starts, and its letters before the
+    /// cursor in lower case. `None` when the cursor is not at the end of a
+    /// name.
+    fn typing(&self) -> Option<(usize, String)> {
+        let part =
+            |character: &char| character.is_alphanumeric() || matches!(character, '_' | '.' | '@');
+        // Not in the middle of a name.
+        if self.text.get(self.cursor).is_some_and(part) {
+            return None;
+        }
+        let mut start = self.cursor;
+        while start > 0 && part(&self.text[start - 1]) {
+            start -= 1;
+        }
+        let name: String = self.text[start..self.cursor].iter().collect();
+        // A number is not a name.
+        (!name.is_empty()
+            && !name.starts_with(|first: char| first.is_ascii_digit() || first == '.'))
+        .then(|| (start, name.to_lowercase()))
+    }
+
+    /// What the name being typed could be: functions, the picture beneath
+    /// and the picture's inputs that start with it, a few at most. `labels`
+    /// gives an input's name as a person reads it.
+    pub fn completions(
+        &self,
+        inputs: &[String],
+        label: &dyn Fn(&str) -> String,
+    ) -> Vec<Completion> {
+        let Some((_, typed)) = self.typing() else {
+            return Vec::new();
+        };
+        let mut offered: Vec<Completion> = Vec::new();
+        if self.has_beneath() {
+            let beneath = [
+                ("t", "the channel being worked out, beneath this layer"),
+                ("r", "red beneath this layer"),
+                ("g", "green beneath this layer"),
+                ("b", "blue beneath this layer"),
+            ];
+            offered.extend(
+                beneath
+                    .iter()
+                    .filter(|(name, _)| name.starts_with(&typed))
+                    .map(|(name, note)| Completion {
+                        insert: name.to_string(),
+                        shown: name.to_string(),
+                        note: note.to_string(),
+                    }),
+            );
+        }
+        offered.extend(
+            inputs
+                .iter()
+                .filter(|input| input.starts_with(&typed))
+                .map(|input| {
+                    // Written as a person reads it where that is the role
+                    // name in other capitals, as `OIII` is of `oiii`.
+                    let read = label(input);
+                    let insert = if read.to_lowercase() == *input {
+                        read.clone()
+                    } else {
+                        input.clone()
+                    };
+                    Completion {
+                        shown: insert.clone(),
+                        insert,
+                        note: format!("the input {read}, as stretched"),
+                    }
+                }),
+        );
+        offered.extend(
+            FUNCTION_HELP
+                .iter()
+                .filter(|help| help.name.starts_with(&typed))
+                .map(|help| Completion {
+                    insert: format!("{}(", help.name),
+                    shown: help.form.to_string(),
+                    note: help.gives.to_string(),
+                }),
+        );
+        // A name already written out in full needs no offer of itself
+        // alone.
+        if offered.len() == 1 && offered[0].insert.to_lowercase() == typed {
+            return Vec::new();
+        }
+        offered.truncate(OFFERED);
+        offered
+    }
+
+    /// Writes `completion` in place of the name being typed.
+    pub fn accept(&mut self, completion: &Completion) {
+        let Some((start, _)) = self.typing() else {
+            return;
+        };
+        self.text.drain(start..self.cursor);
+        self.cursor = start;
+        // A function's bracket is not written twice.
+        let follows_bracket = self.text.get(self.cursor) == Some(&'(');
+        let insert = match completion.insert.strip_suffix('(') {
+            Some(name) if follows_bracket => name,
+            _ => completion.insert.as_str(),
+        };
+        self.insert(insert);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step() -> MathField {
+        MathField::Step(uuid::Uuid::nil(), "rgb")
+    }
+
+    fn inputs() -> Vec<String> {
+        ["ha", "oiii", "red", "ha@stars"]
+            .iter()
+            .map(|name| name.to_string())
+            .collect()
+    }
+
+    fn label(input: &str) -> String {
+        match input {
+            "ha" => "Ha".to_string(),
+            "oiii" => "OIII".to_string(),
+            "red" => "R".to_string(),
+            other => other.to_string(),
+        }
+    }
+
+    #[test]
+    fn text_is_changed_at_the_cursor() {
+        let mut edit = MathEdit::new(step(), "t * 2");
+        edit.step(-4);
+        edit.insert(" +\n1");
+        assert_eq!(edit.text(), "t + 1 * 2");
+        edit.backspace(false);
+        edit.delete();
+        assert_eq!(edit.text(), "t + * 2");
+        edit.jump(false);
+        edit.step(-3);
+        edit.insert("~");
+        assert_eq!(edit.text(), "~t + * 2");
+        edit.jump(true);
+        edit.step(9);
+        edit.backspace(true);
+        assert_eq!(edit.text(), "~t + * ");
+        edit.backspace(true);
+        assert_eq!(edit.text(), "~t + ");
+    }
+
+    #[test]
+    fn each_stretch_is_shown_as_what_it_is_with_the_cursor_in_place() {
+        let mut edit = MathEdit::new(step(), "m = max(Ha, 2); m * nii + $T # blur(r)");
+        edit.jump(false);
+        edit.step(9);
+        let shown = edit.shown(&inputs());
+        let kinds: Vec<(&str, Shown)> = shown
+            .iter()
+            .filter(|(_, kind)| *kind != Shown::Space)
+            .map(|(text, kind)| (text.as_str(), *kind))
+            .collect();
+        use Shown::*;
+        assert_eq!(
+            kinds,
+            [
+                ("m", Named),
+                ("=", Mark),
+                ("max", Function),
+                ("(", Mark),
+                ("H", Input),
+                ("", Cursor),
+                ("a", Input),
+                (",", Mark),
+                ("2", Number),
+                (")", Mark),
+                (";", Mark),
+                ("m", Named),
+                ("*", Mark),
+                ("nii", Wrong),
+                ("+", Mark),
+                ("$T", Beneath),
+                ("#", Wrong),
+                ("blur", Wrong),
+                ("(", Mark),
+                ("r", Beneath),
+                (")", Mark),
+            ]
+        );
+        // A mask has no picture beneath, so `r` there is no name it knows.
+        let mask = MathEdit::new(MathField::Mask(uuid::Uuid::nil()), "r * Ha");
+        assert_eq!(mask.shown(&inputs())[0], ("r".to_string(), Wrong));
+        // The cursor at the end.
+        assert_eq!(mask.shown(&inputs()).last().unwrap().1, Cursor);
+    }
+
+    #[test]
+    fn the_name_being_typed_is_completed() {
+        let mut edit = MathEdit::new(step(), "m");
+        let offered = edit.completions(&inputs(), &label);
+        let shown: Vec<&str> = offered.iter().map(|offer| offer.shown.as_str()).collect();
+        assert_eq!(
+            shown,
+            [
+                "min(a, b, ...)",
+                "max(a, b, ...)",
+                "mean(a, b, ...)",
+                "mtf(midtones, x)"
+            ]
+        );
+        edit.accept(&offered[3]);
+        assert_eq!(edit.text(), "mtf(");
+        edit.insert("0.3, h");
+        let offered = edit.completions(&inputs(), &label);
+        let inserts: Vec<&str> = offered.iter().map(|offer| offer.insert.as_str()).collect();
+        // The input as a person reads it, and by its role name where the
+        // label is not that name.
+        assert_eq!(inserts, ["Ha", "ha@stars"]);
+        edit.accept(&offered[0]);
+        assert_eq!(edit.text(), "mtf(0.3, Ha");
+        // `r` is the picture beneath and the start of red, written `red`.
+        let red = MathEdit::new(step(), "r");
+        let inserts: Vec<String> = red
+            .completions(&inputs(), &label)
+            .into_iter()
+            .map(|offer| offer.insert)
+            .collect();
+        assert_eq!(inserts, ["r", "red", "range(", "rescale("]);
+        // Nothing is offered for a number, in the middle of a name, or for
+        // a name written in full with nothing else to offer.
+        assert!(MathEdit::new(step(), "2")
+            .completions(&inputs(), &label)
+            .is_empty());
+        assert!(MathEdit::new(step(), "oiii")
+            .completions(&inputs(), &label)
+            .is_empty());
+        let mut middle = MathEdit::new(step(), "ha");
+        middle.step(-1);
+        assert!(middle.completions(&inputs(), &label).is_empty());
+        // A function before a bracket already there takes no second one.
+        let mut before = MathEdit::new(step(), "mi(r, g)");
+        before.jump(false);
+        before.step(2);
+        let offered = before.completions(&inputs(), &label);
+        before.accept(&offered[0]);
+        assert_eq!(before.text(), "min(r, g)");
+    }
+}

@@ -732,8 +732,11 @@ impl Studio {
     }
 
     /// Pixel math a person reads and changes: `written`, which a click
-    /// turns into a field. Return applies what is typed to `field`; what is
-    /// wrong with it shows under the field, and nothing changes.
+    /// turns into an editor. The text is colored by what each part is, the
+    /// arrow keys move in it, and the name being typed is offered in full:
+    /// Tab takes the offer marked, and the up and down arrows mark another.
+    /// Return applies what is typed to `field`; what is wrong with it
+    /// shows under the editor, and nothing changes.
     pub(super) fn math_field(
         &self,
         field: MathField,
@@ -742,11 +745,35 @@ impl Studio {
         help: Option<&'static str>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let Some((_, typed, problem)) = self
-            .mask_math
-            .clone()
-            .filter(|(typing, _, _)| *typing == field)
-        else {
+        use super::math_editor::{MathEdit, Shown};
+        let inputs = self.document.channels();
+        let color = |kind: Shown| match kind {
+            Shown::Number => super::panes::MATH_NUMBER,
+            Shown::Input => super::panes::MATH_INPUT,
+            Shown::Beneath => super::panes::MATH_BENEATH,
+            Shown::Function => super::panes::MATH_FUNCTION,
+            Shown::Wrong => super::panes::MATH_WRONG,
+            Shown::Mark => super::panes::QUIET,
+            Shown::Named | Shown::Space | Shown::Cursor => super::panes::TEXT,
+        };
+        // The text in its colors, wrapping between its parts.
+        let colored = |edit: &MathEdit, cursor: bool| {
+            let mut line = div().flex().flex_wrap().text_xs();
+            for (text, kind) in edit.shown(&inputs) {
+                line = match kind {
+                    Shown::Cursor if cursor => {
+                        line.child(div().w(px(1.0)).h(px(13.0)).bg(rgb(super::panes::TEXT)))
+                    }
+                    Shown::Cursor => line,
+                    // A space keeps its width in a row of parts.
+                    Shown::Space => line.child(div().child(text.replace(' ', "\u{a0}"))),
+                    kind => line.child(div().text_color(rgb(color(kind))).child(text)),
+                };
+            }
+            line
+        };
+        let Some(edit) = self.mask_math.clone().filter(|edit| edit.field == field) else {
+            let shown = MathEdit::new(field, &written);
             return column()
                 .child(
                     div()
@@ -755,15 +782,15 @@ impl Studio {
                         .py_1()
                         .rounded_sm()
                         .bg(rgb(super::panes::CONTROL))
-                        .text_xs()
                         .cursor_text()
-                        .child(written.clone())
+                        .child(colored(&shown, false))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let focus = this
                                 .mask_math_focus
                                 .get_or_insert_with(|| cx.focus_handle())
                                 .clone();
-                            this.mask_math = Some((field, written.replace('\n', " "), None));
+                            this.mask_math =
+                                Some(MathEdit::new(field, &written.replace('\n', " ")));
                             focus.focus(window, cx);
                             cx.notify();
                         })),
@@ -772,6 +799,9 @@ impl Studio {
                     Self::help(format!("Click the expression to change it. {help}"))
                 }));
         };
+        let label = |input: &str| channel_label(input);
+        let offered = edit.completions(&inputs, &label);
+        let chosen = edit.chosen.min(offered.len().saturating_sub(1));
         let mut editing = div()
             .id("math-field")
             .px_2()
@@ -780,62 +810,115 @@ impl Studio {
             .bg(rgb(super::panes::CONTROL))
             .border_1()
             .border_color(rgb(super::panes::SELECTED))
-            .text_xs()
             .cursor_text()
-            .child(format!("{typed}▏"));
+            .child(colored(&edit, true));
         if let Some(focus) = &self.mask_math_focus {
             editing = editing.track_focus(focus);
         }
         let editing =
             editing.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                 let keystroke = &event.keystroke;
-                let Some((field, typed, problem)) = this.mask_math.as_mut() else {
+                let inputs = this.document.channels();
+                let Some(edit) = this.mask_math.as_mut() else {
                     return;
                 };
-                let field = *field;
-                if keystroke.modifiers.secondary(cx) && keystroke.key == "v" {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        // An expression pasted from several lines is one
-                        // line here: its lines end with semicolons.
-                        typed.push_str(&text.replace(['\n', '\r'], " "));
-                    }
-                } else if keystroke.key == "backspace" {
-                    if keystroke.modifiers.alt || keystroke.modifiers.secondary(cx) {
-                        typed.clear();
-                    } else {
-                        typed.pop();
-                    }
-                } else if keystroke.key == "enter" {
-                    let source = typed.clone();
-                    let applied = match field {
-                        MathField::Mask(mask) => this.document.set_mask_expression(mask, &source),
-                        MathField::Step(step, channel) => {
-                            this.document.set_pixel_math(step, channel, &source)
+                let label = |input: &str| channel_label(input);
+                let offered = edit.completions(&inputs, &label);
+                let command = keystroke.modifiers.secondary(cx);
+                match keystroke.key.as_str() {
+                    "v" if command => {
+                        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                            edit.insert(&text);
                         }
-                    };
-                    match applied {
-                        Ok(()) => {
-                            this.mask_math = None;
-                            this.refresh_canvas();
-                        }
-                        Err(reason) => *problem = Some(reason),
                     }
-                } else if keystroke.key == "escape" {
-                    this.mask_math = None;
-                } else if !keystroke.modifiers.secondary(cx)
-                    && !keystroke.modifiers.control
-                    && let Some(letters) = &keystroke.key_char
-                {
-                    typed.push_str(letters);
-                } else {
-                    return;
+                    "backspace" => edit.backspace(keystroke.modifiers.alt || command),
+                    "delete" => edit.delete(),
+                    "left" if command => edit.jump(false),
+                    "right" if command => edit.jump(true),
+                    "left" => edit.step(-1),
+                    "right" => edit.step(1),
+                    "home" => edit.jump(false),
+                    "end" => edit.jump(true),
+                    "down" if !offered.is_empty() => {
+                        edit.chosen = (edit.chosen + 1) % offered.len();
+                    }
+                    "up" if !offered.is_empty() => {
+                        edit.chosen = (edit.chosen + offered.len() - 1) % offered.len();
+                    }
+                    "tab" => {
+                        if let Some(offer) =
+                            offered.get(edit.chosen.min(offered.len().saturating_sub(1)))
+                        {
+                            edit.accept(offer);
+                        }
+                    }
+                    "enter" => {
+                        let (field, source) = (edit.field, edit.text());
+                        let applied = match field {
+                            MathField::Mask(mask) => {
+                                this.document.set_mask_expression(mask, &source)
+                            }
+                            MathField::Step(step, channel) => {
+                                this.document.set_pixel_math(step, channel, &source)
+                            }
+                        };
+                        match applied {
+                            Ok(()) => {
+                                this.mask_math = None;
+                                this.refresh_canvas();
+                            }
+                            Err(reason) => {
+                                if let Some(edit) = this.mask_math.as_mut() {
+                                    edit.problem = Some(reason);
+                                }
+                            }
+                        }
+                    }
+                    "escape" => this.mask_math = None,
+                    _ => match &keystroke.key_char {
+                        Some(letters) if !command && !keystroke.modifiers.control => {
+                            edit.insert(letters);
+                        }
+                        _ => return,
+                    },
                 }
                 cx.stop_propagation();
                 cx.notify();
             }));
+        // What the name being typed could be, the one Tab takes marked.
+        let offers = offered.into_iter().enumerate().map(|(at, offer)| {
+            let taken = offer.clone();
+            div()
+                .id(("math-offer", at))
+                .px_2()
+                .rounded_sm()
+                .text_xs()
+                .when(at == chosen, |row| row.bg(rgb(super::panes::SELECTED)))
+                .hover(|row| row.bg(rgb(super::panes::CONTROL)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(offer.shown.clone())
+                        .child(
+                            div()
+                                .text_color(rgb(super::panes::QUIET))
+                                .child(offer.note.clone()),
+                        ),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(edit) = this.mask_math.as_mut() {
+                        edit.accept(&taken);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        });
         column()
             .child(editing)
-            .children(problem.map(|problem| {
+            .children(offers)
+            .children(edit.problem.clone().map(|problem| {
                 div()
                     .px_2()
                     .py_1()
@@ -845,7 +928,7 @@ impl Studio {
                     .child(problem)
             }))
             .child(Self::note(
-                "Press Return to apply, or Esc to cancel".to_string(),
+                "Return applies, Esc cancels, Tab takes the name offered".to_string(),
             ))
             .children(help.and_then(Self::help))
     }
@@ -901,6 +984,25 @@ impl Studio {
                 .child(Self::heading(label.to_string()))
                 .child(self.math_field(MathField::Step(step, channel), id, written, None, cx));
         }
+        // Canned expressions to start from, for the inputs the picture has.
+        let templates = self.document.pixel_math_templates();
+        block = block
+            .child(Self::heading("Templates"))
+            .child(wrap().children(templates.into_iter().enumerate().map(
+                |(at, template)| {
+                    let name = template.name;
+                    Self::act(name, ("math-template", at), false, cx, move |this| {
+                        if let Err(reason) = this.document.use_pixel_math_template(step, name) {
+                            this.say(&reason);
+                        }
+                        this.mask_math = None;
+                    })
+                    .tooltip(super::top_bar::tip(name, template.does))
+                },
+            )))
+            .children(Self::help(
+                "A template writes its expressions in place of the ones shown, most of them what another adjustment does, written out so you can change it. Hold the pointer over one to read what it does.",
+            ));
         let rescales = crate::studio_model::pixel_math_rescales(&settings);
         let result = move |this: &mut Self, rescale: bool| {
             if let Err(reason) = this.document.set_pixel_math_rescale(step, rescale) {

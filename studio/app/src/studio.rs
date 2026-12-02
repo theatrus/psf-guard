@@ -1877,7 +1877,7 @@ pub struct Studio {
     rename_focus: Option<gpui::FocusHandle>,
     /// A mask's pixel math while a person types it: the mask, the text so
     /// far, and what is wrong with the text they last tried to apply.
-    pub(crate) mask_math: Option<(MathField, String, Option<String>)>,
+    pub(crate) mask_math: Option<math_editor::MathEdit>,
     mask_math_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
@@ -3334,6 +3334,8 @@ mod local_tools;
 mod loupe;
 #[path = "mask_view.rs"]
 mod mask_view;
+#[path = "math_editor.rs"]
+mod math_editor;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]

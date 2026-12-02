@@ -350,6 +350,78 @@ fn a_mask_is_written_as_pixel_math() {
     );
 }
 
+/// Every pixel math template reads, names only the inputs it lists, and
+/// is offered only to a document that has them.
+#[test]
+fn pixel_math_templates_read_and_are_offered_for_the_inputs_a_document_has() {
+    use seiza_compose::pixel_math::{Expression, BENEATH, THIS_CHANNEL};
+    for template in PIXEL_MATH_TEMPLATES {
+        let expressions: Vec<&str> = match template.expressions {
+            TemplateExpressions::Rgb(expression) => vec![expression],
+            TemplateExpressions::Split(expressions) => expressions.to_vec(),
+        };
+        let mut named: Vec<String> = Vec::new();
+        for source in expressions {
+            let expression = Expression::parse(source)
+                .unwrap_or_else(|error| panic!("{}: {error}", template.name));
+            for name in expression.inputs() {
+                if !BENEATH.contains(&name.as_str())
+                    && name != THIS_CHANNEL
+                    && !named.contains(name)
+                {
+                    named.push(name.clone());
+                }
+            }
+        }
+        named.sort();
+        let mut needs: Vec<String> = template.needs.iter().map(|name| name.to_string()).collect();
+        needs.sort();
+        assert_eq!(named, needs, "{}", template.name);
+    }
+    let mut broadband = document(&["red", "green", "blue"]);
+    let names = |document: &Document| -> Vec<&str> {
+        document
+            .pixel_math_templates()
+            .iter()
+            .map(|template| template.name)
+            .collect()
+    };
+    assert!(names(&broadband).contains(&"Saturation"));
+    assert!(!names(&broadband).contains(&"Foraxx, SHO"));
+    let mut narrowband = document(&["ha", "oiii", "sii"]);
+    assert!(names(&narrowband).contains(&"Foraxx, SHO"));
+
+    let add = |document: &mut Document| {
+        let step = StepRecord::new(StepKind::Operation {
+            operation: step_operations::PIXEL_MATH.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: starting_settings(step_operations::PIXEL_MATH),
+        });
+        let id = step.id;
+        document.add_picture_step(step);
+        id
+    };
+    let id = add(&mut narrowband);
+    narrowband
+        .use_pixel_math_template(id, "Foraxx, SHO")
+        .unwrap();
+    let settings = settings_of(&narrowband, id);
+    assert!(pixel_math_is_split(&settings));
+    assert_eq!(settings["blue"], "OIII");
+    narrowband.use_pixel_math_template(id, "Invert").unwrap();
+    let settings = settings_of(&narrowband, id);
+    assert!(!pixel_math_is_split(&settings));
+    assert_eq!(pixel_math_expressions(&settings), ["~t", "~t", "~t"]);
+    // The split expressions are kept for a return to them.
+    assert_eq!(settings["blue"], "OIII");
+    let id = add(&mut broadband);
+    let refused = broadband
+        .use_pixel_math_template(id, "Foraxx, HOO")
+        .unwrap_err();
+    assert!(refused.starts_with("There is no input `ha`."), "{refused}");
+    assert!(broadband.use_pixel_math_template(id, "Nothing").is_err());
+}
+
 /// A picture clips above white unless it is told to roll off, and the
 /// choice is saved only when it is a roll-off.
 #[test]

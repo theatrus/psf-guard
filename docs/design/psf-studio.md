@@ -3536,9 +3536,32 @@ real stacks: a stretch's maps hold samples that are not numbers where no
 frame covers the picture, so by the numbers' own comparison no read
 equalled another, and `LayeredMaps` now compares by bits.
 
-Still to do, asked for on 2026-12-02: an editor with a cursor, syntax
-highlighting and autocomplete, and canned templates that write what the
-other adjustment layers do.
+**The editor (2026-12-02).** The user asked for "a syntax highlighted
+pixel math editor with some autocomplete for functions" and templates
+"that look like other adjustment layers as canned examples".
+
+`math_editor.rs` in the app holds the text and the cursor
+(`MathEdit`), which the inspector draws (`Studio::math_field`) for a
+mask's expression and for each expression of a Pixel math step. Seiza
+reads any text, finished or not, into stretches (`pixel_math::spans`):
+numbers, names, functions, marks, and what the language has no word for.
+The editor decides what a name is, since only it knows the picture: a
+value named earlier in the text, the picture beneath a step, an input, or
+none of these, which is drawn as wrong. The offers for the name being
+typed are the picture beneath, the inputs and Seiza's
+`pixel_math::FUNCTION_HELP`, which a Seiza test holds to the functions the
+parser reads. An input is written as a person reads it where that is its
+role name in other capitals, and by its role name otherwise.
+
+The templates are `PIXEL_MATH_TEMPLATES` in the core crate, each with the
+inputs it names; `Document::pixel_math_templates` lists those a document
+can fill, and a test parses every one. The expressions are plain
+arithmetic on the stretched values, so Exposure and Saturation here are
+not the same curves as the adjustments of those names, which work in
+light.
+
+Not built: placing the cursor or selecting with the mouse, more than one
+line, and undo within the editor.
 
 ### A view with no stretch (2026-12-02)
 

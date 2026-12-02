@@ -303,6 +303,112 @@ pub const PIXEL_MATH_CHANNELS: [&str; 3] = ["red", "green", "blue"];
 /// being worked out, as the picture beneath has it.
 pub const PIXEL_MATH_RGB: &str = "rgb";
 
+/// A canned Pixel math step: expressions a person starts from, most of
+/// them what another adjustment layer does, written out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelMathTemplate {
+    /// The template's name, as a person reads it.
+    pub name: &'static str,
+    /// What it does, as a sentence.
+    pub does: &'static str,
+    /// The expressions of red, green and blue, or the one expression for
+    /// all three.
+    pub expressions: TemplateExpressions,
+    /// The inputs the expressions name, which a picture must have.
+    pub needs: &'static [&'static str],
+}
+
+/// A template's expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateExpressions {
+    /// One expression for red, green and blue.
+    Rgb(&'static str),
+    /// An expression for each of red, green and blue.
+    Split([&'static str; 3]),
+}
+
+/// The canned Pixel math steps, in the order a menu lists them.
+pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
+    PixelMathTemplate {
+        name: "Exposure",
+        does: "Brightens the picture by a half: change 1.5 to taste, below 1 to darken.",
+        expressions: TemplateExpressions::Rgb("t * 1.5"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Midtones",
+        does: "Lifts the midtones and keeps black and white: a lower first number lifts more, above 0.5 darkens.",
+        expressions: TemplateExpressions::Rgb("mtf(0.4, t)"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Contrast curve",
+        does: "An S curve about the middle: darker below a half, brighter above.",
+        expressions: TemplateExpressions::Rgb(
+            "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
+        ),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Saturation",
+        does: "Moves each channel away from the pixel's luminance: 1.4 is 40% more color, below 1 less.",
+        expressions: TemplateExpressions::Rgb(
+            "l = 0.2126 * r + 0.7152 * g + 0.0722 * b; l + (t - l) * 1.4",
+        ),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "White balance",
+        does: "A gain for each channel: here red up and blue down a tenth, which warms the picture.",
+        expressions: TemplateExpressions::Split(["r * 1.1", "g", "b * 0.9"]),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Green reduction",
+        does: "Holds green to the brighter of red and blue, which takes a green cast off a narrowband palette.",
+        expressions: TemplateExpressions::Split(["r", "min(g, max(r, b))", "b"]),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Invert",
+        does: "White becomes black and black white.",
+        expressions: TemplateExpressions::Rgb("~t"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Foraxx, SHO",
+        does: "The dynamic SHO palette from the inputs alone: red is SII where OIII is strong and Ha elsewhere, green is Ha where Ha and OIII are both strong and OIII elsewhere, blue is OIII.",
+        expressions: TemplateExpressions::Split([
+            "m = OIII ^ ~OIII; m * SII + ~m * Ha",
+            "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
+            "OIII",
+        ]),
+        needs: &["sii", "ha", "oiii"],
+    },
+    PixelMathTemplate {
+        name: "Foraxx, HOO",
+        does: "The dynamic HOO palette from the inputs alone: red is Ha, green is Ha where Ha and OIII are both strong and OIII elsewhere, blue is OIII.",
+        expressions: TemplateExpressions::Split([
+            "Ha",
+            "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
+            "OIII",
+        ]),
+        needs: &["ha", "oiii"],
+    },
+    PixelMathTemplate {
+        name: "Ha into red",
+        does: "Red takes H-alpha wherever H-alpha is the brighter, which adds the nebula to a broadband picture.",
+        expressions: TemplateExpressions::Split(["max(r, Ha)", "g", "b"]),
+        needs: &["ha"],
+    },
+    PixelMathTemplate {
+        name: "OIII into green and blue",
+        does: "Green and blue take OIII wherever OIII is the brighter.",
+        expressions: TemplateExpressions::Split(["r", "max(g, OIII)", "max(b, OIII)"]),
+        needs: &["oiii"],
+    },
+];
+
 /// Whether a Pixel math step with these settings rescales a result that
 /// leaves the picture's range: its `result` is `rescale`. Otherwise the
 /// result is left as computed, and what is above the picture's peak is cut
@@ -1027,6 +1133,50 @@ impl Document {
     pub fn set_pixel_math_split(&mut self, step: Uuid, split: bool) -> Result<(), String> {
         let mut settings = self.pixel_math_settings(step)?;
         settings["mode"] = if split { "split" } else { "rgb" }.into();
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// The canned Pixel math steps this document's inputs can fill: those
+    /// of [`PIXEL_MATH_TEMPLATES`] whose inputs it has.
+    pub fn pixel_math_templates(&self) -> Vec<&'static PixelMathTemplate> {
+        let channels = self.channels();
+        PIXEL_MATH_TEMPLATES
+            .iter()
+            .filter(|template| {
+                template
+                    .needs
+                    .iter()
+                    .all(|input| channels.iter().any(|channel| channel == input))
+            })
+            .collect()
+    }
+
+    /// Writes the template `name` into the Pixel math step `step`: its
+    /// expressions, as one for all three channels or one for each. What
+    /// the step's other expressions hold is kept. Refused when there is no
+    /// such template or the document lacks an input it names.
+    pub fn use_pixel_math_template(&mut self, step: Uuid, name: &str) -> Result<(), String> {
+        let Some(template) = PIXEL_MATH_TEMPLATES
+            .iter()
+            .find(|template| template.name == name)
+        else {
+            return Err(format!("There is no pixel math template `{name}`."));
+        };
+        let mut settings = self.pixel_math_settings(step)?;
+        match template.expressions {
+            TemplateExpressions::Rgb(expression) => {
+                settings["mode"] = "rgb".into();
+                settings[PIXEL_MATH_RGB] = expression.into();
+            }
+            TemplateExpressions::Split(expressions) => {
+                settings["mode"] = "split".into();
+                for (channel, expression) in PIXEL_MATH_CHANNELS.iter().zip(expressions) {
+                    settings[*channel] = expression.into();
+                }
+            }
+        }
         self.check_pixel_math(&settings)?;
         self.set_step_settings(step, settings);
         Ok(())
