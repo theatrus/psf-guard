@@ -528,6 +528,8 @@ impl Document {
                     let mask = self.mask_mut(id).expect("the mask was just found");
                     mask.name = SharedMask::name_for(&read);
                     mask.inputs = read;
+                    // An expression names its inputs, which these replace.
+                    mask.expression = None;
                     id
                 }
                 None => self.add_mask(SharedMask {

@@ -189,6 +189,14 @@ pub struct SharedMask {
     /// The inputs whose stretched samples are multiplied, by PSF Guard's
     /// role names. One or two.
     pub inputs: Vec<String>,
+    /// The mask as pixel math: an expression of the inputs' stretched
+    /// samples, read by `seiza_compose::pixel_math`, whose value from 0 to
+    /// 1 is the mask before `reach`. It takes the place of the product and
+    /// `shape`. `inputs` then lists the inputs it names, in the order it
+    /// first names them ([`Document::set_mask_expression`]). `None` is the
+    /// product of `inputs`, shaped by `shape`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
     /// How the product becomes the mask.
     pub shape: MaskShape,
     /// The power the shaped mask is raised to. 1 leaves it as it is; below
@@ -220,12 +228,48 @@ impl SharedMask {
             id: Uuid::new_v4(),
             name: Self::name_for(&inputs),
             inputs,
+            expression: None,
             shape: MaskShape::PowerOfInverse,
             reach: 1.0,
             smoothing: Self::default_smoothing(),
             touch_ups: Vec::new(),
             slots: Vec::new(),
             part: None,
+        }
+    }
+
+    /// The most inputs a mask written as pixel math reads: as many as
+    /// Seiza's GPU compositor draws for one mask.
+    pub const MAX_INPUTS: usize = 4;
+
+    /// The mask as pixel math: its expression, or the expression that
+    /// gives the same mask as its inputs' product and its shape do.
+    pub fn pixel_math(&self) -> String {
+        if let Some(expression) = &self.expression {
+            return expression.clone();
+        }
+        let labels: Vec<String> = self
+            .inputs
+            .iter()
+            .map(|input| super::channel_label(input))
+            .collect();
+        // An input is written as a person reads it where that is its
+        // role name in other capitals, as `OIII` is of `oiii`; `R` is not
+        // `red`, so red is written by its role name.
+        let names: Vec<&str> = labels
+            .iter()
+            .zip(&self.inputs)
+            .map(|(label, input)| {
+                if label.to_lowercase() == *input {
+                    label.as_str()
+                } else {
+                    input.as_str()
+                }
+            })
+            .collect();
+        match self.shape {
+            MaskShape::Value => names.join(" * "),
+            MaskShape::PowerOfInverse => seiza_compose::pixel_math::power_of_inverse(&names),
         }
     }
 
@@ -864,6 +908,49 @@ impl Document {
     /// One shared mask, to change it.
     pub fn mask_mut(&mut self, id: Uuid) -> Option<&mut SharedMask> {
         self.masks.iter_mut().find(|mask| mask.id == id)
+    }
+
+    /// Writes the shared mask `id` as pixel math: `source`, an expression
+    /// of the document's inputs by name, in any case. The mask then reads
+    /// the inputs the expression names. Refused, with what is wrong, when
+    /// the expression does not read, names something that is not an input,
+    /// or names more than [`SharedMask::MAX_INPUTS`].
+    pub fn set_mask_expression(&mut self, id: Uuid, source: &str) -> Result<(), String> {
+        let expression = seiza_compose::pixel_math::Expression::parse(source)
+            .map_err(|error| error.to_string())?;
+        let channels = self.channels();
+        // A name is an input's role name, or the label a person reads for
+        // it: `Ha stars` has a space, so its role name `ha@stars` is the
+        // one to write.
+        let inputs: Vec<String> = expression.inputs().to_vec();
+        for input in &inputs {
+            if !channels.contains(input) {
+                let known: Vec<&str> = channels.iter().map(String::as_str).collect();
+                return Err(format!(
+                    "There is no input `{input}`. The inputs are {}.",
+                    known.join(", ")
+                ));
+            }
+        }
+        if inputs.len() > SharedMask::MAX_INPUTS {
+            return Err(format!(
+                "A mask reads {} inputs at most, and this names {}.",
+                SharedMask::MAX_INPUTS,
+                inputs.len()
+            ));
+        }
+        let Some(mask) = self.mask_mut(id) else {
+            return Err("The picture has no such mask.".to_string());
+        };
+        // A name made from the inputs follows them.
+        if mask.name == SharedMask::name_for(&mask.inputs) {
+            mask.name = SharedMask::name_for(&inputs);
+        }
+        mask.expression = Some(source.trim().to_string());
+        mask.inputs = inputs;
+        // A mask a person changed is theirs: a palette no longer remakes it.
+        mask.slots.clear();
+        Ok(())
     }
 
     /// Adds a shared mask and returns its id.

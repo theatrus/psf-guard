@@ -3412,6 +3412,38 @@ PSF Studio's own Color calibration step does not read the clipping maps
 yet: it measures gains and applies them, so a clipped core keeps the tint
 the gains give it.
 
+### Pixel math masks (2026-12-02)
+
+The user asked for pixel math in the manner of PixInsight's PixelMath:
+masks made from it, an adjustment layer of it, and the Foraxx palettes'
+masks shown as expressions a person can change. The masks are built; the
+adjustment layer is not.
+
+The language is `seiza_compose::pixel_math` (theatrus/seiza#546):
+`Expression::parse` reads an expression into a short stack program,
+`Expression::value` runs it for a pixel, and the layers shader runs the
+same program (`run_program` in `layers.wgsl`), so a mask is drawn live.
+A `seiza_compose::picture::ComputedMask` carries the expression in place
+of the product of its reads and `power_of_inverse`; `reach`, the
+smoothing, the touch-ups and the inversion apply after it as before. The
+GPU draws four reads a mask and 256 program steps a draw.
+
+In the document, `SharedMask::expression` holds the text, and
+`SharedMask::inputs` the inputs it names in the order it first names
+them, which is the order the scene hands their stretched samples over
+(`Document::set_mask_expression`). A mask with no expression is the
+product and `shape` as before, so documents and their renders are
+unchanged; `SharedMask::pixel_math` writes that mask as the equivalent
+expression for the inspector to show. The Foraxx blend factor
+`p ^ (1 - p)` is `p ^ ~p`; a test holds the expression's render to the
+built-in mask's.
+
+A name is an input's role name in any case. `Ha stars` is `ha@stars`, and
+red is `red`, since its label `R` is not its role name.
+
+The inspector's field appends and deletes at its end, as the picture's
+name field does: the app has no text editor with a cursor yet.
+
 ### A view with no stretch (2026-12-02)
 
 The user reported that stars-only inputs viewed before their stretch, with

@@ -985,6 +985,14 @@ impl Studio {
                     "knee": self.document.hdr_knee.unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE),
                 }))
             }
+            // Writes a shared mask as pixel math: `mask`, its id, and
+            // `expression`. Answers with the inputs the mask then reads.
+            "set_mask_expression" => uuid_param(params, "mask").and_then(|mask| {
+                let source = params["expression"].as_str().unwrap_or_default();
+                self.document.set_mask_expression(mask, source)?;
+                self.refresh_canvas();
+                Ok(json!({ "inputs": self.document.mask(mask).map(|mask| mask.inputs.clone()) }))
+            }),
             "set_roll_off" => {
                 // A knee makes values above white roll off; null clips them.
                 self.document

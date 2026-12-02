@@ -1369,6 +1369,22 @@
   white a little; a higher Knee changes less of the picture. The canvas,
   exports and PSF Guard's copy of the picture all follow the choice. You
   can set it only in PSF Studio, not on PSF Guard's page for the picture.
+- A mask computed from inputs in PSF Studio is now written as pixel math
+  that you can read and change. Select the mask: **Pixel math** shows the
+  expression that makes it, such as `p = Ha * OIII; p ^ ~p` for the masks
+  the Foraxx palettes make. Click the expression, type another, and press
+  Return. The mask follows it on the canvas, and so do exports and PSF
+  Guard's copy of the picture. The language is close to PixInsight's
+  PixelMath: inputs by name (`Ha`, `OIII`, `red`, `ha@stars`), `+ - * /`,
+  `^` for a power, `~x` for 1 − x, comparisons, `min`, `max`, `mean`,
+  `iif(condition, then, otherwise)`, `rescale(x, low, high)`,
+  `mtf(midtones, x)`, and `name = ...;` to name part of it. A mask reads
+  four inputs at most. If the expression cannot be read, a message under
+  the field shows what is wrong and at which character, and the mask stays
+  as it was. The field adds and removes text at its end only; to change
+  the middle of a long expression, paste a new one. Choosing inputs or a
+  shape with the buttons writes the pixel math again as their product.
+  Pixel math adjustment layers are not built yet.
 - A Star stretch's **Preserve highlights** and **Keep star color** now
   show in PSF Studio, under the Star stretch's **Amount**. They were added
   to the document earlier but had no controls in the window.

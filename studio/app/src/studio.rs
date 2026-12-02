@@ -1728,6 +1728,10 @@ pub struct Studio {
     /// installs under way.
     settings: settings::Settings,
     rename_focus: Option<gpui::FocusHandle>,
+    /// A mask's pixel math while a person types it: the mask, the text so
+    /// far, and what is wrong with the text they last tried to apply.
+    pub(crate) mask_math: Option<(uuid::Uuid, String, Option<String>)>,
+    mask_math_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
@@ -2257,6 +2261,8 @@ impl Studio {
             stack_facts: None,
             settings: settings::Settings::new(),
             rename_focus: None,
+            mask_math: None,
+            mask_math_focus: None,
             tiff_float: false,
             jpeg_sdr_only: false,
             export_format: None,

@@ -306,6 +306,50 @@ fn a_picture_step_is_added_with_its_starting_settings_and_removed() {
     assert!(of_input.contains("PSF Studio"), "{of_input}");
 }
 
+/// A mask is written as pixel math: the expression of the mask as it was
+/// reads the same inputs, and another expression changes what it reads. An
+/// expression that does not read, or names no input of the picture, is
+/// refused with the reason.
+#[test]
+fn a_mask_is_written_as_pixel_math() {
+    let mut document = document(&["ha", "oiii", "sii", "red"]);
+    let names =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    let id = document.add_mask(SharedMask::new(names(&["ha", "oiii"])));
+    let as_it_was = document.mask(id).unwrap().pixel_math();
+    assert_eq!(as_it_was, "p = Ha * OIII;\np ^ ~p");
+    document.set_mask_expression(id, &as_it_was).unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.inputs, names(&["ha", "oiii"]));
+    assert_eq!(mask.pixel_math(), as_it_was);
+    assert_eq!(mask.name, "Ha × OIII signal");
+
+    document
+        .set_mask_expression(id, " max(SII, OIII) * ~red ")
+        .unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.inputs, names(&["sii", "oiii", "red"]));
+    assert_eq!(mask.expression.as_deref(), Some("max(SII, OIII) * ~red"));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.mask(id), document.mask(id));
+    // Red is written by its role name, since its label is R.
+    let red = document.add_mask(SharedMask::new(names(&["red"])));
+    assert_eq!(document.mask(red).unwrap().pixel_math(), "red ^ ~red");
+
+    let unread = document.set_mask_expression(id, "ha +").unwrap_err();
+    assert_eq!(unread, "At character 5: A value is expected at the end.");
+    let unknown = document.set_mask_expression(id, "ha * nii").unwrap_err();
+    assert!(
+        unknown.starts_with("There is no input `nii`. The inputs are ha, oiii"),
+        "{unknown}"
+    );
+    // A refused expression leaves the mask as it was.
+    assert_eq!(
+        document.mask(id).unwrap().inputs,
+        names(&["sii", "oiii", "red"])
+    );
+}
+
 /// A picture clips above white unless it is told to roll off, and the
 /// choice is saved only when it is a roll-off.
 #[test]

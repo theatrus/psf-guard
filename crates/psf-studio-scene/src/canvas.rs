@@ -120,11 +120,18 @@ pub struct MaskBand {
     pub stretch_row: usize,
 }
 
-/// A mask computed at each pixel from the stretched samples of one or two
-/// bands.
-#[derive(Clone, Copy, Debug)]
+/// The most inputs one computed mask reads: as many as Seiza's GPU
+/// compositor draws.
+pub const MAX_MASK_INPUTS: usize = 4;
+
+/// A mask computed at each pixel from the stretched samples of its bands:
+/// their product, or a pixel math expression of them.
+#[derive(Clone, Debug)]
 pub struct ComputedMask {
-    pub bands: [Option<MaskBand>; 2],
+    pub bands: [Option<MaskBand>; MAX_MASK_INPUTS],
+    /// The mask's pixel math, which reads `bands` in order, in place of
+    /// their product and `power_of_inverse`.
+    pub expression: Option<std::sync::Arc<seiza_compose::pixel_math::Expression>>,
     /// Whether the product `p` becomes `p^(1-p)`.
     pub power_of_inverse: bool,
     /// The power the shaped product is raised to. 1 leaves it as it is.
@@ -233,6 +240,7 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
                     transfer: stretch(band.stretch_row),
                 })
                 .collect(),
+            expression: mask.expression.clone(),
             power_of_inverse: mask.power_of_inverse,
             reach: mask.reach.clamp(0.05, 20.0),
             smoothing: mask.smoothing.max(0.0),
@@ -478,7 +486,10 @@ mod tests {
                     stretch_row: 2,
                 }),
                 None,
+                None,
+                None,
             ],
+            expression: None,
             power_of_inverse: true,
             reach: 1.0,
             smoothing: 0.0,

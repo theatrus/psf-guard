@@ -3060,7 +3060,7 @@ fn scene_sampled_at(
     for (at, id, inverted, name) in wanted {
         let shared = document.mask(id);
         let inputs = shared.map_or(&[][..], |shared| shared.inputs.as_slice());
-        let mut read = [None; 2];
+        let mut read = [None; crate::canvas::MAX_MASK_INPUTS];
         let mut found = 0;
         for (slot, input) in read.iter_mut().zip(inputs) {
             let Some((plan, band)) = planned
@@ -3142,7 +3142,29 @@ fn scene_sampled_at(
             omitted.push(format!("{name} (its mask)"));
             continue;
         };
-        if found != inputs.len() || inputs.is_empty() || inputs.len() > 2 {
+        // A mask written as pixel math is read again here. One that does
+        // not read, or that names inputs in another order than the mask
+        // lists them, is not drawn.
+        let expression = match shared.expression.as_deref() {
+            None => Ok(None),
+            Some(source) => seiza_compose::pixel_math::Expression::parse(source)
+                .ok()
+                .filter(|expression| expression.inputs() == inputs)
+                .map(|expression| Some(std::sync::Arc::new(expression)))
+                .ok_or(()),
+        };
+        // The product is of one or two inputs, as it has always been.
+        let most = match &expression {
+            Ok(Some(_)) => crate::canvas::MAX_MASK_INPUTS,
+            _ => 2,
+        };
+        let constant = matches!(&expression, Ok(Some(_))) && inputs.is_empty();
+        let Ok(expression) = expression else {
+            layers[at].opacity = 0.0;
+            omitted.push(format!("{name} (its pixel math)"));
+            continue;
+        };
+        if found != inputs.len() || (inputs.is_empty() && !constant) || inputs.len() > most {
             layers[at].opacity = 0.0;
             omitted.push(format!("{name} (its mask)"));
             continue;
@@ -3160,6 +3182,7 @@ fn scene_sampled_at(
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
+            expression,
             power_of_inverse: match shared.shape {
                 MaskShape::PowerOfInverse => true,
                 MaskShape::Value => false,

@@ -715,6 +715,113 @@ impl Studio {
             })
     }
 
+    /// A shared mask as pixel math: the expression, which a click turns
+    /// into a field to change it.
+    fn mask_math_field(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
+        let Some(mask) = self.document.mask(id) else {
+            return column();
+        };
+        let written = mask.pixel_math();
+        let help = "The mask is this expression of the inputs, from 0 to 1, worked out at each pixel before Reach and Smoothing. Write an input by its name, such as Ha or OIII; ~x is 1 - x and ^ is a power. min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of it a name. A mask reads four inputs at most.";
+        let Some((_, typed, problem)) = self.mask_math.clone().filter(|(mask, _, _)| *mask == id)
+        else {
+            return column()
+                .child(
+                    div()
+                        .id("mask-math")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgb(super::panes::CONTROL))
+                        .text_xs()
+                        .cursor_text()
+                        .child(written.clone())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let focus = this
+                                .mask_math_focus
+                                .get_or_insert_with(|| cx.focus_handle())
+                                .clone();
+                            this.mask_math = Some((id, written.replace('\n', " "), None));
+                            focus.focus(window, cx);
+                            cx.notify();
+                        })),
+                )
+                .children(Self::help(format!(
+                    "Click the expression to change it. {help}"
+                )));
+        };
+        let mut field = div()
+            .id("mask-math-field")
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .bg(rgb(super::panes::CONTROL))
+            .border_1()
+            .border_color(rgb(super::panes::SELECTED))
+            .text_xs()
+            .cursor_text()
+            .child(format!("{typed}▏"));
+        if let Some(focus) = &self.mask_math_focus {
+            field = field.track_focus(focus);
+        }
+        let field =
+            field.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                let keystroke = &event.keystroke;
+                let Some((mask, typed, problem)) = this.mask_math.as_mut() else {
+                    return;
+                };
+                let mask = *mask;
+                if keystroke.modifiers.secondary(cx) && keystroke.key == "v" {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        // An expression pasted from several lines is one
+                        // line here: its lines end with semicolons.
+                        typed.push_str(&text.replace(['\n', '\r'], " "));
+                    }
+                } else if keystroke.key == "backspace" {
+                    if keystroke.modifiers.alt || keystroke.modifiers.secondary(cx) {
+                        typed.clear();
+                    } else {
+                        typed.pop();
+                    }
+                } else if keystroke.key == "enter" {
+                    let source = typed.clone();
+                    match this.document.set_mask_expression(mask, &source) {
+                        Ok(()) => {
+                            this.mask_math = None;
+                            this.refresh_canvas();
+                        }
+                        Err(reason) => *problem = Some(reason),
+                    }
+                } else if keystroke.key == "escape" {
+                    this.mask_math = None;
+                } else if !keystroke.modifiers.secondary(cx)
+                    && !keystroke.modifiers.control
+                    && let Some(letters) = &keystroke.key_char
+                {
+                    typed.push_str(letters);
+                } else {
+                    return;
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        column()
+            .child(field)
+            .children(problem.map(|problem| {
+                div()
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .bg(rgb(super::panes::WARNING))
+                    .text_xs()
+                    .child(problem)
+            }))
+            .child(Self::note(
+                "Press Return to apply, or Esc to cancel".to_string(),
+            ))
+            .children(Self::help(help))
+    }
+
     /// A shared mask's controls: what it is computed from, how far it
     /// reaches, and its touch-ups.
     fn inspect_mask(&self, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
@@ -760,6 +867,9 @@ impl Studio {
                         if let Some(mask) = this.document.mask_mut(id) {
                             mask.name = SharedMask::name_for(&inputs);
                             mask.inputs = inputs;
+                            // The inputs chosen here are multiplied; pixel
+                            // math that named others no longer applies.
+                            mask.expression = None;
                             // A mask a person changed is theirs: a palette
                             // no longer remakes it.
                             mask.slots.clear();
@@ -769,6 +879,8 @@ impl Studio {
             })
             .collect::<Vec<_>>();
         let shape = mask.shape;
+        // Pixel math takes the place of the shape, so neither is chosen.
+        let written = mask.expression.is_some();
         let reach = mask.reach;
         let touch_ups = mask.touch_ups.len();
         let smoothing = mask.smoothing;
@@ -776,6 +888,7 @@ impl Studio {
         let set_shape = move |this: &mut Self, shape| {
             if let Some(mask) = this.document.mask_mut(id) {
                 mask.shape = shape;
+                mask.expression = None;
             }
         };
         column()
@@ -810,10 +923,12 @@ impl Studio {
             } else {
                 users.join(", ")
             }))
+            .child(Self::heading("Pixel math"))
+            .child(self.mask_math_field(id, cx))
             .child(Self::heading("Inputs"))
             .child(wrap().children(inputs))
             .children(Self::help(
-                "Each input is read as its own Stretch step leaves it, so the mask follows the inputs.",
+                "Each input is read as its own Stretch step leaves it, so the mask follows the inputs. Choosing inputs here, or a shape, writes the pixel math again as their product.",
             ))
             .child(Self::heading("Shape"))
             .child(
@@ -821,14 +936,14 @@ impl Studio {
                     .child(Self::act(
                         "Lift faint",
                         "mask-lift",
-                        shape == MaskShape::PowerOfInverse,
+                        !written && shape == MaskShape::PowerOfInverse,
                         cx,
                         move |this| set_shape(this, MaskShape::PowerOfInverse),
                     ))
                     .child(Self::act(
                         "As stretched",
                         "mask-plain",
-                        shape == MaskShape::Value,
+                        !written && shape == MaskShape::Value,
                         cx,
                         move |this| set_shape(this, MaskShape::Value),
                     )),

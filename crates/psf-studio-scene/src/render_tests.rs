@@ -936,6 +936,49 @@ fn values_above_white_are_clipped_or_rolled_off_as_the_picture_says() {
     assert_eq!(bytes(&of_input), bytes(&render(&document, &store, &input)));
 }
 
+/// A layer behind a mask written as pixel math: the expression of the
+/// built-in mask draws the same picture, and another expression, with a
+/// named value and a comparison, is drawn too.
+#[test]
+fn a_mask_written_as_pixel_math_is_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let unmasked = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string(), "oiii".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let built_in = render(&document, &store, &Place::Final);
+    assert!(built_in.not_drawn.is_empty(), "{:?}", built_in.not_drawn);
+    assert_ne!(bytes(&built_in), bytes(&unmasked));
+
+    let source = document.mask(mask).unwrap().pixel_math();
+    document.set_mask_expression(mask, &source).unwrap();
+    let written = render(&document, &store, &Place::Final);
+    assert!(written.not_drawn.is_empty(), "{:?}", written.not_drawn);
+    let widest = built_in
+        .image
+        .data
+        .iter()
+        .zip(&written.image.data)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(widest < 1e-5, "{widest}");
+
+    document
+        .set_mask_expression(mask, "m = max(Ha, OIII); iif(m > 0.4, 1, m / 0.4)")
+        .unwrap();
+    let other = render(&document, &store, &Place::Final);
+    assert!(other.not_drawn.is_empty(), "{:?}", other.not_drawn);
+    assert_ne!(bytes(&other), bytes(&written));
+    assert_ne!(bytes(&other), bytes(&unmasked));
+}
+
 /// An upright crop is that part of the picture, and a crop turned by a
 /// quarter turn is the same pixels turned.
 #[test]
