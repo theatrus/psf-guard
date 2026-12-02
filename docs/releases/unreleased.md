@@ -95,6 +95,25 @@
   which starts as 100%. **Command-Option-0** is 100%, **Command-=** zooms
   in and **Command-minus** zooms out (Control on Windows).
 
+- PSF Studio has keyboard shortcuts for its tools and views, most of them
+  Lightroom Classic's. They work while no text field has the keyboard.
+
+  | Key | Result |
+  |---|---|
+  | **V**, **R**, **Q**, **K**, **M** | Picks the Pan, Crop, Heal, Mask brush or Gradient tool |
+  | **Space**, held | Pans with any tool in hand; the tool comes back when you let go |
+  | **J** | Shows or hides clipping |
+  | **L** | Turns the loupe on or off |
+  | **H** | Turns HDR on or off |
+  | **\\** | Switches to the wipe between before and the selected row; press again to go back |
+  | **Y** | Shows before, the selected row and the picture side by side; press again to go back |
+  | **Tab** | Hides or shows the tree and the inspector |
+  | **F** | Enters or leaves full screen |
+  | **1** to **9**, **0** | With the Mask brush in hand, sets its opacity to 10% to 90%, or 100% |
+  | **Up**, **Down** | Selects the row above or below in the tree |
+  | **Delete** | Removes the selected step. A layer or an input is removed only with **Remove** |
+  | **Command-'** | Saves the picture as a variant |
+
 - PSF Studio's loupe shows the pixels under the pointer sooner, and the
   activity mark in the top bar no longer flickers as the loupe moves: it
   now comes on once work has been under way for a third of a second.

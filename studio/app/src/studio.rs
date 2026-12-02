@@ -87,7 +87,7 @@ impl Default for Options {
 const PANEL_WIDTH: f32 = 320.0;
 const STEPS_WIDTH: f32 = 300.0;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Tool {
     Pan,
     Brush,
@@ -1310,6 +1310,15 @@ pub struct Studio {
     /// go, wherever the pointer goes. A split view's other pane has its own
     /// place for every window position, so a drag read there would jump.
     drag_pane: Option<(usize, usize)>,
+    /// The tool Space took while it is held to pan
+    /// ([`Studio::press_space`]).
+    space_tool: Option<Tool>,
+    /// The split a wipe or a side-by-side view came from, which its key
+    /// goes back to.
+    split_before: Option<Split>,
+    /// Whether the tree and the inspector are hidden, to give the canvas
+    /// the window.
+    panels_hidden: bool,
     /// When the work under way began, for the activity mark
     /// ([`Studio::busy_shown`]).
     busy_since: Cell<Option<Instant>>,
@@ -1924,6 +1933,9 @@ impl Studio {
             loupe_at: None,
             drag: None,
             drag_pane: None,
+            space_tool: None,
+            split_before: None,
+            panels_hidden: false,
             busy_since: Cell::new(None),
             fitted: zoom::Fitted::Fit,
             zoomed: 1.0,
@@ -2944,6 +2956,8 @@ pub(crate) mod servers;
 mod settings;
 #[path = "setup.rs"]
 mod setup;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 #[path = "sliders.rs"]
 mod sliders;
 #[path = "start.rs"]

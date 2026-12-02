@@ -1969,7 +1969,13 @@ impl Render for Studio {
             }))
             // The bracket keys size and feather the brush in hand. A text
             // field takes its keys first and stops them there.
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                // Space let go gives back the tool it took.
+                if this.release_space(&event.keystroke) {
+                    cx.notify();
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // With the Crop tool in hand, Return commits the crop and
                 // Escape cancels it.
                 if this.press_crop_key(&event.keystroke) {
@@ -2001,6 +2007,8 @@ impl Render for Studio {
                 if closes
                     || this.press_brush_key(&event.keystroke)
                     || this.press_zoom_key(&event.keystroke)
+                    || this.press_space(&event.keystroke)
+                    || this.press_shortcut(&event.keystroke, window)
                 {
                     cx.stop_propagation();
                     cx.notify();
@@ -2019,8 +2027,9 @@ impl Render for Studio {
                     .relative()
                     .flex()
                     .overflow_hidden()
-                    .child(self.tree(cx))
-                    .child(self.tree_edge(cx))
+                    .when(!self.panels_hidden, |page| {
+                        page.child(self.tree(cx)).child(self.tree_edge(cx))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -2117,8 +2126,9 @@ impl Render for Studio {
                                     ),
                             ),
                     )
-                    .child(self.panel_edge(cx))
-                    .child(self.inspector(cx))
+                    .when(!self.panels_hidden, |page| {
+                        page.child(self.panel_edge(cx)).child(self.inspector(cx))
+                    })
                     .when(self.start_shown(), |area| area.child(self.start_page(cx)))
                     // Settings covers the start page too.
                     .when(self.settings_shown(), |area| {
