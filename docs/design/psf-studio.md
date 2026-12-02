@@ -3610,7 +3610,7 @@ canvas samples for output stretches and Texture, which come before it.
 The web page for a Studio picture has no control for it and no edit
 command; a picture saved with the roll-off is rendered with it.
 
-### The second window (2026-12-01, macOS)
+### The second window
 
 **Second window** in the top bar, or **F11**, opens another window with
 the picture and nothing else, to put on a second display. A bar in that
@@ -3622,8 +3622,8 @@ window chooses what it shows:
 - **Pin** keeps the window on what it shows now while the selection
   changes.
 
-**One**, **With picture** and **Before and after** divide its canvas as
-the main window's splits do; it has no wipe. **Fit**, **Fill** and
+**Selected row only**, **Selected row and final picture**, and **Before,
+selected row and final picture** set the layout. **Fit**, **Fill** and
 **100%**, a drag, a scroll and a pinch set its own pan and zoom, and the
 main window's zoom keys work there. The tools stay in the main window:
 the second window does not paint, heal or crop.
@@ -3631,10 +3631,14 @@ the second window does not paint, heal or crop.
 Both windows draw from one renderer (`psf_studio_render::CanvasId`), so a
 tile is loaded and uploaded once for both, and a frame of one canvas
 keeps the tiles the other asked for. Each canvas has its own targets and
-display transform, so two displays with different color spaces or HDR
-headroom each get their own.
+display transform.
 
-One render thread draws every canvas. It draws a canvas's frame into a
+One render thread draws both canvases. On Windows it reads each canvas's
+SDR sRGB frame back and sends it to that window as a GPUI image. Each
+window has one pending frame, which the render thread replaces if GPUI
+has yet to take it.
+
+On macOS the render thread draws a canvas's frame into a
 texture of that canvas, the front, in one submission, and a present
 thread per window copies the front to the window's surface
 (`render/src/present.rs`). Taking a surface's next texture waits for its
@@ -3653,12 +3657,7 @@ A surface whose window is covered has no texture. The present thread
 then tries the same front again every 100 ms, so the frame shows as soon
 as the window is uncovered.
 
-Not built yet: the second window on Windows and Linux, where the canvas
-is an image drawn by GPUI and the renderer's second canvas would be
-captured the same way; a wipe; the loupe and the tools in the second
-window; and linking its pan and zoom to the main window's.
-
-The control socket's `set_second_window` (`studio_set_second_window`)
+On macOS the control socket's `set_second_window` (`studio_set_second_window`)
 opens or closes it and sets what it shows; `capture` with `window`
 `"second"` copies its canvas.
 

@@ -112,17 +112,16 @@
   `psf-guard studio-sources` opens every stack the same way, and PSF
   Guard renders such a picture.
 
-- PSF Studio on macOS can show the picture in a second window, to put on
-  a second display. Click **Second window** in the top bar, or press
-  **F11**. The window has the picture and a bar that chooses what it
+- On macOS and Windows, PSF Studio can show the picture in a second window
+  that you can move to another display. Click **Second window** in the top
+  bar or press **F11**. The window has the picture and a bar that chooses what it
   shows: **Follow selection** shows the row selected in the main window,
   **Final picture** shows the finished picture whatever is selected, and
-  **Pin** keeps the window on what it shows now. **One**, **With picture**
-  and **Before and after** divide its canvas. The second window has its
-  own pan and zoom, with **Fit**, **Fill** and **100%**. The tools stay in
-  the main window. Each window is drawn at its own display's refresh
-  rate, and both share the same loaded tiles. PSF Studio on Windows does
-  not have the second window yet.
+  **Pin** keeps the window on what it shows now. Use **Selected row only**,
+  **Selected row and final picture**, or **Before, selected row and final
+  picture** to change the layout. The second window has its own pan and zoom,
+  with **Fit**, **Fill** and **100%**. The tools stay in the main window. Both
+  windows share the same loaded tiles.
 
 - PSF Studio has keyboard shortcuts for its tools and views, most of them
   Lightroom Classic's. They work while no text field has the keyboard.
@@ -138,7 +137,7 @@
   | **Y** | Shows before, the selected row and the picture side by side; press again to go back |
   | **Tab** | Hides or shows the tree and the inspector |
   | **F** | Enters or leaves full screen |
-  | **F11** | Opens the second window, or closes it (macOS) |
+  | **F11** | Opens or closes the second window |
   | **1** to **9**, **0** | With the Mask brush in hand, sets its opacity to 10% to 90%, or 100% |
   | **Up**, **Down** | Selects the row above or below in the tree |
   | **Delete** | Removes the selected step. A layer or an input is removed only with **Remove** |

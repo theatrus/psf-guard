@@ -601,7 +601,6 @@ impl Studio {
                 .into_any_element(),
         );
         // A second canvas of the picture, for a second display.
-        #[cfg(target_os = "macos")]
         bar.push(
             icon_button(
                 "second-window",

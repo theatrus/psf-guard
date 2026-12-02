@@ -9,26 +9,35 @@
 //! except the wipe, and its own pan and zoom.
 //!
 //! Both windows draw from one renderer, so a tile is loaded once for both
-//! (`psf_studio_render::CanvasId`). Each window is presented by a thread
-//! of its own and keeps its own display's pace.
+//! (`psf_studio_render::CanvasId`). On macOS each window has a present
+//! thread. On Windows each window receives its own frames as GPUI images.
 
 use super::icons;
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, TEXT};
 use super::top_bar::{icon_button, Look};
-use super::{CanvasHandle, CanvasState, Studio};
+#[cfg(windows)]
+use super::windows_canvas;
+use super::{CanvasHandle, CanvasState, SecondCanvasTarget, Studio};
 use crate::studio_model::{panes, Place, Split};
+#[cfg(target_os = "macos")]
+use gpui::NativeView;
 use gpui::{
     canvas, div, prelude::*, px, rgb, size, AnyElement, Bounds, Context, Entity, FocusHandle,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NativeView, PinchEvent, Pixels,
-    Point, ScrollDelta, ScrollEvent, WeakEntity, Window, WindowBounds, WindowOptions,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point,
+    ScrollDelta, ScrollEvent, WeakEntity, Window, WindowBounds, WindowOptions,
 };
+#[cfg(target_os = "macos")]
 use objc2::rc::{Allocated, Retained};
+#[cfg(target_os = "macos")]
 use objc2::runtime::AnyObject;
+#[cfg(target_os = "macos")]
 use objc2::{class, msg_send};
+#[cfg(target_os = "macos")]
 use raw_window_handle::{
     AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use std::cell::Cell;
+#[cfg(target_os = "macos")]
 use std::ptr::NonNull;
 use std::rc::Rc;
 
@@ -99,7 +108,9 @@ impl Studio {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
             return;
         }
-        let (canvas, instance, studio) = (self.canvas.clone(), self.instance.clone(), cx.entity());
+        let (canvas, studio) = (self.canvas.clone(), cx.entity());
+        #[cfg(target_os = "macos")]
+        let instance = self.instance.clone();
         // The window is opened once this update of the main window is
         // over: its first frame reads the main window.
         cx.defer(move |cx| {
@@ -112,7 +123,16 @@ impl Studio {
                 {
                     let studio = studio.clone();
                     move |window, cx| {
-                        cx.new(|cx| SecondWindow::new(studio, canvas, &instance, window, cx))
+                        cx.new(|cx| {
+                            SecondWindow::new(
+                                studio,
+                                canvas,
+                                #[cfg(target_os = "macos")]
+                                &instance,
+                                window,
+                                cx,
+                            )
+                        })
                     }
                 },
             );
@@ -157,6 +177,7 @@ impl Studio {
 
     /// The second window for the control socket: whether it is open, what
     /// it shows and how its canvas is divided.
+    #[cfg(target_os = "macos")]
     pub(super) fn control_second(&self) -> serde_json::Value {
         let document = &self.document;
         let (surface, zoom, center, scenes) = self.canvas.read(|shared| {
@@ -195,6 +216,7 @@ impl Studio {
     /// Opens or closes the second window and sets what it shows, for the
     /// control socket: `open`, `shows` ("selection", "final" or "pinned")
     /// and `split`, each optional.
+    #[cfg(target_os = "macos")]
     pub(super) fn control_set_second(
         &mut self,
         params: &serde_json::Value,
@@ -252,9 +274,13 @@ impl Studio {
 pub(super) struct SecondWindow {
     studio: Entity<Studio>,
     canvas: CanvasHandle,
+    #[cfg(target_os = "macos")]
     native_view: NativeView,
     /// Keeps the `NSView` that wgpu draws into alive.
+    #[cfg(target_os = "macos")]
     _ns_view: Retained<AnyObject>,
+    #[cfg(windows)]
+    canvas_image: Option<std::sync::Arc<gpui::RenderImage>>,
     handle: gpui::AnyWindowHandle,
     focus: FocusHandle,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -269,13 +295,16 @@ impl SecondWindow {
     fn new(
         studio: Entity<Studio>,
         canvas: CanvasHandle,
-        instance: &wgpu::Instance,
+        #[cfg(target_os = "macos")] instance: &wgpu::Instance,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         window.set_window_title("PSF Studio: second window");
+        let handle = window.window_handle();
+        let id = handle.window_id();
         // SAFETY: `NSView` is an AppKit class, windows are opened on the main
         // thread, and the new view is in no other view hierarchy.
+        #[cfg(target_os = "macos")]
         let (native_view, ns_view) = unsafe {
             let view: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
             let view: Retained<AnyObject> = msg_send![view, init];
@@ -283,9 +312,11 @@ impl SecondWindow {
                 .expect("macOS windows composite native views");
             (native_view, view)
         };
+        #[cfg(target_os = "macos")]
         native_view.set_background(rgb(0x08080a), cx);
         // SAFETY: the view outlives the surface: this window holds the view
         // until it closes, and closing it closes the canvas first.
+        #[cfg(target_os = "macos")]
         let surface = unsafe {
             instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
                 raw_display_handle: Some(RawDisplayHandle::AppKit(AppKitDisplayHandle::new())),
@@ -294,16 +325,22 @@ impl SecondWindow {
                 )),
             })
         };
+        #[cfg(target_os = "macos")]
         match surface {
-            Ok(surface) => canvas.set_second(Some(surface)),
+            Ok(surface) => canvas.set_second(id, Some(SecondCanvasTarget::Surface(surface))),
             Err(error) => eprintln!("the second window has no surface: {error}"),
+        }
+        #[cfg(windows)]
+        {
+            let frames = windows_canvas::frames(window, cx, |view| &mut view.canvas_image);
+            canvas.set_second(id, Some(SecondCanvasTarget::Image(frames)));
         }
         // The bar's words follow the main window's selection.
         cx.observe(&studio, |_, _, cx| cx.notify()).detach();
         // Closing the window closes its canvas.
-        cx.on_release({
-            let canvas = canvas.clone();
-            move |_, _| canvas.set_second(None)
+        cx.on_release(move |view, cx| {
+            view.canvas.set_second(id, None);
+            view.studio.update(cx, |_, cx| cx.notify());
         })
         .detach();
         let focus = cx.focus_handle();
@@ -311,9 +348,13 @@ impl SecondWindow {
         Self {
             studio,
             canvas,
+            #[cfg(target_os = "macos")]
             native_view,
+            #[cfg(target_os = "macos")]
             _ns_view: ns_view,
-            handle: window.window_handle(),
+            #[cfg(windows)]
+            canvas_image: None,
+            handle,
             focus,
             canvas_bounds: Rc::default(),
             scale_factor: window.scale_factor(),
@@ -609,6 +650,10 @@ impl Render for SecondWindow {
         let scale_factor = self.scale_factor;
         let canvas_bounds = self.canvas_bounds.clone();
         let handle = self.canvas.clone();
+        #[cfg(target_os = "macos")]
+        let bitmap = Some(self.native_view.clone().into_any_element());
+        #[cfg(windows)]
+        let bitmap = windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
         div()
             .size_full()
             .flex()
@@ -658,46 +703,41 @@ impl Render for SecondWindow {
             }))
             .child(self.bar(cx))
             .child(
-                div()
-                    .flex_1()
-                    .w_full()
-                    .relative()
-                    .child(self.native_view.clone())
-                    .child(
-                        // In front of the picture, so GPUI receives the
-                        // mouse there. It also reports the canvas's size.
-                        div()
-                            .absolute()
-                            .size_full()
-                            .top_0()
-                            .left_0()
-                            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-                            .on_mouse_move(cx.listener(Self::mouse_move))
-                            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-                            .on_scroll(cx.listener(Self::scroll))
-                            .capture_pinch(cx.listener(Self::pinch))
-                            .child(
-                                canvas(
-                                    move |bounds, _, _| {
-                                        canvas_bounds.set(bounds);
-                                        let size = (
-                                            (f32::from(bounds.size.width) * scale_factor).round()
-                                                as u32,
-                                            (f32::from(bounds.size.height) * scale_factor).round()
-                                                as u32,
-                                        );
-                                        let known = handle.read(|shared| {
-                                            shared.second.as_ref().map(|canvas| canvas.surface_size)
-                                        });
-                                        if known.is_some_and(|known| known != size) {
-                                            handle.edit_second(|canvas| canvas.surface_size = size);
-                                        }
-                                    },
-                                    |_, _, _, _| {},
-                                )
-                                .size_full(),
-                            ),
-                    ),
+                div().flex_1().w_full().relative().children(bitmap).child(
+                    // In front of the picture, so GPUI receives the
+                    // mouse there. It also reports the canvas's size.
+                    div()
+                        .absolute()
+                        .size_full()
+                        .top_0()
+                        .left_0()
+                        .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+                        .on_mouse_move(cx.listener(Self::mouse_move))
+                        .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+                        .on_scroll(cx.listener(Self::scroll))
+                        .capture_pinch(cx.listener(Self::pinch))
+                        .child(
+                            canvas(
+                                move |bounds, _, _| {
+                                    canvas_bounds.set(bounds);
+                                    let size = (
+                                        (f32::from(bounds.size.width) * scale_factor).round()
+                                            as u32,
+                                        (f32::from(bounds.size.height) * scale_factor).round()
+                                            as u32,
+                                    );
+                                    let known = handle.read(|shared| {
+                                        shared.second.as_ref().map(|canvas| canvas.surface_size)
+                                    });
+                                    if known.is_some_and(|known| known != size) {
+                                        handle.edit_second(|canvas| canvas.surface_size = size);
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .size_full(),
+                        ),
+                ),
             )
     }
 }

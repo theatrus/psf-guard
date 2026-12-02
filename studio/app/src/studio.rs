@@ -765,9 +765,10 @@ struct Shared {
     /// Set by the UI when the second canvas changed; cleared by the render
     /// thread.
     second_dirty: bool,
-    /// The second window's surface since it opened, or `None` since it
-    /// closed: set by the UI, taken by the render thread.
-    second_surface: Option<Option<wgpu::Surface<'static>>>,
+    /// The window that owns the second canvas.
+    second_window: Option<gpui::WindowId>,
+    /// Set by the UI, taken by the render thread.
+    second_change: Option<SecondCanvasChange>,
     /// When the oldest input not yet drawn arrived.
     input_at: Option<Instant>,
     readout: Readout,
@@ -793,11 +794,21 @@ struct Shared {
     #[cfg(target_os = "macos")]
     /// The frame copied for the control socket, with its capture's number.
     control_captured: Option<(u64, psf_studio_render::Captured)>,
-    #[cfg(windows)]
-    next_image: Option<Arc<gpui::RenderImage>>,
     /// What the GPU could not draw of each pane's scene, as Seiza words it,
     /// with the scene's version: set by the render thread, read by the UI.
     gpu_left_out: Vec<(u64, Vec<String>)>,
+}
+
+enum SecondCanvasTarget {
+    #[cfg(target_os = "macos")]
+    Surface(wgpu::Surface<'static>),
+    #[cfg(windows)]
+    Image(windows_canvas::FrameSender),
+}
+
+enum SecondCanvasChange {
+    Open(SecondCanvasTarget),
+    Close,
 }
 
 impl Shared {
@@ -871,7 +882,6 @@ impl CanvasHandle {
     /// Changes the second window's canvas and wakes the render thread to
     /// draw it; the main canvas is not drawn again for it. `None` when no
     /// second window is open.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn edit_second<R>(&self, edit: impl FnOnce(&mut CanvasState) -> R) -> Option<R> {
         let mut shared = self.0 .0.lock().expect("canvas state");
         let result = edit(shared.second.as_mut()?);
@@ -880,14 +890,18 @@ impl CanvasHandle {
         Some(result)
     }
 
-    /// Opens the second window's canvas on `surface`, or closes it with
-    /// `None`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn set_second(&self, surface: Option<wgpu::Surface<'static>>) {
+    /// Opens a canvas for this window, or removes it when the window closes.
+    fn set_second(&self, window: gpui::WindowId, target: Option<SecondCanvasTarget>) {
         let mut shared = self.0 .0.lock().expect("canvas state");
-        shared.second = surface.is_some().then(CanvasState::new);
-        shared.second_dirty = surface.is_some();
-        shared.second_surface = Some(surface);
+        if target.is_none() && shared.second_window != Some(window) {
+            return;
+        }
+        let open = target.is_some();
+        shared.second = open.then(CanvasState::new);
+        shared.second_window = open.then_some(window);
+        shared.second_dirty = open;
+        shared.second_change =
+            Some(target.map_or(SecondCanvasChange::Close, SecondCanvasChange::Open));
         self.0 .1.notify_all();
     }
 
@@ -915,7 +929,7 @@ fn render_thread(
     handle: CanvasHandle,
     mut renderer: Renderer,
     options: Options,
-    #[cfg(windows)] image_ready: async_channel::Sender<()>,
+    #[cfg(windows)] main_frames: windows_canvas::FrameSender,
 ) {
     let (lock, wake) = &*handle.0;
     let mut canvas = CanvasState::new();
@@ -950,11 +964,14 @@ fn render_thread(
     let mut second_scenes: Vec<(GpuScene, f32)> = Vec::new();
     let mut second_packed_for = None;
     let mut second_version = 0u64;
+    let mut second_animating = false;
+    #[cfg(windows)]
+    let mut second_frames = None;
     // When each canvas was last drawn.
     let mut main_drawn = Instant::now();
     let mut second_drawn = Instant::now();
     loop {
-        let (input_at, draw_main, draw_second, second_surface) = {
+        let (input_at, draw_main, draw_second, second_change) = {
             let mut shared = lock.lock().expect("canvas state");
             // A canvas is drawn again once its last frame is presented, so
             // each is drawn at its own display's pace. A canvas whose
@@ -963,13 +980,14 @@ fn render_thread(
             // all the same: a capture or a sampling may wait for it.
             let (draw_main, draw_second) = loop {
                 let main_wants = shared.dirty || animate;
-                let second_wants = shared.second.is_some() && (shared.second_dirty || animate);
+                let second_wants =
+                    shared.second.is_some() && (shared.second_dirty || second_animating);
                 let free = |canvas: CanvasId, drawn: Instant| {
                     !renderer.presenting(canvas) || drawn.elapsed() >= UNPRESENTED_WAIT
                 };
                 let main = main_wants && free(CanvasId::Main, main_drawn);
                 let second = second_wants && free(CanvasId::Second, second_drawn);
-                if main || second || shared.second_surface.is_some() {
+                if main || second || shared.second_change.is_some() {
                     break (main, second);
                 }
                 if main_wants || second_wants {
@@ -989,7 +1007,7 @@ fn render_thread(
             if draw_second {
                 second_drawn = Instant::now();
             }
-            let second_surface = shared.second_surface.take();
+            let second_change = shared.second_change.take();
             if let Some(source) = shared.new_source.take() {
                 renderer.replace_source(source);
             }
@@ -1070,16 +1088,35 @@ fn render_thread(
             } else {
                 None
             };
-            (input_at, draw_main, draw_second, second_surface)
+            (input_at, draw_main, draw_second, second_change)
         };
         // The second window opened or closed.
-        match second_surface {
-            Some(Some(surface)) => match output(&options) {
-                Ok(output) => renderer.open_second(Some(surface), &output),
-                Err(error) => eprintln!("the second window's canvas did not open: {error}"),
-            },
-            Some(None) => renderer.close_second(),
-            None => {}
+        if let Some(change) = second_change {
+            second_animating = false;
+            second_packed_for = None;
+            match change {
+                SecondCanvasChange::Open(target) => match output(&options) {
+                    Ok(output) => match target {
+                        #[cfg(target_os = "macos")]
+                        SecondCanvasTarget::Surface(surface) => {
+                            renderer.open_second(Some(surface), &output);
+                        }
+                        #[cfg(windows)]
+                        SecondCanvasTarget::Image(frames) => {
+                            renderer.open_second(None, &output);
+                            second_frames = Some(frames);
+                        }
+                    },
+                    Err(error) => eprintln!("the second window's canvas did not open: {error}"),
+                },
+                SecondCanvasChange::Close => {
+                    renderer.close_second();
+                    #[cfg(windows)]
+                    {
+                        second_frames = None;
+                    }
+                }
+            }
         }
         if draw_second
             && renderer.has(CanvasId::Second)
@@ -1137,13 +1174,17 @@ fn render_thread(
             {
                 lock.lock().expect("canvas state").control_captured = Some((id, captured));
             }
-            if let Ok(stats) = drawn {
-                // Tiles still loading are drawn once they are loaded.
-                animate |= stats.tiles_coarse > 0
+            #[cfg(windows)]
+            if let Some(frames) = &second_frames {
+                windows_canvas::publish(frames, renderer.take_captured(CanvasId::Second));
+            }
+            // Keep drawing this canvas while its tiles arrive.
+            second_animating = drawn.is_ok_and(|stats| {
+                stats.tiles_coarse > 0
                     || stats.tiles_in_flight > 0
                     || stats.tiles_uploaded > 0
-                    || stats.tiles_loading_for_view > 0;
-            }
+                    || stats.tiles_loading_for_view > 0
+            });
         }
         if !draw_main {
             continue;
@@ -1284,10 +1325,7 @@ fn render_thread(
             }
         }
         #[cfg(windows)]
-        if let Some(image) = rendered.and_then(windows_canvas::image) {
-            lock.lock().expect("canvas state").next_image = Some(image);
-            let _ = image_ready.try_send(());
-        }
+        windows_canvas::publish(&main_frames, rendered);
 
         if std::mem::take(&mut canvas.measure_gpu) {
             canvas.gpu_frame_ms = Some(renderer.offscreen_frame_ms(40));
@@ -1967,7 +2005,6 @@ pub struct Studio {
     /// The step whose menu a right click opened: its row, and where.
     step_menu: Option<(Row, Point<Pixels>)>,
     /// What the second window shows, and the window while it is open.
-    #[cfg(target_os = "macos")]
     second: second_window::SecondView,
     /// The GPU instance the canvases' surfaces are made from.
     #[cfg(target_os = "macos")]
@@ -2019,7 +2056,8 @@ impl Studio {
                 dirty: true,
                 second: None,
                 second_dirty: false,
-                second_surface: None,
+                second_window: None,
+                second_change: None,
                 input_at: None,
                 readout: Readout::default(),
                 picture: None,
@@ -2032,8 +2070,6 @@ impl Studio {
                 #[cfg(target_os = "macos")]
                 control_captured: None,
                 gpu_left_out: Vec::new(),
-                #[cfg(windows)]
-                next_image: None,
             }),
             Condvar::new(),
         )));
@@ -2055,7 +2091,7 @@ impl Studio {
         #[cfg(windows)]
         let surface = Ok(None);
         #[cfg(windows)]
-        let (image_ready, images) = async_channel::bounded(1);
+        let main_frames = windows_canvas::frames(window, cx, |studio| &mut studio.canvas_image);
         let workers = std::thread::available_parallelism()
             .map(|count| count.get().saturating_sub(4).max(2))
             .unwrap_or(4);
@@ -2156,23 +2192,13 @@ impl Studio {
                             renderer,
                             options,
                             #[cfg(windows)]
-                            image_ready,
+                            main_frames,
                         )
                     })
                     .expect("spawning the render thread");
             }
             Err(error) => canvas.0 .0.lock().expect("canvas state").readout.error = Some(error),
         }
-
-        #[cfg(windows)]
-        cx.spawn(async move |this, cx| {
-            while images.recv().await.is_ok() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
 
         // Requests from the control socket are answered within a few
         // frames, as a person's clicks are.
@@ -2457,7 +2483,6 @@ impl Studio {
             layer_menu: None,
             step_menu: None,
             save_menu: None,
-            #[cfg(target_os = "macos")]
             second: second_window::SecondView::default(),
             #[cfg(target_os = "macos")]
             instance: instance.clone(),
@@ -3363,7 +3388,6 @@ mod protect;
 mod scene_worker;
 #[path = "scope.rs"]
 mod scope;
-#[cfg(target_os = "macos")]
 #[path = "second_window.rs"]
 mod second_window;
 #[path = "server_documents.rs"]

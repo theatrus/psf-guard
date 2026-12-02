@@ -67,6 +67,15 @@ Use Ctrl+Z to undo and Ctrl+Y to redo. Drag to pan, or scroll the mouse
 wheel to zoom. Hold Ctrl to zoom with a trackpad. The Windows canvas displays
 the image in SDR sRGB. HDR export is available.
 
+### Use a second display
+
+On macOS or Windows, open a picture and click **Second window** in the top bar
+or press **F11** in the main window. Move the picture window to your second
+display. Choose **Follow selection**, **Final picture**, or **Pin** to choose
+what it shows. The second window has its own view layout, pan, and zoom.
+Click **Second window** again or close the picture window to return to one
+window.
+
 ## Open a picture
 
 Open a picture in any of five ways:

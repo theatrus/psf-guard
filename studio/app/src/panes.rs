@@ -701,10 +701,7 @@ impl Studio {
             band_info: self.band_info.clone(),
             bands_generation: self.bands_generation,
             places: places.clone(),
-            #[cfg(target_os = "macos")]
             second_places: self.second_places(),
-            #[cfg(not(target_os = "macos"))]
-            second_places: Vec::new(),
             view_stretch: self.view_stretch_stages(),
             picture_samples: self.picture_samples.clone(),
             scene_version: self.scene_version,
@@ -1964,7 +1961,7 @@ impl Render for Studio {
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(windows)]
-        let bitmap = self.windows_canvas(window);
+        let bitmap = super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
         // A typed value being placed takes one try for each drawing.
         if self.follow_slider_search() {
             cx.notify();
@@ -2044,7 +2041,6 @@ impl Render for Studio {
                     || this.press_space(&event.keystroke)
                     || this.press_shortcut(&event.keystroke, window)
                 {
-                    #[cfg(target_os = "macos")]
                     this.follow_second_wanted(cx);
                     cx.stop_propagation();
                     cx.notify();

@@ -13,7 +13,7 @@
 //! | Y | Before, the selected row and the picture, side by side |
 //! | Tab | Hides or shows the tree and the inspector |
 //! | F | Full screen |
-//! | F11 | Opens the second window, or closes it (macOS) |
+//! | F11 | Opens or closes the second window |
 //! | 1 to 9, 0 | The mask brush's opacity: 10% to 90%, and 100% |
 //! | Up, Down | Selects the row above or below in the tree |
 //! | Delete | Removes the selected step |
@@ -110,10 +110,7 @@ impl Studio {
             Shortcut::SideBySide => self.toggle_split(Split::BeforeAndAfter),
             Shortcut::Panels => self.panels_hidden = !self.panels_hidden,
             Shortcut::FullScreen => window.toggle_fullscreen(),
-            #[cfg(target_os = "macos")]
             Shortcut::SecondWindow => self.second.wanted = Some(!self.second.open()),
-            #[cfg(not(target_os = "macos"))]
-            Shortcut::SecondWindow => return false,
             Shortcut::BrushOpacity(opacity) => {
                 // The digits are the brush's while it is in hand.
                 if self.tool != Tool::Brush {
