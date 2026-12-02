@@ -11,6 +11,7 @@ use super::panes::{
 };
 use super::{SliderId, Studio, Tool};
 use crate::image_steps::Accepts;
+use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
     balance_colors, channel_label, flow_operations, hue_of, input_steps, layer_name,
@@ -22,7 +23,7 @@ use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 11] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 12] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {
@@ -721,14 +722,35 @@ impl Studio {
         let Some(mask) = self.document.mask(id) else {
             return column();
         };
-        let written = mask.pixel_math();
-        let help = "The mask is this expression of the inputs, from 0 to 1, worked out at each pixel before Reach and Smoothing. Write an input by its name, such as Ha or OIII; ~x is 1 - x and ^ is a power. min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of it a name. A mask reads four inputs at most.";
-        let Some((_, typed, problem)) = self.mask_math.clone().filter(|(mask, _, _)| *mask == id)
+        self.math_field(
+            MathField::Mask(id),
+            "mask-math",
+            mask.pixel_math(),
+            Some("The mask is this expression of the inputs, from 0 to 1, worked out at each pixel before Reach and Smoothing. Write an input by its name, such as Ha or OIII; ~x is 1 - x and ^ is a power. min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of it a name. A mask reads four inputs at most."),
+            cx,
+        )
+    }
+
+    /// Pixel math a person reads and changes: `written`, which a click
+    /// turns into a field. Return applies what is typed to `field`; what is
+    /// wrong with it shows under the field, and nothing changes.
+    pub(super) fn math_field(
+        &self,
+        field: MathField,
+        id: &'static str,
+        written: String,
+        help: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let Some((_, typed, problem)) = self
+            .mask_math
+            .clone()
+            .filter(|(typing, _, _)| *typing == field)
         else {
             return column()
                 .child(
                     div()
-                        .id("mask-math")
+                        .id(id)
                         .px_2()
                         .py_1()
                         .rounded_sm()
@@ -741,17 +763,17 @@ impl Studio {
                                 .mask_math_focus
                                 .get_or_insert_with(|| cx.focus_handle())
                                 .clone();
-                            this.mask_math = Some((id, written.replace('\n', " "), None));
+                            this.mask_math = Some((field, written.replace('\n', " "), None));
                             focus.focus(window, cx);
                             cx.notify();
                         })),
                 )
-                .children(Self::help(format!(
-                    "Click the expression to change it. {help}"
-                )));
+                .children(help.and_then(|help| {
+                    Self::help(format!("Click the expression to change it. {help}"))
+                }));
         };
-        let mut field = div()
-            .id("mask-math-field")
+        let mut editing = div()
+            .id("math-field")
             .px_2()
             .py_1()
             .rounded_sm()
@@ -762,15 +784,15 @@ impl Studio {
             .cursor_text()
             .child(format!("{typed}▏"));
         if let Some(focus) = &self.mask_math_focus {
-            field = field.track_focus(focus);
+            editing = editing.track_focus(focus);
         }
-        let field =
-            field.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+        let editing =
+            editing.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                 let keystroke = &event.keystroke;
-                let Some((mask, typed, problem)) = this.mask_math.as_mut() else {
+                let Some((field, typed, problem)) = this.mask_math.as_mut() else {
                     return;
                 };
-                let mask = *mask;
+                let field = *field;
                 if keystroke.modifiers.secondary(cx) && keystroke.key == "v" {
                     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                         // An expression pasted from several lines is one
@@ -785,7 +807,13 @@ impl Studio {
                     }
                 } else if keystroke.key == "enter" {
                     let source = typed.clone();
-                    match this.document.set_mask_expression(mask, &source) {
+                    let applied = match field {
+                        MathField::Mask(mask) => this.document.set_mask_expression(mask, &source),
+                        MathField::Step(step, channel) => {
+                            this.document.set_pixel_math(step, channel, &source)
+                        }
+                    };
+                    match applied {
                         Ok(()) => {
                             this.mask_math = None;
                             this.refresh_canvas();
@@ -806,7 +834,7 @@ impl Studio {
                 cx.notify();
             }));
         column()
-            .child(field)
+            .child(editing)
             .children(problem.map(|problem| {
                 div()
                     .px_2()
@@ -819,7 +847,38 @@ impl Studio {
             .child(Self::note(
                 "Press Return to apply, or Esc to cancel".to_string(),
             ))
-            .children(Self::help(help))
+            .children(help.and_then(Self::help))
+    }
+
+    /// A Pixel math step's controls: the expression of each channel.
+    pub(super) fn pixel_math_controls(
+        &self,
+        step: Uuid,
+        settings: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let settings = crate::studio_model::filled_settings(
+            crate::studio_model::step_operations::PIXEL_MATH,
+            settings,
+        );
+        let mut block = column();
+        for (channel, label, id) in [
+            ("red", "Red", "math-red"),
+            ("green", "Green", "math-green"),
+            ("blue", "Blue", "math-blue"),
+        ] {
+            let written = settings[channel].as_str().unwrap_or_default().to_string();
+            block = block.child(Self::heading(label)).child(self.math_field(
+                MathField::Step(step, channel),
+                id,
+                written,
+                None,
+                cx,
+            ));
+        }
+        block.children(Self::help(
+            "Each expression is that channel of the picture after this step. r, g and b are the picture beneath the step. An input by its name, such as Ha or OIII, is that input as its own Stretch step leaves it, wherever its layers are. ~x is 1 - x and ^ is a power; min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of an expression a name. The step reads four inputs at most. Its opacity and its mask limit it as they limit any adjustment. Click an expression to change it.",
+        ))
     }
 
     /// A shared mask's controls: what it is computed from, how far it

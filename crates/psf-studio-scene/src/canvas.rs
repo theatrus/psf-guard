@@ -156,6 +156,12 @@ pub struct SceneParts<'a> {
     pub finish: &'a [FinishStep],
     /// What the layers marked as steps do.
     pub steps: &'a [picture::FinishKind],
+    /// The band and stretch of each input a Pixel math step names: see
+    /// `Scene::math`.
+    pub math: &'a [(
+        std::sync::Arc<seiza_compose::pixel_math::PixelMath>,
+        Vec<Option<MaskBand>>,
+    )],
 }
 
 /// The scene as a Seiza picture, with `stretches` as its stretches in
@@ -167,6 +173,37 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
             .get(row)
             .cloned()
             .unwrap_or_else(|| Transfer::of([picture::TransferStage::Scale(0.0)]))
+    };
+    // A Pixel math step with the reads the scene found for its inputs. An
+    // input the view does not have reads as 0.
+    let with_reads = |kind: &picture::FinishKind| -> picture::FinishKind {
+        let picture::FinishKind::PixelMath(step) = kind else {
+            return kind.clone();
+        };
+        let Some((_, bands)) = parts
+            .math
+            .iter()
+            .find(|(known, _)| std::sync::Arc::ptr_eq(known, step))
+        else {
+            return kind.clone();
+        };
+        let reads = bands
+            .iter()
+            .map(|band| match band {
+                Some(band) => InputRead {
+                    input: band.band,
+                    blended: band
+                        .blended
+                        .map(|(other, share)| (other, share.clamp(0.0, 1.0))),
+                    transfer: stretch(band.stretch_row),
+                },
+                None => InputRead::new(0, Transfer::of([picture::TransferStage::Scale(0.0)])),
+            })
+            .collect();
+        picture::FinishKind::PixelMath(std::sync::Arc::new(seiza_compose::pixel_math::PixelMath {
+            reads,
+            ..(**step).clone()
+        }))
     };
     let mut row = 0;
     let layers = parts
@@ -182,7 +219,7 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
                 // A step the list does not have changes nothing.
                 (Mark::Step(index), _) => parts.steps.get(index).map_or(
                     LayerKind::Adjustment(SeizaAdjustment::Exposure(0.0)),
-                    |kind| LayerKind::Step(kind.clone()),
+                    |kind| LayerKind::Step(with_reads(kind)),
                 ),
                 (Mark::Layer, Some((kind, amount))) => LayerKind::Adjustment(match kind {
                     Adjustment::Exposure => SeizaAdjustment::Exposure(amount),
@@ -254,7 +291,14 @@ pub fn picture(parts: &SceneParts, stretches: &[Transfer]) -> Picture {
         computed,
         masks: parts.masks.to_vec(),
         heals: parts.heals.to_vec(),
-        finish: parts.finish.to_vec(),
+        finish: parts
+            .finish
+            .iter()
+            .map(|step| FinishStep {
+                kind: with_reads(&step.kind),
+                ..step.clone()
+            })
+            .collect(),
         space: WORKING_SPACE,
         // SDR; a scene gives the document's headroom.
         headroom: 0.0,
@@ -507,6 +551,7 @@ mod tests {
             heals: &[],
             finish: &[],
             steps: &[],
+            math: &[],
         };
         let picture = picture(&parts, &stretches);
         let LayerKind::Input { read, .. } = &picture.layers[0].kind else {

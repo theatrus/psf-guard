@@ -120,7 +120,8 @@
     "Color grading",
     "Multiscale HDR",
     "HDR to SDR",
-    "Unsharp mask"
+    "Unsharp mask",
+    "Pixel math"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [
@@ -1908,6 +1909,9 @@
           "step": 0.0001
         }
       ]
+    },
+    "Pixel math": {
+      "no_controls": "Pixel math is three expressions, written in PSF Studio: select the step there to change them."
     },
     "Processing tool": {
       "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."

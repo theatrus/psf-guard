@@ -294,6 +294,9 @@ impl SharedMask {
     }
 }
 
+/// The settings of a Pixel math step: the expression of each channel.
+pub const PIXEL_MATH_CHANNELS: [&str; 3] = ["red", "green", "blue"];
+
 /// The palette a document's layers were made from, and the input each of
 /// its slots shows. A slot is one of the palette's own names, such as `ha`;
 /// giving a slot another input remakes the layers and the masks.
@@ -950,6 +953,73 @@ impl Document {
         mask.inputs = inputs;
         // A mask a person changed is theirs: a palette no longer remakes it.
         mask.slots.clear();
+        Ok(())
+    }
+
+    /// Writes one channel of the Pixel math step `step`: `channel` is
+    /// `red`, `green` or `blue`, and `source` an expression of `r`, `g` and
+    /// `b`, the picture beneath the step, and of the document's inputs by
+    /// name. Refused, with what is wrong, when the expression does not
+    /// read, names something that is neither, or the step's three
+    /// expressions together would name more than
+    /// [`SharedMask::MAX_INPUTS`] inputs.
+    pub fn set_pixel_math(
+        &mut self,
+        step: Uuid,
+        channel: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        use seiza_compose::pixel_math::{Expression, BENEATH};
+        if !PIXEL_MATH_CHANNELS.contains(&channel) {
+            return Err(format!("A picture has no channel `{channel}`."));
+        }
+        Expression::parse(source).map_err(|error| error.to_string())?;
+        let channels = self.channels();
+        let Some((_, record)) = self.step(step) else {
+            return Err("The picture has no such step.".to_string());
+        };
+        let StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } = &record.kind
+        else {
+            return Err("That step is not pixel math.".to_string());
+        };
+        if operation != super::step_operations::PIXEL_MATH {
+            return Err("That step is not pixel math.".to_string());
+        }
+        let mut settings = super::filled_settings(operation, settings);
+        settings[channel] = source.trim().into();
+        // The inputs the three expressions name together.
+        let mut named: Vec<String> = Vec::new();
+        for channel in PIXEL_MATH_CHANNELS {
+            let written = settings[channel].as_str().unwrap_or_default();
+            let Ok(expression) = Expression::parse(written) else {
+                continue;
+            };
+            for name in expression.inputs() {
+                if BENEATH.contains(&name.as_str()) || named.contains(name) {
+                    continue;
+                }
+                if !channels.contains(name) {
+                    let known: Vec<&str> = channels.iter().map(String::as_str).collect();
+                    return Err(format!(
+                        "There is no input `{name}`. Write r, g or b for the picture beneath, or one of the inputs: {}.",
+                        known.join(", ")
+                    ));
+                }
+                named.push(name.clone());
+            }
+        }
+        if named.len() > SharedMask::MAX_INPUTS {
+            return Err(format!(
+                "A pixel math step reads {} inputs at most, and its three expressions name {}.",
+                SharedMask::MAX_INPUTS,
+                named.len()
+            ));
+        }
+        self.set_step_settings(step, settings);
         Ok(())
     }
 

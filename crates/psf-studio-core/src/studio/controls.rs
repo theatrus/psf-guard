@@ -347,7 +347,7 @@ pub const ADJUSTMENT_NAMES: [&str; 4] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 11] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 12] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -357,6 +357,7 @@ pub const PICTURE_STEPS: [(&str, Accepts); 11] = [
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
+    (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
     (own::SATURATION, Accepts::Display),
 ];
@@ -376,6 +377,16 @@ pub fn addable_picture_steps() -> Vec<(&'static str, Accepts)> {
         }
     }
     steps
+}
+
+/// The steps PSF Guard's web page adds to a picture and removes from one:
+/// those of [`addable_picture_steps`] whose settings are controls the page
+/// draws. Pixel math is written in PSF Studio.
+pub fn web_picture_steps() -> Vec<(&'static str, Accepts)> {
+    addable_picture_steps()
+        .into_iter()
+        .filter(|(name, _)| matches!(step_controls(name), StepControls::Controls(_)))
+        .collect()
 }
 
 /// A 32-bit number of Seiza's as the number a person wrote: 0.95, not
@@ -896,6 +907,9 @@ pub fn step_controls(operation: &str) -> StepControls {
                     }
                 })
                 .collect(),
+        ),
+        own::PIXEL_MATH => NoControls(
+            "Pixel math is three expressions, written in PSF Studio: select the step there to change them.",
         ),
         own::TONE_CURVE => Controls(curve_controls()),
         own::COLOR_MIXER => Controls(color_controls(false)),
@@ -1612,7 +1626,7 @@ pub fn control_schema() -> Value {
         .iter()
         .map(|operation| (operation.name.to_string(), schema_entry(operation.name)))
         .collect();
-    let addable: Vec<&str> = addable_picture_steps()
+    let addable: Vec<&str> = web_picture_steps()
         .into_iter()
         .map(|(name, _)| name)
         .collect();

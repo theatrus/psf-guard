@@ -101,6 +101,14 @@ enum Tool {
     Gradient,
 }
 
+/// The pixel math a person is typing: a shared mask's expression, or one
+/// channel (`red`, `green` or `blue`) of a Pixel math step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MathField {
+    Mask(uuid::Uuid),
+    Step(uuid::Uuid, &'static str),
+}
+
 /// A slider in a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SliderId {
@@ -1730,7 +1738,7 @@ pub struct Studio {
     rename_focus: Option<gpui::FocusHandle>,
     /// A mask's pixel math while a person types it: the mask, the text so
     /// far, and what is wrong with the text they last tried to apply.
-    pub(crate) mask_math: Option<(uuid::Uuid, String, Option<String>)>,
+    pub(crate) mask_math: Option<(MathField, String, Option<String>)>,
     mask_math_focus: Option<gpui::FocusHandle>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,

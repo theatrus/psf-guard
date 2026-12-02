@@ -7,8 +7,8 @@
 //! Studio's, because it needs the canvas: see [`EDITOR_ONLY`].
 
 use super::controls::{
-    addable_picture_steps, set_control, ControlContext, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM,
-    HDR_KNEE, HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
+    set_control, web_picture_steps, ControlContext, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, HDR_KNEE,
+    HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
 };
 use super::flow_operations as op;
 use super::palette::{layer_name, palettes_for};
@@ -328,11 +328,11 @@ impl Document {
                 step,
                 layer,
             } => {
-                let Some((name, accepts)) = addable_picture_steps()
+                let Some((name, accepts)) = web_picture_steps()
                     .into_iter()
                     .find(|(name, _)| name == operation)
                 else {
-                    let names: Vec<&str> = addable_picture_steps()
+                    let names: Vec<&str> = web_picture_steps()
                         .into_iter()
                         .map(|(name, _)| name)
                         .collect();
@@ -385,7 +385,7 @@ impl Document {
                         "{name} is a step of an input or of one layer. Remove it in PSF Studio."
                     )));
                 }
-                if !addable_picture_steps()
+                if !web_picture_steps()
                     .iter()
                     .any(|(addable, _)| *addable == name)
                 {

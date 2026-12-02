@@ -239,7 +239,7 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
 }
 
 fn is_addable(operation: &str) -> bool {
-    crate::studio::addable_picture_steps()
+    crate::studio::web_picture_steps()
         .iter()
         .any(|(name, _)| *name == operation)
 }

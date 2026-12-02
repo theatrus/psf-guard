@@ -76,6 +76,14 @@ pub struct Scene {
     pub heals: Vec<LayerHeal>,
     /// The masks computed from inputs that the layers refer to.
     pub computed: Vec<ComputedMask>,
+    /// The inputs each Pixel math step reads: the step, as it is among
+    /// `steps` or `finish` with reads that stand in for them, and the band
+    /// and stretch of each input it names, in the order of its reads. An
+    /// input the view does not have is `None`, and reads as 0.
+    pub math: Vec<(
+        Arc<seiza_compose::pixel_math::PixelMath>,
+        Vec<Option<MaskBand>>,
+    )>,
     pub masks: Vec<Vec<MaskPart>>,
     /// What the canvas cannot draw of the document, by name.
     pub omitted: Vec<String>,
@@ -261,6 +269,7 @@ impl Scene {
                     heals: &self.heals,
                     finish: &self.finish,
                     steps: &self.steps,
+                    math: &self.math,
                 },
                 &self.transfers(nudges),
             )
@@ -574,6 +583,7 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 || multiscale_step::is_multiscale(operation)
                 || detail_steps::is_detail_step(operation)
                 || operation == tone_curve_step::OPERATION
+                || operation == crate::studio_model::step_operations::PIXEL_MATH
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
                     && output_stretch::config_of(settings)
@@ -903,6 +913,27 @@ struct StepContext<'a> {
     chains: &'a mut output_stretch::ResolvedChains,
 }
 
+/// A Pixel math step's three expressions, with a read that stands in for
+/// each input they name: the scene gives each its band and stretch once
+/// the layers are laid out ([`Scene::math`]). `None` when an expression
+/// does not read.
+fn pixel_math_step(settings: &serde_json::Value) -> Option<seiza_compose::pixel_math::PixelMath> {
+    use seiza_compose::pixel_math::{Expression, PixelMath};
+    let settings = crate::studio_model::filled_settings(
+        crate::studio_model::step_operations::PIXEL_MATH,
+        settings,
+    );
+    let mut channels = Vec::with_capacity(3);
+    for channel in crate::studio_model::PIXEL_MATH_CHANNELS {
+        channels.push(Expression::parse(settings[channel].as_str()?).ok()?);
+    }
+    let channels: [Expression; 3] = channels.try_into().ok()?;
+    PixelMath::new(channels, |_| {
+        Some(seiza_compose::picture::InputRead::new(0, Transfer::of([])))
+    })
+    .ok()
+}
+
 /// What the canvas draws for a Finish step, or `None`, with the reason in
 /// `omitted` when there is one. `stretches` holds the output stretches
 /// resolved for the picture; `before` are the steps drawn before this one.
@@ -968,6 +999,19 @@ fn finish_kind(
             ..
         } if operation == tone_curve_step::OPERATION => {
             FinishKind::ToneCurve(tone_curve_step::from_settings(settings))
+        }
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } if operation == crate::studio_model::step_operations::PIXEL_MATH => {
+            match pixel_math_step(settings) {
+                Some(step) => FinishKind::PixelMath(Arc::new(step)),
+                None => {
+                    omitted.push("Pixel math (an expression does not read)".to_string());
+                    return None;
+                }
+            }
         }
         StepKind::Operation {
             operation,
@@ -1671,7 +1715,8 @@ impl Scene {
         std::hash::Hash::hash(&(source_generation, bands_generation), &mut hasher);
         std::hash::Hash::hash(
             &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                self.math,
                 self.headroom,
                 self.knee,
                 self.roll_off,
@@ -3056,6 +3101,69 @@ fn scene_sampled_at(
     // Each input of a mask is read with the stretch the view gives it,
     // from a row of the stretch tables: a layer's row when a layer shows
     // the input with that stretch, or a row of its own.
+    // An input by name as a mask or a Pixel math step reads it: its band,
+    // and a row of the stretch tables with the stretch the view gives it.
+    macro_rules! read_band {
+        ($input:expr) => {
+            'band: {
+                let Some((plan, band)) = planned
+                    .inputs
+                    .iter()
+                    .find(|plan| plan.channel == *$input)
+                    .zip(bands.band_of($input))
+                else {
+                    break 'band None;
+                };
+                let (state, plane, blended, own_stages, display) =
+                    band_source(document, bands, band, plan, view_stretch, &mut omitted);
+                states[band] = state;
+                // The stars a tool took out of an input are stretched as that
+                // input is, so the two go back together.
+                let (stretched_as, like) = stretch_source(bands, &planned.inputs, band, plan);
+                let stages = if stretched_as == band {
+                    own_stages
+                } else {
+                    let (like_state, _, _, stages, _) = band_source(
+                        document,
+                        bands,
+                        stretched_as,
+                        &like,
+                        view_stretch,
+                        &mut omitted,
+                    );
+                    states[stretched_as] = like_state;
+                    stages
+                };
+                // A plane the store stretched has a table row of its own, which
+                // leaves its samples as they are.
+                let stretched_as = if display {
+                    display_row_of(band)
+                } else {
+                    stretched_as
+                };
+                let known =
+                    layer_bands
+                        .iter()
+                        .zip(&layer_stretches)
+                        .position(|(row_band, row_stages)| {
+                            *row_band == stretched_as && *row_stages == stages
+                        });
+                let row = match known {
+                    Some(row) => row,
+                    None => {
+                        layer_bands.push(stretched_as);
+                        layer_stretches.push(stages.clone());
+                        layer_bands.len() - 1
+                    }
+                };
+                Some(MaskBand {
+                    band: plane,
+                    blended,
+                    stretch_row: row,
+                })
+            }
+        };
+    }
     let mut computed: Vec<ComputedMask> = Vec::new();
     for (at, id, inverted, name) in wanted {
         let shared = document.mask(id);
@@ -3063,62 +3171,8 @@ fn scene_sampled_at(
         let mut read = [None; crate::canvas::MAX_MASK_INPUTS];
         let mut found = 0;
         for (slot, input) in read.iter_mut().zip(inputs) {
-            let Some((plan, band)) = planned
-                .inputs
-                .iter()
-                .find(|plan| plan.channel == *input)
-                .zip(bands.band_of(input))
-            else {
-                continue;
-            };
-            let (state, plane, blended, own_stages, display) =
-                band_source(document, bands, band, plan, view_stretch, &mut omitted);
-            states[band] = state;
-            // The stars a tool took out of an input are stretched as that
-            // input is, so the two go back together.
-            let (stretched_as, like) = stretch_source(bands, &planned.inputs, band, plan);
-            let stages = if stretched_as == band {
-                own_stages
-            } else {
-                let (like_state, _, _, stages, _) = band_source(
-                    document,
-                    bands,
-                    stretched_as,
-                    &like,
-                    view_stretch,
-                    &mut omitted,
-                );
-                states[stretched_as] = like_state;
-                stages
-            };
-            // A plane the store stretched has a table row of its own, which
-            // leaves its samples as they are.
-            let stretched_as = if display {
-                display_row_of(band)
-            } else {
-                stretched_as
-            };
-            let known =
-                layer_bands
-                    .iter()
-                    .zip(&layer_stretches)
-                    .position(|(row_band, row_stages)| {
-                        *row_band == stretched_as && *row_stages == stages
-                    });
-            let row = match known {
-                Some(row) => row,
-                None => {
-                    layer_bands.push(stretched_as);
-                    layer_stretches.push(stages.clone());
-                    layer_bands.len() - 1
-                }
-            };
-            *slot = Some(MaskBand {
-                band: plane,
-                blended,
-                stretch_row: row,
-            });
-            found += 1;
+            *slot = read_band!(input);
+            found += usize::from(slot.is_some());
         }
         // The touch-ups: strokes that add to the mask, and strokes that
         // take away from it, each as a mask of its own.
@@ -3197,6 +3251,23 @@ fn scene_sampled_at(
     // The steps on top of the stack are drawn as Finish steps, which the
     // GPU draws with the pixels around each one: a heal, or Tone's local
     // contrast.
+    // Each Pixel math step's inputs, by the names its expressions write.
+    let mut math = Vec::new();
+    for kind in steps.iter().chain(finish.iter().map(|step| &step.kind)) {
+        let FinishKind::PixelMath(step) = kind else {
+            continue;
+        };
+        let reads: Vec<Option<MaskBand>> = step.names.iter().map(|name| read_band!(name)).collect();
+        if reads.iter().any(Option::is_none) {
+            omitted.push("an input of Pixel math (not in this picture)".to_string());
+        }
+        math.push((step.clone(), reads));
+    }
+    // A Pixel math step that reads inputs stays in the stack, where the
+    // canvas has the inputs' tiles at hand; a Finish step has only the
+    // picture.
+    let reads_inputs =
+        |kind: &FinishKind| matches!(kind, FinishKind::PixelMath(step) if !step.reads.is_empty());
     let mut on_top = Vec::new();
     // Of the steps drawn as Finish steps, how many lie beneath the place
     // the picture is sampled.
@@ -3205,6 +3276,7 @@ fn scene_sampled_at(
         && let Mark::Step(index) = last.mark
         && last.computed.is_none()
         && last.clip.is_none()
+        && !reads_inputs(&steps[index])
     {
         on_top.push(FinishStep {
             kind: steps[index].clone(),
@@ -3249,6 +3321,7 @@ fn scene_sampled_at(
         balance,
         heals,
         masks,
+        math,
         omitted,
         stretches: Arc::default(),
         version,

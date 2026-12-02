@@ -129,6 +129,13 @@ impl Studio {
                 operation,
                 settings,
                 ..
+            } if operation == crate::studio_model::step_operations::PIXEL_MATH => {
+                Some(self.pixel_math_controls(id, settings, cx))
+            }
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
             } if operation == crate::tone_curve_step::OPERATION => {
                 Some(self.curve_controls(id, settings, cx))
             }

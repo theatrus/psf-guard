@@ -3416,8 +3416,8 @@ the gains give it.
 
 The user asked for pixel math in the manner of PixInsight's PixelMath:
 masks made from it, an adjustment layer of it, and the Foraxx palettes'
-masks shown as expressions a person can change. The masks are built; the
-adjustment layer is not.
+masks shown as expressions a person can change. Both are built; the
+adjustment layer has its own section.
 
 The language is `seiza_compose::pixel_math` (theatrus/seiza#546):
 `Expression::parse` reads an expression into a short stack program,
@@ -3443,6 +3443,41 @@ red is `red`, since its label `R` is not its role name.
 
 The inspector's field appends and deletes at its end, as the picture's
 name field does: the app has no text editor with a cursor yet.
+
+### The Pixel math adjustment layer (2026-12-02)
+
+The user chose an adjustment layer that reads "picture beneath + inputs,
+as named", limited by a mask and a clip as other adjustments are.
+
+The step is the operation `Pixel math`, with settings `red`, `green` and
+`blue`, each an expression (`Document::set_pixel_math`). `r`, `g` and `b`
+are the picture beneath; any other name is an input. It is one of
+`PICTURE_STEPS`, so it is added as an adjustment layer and takes an
+opacity, a painted mask, a shared mask, a range mask and a scope from the
+layer, with no code of its own for those.
+
+Seiza draws it as `FinishKind::PixelMath`
+(`seiza_compose::pixel_math::PixelMath`, theatrus/seiza#546). The scene
+builds the step with a stand-in read for each input its expressions name
+(`pixel_math_step`), then, once the layers are laid out, gives each name
+its band and a row of the stretch tables, as a shared mask's inputs get
+theirs (`read_band!`, `Scene::math`). `canvas::picture` puts the real
+reads in when it builds the picture, since a row's stretch is resolved
+then.
+
+The GPU reads a step's inputs from a computed mask's slot, so a draw
+holds eight masks and steps with inputs together, and a step reads four
+inputs. A Finish step has only the picture, with no tiles, so the scene
+keeps a Pixel math step that reads inputs in the stack and does not move
+it to the Finish steps with the other steps on top.
+
+An input read with a layered stretch is drawn on the canvas with its
+curve alone, as a shared mask's is; the CPU render reads the whole
+stretch.
+
+Still to do, asked for on 2026-12-02: an editor with a cursor, syntax
+highlighting and autocomplete, and canned templates that write what the
+other adjustment layers do.
 
 ### A view with no stretch (2026-12-02)
 

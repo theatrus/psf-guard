@@ -50,6 +50,9 @@ pub mod step_operations {
     pub const WHITE_BALANCE: &str = "White balance";
     /// A sharpening of the luminance by a Gaussian's difference.
     pub const UNSHARP_MASK: &str = "Unsharp mask";
+    /// The new red, green and blue as pixel math expressions of the
+    /// picture beneath and of inputs by name.
+    pub const PIXEL_MATH: &str = "Pixel math";
     /// The canvas's own adjustments, each with one amount.
     pub const EXPOSURE: &str = "Exposure";
     pub const CURVES: &str = "Curves";
@@ -109,7 +112,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 29] = [
+pub const STEP_OPERATIONS: [Operation; 30] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -148,6 +151,11 @@ pub const STEP_OPERATIONS: [Operation; 29] = [
     Operation {
         name: own::UNSHARP_MASK,
         source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::PIXEL_MATH,
+        source: Source::Table,
         drawing: Drawing::Drawn,
     },
     Operation {
@@ -550,6 +558,9 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::HDR_TO_SDR => multiscale_controls(Multiscale::to_sdr()),
         own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
+        // Each channel as the picture beneath has it: a step that changes
+        // nothing until a person writes it.
+        own::PIXEL_MATH => json!({ "red": "r", "green": "g", "blue": "b" }),
         op::STRETCH | op::OUTPUT_STRETCH => stretch_fill(operation, settings),
         op::DECONVOLUTION => written(seiza_deconvolution::DeconvolutionConfig::conservative(
             STARTING_STAR_WIDTH,

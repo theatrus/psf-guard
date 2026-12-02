@@ -936,6 +936,70 @@ fn values_above_white_are_clipped_or_rolled_off_as_the_picture_says() {
     assert_eq!(bytes(&of_input), bytes(&render(&document, &store, &input)));
 }
 
+/// A Pixel math step on the picture: as it is made it changes nothing, it
+/// swaps the picture's channels when written to, and it reads inputs by
+/// name beside the picture beneath.
+#[test]
+fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    let unchanged = render(&document, &store, &Place::Final);
+    assert!(unchanged.not_drawn.is_empty(), "{:?}", unchanged.not_drawn);
+    assert_eq!(bytes(&unchanged), bytes(&before));
+
+    document.set_pixel_math(id, "red", "b").unwrap();
+    document.set_pixel_math(id, "blue", "r * 0.5").unwrap();
+    let swapped = render(&document, &store, &Place::Final);
+    let (was, now) = (at(&before, 350, 300), at(&swapped, 350, 300));
+    assert_eq!([now[0], now[1]], [was[2], was[1]]);
+    assert!((now[2] - was[0] * 0.5).abs() < 1e-6, "{was:?} and {now:?}");
+
+    // The inputs by name: each channel from an input as it is stretched,
+    // which the picture beneath does not hold apart.
+    document.set_pixel_math(id, "red", "Ha").unwrap();
+    document
+        .set_pixel_math(id, "green", "m = OIII ^ ~OIII; m * Ha + ~m * g")
+        .unwrap();
+    document.set_pixel_math(id, "blue", "OIII").unwrap();
+    let mixed = render(&document, &store, &Place::Final);
+    assert!(mixed.not_drawn.is_empty(), "{:?}", mixed.not_drawn);
+    let now = at(&mixed, 350, 300);
+    assert!(
+        now.iter().all(|value| *value > 0.0 && *value <= 1.0),
+        "{now:?}"
+    );
+    assert_ne!(bytes(&mixed), bytes(&before));
+    // Red is H-alpha alone and blue OIII alone, so a picture of each input
+    // in gray has them.
+    let ha = at(
+        &render(&document, &store, &Place::InputResult("ha".to_string())),
+        350,
+        300,
+    );
+    let oiii = at(
+        &render(&document, &store, &Place::InputResult("oiii".to_string())),
+        350,
+        300,
+    );
+    assert!(
+        (now[0] - ha[0]).abs() < 1e-5 && (now[2] - oiii[0]).abs() < 1e-5,
+        "{now:?}, {ha:?}, {oiii:?}"
+    );
+
+    let refused = document.set_pixel_math(id, "red", "nii + r").unwrap_err();
+    assert!(
+        refused.starts_with("There is no input `nii`. Write r, g or b"),
+        "{refused}"
+    );
+    assert!(document.set_pixel_math(id, "alpha", "r").is_err());
+}
+
 /// A layer behind a mask written as pixel math: the expression of the
 /// built-in mask draws the same picture, and another expression, with a
 /// named value and a comparison, is drawn too.

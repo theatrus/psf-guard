@@ -112,6 +112,11 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             on_picture(&mut document, json!({ "temperature": 0.6, "tint": -0.4 }))
         }
         own::UNSHARP_MASK => on_picture(&mut document, json!({ "amount": 2.0, "radius": 2.0 })),
+        // The picture beneath and an input by name.
+        own::PIXEL_MATH => on_picture(
+            &mut document,
+            json!({ "red": "g", "green": "mean(r, OIII)", "blue": "~b * Ha" }),
+        ),
         own::EXPOSURE => on_picture(&mut document, json!({ "amount": 1.0 })),
         own::CURVES => on_picture(&mut document, json!({ "amount": 0.9 })),
         own::SATURATION => on_picture(&mut document, json!({ "amount": 2.0 })),
@@ -682,6 +687,14 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         1.0,
     );
+    // Pixel math of the picture beneath and of two inputs by name.
+    on_picture(
+        &mut document,
+        own::PIXEL_MATH,
+        json!({ "red": "r", "green": "mean(g, g, Ha)", "blue": "b + 0.1 * OIII * ~r" }),
+        None,
+        0.6,
+    );
 
     // A file on top, multiplied in at part strength behind the inverse of
     // a second shared mask, and behind a painted mask as well.
@@ -1031,7 +1044,7 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "fec182e3823d21f3d8cf828d17eb994cebe5268cd8485663433e79e40a0ccfc4",
+    "b0992d3b305d51bf4ba5f61beb69a3e63d26d37de732067b6b2e46e6b082a49b",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1042,10 +1055,10 @@ const PINNED_AT: (&str, &str) = ("2", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.65334636, 0.65903234, 0.29037747]),
-    ((190, 140), [0.8523332, 0.9054329, 0.7165044]),
-    ((150, 110), [0.64433795, 0.6711067, 0.2549267]),
-    ((300, 60), [0.044842362, 0.035398956, 1.3631996e-5]),
+    ((20, 20), [0.6534812, 0.64337724, 0.29282355]),
+    ((190, 140), [0.8523541, 0.9004481, 0.72133684]),
+    ((150, 110), [0.6425591, 0.735123, 0.27079222]),
+    ((300, 60), [0.044757795, 0.15279056, 0.0035310576]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

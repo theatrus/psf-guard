@@ -1384,7 +1384,24 @@
   as it was. The field adds and removes text at its end only; to change
   the middle of a long expression, paste a new one. Choosing inputs or a
   shape with the buttons writes the pixel math again as their product.
-  Pixel math adjustment layers are not built yet.
+  The inputs here are read as their own Stretch steps leave them.
+- PSF Studio has a **Pixel math** adjustment layer: **Add**, **Adjustment**,
+  **Pixel math**. It has an expression for each of **Red**, **Green** and
+  **Blue**, in the same language as a mask's pixel math. `r`, `g` and `b`
+  are the picture beneath the layer, and an input's name, such as `Ha` or
+  `OIII`, is that input as its own Stretch step leaves it. So one layer
+  can write a whole Foraxx mix, for example Red
+  `m = OIII ^ ~OIII; m * SII + ~m * Ha`, or change what is beneath, for
+  example Red `r + 0.3 * SII * ~OIII`. A new layer starts as `r`, `g` and
+  `b`, which changes nothing. Click an expression, type, and press Return;
+  a message under the field shows what is wrong when it cannot be read.
+  The layer has an opacity, a painted or shared mask, a mask by brightness
+  and **Applies to**, as other adjustments have. It reads four inputs at
+  most. On the canvas, an input stretched with **Layered** is read with
+  its curve alone, without the stretch's local contrast; an export reads
+  the full stretch, so the two can differ a little for such inputs. You
+  can change the expressions only in PSF Studio, not on PSF Guard's page
+  for the picture.
 - A Star stretch's **Preserve highlights** and **Keep star color** now
   show in PSF Studio, under the Star stretch's **Amount**. They were added
   to the document earlier but had no controls in the window.
