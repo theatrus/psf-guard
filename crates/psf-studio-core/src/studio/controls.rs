@@ -96,17 +96,12 @@ pub fn star_preserve_highlights(settings: &Value) -> f64 {
         .clamp(0.0, 1.0)
 }
 
-/// Whether the Star stretch keeps each star's color. On, the curve is run
-/// on the brightest of a star's channels at each pixel and the others take
-/// the same gain, so red, green and blue keep their proportions all the
-/// way into the core. Off, the curve is run on each channel, which draws
-/// the channels of a bright star closer together the brighter it is, until
-/// the core is white. Unset, it is off.
-///
-/// It is off to start with because it shows what the other curve hides: a
-/// core that clipped in the frames keeps the tint color calibration's
-/// gains give it, and channels whose stars differ in size or place show as
-/// colored rings.
+/// Whether the Star stretch keeps each star's color. On, each star is
+/// found and drawn in one color, measured from all of its light outside
+/// the core, with its brightness from the curve of the brightest of its
+/// channels at each pixel. Off, the curve is run on each channel, which
+/// draws the channels of a bright star closer together the brighter it is,
+/// until the core is white. Unset, it is off.
 ///
 /// On, the stars are worked out again from the whole image when the Star
 /// stretch's settings change, as they are with a Star reduction. Off, the

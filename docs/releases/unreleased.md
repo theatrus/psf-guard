@@ -1348,12 +1348,13 @@
   where the adjustment will go. Before, such an adjustment could only be
   dragged to another layer or out into the stack.
 - A Star stretch in PSF Studio has **Keep star color**, off to start with.
-  On, the stretch is worked out from the brightest of a star's red, green
-  and blue at each pixel and the other two keep their proportion to it, so
-  a star keeps its color into the core. Off, each channel is stretched
-  alone, which draws a bright star's channels together until its core is
-  white. With it on, the stars are worked out again from the whole image
-  when you change the Star stretch, which takes a few seconds. It also
-  shows what the other way hides: a core that clipped in the frames has a
-  pink or cyan tint, and stars whose channels differ in size or position
-  have colored rings.
+  On, PSF Studio finds each star, measures its color from all of its light
+  outside the core, and draws the whole star in that one color, with its
+  brightness from the brightest of red, green and blue. A star keeps its
+  color into the core, a core that clipped in the frames has the star's
+  color, and no colored ring shows where a star is wider in one channel
+  than in another. Off, each channel is stretched alone, which draws a
+  bright star's channels together until its core is white. With it on, the
+  stars are worked out again from the whole image when you change the Star
+  stretch, which takes a few seconds. Faint stars inside a bright star's
+  glow take the bright star's color.

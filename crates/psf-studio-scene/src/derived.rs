@@ -652,18 +652,90 @@ fn stretched_stars(
     } else {
         Vec::new()
     };
-    pass(
-        &mut |at, with, star| {
-            if with.iter().any(|value| !value.is_finite()) {
-                return;
+    if keep_color {
+        // The brightest channel of the stars at each pixel, and the picked
+        // channel: what the curve is run on, and what takes its gain.
+        let mut lead = vec![f32::NAN; width * height];
+        let mut own = vec![0.0_f32; width * height];
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                lead[at] = star.iter().copied().fold(0.0_f32, f32::max);
+                own[at] = star[pick].max(0.0);
+            },
+            1,
+        )?;
+        // The stars, found where Seiza's star stretch at its starting
+        // amount draws them, so the same stars are found at any setting.
+        let found_on: Vec<f32> = lead
+            .iter()
+            .map(|lead| found_star_level(*lead, scale))
+            .collect();
+        let stars_found = seiza_compose::StarPatches::find(&found_on, width, height);
+        drop(found_on);
+        let mut peaks = vec![0.0_f32; stars_found.len()];
+        for (at, lead) in lead.iter().enumerate() {
+            if let Some(found) = stars_found.star_at(at) {
+                peaks[found] = peaks[found].max(*lead);
             }
-            values[at] = kept_color(star, pick, keep_color, &stretch);
+        }
+        // Each star's color, from the ring of its light that is well below
+        // its peak, where no frame clipped; from all of it for a star too
+        // small to have such a ring.
+        let mut ring = vec![[0.0_f64; MAX_STAR_CHANNELS]; stars_found.len()];
+        let mut whole = vec![[0.0_f64; MAX_STAR_CHANNELS]; stars_found.len()];
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                let Some(found) = stars_found.star_at(at) else {
+                    return;
+                };
+                let in_ring = in_color_ring(lead[at], peaks[found]);
+                for (channel, value) in star.iter().take(MAX_STAR_CHANNELS).enumerate() {
+                    let value = f64::from(value.max(0.0));
+                    whole[found][channel] += value;
+                    if in_ring {
+                        ring[found][channel] += value;
+                    }
+                }
+            },
+            1,
+        )?;
+        let colors: Vec<Option<[f32; MAX_STAR_CHANNELS]>> = ring
+            .iter()
+            .zip(&whole)
+            .map(|(ring, whole)| star_color(ring).or_else(|| star_color(whole)))
+            .collect();
+        for at in 0..width * height {
+            if !lead[at].is_finite() {
+                continue;
+            }
+            let star = stars_found
+                .star_at(at)
+                .and_then(|found| Some(colors[found]?[pick.min(MAX_STAR_CHANNELS - 1)]));
+            values[at] = stretch(lead[at]) * star_share(own[at], lead[at], star);
             if reduced {
-                brightest[at] = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
+                brightest[at] = stretch(lead[at]);
             }
-        },
-        1,
-    )?;
+        }
+    } else {
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                values[at] = stretch(star[pick]);
+                if reduced {
+                    brightest[at] = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
+                }
+            },
+            1,
+        )?;
+    }
     let timing_passes = timing_start.elapsed();
     if reduced {
         values = reduce_stars(&values, &brightest, width, height, reduced_milli);
@@ -690,18 +762,53 @@ fn stretched_stars(
     })
 }
 
-/// One channel, `pick`, of a pixel of stars after the Star stretch's curve
-/// `stretch`. Keeping color, the curve is run on the brightest channel of
-/// the pixel and the picked channel takes the same gain, so the channels
-/// keep their proportions; a pixel with no light is as the curve leaves
-/// it. Not keeping color, the curve is run on the picked channel.
-fn kept_color(star: &[f32], pick: usize, keep_color: bool, stretch: &dyn Fn(f32) -> f32) -> f32 {
-    let lead = star.iter().copied().fold(0.0_f32, f32::max);
-    if keep_color && lead > 0.0 {
-        stretch(lead) * (star[pick].max(0.0) / lead)
-    } else {
-        stretch(star[pick])
+/// The most channels of stars a Star stretch keeps the color of together:
+/// red, green and blue.
+const MAX_STAR_CHANNELS: usize = 3;
+
+/// The level `lead`, the brightest channel of the stars at a pixel over
+/// `scale`, has for finding stars: Seiza's star stretch at its starting
+/// amount of 5, whatever the Star stretch is set to.
+fn found_star_level(lead: f32, scale: f64) -> f32 {
+    if !lead.is_finite() {
+        return f32::NAN;
     }
+    let gain = 3.0_f64.powi(5);
+    let x = (f64::from(lead) / scale).clamp(0.0, 1.0);
+    (gain * x / (1.0 + (gain - 1.0) * x)) as f32
+}
+
+/// Whether a pixel whose brightest channel is `lead` counts toward the
+/// color of a star whose brightest pixel is at `peak`: all of the star but
+/// its core, the pixels above half of the peak. The core may have clipped
+/// in the frames, and then has no color of its own. Everything outside it
+/// counts, since the channels' stars differ in width: a ring close to the
+/// core has more of the narrow channel's light than the star has.
+fn in_color_ring(lead: f32, peak: f32) -> bool {
+    lead <= 0.5 * peak
+}
+
+/// A star's color from the sums of its channels: each channel's share of
+/// the brightest. `None` when the sums hold no light.
+fn star_color(sums: &[f64; MAX_STAR_CHANNELS]) -> Option<[f32; MAX_STAR_CHANNELS]> {
+    let top = sums.iter().copied().fold(0.0_f64, f64::max);
+    (top > 0.0).then(|| sums.map(|sum| (sum / top) as f32))
+}
+
+/// The share of the curve's value that a channel of stars takes at a pixel
+/// when the Star stretch keeps color. `own` is the channel and `lead` the
+/// brightest channel at the pixel. `star` is the channel's share in the
+/// color of the star the pixel belongs to.
+///
+/// A pixel of a star takes the star's one color, so a core that clipped in
+/// the frames, and an edge where the channels' stars differ in size or
+/// place, are the color of the star and not of the pixel. A pixel of no
+/// star keeps its own proportion, and one with no light has none to keep.
+fn star_share(own: f32, lead: f32, star: Option<f32>) -> f32 {
+    if lead <= 0.0 {
+        return 0.0;
+    }
+    star.unwrap_or_else(|| (own / lead).clamp(0.0, 1.0))
 }
 
 /// One band's stars, `stars`, reduced by `amount_milli` thousandths with
@@ -802,29 +909,27 @@ mod tests {
         assert_eq!(kept, KEPT_PLANES);
     }
 
-    /// Keeping color, a star's channels keep their proportions through the
-    /// curve, however bright the star; run on each channel, the curve draws
-    /// them together toward white.
+    /// Keeping color, a pixel in a star takes the star's one color, which
+    /// is measured from all of the star but its core.
     #[test]
-    fn keeping_color_gives_every_channel_the_brightest_one_s_gain() {
-        let (curve, _) = star_curve(5000, 0, None);
-        let stretch = |star: f32| curve(f64::from(star));
-        // A blue star's core: blue twice red.
-        let star = [0.2_f32, 0.3, 0.4];
-        let each: Vec<f32> = (0..3)
-            .map(|pick| kept_color(&star, pick, false, &stretch))
-            .collect();
-        let kept: Vec<f32> = (0..3)
-            .map(|pick| kept_color(&star, pick, true, &stretch))
-            .collect();
-        assert!(each[0] / each[2] > 0.98, "each channel alone: {each:?}");
-        assert!((kept[0] / kept[2] - 0.5).abs() < 1e-5, "{kept:?}");
-        assert!((kept[1] / kept[2] - 0.75).abs() < 1e-5, "{kept:?}");
-        // The brightest channel is where the curve alone puts it.
-        assert_eq!(kept[2], each[2]);
-        // No light, or light below nothing, stays as the curve leaves it.
-        assert_eq!(kept_color(&[0.0; 3], 1, true, &stretch), 0.0);
-        assert_eq!(kept_color(&[-0.1, 0.2, 0.1], 0, true, &stretch), 0.0);
+    fn keeping_color_gives_a_star_one_color() {
+        // A pixel of no star keeps its own proportion to the brightest.
+        assert!((star_share(0.2, 0.4, None) - 0.5).abs() < 1e-6);
+        assert_eq!(star_share(0.0, 0.0, None), 0.0);
+        // In a star the star's color wins over the pixel's own, in the core
+        // and at the edge alike.
+        assert_eq!(star_share(0.9, 1.0, Some(0.5)), 0.5);
+        assert_eq!(star_share(0.02, 0.02, Some(0.5)), 0.5);
+        assert_eq!(star_share(0.0, 0.0, Some(0.5)), 0.0);
+        // The color is measured from all of the star but its core.
+        assert!(in_color_ring(0.3, 1.0) && in_color_ring(0.01, 1.0));
+        assert!(!in_color_ring(0.8, 1.0));
+        // A color is each channel's share of the brightest.
+        assert_eq!(star_color(&[1.0, 2.0, 4.0]), Some([0.25, 0.5, 1.0]));
+        assert_eq!(star_color(&[0.0; 3]), None);
+        // Stars are found at one level whatever the Star stretch's amount.
+        assert!((found_star_level(0.5, 1.0) - 243.0 * 0.5 / 122.0).abs() < 1e-5);
+        assert!(found_star_level(f32::NAN, 1.0).is_nan());
     }
 
     /// Preserve highlights keeps the Star stretch's curve below a knee and

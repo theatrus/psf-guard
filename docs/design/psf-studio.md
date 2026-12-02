@@ -3368,9 +3368,34 @@ of stretched stars that Star reduction and the HDR boost read holds it too.
 
 The curve is still run on each channel. It keeps the channels' difference
 in a core, and it flattens a bright star's glow toward gray at a high
-setting. Keeping a star's hue exactly would take the curve on the
-brightest channel and the same gain on the others, which needs a canvas
-stage Seiza does not have.
+setting.
+
+### Keep star color (2026-12-02)
+
+A curve run on each channel draws a bright star's channels together, so
+its core is white whatever its color. `keep_color` on a Star stretch, off
+when a step does not give it, runs the curve on the brightest channel at
+each pixel and gives the star one color (`derived::stretched_stars`):
+
+1. The stars are found with Seiza's `StarPatches`, on the brightest channel
+   as Seiza's star stretch draws it at its starting amount, so the same
+   stars are found at any setting.
+2. A star's color is the sum of each channel over all of the star but its
+   core, the pixels above half of its peak, as shares of the brightest.
+3. Every pixel of the star is the curve of its brightest channel times the
+   star's share for the channel. A pixel of no star keeps its own
+   proportion.
+
+It is one color per star and not per pixel because of what three real
+stacks, registered by PSF Studio, measure: red stars are 7% narrower than
+green ones (10th to 90th percentile 0.75 to 1.19), red sits 0.35 px inward
+of green at the left and right thirds of the frame, with 0.61 px RMS over
+7,534 stars, and a core that clipped has the gains' tint. Per pixel, each
+of those shows as a colored ring or a pink or cyan core.
+
+The plane is worked out from the whole image, as with a Star reduction,
+so the curve is not drawn live while this is on. Faint stars inside a
+bright star's glow are part of its patch and take its color.
 
 ### Clipped star cores after color calibration (2026-12-02)
 
