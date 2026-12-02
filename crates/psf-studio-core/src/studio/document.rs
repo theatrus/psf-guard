@@ -932,13 +932,20 @@ impl Document {
     }
 
     /// Adds the input `name`, a further stack of a channel the document
-    /// has the first stack of, such as `ha.2`: the input itself, and a
-    /// copy of each step that is the first stack's own, so it starts out
-    /// prepared and stretched as the first is. It gets no layer: a person
-    /// adds one where the picture is to use it. A step for a group the
-    /// first stack is in is not copied; the further stack is in another
-    /// group, its own set's. Returns whether the input was added: not
-    /// when the document has it, or has no first stack of its channel.
+    /// has the first stack of, such as `ha.2`, with the steps the first
+    /// stack has, so it starts out prepared and stretched as the first is:
+    ///
+    /// - a copy of each step that is the first stack's own;
+    /// - for the first input of its set in a group, a copy of each step
+    ///   for the first set's group, or for what a tool made from that
+    ///   group, for its own set's: the star removal on `rgb` is copied for
+    ///   `rgb.2`, and the Star stretch on `rgb@stars` for `rgb.2@stars`.
+    ///
+    /// The copies are the input's and its set's from then on, so short
+    /// exposures can be stretched another way than long ones. The input
+    /// gets no layer: a person adds one where the picture is to use it.
+    /// Returns whether the input was added: not when the document has it,
+    /// or has no first stack of its channel.
     pub fn add_numbered_input(&mut self, name: &str) -> bool {
         use super::InputName;
         let (role, number) = name.role_and_number();
@@ -949,6 +956,37 @@ impl Document {
             || !inputs.iter().any(|input| input == role)
         {
             return false;
+        }
+        // The set's group steps are copied with the set's first input in
+        // the group.
+        let group = super::stack_groups().find(|(_, members)| members.contains(&role));
+        let first_of_set_in_group = group.is_some_and(|(_, members)| {
+            !inputs.iter().any(|input| {
+                let (other, of_set) = input.role_and_number();
+                input.is_stack() && of_set == number && members.contains(&other)
+            })
+        });
+        if let (Some((group, _)), true) = (group, first_of_set_in_group) {
+            for stage in &mut self.stages {
+                let steps = &mut stage.steps;
+                let mut at = 0;
+                while at < steps.len() {
+                    let of_group = steps[at].band.as_deref().and_then(|band| {
+                        (band.role_and_number() == (group, 1)).then(|| {
+                            let rest = &band[band.stack().len()..];
+                            format!("{}{rest}", super::numbered(group, number))
+                        })
+                    });
+                    if let Some(band) = of_group {
+                        let mut copy = steps[at].clone();
+                        copy.id = Uuid::new_v4();
+                        copy.band = Some(band);
+                        steps.insert(at + 1, copy);
+                        at += 1;
+                    }
+                    at += 1;
+                }
+            }
         }
         for kind in [StageKind::Sources, StageKind::Linear, StageKind::Stretch] {
             let steps = &mut self.stages[kind as usize].steps;

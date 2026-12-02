@@ -3866,6 +3866,52 @@ mod tests {
         );
     }
 
+    /// A second set of red, green and blue, such as short exposures for
+    /// the stars, gets the steps the first set has: each stack's own, and
+    /// one copy of each step for the set's group and for its stars.
+    #[test]
+    fn a_second_set_gets_the_first_set_s_steps() {
+        use StackColorRole::{Blue, Green, Ha, Oiii, Red, Sii};
+        // With narrowband lines the default picture takes the stars of
+        // red, green and blue: a star removal on the group, and a Star
+        // stretch on its stars.
+        let first = [Red, Green, Blue, Sii, Ha, Oiii];
+        let both: Vec<StackColorRole> = first.iter().copied().chain([Red, Green, Blue]).collect();
+        let document = new_document("NGC 7000", &both).unwrap();
+        assert_eq!(
+            document.channels(),
+            ["red", "red.2", "green", "green.2", "blue", "blue.2", "sii", "ha", "oiii"]
+        );
+        let steps_for = |band: &str| {
+            document
+                .stages()
+                .iter()
+                .flat_map(|stage| &stage.steps)
+                .filter(|step| step.band.as_deref() == Some(band))
+                .map(|step| step.kind.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        for band in ["red", "rgb", "rgb@stars"] {
+            let second = match band.split_once('@') {
+                Some((stack, made)) => format!("{stack}.2@{made}"),
+                None => format!("{band}.2"),
+            };
+            assert_eq!(steps_for(band), steps_for(&second), "{band}");
+        }
+        assert!(!steps_for("rgb@stars").is_empty());
+        // The first set's layers are as they are with one set.
+        let one = new_document("NGC 7000", &first).unwrap();
+        let layers = |document: &Document| {
+            document
+                .stages()
+                .iter()
+                .flat_map(|stage| &stage.layers)
+                .map(|layer| layer.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(layers(&document), layers(&one));
+    }
+
     /// Two stacks of one channel are both inputs of the picture: the first
     /// by the channel's name and the second numbered, each with its own
     /// states, on one grid. One set of stacks still takes one stack per

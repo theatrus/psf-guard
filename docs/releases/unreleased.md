@@ -102,9 +102,11 @@
   before, and the default picture is made from it. Each further stack is
   listed under **Inputs** as “Ha 2”, “Ha 3” and so on, prepared and
   stretched as the first is, on the same grid. A further stack is in no
-  layer until you add one for it. A step you set to apply to a group,
-  such as the star removal on the narrowband lines, does not apply to a
-  further stack; add the step to that input if you want it. Preparing the
+  layer until you add one for it. Further stacks of red, green and blue
+  form their own group, “RGB 2”, with a copy of the first group's steps,
+  so short exposures taken for the stars can be processed and stretched
+  their own way: add a star removal to the group, run it, and its stars
+  are listed under **Stars** to use in a layer. Preparing the
   picture takes longer for each further set of stacks. A picture you
   opened before keeps its inputs' names and gains the new ones.
   `psf-guard studio-sources` opens every stack the same way, and PSF

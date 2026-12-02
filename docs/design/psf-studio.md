@@ -3280,8 +3280,13 @@ at two exposure lengths. A picture opens them all:
   `red.2`, `green.2` and `blue.2` are `rgb.2`.
 - A numbered stack is an input only. The default picture, its recipes and
   its layers are made from the first stack of each channel. A numbered
-  input starts with a copy of the first stack's own steps
-  (`Document::add_numbered_input`); a step for a group is not copied.
+  input starts with a copy of the first stack's own steps, and its set
+  with a copy of each step for the first set's group and for that
+  group's stars (`Document::add_numbered_input`). The copies are the
+  set's own from then on, so short exposures taken for the stars can be
+  stretched another way than the long ones. A star removal is added to a
+  group when a layer shows its stars, for any group; a numbered set has
+  no layer by default, so a person adds the star removal to it.
 - A picture's sources folder lists the stacks in order: the first of each
   channel, then the further ones. A picture opened again keeps that
   order, so an input keeps its name when the target gains a stack.
