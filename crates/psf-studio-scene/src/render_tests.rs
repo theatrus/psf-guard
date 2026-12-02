@@ -242,7 +242,7 @@ const PLACES: [(usize, usize); 4] = [(10, 10), (350, 300), (300, 250), (141, 181
 /// stretch resolved from every pixel of the band.
 #[test]
 fn an_input_stretch_is_resolved_from_the_whole_band() {
-    use seiza_stretch::{SampleDomain, SampleNormalization, StretchAnalysis, StretchConfig};
+    use seiza_stretch::{StretchAnalysis, StretchConfig};
     let folder = tempfile::tempdir().unwrap();
     let store = narrowband_store(folder.path());
     let mut document = bare(document(&NARROWBAND));
@@ -254,12 +254,11 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     assert_eq!((rendered.image.width, rendered.image.height), SIZE);
     // The same stretch, resolved by Seiza from the band's samples.
     let samples = ha_samples();
-    let domain = SampleDomain::PhysicalLinear {
-        normalization: SampleNormalization::default(),
-    }
-    .resolve(&samples, 1)
-    .unwrap();
+    // The range ends at the band's brightest sample, so no sample is above
+    // the stretch's white.
+    let domain = psf_studio_core::color::stretch_range(&samples, 1, None).unwrap();
     let unit = domain.apply(&samples, 1).unwrap();
+    assert!(unit.iter().all(|sample| *sample <= 1.0));
     let analysis = StretchAnalysis::analyze(&unit, 1, 300_000).unwrap();
     let plan = StretchConfig {
         model: serde_json::from_value(crate::scene::new_stretch("auto-mtf")).unwrap(),
@@ -300,7 +299,7 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
     assert!(nebula
         .iter()
         .zip(sky)
-        .all(|(nebula, sky)| *nebula > sky + 0.15));
+        .all(|(nebula, sky)| *nebula > sky + 0.1));
     // As this build renders it, kept so a change shows.
     for ((x, y), expected) in PLACES.into_iter().zip(LAYERED_RGB) {
         assert!(
@@ -314,10 +313,10 @@ fn a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out() {
 /// [`a_layered_stretch_of_calibrated_colors_has_its_planes_worked_out`]'s
 /// picture at [`PLACES`].
 const LAYERED_RGB: [[f32; 3]; 4] = [
-    [0.04150694, 0.030727798, 0.018558534],
-    [0.64601654, 0.5422149, 0.21225792],
-    [0.5463868, 0.27819192, 0.28268027],
-    [0.95462084, 0.8719906, 0.5964971],
+    [0.04824647, 0.035717107, 0.021571904],
+    [0.43780294, 0.36745697, 0.14384638],
+    [0.44451922, 0.22632624, 0.2299778],
+    [0.9546208, 0.87199056, 0.59649706],
 ];
 
 /// The red light within 8 pixels of the star at 140, 180.
@@ -646,10 +645,10 @@ fn a_narrowband_balance_is_resolved_and_drawn() {
 
 /// [`a_narrowband_balance_is_resolved_and_drawn`]'s picture at [`PLACES`].
 const BALANCED: [[f32; 3]; 4] = [
-    [0.07066653, 0.03742256, 0.035317637],
-    [0.82632893, 0.9567975, 0.9663943],
-    [0.7304959, 0.60514766, 0.5977726],
-    [1.0, 0.9999999, 1.0],
+    [0.080594294, 0.046667807, 0.044529926],
+    [0.5668452, 0.74121463, 0.7533901],
+    [0.5036241, 0.5029487, 0.5035138],
+    [0.9399732, 0.9723922, 0.9756661],
 ];
 
 /// A layer's painted mask and a heal of the picture, both already in the
@@ -1974,11 +1973,11 @@ fn an_input_takes_a_step_that_works_on_the_whole_image() {
 }
 
 /// An adjustment of a group of inputs set to work on them combined is
-/// drawn once on a group of layers that shows all of that group's inputs, on what they make together, so a
-/// color step works on the color image: Saturation of red, green and blue
-/// at its highest deepens the picture's color there. With the layers in no
-/// group it is drawn on each input alone, one tinted channel at a time,
-/// which does not deepen the picture's color.
+/// drawn once on a group of layers that shows all of that group's inputs,
+/// on what they make together, so a color step works on the color image:
+/// Saturation of red, green and blue at its highest deepens the picture's
+/// color there. With the layers in no group it is drawn on each input
+/// alone, one tinted channel at a time, which deepens the color less.
 #[test]
 fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
     use crate::studio_model::{InHand, StepTarget};
@@ -2051,7 +2050,7 @@ fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
     assert!((spread(&split) - alone).abs() < 1e-4);
     assert!(before > 0.02, "the sky has a color: {before}");
     assert!(together > before * 1.3, "{together} and {before}");
-    assert!(alone < before, "{alone} and {before}");
+    assert!(together > alone + 0.02, "{together} and {alone}");
 }
 
 /// A group of layers that shows red, green and blue can be stretched after

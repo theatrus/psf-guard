@@ -10,8 +10,7 @@ use seiza_compose::picture::{CoreStage, LayeredStage, Transfer, TransferStage};
 use seiza_compose::ReferenceRegion;
 use seiza_stretch::{
     CoreCompression, LayeredMaps, ResolvedCore, ResolvedCurve, ResolvedLayered,
-    ResolvedSampleDomain, SampleDomain, SampleNormalization, StretchAnalysis, StretchConfig,
-    StretchModel, StretchParams,
+    ResolvedSampleDomain, StretchAnalysis, StretchConfig, StretchModel, StretchParams,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -233,8 +232,10 @@ const WHOLE_SAMPLES: usize = 600_000;
 const ANALYSIS_SAMPLES: usize = 300_000;
 
 impl BandStretch {
-    /// Analyses one band's samples, as they are in the image.
-    fn analyse(samples: &[f32]) -> Result<Self, String> {
+    /// Analyses one band's samples, as they are in the image. `brightest`
+    /// is the brightest sample the canvas draws of the band, which is the
+    /// white of the band's range; without it, the brightest of `samples`.
+    fn analyse(samples: &[f32], brightest: Option<f32>) -> Result<Self, String> {
         let finite: Vec<f32> = samples
             .iter()
             .copied()
@@ -243,11 +244,7 @@ impl BandStretch {
         if finite.is_empty() {
             return Err("a band has no finite samples".to_string());
         }
-        let domain = SampleDomain::PhysicalLinear {
-            normalization: SampleNormalization::default(),
-        }
-        .resolve(&finite, 1)
-        .map_err(|error| error.to_string())?;
+        let domain = psf_studio_core::color::stretch_range(&finite, 1, brightest)?;
         let unit = domain
             .apply(&finite, 1)
             .map_err(|error| error.to_string())?;
@@ -1009,11 +1006,24 @@ impl Bands {
             .flat_map(|band| samples[*band].iter().copied())
             .collect();
         let state_of = |band: usize| states.get(band).copied().unwrap_or_default();
+        // The brightest sample the canvas draws of a band, or of the bands
+        // stretched together with it: the white of their range.
+        let brightest_of = |band: usize| {
+            let together = if self.linked.contains(&band) {
+                self.linked.as_slice()
+            } else {
+                std::slice::from_ref(&band)
+            };
+            together
+                .iter()
+                .filter_map(|band| self.scales.get(*band).copied())
+                .reduce(f32::max)
+        };
         // Red, green and blue together: their luminance, in the range they
         // share, for a layered stretch.
         let linked = match self.linked.as_slice() {
             [red, green, blue] if !together.is_empty() => {
-                let shared = BandStretch::analyse(&together)?;
+                let shared = BandStretch::analyse(&together, brightest_of(*red))?;
                 let luminance = |channels: [&[f32]; 3]| -> Vec<f32> {
                     let count = channels.iter().map(|plane| plane.len()).min().unwrap_or(0);
                     (0..count)
@@ -1057,10 +1067,11 @@ impl Bands {
             .iter()
             .enumerate()
             .map(|(band, own)| {
+                let brightest = brightest_of(band);
                 let mut stretch = if self.linked.contains(&band) {
-                    BandStretch::analyse(&together)
+                    BandStretch::analyse(&together, brightest)
                 } else {
-                    BandStretch::analyse(own)
+                    BandStretch::analyse(own, brightest)
                 }?;
                 stretch.display = self.display.contains(&band);
                 stretch.band = band;
@@ -1072,15 +1083,7 @@ impl Bands {
                     let (width, height) = self.quarter_size;
                     stretch.set_quarter(&quarter, width, height);
                 }
-                let together = if self.linked.contains(&band) {
-                    self.linked.as_slice()
-                } else {
-                    std::slice::from_ref(&band)
-                };
-                stretch.brightest = together
-                    .iter()
-                    .filter_map(|band| self.scales.get(*band).copied())
-                    .reduce(f32::max);
+                stretch.brightest = brightest;
                 Ok(stretch)
             })
             .collect()
@@ -1631,6 +1634,29 @@ mod tests {
         assert!(!listed.contains_key("oiii"));
     }
 
+    /// Outside an HDR picture a stretch ends at 1. The band's range ends
+    /// at its brightest sample, so two star cores far above the bright
+    /// percentile are drawn apart, and only the brightest at white.
+    #[test]
+    fn star_cores_above_the_bright_percentile_are_not_all_drawn_white() {
+        let mut samples: Vec<f32> = (0..40_000)
+            .map(|at| 100.0 + (at % 211) as f32 * 0.5)
+            .collect();
+        samples[..5].fill(20_000.0);
+        samples[5..10].fill(60_000.0);
+        let band = BandStretch::analyse(&samples, Some(60_000.0)).unwrap();
+        let (_, white) = band.domain.input_range();
+        assert_eq!(white, 60_000.0);
+        let auto = StretchModel::AutoMtf(StretchParams::default());
+        let transfer = band.transfer(&[auto], 0.0, (0.0, 0.75), &|_| None, &mut Vec::new());
+        let mut drawn = [150.0, 20_000.0, 60_000.0];
+        transfer.apply(&mut drawn);
+        let [sky, fainter, brightest] = drawn;
+        assert!(sky < 0.5, "{drawn:?}");
+        assert!(fainter < brightest - 1e-3, "{drawn:?}");
+        assert!(brightest > 0.999 && brightest <= 1.0, "{drawn:?}");
+    }
+
     #[test]
     fn core_compression_goes_before_any_stretch_but_a_layered_one() {
         // A faint sky with a bright core, at full and quarter resolution.
@@ -1648,7 +1674,7 @@ mod tests {
                 (0..16).map(|k| value(x + k % 4, y + k / 4)).sum::<f32>() / 16.0
             })
             .collect();
-        let mut band = BandStretch::analyse(&full).unwrap();
+        let mut band = BandStretch::analyse(&full, None).unwrap();
         band.set_quarter(&quarter, 16, 16);
         let core = Stretch::Core(CoreCompression {
             amount: 0.6,
@@ -1720,7 +1746,7 @@ mod tests {
                 (0..16).map(|k| value(x + k % 4, y + k / 4)).sum::<f32>() / 16.0
             })
             .collect();
-        let mut band = BandStretch::analyse(&full).unwrap();
+        let mut band = BandStretch::analyse(&full, None).unwrap();
         band.set_quarter(&quarter, 16, 16);
         let (black, white) = band.domain.input_range();
         band.brightest = Some(black + (white - black) * 4.0);
@@ -1824,7 +1850,7 @@ mod tests {
                 (0..16).map(|k| value(x + k % 4, y + k / 4)).sum::<f32>() / 16.0
             })
             .collect();
-        let mut band = BandStretch::analyse(&full).unwrap();
+        let mut band = BandStretch::analyse(&full, None).unwrap();
         band.set_quarter(&quarter, 16, 16);
         let model: StretchModel =
             serde_json::from_value(serde_json::json!({ "type": "layered-hdr" })).unwrap();
@@ -1999,7 +2025,7 @@ mod tests {
         let full: Vec<f32> = (0..64 * 64)
             .map(|at| 100.0 + (at % 13) as f32 + if at == 2080 { 3000.0 } else { 0.0 })
             .collect();
-        let mut band = BandStretch::analyse(&full).unwrap();
+        let mut band = BandStretch::analyse(&full, None).unwrap();
         band.set_quarter(&full[..16 * 16], 16, 16);
         let model: StretchModel = serde_json::from_value(serde_json::json!({
             "type": "layered", "dynamic_range_compression": 0.8
@@ -2052,7 +2078,7 @@ mod tests {
     #[test]
     fn a_band_with_no_stretch_is_left_linear() {
         let samples: Vec<f32> = (0..4000).map(|index| 100.0 + (index % 97) as f32).collect();
-        let band = BandStretch::analyse(&samples).unwrap();
+        let band = BandStretch::analyse(&samples, None).unwrap();
         // No stretch: the band's range mapped to 0 to 1, and no curve. The
         // view stretch is given as a stretch when a view wants one.
         let linear = band.transfer::<Stretch>(&[], 0.0, (0.0, 0.75), &|_| None, &mut Vec::new());

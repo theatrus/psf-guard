@@ -527,6 +527,49 @@ impl DisplayStretch {
     }
 }
 
+/// The range a stack's samples are stretched over: black at the low
+/// percentile Seiza resolves, white at the brightest sample.
+///
+/// White is not at a percentile. Seiza's default puts it at the 99.9th,
+/// which leaves one sample in a thousand above 1: the cores of the stars
+/// and of a bright nebula. A stretch outside an HDR picture ends at 1, so
+/// those samples were all drawn as white, and no later step had them to
+/// work with.
+///
+/// `brightest` is the brightest sample when the caller knows it for more
+/// than `samples`, as the canvas does for a band it read a part of.
+/// Without it, the brightest finite sample of `samples` is used. One range
+/// serves every channel, and samples that are not finite are skipped.
+pub fn stretch_range(
+    samples: &[f32],
+    channels: usize,
+    brightest: Option<f32>,
+) -> Result<seiza_stretch::ResolvedSampleDomain, String> {
+    use seiza_stretch::{ResolvedSampleDomain, SampleDomain, SampleNormalization};
+
+    let resolved = SampleDomain::PhysicalLinear {
+        normalization: SampleNormalization::default(),
+    }
+    .resolve(samples, channels)
+    .map_err(|error| error.to_string())?;
+    let ResolvedSampleDomain::PhysicalLinear { black, white } = resolved else {
+        return Ok(resolved);
+    };
+    let brightest = brightest
+        .filter(|value| value.is_finite())
+        .unwrap_or_else(|| {
+            samples
+                .iter()
+                .copied()
+                .filter(|sample| sample.is_finite())
+                .fold(f32::MIN, f32::max)
+        });
+    Ok(ResolvedSampleDomain::PhysicalLinear {
+        black,
+        white: white.max(brightest),
+    })
+}
+
 /// Runs a chain of stretches over a whole image, with Seiza's stretch
 /// stack, and returns the image stretched for display with the stretch as
 /// resolved. A chain with the layered stretch needs this: that stretch
@@ -537,17 +580,10 @@ pub fn stretch_for_display(
     image: &LinearImage,
     stages: &[StackStretchRequest],
 ) -> Result<(LinearImage, DisplayStretch), String> {
-    use seiza_stretch::{SampleDomain, SampleNormalization};
-
     // A stack holds physical values. They are brought to the range of 0
-    // to 1 first. Seiza resolves one linked range over every channel and
-    // skips samples that are not finite, so three channels keep their
-    // balance.
-    let domain = SampleDomain::PhysicalLinear {
-        normalization: SampleNormalization::default(),
-    }
-    .resolve(&image.data, image.channels)
-    .map_err(|error| error.to_string())?;
+    // to 1 first, with one range over every channel, so three channels
+    // keep their balance.
+    let domain = stretch_range(&image.data, image.channels, None)?;
     let unit = domain
         .apply(&image.data, image.channels)
         .map_err(|error| error.to_string())?;
@@ -855,6 +891,28 @@ pub fn classify_filter(filter_name: &str) -> Option<StackColorRole> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The range a stack is stretched over ends at its brightest sample,
+    /// not at a percentile below the cores of its stars.
+    #[test]
+    fn the_stretch_range_ends_at_the_brightest_sample() {
+        let mut samples: Vec<f32> = (0..10_000).map(|at| 100.0 + (at % 97) as f32).collect();
+        samples[3] = 50_000.0;
+        samples[4] = f32::NAN;
+        let (black, white) = stretch_range(&samples, 1, None).unwrap().input_range();
+        assert!((100.0..110.0).contains(&black), "{black}");
+        assert_eq!(white, 50_000.0);
+        // A caller that knows of a brighter sample than these gives it.
+        let (_, white) = stretch_range(&samples, 1, Some(80_000.0))
+            .unwrap()
+            .input_range();
+        assert_eq!(white, 80_000.0);
+        // A value below the bright percentile does not lower the white.
+        let (_, white) = stretch_range(&samples, 1, Some(50.0))
+            .unwrap()
+            .input_range();
+        assert!(white > 190.0, "{white}");
+    }
 
     #[test]
     fn a_region_drawn_in_the_settings_is_kept_with_or_without_the_catalog() {

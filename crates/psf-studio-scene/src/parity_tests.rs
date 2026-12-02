@@ -1031,21 +1031,21 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "e51d4a2b56cf27575df8d0b175b77ffb4fb4badb6929aaf4c91418e90a48cd80",
+    "28d08706488263bf7ec85200cded0a04e9f0133a06b6f4e2da51f01815d891d3",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
 /// [`PINNED`] was taken.
-const PINNED_AT: (&str, &str) = ("1", "0.3.0");
+const PINNED_AT: (&str, &str) = ("2", "0.3.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.653388, 0.6588932, 0.29036278]),
-    ((190, 140), [0.85229176, 0.9054124, 0.71648836]),
-    ((150, 110), [0.64420146, 0.6709812, 0.25491935]),
-    ((300, 60), [0.044711724, 0.035126828, 1.3621663e-5]),
+    ((20, 20), [0.54161364, 0.6065147, 0.25325236]),
+    ((190, 140), [0.9199153, 0.8724262, 0.69970727]),
+    ((150, 110), [0.85845685, 0.810583, 0.22968812]),
+    ((300, 60), [0.09362124, 0.096681364, 0.0008418286]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

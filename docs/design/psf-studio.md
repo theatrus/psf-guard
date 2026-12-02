@@ -3307,6 +3307,31 @@ for a numbered input, such as "Ha (60 s)", in the tree; and a faster
 preparation that does not prepare the first set's channels again for
 each further set.
 
+### Where a stretch's range ends (2026-12-01)
+
+A stack holds physical values, and a stretch works on values from 0 to 1.
+`color::stretch_range` maps one onto the other for both paths that stretch
+an input: the canvas (`BandStretch::analyse`) and the planes stretched
+while a store is prepared (`stretch_for_display`). Black is at the 0.1st
+percentile, as Seiza resolves it. White is at the brightest sample.
+
+White used to be at Seiza's default, the 99.9th percentile. On six real
+stacks of 61 megapixels that left about 61,000 pixels of each channel above
+1, at up to 156 times the white, and between 2 and 6,447 of them were
+saturated. Outside HDR a stretch is followed by a clamp to 1, so all of
+them were drawn as white and no later step could bring them back.
+
+The canvas takes the brightest sample from the scale its tiles are divided
+by, which bands stretched together share. `stretch_for_display` reads the
+whole image and takes its brightest finite sample.
+
+An automatic stretch puts the background where it did. What is above the
+old white now takes the top of the curve, so bright nebulosity is dimmer
+than it was. Settings a person gave as numbers in the 0 to 1 range, such as
+a midtones stretch's points, mean other brightnesses than before.
+`SCENE_VERSION` went to 2 with this, and a store that keeps stretched
+planes has another key, so both are made again.
+
 ### The second window (2026-12-01, macOS)
 
 **Second window** in the top bar, or **F11**, opens another window with

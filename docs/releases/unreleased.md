@@ -1322,3 +1322,12 @@
   picture. The top bar shows who saved it, such as **Changed in PSF Guard
   by ana**, with **Open the newer version**. Studio does not replace the
   open picture by itself.
+- PSF Studio no longer draws the cores of stars and bright nebulae as flat
+  white outside HDR. A stretch used to end at the brightness that one pixel
+  in a thousand exceeds, and every pixel above it was drawn as white. A
+  stretch now ends at the stack's brightest pixel, so Tone, Star stretch,
+  Star reduction and core compression have the cores to work with. A
+  picture you saved before looks different when you open it: bright
+  nebulosity is a little dimmer with an automatic stretch, and a stretch
+  with numbers you set by hand needs setting again. PSF Guard renders its
+  copies of your Studio pictures again.

@@ -752,7 +752,18 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
         .iter()
         .filter(|(_, stages)| stages.iter().any(needs_whole_image))
         .collect();
-    Ok(short_digest(&serde_json::to_string(&baked)?))
+    // Stretched planes kept before the range ended at the brightest sample
+    // were stretched over another range, so they are made again. A store
+    // that keeps none has the key it had.
+    let range = if baked.is_empty() {
+        ""
+    } else {
+        "|white:brightest"
+    };
+    Ok(short_digest(&format!(
+        "{}{range}",
+        serde_json::to_string(&baked)?
+    )))
 }
 
 /// The steps of `program`, a channel's program as [`input_program`] gives
