@@ -3267,6 +3267,41 @@ and picture” and “All inputs” are gone: the first is Selected row and
 final picture with an input selected, and the second showed panes that
 did not follow the selection.
 
+### Several stacks of one channel (2026-12-01)
+
+A target can have several current stacks of one channel, such as H-alpha
+at two exposure lengths. A picture opens them all:
+
+- The stack with the most integrated exposure is the channel's input by
+  its plain name, `ha`. Each further stack is numbered: `ha.2`, `ha.3`.
+  What a tool makes from one is named the same way: `ha.2@stars`
+  (`studio/input_name.rs`).
+- The stacks with one number are a set, with groups of their own:
+  `red.2`, `green.2` and `blue.2` are `rgb.2`.
+- A numbered stack is an input only. The default picture, its recipes and
+  its layers are made from the first stack of each channel. A numbered
+  input starts with a copy of the first stack's own steps
+  (`Document::add_numbered_input`); a step for a group is not copied.
+- A picture's sources folder lists the stacks in order: the first of each
+  channel, then the further ones. A picture opened again keeps that
+  order, so an input keeps its name when the target gains a stack.
+
+The store is prepared a set at a time (`prepare.rs`, `stack_sets`). The
+preparation is keyed by channel role and takes one stack per role, so
+each further set goes through the same code with its stacks standing in
+for their channels, by their plain names (`Document::for_stack_set`). A
+channel the set has no stack of is filled with the first stack, so a step
+that reads another channel, such as continuum subtraction, has one to
+read. Every set is registered onto the first set's grid
+(`RegisteredChannels::prepare_on`). The set's own planes then join the
+store under their numbered names, and the first set's planes it was
+prepared with are dropped. Color calibration runs for each set.
+
+Not built yet: choosing which stack is first by hand; the server's label
+for a numbered input, such as "Ha (60 s)", in the tree; and a faster
+preparation that does not prepare the first set's channels again for
+each further set.
+
 ### The second window (2026-12-01, macOS)
 
 **Second window** in the top bar, or **F11**, opens another window with

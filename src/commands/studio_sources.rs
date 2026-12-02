@@ -37,10 +37,12 @@ pub async fn studio_sources(options: StudioSourcesOptions) -> Result<()> {
             let role: StackColorRole =
                 serde_json::from_value(serde_json::Value::String(name.clone()))
                     .with_context(|| format!("{name} is not a channel"))?;
-            let Some(stack) = stacks.iter().find(|stack| stack.role == role) else {
+            // Every stack of the channel, the first of them first.
+            let of_role: Vec<_> = stacks.iter().filter(|stack| stack.role == role).collect();
+            if of_role.is_empty() {
                 bail!("target {} has no {name} channel stack", options.target_id);
-            };
-            chosen.push(stack.clone());
+            }
+            chosen.extend(of_role.into_iter().cloned());
         }
         stacks = chosen;
     }

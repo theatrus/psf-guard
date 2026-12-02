@@ -387,9 +387,15 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
                 }
             }
         };
-        if sources.iter().any(|known| known.role == found.role) {
+        // A picture may have several stacks of one channel: the first is
+        // the channel's input and the others are numbered inputs, in the
+        // order the picture lists them. The same stack twice is refused.
+        if sources
+            .iter()
+            .any(|known| known.job_id == found.job_id && known.group_index == found.group_index)
+        {
             return Err(AppError::Conflict(format!(
-                "This picture lists two stacks for {}. A picture takes one stack per channel.",
+                "This picture lists the same {} stack twice.",
                 found.role.label()
             )));
         }

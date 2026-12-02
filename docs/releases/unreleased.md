@@ -97,10 +97,18 @@
 
 - PSF Studio opens a target that has more than one current stack of a
   channel, such as an H-alpha stack of 60 s frames and one of 300 s
-  frames. Before, it refused the target. A new picture opens from the
-  stack with the most integrated exposure. A picture you opened before
-  opens from the stack it was made from. You cannot choose the stack by
-  hand yet. `psf-guard studio-sources` chooses the same way.
+  frames. Before, it refused the target. Every stack becomes an input.
+  The stack with the most integrated exposure is the channel's input, as
+  before, and the default picture is made from it. Each further stack is
+  listed under **Inputs** as “Ha 2”, “Ha 3” and so on, prepared and
+  stretched as the first is, on the same grid. A further stack is in no
+  layer until you add one for it. A step you set to apply to a group,
+  such as the star removal on the narrowband lines, does not apply to a
+  further stack; add the step to that input if you want it. Preparing the
+  picture takes longer for each further set of stacks. A picture you
+  opened before keeps its inputs' names and gains the new ones.
+  `psf-guard studio-sources` opens every stack the same way, and PSF
+  Guard renders such a picture.
 
 - PSF Studio on macOS can show the picture in a second window, to put on
   a second display. Click **Second window** in the top bar, or press

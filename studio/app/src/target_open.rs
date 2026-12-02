@@ -78,20 +78,20 @@ impl ListedStack {
         })
     }
 
-    /// How a stack ranks among several of one channel, the greater the
-    /// better: whether the picture was opened from it before (one of
-    /// `kept`), then its integrated exposure in milliseconds, then its
-    /// frames.
-    fn preference(&self, kept: &[(String, u64)]) -> (bool, u64, u64) {
-        let was_open = kept
+    /// Where a stack comes among several of one channel, the lesser the
+    /// earlier: its place among the stacks the picture had before
+    /// (`kept`), then the most integrated exposure, then the most frames.
+    fn preference(&self, kept: &[(String, u64)]) -> (usize, std::cmp::Reverse<(u64, u64)>) {
+        let before = kept
             .iter()
-            .any(|(job, group)| *job == self.job && *group == self.group);
+            .position(|(job, group)| *job == self.job && *group == self.group)
+            .unwrap_or(usize::MAX);
         let exposure = self.record["total_exposure_seconds"]
             .as_f64()
             .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
             .map_or(0, |seconds| (seconds * 1000.0) as u64);
         let frames = self.record["accepted_frames"].as_u64().unwrap_or(0);
-        (was_open, exposure, frames)
+        (before, std::cmp::Reverse((exposure, frames)))
     }
 
     /// What tells one build of a stack from another.
@@ -110,15 +110,21 @@ impl ListedStack {
     }
 }
 
-/// A target's name and its current channel stacks, one per channel, from a
-/// project's list of color stacks.
+/// A target's name and its current channel stacks from a project's list
+/// of color stacks: every stack of every channel, of one maker.
 ///
 /// A target can have several current stacks of one channel, such as an
-/// H-alpha stack of 60 s frames and one of 300 s frames. The picture then
-/// opens from the stack it was opened from before, one of `kept` (each a
-/// stack's job and group); a new picture opens from the stack with the
-/// most integrated exposure, then the most frames, then the first listed.
-/// Choosing between them by hand is not built yet.
+/// H-alpha stack of 60 s frames and one of 300 s frames. The picture opens
+/// them all. The first stack of each channel comes first, in the order
+/// the server lists the channels: it is the channel's input by its plain
+/// name, and the first of all is the picture's grid. The further stacks
+/// follow, and are numbered inputs (`ha.2`).
+///
+/// Which stack of a channel is first: the one the picture had first
+/// before, by `kept` (each kept stack's job and group, in the picture's
+/// order), so a picture's inputs keep their names when a stack is added;
+/// then the one with the most integrated exposure, then the most frames,
+/// then the first listed.
 pub(super) fn stacks_of_target(
     catalog: &Value,
     target: i32,
@@ -139,15 +145,28 @@ pub(super) fn stacks_of_target(
         .into_iter()
         .flatten()
         .collect();
+    // Each channel's stacks, the channels in the server's order and each
+    // channel's stacks in the picture's.
+    let mut by_role: Vec<Vec<ListedStack>> = Vec::new();
     for record in of_one_maker(&candidates, wbpp) {
         let stack = ListedStack::read(record)?;
-        match stacks.iter_mut().find(|chosen| chosen.role == stack.role) {
-            Some(chosen) => {
-                if stack.preference(kept) > chosen.preference(kept) {
-                    *chosen = stack;
-                }
+        match by_role
+            .iter_mut()
+            .find(|of_role| of_role[0].role == stack.role)
+        {
+            Some(of_role) => of_role.push(stack),
+            None => by_role.push(vec![stack]),
+        }
+    }
+    for of_role in &mut by_role {
+        of_role.sort_by_key(|stack| stack.preference(kept));
+    }
+    let most = by_role.iter().map(Vec::len).max().unwrap_or(0);
+    for number in 0..most {
+        for of_role in &by_role {
+            if let Some(stack) = of_role.get(number) {
+                stacks.push(stack.clone());
             }
-            None => stacks.push(stack),
         }
     }
     if stacks.is_empty() {
@@ -596,8 +615,9 @@ mod tests {
             .unwrap_err()
             .contains("no channel stacks"));
         assert!(stacks_of_target(&catalog(), 9, false, &[]).is_err());
-        // Of two current stacks of one channel, the one with the most
-        // integrated exposure is opened.
+        // Two current stacks of one channel are both opened: the one with
+        // the most integrated exposure first, and the other after every
+        // channel's first stack.
         let mut twice = catalog();
         let mut longer = listed("red", "R", 'c', "r9");
         longer["total_exposure_seconds"] = json!(7200.0);
@@ -605,14 +625,18 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(longer);
+        let jobs = |stacks: &[ListedStack]| -> Vec<char> {
+            stacks
+                .iter()
+                .map(|stack| stack.job.chars().next().unwrap())
+                .collect()
+        };
         let (_, stacks) = stacks_of_target(&twice, 7, false, &[]).unwrap();
-        assert_eq!(stacks.len(), 2);
-        assert_eq!(stacks[0].job, "c".repeat(64));
-        // A picture opened from the other stack before opens from it
-        // again.
+        assert_eq!(jobs(&stacks), ['c', 'b', 'a']);
+        // A picture that had the other stack first keeps it first.
         let before = [("a".repeat(64), 0)];
         let (_, stacks) = stacks_of_target(&twice, 7, false, &before).unwrap();
-        assert_eq!(stacks[0].job, "a".repeat(64));
+        assert_eq!(jobs(&stacks), ['a', 'b', 'c']);
         // A job id that is not one never reaches a path.
         let mut odd = catalog();
         odd["targets"][1]["source_candidates"][0]["job_id"] = json!("../../etc");

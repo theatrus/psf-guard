@@ -257,6 +257,11 @@ pub fn channel_label(channel: &str) -> String {
     if let Some(input) = channel.line_of() {
         return format!("{} line", channel_label(input));
     }
+    // A further stack of a channel: "Ha 2".
+    let (role, number) = channel.role_and_number();
+    if number > 1 {
+        return format!("{} {number}", channel_label(role));
+    }
     match channel {
         "luminance" => "L".to_string(),
         "red" => "R".to_string(),
