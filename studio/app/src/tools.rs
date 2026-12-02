@@ -1200,9 +1200,9 @@ impl Studio {
     /// picture up to the step, every pixel. The canvas draws the step as
     /// computed until then, and is drawn again when the range is known.
     fn follow_math_ranges(&mut self) {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        if let Some(done) = &self.range_task {
-            if !done.load(Ordering::Relaxed) {
+        use std::sync::atomic::Ordering;
+        if let Some(task) = &self.range_task {
+            if !task.done.load(Ordering::Relaxed) {
                 return;
             }
             self.range_task = None;
@@ -1223,8 +1223,8 @@ impl Studio {
         let ranges = self.band_info.math_ranges.clone();
         let planes = self.derived.clone();
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
-        let done = Arc::new(AtomicBool::new(false));
-        self.range_task = Some(done.clone());
+        let task = Arc::new(super::RangeTask::default());
+        self.range_task = Some(task.clone());
         let spawned = std::thread::Builder::new()
             .name("pixel math range".into())
             .spawn(move || {
@@ -1238,11 +1238,18 @@ impl Studio {
                 // A picture with no pixel, or one that cannot be read, is
                 // given a range that rescales nothing, so it is not
                 // measured again at every tick.
+                let progress = |share: f32| {
+                    task.progress
+                        .store((share.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+                };
                 let range = psf_studio_scene::math_range::extremes(
                     &picture,
                     &source,
                     region,
-                    &seiza_compose::render::RenderOptions::default(),
+                    &seiza_compose::render::RenderOptions {
+                        progress: Some(&progress),
+                        ..seiza_compose::render::RenderOptions::default()
+                    },
                 )
                 .ok()
                 .flatten()
@@ -1251,7 +1258,7 @@ impl Studio {
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner())
                     .insert(key, range);
-                done.store(true, Ordering::Relaxed);
+                task.done.store(true, Ordering::Relaxed);
             });
         if spawned.is_err() {
             self.range_task = None;

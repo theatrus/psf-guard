@@ -3494,8 +3494,17 @@ cache its bands share (`Bands::math_ranges`), which is empty again when
 the bands are read anew. `render_document` measures before it renders.
 PSF Studio measures on a thread of its own from `follow_derived`, one
 step at a time, and draws the canvas again when a range arrives; until
-then the step is drawn as computed. The activity list does not show the
-measurement yet.
+then the step is drawn as computed. The activity list shows the
+measurement and its progress.
+
+One shader runs every expression: `run_program` in Seiza's shaders reads
+a layer's program from the uniform data, so a new expression compiles
+nothing, and the GPU works every pixel at once. On the CPU the same
+program is run for each pixel, tiles in parallel. Timed on one thread
+over 26 million pixels, one channel: 0.44 s for `a * 2 - 0.3` and 1.3 s
+for a Foraxx blend factor and mix. So of the 8 seconds a measurement
+takes on such a picture, pixel math is a small part; the rest is the
+layers beneath, stretched and blended on the CPU.
 
 The user asked why the canvas did not read the full stretch of an input
 stretched with Layered. It could not: a mask's read was a band and a row

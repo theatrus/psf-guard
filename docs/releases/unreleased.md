@@ -1413,9 +1413,9 @@
   already within the range is not changed. The measurement reads every
   pixel, so it takes several seconds after each change to the layer or to
   what is beneath it (about 8 seconds on a 26-megapixel picture), and the
-  canvas shows the result as computed until it is done. Nothing in the
-  window shows that the measurement is under way yet. Exports and PSF
-  Guard's copy of the picture measure before they render.
+  canvas shows the result as computed until it is done. The activity list
+  shows the measurement and how far it is. Exports and PSF Guard's copy of
+  the picture measure before they render.
 - On PSF Studio's canvas, a mask computed from inputs now reads an input
   stretched with **Layered** as that stretch draws it, local contrast
   included. Before, the canvas read such an input with the stretch's curve

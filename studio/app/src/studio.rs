@@ -109,6 +109,15 @@ pub(crate) enum MathField {
     Step(uuid::Uuid, &'static str),
 }
 
+/// The measuring of a Pixel math step's result that is under way.
+#[derive(Default)]
+pub(crate) struct RangeTask {
+    /// Set once the range is measured and kept.
+    pub done: std::sync::atomic::AtomicBool,
+    /// How far the measuring is, in thousandths.
+    pub progress: std::sync::atomic::AtomicU32,
+}
+
 /// A slider in a pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SliderId {
@@ -1675,7 +1684,7 @@ pub struct Studio {
     derive_tasks: Vec<crate::derived::DeriveTask>,
     /// The measuring of a Pixel math step's result over the whole picture
     /// that is under way: set once it is done.
-    range_task: Option<Arc<std::sync::atomic::AtomicBool>>,
+    range_task: Option<Arc<RangeTask>>,
     /// The task that samples every band over the whole image, for the
     /// stretches, while it runs.
     whole_samples: Option<WholeSampling>,
