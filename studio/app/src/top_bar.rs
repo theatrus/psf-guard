@@ -415,24 +415,8 @@ impl Studio {
         // The save mark and the activity mark each keep one place, so the
         // controls after them stay where they are.
         if has_picture {
-            bar.extend(self.save_mark());
+            bar.extend(self.save_mark(cx));
             bar.push(self.activity_mark());
-        }
-        // A picture on a server can go on as a new document there, beside
-        // the one it was.
-        if has_picture && self.server_save.linked() && !self.server_save.conflict() {
-            bar.push(
-                Self::act("Save as a variant", "server-variant", false, cx, |this| {
-                    if let Err(why) = this.save_as_variant() {
-                        this.say(&why);
-                    }
-                })
-                .tooltip(tip(
-                    "Save as a variant",
-                    "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The document it was stays there as it was last saved. This computer goes on with the variant; edits not saved yet go to the variant only.",
-                ))
-                .into_any_element(),
-            );
         }
         if self.server_save.conflict() {
             bar.push(

@@ -1948,6 +1948,7 @@ impl Render for Studio {
         let large_histogram = self.histogram_popover();
         let layer_menu = self.layer_menu_popup(cx);
         let step_menu = self.step_menu_popup(cx);
+        let save_menu = self.save_menu_popup(cx);
         div()
             .size_full()
             .relative()
@@ -1989,6 +1990,7 @@ impl Render for Studio {
                 let closes = escape
                     && (this.layer_menu.is_some()
                         || this.step_menu.is_some()
+                        || this.save_menu.is_some()
                         || this.picking.is_some()
                         || this.view_stretch_open
                         || this.problems_open);
@@ -1997,6 +1999,8 @@ impl Render for Studio {
                     this.problems_open = false;
                 } else if escape && this.layer_menu.take().is_some() {
                     // The layer menu closes first.
+                } else if escape && this.save_menu.take().is_some() {
+                    // The save mark's menu closes like the others.
                 } else if escape && this.step_menu.take().is_some() {
                     // So does a step's.
                 } else if escape && this.picking.is_some() {
@@ -2138,6 +2142,7 @@ impl Render for Studio {
             .children(large_histogram)
             .children(layer_menu)
             .children(step_menu)
+            .children(save_menu)
             .children(view_stretch)
             .children(server_panel)
     }

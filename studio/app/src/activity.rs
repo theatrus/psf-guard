@@ -419,38 +419,129 @@ impl Studio {
 
     /// The save mark: where the server copy of the picture stands. `None`
     /// for a picture that is on no server.
-    pub(super) fn save_mark(&self) -> Option<AnyElement> {
+    pub(super) fn save_mark(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.server_save_line()?;
         let state = self.server_save.state.as_ref()?;
-        Some(match state {
-            SaveState::Saved => {
-                Self::bar_mark("save-state", icons::CLOUD_SAVED, QUIET, None, "Saved", line)
-            }
-            SaveState::Saving => Self::bar_mark(
-                "save-state",
-                icons::CLOUD_SAVING,
-                TEXT,
-                None,
-                "Saving",
-                line,
-            ),
-            SaveState::LocalOnly(_) => Self::bar_mark(
-                "save-state",
+        let (drawing, color, ground, name) = match state {
+            SaveState::Saved => (icons::CLOUD_SAVED, QUIET, None, "Saved"),
+            SaveState::Saving => (icons::CLOUD_SAVING, TEXT, None, "Saving"),
+            SaveState::LocalOnly(_) => (
                 icons::CLOUD_OFF,
                 TEXT,
                 Some(WARNING),
                 "Not saved to the server",
-                line,
             ),
-            SaveState::Conflict(_) => Self::bar_mark(
-                "save-state",
+            SaveState::Conflict(_) => (
                 icons::CLOUD_OFF,
                 TEXT,
                 Some(WARNING),
                 "Saved from another computer",
-                line,
             ),
-        })
+        };
+        // A conflict has its own buttons in the bar; the menu is for a
+        // picture that saves to its server.
+        if self.server_save.conflict() {
+            return Some(Self::bar_mark(
+                "save-state",
+                drawing,
+                color,
+                ground,
+                name,
+                line,
+            ));
+        }
+        Some(
+            div()
+                .id("save-state")
+                .flex_none()
+                .w(px(26.0))
+                .h(px(26.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .cursor_pointer()
+                .role(gpui::Role::Button)
+                .aria_label(format!("{name}: {line}. Opens the save menu."))
+                .when_some(ground, |mark, ground| mark.bg(rgb(ground)))
+                .hover(|mark| mark.bg(rgb(CONTROL)))
+                .child(icon(drawing, color).size(px(16.0)))
+                .tooltip(tip(name, format!("{line}. Click for Save as a variant.")))
+                .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+                    this.save_menu = Some(event.position());
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The menu a click on the save mark opens, under the pointer: what
+    /// else can be done with the picture's copy on its server. A press
+    /// anywhere else, or Escape, closes it.
+    pub(super) fn save_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let at = self.save_menu?;
+        let menu = div()
+            .id("save-menu")
+            .absolute()
+            .left(at.x)
+            .top(at.y + px(10.0))
+            .min_w(px(160.0))
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .border_1()
+            .border_color(rgb(CONTROL))
+            .shadow_lg()
+            .role(gpui::Role::Menu)
+            .aria_label("Save menu")
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id("server-variant")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .whitespace_nowrap()
+                    .role(gpui::Role::MenuItem)
+                    .hover(|item| item.bg(rgb(super::panes::SELECTED)))
+                    .child("Save as a variant")
+                    .tooltip(tip(
+                        "Save as a variant",
+                        "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The document it was stays there as it was last saved. This computer goes on with the variant; edits not saved yet go to the variant only.",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.save_menu = None;
+                        if let Err(why) = this.save_as_variant() {
+                            this.say(&why);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            );
+        Some(
+            // Over everything: a press anywhere but the menu closes it.
+            div()
+                .id("save-menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.save_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
     }
 
     /// Notes that a picture has just opened: the canvas shows that it is

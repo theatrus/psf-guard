@@ -124,7 +124,8 @@
   the other pane.
 
 - PSF Studio can save a picture as a variant in PSF Guard. For a picture
-  that is on a server, click **Save as a variant** in the top bar. The
+  that is on a server, click the save mark in the top bar, then **Save as
+  a variant**, or press **Command-'**. The
   picture becomes a new document on the same target, named after the one
   it was, such as “M 27 (variant)”, and the document it was stays in PSF
   Guard as it was last saved. PSF Studio goes on with the variant. Edits

@@ -1594,6 +1594,8 @@ pub struct Studio {
     layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,
     /// The step whose menu a right click opened: its row, and where.
     step_menu: Option<(Row, Point<Pixels>)>,
+    /// Where a click on the save mark opened its menu.
+    save_menu: Option<Point<Pixels>>,
     /// The window's own focus, so Undo, Redo and other keys reach it when
     /// no control has the keyboard.
     focus: gpui::FocusHandle,
@@ -2055,6 +2057,7 @@ impl Studio {
             drop_dragged: None,
             layer_menu: None,
             step_menu: None,
+            save_menu: None,
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
             start: start::Start::new(example),
