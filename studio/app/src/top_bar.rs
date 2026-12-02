@@ -598,6 +598,27 @@ impl Studio {
                 )
                 .into_any_element(),
         );
+        // A second canvas of the picture, for a second display.
+        #[cfg(target_os = "macos")]
+        bar.push(
+            Self::button("Second window", "second-window", self.second.open())
+                .flex_none()
+                .whitespace_nowrap()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.second.open() {
+                        this.close_second_window(cx);
+                    } else {
+                        this.open_second_window(cx);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .tooltip(tip(
+                    "Second window",
+                    "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. F11.",
+                ))
+                .into_any_element(),
+        );
         bar.push(
             Self::act(
                 "View stretch",

@@ -26,6 +26,9 @@ pub(super) struct SceneJob {
     /// or new samples of it.
     pub bands_generation: u64,
     pub places: Vec<Place>,
+    /// What the second window's panes show, left to right; none while
+    /// that window is closed.
+    pub second_places: Vec<Place>,
     pub view_stretch: Vec<StretchModel>,
     pub picture_samples: Option<(u64, Arc<Vec<f32>>)>,
     pub scene_version: u64,
@@ -518,27 +521,25 @@ fn build(
         .map(|(id, samples)| (*id, samples.as_slice()));
     let probe = picture_request(job, caches);
     let mut chains = std::mem::take(&mut caches.chains);
-    let scenes: Vec<Scene> = job
-        .places
-        .iter()
-        .map(|place| {
-            let (mut scene, states) = scene(
-                &job.document,
-                &job.band_info,
-                &place.view(),
-                job.scene_version,
-                samples,
-                &mut chains,
-                &job.view_stretch,
-            );
-            // The stretch is applied to the corrected samples, so each
-            // band's analysis follows its background strength.
-            scene.stretches = caches.analysis(&job.band_info, &states);
-            scene.note_refused_stretches(&job.band_info.names);
-            scene.place = Some(place.clone());
-            scene
-        })
-        .collect();
+    let mut scene_of = |place: &Place| {
+        let (mut scene, states) = scene(
+            &job.document,
+            &job.band_info,
+            &place.view(),
+            job.scene_version,
+            samples,
+            &mut chains,
+            &job.view_stretch,
+        );
+        // The stretch is applied to the corrected samples, so each
+        // band's analysis follows its background strength.
+        scene.stretches = caches.analysis(&job.band_info, &states);
+        scene.note_refused_stretches(&job.band_info.names);
+        scene.place = Some(place.clone());
+        scene
+    };
+    let scenes: Vec<Scene> = job.places.iter().map(&mut scene_of).collect();
+    let second_scenes: Vec<Scene> = job.second_places.iter().map(&mut scene_of).collect();
     // The histogram counts what the selected row's pane shows, as the GPU
     // draws it, at the patches the combined picture is sampled at.
     let final_request = job.histogram_place.as_ref().and_then(|place| {
@@ -604,7 +605,17 @@ fn build(
         caches.final_wanted = None;
         return None;
     }
-    canvas.edit_scenes(job.scene_version, |state| {
+    canvas.edit_scenes(job.scene_version, |state, second| {
+        if let Some(second) = second.filter(|_| !second_scenes.is_empty()) {
+            // After its window was divided another way, or shows
+            // something else, the picture is fitted to a pane again, now
+            // that the panes are known. A change of selection alone
+            // keeps the view, as it does in the main window.
+            second.scenes = Arc::new(second_scenes);
+            if std::mem::take(&mut second.refit) {
+                second.fit_as(state);
+            }
+        }
         if let Some(probe) = probe {
             state.probe = probe;
         }

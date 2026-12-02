@@ -331,6 +331,16 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance }), &[]),
         },
         {
+            "name": "studio_set_second_window",
+            "description": "Opens or closes the second window, a second canvas of the open picture for a second display, and sets what it shows (macOS). `open` true opens it and false closes it. `shows` is \"selection\" (the row selected in the main window, followed as it changes), \"final\" (the final picture, whatever is selected) or \"pinned\" (what it shows now, kept while the selection changes). `split` divides its canvas as `studio_set_split` does the main one's, except a wipe. Each is optional. Returns the window's state, which `studio_state` also has as `second_window`; a window asked to open is open on the next call.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "open": { "type": "boolean" },
+                "shows": { "type": "string" },
+                "split": { "type": "string" },
+            }), &[]),
+        },
+        {
             "name": "studio_resolve_conflict",
             "description": "When another computer saved the picture's document first, keeps this computer's edits as a new document (`keep` \"copy\"), as Save as a copy does, or discards them and opens the server's newest revision (`keep` \"newer\"), as Open the newer version does.",
             "inputSchema": object(json!({ "instance": instance, "keep": { "type": "string" } }), &["keep"]),
@@ -474,6 +484,7 @@ fn tools() -> Value {
                 "pane": { "type": "integer", "description": "The pane, from 0, as studio_state lists them. Leave out for the whole canvas." },
                 "divide": { "type": "number", "description": "Divide the displayed values by this before showing them (default 1)." },
                 "max_width": { "type": "integer", "description": "Widest image to return, in pixels (default 1200)." },
+                "window": { "type": "string", "description": "\"second\" for the second window's canvas, while it is open. Leave out for the main window's." },
                 "wait": { "type": "boolean" }
             }), &[]),
         },
@@ -681,6 +692,15 @@ impl Server {
             "studio_save_as_variant" => {
                 forward(self.instance(arguments)?, "save_as_variant", json!({}))
             }
+            "studio_set_second_window" => forward(
+                self.instance(arguments)?,
+                "set_second_window",
+                json!({
+                    "open": arguments["open"],
+                    "shows": arguments["shows"],
+                    "split": arguments["split"],
+                }),
+            ),
             "studio_resolve_conflict" => forward(
                 self.instance(arguments)?,
                 "resolve_conflict",
@@ -780,6 +800,9 @@ impl Server {
                 });
                 if let Some(pane) = arguments["pane"].as_u64() {
                     params["pane"] = json!(pane);
+                }
+                if let Some(window) = arguments["window"].as_str() {
+                    params["window"] = json!(window);
                 }
                 let answer = request(pid, "capture", params)?;
                 with_image(answer)

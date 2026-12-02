@@ -13,6 +13,7 @@
 //! | Y | Before, the selected row and the picture, side by side |
 //! | Tab | Hides or shows the tree and the inspector |
 //! | F | Full screen |
+//! | F11 | Opens the second window, or closes it (macOS) |
 //! | 1 to 9, 0 | The mask brush's opacity: 10% to 90%, and 100% |
 //! | Up, Down | Selects the row above or below in the tree |
 //! | Delete | Removes the selected step |
@@ -38,6 +39,8 @@ pub(super) enum Shortcut {
     SideBySide,
     Panels,
     FullScreen,
+    /// Opens the second window, or closes it.
+    SecondWindow,
     /// The mask brush's opacity, from 0.1 to 1.
     BrushOpacity(f32),
     /// The row above (`false`) or below in the tree.
@@ -73,6 +76,7 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
         "y" => Shortcut::SideBySide,
         "tab" => Shortcut::Panels,
         "f" => Shortcut::FullScreen,
+        "f11" => Shortcut::SecondWindow,
         "0" => Shortcut::BrushOpacity(1.0),
         "up" => Shortcut::Row(false),
         "down" => Shortcut::Row(true),
@@ -106,6 +110,10 @@ impl Studio {
             Shortcut::SideBySide => self.toggle_split(Split::BeforeAndAfter),
             Shortcut::Panels => self.panels_hidden = !self.panels_hidden,
             Shortcut::FullScreen => window.toggle_fullscreen(),
+            #[cfg(target_os = "macos")]
+            Shortcut::SecondWindow => self.second.wanted = Some(!self.second.open()),
+            #[cfg(not(target_os = "macos"))]
+            Shortcut::SecondWindow => return false,
             Shortcut::BrushOpacity(opacity) => {
                 // The digits are the brush's while it is in hand.
                 if self.tool != Tool::Brush {
@@ -221,6 +229,7 @@ mod tests {
         assert_eq!(key("y"), Some(Shortcut::SideBySide));
         assert_eq!(key("tab"), Some(Shortcut::Panels));
         assert_eq!(key("f"), Some(Shortcut::FullScreen));
+        assert_eq!(key("f11"), Some(Shortcut::SecondWindow));
     }
 
     #[test]

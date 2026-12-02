@@ -3267,6 +3267,58 @@ and picture” and “All inputs” are gone: the first is Selected row and
 final picture with an input selected, and the second showed panes that
 did not follow the selection.
 
+### The second window (2026-12-01, macOS)
+
+**Second window** in the top bar, or **F11**, opens another window with
+the picture and nothing else, to put on a second display. A bar in that
+window chooses what it shows:
+
+- **Follow selection** shows the row selected in the main window, as the
+  main window's own panes do.
+- **Final picture** shows the final picture whatever is selected.
+- **Pin** keeps the window on what it shows now while the selection
+  changes.
+
+**One**, **With picture** and **Before and after** divide its canvas as
+the main window's splits do; it has no wipe. **Fit**, **Fill** and
+**100%**, a drag, a scroll and a pinch set its own pan and zoom, and the
+main window's zoom keys work there. The tools stay in the main window:
+the second window does not paint, heal or crop.
+
+Both windows draw from one renderer (`psf_studio_render::CanvasId`), so a
+tile is loaded and uploaded once for both, and a frame of one canvas
+keeps the tiles the other asked for. Each canvas has its own targets and
+display transform, so two displays with different color spaces or HDR
+headroom each get their own.
+
+One render thread draws every canvas. It draws a canvas's frame into a
+texture of that canvas, the front, in one submission, and a present
+thread per window copies the front to the window's surface
+(`render/src/present.rs`). Taking a surface's next texture waits for its
+display's refresh, so only that window's present thread waits, and a
+60 Hz display does not slow a 120 Hz one. The render thread draws a
+canvas again once its last frame is presented, or a quarter of a second
+after it drew it when the window is covered and nothing is presented.
+
+wgpu refuses to configure a surface while another thread submits work.
+The render thread and the present threads therefore take turns
+(`GpuTurn`): a thread holds the turn while it submits, a present thread
+holds it while it configures its surface, and nobody holds it while
+waiting for a display.
+
+A surface whose window is covered has no texture. The present thread
+then tries the same front again every 100 ms, so the frame shows as soon
+as the window is uncovered.
+
+Not built yet: the second window on Windows and Linux, where the canvas
+is an image drawn by GPUI and the renderer's second canvas would be
+captured the same way; a wipe; the loupe and the tools in the second
+window; and linking its pan and zoom to the main window's.
+
+The control socket's `set_second_window` (`studio_set_second_window`)
+opens or closes it and sets what it shows; `capture` with `window`
+`"second"` copies its canvas.
+
 ### The top bar and the tool strip (2026-11-28)
 
 The top bar had grown into a row of words with no sign of which were

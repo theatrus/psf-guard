@@ -43,6 +43,8 @@ struct PendingCapture {
     pane: Option<usize>,
     divide: f32,
     max_width: u32,
+    /// Whether the capture is of the second window's canvas.
+    second: bool,
 }
 
 /// The UI thread's side of the control socket.
@@ -301,6 +303,9 @@ impl Studio {
                     self.set_split(split);
                     json!({ "split": split })
                 }),
+            // The second window: open or closed, what it shows and how its
+            // canvas is divided.
+            "set_second_window" => self.control_set_second(params),
             "set_step" => self.control_set_step(params),
             "move_layer" => match uuid_param(params, "layer") {
                 Ok(id) => {
@@ -1425,6 +1430,7 @@ impl Studio {
             "crop": self.crop_state(),
             "selected": self.selected,
             "split": self.split,
+            "second_window": self.control_second(),
             "headroom": document.headroom,
             "can_undo": self.history_can(false),
             "can_redo": self.history_can(true),
@@ -1549,7 +1555,23 @@ impl Studio {
     }
 
     /// Asks the render thread to copy its next frame.
+    /// Asks the render thread to copy the next frame of the main canvas,
+    /// or of the second window's, for capture `id`.
+    fn ask_capture(&self, id: u64, second: bool) {
+        if second {
+            self.canvas
+                .edit_second(|canvas| canvas.control_capture = Some(id));
+        } else {
+            self.canvas.edit(|canvas| canvas.control_capture = Some(id));
+        }
+    }
+
     fn start_capture(&mut self, params: &Value, reply: Reply) -> Option<Result<Value, String>> {
+        // `window` "second" captures the second window's canvas.
+        let second = params["window"].as_str() == Some("second");
+        if second && !self.second.open() {
+            return Some(Err("the second window is not open".into()));
+        }
         let control = self.control.as_mut()?;
         let id = control.next_capture;
         control.next_capture += 1;
@@ -1559,8 +1581,9 @@ impl Studio {
             pane: params["pane"].as_u64().map(|pane| pane as usize),
             divide: params["divide"].as_f64().unwrap_or(1.0) as f32,
             max_width: params["max_width"].as_u64().unwrap_or(1400) as u32,
+            second,
         });
-        self.canvas.edit(|canvas| canvas.control_capture = Some(id));
+        self.ask_capture(id, second);
         None
     }
 
@@ -1589,18 +1612,31 @@ impl Studio {
         };
         let pending = control.captures.remove(at);
         // A capture asked for later is drawn on a later frame.
-        if !control.captures.is_empty() {
-            let next = control.captures[0].id;
-            self.canvas
-                .edit(|canvas| canvas.control_capture = Some(next));
+        if let Some(next) = control.captures.first().map(|next| (next.id, next.second)) {
+            self.ask_capture(next.0, next.1);
         }
-        let region = self.canvas.read(|shared| match pending.pane {
-            Some(pane) if pane < shared.canvas.scenes.len() => shared.canvas.pane_rects(pane).1,
-            _ => [0, 0, captured.width, captured.height],
+        let region = self.canvas.read(|shared| {
+            let canvas = if pending.second {
+                shared.second.as_ref()
+            } else {
+                Some(&shared.canvas)
+            };
+            match (pending.pane, canvas) {
+                (Some(pane), Some(canvas)) if pane < canvas.scenes.len() => {
+                    canvas.pane_rects(pane).1
+                }
+                _ => [0, 0, captured.width, captured.height],
+            }
         });
         let label = pending
             .pane
-            .and_then(|pane| self.places.get(pane))
+            .and_then(|pane| {
+                if pending.second {
+                    self.second_places().get(pane).cloned()
+                } else {
+                    self.places.get(pane).cloned()
+                }
+            })
             .map(|place| place.label(&self.document));
         let path = control_dir().join(format!("capture-{}-{id}.png", std::process::id()));
         if let Some(control) = self.control.as_mut() {

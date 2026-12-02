@@ -31,7 +31,7 @@ use std::collections::HashSet;
 pub(crate) const SAMPLING_TILES_HELD: usize = 16;
 
 /// The tiles the view asks for in one frame.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ViewTiles {
     /// The coarser tiles drawn where a visible tile is not loaded yet.
     pub fallback: Vec<TileKey>,
