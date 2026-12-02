@@ -43,6 +43,7 @@ pub mod file_layers;
 /// image it takes and the result it leaves beside the store.
 pub mod late_tools;
 /// The Multiscale HDR and HDR to SDR steps' settings.
+pub mod math_range;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;

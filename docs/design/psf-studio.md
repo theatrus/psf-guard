@@ -3478,6 +3478,25 @@ expressions `red`, `green` and `blue`. Each keeps what was written in it
 no `mode` and a channel's expression is split: the first build wrote such
 steps.
 
+**Result (2026-12-02).** The user chose to keep the result as computed
+by default, with a true rescale as the option when it leaves the range,
+over a roll-off for each pixel. The step's `result` is `computed` or
+`rescale` (`Document::set_pixel_math_rescale`). Seiza's step takes `fit`,
+the lowest and highest value of its result over the whole picture, and
+maps the range from the lower of that lowest and 0 to the higher of that
+highest and the picture's peak onto 0 to the peak (`PixelMath::rescale`).
+
+The range is measured, every pixel read (`math_range`): the picture up
+to the step, with the step unscaled, at full opacity and behind no mask,
+is rendered on the CPU into a sink that keeps the extremes. A scene keeps
+ranges by `Scene::range_key`, a hash of everything beneath the step, in a
+cache its bands share (`Bands::math_ranges`), which is empty again when
+the bands are read anew. `render_document` measures before it renders.
+PSF Studio measures on a thread of its own from `follow_derived`, one
+step at a time, and draws the canvas again when a range arrives; until
+then the step is drawn as computed. The activity list does not show the
+measurement yet.
+
 The user asked why the canvas did not read the full stretch of an input
 stretched with Layered. It could not: a mask's read was a band and a row
 of the stretch table, which holds a curve and no maps. A read now carries

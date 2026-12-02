@@ -1673,6 +1673,9 @@ pub struct Studio {
     /// more.
     derived: Vec<Arc<crate::derived::DerivedPlane>>,
     derive_tasks: Vec<crate::derived::DeriveTask>,
+    /// The measuring of a Pixel math step's result over the whole picture
+    /// that is under way: set once it is done.
+    range_task: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The task that samples every band over the whole image, for the
     /// stretches, while it runs.
     whole_samples: Option<WholeSampling>,
@@ -2244,6 +2247,7 @@ impl Studio {
             analysed: Vec::new(),
             derived: Vec::new(),
             derive_tasks: Vec::new(),
+            range_task: None,
             whole_samples: None,
             store_opening: None,
             picture_samples: None,

@@ -563,6 +563,7 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         // `t` is each channel as the picture beneath has it.
         own::PIXEL_MATH => json!({
             "mode": "rgb", "rgb": "t", "red": "r", "green": "g", "blue": "b",
+            "result": "computed",
         }),
         op::STRETCH | op::OUTPUT_STRETCH => stretch_fill(operation, settings),
         op::DECONVOLUTION => written(seiza_deconvolution::DeconvolutionConfig::conservative(

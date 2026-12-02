@@ -1401,6 +1401,21 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- A Pixel math layer has **Result**, with two choices. **As computed**,
+  the default, leaves each value as the expression gives it. In an HDR
+  picture a value above white is in the headroom; what is above the
+  picture's peak, or above white in an SDR picture, is cut there when the
+  picture ends. **Rescale** brings a result that leaves that range back
+  into it in proportion, as PixelMath's rescale does: PSF Studio measures
+  the lowest and highest value the expressions give over the whole
+  picture and maps them onto 0 to the peak. A result that only goes above
+  the peak is scaled down with black left where it was, and a result
+  already within the range is not changed. The measurement reads every
+  pixel, so it takes several seconds after each change to the layer or to
+  what is beneath it (about 8 seconds on a 26-megapixel picture), and the
+  canvas shows the result as computed until it is done. Nothing in the
+  window shows that the measurement is under way yet. Exports and PSF
+  Guard's copy of the picture measure before they render.
 - On PSF Studio's canvas, a mask computed from inputs now reads an input
   stretched with **Layered** as that stretch draws it, local contrast
   included. Before, the canvas read such an input with the stretch's curve

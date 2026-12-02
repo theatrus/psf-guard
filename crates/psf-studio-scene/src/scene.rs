@@ -12,6 +12,7 @@
 use crate::canvas::{Adjustment, ComputedMask, Layer, Mark, MaskBand, SceneParts};
 use crate::derived::{DerivedKey, DerivedKind};
 use crate::image_steps::Accepts;
+use crate::math_range::StepAt;
 use crate::output_stretch::needs_image;
 use crate::store_tiles::{BandState, BandStretch, Bands, Stretch};
 use crate::studio_model::InputName;
@@ -96,6 +97,13 @@ pub struct Scene {
     pub headroom: f32,
     /// Where each stretch continues into the headroom, as its output.
     pub knee: f32,
+    /// The ranges measured for this scene's bands: see
+    /// [`crate::math_range`]. A Pixel math step that rescales its result
+    /// takes its range from here, and is drawn as computed until it is
+    /// measured.
+    pub ranges: crate::math_range::Ranges,
+    /// What each band is drawn from, for [`Self::range_key`].
+    pub states_key: u64,
     /// The knee of the roll-off the finished picture ends with, as a share
     /// of its peak. `None` leaves values above the peak to be clipped.
     pub roll_off: Option<f32>,
@@ -259,21 +267,35 @@ impl Scene {
     /// The scene as the Seiza picture the canvas draws, with each band's
     /// stretch moved by `nudges`.
     pub fn picture(&self, nudges: &[f64]) -> Picture {
-        let mut picture = Picture {
-            headroom: self.headroom,
-            ..crate::canvas::picture(
-                &SceneParts {
-                    layers: &self.layers,
-                    computed: &self.computed,
-                    masks: &self.masks,
-                    heals: &self.heals,
-                    finish: &self.finish,
-                    steps: &self.steps,
-                    math: &self.math,
-                },
-                &self.transfers(nudges),
-            )
-        };
+        let mut picture = self.picture_unmeasured(nudges);
+        // Each Pixel math step that rescales takes its measured range.
+        let rescaling = Self::rescaling_steps(&picture);
+        if !rescaling.is_empty() {
+            let measured = self
+                .ranges
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            for at in rescaling {
+                let fit = measured
+                    .get(&self.range_key(at))
+                    .copied()
+                    .unwrap_or(crate::math_range::NOT_MEASURED);
+                let kind = match at {
+                    StepAt::Layer(index) => match &mut picture.layers[index].kind {
+                        seiza_compose::picture::LayerKind::Step(kind) => kind,
+                        _ => continue,
+                    },
+                    StepAt::Finish(index) => &mut picture.finish[index].kind,
+                };
+                if let FinishKind::PixelMath(step) = kind {
+                    *step = Arc::new(seiza_compose::pixel_math::PixelMath {
+                        fit: Some(fit),
+                        ..(**step).clone()
+                    });
+                }
+            }
+        }
         // The roll-off is the picture's last step, after every Finish
         // step, so it is not one of `finish`, whose steps are the
         // document's. Seiza sets the peak it works up to.
@@ -288,6 +310,104 @@ impl Scene {
             });
         }
         picture
+    }
+
+    /// Whether the scene has a Pixel math step that rescales its result,
+    /// so that [`Self::ranges_wanted`] is worth asking.
+    pub fn rescales(&self) -> bool {
+        self.steps
+            .iter()
+            .chain(self.finish.iter().map(|step| &step.kind))
+            .any(|kind| matches!(kind, FinishKind::PixelMath(step) if step.fit.is_some()))
+    }
+
+    /// The Pixel math steps of `picture` that rescale their result.
+    fn rescaling_steps(picture: &Picture) -> Vec<StepAt> {
+        let rescales =
+            |kind: &FinishKind| matches!(kind, FinishKind::PixelMath(step) if step.fit.is_some());
+        let layers = picture.layers.iter().enumerate().filter_map(|(at, layer)| {
+            matches!(&layer.kind, seiza_compose::picture::LayerKind::Step(kind) if rescales(kind))
+                .then_some(StepAt::Layer(at))
+        });
+        let finish = picture
+            .finish
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| rescales(&step.kind).then_some(StepAt::Finish(at)));
+        layers.chain(finish).collect()
+    }
+
+    /// What the range of the Pixel math step `at` is kept by: everything
+    /// the picture up to the step is drawn from.
+    pub fn range_key(&self, at: StepAt) -> u64 {
+        let (layers, finish) = match at {
+            StepAt::Layer(index) => (&self.layers[..(index + 1).min(self.layers.len())], &[][..]),
+            StepAt::Finish(index) => (
+                &self.layers[..],
+                &self.finish[..(index + 1).min(self.finish.len())],
+            ),
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(
+            &format!(
+                "{at:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}",
+                layers,
+                finish,
+                self.steps,
+                self.layer_bands,
+                self.layer_stretches,
+                self.computed,
+                self.heals,
+                self.balance,
+                self.planes,
+                self.math,
+                self.headroom,
+                self.knee,
+                self.states_key,
+            ),
+            &mut hasher,
+        );
+        std::hash::Hasher::finish(&hasher)
+    }
+
+    /// The Pixel math steps whose range is not measured yet, each with the
+    /// picture to measure: the scene's up to the step, with the step's
+    /// result as computed ([`crate::math_range::unscaled_up_to`]).
+    pub fn ranges_wanted(&self) -> Vec<(u64, Picture)> {
+        let picture = self.picture_unmeasured(&[]);
+        let measured = self
+            .ranges
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone();
+        Self::rescaling_steps(&picture)
+            .into_iter()
+            .filter_map(|at| {
+                let key = self.range_key(at);
+                (!measured.contains_key(&key))
+                    .then(|| Some((key, crate::math_range::unscaled_up_to(&picture, at)?)))
+                    .flatten()
+            })
+            .collect()
+    }
+
+    /// The scene as a Seiza picture before the ranges and the roll-off.
+    fn picture_unmeasured(&self, nudges: &[f64]) -> Picture {
+        Picture {
+            headroom: self.headroom,
+            ..crate::canvas::picture(
+                &SceneParts {
+                    layers: &self.layers,
+                    computed: &self.computed,
+                    masks: &self.masks,
+                    heals: &self.heals,
+                    finish: &self.finish,
+                    steps: &self.steps,
+                    math: &self.math,
+                },
+                &self.transfers(nudges),
+            )
+        }
     }
 
     /// The combined picture, before the Finish steps: what the canvas
@@ -924,10 +1044,16 @@ fn pixel_math_step(settings: &serde_json::Value) -> Option<seiza_compose::pixel_
         channels.push(Expression::parse(&written).ok()?);
     }
     let channels: [Expression; 3] = channels.try_into().ok()?;
-    PixelMath::new(channels, |_| {
+    let mut step = PixelMath::new(channels, |_| {
         Some(seiza_compose::picture::InputRead::new(0, Transfer::of([])))
     })
-    .ok()
+    .ok()?;
+    // A step that rescales is drawn as computed until its result is
+    // measured over the whole picture: the scene then gives it the range.
+    if crate::studio_model::pixel_math_rescales(settings) {
+        step.fit = Some(crate::math_range::NOT_MEASURED);
+    }
+    Some(step)
 }
 
 /// What the canvas draws for a Finish step, or `None`, with the reason in
@@ -3326,6 +3452,12 @@ fn scene_sampled_at(
         // Only the finished picture ends with the roll-off: a view of an
         // input, of a layer or of the picture before a step shows what
         // that place holds.
+        ranges: bands.math_ranges.clone(),
+        states_key: {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&format!("{states:?}"), &mut hasher);
+            std::hash::Hasher::finish(&hasher)
+        },
         roll_off: document.roll_off.filter(|_| {
             let finished = Place::Final.view();
             view.subject == finished.subject

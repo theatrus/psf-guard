@@ -1195,7 +1195,71 @@ impl Studio {
     /// drawn in place of those layers: dropped, the scene would ask for it
     /// again. A plane whose task failed is not worked out again while the
     /// scenes still ask for it.
+    /// Measures, one at a time and on a thread of its own, the result of
+    /// each Pixel math step that rescales and has no range yet: the whole
+    /// picture up to the step, every pixel. The canvas draws the step as
+    /// computed until then, and is drawn again when the range is known.
+    fn follow_math_ranges(&mut self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        if let Some(done) = &self.range_task {
+            if !done.load(Ordering::Relaxed) {
+                return;
+            }
+            self.range_task = None;
+            self.refresh_canvas();
+        }
+        let Some(store) = self.band_info.store.clone() else {
+            return;
+        };
+        let scenes = self.canvas.read(|shared| shared.canvas.scenes.clone());
+        let Some((key, picture)) = scenes
+            .iter()
+            .filter(|scene| scene.rescales())
+            .flat_map(|scene| scene.ranges_wanted())
+            .next()
+        else {
+            return;
+        };
+        let ranges = self.band_info.math_ranges.clone();
+        let planes = self.derived.clone();
+        let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
+        let done = Arc::new(AtomicBool::new(false));
+        self.range_task = Some(done.clone());
+        let spawned = std::thread::Builder::new()
+            .name("pixel math range".into())
+            .spawn(move || {
+                let source = crate::store_tiles::StoreSource::of(store).with_planes(planes);
+                let region = seiza_compose::ReferenceRegion {
+                    x: 0,
+                    y: 0,
+                    width: width as usize,
+                    height: height as usize,
+                };
+                // A picture with no pixel, or one that cannot be read, is
+                // given a range that rescales nothing, so it is not
+                // measured again at every tick.
+                let range = psf_studio_scene::math_range::extremes(
+                    &picture,
+                    &source,
+                    region,
+                    &seiza_compose::render::RenderOptions::default(),
+                )
+                .ok()
+                .flatten()
+                .unwrap_or([0.0, 0.0]);
+                ranges
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .insert(key, range);
+                done.store(true, Ordering::Relaxed);
+            });
+        if spawned.is_err() {
+            self.range_task = None;
+        }
+    }
+
     pub(super) fn follow_derived(&mut self) {
+        self.follow_math_ranges();
         // The stretches resolved again from the whole image's samples.
         let sampled = self
             .whole_samples

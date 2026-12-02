@@ -699,6 +699,9 @@ pub struct Bands {
     /// The planes worked out from the store, and the tile channel each is
     /// drawn from: after the store's own.
     derived: Vec<(DerivedKey, usize)>,
+    /// The ranges of Pixel math steps' results measured from these bands:
+    /// shared by every copy of them, and empty again for bands read anew.
+    pub math_ranges: crate::math_range::Ranges,
     /// Per band: the input's name, as PSF Guard's settings give it, such
     /// as `ha` or `red`.
     pub names: Vec<String>,

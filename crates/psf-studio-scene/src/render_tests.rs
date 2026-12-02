@@ -1025,6 +1025,71 @@ fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
     );
 }
 
+/// A Pixel math step whose result leaves the picture's range: as computed
+/// it is cut at white when the picture ends, and rescaled it is brought
+/// into the range in proportion, from its lowest and highest value over
+/// the whole picture, whatever part is rendered.
+#[test]
+fn a_pixel_math_result_outside_the_range_is_rescaled_when_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    document.set_pixel_math(id, "rgb", "t * 4 - 0.5").unwrap();
+    let cut = render(&document, &store, &Place::Final);
+    let at_white = |rendered: &Rendered| {
+        rendered
+            .image
+            .data
+            .iter()
+            .filter(|value| **value >= 1.0)
+            .count()
+    };
+    assert!(at_white(&cut) > 1000, "{}", at_white(&cut));
+
+    document.set_pixel_math_rescale(id, true).unwrap();
+    let rescaled = render(&document, &store, &Place::Final);
+    assert!(rescaled.not_drawn.is_empty(), "{:?}", rescaled.not_drawn);
+    let values = || rescaled.image.data.iter().copied();
+    let (low, high) = (
+        values().fold(f32::INFINITY, f32::min),
+        values().fold(f32::NEG_INFINITY, f32::max),
+    );
+    // The whole range is used, and only the brightest pixel is at white.
+    assert!(
+        low.abs() < 1e-4 && (high - 1.0).abs() < 1e-4,
+        "{low} to {high}"
+    );
+    assert!(at_white(&rescaled) < 10, "{}", at_white(&rescaled));
+    // In proportion: two pixels keep the ratio of their differences from
+    // a third as the expression gave them.
+    let before = render(
+        &{
+            let mut plain = document.clone();
+            plain.set_pixel_math(id, "rgb", "t").unwrap();
+            plain
+        },
+        &store,
+        &Place::Final,
+    );
+    let raw = |x: usize, y: usize| at(&before, x, y)[0] * 4.0 - 0.5;
+    let now = |x: usize, y: usize| at(&rescaled, x, y)[0];
+    let expected = (raw(190, 140) - raw(20, 20)) / (raw(150, 110) - raw(20, 20));
+    let found = (now(190, 140) - now(20, 20)) / (now(150, 110) - now(20, 20));
+    assert!((expected - found).abs() < 1e-3, "{expected} and {found}");
+    // A result within the range is left as computed.
+    document.set_pixel_math(id, "rgb", "t * 0.5 + 0.1").unwrap();
+    let within = render(&document, &store, &Place::Final);
+    document.set_pixel_math_rescale(id, false).unwrap();
+    assert_eq!(
+        bytes(&within),
+        bytes(&render(&document, &store, &Place::Final))
+    );
+}
+
 /// A layer behind a mask written as pixel math: the expression of the
 /// built-in mask draws the same picture, and another expression, with a
 /// named value and a comparison, is drawn too.

@@ -1001,6 +1001,11 @@ impl Studio {
                 if let Some(split) = params["split"].as_bool() {
                     self.document.set_pixel_math_split(step, split)?;
                 }
+                // `rescale`, when given, chooses what the step does with a
+                // result that leaves the picture's range.
+                if let Some(rescale) = params["rescale"].as_bool() {
+                    self.document.set_pixel_math_rescale(step, rescale)?;
+                }
                 let channel = params["channel"].as_str();
                 if let Some(channel) = channel {
                     let source = params["expression"].as_str().unwrap_or_default();

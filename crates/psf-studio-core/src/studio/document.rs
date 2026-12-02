@@ -303,6 +303,14 @@ pub const PIXEL_MATH_CHANNELS: [&str; 3] = ["red", "green", "blue"];
 /// being worked out, as the picture beneath has it.
 pub const PIXEL_MATH_RGB: &str = "rgb";
 
+/// Whether a Pixel math step with these settings rescales a result that
+/// leaves the picture's range: its `result` is `rescale`. Otherwise the
+/// result is left as computed, and what is above the picture's peak is cut
+/// there when the picture ends.
+pub fn pixel_math_rescales(settings: &serde_json::Value) -> bool {
+    settings["result"].as_str() == Some("rescale")
+}
+
 /// Whether a Pixel math step with these settings, as the document holds
 /// them, has an expression for each channel and not one for all three. A
 /// step written before the choice existed has no `mode` and holds an
@@ -1020,6 +1028,17 @@ impl Document {
         let mut settings = self.pixel_math_settings(step)?;
         settings["mode"] = if split { "split" } else { "rgb" }.into();
         self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// Chooses what the Pixel math step `step` does with a result that
+    /// leaves the picture's range, 0 to its peak: rescales it into the
+    /// range, in proportion, from its lowest and highest value over the
+    /// whole picture, or leaves it as computed.
+    pub fn set_pixel_math_rescale(&mut self, step: Uuid, rescale: bool) -> Result<(), String> {
+        let mut settings = self.pixel_math_settings(step)?;
+        settings["result"] = if rescale { "rescale" } else { "computed" }.into();
         self.set_step_settings(step, settings);
         Ok(())
     }

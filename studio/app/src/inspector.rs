@@ -901,6 +901,26 @@ impl Studio {
                 .child(Self::heading(label.to_string()))
                 .child(self.math_field(MathField::Step(step, channel), id, written, None, cx));
         }
+        let rescales = crate::studio_model::pixel_math_rescales(&settings);
+        let result = move |this: &mut Self, rescale: bool| {
+            if let Err(reason) = this.document.set_pixel_math_rescale(step, rescale) {
+                this.say(&reason);
+            }
+        };
+        block = block
+            .child(Self::heading("Result"))
+            .child(
+                Self::segmented()
+                    .child(Self::act("As computed", "math-computed", !rescales, cx, move |this| {
+                        result(this, false)
+                    }))
+                    .child(Self::act("Rescale", "math-rescale", rescales, cx, move |this| {
+                        result(this, true)
+                    })),
+            )
+            .children(Self::help(
+                "As computed leaves each value as the expression gives it: in an HDR picture a value above white is in the headroom, and what is above the picture's peak, or white in an SDR picture, is cut there when the picture ends. Rescale brings a result that leaves that range back into it in proportion: PSF Studio measures the lowest and highest value the expressions give over the whole picture, which takes a few seconds after each change to this layer or to what is beneath it, and the canvas shows the result as computed until then. A result already within the range is not changed.",
+            ));
         block.children(Self::help(
             "One for RGB runs one expression for each of red, green and blue, in which t is that channel of the picture beneath this step; Split has an expression for each channel. Each keeps what you wrote in it. r, g and b are the picture beneath the step. An input by its name, such as Ha or OIII, is that input as its own Stretch step leaves it, wherever its layers are. ~x is 1 - x and ^ is a power; min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x) are functions, and name = ...; gives part of an expression a name. The step reads four inputs at most. Its opacity and its mask limit it as they limit any adjustment. Click an expression to change it.",
         ))
