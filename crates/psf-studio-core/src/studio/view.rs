@@ -40,7 +40,7 @@ pub enum Subject {
     /// above them runs on.
     MembersUpTo(Uuid),
     /// One of the document's shared masks, drawn in gray: white where a
-    /// layer behind it shows.
+    /// layer that uses the mask shows.
     Mask(Uuid),
     /// The mask that limits this layer or group, drawn in gray: white
     /// where the layer applies in full. For a clipped layer it is the

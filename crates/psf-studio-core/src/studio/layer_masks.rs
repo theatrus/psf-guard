@@ -202,7 +202,7 @@ impl LayerMask {
                 "{} has no mask, so {} applies everywhere",
                 clip.base_name, self.layer_name
             ),
-            _ => "white is where it applies".to_string(),
+            _ => "the layer applies where the mask is white".to_string(),
         }
     }
 }

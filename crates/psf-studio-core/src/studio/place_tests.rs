@@ -1285,7 +1285,7 @@ fn every_layer_a_mask_limits_has_a_row_named_for_what_limits_it() {
         own.made_of()[1],
         format!("{bottom} has no mask, so the clip limits {middle} no further")
     );
-    assert_eq!(own.legend(), "white is where it applies");
+    assert_eq!(own.legend(), "the layer applies where the mask is white");
     // Clipped to a hidden layer, it does not show at all.
     document.layer_mut(ids[0]).unwrap().visible = false;
     assert_eq!(
@@ -1360,7 +1360,10 @@ fn a_layers_mask_is_a_row_with_a_place_of_its_own() {
     let label = place.label(&document);
     assert!(label.starts_with("Mask: "), "{label}");
     assert!(label.contains("clipped to"), "{label}");
-    assert!(label.ends_with("white is where it applies"), "{label}");
+    assert!(
+        label.ends_with("the layer applies where the mask is white"),
+        "{label}"
+    );
     // A layer that nothing limits says so.
     assert!(Place::LayerMask(ids[2])
         .label(&document)

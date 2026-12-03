@@ -518,7 +518,7 @@ impl Place {
                 after: Some(step),
             } => format!("{} · alone · after {}", layer_name(layer), step_name(step)),
             Place::Mask(mask) => format!(
-                "Mask: {} · white is where it shows",
+                "Mask: {} · a layer that uses this mask shows where the mask is white",
                 document
                     .mask(*mask)
                     .map_or("a mask that is gone", |mask| mask.name.as_str())
