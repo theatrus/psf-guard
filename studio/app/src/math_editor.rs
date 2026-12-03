@@ -69,21 +69,54 @@ impl MathEdit {
         self.text.iter().collect()
     }
 
-    /// Writes `typed` at the cursor. A line end becomes a space: an
-    /// expression pasted from several lines is one line here, its lines
-    /// ending with semicolons.
+    /// Writes `typed` at the cursor. A line end of any kind becomes one
+    /// line break, and a tab a space.
     pub fn insert(&mut self, typed: &str) {
-        for character in typed.chars() {
-            let character = if character == '\n' || character == '\r' || character == '\t' {
-                ' '
-            } else {
-                character
+        for character in typed.replace("\r\n", "\n").chars() {
+            let character = match character {
+                '\r' => '\n',
+                '\t' => ' ',
+                other => other,
             };
-            if !character.is_control() {
+            if character == '\n' || !character.is_control() {
                 self.text.insert(self.cursor, character);
                 self.cursor += 1;
             }
         }
+        self.chosen = 0;
+    }
+
+    /// Moves the cursor a line up or down, to the same place along the
+    /// line or to the line's end when the line is shorter. On the first
+    /// line it goes to the start of the text, and on the last to its end.
+    pub fn line(&mut self, down: bool) {
+        let start_of = |at: usize| {
+            self.text[..at]
+                .iter()
+                .rposition(|character| *character == '\n')
+                .map_or(0, |found| found + 1)
+        };
+        let end_of = |at: usize| {
+            self.text[at..]
+                .iter()
+                .position(|character| *character == '\n')
+                .map_or(self.text.len(), |found| at + found)
+        };
+        let start = start_of(self.cursor);
+        let along = self.cursor - start;
+        self.cursor = if down {
+            let end = end_of(self.cursor);
+            if end == self.text.len() {
+                end
+            } else {
+                (end + 1 + along).min(end_of(end + 1))
+            }
+        } else if start == 0 {
+            0
+        } else {
+            let before = start_of(start - 1);
+            (before + along).min(start - 1)
+        };
         self.chosen = 0;
     }
 
@@ -214,6 +247,33 @@ impl MathEdit {
             shown.push((String::new(), Shown::Cursor));
         }
         shown
+    }
+
+    /// The text as [`Self::shown`] gives it, a list of stretches for each
+    /// line.
+    pub fn lines(&self, inputs: &[String]) -> Vec<Vec<(String, Shown)>> {
+        let mut lines = vec![Vec::new()];
+        for (text, kind) in self.shown(inputs) {
+            let mut parts = text.split('\n');
+            if let Some(first) = parts.next()
+                && (!first.is_empty() || kind == Shown::Cursor)
+            {
+                lines
+                    .last_mut()
+                    .expect("a line")
+                    .push((first.to_string(), kind));
+            }
+            for part in parts {
+                lines.push(Vec::new());
+                if !part.is_empty() {
+                    lines
+                        .last_mut()
+                        .expect("a line")
+                        .push((part.to_string(), kind));
+                }
+            }
+        }
+        lines
     }
 
     /// The name being typed: where it starts, and its letters before the
@@ -352,7 +412,7 @@ mod tests {
     fn text_is_changed_at_the_cursor() {
         let mut edit = MathEdit::new(step(), "t * 2");
         edit.step(-4);
-        edit.insert(" +\n1");
+        edit.insert(" +\t1");
         assert_eq!(edit.text(), "t + 1 * 2");
         edit.backspace(false);
         edit.delete();
@@ -367,6 +427,37 @@ mod tests {
         assert_eq!(edit.text(), "~t + * ");
         edit.backspace(true);
         assert_eq!(edit.text(), "~t + ");
+    }
+
+    #[test]
+    fn an_expression_has_several_lines() {
+        let mut edit = MathEdit::new(step(), "p = Ha * OIII");
+        edit.insert("\r\nq = p\rp ^ ~q");
+        assert_eq!(edit.text(), "p = Ha * OIII\nq = p\np ^ ~q");
+        // Up and down keep the place along the line, or the line's end.
+        edit.line(false);
+        assert_eq!(edit.cursor, "p = Ha * OIII\nq = p".chars().count());
+        edit.line(false);
+        assert_eq!(edit.cursor, 5);
+        edit.line(false);
+        assert_eq!(edit.cursor, 0);
+        edit.line(true);
+        edit.line(true);
+        assert_eq!(edit.cursor, "p = Ha * OIII\nq = p\n".chars().count());
+        edit.line(true);
+        assert_eq!(edit.cursor, edit.text().chars().count());
+        // Each line is its own row of stretches, the cursor in the last.
+        let lines = edit.lines(&inputs());
+        assert_eq!(lines.len(), 3);
+        let text = |line: &Vec<(String, Shown)>| -> String {
+            line.iter().map(|(text, _)| text.as_str()).collect()
+        };
+        assert_eq!(text(&lines[0]), "p = Ha * OIII");
+        assert_eq!(text(&lines[1]), "q = p");
+        assert_eq!(lines[2].last().unwrap().1, Shown::Cursor);
+        // An empty line is kept.
+        let empty = MathEdit::new(step(), "a\n\nb");
+        assert_eq!(empty.lines(&inputs()).len(), 3);
     }
 
     #[test]

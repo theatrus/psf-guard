@@ -1920,6 +1920,10 @@ pub struct Studio {
     /// far, and what is wrong with the text they last tried to apply.
     pub(crate) mask_math: Option<math_editor::MathEdit>,
     mask_math_focus: Option<gpui::FocusHandle>,
+    /// The mask or the layer a person clicked Remove on while other
+    /// layers use it: the inspector shows who uses it and waits for
+    /// Remove anyway or Cancel.
+    confirm_remove: Option<uuid::Uuid>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
@@ -2444,6 +2448,7 @@ impl Studio {
             rename_focus: None,
             mask_math: None,
             mask_math_focus: None,
+            confirm_remove: None,
             tiff_float: false,
             jpeg_sdr_only: false,
             export_format: None,

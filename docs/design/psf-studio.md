@@ -3562,8 +3562,17 @@ luminance beneath with the working space's weights, which the user asked
 for ("proper exposure and sat arithmetic"). A render test holds each to
 its adjustment.
 
-Not built: placing the cursor or selecting with the mouse, more than one
-line, and undo within the editor.
+An expression can have several lines: Shift-Return starts one, and the
+parser ends a named part at the end of its line as at a semicolon
+(`tokens` marks a token that follows a line break). Not built: placing
+the cursor or selecting with the mouse, and undo within the editor.
+
+**Removing what is in use (2026-12-02).** The user asked that removing
+something other layers use "should warn you and ask for acknowledgement".
+`Studio::remove_act` and `remove_warning` do that for a computed mask
+that layers use and for a layer that other layers are clipped to: the
+first click only shows who uses it and what happens to them, with Remove
+anyway and Cancel.
 
 ### A view with no stretch (2026-12-02)
 

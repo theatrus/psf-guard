@@ -1399,6 +1399,16 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- Pixel math in PSF Studio can be written on several lines. Press
+  Shift-Return in the editor to start a new line, and the up and down
+  arrows to move between lines. The end of a line ends a named part, so
+  `p = Ha * OIII` on one line and `p ^ ~p` on the next needs no semicolon;
+  semicolons still work. Return still applies the expression.
+- PSF Studio asks before it removes a mask that layers use, or a layer
+  that other layers are clipped to. The first click on **Remove mask** or
+  **Remove** lists the layers affected and what happens to them; click
+  **Remove anyway** to go ahead or **Cancel** to keep it. A mask or a layer
+  that nothing uses is removed at once, as before.
 - PSF Studio's mask controls are reorganized. A computed mask's inspector
   has four numbered groups: **1 · Computed from** (Pixel math, with
   Inputs and Shape as a shortcut that rewrites it), **2 · Adjust** (Reach
@@ -1443,8 +1453,7 @@
   the functions and inputs that start with it, each with a short
   description. Press Tab to accept the highlighted suggestion, the up and
   down arrows to highlight another, or click any suggestion. Press Return
-  to apply the expression, or Esc to cancel. An
-  expression is still one line, with `;` between its parts, and the mouse
+  to apply the expression, or Esc to cancel. The mouse
   does not place the cursor or select text yet.
 - A Pixel math layer has **Templates**: expressions to start from, most of
   them what another adjustment does, written out so you can change the

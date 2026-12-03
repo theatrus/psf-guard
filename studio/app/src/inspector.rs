@@ -334,10 +334,11 @@ impl Studio {
                                 }
                             },
                         )),
-                    Some(Self::act(
+                    Some(self.remove_act(
+                        id,
                         "Remove",
                         "layer-remove",
-                        false,
+                        &self.clipped_to_layer(id),
                         cx,
                         move |this| {
                             this.document.remove_layer(id);
@@ -350,6 +351,7 @@ impl Studio {
                 .collect(),
                 LAYER_ORDER_HELP,
             ))
+            .children(self.layer_remove_warning(id, cx))
             .into_any_element()
     }
 
@@ -753,6 +755,105 @@ impl Studio {
             })
     }
 
+    /// A Remove button for the mask or the layer `id`. With no `users` the
+    /// click removes it at once. Otherwise the click only asks: the
+    /// inspector then shows [`Self::remove_warning`], and nothing is
+    /// removed until Remove anyway.
+    fn remove_act(
+        &self,
+        id: Uuid,
+        label: &'static str,
+        element: &'static str,
+        users: &[String],
+        cx: &mut Context<Self>,
+        remove: impl Fn(&mut Self) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        if users.is_empty() {
+            return Self::act(label, element, false, cx, remove);
+        }
+        let asked = self.confirm_remove == Some(id);
+        Self::act(label, element, asked, cx, move |this| {
+            this.confirm_remove = (!asked).then_some(id);
+        })
+    }
+
+    /// What is shown once Remove is clicked on the mask or the layer `id`
+    /// while `users` use it: `warning`, which lists them and what happens
+    /// to them, with Remove anyway and Cancel. `None` until Remove is
+    /// clicked.
+    fn remove_warning(
+        &self,
+        id: Uuid,
+        users: &[String],
+        warning: String,
+        cx: &mut Context<Self>,
+        remove: impl Fn(&mut Self) + 'static,
+    ) -> Option<gpui::Div> {
+        (!users.is_empty() && self.confirm_remove == Some(id)).then(|| {
+            column()
+                .child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .bg(rgb(super::panes::WARNING))
+                        .text_xs()
+                        .child(warning),
+                )
+                .child(
+                    Self::segmented()
+                        .child(Self::act(
+                            "Remove anyway",
+                            "remove-anyway",
+                            false,
+                            cx,
+                            move |this| {
+                                this.confirm_remove = None;
+                                remove(this);
+                            },
+                        ))
+                        .child(Self::act("Cancel", "remove-cancel", false, cx, |this| {
+                            this.confirm_remove = None;
+                        })),
+                )
+        })
+    }
+
+    /// The layers clipped to the layer `id`, by name: they show only inside
+    /// its mask.
+    fn clipped_to_layer(&self, id: Uuid) -> Vec<String> {
+        self.document
+            .layers()
+            .iter()
+            .filter(|other| {
+                crate::studio_model::clip_base(&self.document, other.id)
+                    .is_some_and(|base| base.id == id)
+            })
+            .map(|other| other.name.clone())
+            .collect()
+    }
+
+    /// The warning for removing the layer `id` while layers are clipped to
+    /// it, once Remove is clicked.
+    fn layer_remove_warning(&self, id: Uuid, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let users = self.clipped_to_layer(id);
+        self.remove_warning(id, &users, Self::clipped_warning(&users), cx, move |this| {
+            this.document.remove_layer(id);
+            this.selected = Row::Combined;
+        })
+    }
+
+    /// What Remove shows before it removes a layer that others are clipped
+    /// to.
+    fn clipped_warning(users: &[String]) -> String {
+        format!(
+            "{} clipped to this layer: {}. If you remove this layer, {} no longer limited by its mask.",
+            if users.len() == 1 { "One layer is" } else { "These layers are" },
+            users.join(", "),
+            if users.len() == 1 { "that layer is" } else { "those layers are" },
+        )
+    }
+
     /// A shared mask as pixel math: the expression, which a click turns
     /// into a field to change it.
     pub(super) fn mask_math_field(&self, id: Uuid, cx: &mut Context<Self>) -> gpui::Div {
@@ -763,7 +864,7 @@ impl Studio {
             MathField::Mask(id),
             "mask-math",
             mask.pixel_math(),
-            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it first with name = ...; and then enter the name. A mask can read up to four inputs."),
+            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to four inputs."),
             cx,
         )
     }
@@ -795,19 +896,24 @@ impl Studio {
         };
         // The text in its colors, wrapping between its parts.
         let colored = |edit: &MathEdit, cursor: bool| {
-            let mut line = div().flex().flex_wrap().text_xs();
-            for (text, kind) in edit.shown(&inputs) {
-                line = match kind {
-                    Shown::Cursor if cursor => {
-                        line.child(div().w(px(1.0)).h(px(13.0)).bg(rgb(super::panes::TEXT)))
-                    }
-                    Shown::Cursor => line,
-                    // A space keeps its width in a row of parts.
-                    Shown::Space => line.child(div().child(text.replace(' ', "\u{a0}"))),
-                    kind => line.child(div().text_color(rgb(color(kind))).child(text)),
-                };
+            let mut rows = div().flex().flex_col().text_xs();
+            for stretches in edit.lines(&inputs) {
+                // A line with nothing on it keeps its height.
+                let mut line = div().flex().flex_wrap().min_h(px(15.0));
+                for (text, kind) in stretches {
+                    line = match kind {
+                        Shown::Cursor if cursor => {
+                            line.child(div().w(px(1.0)).h(px(13.0)).bg(rgb(super::panes::TEXT)))
+                        }
+                        Shown::Cursor => line,
+                        // A space keeps its width in a row of parts.
+                        Shown::Space => line.child(div().child(text.replace(' ', "\u{a0}"))),
+                        kind => line.child(div().text_color(rgb(color(kind))).child(text)),
+                    };
+                }
+                rows = rows.child(line);
             }
-            line
+            rows
         };
         let Some(edit) = self.mask_math.clone().filter(|edit| edit.field == field) else {
             let shown = MathEdit::new(field, &written);
@@ -826,8 +932,7 @@ impl Studio {
                                 .mask_math_focus
                                 .get_or_insert_with(|| cx.focus_handle())
                                 .clone();
-                            this.mask_math =
-                                Some(MathEdit::new(field, &written.replace('\n', " ")));
+                            this.mask_math = Some(MathEdit::new(field, &written));
                             focus.focus(window, cx);
                             cx.notify();
                         })),
@@ -881,6 +986,13 @@ impl Studio {
                     }
                     "up" if !offered.is_empty() => {
                         edit.chosen = (edit.chosen + offered.len() - 1) % offered.len();
+                    }
+                    "down" => edit.line(true),
+                    "up" => edit.line(false),
+                    // Return applies; with Shift or Option it starts a
+                    // new line.
+                    "enter" if keystroke.modifiers.shift || keystroke.modifiers.alt => {
+                        edit.insert("\n");
                     }
                     "tab" => {
                         if let Some(offer) =
@@ -965,7 +1077,7 @@ impl Studio {
                     .child(problem)
             }))
             .child(Self::note(
-                "Press Return to apply or Esc to cancel. Press Tab to accept the highlighted suggestion.".to_string(),
+                "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion.".to_string(),
             ))
             .children(help.and_then(Self::help))
     }
@@ -1061,7 +1173,7 @@ impl Studio {
                 "As computed keeps each value the expression produces. In an HDR picture, values above white use the headroom. PSF Studio clips values above the picture's peak (white in an SDR picture) when it finishes the picture. Rescale scales a result that goes outside that range back into it, in proportion. To do this, PSF Studio measures the lowest and highest values over the whole picture. The measurement takes a few seconds after each change to this layer or to the layers beneath it, and the canvas shows the unscaled result until the measurement finishes. Rescale does not change a result that is already within the range.",
             ));
         block.children(Self::help(
-            "Choose One for RGB to enter one expression that PSF Studio applies to red, green and blue in turn; in it, t is the current channel of the picture beneath this layer. Choose Split to enter a separate expression for each channel. PSF Studio keeps what you entered in both. r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. An input name, such as Ha or OIII, is that input after its own Stretch step, wherever its layers are. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it first with name = ...; and then enter the name. A layer can read up to four inputs. Opacity and masks limit this layer as they limit any adjustment. Click an expression to edit it.",
+            "Choose One for RGB to enter one expression that PSF Studio applies to red, green and blue in turn; in it, t is the current channel of the picture beneath this layer. Choose Split to enter a separate expression for each channel. PSF Studio keeps what you entered in both. r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. An input name, such as Ha or OIII, is that input after its own Stretch step, wherever its layers are. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A layer can read up to four inputs. Opacity and masks limit this layer as they limit any adjustment. Click an expression to edit it.",
         ))
     }
 
@@ -1242,12 +1354,27 @@ impl Studio {
             } else {
                 users.join(", ")
             }))
-            .child(Self::act("Remove mask", "mask-remove", false, cx, move |this| {
+            .child(self.remove_act(id, "Remove mask", "mask-remove", &users, cx, move |this| {
                 this.document.remove_mask(id);
                 this.selected = Row::Combined;
             }))
+            .children(self.remove_warning(
+                id,
+                &users,
+                format!(
+                    "{} this mask: {}. If you remove the mask, {} everywhere.",
+                    if users.len() == 1 { "One layer uses" } else { "These layers use" },
+                    users.join(", "),
+                    if users.len() == 1 { "that layer shows" } else { "those layers show" },
+                ),
+                cx,
+                move |this| {
+                    this.document.remove_mask(id);
+                    this.selected = Row::Combined;
+                },
+            ))
             .children(Self::help(
-                "Remove mask deletes this mask. The layers that used it then show everywhere.",
+                "Remove mask deletes this mask. If layers use it, PSF Studio lists them and asks you to confirm, because those layers then show everywhere.",
             ))
             .into_any_element()
     }
@@ -2092,13 +2219,22 @@ impl Studio {
             .child(Self::row_block(
                 "Layer",
                 Some(self.order_block(id, cx)),
-                vec![Self::act("Remove", "layer-remove", false, cx, move |this| {
-                    this.document.remove_layer(id);
-                    this.selected = Row::Combined;
-                })
-                .into_any_element()],
+                vec![self
+                    .remove_act(
+                        id,
+                        "Remove",
+                        "layer-remove",
+                        &self.clipped_to_layer(id),
+                        cx,
+                        move |this| {
+                            this.document.remove_layer(id);
+                            this.selected = Row::Combined;
+                        },
+                    )
+                    .into_any_element()],
                 LAYER_ORDER_HELP,
             ))
+            .children(self.layer_remove_warning(id, cx))
             .into_any_element()
     }
 
