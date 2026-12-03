@@ -27,6 +27,10 @@ use crate::studio_model::{
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, DragMoveEvent, SharedString, Window};
 use uuid::Uuid;
 
+/// One item of a row's menu: its words, its element id, and what a click
+/// on it does.
+type MenuItem = (String, &'static str, Box<dyn Fn(&mut Studio)>);
+
 /// A layer being dragged in the tree.
 struct DragLayer(Uuid);
 /// One layer's own edit being dragged in the tree.
@@ -884,8 +888,102 @@ impl Studio {
         )
     }
 
-    /// What a right click on a step's row does: selects the row and opens
-    /// the step's menu at the pointer.
+    /// The menu of a mask's row: its label, and each item's words, id and
+    /// action. `None` for a row that is not a mask's.
+    ///
+    /// A computed mask is duplicated or removed. A mask that layers use is
+    /// not removed from the menu: the item opens the inspector's warning,
+    /// which lists those layers. A layer's mask row switches the layer
+    /// between a computed mask and its inverse, takes the layer out from
+    /// behind its mask, or selects the layer.
+    fn mask_menu(&self, row: &Row) -> Option<(String, Vec<MenuItem>)> {
+        use crate::studio_model::MaskRecord;
+        let mut items: Vec<MenuItem> = Vec::new();
+        match row {
+            Row::Mask(id) => {
+                let id = *id;
+                let mask = self.document.mask(id)?;
+                let used = self.document.layers_using_mask(id).count() > 0;
+                items.push((
+                    "Duplicate".to_string(),
+                    "mask-menu-duplicate",
+                    Box::new(move |this| {
+                        let Some(mut copy) = this.document.mask(id).cloned() else {
+                            return;
+                        };
+                        copy.id = Uuid::new_v4();
+                        copy.name = format!("{} copy", copy.name);
+                        this.selected = Row::Mask(this.document.add_mask(copy));
+                    }),
+                ));
+                items.push((
+                    if used {
+                        "Remove mask…"
+                    } else {
+                        "Remove mask"
+                    }
+                    .to_string(),
+                    "mask-menu-remove",
+                    Box::new(move |this| {
+                        if used {
+                            this.confirm_remove = Some(id);
+                        } else {
+                            this.document.remove_mask(id);
+                            this.selected = Row::Final;
+                        }
+                    }),
+                ));
+                Some((format!("{}: mask menu", mask.name), items))
+            }
+            Row::LayerMask(layer) => {
+                let layer = *layer;
+                let record = self.document.layers().iter().find(|own| own.id == layer)?;
+                if let Some(MaskRecord::Shared { mask, inverted }) = &record.mask {
+                    let (mask, inverted) = (*mask, *inverted);
+                    items.push((
+                        if inverted {
+                            "Use the mask (strong)"
+                        } else {
+                            "Use the inverse (weak)"
+                        }
+                        .to_string(),
+                        "mask-menu-invert",
+                        Box::new(move |this| {
+                            this.document
+                                .set_layer_shared_mask(layer, Some((mask, !inverted)));
+                        }),
+                    ));
+                    items.push((
+                        "Edit mask".to_string(),
+                        "mask-menu-edit",
+                        Box::new(move |this| this.selected = Row::Mask(mask)),
+                    ));
+                }
+                if record.mask.is_some() {
+                    items.push((
+                        "Remove mask".to_string(),
+                        "mask-menu-unmask",
+                        Box::new(move |this| {
+                            if let Some(own) = this.document.layer_mut(layer) {
+                                own.mask = None;
+                            }
+                            this.selected = Row::Layer(layer);
+                        }),
+                    ));
+                }
+                items.push((
+                    "Select layer".to_string(),
+                    "mask-menu-layer",
+                    Box::new(move |this| this.selected = Row::Layer(layer)),
+                ));
+                Some((format!("{}: mask menu", record.name), items))
+            }
+            _ => None,
+        }
+    }
+
+    /// What a right click on a step's or a mask's row does: selects the row and opens
+    /// the row's menu at the pointer.
     fn opens_step_menu(
         &self,
         row: Row,
@@ -901,18 +999,11 @@ impl Studio {
         })
     }
 
-    /// The menu a right click on a step's row opens, at the pointer: what
-    /// can be done with the step where it is. A press anywhere else, or
+    /// The menu a right click on a step's or a mask's row opens, at the
+    /// pointer: what can be done with the step or the mask where it is. A press anywhere else, or
     /// Escape, closes it.
     pub(super) fn step_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (row, at) = self.step_menu.clone()?;
-        let id = match &row {
-            Row::InputStep { step, .. } | Row::LayerStep { step, .. } => *step,
-            _ => return None,
-        };
-        let (stage, step) = self.document.step(id)?;
-        let (enabled, masked) = (step.enabled, step.mask.is_some());
-        let name = step.kind.name().to_string();
         let item = |label: String,
                     key: &'static str,
                     cx: &mut Context<Self>,
@@ -935,24 +1026,41 @@ impl Studio {
                     cx.notify();
                 }))
         };
-        let mut menu = div()
-            .id("step-menu")
-            .absolute()
-            .left(at.x)
-            .top(at.y)
-            .min_w(px(180.0))
-            .flex()
-            .flex_col()
-            .p_1()
-            .rounded_md()
-            .bg(rgb(PANE))
-            .border_1()
-            .border_color(rgb(CONTROL))
-            .shadow_lg()
-            .role(gpui::Role::Menu)
-            .aria_label(format!("{name}: step menu"))
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(item(
+        let shell = |label: String| {
+            div()
+                .id("step-menu")
+                .absolute()
+                .left(at.x)
+                .top(at.y)
+                .min_w(px(180.0))
+                .flex()
+                .flex_col()
+                .p_1()
+                .rounded_md()
+                .bg(rgb(PANE))
+                .border_1()
+                .border_color(rgb(CONTROL))
+                .shadow_lg()
+                .role(gpui::Role::Menu)
+                .aria_label(label)
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        };
+        let menu = if let Some((label, items)) = self.mask_menu(&row) {
+            // A mask's row: what can be done with the mask.
+            let mut menu = shell(label);
+            for (label, key, action) in items {
+                menu = menu.child(item(label, key, cx, action));
+            }
+            menu
+        } else {
+            let id = match &row {
+                Row::InputStep { step, .. } | Row::LayerStep { step, .. } => *step,
+                _ => return None,
+            };
+            let (stage, step) = self.document.step(id)?;
+            let (enabled, masked) = (step.enabled, step.mask.is_some());
+            let name = step.kind.name().to_string();
+            let mut menu = shell(format!("{name}: step menu")).child(item(
                 if enabled { "Turn off" } else { "Turn on" }.to_string(),
                 "step-menu-on",
                 cx,
@@ -960,126 +1068,128 @@ impl Studio {
                     this.document.set_step_enabled(id, !enabled);
                 }),
             ));
-        if masked {
-            menu = menu.child(item(
-                "Remove mask".to_string(),
-                "step-menu-unmask",
-                cx,
-                Box::new(move |this| {
-                    this.document.clear_step_mask(id);
-                }),
-            ));
-        }
-        // An input's steps move among the input's own, in run order.
-        if let Row::InputStep { channel, .. } = &row {
-            for (label, key, later) in [
-                ("Move up", "step-menu-later", true),
-                ("Move down", "step-menu-earlier", false),
-            ] {
-                let channel = channel.clone();
+            if masked {
                 menu = menu.child(item(
-                    label.to_string(),
-                    key,
+                    "Remove mask".to_string(),
+                    "step-menu-unmask",
                     cx,
                     Box::new(move |this| {
-                        crate::studio_model::move_linear_step(
-                            &mut this.document,
-                            id,
-                            &channel,
-                            later,
-                        );
+                        this.document.clear_step_mask(id);
                     }),
                 ));
             }
-        }
-        // Where the step applies: the same choices as the inspector's
-        // Applies to, the one in use left out.
-        let listed_under = match &row {
-            Row::InputStep { channel, .. } => Some(channel.clone()),
-            _ => None,
-        };
-        if let Some(choices) = self.scope_choices(id, listed_under.as_deref()) {
-            for choice in choices.choices.into_iter().filter(|choice| !choice.on) {
-                let scope = choice.scope;
-                // "Apply to every input", but "Apply to R only".
-                let label = match choice.label.split_once(' ') {
-                    Some((first, rest))
-                        if ["All", "Every", "Everything", "Beneath"].contains(&first) =>
-                    {
-                        format!("Apply to {} {rest}", first.to_lowercase())
-                    }
-                    _ => format!("Apply to {}", choice.label),
-                };
-                menu = menu.child(item(
-                    label,
-                    choice.id,
-                    cx,
-                    Box::new(move |this| this.choose_scope(id, &scope)),
-                ));
-            }
-        }
-        let duplicate = {
-            let row = row.clone();
-            move |this: &mut Self| {
-                let Some((stage, step)) = this.document.step(id) else {
-                    return;
-                };
-                let mut copy = step.clone();
-                copy.id = Uuid::new_v4();
-                let copied = copy.id;
-                let done = match &row {
-                    Row::LayerStep { layer, .. } => {
-                        this.document.insert_layer_step(*layer, copy).is_ok()
-                    }
-                    _ => {
-                        let at = this
-                            .document
-                            .stage(stage)
-                            .steps
-                            .iter()
-                            .position(|other| other.id == id)
-                            .map_or(usize::MAX, |at| at + 1);
-                        this.document.insert_step(stage, at, copy).is_ok()
-                    }
-                };
-                if done {
-                    this.selected = match &row {
-                        Row::InputStep { channel, .. } => Row::InputStep {
-                            channel: channel.clone(),
-                            step: copied,
-                        },
-                        Row::LayerStep { layer, .. } => Row::LayerStep {
-                            layer: *layer,
-                            step: copied,
-                        },
-                        other => other.clone(),
-                    };
+            // An input's steps move among the input's own, in run order.
+            if let Row::InputStep { channel, .. } = &row {
+                for (label, key, later) in [
+                    ("Move up", "step-menu-later", true),
+                    ("Move down", "step-menu-earlier", false),
+                ] {
+                    let channel = channel.clone();
+                    menu = menu.child(item(
+                        label.to_string(),
+                        key,
+                        cx,
+                        Box::new(move |this| {
+                            crate::studio_model::move_linear_step(
+                                &mut this.document,
+                                id,
+                                &channel,
+                                later,
+                            );
+                        }),
+                    ));
                 }
             }
+            // Where the step applies: the same choices as the inspector's
+            // Applies to, the one in use left out.
+            let listed_under = match &row {
+                Row::InputStep { channel, .. } => Some(channel.clone()),
+                _ => None,
+            };
+            if let Some(choices) = self.scope_choices(id, listed_under.as_deref()) {
+                for choice in choices.choices.into_iter().filter(|choice| !choice.on) {
+                    let scope = choice.scope;
+                    // "Apply to every input", but "Apply to R only".
+                    let label = match choice.label.split_once(' ') {
+                        Some((first, rest))
+                            if ["All", "Every", "Everything", "Beneath"].contains(&first) =>
+                        {
+                            format!("Apply to {} {rest}", first.to_lowercase())
+                        }
+                        _ => format!("Apply to {}", choice.label),
+                    };
+                    menu = menu.child(item(
+                        label,
+                        choice.id,
+                        cx,
+                        Box::new(move |this| this.choose_scope(id, &scope)),
+                    ));
+                }
+            }
+            let duplicate = {
+                let row = row.clone();
+                move |this: &mut Self| {
+                    let Some((stage, step)) = this.document.step(id) else {
+                        return;
+                    };
+                    let mut copy = step.clone();
+                    copy.id = Uuid::new_v4();
+                    let copied = copy.id;
+                    let done = match &row {
+                        Row::LayerStep { layer, .. } => {
+                            this.document.insert_layer_step(*layer, copy).is_ok()
+                        }
+                        _ => {
+                            let at = this
+                                .document
+                                .stage(stage)
+                                .steps
+                                .iter()
+                                .position(|other| other.id == id)
+                                .map_or(usize::MAX, |at| at + 1);
+                            this.document.insert_step(stage, at, copy).is_ok()
+                        }
+                    };
+                    if done {
+                        this.selected = match &row {
+                            Row::InputStep { channel, .. } => Row::InputStep {
+                                channel: channel.clone(),
+                                step: copied,
+                            },
+                            Row::LayerStep { layer, .. } => Row::LayerStep {
+                                layer: *layer,
+                                step: copied,
+                            },
+                            other => other.clone(),
+                        };
+                    }
+                }
+            };
+            let parent = match &row {
+                Row::InputStep { channel, .. } => Row::Input(channel.clone()),
+                Row::LayerStep { layer, .. } => Row::Layer(*layer),
+                _ => Row::Final,
+            };
+            let _ = stage;
+            menu = menu
+                .child(div().my_1().h(px(1.0)).bg(rgb(CONTROL)))
+                .child(item(
+                    "Duplicate".to_string(),
+                    "step-menu-duplicate",
+                    cx,
+                    Box::new(duplicate),
+                ))
+                .child(item(
+                    "Remove".to_string(),
+                    "step-menu-remove",
+                    cx,
+                    Box::new(move |this| {
+                        this.document.remove_step(id);
+                        this.selected = parent.clone();
+                    }),
+                ));
+            menu
         };
-        let parent = match &row {
-            Row::InputStep { channel, .. } => Row::Input(channel.clone()),
-            Row::LayerStep { layer, .. } => Row::Layer(*layer),
-            _ => Row::Final,
-        };
-        let _ = stage;
-        menu = menu
-            .child(div().my_1().h(px(1.0)).bg(rgb(CONTROL)))
-            .child(item(
-                "Duplicate".to_string(),
-                "step-menu-duplicate",
-                cx,
-                Box::new(duplicate),
-            ))
-            .child(item(
-                "Remove".to_string(),
-                "step-menu-remove",
-                cx,
-                Box::new(move |this| {
-                    this.document.remove_step(id);
-                    this.selected = parent.clone();
-                }),
-            ));
         Some(
             // Over everything: a press anywhere but the menu closes it.
             div()
@@ -1672,6 +1782,10 @@ impl Studio {
                 indent,
                 cx,
             )
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                self.opens_step_menu(Row::LayerMask(mask.layer), cx),
+            )
             .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
             .child(Self::named(mask.title(), words))
             .into_any_element()
@@ -1704,6 +1818,10 @@ impl Studio {
             }
             rows.push(
                 self.tree_row(("mask", index), Row::Mask(mask.id), 0.0, cx)
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        self.opens_step_menu(Row::Mask(mask.id), cx),
+                    )
                     .child(div().w(px(14.0)).text_color(rgb(QUIET)).child("◑"))
                     .child(Self::named(mask.name.clone(), words.join(" · ")))
                     .into_any_element(),

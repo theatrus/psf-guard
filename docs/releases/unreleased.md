@@ -6,6 +6,11 @@
 
 ## Changes
 
+- In PSF Studio, right-click a mask's row for a menu. A computed mask has
+  **Duplicate** and **Remove mask**. A layer's mask row has **Use the
+  inverse (weak)** or **Use the mask (strong)**, **Edit mask**, **Remove
+  mask** and **Select layer**.
+
 - In PSF Studio, the pane layouts in the top bar include **Final picture
   only**: one pane with the final picture, whichever row is selected. A
   mask pane's label is now the mask's name alone.
