@@ -199,6 +199,10 @@ pub(super) fn layout_words(split: Split) -> (&'static str, &'static str) {
             split.name(),
             "One pane: the picture as the selected row leaves it.",
         ),
+        Split::Final => (
+            split.name(),
+            "One pane: the final picture, with every step. The pane does not follow the selected row.",
+        ),
     }
 }
 
@@ -209,6 +213,7 @@ fn layout_icon(split: Split) -> &'static str {
         Split::BeforeAndAfter => icons::PANES_BEFORE_AFTER,
         Split::Wipe => icons::PANES_WIPE,
         Split::One => icons::PANES_ONE,
+        Split::Final => icons::PANES_FINAL,
     }
 }
 

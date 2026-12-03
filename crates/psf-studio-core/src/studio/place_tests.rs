@@ -342,6 +342,8 @@ fn before_a_layer_is_the_stack_beneath_it() {
 fn splits_choose_their_panes_from_the_selection() {
     let document = document(&["red", "green", "blue"]);
     let green = Row::Input("green".to_string()).place(false);
+    // The final picture alone, whichever row is selected.
+    assert_eq!(panes(Split::Final, &green, &document), [Place::Final]);
     assert_eq!(
         panes(Split::One, &green, &document),
         std::slice::from_ref(&green)

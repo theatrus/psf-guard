@@ -6,6 +6,10 @@
 
 ## Changes
 
+- In PSF Studio, the pane layouts in the top bar include **Final picture
+  only**: one pane with the final picture, whichever row is selected. A
+  mask pane's label is now the mask's name alone.
+
 - Color calibration can predict each star's colors through your filters and
   sensor. Under **Color calibration**, set **Filters** to your filters:
   Chroma, Antlia, Astronomik or Baader LRGB and narrowband, or Chroma Sloan.

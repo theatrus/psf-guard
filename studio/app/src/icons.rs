@@ -26,6 +26,11 @@ pub(super) const REDO: &str =
 pub(super) const PANES_ONE: &str =
     icon!(r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/>"#);
 
+/// One pane, filled: the final picture.
+pub(super) const PANES_FINAL: &str = icon!(
+    r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5" fill="black" fill-opacity="0.45"/>"#
+);
+
 /// Two panes, the right one filled: the final picture.
 pub(super) const PANES_WITH_FINAL: &str = icon!(
     r#"<rect x="10" y="4" width="7.5" height="12" fill="black" fill-opacity="0.45" stroke="none"/><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 4v12"/>"#
@@ -189,6 +194,7 @@ mod tests {
             super::UNDO,
             super::REDO,
             super::PANES_ONE,
+            super::PANES_FINAL,
             super::PANES_WITH_FINAL,
             super::PANES_BEFORE_AFTER,
             super::PANES_WIPE,

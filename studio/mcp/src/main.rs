@@ -106,7 +106,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_split",
-            "description": "Divides the canvas: one, with_picture, before_and_after or wipe.",
+            "description": "Divides the canvas: one, with_picture, before_and_after, wipe or final (the final picture alone).",
             "inputSchema": object(json!({ "instance": instance, "split": { "type": "string" } }), &["split"]),
         },
         {

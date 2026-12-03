@@ -585,8 +585,9 @@ impl StretchShown {
 
 /// How a canvas is divided into panes.
 ///
-/// Every split but [`Split::One`] ends with the final picture, so a person
-/// always sees what an edit does to the result. The panes before it follow
+/// Every split but [`Split::One`] and [`Split::Wipe`] ends with the final
+/// picture, so a person always sees what an edit does to the result, and
+/// [`Split::Final`] is that picture alone. The panes before it follow
 /// the selected row. A person may pin any pane to a place of their own,
 /// such as a stage to compare against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -604,15 +605,18 @@ pub enum Split {
     /// row before the selected one on its left, the selected row on its
     /// right.
     Wipe,
+    /// One pane: the final picture, whichever row is selected.
+    Final,
 }
 
 impl Split {
     /// Every split, in the order a person is offered them.
-    pub const ALL: [Split; 4] = [
+    pub const ALL: [Split; 5] = [
         Split::WithPicture,
         Split::BeforeAndAfter,
         Split::Wipe,
         Split::One,
+        Split::Final,
     ];
 
     /// The split's name, as a person reads it.
@@ -622,6 +626,7 @@ impl Split {
             Split::WithPicture => "Selected row and final picture",
             Split::BeforeAndAfter => "Before, selected row and final picture",
             Split::Wipe => "Wipe between before and selected row",
+            Split::Final => "Final picture only",
         }
     }
 }
@@ -632,6 +637,7 @@ impl Split {
 pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> {
     let mut panes = match split {
         Split::One => vec![selected.clone()],
+        Split::Final => vec![Place::Final],
         Split::WithPicture => vec![selected.clone(), Place::Final],
         Split::BeforeAndAfter => vec![selected.before(document), selected.clone(), Place::Final],
         // A wipe is always its two sides.

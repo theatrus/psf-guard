@@ -3252,14 +3252,15 @@ selection:
 | Before, selected row and final picture | The picture one row before the selected row, the picture as the selected row leaves it, and the final picture. |
 | Wipe between before and selected row | Both in one pane, with a divider a person drags: one row before the selected row on its left, the selected row on its right. |
 | Selected row only | The picture as the selected row leaves it. |
+| Final picture only | The final picture, whichever row is selected. Added 2026-12-02; its stored value and control socket name is `final`. |
 
 Until 2026-11-28 the four were named With final, Before, after, final,
 Wipe and Single, which did not say what "before" and "after" were
 relative to. The stored values and the control socket's names (`one`,
 `with_picture`, `before_and_after`, `wipe`) are unchanged.
 
-Every split but Selected row only ends with the final picture, so an
-edit's effect on the result is always in view; the panes before it follow
+Every split but Selected row only and Wipe ends with the final picture,
+so an edit's effect on the result is always in view; the panes before it follow
 the click. A pane is not repeated: with the final picture selected,
 Selected row and final picture is one pane. Pinning a pane keeps it on a
 place of the person's choice, such as a stage to compare against. “Input
