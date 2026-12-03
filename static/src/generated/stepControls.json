@@ -120,7 +120,8 @@
     "Color grading",
     "Multiscale HDR",
     "HDR to SDR",
-    "Unsharp mask"
+    "Unsharp mask",
+    "Compress highlights"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [
@@ -951,6 +952,34 @@
           "min": -1.0,
           "path": "magenta_luminance",
           "signed": true,
+          "step": 0.01
+        }
+      ]
+    },
+    "Compress highlights": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ceiling",
+          "kind": "slider",
+          "label": "Compress to",
+          "max": 3.294416,
+          "min": 0.25,
+          "path": "ceiling",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "knee",
+          "kind": "slider",
+          "label": "Knee",
+          "max": 0.99,
+          "min": 0.0,
+          "path": "knee",
+          "signed": false,
           "step": 0.01
         }
       ]

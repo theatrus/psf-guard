@@ -337,6 +337,23 @@ pub const RANGE_TOP_POSITION: f32 = 0.995;
 /// The widest feather the Softness slider gives.
 pub const RANGE_MAX_FEATHER: f32 = 0.5;
 
+/// The controls of a Compress highlights step, by their keys in its
+/// settings: the level the range above the knee is brought under, from a
+/// quarter of SDR white to the brightest value the most headroom allows,
+/// and the knee, where the compression starts, as a share of that level.
+pub fn compress_controls() -> [(&'static str, &'static str, f32, f32); 2] {
+    let most = seiza_stretch::extended_srgb_encode(seiza_compose::tone::MAX_HEADROOM.exp2());
+    [
+        ("ceiling", "Compress to", 0.25, most),
+        ("knee", "Knee", 0.0, seiza_compose::roll_off::MAX_KNEE_SHARE),
+    ]
+}
+/// What a new Compress highlights step's controls are at: SDR white, from
+/// four fifths of it.
+pub const COMPRESS_DEFAULTS: [f32; 2] = [1.0, seiza_compose::roll_off::DEFAULT_KNEE];
+/// The least change a slider of a Compress highlights step makes.
+pub const COMPRESS_STEPS: [f32; 2] = [0.01, 0.01];
+
 /// The canvas's adjustments a person adds above a layer or on the picture.
 pub const ADJUSTMENT_NAMES: [&str; 4] = [
     own::EXPOSURE,
@@ -347,7 +364,7 @@ pub const ADJUSTMENT_NAMES: [&str; 4] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 12] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -357,6 +374,7 @@ pub const PICTURE_STEPS: [(&str, Accepts); 12] = [
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
+    (own::COMPRESS_HIGHLIGHTS, Accepts::Display),
     (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
     (own::SATURATION, Accepts::Display),
@@ -920,6 +938,12 @@ pub fn step_controls(operation: &str) -> StepControls {
             seiza_compose::white_balance::CONTROLS
                 .iter()
                 .map(|control| Control::seiza(*control))
+                .collect(),
+        ),
+        own::COMPRESS_HIGHLIGHTS => Controls(
+            compress_controls()
+                .iter()
+                .map(|control| Control::seiza(*control).shown_as(2, ""))
                 .collect(),
         ),
         own::UNSHARP_MASK => Controls(
@@ -2173,11 +2197,15 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 13);
+        assert_eq!(steps.len(), 14);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[4], "Output stretch");
         assert_eq!(steps[5], "White balance");
         assert_eq!(steps[12], "Unsharp mask");
+        assert_eq!(steps[13], "Compress highlights");
+        let compress = &schema["steps"]["Compress highlights"]["controls"];
+        assert_eq!(compress[0]["label"], "Compress to");
+        assert_eq!(compress[1]["label"], "Knee");
         // Each step a person can add has controls.
         for step in steps {
             assert!(

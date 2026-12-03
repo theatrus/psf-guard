@@ -76,6 +76,18 @@ fn present_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // Clipping, when it is asked for, inside the picture: red where a
     // channel is at the peak, blue where every channel is at black, and
     // the rest gray and dim, so the two colors are the only ones there.
+    if present.display.x > 1.5 && pane >= 0 && inside(position.xy, present.pictures[pane]) {
+        // What is above SDR white, when that is asked for: amber just
+        // above white to magenta at the pane's peak, and the rest gray and
+        // dim.
+        let brightest = max(picture.r, max(picture.g, picture.b));
+        if brightest > 1.0 {
+            let into = clamp((brightest - 1.0) / max(peak - 1.0, 1.0e-6), 0.0, 1.0);
+            return vec4f(mix(vec3f(1.0, 0.62, 0.0), vec3f(1.0, 0.1, 0.85), into), 1.0);
+        }
+        let gray = dot(min(shown, vec3f(1.0)), present.to_display.weights.xyz);
+        return vec4f(vec3f(0.08 + 0.42 * gray), 1.0);
+    }
     if present.display.x > 0.5 && pane >= 0 && inside(position.xy, present.pictures[pane]) {
         if white_near(position.xy, present.pictures[pane], peak) {
             return vec4f(1.0, 0.08, 0.08, 1.0);

@@ -771,7 +771,7 @@ What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR, Unsharp mask or Compress highlights. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |

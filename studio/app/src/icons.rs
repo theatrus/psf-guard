@@ -47,6 +47,16 @@ pub(super) const PANES_WIPE: &str = icon!(
     r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 2v16"/><path d="M7.5 8.5 6 10l1.5 1.5M12.5 8.5 14 10l-1.5 1.5"/>"#
 );
 
+/// Two sheets, one over the other: what a picture is made of.
+pub(super) const PICTURE_SETUP: &str =
+    icon!(r#"<path d="M10 3.5 3 7.5l7 4 7-4z"/><path d="M3 12.5l7 4 7-4"/>"#);
+
+/// A level line with a filled bar that rises above it: what is brighter
+/// than white.
+pub(super) const HDR_RANGE: &str = icon!(
+    r#"<path d="M2.5 9.5h15"/><path d="M4 16.5v-4h3.5v4"/><rect x="10" y="3.5" width="5" height="6" fill="black"/><path d="M10 16.5v-13h5v13"/>"#
+);
+
 /// A histogram whose last bar is filled and reaches the top.
 pub(super) const CLIPPING: &str = icon!(
     r#"<path d="M3 16.5v-5h3.5v5M8.25 16.5V8h3.5v8.5"/><rect x="13.5" y="3.5" width="3.5" height="13" fill="black"/><path d="M12 3.5h6.5"/>"#
@@ -199,6 +209,8 @@ mod tests {
             super::PANES_BEFORE_AFTER,
             super::PANES_WIPE,
             super::CLIPPING,
+            super::HDR_RANGE,
+            super::PICTURE_SETUP,
             super::LOUPE,
             super::HELP,
             super::SETTINGS,

@@ -50,6 +50,9 @@ pub mod step_operations {
     pub const WHITE_BALANCE: &str = "White balance";
     /// A sharpening of the luminance by a Gaussian's difference.
     pub const UNSHARP_MASK: &str = "Unsharp mask";
+    /// The range above a knee brought under a level a person chooses, each
+    /// pixel keeping its color: Seiza's roll-off to a ceiling.
+    pub const COMPRESS_HIGHLIGHTS: &str = "Compress highlights";
     /// The new red, green and blue as pixel math expressions of the
     /// picture beneath and of inputs by name.
     pub const PIXEL_MATH: &str = "Pixel math";
@@ -112,7 +115,7 @@ pub struct Operation {
 /// operation is added to. Its controls ([`super::step_controls`]) and its
 /// starting settings ([`starting_settings`]) are asked by its name, and a
 /// test fails when either has no answer for a listed operation.
-pub const STEP_OPERATIONS: [Operation; 30] = [
+pub const STEP_OPERATIONS: [Operation; 31] = [
     Operation {
         name: own::TONE,
         source: Source::Seiza,
@@ -150,6 +153,11 @@ pub const STEP_OPERATIONS: [Operation; 30] = [
     },
     Operation {
         name: own::UNSHARP_MASK,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COMPRESS_HIGHLIGHTS,
         source: Source::Seiza,
         drawing: Drawing::Drawn,
     },
@@ -558,6 +566,12 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::HDR_TO_SDR => multiscale_controls(Multiscale::to_sdr()),
         own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
+        // Brought under SDR white from four fifths of it: an HDR
+        // picture's headroom compressed, until a person sets the level.
+        own::COMPRESS_HIGHLIGHTS => json!({
+            "ceiling": super::controls::COMPRESS_DEFAULTS[0],
+            "knee": super::controls::COMPRESS_DEFAULTS[1],
+        }),
         // Each channel as the picture beneath has it: a step that changes
         // nothing until a person writes it.
         // `t` is each channel as the picture beneath has it.

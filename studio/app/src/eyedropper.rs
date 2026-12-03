@@ -289,6 +289,8 @@ impl Studio {
                 })
                 .ok_or("the setting is gone")?
                 .position(value),
+            // From and To run to the picture's peak.
+            SliderId::RangeLow | SliderId::RangeHigh => value / self.document.peak(),
             _ => value,
         };
         if matches!(slider, SliderId::RangeLow | SliderId::RangeHigh)
@@ -300,7 +302,7 @@ impl Studio {
         self.refresh_canvas();
         self.say(&format!(
             "{label} set to {:.3}, the brightness at {:.0}, {:.0}.",
-            value.clamp(0.0, 1.0),
+            value.max(0.0),
             at[0],
             at[1]
         ));

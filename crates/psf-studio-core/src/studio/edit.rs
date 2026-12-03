@@ -84,8 +84,10 @@ pub enum EditCommand {
     /// Replaces the layers a palette made with another palette's.
     ChoosePalette { name: String },
     /// Sets the numbers of a mask by brightness. `of` is the layer or the
-    /// step the mask limits. A number left out stays as it is. `to` at or
-    /// above 0.995 selects up to the brightest.
+    /// step the mask limits. A number left out stays as it is. `from` and
+    /// `to` are brightnesses from 0 to the picture's peak: 1 for an SDR
+    /// picture, and above 1 for an HDR one. `to` at or above 0.995 of the
+    /// peak selects up to the brightest.
     SetRangeMask {
         of: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -225,6 +227,9 @@ impl Document {
         softness: Option<f64>,
     ) -> Result<(), StudioError> {
         let is_layer = self.layers().iter().any(|layer| layer.id == of);
+        // From and To are brightnesses of the picture, which in an HDR
+        // picture go up to its peak above white.
+        let peak = self.peak();
         let mask = if is_layer {
             self.layer_mut(of).map(|layer| &mut layer.mask)
         } else {
@@ -236,14 +241,14 @@ impl Document {
             ));
         };
         if let Some(from) = from {
-            *low = number(from, "From")?.clamp(0.0, 1.0) as f32;
+            *low = (number(from, "From")? as f32).clamp(0.0, peak);
         }
         if let Some(to) = to {
             let to = number(to, "To")? as f32;
-            *high = if to >= RANGE_TOP_POSITION {
+            *high = if to >= RANGE_TOP_POSITION * peak {
                 RANGE_BRIGHTEST
             } else {
-                to.clamp(0.0, 1.0)
+                to.clamp(0.0, peak)
             };
         }
         if let Some(softness) = softness {

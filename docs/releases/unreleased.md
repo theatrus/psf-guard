@@ -6,6 +6,24 @@
 
 ## Changes
 
+- In an HDR picture in PSF Studio, a mask by brightness now covers the
+  whole HDR range. **From** and **To** go up to the brightest value the
+  headroom allows, where 1.00 is SDR white, so **From** at 1.00 selects
+  only what is brighter than white. Before, both stopped at 1.00.
+- PSF Studio has a **Compress highlights** adjustment. It brings
+  everything brighter than a knee under the brightness you set in
+  **Compress to**, keeps each pixel's color, and leaves the rest of the
+  picture as it is. Use it for a bright range that a stretch's HDR
+  controls do not bring down. Add it from **Adjustment**, or on the
+  picture's page in the browser with **Add step**.
+- With **HDR** on, PSF Studio's top bar has **In HDR range** beside
+  **Clipping**. It draws the picture gray and colors the pixels brighter
+  than SDR white, from amber just above white to magenta at the
+  brightest value the headroom allows.
+- **Setup** under PSF Studio's layers list is now **Picture setup**: it
+  sets up the picture, not the program. The button is one line with an
+  icon and a border, so it reads as a button and takes less room.
+
 - In PSF Studio, right-click a mask's row for a menu. A computed mask has
   **Duplicate** and **Remove mask**. A layer's mask row has **Use the
   inverse (weak)** or **Use the mask (strong)**, **Edit mask**, **Remove
@@ -517,7 +535,7 @@
   before any step and lists what PSF Studio knows about its file. Selecting
   the input's own row now shows the input after its steps, as the layers
   receive it. A new step or layer appears at the top of its group.
-  **Setup** stays at the foot of the tree and no longer scrolls with the
+  **Picture setup** stays at the foot of the tree and no longer scrolls with the
   rows. Your pictures are unchanged, and you do not need to do anything.
 
 - PSF Studio shows its own icon in the Windows taskbar, Start menu, and
@@ -1189,7 +1207,7 @@
   document no longer takes a stack file's hash as its name: it starts with
   the target's name, or “Untitled picture”, and one named by a hash before
   shows as “Untitled picture” until you rename it.
-- PSF Studio has a **Setup** row at the top of its layer list. Choose it to
+- PSF Studio has a **Picture setup** button under its layer list. Choose it to
   see the whole picture's setup in place of the canvas: the recipes that
   fit your inputs, each input's tools and the parts it goes to, and a card
   for each part with its blend, palette, order and **Remove part**. Every

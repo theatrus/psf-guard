@@ -758,14 +758,15 @@ impl Studio {
         ))
     }
 
-    /// A White balance or an Unsharp mask step's controls: a slider each.
+    /// A White balance, an Unsharp mask or a Compress highlights step's
+    /// controls: a slider each.
     pub(super) fn detail_controls(
         &self,
         operation: &str,
         settings: &serde_json::Value,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        use crate::detail_steps::{controls, WHITE_BALANCE};
+        use crate::detail_steps::{controls, COMPRESS_HIGHLIGHTS, WHITE_BALANCE};
         let mut block = column();
         for (index, control) in controls(operation).into_iter().enumerate() {
             let value = control.value(settings);
@@ -778,6 +779,8 @@ impl Studio {
         }
         block.children(Self::help(if operation == WHITE_BALANCE {
             "Changes the balance of red, green and blue. Temperature below 0 makes the picture bluer and above 0 yellower. Tint below 0 makes it greener and above 0 more magenta. Each control at 1 is a change of one and a half stops between the channels. Both at 0 leave the picture as it is, and opposite settings undo each other exactly. In an HDR picture, areas above SDR white change the same way and are not clipped."
+        } else if operation == COMPRESS_HIGHLIGHTS {
+            "Brings everything brighter than the knee under Compress to, and leaves the rest of the picture as it is. Compress to is a brightness of the picture: 1.00 is SDR white, and an HDR picture goes above it. Knee is where the compression starts, as a share of Compress to: at 0.80 it starts at four fifths of that brightness. A lower knee compresses more of the picture and keeps more contrast in what is compressed. Each pixel keeps its color. Use it for a bright range that the stretch's HDR controls do not bring down, and add a mask by brightness to limit it further."
         } else {
             "Sharpens the picture's brightness and keeps each pixel's color. Amount is how much detail is added: 1 adds it once, and 0 changes nothing. Radius is the size of the detail, in pixels of the picture. Threshold leaves differences smaller than it unsharpened, which keeps noise in the sky from being sharpened. Masking limits the sharpening to edges: at 0 it applies everywhere, and at 1 only to the strongest edges. For larger structure, use Clarity in Tone and color."
         }))

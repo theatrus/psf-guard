@@ -78,6 +78,11 @@ pub struct Frame<'a> {
     /// dim, a pixel with a channel at its pane's peak red, and a pixel with
     /// every channel at black blue.
     pub show_clipping: bool,
+    /// Whether the pixels brighter than SDR white are marked: the picture
+    /// is drawn gray and dim, and a pixel with a channel above white in a
+    /// color that goes from amber just above white to magenta at its
+    /// pane's peak. Clipping is drawn in its place when both are on.
+    pub show_hdr_range: bool,
     /// How far the picture is turned on the surface, in degrees clockwise
     /// about the view's center: a rotated crop's angle. The crop is then
     /// upright on the surface and the picture is turned under it. 0 draws
@@ -1517,7 +1522,14 @@ impl Renderer {
             uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
             uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
         }
-        uniform.display[0] = if frame.show_clipping { 1.0 } else { 0.0 };
+        // 1 marks clipping, 2 marks what is above SDR white.
+        uniform.display[0] = if frame.show_clipping {
+            1.0
+        } else if frame.show_hdr_range {
+            2.0
+        } else {
+            0.0
+        };
         uniform.display[2] = kept as f32;
         uniform.display[3] = brightest;
         self.queue

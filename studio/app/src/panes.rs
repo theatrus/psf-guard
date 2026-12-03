@@ -483,6 +483,10 @@ impl Studio {
     pub(super) fn set_hdr(&mut self, on: bool) {
         self.last_headroom = self.document.headroom.unwrap_or(self.last_headroom);
         self.document.headroom = on.then_some(self.last_headroom);
+        // An SDR picture has nothing above white to mark.
+        if !on {
+            self.canvas.edit(|canvas| canvas.show_hdr_range = false);
+        }
         // A canvas that cannot show brighter than white would show no
         // change, so say why.
         if let Some(warning) = self.hdr_warning() {
@@ -1207,15 +1211,18 @@ impl Studio {
                 self.document.set_step_settings(id, changed);
             }
             SliderId::RangeLow | SliderId::RangeHigh | SliderId::RangeFeather => {
+                // From and To run to the picture's peak, above white in
+                // an HDR picture.
+                let peak = self.document.peak();
                 if let Some(Some(MaskRecord::Range { low, high, feather })) = self.range_mask_mut()
                 {
                     match slider {
-                        SliderId::RangeLow => *low = position,
+                        SliderId::RangeLow => *low = position * peak,
                         SliderId::RangeHigh => {
                             *high = if position >= RANGE_TOP_POSITION {
                                 RANGE_BRIGHTEST
                             } else {
-                                position
+                                position * peak
                             };
                         }
                         _ => *feather = position * RANGE_MAX_FEATHER,

@@ -112,6 +112,10 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             on_picture(&mut document, json!({ "temperature": 0.6, "tint": -0.4 }))
         }
         own::UNSHARP_MASK => on_picture(&mut document, json!({ "amount": 2.0, "radius": 2.0 })),
+        // Under a level the test picture reaches, so the step changes it.
+        own::COMPRESS_HIGHLIGHTS => {
+            on_picture(&mut document, json!({ "ceiling": 0.6, "knee": 0.3 }))
+        }
         // The picture beneath and an input by name.
         own::PIXEL_MATH => on_picture(
             &mut document,
@@ -687,6 +691,14 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         1.0,
     );
+    // The top of the range brought under a level, at part strength.
+    on_picture(
+        &mut document,
+        own::COMPRESS_HIGHLIGHTS,
+        json!({ "ceiling": 0.9, "knee": 0.6 }),
+        None,
+        0.7,
+    );
     // Pixel math of the picture beneath and of two inputs by name.
     on_picture(
         &mut document,
@@ -1043,10 +1055,16 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// the pixels in [`EVERYTHING_AT`] within a tolerance and prints its
 /// digest. Add it to this list from a build of a commit whose digest is
 /// known to be right on a listed computer.
+///
+/// A digest also changes when [`everything`] gains a part, as it does
+/// with each new operation. Take the new digest in a change that adds
+/// only that part, after the old digest passed on the same build, so the
+/// change of pixels is the new part's alone. Compress highlights was added
+/// so on 2026-12-02.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "b0992d3b305d51bf4ba5f61beb69a3e63d26d37de732067b6b2e46e6b082a49b",
+    "2086980ad271bf5ac196da06d15986ea8ccc9df17bbbb12445ffdbe2b7056934",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
@@ -1057,10 +1075,10 @@ const PINNED_AT: (&str, &str) = ("2", "0.5.0");
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.6534812, 0.64337724, 0.29282355]),
-    ((190, 140), [0.8523541, 0.9004481, 0.72133684]),
-    ((150, 110), [0.6425591, 0.735123, 0.27079222]),
-    ((300, 60), [0.044757795, 0.15279056, 0.0035310576]),
+    ((20, 20), [0.5628368, 0.58992445, 0.24783432]),
+    ((190, 140), [0.7520911, 0.8152202, 0.6410221]),
+    ((150, 110), [0.6092969, 0.71100366, 0.23944314]),
+    ((300, 60), [0.04701954, 0.15973532, 0.003518812]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

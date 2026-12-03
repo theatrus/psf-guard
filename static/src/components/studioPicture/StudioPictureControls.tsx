@@ -313,15 +313,15 @@ export default function StudioPictureControls({
         <>
           <h4>Mask by brightness</h4>
           <Slider
-            control={from}
+            control={{ ...from, max: mask.peak }}
             value={mask.from}
             disabled={disabled}
             busy={busy}
             onChange={(value) => send({ command: 'set_range_mask', of: mask.of, from: value }, true)}
           />
           <Slider
-            control={to}
-            value={mask.to ?? to.max}
+            control={{ ...to, max: mask.peak }}
+            value={mask.to ?? mask.peak}
             shownValue={mask.to === null ? 'the brightest' : undefined}
             disabled={disabled}
             busy={busy}

@@ -71,12 +71,13 @@ mod view_tests;
 
 pub use budget::{read_within, MemoryBudget};
 pub use controls::{
-    addable_picture_steps, amount_key, amount_range, control_label, control_schema, control_value,
-    ghs_hdr_value, is_hdr_setting, is_layered_stretch, keep_stretch_valid, layer_controls,
-    opacity_control, picture_controls, range_mask_controls, set_control, shown_controls, star_hdr,
-    star_keeps_color, star_preserve_highlights, step_control_label, step_controls,
-    stretch_settings, web_picture_steps, Choice, Control, ControlContext, ControlKind, Shown,
-    StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS, COLOR_STRATEGIES, CORE_SCALE, CORE_THRESHOLD,
+    addable_picture_steps, amount_key, amount_range, compress_controls, control_label,
+    control_schema, control_value, ghs_hdr_value, is_hdr_setting, is_layered_stretch,
+    keep_stretch_valid, layer_controls, opacity_control, picture_controls, range_mask_controls,
+    set_control, shown_controls, star_hdr, star_keeps_color, star_preserve_highlights,
+    step_control_label, step_controls, stretch_settings, web_picture_steps, Choice, Control,
+    ControlContext, ControlKind, Shown, StepControls, ADJUSTMENT_NAMES, BALANCE_CONTROLS,
+    COLOR_STRATEGIES, COMPRESS_DEFAULTS, COMPRESS_STEPS, CORE_SCALE, CORE_THRESHOLD,
     CURVE_CHANNELS, DECONVOLUTION_SETTINGS, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM,
     DEFAULT_ROLL_OFF_KNEE, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH, GRADING_GROUPS, HDR_KNEE,
     HEADROOM, MAX_SKY_FLOOR, MIXER_GROUPS, PICTURE_STEPS, RANGE_BRIGHTEST, RANGE_MAX_FEATHER,

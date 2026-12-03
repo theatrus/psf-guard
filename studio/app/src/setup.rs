@@ -9,7 +9,7 @@
 //! same layers the tree lists, so the tree stays in view and agrees with it.
 //! Choosing any other row of the tree shows the canvas again.
 
-use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED};
+use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::Studio;
 use crate::studio_model::{
     channel_label, color_word, recipes_for, LayerRecord, LayerSource, PartKind, Row,
@@ -183,17 +183,33 @@ impl Studio {
             Some(recipe) => format!("{recipe} · {}", super::panes::counted(parts, "part")),
             None => super::panes::counted(parts, "part"),
         };
+        // One line, drawn as a button and not as a row of the tree: an
+        // icon, the name, what the picture is made with, and an arrow.
+        // The name says whose setup it is: the picture's, not the
+        // program's, whose settings are behind the gear in the top bar.
         div()
             .id("setup-row")
             .px_2()
-            .py_1()
-            .rounded_sm()
+            .py(px(3.0))
+            .rounded_md()
             .cursor_pointer()
             .flex()
             .items_center()
             .gap_2()
-            .bg(rgb(if self.setup_open { SELECTED } else { CONTROL }))
-            .child(Self::named("Setup", words))
+            .border_1()
+            .border_color(rgb(SELECTED))
+            .bg(rgb(if self.setup_open { SELECTED } else { PANE }))
+            .hover(|row| row.bg(rgb(CONTROL)))
+            .child(super::top_bar::icon(super::icons::PICTURE_SETUP, TEXT))
+            .child(div().flex_none().text_sm().child("Picture setup"))
+            .child(
+                div()
+                    .flex_1()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(Self::note(words).truncate()),
+            )
+            .child(div().flex_none().text_color(rgb(QUIET)).child("›"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.open_setup();
                 cx.notify();
@@ -342,14 +358,14 @@ impl Studio {
                         div()
                             .text_lg()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Setup"),
+                            .child("Picture setup"),
                     )
                     .child(Self::act("Show the canvas", "setup-close", false, cx, |this| {
                         this.setup_open = false;
                     })),
             )
             .child(Self::note(
-                "What the picture is made of. Each line is read from the layers in the tree, and each control changes them, so the tree and Setup always agree.",
+                "What the picture is made of. Each line is read from the layers in the tree, and each control changes them, so the tree and Picture setup always agree.",
             ))
             .child(Self::heading("Recipe"))
             .child(div().flex().flex_wrap().gap_2().children(recipes))

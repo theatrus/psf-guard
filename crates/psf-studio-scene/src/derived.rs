@@ -662,6 +662,7 @@ fn stretched_stars(
     let roll_off = (under_white && top > 1.0).then(|| seiza_compose::roll_off::RollOff {
         knee: hdr.map_or(1.0, |(from, _)| from as f32 / 1000.0),
         peak: 1.0,
+        ceiling: None,
     });
     let under = |brightest: f32| match roll_off {
         Some(roll_off) => roll_off.curve(brightest),

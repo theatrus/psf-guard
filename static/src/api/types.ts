@@ -581,6 +581,8 @@ export interface StudioRangeMask {
   /** Null selects up to the brightest. */
   to: number | null;
   softness: number;
+  /** The brightest value From and To take: 1 for an SDR picture, above 1 for an HDR one. */
+  peak: number;
 }
 
 /** What a person can set on a row of a picture's tree on the web. */

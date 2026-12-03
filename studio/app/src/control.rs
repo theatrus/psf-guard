@@ -434,8 +434,21 @@ impl Studio {
             "crop" => self.control_crop(params),
             "show_clipping" => {
                 let on = params["on"].as_bool().unwrap_or(true);
-                self.canvas.edit(|canvas| canvas.show_clipping = on);
+                self.canvas.edit(|canvas| {
+                    canvas.show_clipping = on;
+                    canvas.show_hdr_range &= !on;
+                });
                 Ok(json!({ "show_clipping": on }))
+            }
+            // Marks what of an HDR picture is brighter than SDR white, as
+            // In HDR range in the top bar does.
+            "show_hdr_range" => {
+                let on = params["on"].as_bool().unwrap_or(true);
+                self.canvas.edit(|canvas| {
+                    canvas.show_hdr_range = on;
+                    canvas.show_clipping &= !on;
+                });
+                Ok(json!({ "show_hdr_range": on }))
             }
             "set_view" => {
                 let fit = params["fit"].as_bool().unwrap_or(false);

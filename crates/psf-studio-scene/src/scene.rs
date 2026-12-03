@@ -302,7 +302,11 @@ impl Scene {
         if let Some(knee) = self.roll_off {
             picture.finish.push(seiza_compose::picture::FinishStep {
                 kind: seiza_compose::picture::FinishKind::RollOff(
-                    seiza_compose::roll_off::RollOff { knee, peak: 1.0 },
+                    seiza_compose::roll_off::RollOff {
+                        knee,
+                        peak: 1.0,
+                        ceiling: None,
+                    },
                 ),
                 opacity: 1.0,
                 mask: None,

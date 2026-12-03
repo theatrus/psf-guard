@@ -64,6 +64,9 @@ pub struct RangeMask {
     /// `None` selects up to the brightest.
     pub to: Option<f32>,
     pub softness: f32,
+    /// The brightest value From and To take: 1 for an SDR picture, and
+    /// the picture's peak above white for an HDR one.
+    pub peak: f32,
 }
 
 /// The picture's own settings.
@@ -231,7 +234,7 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     // opacity and no mask.
     if stage == StageKind::Combine {
         edit.opacity = Some(step.opacity);
-        edit.range_mask = range_mask(step.id, &step.mask);
+        edit.range_mask = range_mask(document, step.id, &step.mask);
         mask_note(&step.mask, &mut edit.in_studio);
     }
     edit
@@ -243,13 +246,14 @@ fn is_addable(operation: &str) -> bool {
         .any(|(name, _)| *name == operation)
 }
 
-fn range_mask(of: Uuid, mask: &Option<MaskRecord>) -> Option<RangeMask> {
+fn range_mask(document: &Document, of: Uuid, mask: &Option<MaskRecord>) -> Option<RangeMask> {
     match mask {
         Some(MaskRecord::Range { low, high, feather }) => Some(RangeMask {
             of,
             from: *low,
             to: (*high < RANGE_BRIGHTEST).then_some(*high),
             softness: *feather,
+            peak: document.peak(),
         }),
         _ => None,
     }
@@ -291,7 +295,7 @@ fn layer_edit(document: &Document, layer: &LayerRecord) -> RowEdit {
     };
     edit.layer = Some(layer.id);
     edit.opacity = Some(layer.opacity);
-    edit.range_mask = range_mask(layer.id, &layer.mask);
+    edit.range_mask = range_mask(document, layer.id, &layer.mask);
     mask_note(&layer.mask, &mut edit.in_studio);
     match &layer.source {
         LayerSource::Band { .. } => edit.in_studio.push(

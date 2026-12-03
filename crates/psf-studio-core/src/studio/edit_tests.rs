@@ -581,6 +581,50 @@ fn a_mask_by_brightness_takes_its_numbers() {
             feather: 0.1,
         })
     );
+    // In an HDR picture From and To go up to the picture's peak, so the
+    // mask can select only what is brighter than white. To at the peak
+    // is the brightest.
+    let mut hdr = document.clone();
+    hdr.headroom = Some(2.0);
+    let peak = hdr.peak();
+    assert!(peak > 1.5, "{peak}");
+    let above = edited(
+        &hdr,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: Some(1.0),
+            to: Some(1.2),
+            softness: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        above.layers().last().unwrap().mask,
+        Some(MaskRecord::Range {
+            low: 1.0,
+            high: 1.2,
+            feather: 0.1,
+        })
+    );
+    let top = edited(
+        &hdr,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: Some(99.0),
+            to: Some(f64::from(peak)),
+            softness: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        top.layers().last().unwrap().mask,
+        Some(MaskRecord::Range {
+            low: peak,
+            high: RANGE_BRIGHTEST,
+            feather: 0.1,
+        })
+    );
+    assert_eq!(document.peak(), 1.0);
 }
 
 #[test]

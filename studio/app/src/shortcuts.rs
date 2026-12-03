@@ -101,8 +101,10 @@ impl Studio {
                 None => self.pick_tool(tool),
             },
             Shortcut::Clipping => {
-                self.canvas
-                    .edit(|canvas| canvas.show_clipping = !canvas.show_clipping);
+                self.canvas.edit(|canvas| {
+                    canvas.show_clipping = !canvas.show_clipping;
+                    canvas.show_hdr_range = false;
+                });
             }
             Shortcut::Loupe => self.set_loupe(!self.loupe_on),
             Shortcut::Hdr => self.set_hdr(self.document.headroom.is_none()),

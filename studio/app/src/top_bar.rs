@@ -719,12 +719,34 @@ impl Studio {
                 "Draws the picture gray, with pixels clipped to white in red and pixels clipped to black in blue.",
                 cx,
                 |this| {
-                    this.canvas
-                        .edit(|canvas| canvas.show_clipping = !canvas.show_clipping)
+                    this.canvas.edit(|canvas| {
+                        canvas.show_clipping = !canvas.show_clipping;
+                        canvas.show_hdr_range = false;
+                    })
                 },
             )
             .into_any_element(),
         );
+        // What of an HDR picture is brighter than white, beside Clipping.
+        if self.document.headroom.is_some() {
+            bar.push(
+                Self::icon_act(
+                    "show-hdr-range",
+                    icons::HDR_RANGE,
+                    Look::Toggle(self.canvas.read(|shared| shared.canvas.show_hdr_range)),
+                    "In HDR range",
+                    "Draws the picture gray, with pixels brighter than SDR white in color: amber just above white, through to magenta at the brightest value the headroom allows.",
+                    cx,
+                    |this| {
+                        this.canvas.edit(|canvas| {
+                            canvas.show_hdr_range = !canvas.show_hdr_range;
+                            canvas.show_clipping = false;
+                        })
+                    },
+                )
+                .into_any_element(),
+            );
+        }
         bar.push(
             Self::icon_act(
                 "loupe",

@@ -327,6 +327,9 @@ pub struct CanvasState {
     /// Whether clipped pixels are marked: red at the peak, blue at black,
     /// over the picture in gray.
     pub show_clipping: bool,
+    /// Whether the pixels brighter than SDR white are marked, over the
+    /// picture in gray: what of an HDR picture is in its headroom.
+    pub show_hdr_range: bool,
     /// The pixels the loupe wants read, while it follows the pointer.
     pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
@@ -433,6 +436,7 @@ impl CanvasState {
             #[cfg(target_os = "macos")]
             control_capture: None,
             show_clipping: false,
+            show_hdr_range: false,
             loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
@@ -1023,6 +1027,7 @@ fn render_thread(
             canvas.turn = shared.canvas.turn;
             canvas.crop_marks = shared.canvas.crop_marks.clone();
             canvas.show_clipping = shared.canvas.show_clipping;
+            canvas.show_hdr_range = shared.canvas.show_hdr_range;
             canvas.loupe = shared.canvas.loupe;
             #[cfg(target_os = "macos")]
             {
@@ -1064,6 +1069,7 @@ fn render_thread(
                     second.scenes = state.scenes.clone();
                     second.wipe = state.wipe;
                     second.show_clipping = state.show_clipping;
+                    second.show_hdr_range = state.show_hdr_range;
                     #[cfg(target_os = "macos")]
                     {
                         second.control_capture = state.control_capture.take();
@@ -1154,6 +1160,7 @@ fn render_thread(
                 overlay_strength: 0.0,
                 crop: second.crop,
                 show_clipping: second.show_clipping,
+                show_hdr_range: second.show_hdr_range,
                 turn: second.turn as f32,
                 marks: None,
             };
@@ -1239,6 +1246,7 @@ fn render_thread(
             overlay_strength: 1.0,
             crop: canvas.crop,
             show_clipping: canvas.show_clipping,
+            show_hdr_range: canvas.show_hdr_range,
             turn: canvas.turn as f32,
             marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
                 guides: guides.as_slice(),

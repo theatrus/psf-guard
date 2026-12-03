@@ -3621,6 +3621,30 @@ range's black, divided by its brightest sample, with no roll-off
 `PlannedStretch::Preview`; a Stretch step of None in the document is drawn
 as before, since changing it would change pictures.
 
+### The HDR range: mask, overlay and Compress highlights (2026-12-02)
+
+Three parts treat the range above SDR white as part of the picture.
+
+- **A mask by brightness** takes From and To up to `Document::peak()`:
+  1 for an SDR picture, and for an HDR one the extended sRGB value of its
+  headroom. The stored numbers are brightnesses of the picture, as
+  before, so an SDR document reads the same. The sliders, the
+  eyedropper, `set_range_mask` and the browser page all scale by the
+  peak; the page's answer carries it as `range_mask.peak`.
+- **In HDR range**, beside Clipping while HDR is on, draws the picture
+  gray and colors each pixel with a channel above 1, amber just above
+  white to magenta at the pane's peak. The present shader draws it
+  (`display.x` is 2), as it draws Clipping; the two are not shown
+  together. The control socket's name is `show_hdr_range`.
+- **Compress highlights** is an adjustment drawn by Seiza's roll-off with
+  a ceiling (`seiza_compose::roll_off::RollOff::ceiling`): everything
+  above the knee comes under **Compress to**, a brightness of the
+  picture from 0.25 to the peak of the most headroom, and each pixel
+  keeps its color. **Knee** is a share of that level, from 0 to 0.99.
+  It is for a bright range the Layered stretch's HDR controls do not
+  bring down, and a mask by brightness limits it further. Its settings
+  are `ceiling` and `knee` (`detail_steps.rs`).
+
 ### Above white: clip or roll off (2026-12-02)
 
 A stretch ends under white, but the finished picture can still go past

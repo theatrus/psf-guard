@@ -1052,6 +1052,16 @@ impl Document {
         self.masks.iter().find(|mask| mask.id == id)
     }
 
+    /// The brightest value the picture's stages hold after their
+    /// stretches: 1, SDR white, or for an HDR picture the value its
+    /// headroom reaches, in the extended sRGB encoding a stretched picture
+    /// is in.
+    pub fn peak(&self) -> f32 {
+        self.headroom.map_or(1.0, |stops| {
+            seiza_stretch::extended_srgb_encode(stops.max(0.0).exp2())
+        })
+    }
+
     /// One shared mask, to change it.
     pub fn mask_mut(&mut self, id: Uuid) -> Option<&mut SharedMask> {
         self.masks.iter_mut().find(|mask| mask.id == id)

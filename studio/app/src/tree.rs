@@ -2321,7 +2321,7 @@ impl Studio {
                 div()
                     .flex_none()
                     .px_3()
-                    .py_2()
+                    .py_1()
                     .border_t_1()
                     .border_color(rgb(CONTROL))
                     .child(self.setup_row(cx)),

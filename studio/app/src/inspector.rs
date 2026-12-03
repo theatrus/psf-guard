@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 /// The steps offered on the combined picture: the core crate's list, which
 /// PSF Guard's web page offers too.
-pub(super) const FINISH_STEPS: [(&str, Accepts); 12] = crate::studio_model::PICTURE_STEPS;
+pub(super) const FINISH_STEPS: [(&str, Accepts); 13] = crate::studio_model::PICTURE_STEPS;
 
 /// The label of a layer's or a step's opacity, as the core crate has it.
 fn opacity_label() -> String {
@@ -1502,6 +1502,9 @@ impl Studio {
     ) -> gpui::Div {
         match mask {
             Some(MaskRecord::Range { low, high, feather }) => {
+                // From and To run to the picture's peak, above white in
+                // an HDR picture.
+                let peak = self.document.peak();
                 let to = if *high >= super::panes::RANGE_BRIGHTEST {
                     format!("{} the brightest", range_label("high"))
                 } else {
@@ -1512,13 +1515,13 @@ impl Studio {
                         self.labelled_slider(
                             format!("{} {low:.2}", range_label("low")),
                             SliderId::RangeLow,
-                            *low,
+                            *low / peak,
                             cx,
                         )
                             .children(self.pick_in_row(SliderId::RangeLow, 100, cx)),
                     )
                     .child(
-                        self.labelled_slider(to, SliderId::RangeHigh, high.min(1.0), cx)
+                        self.labelled_slider(to, SliderId::RangeHigh, high.min(peak) / peak, cx)
                             .children(self.pick_in_row(SliderId::RangeHigh, 101, cx)),
                     )
                     .child(self.labelled_slider(
@@ -1530,6 +1533,11 @@ impl Studio {
                     .children(Self::help(
                         "Applies only where the brightness is between From and To, fading out over Softness beyond them. A layer that shows an input reads its own brightness; an adjustment or a step reads the picture it changes.",
                     ))
+                    .when(peak > 1.0, |pane| {
+                        pane.children(Self::help(
+                            "This picture is HDR: 1.00 is SDR white, and From and To go up to the brightest value the headroom allows. Set From to 1.00 to select only what is brighter than white.",
+                        ))
+                    })
             }
             None => column().child(Self::act(
                 "Mask by brightness",
