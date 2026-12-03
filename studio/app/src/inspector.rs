@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    balance_colors, channel_label, flow_operations, hue_of, input_steps, layer_name,
-    level_for_zoom, own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord,
-    LayerSource, MaskRecord, MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
+    channel_label, flow_operations, hue_of, input_steps, layer_name, level_for_zoom,
+    own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord,
+    MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -1490,63 +1490,6 @@ impl Studio {
             .into_any_element()
     }
 
-    /// The tone of every layer that shows an input, in one list: a palette
-    /// is a starting point, and each layer's hue and saturation are set
-    /// here without selecting the layers one by one.
-    fn tones_block(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let mut block = column().children(Self::help(
-            "Each layer's hue and saturation. A palette sets them to start with.",
-        ));
-        // Top layer first, as the tree lists them.
-        for (index, layer) in self.document.layers().iter().enumerate().rev() {
-            let Some(color) = layer.color.filter(|_| layer.source.shows_pixels()) else {
-                continue;
-            };
-            if layer.blend == BlendMode::Luminance {
-                continue;
-            }
-            let (hue, saturation, _) = hue_of(color);
-            // A gray shows the hue last set for it.
-            let hue = if saturation > 0.0 {
-                hue
-            } else {
-                self.gray_hues.get(&layer.id).copied().unwrap_or(hue)
-            };
-            block = block
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .pt_1()
-                        .child(
-                            div()
-                                .flex_none()
-                                .w(px(14.0))
-                                .h(px(14.0))
-                                .rounded_sm()
-                                .bg(super::panes::swatch(color, 1.0)),
-                        )
-                        .child(div().flex_1().text_xs().child(layer.name.clone()))
-                        .child(Self::note(format!(
-                            "{hue:.0}° · {:.0}%",
-                            saturation * 100.0
-                        ))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Self::note("Hue"))
-                        .child(self.slider(SliderId::ToneHue(index), hue / 360.0, cx))
-                        .child(Self::note("Saturation"))
-                        .child(self.slider(SliderId::ToneSaturation(index), saturation, cx)),
-                );
-        }
-        block
-    }
-
     /// A layer's mask, and the button that removes it.
     /// A mask by brightness: its sliders when the layer or step has one, or
     /// the button that adds one when it has no mask.
@@ -1640,47 +1583,6 @@ impl Studio {
         } else {
             tools.join(" · ")
         }
-    }
-
-    fn tools_table(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let due = self.inputs_to_run();
-        let rows = self
-            .document
-            .channels()
-            .into_iter()
-            .enumerate()
-            .map(|(index, channel)| {
-                let words = self.tool_words(&channel);
-                let flag = if due.contains(&channel) {
-                    " · to run"
-                } else {
-                    ""
-                };
-                let picked = channel.clone();
-                div()
-                    .id(("tools-table", index))
-                    .flex()
-                    .gap_2()
-                    .text_xs()
-                    .cursor_pointer()
-                    .child(div().w(px(72.0)).child(channel_label(&channel)))
-                    .child(div().flex_1().child(format!("{words}{flag}")))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Row::Input(picked.clone());
-                        this.refresh_canvas();
-                        cx.notify();
-                    }))
-            })
-            .collect::<Vec<_>>();
-        column()
-            .child(Self::heading("Tools by input"))
-            .when_some(self.document.recipe.clone(), |pane, recipe| {
-                pane.child(div().text_xs().child(format!("Made with the recipe {recipe}.")))
-            })
-            .children(rows)
-            .children(Self::help(
-                "Each input's processing tools, in the order they run. Click an input to change them.",
-            ))
     }
 
     /// For a group of layers that shows a whole group of stacks: whether
@@ -2104,21 +2006,6 @@ impl Studio {
             .child(self.crop_block(cx))
             .child(self.editor_block(crate::studio_model::Place::Final, cx))
             .child(self.workspace_block(cx))
-            .child(self.tools_table(cx))
-            .child(self.palette_block(None, cx))
-            .child(self.section("tones", "Tones", false, cx, |this, cx| this.tones_block(cx)))
-            .child(Self::act("Balance colors", "balance", false, cx, |this| {
-                let mut layers = this.document.layers().to_vec();
-                balance_colors(&mut layers);
-                for balanced in layers {
-                    if let Some(layer) = this.document.layer_mut(balanced.id) {
-                        layer.color = balanced.color;
-                    }
-                }
-            }))
-            .children(Self::help(
-                "Scales the added layers together so their sum is full scale.",
-            ))
             .into_any_element()
     }
 
@@ -2361,9 +2248,7 @@ impl Studio {
                     _ => "nothing: a group has no pixels to heal".to_string(),
                 }
             }
-            Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
-                "the whole picture".to_string()
-            }
+            Row::Combined | Row::Final | Row::Mask(_) => "the whole picture".to_string(),
         }
     }
 
@@ -2495,7 +2380,6 @@ impl Studio {
             // The layers combined have no row; a document that selected
             // them shows the final picture's controls.
             Row::Combined => self.inspect_final(cx),
-            Row::Finish(step) => self.inspect_finish(step, cx),
             Row::Final => self.inspect_final(cx),
         };
         let brushing = self.tool == Tool::Brush;

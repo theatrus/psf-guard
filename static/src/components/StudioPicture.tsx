@@ -475,6 +475,7 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [choosingRecipe, setChoosingRecipe] = useState(false);
   // Set while the page itself moves to another revision, so the move is
   // not held as leaving with unsaved changes.
   const moving = useRef(false);
@@ -627,6 +628,15 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
                   <button
                     type="button"
                     className="stack-preview-card-action"
+                    disabled={locked || tree.recipes.length === 0}
+                    onClick={() => setChoosingRecipe(true)}
+                    title="Replaces the layers that show inputs, and every group, with a recipe's layers."
+                  >
+                    Recipe
+                  </button>
+                  <button
+                    type="button"
+                    className="stack-preview-card-action"
                     disabled={!dirty || saving}
                     onClick={() => setConfirmDiscard(true)}
                     title="Returns the picture to the saved revision."
@@ -646,6 +656,39 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
               )}
             </div>
           </header>
+
+          <Dialog
+            open={choosingRecipe}
+            title="Choose a recipe"
+            onClose={() => setChoosingRecipe(false)}
+            footer={(
+              <button type="button" className="cancel-button" onClick={() => setChoosingRecipe(false)}>
+                Cancel
+              </button>
+            )}
+          >
+            <p>
+              A recipe replaces the layers that show inputs, and every group, with its layers. Adjustment layers
+              stay.
+            </p>
+            <div className="studio-picture-recipes">
+              {tree.recipes.map((offered) => (
+                <button
+                  key={offered.name}
+                  type="button"
+                  className="stack-preview-card-action"
+                  aria-pressed={offered.chosen}
+                  title={offered.help}
+                  onClick={() => {
+                    setChoosingRecipe(false);
+                    edits.send({ command: 'choose_recipe', name: offered.name });
+                  }}
+                >
+                  {offered.name}
+                </button>
+              ))}
+            </div>
+          </Dialog>
 
           <Dialog
             open={confirmDiscard}
@@ -795,7 +838,6 @@ function StudioPictureEditor({ dbId, documentId, revision, projectId }: EditorPr
             <div className="studio-picture-side">
               <StudioPictureControls
                 key={selected.key}
-                tree={tree}
                 row={selected}
                 canWrite={canWrite}
                 locked={locked}

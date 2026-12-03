@@ -1390,9 +1390,7 @@ fn a_place_whose_row_is_gone_is_told_apart() {
         settings: serde_json::json!({}),
     });
     let finish_id = finish.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, finish)
-        .unwrap();
+    let finish_layer = document.add_picture_step(finish);
     let folds = TreeFolds {
         open_inputs: document.channels().into_iter().collect(),
         stars_folded: false,
@@ -1408,9 +1406,11 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     let ha = || "ha".to_string();
     let an_input_step = input_steps(&document, "ha")[0].id;
     let gone = [
-        Place::Finish(nowhere),
-        // A step of an input is not a step on the picture.
-        Place::Finish(an_input_step),
+        // A step of an input is not one of a layer's own.
+        Place::LayerEdit {
+            layer,
+            after: Some(an_input_step),
+        },
         Place::Input {
             channel: ha(),
             after: Some(nowhere),
@@ -1449,7 +1449,10 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     }
     // The same places of what the document has.
     for place in [
-        Place::Finish(finish_id),
+        Place::Layer {
+            layer: finish_layer,
+            alone: false,
+        },
         Place::LayerEdit {
             layer,
             after: Some(own_id),
@@ -1461,32 +1464,14 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     ] {
         assert_eq!(place.gone(&document), None, "{place:?}");
     }
-    // A step on the picture that a layer holds has no place among the
-    // Finish steps: a view up to it would apply every step.
-    let on_a_layer = StepRecord::new(StepKind::Operation {
-        operation: "Curves".to_string(),
-        accepts: crate::image_steps::Accepts::Display,
-        settings: serde_json::json!({}),
-    });
-    let on_a_layer_id = on_a_layer.id;
-    let its_layer = document.add_picture_step(on_a_layer);
-    assert!(Place::Finish(on_a_layer_id)
-        .gone(&document)
-        .is_some_and(|words| words.contains("on a layer")));
-    assert_eq!(
-        Place::Layer {
-            layer: its_layer,
-            alone: false
-        }
-        .gone(&document),
-        None
-    );
-    // Once the step is removed its place is gone.
-    document.remove_step(finish_id);
-    assert_eq!(
-        Place::Finish(finish_id).gone(&document).as_deref(),
-        Some("its step is no longer in the picture")
-    );
+    // Once the step's layer is removed its place is gone.
+    document.remove_layer(finish_layer);
+    assert!(Place::Layer {
+        layer: finish_layer,
+        alone: false
+    }
+    .gone(&document)
+    .is_some());
 }
 
 /// An adjustment moves between one layer, a group, the layers beneath it

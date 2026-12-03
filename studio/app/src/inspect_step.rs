@@ -11,8 +11,6 @@ pub(super) enum StepAt<'a> {
     Holder(&'a LayerRecord),
     /// A layer's own step.
     Own { layer: Uuid, id: Uuid },
-    /// A step of the whole picture, in the Finish stage.
-    Picture(Uuid),
 }
 
 impl Studio {
@@ -93,10 +91,6 @@ impl Studio {
         self.inspect_step(StepAt::Input { channel, id }, cx)
     }
 
-    pub(super) fn inspect_finish(&self, id: Uuid, cx: &mut Context<Self>) -> AnyElement {
-        self.inspect_step(StepAt::Picture(id), cx)
-    }
-
     /// The inspector for a step, wherever the document keeps it: a step of
     /// the inputs, an adjustment layer, a layer's own step, or a step of
     /// the whole picture. Every one shows the same blocks in the same
@@ -106,9 +100,7 @@ impl Studio {
     /// ([`Self::row_block`]).
     pub(super) fn inspect_step(&self, at: StepAt, cx: &mut Context<Self>) -> AnyElement {
         let found = match &at {
-            StepAt::Input { id, .. } | StepAt::Own { id, .. } | StepAt::Picture(id) => {
-                self.document.step(*id)
-            }
+            StepAt::Input { id, .. } | StepAt::Own { id, .. } => self.document.step(*id),
             StepAt::Holder(layer) => layer
                 .source
                 .adjustment_step()
@@ -146,10 +138,6 @@ impl Studio {
                     "An edit of {} only.",
                     owner.map_or("its layer", |owner| owner.name.as_str())
                 ),
-            ),
-            StepAt::Picture(_) => (
-                name.clone(),
-                "A step on the whole picture, after the layers are combined.".to_string(),
             ),
         };
         // Its controls. An adjustment layer shows while it is visible, at
@@ -221,7 +209,6 @@ impl Studio {
                 ),
                 cx,
             ),
-            StepAt::Picture(_) => self.late_tool_block(step, "the picture", cx),
         });
         let combined = match &at {
             StepAt::Input { .. } => self.combined_block(stage, step, cx),
@@ -240,7 +227,7 @@ impl Studio {
                 self.shared_mask_block(layer, cx).into_any_element(),
             ],
             StepAt::Holder(_) => Vec::new(),
-            _ if heal || (tool && matches!(at, StepAt::Picture(_))) => Vec::new(),
+            _ if heal => Vec::new(),
             StepAt::Input { .. } if !self.can_mask() => Vec::new(),
             _ => Self::help("Paint with the mask brush to limit where this applies.")
                 .map(IntoElement::into_any_element)
@@ -252,7 +239,7 @@ impl Studio {
                 (self.linear_order_block(step, channel, cx), STEP_ORDER_HELP)
             }
             StepAt::Holder(layer) => (Some(self.order_block(layer.id, cx)), LAYER_ORDER_HELP),
-            StepAt::Own { .. } | StepAt::Picture(_) => (None, ""),
+            StepAt::Own { .. } => (None, ""),
         };
         // What only a step of the inputs has: a background extraction's
         // method and protected regions, and, among the row's actions,
@@ -302,7 +289,6 @@ impl Studio {
             ),
             StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Final),
             StepAt::Own { layer, .. } => ("Remove", "step-remove", None, Row::Layer(*layer)),
-            StepAt::Picture(_) => ("Remove", "step-remove", None, Row::Final),
         };
         let remove = Self::act(remove_label, remove_id, false, cx, move |this| {
             match holder {

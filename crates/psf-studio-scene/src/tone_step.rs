@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn a_step_s_hdr_switch_becomes_the_picture_s_headroom() {
         use crate::image_steps::Accepts;
-        use crate::studio_model::{Document, StageKind, StepKind, StepRecord};
+        use crate::studio_model::{Document, StepKind, StepRecord};
         let mut document = Document::new("hdr");
         let step = StepRecord::new(StepKind::Operation {
             operation: OPERATION.to_string(),
@@ -120,7 +120,7 @@ mod tests {
             settings: json!({ "exposure": 1.0, "hdr": true, "headroom": 3.0 }),
         });
         let id = step.id;
-        document.insert_step(StageKind::Finish, 0, step).unwrap();
+        document.add_picture_step(step);
         adopt_headroom(&mut document);
         assert_eq!(document.headroom, Some(3.0));
         let Some((_, step)) = document.step(id) else {
@@ -137,7 +137,7 @@ mod tests {
             accepts: Accepts::Display,
             settings: json!({ "hdr": false, "headroom": 2.0 }),
         });
-        sdr.insert_step(StageKind::Finish, 0, step).unwrap();
+        sdr.add_picture_step(step);
         adopt_headroom(&mut sdr);
         assert_eq!(sdr.headroom, None);
     }

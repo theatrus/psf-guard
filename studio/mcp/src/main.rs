@@ -101,7 +101,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_select",
-            "description": "Selects a row, as a click in the tree does. `row` is a row value from studio_state, such as {\"input\": \"oiii\"} (the input after its steps, as the layers receive it), {\"input_stack\": \"oiii\"} (its Stack row: the channel stack before any step; for the stars or the line a tool took out of an input, what the tool took out), {\"input_step\": {\"channel\": \"oiii\", \"step\": \"<id>\"}}, {\"layer\": \"<id>\"}, {\"finish\": \"<id>\"}, \"combined\" or \"final\". The Stack row cannot be turned off, moved or removed.",
+            "description": "Selects a row, as a click in the tree does. `row` is a row value from studio_state, such as {\"input\": \"oiii\"} (the input after its steps, as the layers receive it), {\"input_stack\": \"oiii\"} (its Stack row: the channel stack before any step; for the stars or the line a tool took out of an input, what the tool took out), {\"input_step\": {\"channel\": \"oiii\", \"step\": \"<id>\"}}, {\"layer\": \"<id>\"}, or \"final\". The Stack row cannot be turned off, moved or removed.",
             "inputSchema": object(json!({ "instance": instance, "row": {} }), &["row"]),
         },
         {
@@ -1033,11 +1033,6 @@ fn strip_settings(state: &mut Value) {
             }
         }
     }
-    if let Some(finish) = state["finish"].as_array_mut() {
-        for step in finish {
-            step.as_object_mut().map(|step| step.remove("settings"));
-        }
-    }
 }
 
 /// The Studio program: `PSF_STUDIO_BIN`, or `psf-studio` beside this one.
@@ -1105,11 +1100,9 @@ mod tests {
     fn settings_can_be_left_out_of_a_state() {
         let mut state = json!({
             "inputs": [{ "steps": [{ "name": "Stretch", "settings": { "model": {} } }] }],
-            "finish": [{ "name": "Tone", "settings": {} }],
         });
         strip_settings(&mut state);
         assert!(state["inputs"][0]["steps"][0].get("settings").is_none());
-        assert!(state["finish"][0].get("settings").is_none());
         assert_eq!(state["inputs"][0]["steps"][0]["name"], "Stretch");
     }
 }

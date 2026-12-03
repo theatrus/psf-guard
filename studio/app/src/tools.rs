@@ -873,7 +873,6 @@ impl Studio {
         for stage in [
             crate::studio_model::StageKind::Linear,
             crate::studio_model::StageKind::Stretch,
-            crate::studio_model::StageKind::Finish,
         ] {
             for step in &self.document.stage(stage).steps {
                 let on = step
@@ -3222,9 +3221,7 @@ mod tests {
         let mut document = with_stars();
         let tool = sharpen();
         let tool_id = tool.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, tool)
-            .unwrap();
+        document.add_picture_step(tool);
         let (before, after, kept) = planes_settled(&document, &inputs, tool_id);
         // The picture has stars under the star stretch.
         assert_eq!(before, 3, "the stars of red, green and blue, stretched");

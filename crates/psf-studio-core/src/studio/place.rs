@@ -70,8 +70,6 @@ pub enum Row {
     LayerMask(Uuid),
     /// Every layer, blended.
     Combined,
-    /// A step on the combined picture.
-    Finish(Uuid),
     /// The picture with every step.
     Final,
 }
@@ -100,10 +98,8 @@ pub enum Place {
     /// compositor applies it: the layer's own mask times, for a clipped
     /// layer, the mask it is clipped by.
     LayerMask(Uuid),
-    /// Every layer, blended, before the Finish steps.
+    /// Every layer, blended.
     Combined,
-    /// The combined picture after this Finish step.
-    Finish(Uuid),
     /// The picture with every step.
     Final,
 }
@@ -209,7 +205,6 @@ impl Row {
             Row::Mask(mask) => Place::Mask(*mask),
             Row::LayerMask(layer) => Place::LayerMask(*layer),
             Row::Combined => Place::Combined,
-            Row::Finish(step) => Place::Finish(*step),
             Row::Final => Place::Final,
         }
     }
@@ -262,7 +257,6 @@ impl Place {
                 (Subject::LayerMask(*layer), UpTo::EndOf(StageKind::Stretch))
             }
             Place::Combined => (Subject::Combined, UpTo::EndOf(StageKind::Combine)),
-            Place::Finish(step) => (Subject::Combined, UpTo::Step(*step)),
             Place::Final => (Subject::Combined, UpTo::Final),
         };
         View {
@@ -277,7 +271,6 @@ impl Place {
     /// place with nothing before it returns itself.
     pub fn before(&self, document: &Document) -> Place {
         let layers = document.layers();
-        let finish = &document.stage(StageKind::Finish).steps;
         match self {
             Place::Input { after: None, .. } => self.clone(),
             Place::Input {
@@ -332,11 +325,6 @@ impl Place {
                 }
             }
             Place::Combined | Place::Mask(_) | Place::LayerMask(_) => self.clone(),
-            Place::Finish(step) => finish
-                .iter()
-                .position(|other| other.id == *step)
-                .and_then(|at| at.checked_sub(1))
-                .map_or(Place::Combined, |before| Place::Finish(finish[before].id)),
             Place::Final => Place::Combined,
         }
     }
@@ -400,22 +388,6 @@ impl Place {
                 Some(_) => None,
                 None => Some("its mask is no longer in the picture".to_string()),
             },
-            Place::Finish(step) => {
-                let finish = &document.stage(StageKind::Finish).steps;
-                if finish.iter().any(|other| other.id == *step) {
-                    None
-                } else if document.layer_of_adjustment(*step).is_some() {
-                    // A document that is opened holds each step on the
-                    // picture in a layer: the place after it is the
-                    // stack up to that layer.
-                    Some(
-                        "its step is on a layer of the picture, and is not a Finish step"
-                            .to_string(),
-                    )
-                } else {
-                    no_step()
-                }
-            }
             Place::Combined | Place::Final => None,
         }
     }
@@ -458,7 +430,6 @@ impl Place {
     /// What the pane shows and up to where, without the stretch it is
     /// drawn with: [`Self::stretch_shown`] gives that.
     pub fn name(&self, document: &Document) -> String {
-        let finish = &document.stage(StageKind::Finish).steps;
         let step_name = |id: &Uuid| {
             document
                 .step(*id)
@@ -536,11 +507,7 @@ impl Place {
                     layer_name(layer)
                 ),
             },
-            // Steps on the picture are layers; a document from before them
-            // may still have Finish steps.
-            Place::Combined if finish.is_empty() => "Combined".to_string(),
-            Place::Combined => "Combined · before Finish".to_string(),
-            Place::Finish(step) => format!("Combined · after {}", step_name(step)),
+            Place::Combined => "Combined".to_string(),
             Place::Final => "Final picture".to_string(),
         }
     }
@@ -767,8 +734,8 @@ impl Row {
 /// The rows of the tree in the order they are on screen, top first, with
 /// the folded rows left out. A row uses everything below it:
 ///
-/// 1. The final picture, and the Finish steps with the last to run on top.
-///    The layers combined have no row: the top layer's row shows them.
+/// 1. The final picture. The layers combined have no row: the top
+///    layer's row shows them. A step on the picture is a layer.
 /// 2. The layers, the one drawn last on top, each followed by its own
 ///    edits with the last to run on top.
 /// 3. The masks layers share, then the mask of every layer a mask limits.
@@ -781,9 +748,6 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
     let mut push = |section: TreeSection, row: Row| rows.push(TreeRow { section, row });
 
     push(TreeSection::Picture, Row::Final);
-    for step in document.stage(StageKind::Finish).steps.iter().rev() {
-        push(TreeSection::Picture, Row::Finish(step.id));
-    }
 
     for layer in document.layers().iter().rev() {
         push(TreeSection::Layers, Row::Layer(layer.id));

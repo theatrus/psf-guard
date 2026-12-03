@@ -967,7 +967,6 @@ fn every_kind_of_place_is_read_from_a_request() {
         Place::Mask(id),
         Place::LayerMask(id),
         Place::Combined,
-        Place::Finish(id),
         Place::Final,
     ];
     // A new kind of place fails to compile here until it is listed above.
@@ -980,7 +979,6 @@ fn every_kind_of_place_is_read_from_a_request() {
             | Place::Mask(_)
             | Place::LayerMask(_)
             | Place::Combined
-            | Place::Finish(_)
             | Place::Final => {}
         }
         let text = serde_json::to_string(place).unwrap();
@@ -1009,9 +1007,7 @@ fn the_server_renders_every_place_render_document_does() {
         settings: serde_json::json!({ "amount": 0.2 }),
     });
     let finish = curves.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, curves)
-        .unwrap();
+    document.add_picture_step(curves);
     // As the server reads it: a step on the picture is held by a layer,
     // and the place after it is the stack up to that layer.
     let document = Document::from_json(&document.to_json()).unwrap();
@@ -1048,8 +1044,11 @@ fn the_server_renders_every_place_render_document_does() {
             layer: after_curves,
             alone: false,
         },
-        // Refused: the step is on a layer, and is no Finish step.
-        Place::Finish(finish),
+        // Refused: the step is the picture's, not one of this layer's own.
+        Place::LayerEdit {
+            layer,
+            after: Some(finish),
+        },
         Place::Final,
     ];
     for place in &places {
@@ -1101,13 +1100,7 @@ fn a_tool_the_server_lacks_is_listed_as_not_drawn() {
             tool_step(serde_json::json!({ "provider": "nxt" })),
         )
         .unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            tool_step(serde_json::json!({ "provider": "noise-model" })),
-        )
-        .unwrap();
+    document.add_picture_step(tool_step(serde_json::json!({ "provider": "noise-model" })));
     let id = server.save(&document);
 
     let preview = server.rendered(&id, PREVIEW);
@@ -1138,13 +1131,7 @@ fn a_tool_after_one_the_server_lacks_is_not_run() {
     let mut document = document();
     // The server has the noise tool, and not the star removal.
     for provider in ["sxt", "noise-model"] {
-        document
-            .insert_step(
-                StageKind::Finish,
-                usize::MAX,
-                tool_step(serde_json::json!({ "provider": provider })),
-            )
-            .unwrap();
+        document.add_picture_step(tool_step(serde_json::json!({ "provider": provider })));
     }
     let id = server.save(&document);
 
@@ -1189,9 +1176,7 @@ fn a_late_tool_runs_on_the_servers_workers() {
     let mut document = document();
     let noise = tool_step(serde_json::json!({ "provider": "noise-model" }));
     let step = noise.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, noise)
-        .unwrap();
+    document.add_picture_step(noise);
     let id = server.save(&document);
 
     let preview = server.rendered(&id, PREVIEW);

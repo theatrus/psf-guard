@@ -131,9 +131,7 @@ impl Studio {
 
     pub(super) fn selected_step(&self) -> Option<Uuid> {
         match &self.selected {
-            Row::InputStep { step, .. } | Row::LayerStep { step, .. } | Row::Finish(step) => {
-                Some(*step)
-            }
+            Row::InputStep { step, .. } | Row::LayerStep { step, .. } => Some(*step),
             // An adjustment layer's step.
             Row::Layer(layer) => self
                 .layer(*layer)?
@@ -157,7 +155,7 @@ impl Studio {
             Row::Layer(id) | Row::LayerStep { layer: id, .. } | Row::LayerMask(id) => {
                 self.stars_shown_by(self.layer(*id)?)
             }
-            Row::Mask(_) | Row::Combined | Row::Finish(_) | Row::Final => None,
+            Row::Mask(_) | Row::Combined | Row::Final => None,
         }
     }
 
@@ -319,7 +317,7 @@ impl Studio {
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
             Row::Layer(id) | Row::LayerMask(id) => self.layer(*id).is_some(),
-            Row::Finish(_) | Row::Mask(_) => true,
+            Row::Mask(_) => true,
             Row::LayerStep { step, .. } => self
                 .document
                 .step(*step)
@@ -333,7 +331,7 @@ impl Studio {
     pub(super) fn mask_target(&self) -> Option<Uuid> {
         match &self.selected {
             Row::Layer(id) | Row::Mask(id) | Row::LayerMask(id) => Some(*id),
-            Row::LayerStep { step, .. } | Row::Finish(step) => Some(*step),
+            Row::LayerStep { step, .. } => Some(*step),
             Row::InputStep { step, .. } if self.input_step_masks(*step) => Some(*step),
             _ => None,
         }
@@ -356,7 +354,7 @@ impl Studio {
                     .map(|mask| mask.blur)
                     .or_else(|| painted(&layer.mask))
             }
-            Row::LayerStep { step, .. } | Row::Finish(step) | Row::InputStep { step, .. } => {
+            Row::LayerStep { step, .. } | Row::InputStep { step, .. } => {
                 painted(&self.document.step(*step)?.1.mask)
             }
             _ => None,
@@ -492,7 +490,6 @@ impl Studio {
                 StepKind::Heal { .. } => step_strokes(step),
                 StepKind::Operation { .. } => layer_strokes(layer),
             },
-            (Row::Finish(id), None) => step_strokes(self.document.step(*id)?.1),
             _ => return None,
         };
         if strokes.is_empty() {
@@ -911,7 +908,7 @@ impl Studio {
                     self.heal_above(layer, step).map(Row::Layer)
                 }
             }
-            Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
+            Row::Combined | Row::Final | Row::Mask(_) => {
                 Some(Row::Layer(self.document.add_picture_step(step)))
             }
         }
@@ -1315,11 +1312,6 @@ impl Studio {
                 }
                 self.set_tone(id, slider == SliderId::Hue, position);
             }
-            SliderId::ToneHue(index) | SliderId::ToneSaturation(index) => {
-                if let Some(id) = self.document.layers().get(index).map(|layer| layer.id) {
-                    self.set_tone(id, matches!(slider, SliderId::ToneHue(_)), position);
-                }
-            }
         }
     }
 
@@ -1532,7 +1524,6 @@ impl Studio {
             ),
             Row::LayerMask(id) => super::mask_view::context_words(&self.document, *id),
             Row::Combined => ("Combined picture".to_string(), "every layer".to_string()),
-            Row::Finish(step) => (step_name(step), "whole picture".to_string()),
             Row::Final => (
                 "Final picture".to_string(),
                 "every layer and step".to_string(),

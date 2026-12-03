@@ -173,9 +173,6 @@ pub struct ViewPlan {
     /// The drawn layers' own edits that the view applies: those that are
     /// on, up to the view's limit for a layer that has one.
     pub own_steps: Vec<Uuid>,
-    /// The Finish steps the view applies, in order. They act on the
-    /// combined image, so a channel view applies none.
-    pub finish: Vec<Uuid>,
     /// What the view shows, in a sentence a person reads above the canvas.
     pub description: String,
 }
@@ -485,17 +482,6 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .map(|step| step.id)
         })
         .collect();
-    // The Finish steps act on the whole combined image.
-    let finish: Vec<Uuid> = if view.subject == Subject::Combined {
-        steps
-            .iter()
-            .filter(|(stage, step)| *stage == StageKind::Finish && step.enabled)
-            .map(|(_, step)| step.id)
-            .collect()
-    } else {
-        Vec::new()
-    };
-
     let layer_name = |id: &Uuid| {
         place(id).map_or_else(
             || "a layer that is gone".to_string(),
@@ -559,7 +545,6 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         stack,
         gray,
         own_steps,
-        finish,
         description: format!("{what}, {reached}, drawn with {stretch}."),
     }
 }

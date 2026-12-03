@@ -1386,19 +1386,6 @@ impl Studio {
                 value
             })
             .collect();
-        let finish: Vec<Value> = document
-            .stage(StageKind::Finish)
-            .steps
-            .iter()
-            .map(|step| {
-                json!({
-                    "row": Row::Finish(step.id),
-                    "name": step.kind.name(),
-                    "enabled": step.enabled,
-                    "settings": settings_of(step),
-                })
-            })
-            .collect();
         type Drawn = (Option<Place>, Vec<String>, Vec<String>);
         let drawn: Vec<Drawn> = self.canvas.read(|shared| {
             shared
@@ -1511,7 +1498,6 @@ impl Studio {
                 }))
                 .collect::<Vec<Value>>(),
             "layer_masks": self.control_layer_masks(),
-            "finish": finish,
             "status": self.run_status(),
             "export": {
                 "running": self.export.is_some(),

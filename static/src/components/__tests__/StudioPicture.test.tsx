@@ -527,7 +527,6 @@ describe('StudioPicture', () => {
     const params = new URLSearchParams(router.state.location.search);
     expect([params.get('db'), params.get('project'), params.get('target'), params.get('revision')])
       .toEqual(['test', '1', '42', '3']);
-    expect((screen.getByRole('combobox', { name: 'Palette' }) as HTMLSelectElement).value).toBe('SHO');
   });
 
   it('writes the newest revision to an address that names none', async () => {
@@ -591,8 +590,9 @@ describe('StudioPicture', () => {
   it('shows an edit the server refuses and keeps the picture as it is', async () => {
     const asked = serve();
     show();
-    await selectRow('Final picture');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Recipe' }), { target: { value: 'Narrowband' } });
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Narrowband' }));
     await waitFor(() => expect(asked.edits).toHaveLength(1));
     expect((await screen.findByRole('alert')).textContent).toContain('Choose the recipe in PSF Studio.');
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -757,19 +757,19 @@ describe('StudioPicture', () => {
     expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
     await selectRow('Final picture');
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Recipe' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: 'Palette' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Recipe' })).toBeNull();
     expect(asked.edits).toEqual([]);
   });
 
-  it('offers only the recipes and palettes the server lists', async () => {
+  it('offers only the recipes the server lists, and marks the one the picture uses', async () => {
     serve();
     show();
-    await selectRow('Final picture');
-    const names = (name: string) =>
-      within(screen.getByRole('combobox', { name })).getAllByRole('option').map((option) => option.textContent);
-    expect(names('Recipe')).toEqual(['Narrowband']);
-    expect(names('Palette')).toEqual(['SHO', 'HOO']);
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const offered = within(within(screen.getByRole('dialog')).getByText('Narrowband').parentElement as HTMLElement)
+      .getAllByRole('button');
+    expect(offered.map((button) => button.textContent)).toEqual(['Narrowband']);
+    expect(offered[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows the render\'s error, and posts nothing again, when the draft is not forgotten', async () => {

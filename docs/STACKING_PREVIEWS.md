@@ -763,11 +763,15 @@ shows the same view.
 Nothing is saved until you click **Save**. PSF Guard asks before you leave
 the page with unsaved changes.
 
+To change the picture's recipe, click **Recipe** at the top of the page and
+choose one. A recipe replaces the layers that show inputs, and every
+group, with its layers. Adjustment layers stay.
+
 What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **Recipe** and **Palette**. **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |

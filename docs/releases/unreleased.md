@@ -11,9 +11,13 @@
   mask pane's label is now the mask's name alone.
 
 - PSF Studio's layers list no longer has a **Combined** row, in the app
-  and on the picture's page in the browser. Its controls are now under
-  **Final picture**: the palette, the recipe, the tools, **Tones** and
-  **Balance colors**. To see every layer blended, select the top layer.
+  and on the picture's page in the browser. To see every layer blended,
+  select the top layer. The row's controls are gone with it: set a
+  layer's hue and saturation in that layer's controls, a group's palette
+  in the group's controls, and an input's tools on the input's row.
+  **Balance colors** is removed. On the picture's page in the browser,
+  the **Recipe** button at the top chooses a recipe; the page no longer
+  has a **Palette** menu.
 
 - Color calibration can predict each star's colors through your filters and
   sensor. Under **Color calibration**, set **Filters** to your filters:

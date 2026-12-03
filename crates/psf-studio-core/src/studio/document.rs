@@ -1452,6 +1452,14 @@ impl Document {
         index: usize,
         step: StepRecord,
     ) -> Result<(), StudioError> {
+        // A step on the picture is a layer. The Finish stage is read from
+        // documents an earlier build wrote, whose steps become layers as
+        // the document opens, and takes no step.
+        if stage == StageKind::Finish {
+            return Err(StudioError::Document(
+                "a step on the picture is a layer: add it with add_picture_step".to_string(),
+            ));
+        }
         // An input's steps in the Stretch stage follow its stretch, so one
         // that works on display values belongs there too: an adjustment of
         // one input, of a group's inputs, or of every input, drawn after
@@ -1990,13 +1998,11 @@ impl Document {
     }
 
     /// The steps that change every layer beneath them, in the order they
-    /// apply: each adjustment layer's, bottom layer first, then the Finish
-    /// stage's.
+    /// apply: each adjustment layer's, bottom layer first.
     pub fn picture_steps(&self) -> impl Iterator<Item = &StepRecord> {
         self.layers()
             .iter()
             .filter_map(|layer| layer.source.adjustment_step())
-            .chain(self.stage(StageKind::Finish).steps.iter())
     }
 
     /// Where among its layer's own steps `step` goes when dropped beside

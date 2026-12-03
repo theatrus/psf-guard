@@ -2,7 +2,6 @@ import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   StudioEditCommand,
-  StudioPictureTree,
   StudioTreeRow,
 } from '../../api/types';
 import {
@@ -155,7 +154,6 @@ function CurvePoints({ points }: { points: [number, number][] }) {
 }
 
 interface StudioPictureControlsProps {
-  tree: StudioPictureTree;
   row: StudioTreeRow;
   canWrite: boolean;
   /** Whether no edit is taken for now: a save is on its way. */
@@ -173,12 +171,10 @@ interface StudioPictureControlsProps {
  * the controls.
  */
 export default function StudioPictureControls({
-  tree, row, canWrite, locked, busy, send, openInStudio,
+  row, canWrite, locked, busy, send, openInStudio,
 }: StudioPictureControlsProps) {
   const edit = row.edit;
   const disabled = !canWrite || locked;
-  const recipe = tree.recipes.find((offered) => offered.chosen)?.name ?? '';
-  const palette = tree.palettes.find((offered) => offered.chosen)?.name ?? '';
   const [adding, setAdding] = useState(PICTURE_STEPS[0] ?? '');
   const isFinal = row.row === 'final';
 
@@ -341,49 +337,6 @@ export default function StudioPictureControls({
           <p className="muted">
             Applies only where the brightness is between From and To, fading out over Softness beyond them.
           </p>
-        </>
-      )}
-
-      {isFinal && (
-        <>
-          <div className="studio-picture-choice">
-            <label htmlFor="studio-picture-recipe">Recipe</label>
-            <select
-              id="studio-picture-recipe"
-              value={recipe}
-              disabled={disabled || tree.recipes.length === 0}
-              onChange={(event) => {
-                if (event.target.value) send({ command: 'choose_recipe', name: event.target.value });
-              }}
-            >
-              {/* Shown only while the picture follows no recipe. It cannot
-                  be chosen: a recipe is replaced by another, not removed. */}
-              {recipe === '' && <option value="" disabled>No recipe chosen</option>}
-              {tree.recipes.map((offered) => (
-                <option key={offered.name} value={offered.name} title={offered.help}>{offered.name}</option>
-              ))}
-            </select>
-          </div>
-          <p className="muted">
-            A recipe replaces the layers that show inputs, and every group, with its parts. Adjustment layers stay.
-          </p>
-          <div className="studio-picture-choice">
-            <label htmlFor="studio-picture-palette">Palette</label>
-            <select
-              id="studio-picture-palette"
-              value={palette}
-              disabled={disabled || tree.palettes.length === 0}
-              onChange={(event) => {
-                if (event.target.value) send({ command: 'choose_palette', name: event.target.value });
-              }}
-            >
-              {palette === '' && <option value="" disabled>No palette chosen</option>}
-              {tree.palettes.map((offered) => (
-                <option key={offered.name} value={offered.name}>{offered.name}</option>
-              ))}
-            </select>
-          </div>
-          <p className="muted">A palette replaces the layers it made. Layers you added stay.</p>
         </>
       )}
 

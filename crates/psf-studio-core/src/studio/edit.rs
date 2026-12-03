@@ -71,8 +71,7 @@ pub enum EditCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layer: Option<Uuid>,
     },
-    /// Removes a step of the whole picture: an adjustment layer's step, or
-    /// a Finish step.
+    /// Removes a step of the whole picture: an adjustment layer's step.
     RemovePictureStep { step: Uuid },
     /// Makes the picture HDR, or SDR.
     SetHdr { on: bool },
@@ -292,7 +291,7 @@ impl Document {
                     return Err(no_step(*step));
                 };
                 // A step of an input is applied in full.
-                if !matches!(stage, StageKind::Combine | StageKind::Finish) {
+                if stage != StageKind::Combine {
                     return Err(refused(
                         "A step of an input has no opacity: it is applied in full.",
                     ));
@@ -374,11 +373,10 @@ impl Document {
                 });
             }
             EditCommand::RemovePictureStep { step } => {
-                let Some((stage, record)) = self.step(*step) else {
+                let Some((_, record)) = self.step(*step) else {
                     return Err(no_step(*step));
                 };
-                let of_picture =
-                    self.layer_of_adjustment(*step).is_some() || stage == StageKind::Finish;
+                let of_picture = self.layer_of_adjustment(*step).is_some();
                 let name = record.kind.name().to_string();
                 if !of_picture {
                     return Err(refused(format!(

@@ -155,7 +155,6 @@ fn listed(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<String>
         .into_iter()
         .map(|listed| match &listed.row {
             Row::Final => "Final".to_string(),
-            Row::Finish(id) => format!("finish {}", step(id)),
             Row::Combined => "Combined".to_string(),
             Row::Layer(id) => layer(id),
             Row::LayerStep { step: id, .. } => format!("  {}", step(id)),
@@ -189,9 +188,7 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         .insert_layer_step(layers[0], own("Tone and color"))
         .unwrap();
     for name in ["Curves", "Tone and color"] {
-        document
-            .insert_step(StageKind::Finish, usize::MAX, own(name))
-            .unwrap();
+        document.add_picture_step(own(name));
     }
     document
         .paint_layer_mask(
@@ -214,11 +211,9 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         .rev()
         .map(|layer| layer.name.clone())
         .collect();
-    let mut expected = vec![
-        "Final".to_string(),
-        "finish Tone and color".to_string(),
-        "finish Curves".to_string(),
-    ];
+    // A step on the picture is a layer: the last added is on top.
+    let mut expected = vec!["Final".to_string()];
+    assert_eq!(names[..2], ["Tone and color", "Curves"]);
     for name in &names {
         expected.push(name.clone());
         if *name == document.layers()[0].name {

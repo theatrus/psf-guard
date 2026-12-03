@@ -623,17 +623,13 @@ impl Studio {
                 };
                 next.band = band.clone();
                 let new = next.id;
-                if this.document.insert_step(stage, at + 1, next).is_ok() {
-                    match &this.selected {
-                        Row::InputStep { channel, .. } => {
-                            this.selected = Row::InputStep {
-                                channel: channel.clone(),
-                                step: new,
-                            };
-                        }
-                        Row::Finish(_) => this.selected = Row::Finish(new),
-                        _ => {}
-                    }
+                if this.document.insert_step(stage, at + 1, next).is_ok()
+                    && let Row::InputStep { channel, .. } = &this.selected
+                {
+                    this.selected = Row::InputStep {
+                        channel: channel.clone(),
+                        step: new,
+                    };
                 }
             },
         ))

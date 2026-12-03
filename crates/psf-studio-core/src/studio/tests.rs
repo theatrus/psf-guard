@@ -52,6 +52,14 @@ fn worst_mismatch(reader: &dyn RegionReader) -> f32 {
     worst
 }
 
+/// `document` as a build from before steps on the picture were layers
+/// wrote it, with `steps` in its Finish stage, the first to run first.
+fn written_with_finish_steps(document: &Document, steps: &[StepRecord]) -> String {
+    let mut written: serde_json::Value = serde_json::from_str(&document.to_json()).unwrap();
+    written["stages"][StageKind::Finish as usize]["steps"] = serde_json::to_value(steps).unwrap();
+    written.to_string()
+}
+
 fn dab(x: f32, y: f32, radius: f32, mode: StrokeMode) -> Stroke {
     Stroke {
         points: vec![[x, y]],
@@ -778,28 +786,23 @@ fn a_document_has_every_stage_in_order_and_survives_a_round_trip() {
         blur: 0.0,
         gradients: Vec::new(),
     }));
-    document.insert_step(StageKind::Finish, 0, curves).unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            0,
-            StepRecord::new(StepKind::Heal {
-                matched: None,
-                stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
-                offset: [12, -3],
-                shift: vec![0.01, 0.0, -0.02],
-            }),
-        )
-        .unwrap();
-    assert_eq!(
-        document.stage(StageKind::Finish).steps[0].kind.name(),
-        "Heal"
-    );
-
-    let heal = document.stage(StageKind::Finish).steps[0].id;
-    // Opened again, the Finish steps are adjustment layers on top of the
-    // stack, in order, the heal lowest; opened once more, nothing changes.
-    let loaded = Document::from_json(&document.to_json()).unwrap();
+    let heal_step = StepRecord::new(StepKind::Heal {
+        matched: None,
+        stroke: dab(40.0, 40.0, 6.0, StrokeMode::Add),
+        offset: [12, -3],
+        shift: vec![0.01, 0.0, -0.02],
+    });
+    let heal = heal_step.id;
+    // A step is not added to the Finish stage: a step on the picture is a
+    // layer.
+    assert!(document
+        .insert_step(StageKind::Finish, 0, curves.clone())
+        .is_err());
+    // A document an earlier build wrote has Finish steps. Opened, they are
+    // adjustment layers on top of the stack, in order, the heal lowest;
+    // opened once more, nothing changes.
+    let loaded =
+        Document::from_json(&written_with_finish_steps(&document, &[heal_step, curves])).unwrap();
     assert!(loaded.stage(StageKind::Finish).steps.is_empty());
     let names: Vec<&str> = loaded
         .layers()
@@ -902,12 +905,6 @@ fn a_heal_keeps_what_it_adds_along_its_stroke() {
 #[test]
 fn a_step_is_refused_in_a_stage_whose_samples_it_does_not_work_on() {
     let mut document = Document::new("test");
-    let refused = document.insert_step(
-        StageKind::Finish,
-        0,
-        operation("Deconvolution", Accepts::Linear),
-    );
-    assert!(matches!(refused, Err(StudioError::Domain(_))));
     let refused = document.insert_step(StageKind::Linear, 0, operation("Curves", Accepts::Display));
     assert!(matches!(refused, Err(StudioError::Domain(_))));
 
@@ -1082,9 +1079,9 @@ fn a_blend_mode_is_spelled_as_a_word() {
 #[test]
 fn a_step_is_edited_in_place() {
     let mut document = Document::new("test");
-    let curves = operation("Curves", Accepts::Display);
-    let id = curves.id;
-    document.insert_step(StageKind::Finish, 0, curves).unwrap();
+    let edited = operation("Deconvolution", Accepts::Linear);
+    let id = edited.id;
+    document.insert_step(StageKind::Linear, 0, edited).unwrap();
     let source = operation("Register", Accepts::Linear);
     let source_id = source.id;
     document.insert_step(StageKind::Sources, 0, source).unwrap();
@@ -1099,7 +1096,7 @@ fn a_step_is_edited_in_place() {
     assert!(document.set_step_enabled(id, false));
 
     let (stage, step) = document.step(id).unwrap();
-    assert_eq!(stage, StageKind::Finish);
+    assert_eq!(stage, StageKind::Linear);
     assert!(!step.enabled);
     let StepKind::Operation { settings, .. } = &step.kind else {
         panic!("the step changed kind");

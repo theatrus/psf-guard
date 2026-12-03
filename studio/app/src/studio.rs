@@ -256,12 +256,6 @@ enum SliderId {
     /// The feather of a radial gradient of the selected row's mask, by the
     /// gradient's place in the mask.
     GradientFeather(usize),
-    /// The hue of one layer, by its place in the stack, in the palette's
-    /// list of tones.
-    ToneHue(usize),
-    /// The saturation of one layer, by its place in the stack, in the
-    /// palette's list of tones.
-    ToneSaturation(usize),
 }
 
 #[derive(Clone, Copy)]

@@ -223,17 +223,11 @@ fn a_step_turned_off_leaves_the_settings() {
 fn steps_studio_adds_stay_out_of_psf_guards_settings() {
     let original = default_settings();
     let mut document = document_from_color_setup("Default", &original, &SHO).unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            StepRecord::new(StepKind::Operation {
-                operation: "Curves".to_string(),
-                accepts: crate::image_steps::Accepts::Display,
-                settings: json!({ "amount": 0.5 }),
-            }),
-        )
-        .unwrap();
+    document.add_picture_step(StepRecord::new(StepKind::Operation {
+        operation: "Curves".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: json!({ "amount": 0.5 }),
+    }));
     let back = color_setup_from_document(&document).unwrap();
     assert!(same_settings(&back, &original));
 }

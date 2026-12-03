@@ -123,7 +123,6 @@ impl Studio {
                 let step = match &self.selected {
                     Row::InputStep { channel, step } => Some((*step, Row::Input(channel.clone()))),
                     Row::LayerStep { layer, step } => Some((*step, Row::Layer(*layer))),
-                    Row::Finish(step) => Some((*step, Row::Final)),
                     _ => None,
                 };
                 // Only a step: a layer or an input takes a deliberate

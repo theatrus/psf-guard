@@ -222,13 +222,7 @@ async fn a_readers_request_is_never_a_persons_work() {
 /// server prepares by running the tool.
 fn with_noise_tool(saved: &Document) -> Document {
     let mut document = saved.clone();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            tool_step(serde_json::json!({ "provider": "noise-model" })),
-        )
-        .unwrap();
+    document.add_picture_step(tool_step(serde_json::json!({ "provider": "noise-model" })));
     document
 }
 

@@ -229,12 +229,11 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     }
     // A step of an input is applied in full and everywhere: it has no
     // opacity and no mask.
-    if matches!(stage, StageKind::Combine | StageKind::Finish) {
+    if stage == StageKind::Combine {
         edit.opacity = Some(step.opacity);
         edit.range_mask = range_mask(step.id, &step.mask);
         mask_note(&step.mask, &mut edit.in_studio);
     }
-    edit.removable = stage == StageKind::Finish && is_addable(operation);
     edit
 }
 
@@ -374,9 +373,7 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     (None, edit, None)
                 }
                 Row::Combined => (None, RowEdit::default(), None),
-                Row::Finish(id)
-                | Row::InputStep { step: id, .. }
-                | Row::LayerStep { step: id, .. } => {
+                Row::InputStep { step: id, .. } | Row::LayerStep { step: id, .. } => {
                     let (stage, step) = document.step(*id)?;
                     // An input's step belongs to its stage; a layer's own
                     // step is applied where the layers combine.

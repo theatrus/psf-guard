@@ -208,7 +208,7 @@ impl Studio {
         };
         match row {
             Row::InputStack(_) => Some(KIND_LINEAR),
-            Row::InputStep { step, .. } | Row::Finish(step) => {
+            Row::InputStep { step, .. } => {
                 let (stage, step) = self.document.step(*step)?;
                 Some(step_kind(step, stage))
             }
@@ -907,7 +907,7 @@ impl Studio {
     pub(super) fn step_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (row, at) = self.step_menu.clone()?;
         let id = match &row {
-            Row::InputStep { step, .. } | Row::LayerStep { step, .. } | Row::Finish(step) => *step,
+            Row::InputStep { step, .. } | Row::LayerStep { step, .. } => *step,
             _ => return None,
         };
         let (stage, step) = self.document.step(id)?;
@@ -1052,7 +1052,7 @@ impl Studio {
                             layer: *layer,
                             step: copied,
                         },
-                        _ => Row::Finish(copied),
+                        other => other.clone(),
                     };
                 }
             }
@@ -1523,7 +1523,6 @@ impl Studio {
                 LateOn::Layer(layer) | LateOn::Beneath(layer) => {
                     own.insert(layer);
                 }
-                LateOn::Picture => {}
             }
         }
         // The inputs to prepare again, and the bands of the planes not
@@ -2129,70 +2128,22 @@ impl Studio {
         );
     }
 
-    /// The rows of the final picture, as `rows` lists them: the final
-    /// picture, the steps on the combined picture with the last to run on
-    /// top, and the layers combined.
+    /// The rows of the final picture, as `rows` lists them.
     fn picture_rows(&self, rows: &[TreeRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let finish = &self.document.stage(StageKind::Finish).steps;
         let mut drawn = Vec::new();
         for listed in rows
             .iter()
             .filter(|listed| listed.section == TreeSection::Picture)
         {
-            match &listed.row {
-                Row::Final => drawn.push(
+            if listed.row == Row::Final {
+                drawn.push(
                     self.tree_row("final", Row::Final, 0.0, cx)
                         .child(Self::named(
                             Row::Final.name(&self.document).unwrap_or_default(),
                             Row::Final.words(&self.document),
                         ))
                         .into_any_element(),
-                ),
-                // Steps on the picture are adjustment layers; a document
-                // from before them may still have Finish steps.
-                Row::Finish(id) => {
-                    let Some(index) = finish.iter().position(|step| step.id == *id) else {
-                        continue;
-                    };
-                    let step = &finish[index];
-                    let (id, enabled) = (step.id, step.enabled);
-                    drawn.push(
-                        self.tree_row(("finish", index), Row::Finish(id), CHILD_INDENT, cx)
-                            .on_mouse_down(
-                                gpui::MouseButton::Right,
-                                self.opens_step_menu(Row::Finish(id), cx),
-                            )
-                            .child(Self::child_mark())
-                            .child(Self::named(
-                                step.kind.name().to_string(),
-                                self.step_words(
-                                    StageKind::Finish,
-                                    step,
-                                    "the whole picture".to_string(),
-                                ),
-                            ))
-                            .child(Self::switch(
-                                ("finish-on", index),
-                                enabled,
-                                ("on", "off"),
-                                cx,
-                                move |this| {
-                                    this.document.set_step_enabled(id, !enabled);
-                                },
-                            ))
-                            .into_any_element(),
-                    );
-                    drawn.extend(self.stars_row(step, 2.0 * CHILD_INDENT, index, cx));
-                }
-                Row::Combined => drawn.push(
-                    self.tree_row("combined", Row::Combined, 0.0, cx)
-                        .child(Self::named(
-                            Row::Combined.name(&self.document).unwrap_or_default(),
-                            Row::Combined.words(&self.document),
-                        ))
-                        .into_any_element(),
-                ),
-                _ => {}
+                );
             }
         }
         drawn

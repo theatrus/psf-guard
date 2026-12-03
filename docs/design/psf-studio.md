@@ -3016,18 +3016,27 @@ the inputs, the stars take part in the masks.
 
 ### Color tones
 
-A palette is a starting point. The Final picture row's controls list every
-layer that shows an input with its hue and saturation, so the tone of each
-can be set in one place. The same two sliders are in each layer's own
-controls.
+A palette is a starting point. Each layer that shows an input has its hue
+and saturation in its own controls.
 
-Until 2026-12-02 these controls, the palette, the tools table and Balance
-colors were on a Combined row under Final picture. Steps on the picture
-are layers, so Combined and Final picture showed the same picture, and
-the top layer's row shows every layer blended. The row is gone and its
-controls are Final picture's. `Row::Combined` and `Place::Combined`
-remain as values: a remembered selection of Combined opens on Final
-picture.
+Until 2026-12-02 a Combined row under Final picture listed every layer's
+hue and saturation, the palette of the layers in no group, a table of the
+tools by input and Balance colors. Steps on the picture are layers, so
+Combined and Final picture showed the same picture, and the top layer's
+row shows every layer blended. The row and those four controls are gone:
+each repeated a control of a layer, a group or an input, and Balance
+colors was not useful. `Row::Combined` and `Place::Combined` remain as
+values; a remembered selection of Combined opens on Final picture.
+
+The Finish stage went the same day. A document an earlier build wrote
+with Finish steps opens with each as an adjustment layer on top of the
+stack (`adopt_adjustment_layers`), so the stage is always empty once a
+document is open. `Row::Finish`, `Place::Finish`, the tree's Finish rows,
+the scene's drawing of Finish steps and `LateOn::Picture` are removed,
+and `insert_step` refuses the stage. `StageKind::Finish` remains: it is
+a stage of the stored document, the name the control socket gives a step
+on the picture (`stage: "finish"`), and the kind the scene gives an
+adjustment layer's step when it decides how to draw it.
 
 ### What is being edited is always shown
 

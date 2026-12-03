@@ -11,7 +11,7 @@ use super::input_scope::input_group_members;
 use super::palette::{channel_label, stack_label};
 use super::place::{input_steps, nesting_group, Row};
 use super::InputName;
-use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StageKind, StepRecord};
+use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StepRecord};
 use uuid::Uuid;
 
 /// `count` of a thing: "1 step", "3 steps".
@@ -187,7 +187,7 @@ impl Row {
         Some(match self {
             Row::Final => "Final picture".to_string(),
             Row::Combined => "Combined".to_string(),
-            Row::Finish(id) | Row::InputStep { step: id, .. } | Row::LayerStep { step: id, .. } => {
+            Row::InputStep { step: id, .. } | Row::LayerStep { step: id, .. } => {
                 step(id)?.kind.name().to_string()
             }
             Row::Layer(id) => layer(id)?.name.clone(),
@@ -210,15 +210,9 @@ impl Row {
     /// The words under the row's name: what the row is made of or applies
     /// to, as the document alone says it.
     pub fn words(&self, document: &Document) -> String {
-        let finish = &document.stage(StageKind::Finish).steps;
         match self {
             Row::Final => "every step".to_string(),
-            Row::Combined if finish.is_empty() => "every layer".to_string(),
-            Row::Combined => "every layer, before Finish".to_string(),
-            Row::Finish(id) => document
-                .step(*id)
-                .map(|(_, step)| step_words(document, step, "the whole picture".to_string()))
-                .unwrap_or_default(),
+            Row::Combined => "every layer".to_string(),
             Row::Layer(id) => document
                 .layers()
                 .iter()
@@ -290,7 +284,6 @@ impl Row {
         // An input in a group is indented under the group's row.
         let input_depth = |channel: &str| usize::from(nesting_group(document, channel).is_some());
         match self {
-            Row::Finish(_) => 1,
             Row::InputGroup { .. } => 0,
             Row::Input(channel) => input_depth(channel),
             Row::InputStack(channel) => input_depth(channel) + 1,

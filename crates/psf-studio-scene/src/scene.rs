@@ -836,11 +836,6 @@ pub fn awaited(document: &Document, omitted: &[String]) -> Vec<Awaited> {
             tool(step, None);
         }
     }
-    for step in &document.stage(StageKind::Finish).steps {
-        if crate::studio_model::is_tool_step(step) {
-            tool(step, None);
-        }
-    }
     for layer in document.layers() {
         if let LayerSource::File { file } = &layer.source {
             let words = file_not_there(layer, file);
@@ -1762,14 +1757,7 @@ pub fn needs_picture(document: &Document) -> bool {
         .layers()
         .iter()
         .filter(|layer| layer.visible)
-        .filter_map(|layer| layer.source.adjustment_step())
-        .chain(
-            document
-                .stage(StageKind::Finish)
-                .steps
-                .iter()
-                .filter(|step| step.enabled),
-        );
+        .filter_map(|layer| layer.source.adjustment_step());
     shown.into_iter().any(|step| {
         let StepKind::Operation {
             operation,
@@ -1806,13 +1794,6 @@ pub fn view_reads_picture(document: &Document, view: &View) -> bool {
         .iter()
         .filter(|layer| layer.visible && in_stack(layer))
         .filter_map(|layer| layer.source.adjustment_step())
-        .chain(
-            document
-                .stage(StageKind::Finish)
-                .steps
-                .iter()
-                .filter(|step| step.enabled && planned.finish.contains(&step.id)),
-        )
         .any(|step| {
             has_texture(step)
                 || output_stretch_config(step)
@@ -2016,34 +1997,8 @@ fn scene_sampled_at(
     } else {
         planned.stack.clone()
     };
-    // The Finish stage's steps the canvas draws: those after its last tool
-    // step whose result the canvas has, which holds the ones before.
-    let finish_steps = &document.stage(StageKind::Finish).steps;
-    let mut baked_finish: Option<usize> = None;
-    for (at, step) in finish_steps.iter().enumerate() {
-        if !crate::studio_model::is_tool_step(step) || !planned.finish.contains(&step.id) {
-            continue;
-        }
-        if tool_plane(bands, step.id, 0, false).is_some() {
-            baked_finish = Some(at);
-        } else {
-            omitted.push(not_run(step, None));
-        }
-    }
-    let drawn_finish: Vec<&StepRecord> = finish_steps
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| baked_finish.is_none_or(|baked| *at > baked))
-        .map(|(_, step)| step)
-        .filter(|step| {
-            !crate::studio_model::is_tool_step(step)
-                && planned.finish.contains(&step.id)
-                && is_drawn(StageKind::Finish, step, bands)
-        })
-        .collect();
     // The output stretches drawn, resolved in the order the picture is
-    // made, each from what the ones before it left: those of adjustment
-    // layers, beneath the Finish stage, first.
+    // made, each from what the ones before it left.
     let stretch_steps: Vec<&StepRecord> = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -2052,7 +2007,6 @@ fn scene_sampled_at(
                 .and_then(|layer| layer.source.adjustment_step()),
             _ => None,
         })
-        .chain(drawn_finish.iter().copied())
         .filter(|step| {
             is_drawn(StageKind::Finish, step, bands) && output_stretch_config(step).is_some()
         })
@@ -3059,69 +3013,6 @@ fn scene_sampled_at(
         }
     }
 
-    // A Finish tool step whose result the canvas has: the picture after it
-    // is that result, which holds every layer and Finish step before it,
-    // with the stars a star removal took out screened back over it.
-    if let Some(at) = baked_finish {
-        let step = &finish_steps[at];
-        layers.clear();
-        layer_bands.clear();
-        layer_stretches.clear();
-        heals.clear();
-        masked.clear();
-        shared_wanted.clear();
-        steps.clear();
-        sampled_at = None;
-        push_tool_image(
-            &mut layers,
-            &mut layer_bands,
-            &mut layer_stretches,
-            bands,
-            step.id,
-            false,
-        );
-        if crate::late_tools::stars_shown(step) {
-            push_tool_image(
-                &mut layers,
-                &mut layer_bands,
-                &mut layer_stretches,
-                bands,
-                step.id,
-                true,
-            );
-        }
-    }
-    let mut finish = Vec::new();
-    for step in drawn_finish {
-        let Some(kind) = finish_kind(
-            step,
-            &mut stretches,
-            StepContext {
-                bands,
-                picture_samples,
-                chains,
-            },
-            &finish,
-            &mut omitted,
-        ) else {
-            continue;
-        };
-        if !draws_step_mask(&step.mask) {
-            omitted.push(format!("{} ({})", step.kind.name(), mask_kind(&step.mask)));
-            continue;
-        }
-        let mask = mask_for(step_strokes(step));
-        // A heal with no stroke heals nothing.
-        if matches!(kind, FinishKind::Heal { .. }) && mask.is_none() {
-            continue;
-        }
-        finish.push(FinishStep {
-            kind,
-            opacity: step.opacity.clamp(0.0, 1.0),
-            mask,
-            range: range_of(&step.mask),
-        });
-    }
     // The shared masks the entries are behind: the entry's place in
     // `layers`, the mask, whether it is inverted, and a name to report.
     // The layers of a group whose layers pass through blend straight onto
@@ -3381,7 +3272,7 @@ fn scene_sampled_at(
     // contrast.
     // Each Pixel math step's inputs, by the names its expressions write.
     let mut math = Vec::new();
-    for kind in steps.iter().chain(finish.iter().map(|step| &step.kind)) {
+    for kind in steps.iter() {
         let FinishKind::PixelMath(step) = kind else {
             continue;
         };
@@ -3419,10 +3310,9 @@ fn scene_sampled_at(
     }
     on_top.reverse();
     // Steps of the stack drawn as Finish steps are part of the combined
-    // picture; the Finish stage's own come after them. The samples of the
-    // combined picture leave out those from where it is sampled up.
+    // picture. The samples of the combined picture leave out those from
+    // where it is sampled up.
     let stacked_finish = sampled_finish;
-    on_top.append(&mut finish);
     let finish = on_top;
     // The narrowband balance, once resolved for these stretches.
     let balance = balance_source(document, bands, &layer_bands, &layer_stretches, &states)

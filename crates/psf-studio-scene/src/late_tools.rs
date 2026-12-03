@@ -80,8 +80,6 @@ pub enum LateOn {
     Layer(Uuid),
     /// The layers beneath an adjustment layer that holds the step.
     Beneath(Uuid),
-    /// The picture after the Finish steps before it.
-    Picture,
 }
 
 impl LateStep {
@@ -149,9 +147,8 @@ fn store_version(store: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The document as far as a late tool step reads it, as JSON: for a
-/// Finish step, everything but the Finish steps from it on and the Export
-/// stage; for an adjustment layer's, the layers beneath it; for a layer's
+/// The document as far as a late tool step reads it, as JSON, without the
+/// Export stage: for an adjustment layer's, the layers beneath it; for a layer's
 /// own step, the inputs and that layer alone with its own steps before the
 /// tool.
 ///
@@ -180,15 +177,7 @@ fn upstream(document: &Document, step: &StepRecord, on: LateOn, paths: bool) -> 
             }
         };
         match on {
-            LateOn::Picture => {
-                if let Some(finish) = stages.get_mut(stage(StageKind::Finish)) {
-                    truncate(&mut finish["steps"]);
-                }
-            }
             LateOn::Beneath(layer) => {
-                if let Some(finish) = stages.get_mut(stage(StageKind::Finish)) {
-                    finish["steps"] = Value::Array(Vec::new());
-                }
                 if let Some(combine) = stages.get_mut(stage(StageKind::Combine))
                     && let Some(layers) = combine["layers"].as_array_mut()
                 {
@@ -205,9 +194,6 @@ fn upstream(document: &Document, step: &StepRecord, on: LateOn, paths: bool) -> 
                 }
             }
             LateOn::Layer(layer) => {
-                if let Some(finish) = stages.get_mut(stage(StageKind::Finish)) {
-                    finish["steps"] = Value::Array(Vec::new());
-                }
                 if let Some(combine) = stages.get_mut(stage(StageKind::Combine))
                     && let Some(layers) = combine["layers"].as_array_mut()
                 {
@@ -490,11 +476,6 @@ fn late_steps_at(
             steps.extend(late);
         }
     }
-    for step in &document.stage(StageKind::Finish).steps {
-        if is_tool_step(step) {
-            steps.extend(make(step, LateOn::Picture, step.kind.name().to_string()));
-        }
-    }
     steps
 }
 
@@ -660,18 +641,6 @@ pub fn render_input(
             }
             .view()
         }
-        LateOn::Picture => {
-            let finish = &document.stage(StageKind::Finish).steps;
-            let at = finish
-                .iter()
-                .position(|other| other.id == step.id)
-                .unwrap_or(0);
-            match at.checked_sub(1) {
-                Some(before) => Place::Finish(finish[before].id),
-                None => Place::Combined,
-            }
-            .view()
-        }
     };
     let rendered = crate::render::render_view(
         document,
@@ -695,7 +664,7 @@ pub fn render_input(
             channels: 1,
             data: image.data.iter().step_by(image.channels).copied().collect(),
         },
-        LateOn::Beneath(_) | LateOn::Picture => seiza_stacking_image::Image {
+        LateOn::Beneath(_) => seiza_stacking_image::Image {
             width,
             height,
             channels: image.channels,
@@ -1048,19 +1017,13 @@ mod tests {
         };
         let before = curves(0.2);
         let before_id = before.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, before)
-            .unwrap();
+        document.add_picture_step(before);
         let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
         let noise_id = noise.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, noise)
-            .unwrap();
+        document.add_picture_step(noise);
         let after = curves(0.5);
         let after_id = after.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, after)
-            .unwrap();
+        document.add_picture_step(after);
         let first = identity(&document, noise_id);
         // A step after it does not change what it ran on.
         document.set_step_settings(after_id, serde_json::json!({ "amount": 0.9 }));
@@ -1115,7 +1078,9 @@ mod tests {
             late[0].words,
             format!("Noise reduction on {}", document.layers()[0].name)
         );
-        assert!(late[1..].iter().all(|step| step.on == LateOn::Picture));
+        assert!(late[1..]
+            .iter()
+            .all(|step| matches!(step.on, LateOn::Beneath(_))));
     }
 
     /// A copy of a document on a server, or on another computer, gives a
@@ -1140,9 +1105,7 @@ mod tests {
             document.add_file_layer("Retouched", file);
             let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
             let id = noise.id;
-            document
-                .insert_step(StageKind::Finish, usize::MAX, noise)
-                .unwrap();
+            document.add_picture_step(noise);
             // Two documents made here differ in their ids; the same ids
             // are given to both so only the file differs.
             (document, id)
@@ -1193,9 +1156,7 @@ mod tests {
         let mut plain = plain;
         let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
         let id = noise.id;
-        plain
-            .insert_step(StageKind::Finish, usize::MAX, noise)
-            .unwrap();
+        plain.add_picture_step(noise);
         let late = late_steps(&plain, Path::new("/nonexistent/picture.pgtiles"))
             .into_iter()
             .find(|late| late.id == id)
@@ -1212,9 +1173,7 @@ mod tests {
         let inputs = ["ha".to_string(), "oiii".to_string()];
         let mut document = crate::scene::flow_document(&inputs);
         let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
-        document
-            .insert_step(StageKind::Finish, usize::MAX, noise)
-            .unwrap();
+        document.add_picture_step(noise);
         let folder = tempfile::tempdir().unwrap();
         let store = folder.path().join("picture.pgtiles");
         let at = |scene: &str, output: &str| {
@@ -1337,9 +1296,7 @@ mod tests {
         let mut document = crate::scene::flow_document(&inputs);
         let noise = tool_step(serde_json::json!({ "provider": "nxt" }));
         let step = noise.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, noise)
-            .unwrap();
+        document.add_picture_step(noise);
         let store = Path::new("/nonexistent/picture.pgtiles");
         let identity = |store: &Path, key: &str| {
             late_steps_with_key(&document, store, key)

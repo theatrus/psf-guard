@@ -90,9 +90,7 @@ impl Studio {
             // With a layer's mask in view, the brush paints that layer's
             // own mask, as it does with the layer selected.
             Row::Layer(id) | Row::LayerMask(id) => self.document.paint_layer_mask(*id, stroke),
-            Row::LayerStep { step, .. } | Row::Finish(step) => {
-                self.document.paint_step_mask(*step, stroke)
-            }
+            Row::LayerStep { step, .. } => self.document.paint_step_mask(*step, stroke),
             Row::InputStep { step, .. } if self.input_step_masks(*step) => {
                 self.document.paint_step_mask(*step, stroke)
             }

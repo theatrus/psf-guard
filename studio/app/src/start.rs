@@ -140,7 +140,6 @@ pub fn row_in(document: &Document, row: &Row) -> bool {
             .any(|own| own.id == *layer && own.steps.iter().any(|own| own.id == *step)),
         Row::Mask(id) => document.masks().iter().any(|mask| mask.id == *id),
         Row::LayerMask(id) => crate::studio_model::LayerMask::of(document, *id).is_some(),
-        Row::Finish(step) => document.step(*step).is_some(),
     }
 }
 

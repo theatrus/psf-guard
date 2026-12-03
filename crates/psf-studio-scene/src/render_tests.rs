@@ -2020,16 +2020,10 @@ fn a_tool_does_not_run_on_an_image_without_the_tool_before_it() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let removal = crate::studio_model::tool_step(json!({ "provider": "sxt" }));
     let removal_id = removal.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, removal)
-        .unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(removal);
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     // This computer has the noise tool, and not the star removal.
     let host = Halving::offering(&[NOISE_MODEL]);
     let late = late_steps(&document, &store);
@@ -2103,13 +2097,9 @@ fn a_tool_does_not_run_on_an_image_without_a_layers_file() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let files = folder.path().join("picture.files");
     let layer = document.add_file_layer("Retouched", layer_file(&files, SIZE, [0.25, 0.5, 0.75]));
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     let host = Halving::offering(&[NOISE_MODEL]);
     let noise = late_steps(&document, &store).pop().unwrap();
 
@@ -2152,13 +2142,9 @@ fn a_tool_stopped_during_its_render_ends_as_stopped() {
     let folder = tempfile::tempdir().unwrap();
     let store = narrowband_store(folder.path());
     let mut document = bare(document(&NARROWBAND));
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     let host = Halving::offering(&[NOISE_MODEL]);
     let noise = late_steps(&document, &store).pop().unwrap();
     let stop = psf_studio_core::tools::host::CancelSignal::new(|| true);
@@ -2177,8 +2163,7 @@ fn a_tool_stopped_during_its_render_ends_as_stopped() {
 }
 
 /// A place whose step, layer, mask or input the document no longer has is
-/// refused: a view of it would draw another picture, such as the final
-/// one for a Finish step that is gone.
+/// refused: a view of it would draw another picture.
 #[test]
 fn a_place_whose_row_is_gone_is_not_rendered() {
     let folder = tempfile::tempdir().unwrap();
@@ -2187,9 +2172,7 @@ fn a_place_whose_row_is_gone_is_not_rendered() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let curves = picture_step("Curves", json!({ "amount": 0.3 }));
     let curves_id = curves.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, curves)
-        .unwrap();
+    let curves_layer = document.add_picture_step(curves);
     let layer = document.layers()[0].id;
     let nowhere = uuid::Uuid::new_v4();
     let draw = |place: &Place| {
@@ -2203,10 +2186,13 @@ fn a_place_whose_row_is_gone_is_not_rendered() {
         )
     };
     // The rows the document has are rendered.
-    assert!(draw(&Place::Finish(curves_id)).is_ok());
+    assert!(draw(&Place::Layer {
+        layer: curves_layer,
+        alone: false
+    })
+    .is_ok());
     assert!(draw(&Place::LayerMask(layer)).is_ok());
     let gone = [
-        (Place::Finish(nowhere), "its step is no longer"),
         (
             Place::Input {
                 channel: "ha".to_string(),
