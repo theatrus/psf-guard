@@ -1654,7 +1654,7 @@ impl Studio {
                 })
                 .tooltip(super::top_bar::tip(
                     "New mask",
-                    "Adds a mask computed from the picture's first input and selects it. Edit its pixel math in the inspector, then choose the mask for a layer under that layer's Mask.",
+                    "Adds a computed mask that no layer uses yet, and selects it. Edit its pixel math in the inspector, then select a layer and choose the mask under Mask, Computed from inputs. To add a mask for one layer directly, select the layer and click New mask for this layer.",
                 ))
             }))
             .into_any_element()];

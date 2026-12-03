@@ -1399,6 +1399,17 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- PSF Studio's mask controls are reorganized. A computed mask's inspector
+  has four numbered groups: **1 · Computed from** (Pixel math, with
+  Inputs and Shape as a shortcut that rewrites it), **2 · Adjust** (Reach
+  and Smoothing), **3 · Touch up by hand** (the strokes painted so far,
+  and whether the brush **Adds** or **Removes**), and **4 · Used by**.
+  A layer's **Mask** section names the three kinds of mask and has
+  **Computed from inputs** and **By brightness** under their own
+  headings. There, **New mask for this layer** adds a computed mask and
+  puts the layer behind it; **New mask** under **Masks** in the left
+  panel adds one that no layer uses yet. The brush buttons were **Brush
+  adds** and **Brush removes**, and the layer's button was **New mask**.
 - In PSF Studio, double-click the picture with the Pan tool to zoom to
   100% at the point you clicked. Double-click again to return to the zoom
   and position you had before. The second window does the same.

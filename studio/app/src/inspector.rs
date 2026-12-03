@@ -662,12 +662,13 @@ impl Studio {
             .collect::<Vec<_>>();
         let first_input = self.document.channels().into_iter().next();
         column()
+            .child(Self::heading("Computed from inputs"))
             .child(Self::field(
-                "Mask",
+                "Use",
                 self.menu("layer-mask", "None", masks, cx),
             ))
             .child(Self::field("", Self::act(
-                "New mask",
+                "New mask for this layer",
                 "layer-mask-new",
                 false,
                 cx,
@@ -681,11 +682,11 @@ impl Studio {
                 },
             )))
             .children(Self::help(
-                "A shared mask follows the signal of one or two inputs. Choosing a third replaces the one chosen first. Several layers can be behind the same mask, or its inverse.",
+                "Use chooses one of the picture's computed masks for this layer. New mask for this layer adds a computed mask, puts this layer behind it, and selects the mask so you can edit its pixel math. To add a mask that no layer uses yet, click New mask under Masks in the left panel. Several layers can use the same mask, or its inverse.",
             ))
             .when(painted || layer.painted_too.is_some(), |pane| {
                 pane.children(Self::help(
-                    "A painted mask stays with a shared mask: the layer shows only where both let it.",
+                    "This layer also has a painted mask. The layer shows only where both masks allow it.",
                 ))
             })
             .when_some(used, |pane, (mask, inverted)| {
@@ -693,7 +694,8 @@ impl Studio {
                     this.document
                         .set_layer_shared_mask(id, Some((mask, inverted)));
                 };
-                pane.child(
+                pane.child(Self::field(
+                    "Shows where",
                     Self::segmented()
                         .child(Self::act(
                             "Strong",
@@ -708,11 +710,46 @@ impl Studio {
                             inverted,
                             cx,
                             move |this| set(this, true),
-                        ))
-                        .child(Self::act("Edit mask", "mask-edit", false, cx, move |this| {
-                            this.selected = Row::Mask(mask)
-                        })),
-                )
+                        )),
+                ))
+                .child(Self::field(
+                    "",
+                    Self::act("Edit mask", "mask-edit", false, cx, move |this| {
+                        this.selected = Row::Mask(mask)
+                    }),
+                ))
+                .children(Self::help(
+                    "Strong shows this layer where the mask is white. Weak uses the inverse, and shows the layer where the mask is black. Edit mask selects the mask, where you can change its pixel math and touch it up.",
+                ))
+            })
+            .child(Self::heading("By brightness"))
+            .child(self.range_block(&layer.mask, cx))
+            .when(
+                matches!(
+                    layer.mask,
+                    Some(MaskRecord::Shared { .. } | MaskRecord::Painted(_))
+                ),
+                |pane| {
+                    pane.child(Self::note(
+                        "Not available while this layer has another mask. Click Remove mask first.",
+                    ))
+                },
+            )
+            .when(layer.mask.is_some(), |pane| {
+                pane.child(Self::act(
+                    "Remove mask",
+                    "layer-unmask",
+                    false,
+                    cx,
+                    move |this| {
+                        if let Some(layer) = this.document.layer_mut(id) {
+                            layer.mask = None;
+                        }
+                    },
+                ))
+                .children(Self::help(
+                    "Remove mask takes this layer out from behind its mask, so the layer applies everywhere. A computed mask stays in the picture for other layers.",
+                ))
             })
     }
 
@@ -1100,7 +1137,7 @@ impl Studio {
         column()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
-                "Computed from inputs at each pixel, smoothed, then touched up by hand. In the mask, white is where a layer behind it shows.",
+                "A mask computed from inputs at each pixel. In the mask, white is where a layer behind it shows. Any layer can use this mask or its inverse.",
             ))
             .child(Self::heading("View"))
             .child(
@@ -1123,21 +1160,12 @@ impl Studio {
             .children(Self::help(
                 "The Selected row and final picture layout shows the mask and the final picture side by side.",
             ))
-            .child(Self::heading("Used by"))
-            .child(div().text_xs().child(if users.is_empty() {
-                "None.".to_string()
-            } else {
-                users.join(", ")
-            }))
-            .child(Self::heading("Pixel math"))
-            .child(self.mask_math_field(id, cx))
-            .child(Self::heading("Inputs"))
-            .child(wrap().children(inputs))
-            .children(Self::help(
-                "The mask reads each input after its own Stretch step, so the mask follows the inputs. If you choose inputs or a shape here, PSF Studio replaces the pixel math with the product of those inputs.",
-            ))
-            .child(Self::heading("Shape"))
-            .child(
+            // 1. What the mask is computed from.
+            .child(Self::heading("1 · Computed from"))
+            .child(Self::field("Pixel math", self.mask_math_field(id, cx)))
+            .child(Self::field("Inputs", wrap().children(inputs)))
+            .child(Self::field(
+                "Shape",
                 Self::segmented()
                     .child(Self::act(
                         "Lift faint",
@@ -1153,15 +1181,17 @@ impl Studio {
                         cx,
                         move |this| set_shape(this, MaskShape::Value),
                     )),
-            )
+            ))
+            .children(Self::help(
+                "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
+            ))
+            // 2. How the computed mask is adjusted.
+            .child(Self::heading("2 · Adjust"))
             .child(self.labelled_slider(
                 format!("Reach {reach:.2}"),
                 SliderId::Reach,
                 (reach.log2() + 2.0) / 4.0,
                 cx,
-            ))
-            .children(Self::help(
-                "Below 1 the mask reaches further into faint signal. Above 1 the mask is limited to strong signal.",
             ))
             .child(self.labelled_slider(
                 format!("Smoothing {smoothing:.1} px"),
@@ -1170,45 +1200,54 @@ impl Studio {
                 cx,
             ))
             .children(Self::help(
-                "Blurs the mask so the inputs' noise does not become speckle in the layers behind it. 0 leaves the mask as computed.",
+                "Reach below 1 extends the mask into faint signal; above 1 limits it to strong signal. Smoothing blurs the mask so that noise in the inputs does not show as speckle in the layers behind it; at 0 the mask is not blurred.",
             ))
-            .child(Self::heading("Touch-ups"))
-            .child(div().text_xs().child(format!(
-                "{}. Paint with the mask brush.",
-                super::panes::counted(touch_ups, "stroke")
-            )))
-            .child(
+            // 3. Strokes painted over the computed mask.
+            .child(Self::heading("3 · Touch up by hand"))
+            .child(Self::field(
+                "Painted",
+                div().text_xs().child(if touch_ups == 0 {
+                    "No strokes yet".to_string()
+                } else {
+                    super::panes::counted(touch_ups, "stroke")
+                }),
+            ))
+            .child(Self::field(
+                "Brush",
                 Self::segmented()
-                    .child(Self::act("Brush adds", "brush-adds", !removes, cx, |this| {
+                    .child(Self::act("Adds", "brush-adds", !removes, cx, |this| {
                         this.brush_removes = false
                     }))
-                    .child(Self::act(
-                        "Brush removes",
-                        "brush-removes",
-                        removes,
-                        cx,
-                        |this| this.brush_removes = true,
-                    ))
-                    .when(touch_ups > 0, |row| {
-                        row.child(Self::act(
-                            "Clear touch-ups",
-                            "mask-clear",
-                            false,
-                            cx,
-                            move |this| {
-                                if let Some(mask) = this.document.mask_mut(id) {
-                                    mask.touch_ups.clear();
-                                }
-                            },
-                        ))
+                    .child(Self::act("Removes", "brush-removes", removes, cx, |this| {
+                        this.brush_removes = true
+                    })),
+            ))
+            .when(touch_ups > 0, |pane| {
+                pane.child(Self::field(
+                    "",
+                    Self::act("Clear touch-ups", "mask-clear", false, cx, move |this| {
+                        if let Some(mask) = this.document.mask_mut(id) {
+                            mask.touch_ups.clear();
+                        }
                     }),
-            )
+                ))
+            })
+            .children(Self::help(
+                "Choose the mask brush in the tool strip and paint on the picture. Adds sets the mask to white under a stroke, so layers behind the mask show there. Removes sets it to black. The strokes apply after Reach and Smoothing.",
+            ))
+            // 4. Which layers the mask limits.
+            .child(Self::heading("4 · Used by"))
+            .child(div().text_xs().child(if users.is_empty() {
+                "No layer yet. Select a layer and choose this mask under Mask, Computed from inputs.".to_string()
+            } else {
+                users.join(", ")
+            }))
             .child(Self::act("Remove mask", "mask-remove", false, cx, move |this| {
                 this.document.remove_mask(id);
                 this.selected = Row::Combined;
             }))
             .children(Self::help(
-                "Removing the mask leaves the layers behind it showing everywhere.",
+                "Remove mask deletes this mask. The layers that used it then show everywhere.",
             ))
             .into_any_element()
     }
@@ -1328,31 +1367,19 @@ impl Studio {
         }
     }
 
-    fn mask_block(&self, layer: &LayerRecord, cx: &mut Context<Self>) -> gpui::Div {
-        let id = layer.id;
+    fn mask_block(&self, layer: &LayerRecord, _: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("Mask"))
             .child(
                 div()
                     .text_xs()
                     .child(mask_words(&self.document, &layer.mask).unwrap_or_else(|| {
-                        "None: it applies everywhere. Paint one with the mask brush.".to_string()
+                        "None: this layer applies everywhere.".to_string()
                     })),
             )
-            .child(self.range_block(&layer.mask, cx))
-            .when(layer.mask.is_some(), |pane| {
-                pane.child(Self::act(
-                    "Remove mask",
-                    "layer-unmask",
-                    false,
-                    cx,
-                    move |this| {
-                        if let Some(layer) = this.document.layer_mut(id) {
-                            layer.mask = None;
-                        }
-                    },
-                ))
-            })
+            .children(Self::help(
+                "A mask limits where this layer applies. There are three kinds. Painted: choose the mask brush in the tool strip and paint on the picture. Computed from inputs: a pixel math mask that several layers can share. By brightness: the layer applies only within a range of brightness.",
+            ))
     }
 
     /// Every input's tools in one table: what runs on each, in order, and
