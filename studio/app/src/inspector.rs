@@ -1092,10 +1092,12 @@ impl Studio {
                     "right" => edit.go(Move::Step(1), shift),
                     "home" => edit.go(Move::Jump(false), shift),
                     "end" => edit.go(Move::Jump(true), shift),
-                    "down" if !offered.is_empty() => {
+                    // The arrows mark another suggestion; with Shift they
+                    // extend the selection, as they do with none listed.
+                    "down" if !offered.is_empty() && !shift => {
                         edit.chosen = (edit.chosen + 1) % offered.len();
                     }
-                    "up" if !offered.is_empty() => {
+                    "up" if !offered.is_empty() && !shift => {
                         edit.chosen = (edit.chosen + offered.len() - 1) % offered.len();
                     }
                     "down" => edit.go(Move::Line(true), shift),

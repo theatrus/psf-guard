@@ -421,6 +421,11 @@ impl Studio {
         if matches!(row, Row::InputStack(_)) {
             self.read_stack_facts();
         }
+        // Pixel math being typed for another row is not applied: it ends
+        // as Esc ends it.
+        if self.selected != row {
+            self.mask_math = None;
+        }
         self.selected = row;
         // A slider value being typed for the row selected before is not
         // applied to this one.
@@ -431,6 +436,16 @@ impl Studio {
             self.tool = Tool::Pan;
         }
         self.refresh_canvas();
+    }
+
+    /// The pixel math being edited, while its editor has the keyboard
+    /// focus.
+    fn math_edit_in_focus(&mut self, window: &Window) -> Option<&mut super::math_editor::MathEdit> {
+        let focused = self
+            .mask_math_focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window));
+        self.mask_math.as_mut().filter(|_| focused)
     }
 
     /// Divides the canvas another way. No pane stays pinned.
@@ -1979,9 +1994,10 @@ impl Render for Studio {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .track_focus(&self.focus)
             // While an expression is being edited, Undo and Redo apply to
-            // its text and the document stays as it is.
-            .on_action(cx.listener(|this, _: &super::Undo, _, cx| {
-                match this.mask_math.as_mut() {
+            // its text and the document stays as it is. An editor without
+            // the keyboard focus is not being edited.
+            .on_action(cx.listener(|this, _: &super::Undo, window, cx| {
+                match this.math_edit_in_focus(window) {
                     Some(edit) => {
                         edit.undo();
                     }
@@ -1989,8 +2005,8 @@ impl Render for Studio {
                 }
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &super::Redo, _, cx| {
-                match this.mask_math.as_mut() {
+            .on_action(cx.listener(|this, _: &super::Redo, window, cx| {
+                match this.math_edit_in_focus(window) {
                     Some(edit) => {
                         edit.redo();
                     }

@@ -888,8 +888,8 @@
   when the display or the canvas cannot show brighter than white, and
   explains that the highlights are clipped on screen and kept in the
   picture and its HDR exports. The HDR button is the word **HDR**.
-- In PSF Studio's layers list, **Combined** and **Final picture** are
-  under a **Picture** heading, apart from the masks.
+- In PSF Studio's layers list, **Final picture** is under a **Picture**
+  heading, apart from the masks.
 - In PSF Studio's layers list, each layer has an eye to show or hide it,
   in place of the words "shown" and "hidden". A right click on a layer
   opens a menu with **Hide** or **Show**, **Move up**, **Move down** and

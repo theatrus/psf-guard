@@ -187,7 +187,8 @@ pub struct SharedMask {
     /// The mask's name, as a person reads it.
     pub name: String,
     /// The inputs whose stretched samples are multiplied, by PSF Guard's
-    /// role names. One or two.
+    /// role names: [`Self::MAX_INPUTS`] at most. The product of more than
+    /// two is drawn as the pixel math that gives the same mask.
     pub inputs: Vec<String>,
     /// The mask as pixel math: an expression of the inputs' stretched
     /// samples, read by `seiza_compose::pixel_math`, whose value from 0 to
