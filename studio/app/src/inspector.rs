@@ -1360,7 +1360,7 @@ impl Studio {
         column()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
-                "A mask computed from inputs at each pixel. White shows a layer that uses this mask, and black hides it. Any layer can use this mask or its inverse.",
+                "A mask computed from inputs at each pixel. White shows the layer, black hides it. Any layer can use this mask or its inverse.",
             ))
             .child(Self::heading("View"))
             .child(

@@ -518,16 +518,19 @@ impl Place {
                 after: Some(step),
             } => format!("{} · alone · after {}", layer_name(layer), step_name(step)),
             Place::Mask(mask) => format!(
-                "Mask: {} · white shows a layer, black hides it",
+                "Mask: {}",
                 document
                     .mask(*mask)
                     .map_or("a mask that is gone", |mask| mask.name.as_str())
             ),
-            // The label says whose mask it is and what the gray stands
-            // for. What the mask is made of is on its row and in its
+            // The label says whose mask it is, and why when the mask is one
+            // flat value. What the mask is made of is on its row and in its
             // controls: the label has one line beside the next pane's.
             Place::LayerMask(layer) => match super::LayerMask::of(document, *layer) {
-                Some(mask) => format!("Mask: {} · {}", mask.title(), mask.legend()),
+                Some(mask) => match mask.legend() {
+                    Some(legend) => format!("Mask: {} · {legend}", mask.title()),
+                    None => format!("Mask: {}", mask.title()),
+                },
                 None => format!(
                     "Mask: {} has none · it applies everywhere",
                     layer_name(layer)

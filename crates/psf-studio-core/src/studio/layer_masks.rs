@@ -190,19 +190,19 @@ impl LayerMask {
         words
     }
 
-    /// How to read the gray picture of this mask, for a pane's label: what
-    /// white stands for, or that the picture is one flat value and why.
-    pub fn legend(&self) -> String {
+    /// Why the gray picture of this mask is one flat value, for a pane's
+    /// label. `None` for a mask that varies: its label has no legend.
+    pub fn legend(&self) -> Option<String> {
         match &self.clip {
-            Some(clip) if clip.hidden => format!(
+            Some(clip) if clip.hidden => Some(format!(
                 "{} is hidden, so {} does not show",
                 clip.base_name, self.layer_name
-            ),
-            Some(clip) if clip.parts.is_empty() && self.own.is_empty() => format!(
+            )),
+            Some(clip) if clip.parts.is_empty() && self.own.is_empty() => Some(format!(
                 "{} has no mask, so {} applies everywhere",
                 clip.base_name, self.layer_name
-            ),
-            _ => "white shows the layer, black hides it".to_string(),
+            )),
+            _ => None,
         }
     }
 }
