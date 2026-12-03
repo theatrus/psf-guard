@@ -3564,8 +3564,11 @@ its adjustment.
 
 An expression can have several lines: Shift-Return starts one, and the
 parser ends a named part at the end of its line as at a semicolon
-(`tokens` marks a token that follows a line break). Not built: placing
-the cursor or selecting with the mouse, and undo within the editor.
+(`tokens` marks a token that follows a line break). The field draws each
+character as its own element, so a press on one moves the cursor to
+before it (`MathEdit::place`), and a press past the end of a line moves
+the cursor to that line's end. Not built: selecting with the mouse, and
+undo within the editor.
 
 **Removing what is in use (2026-12-02).** The user asked that removing
 something other layers use "should warn you and ask for acknowledgement".

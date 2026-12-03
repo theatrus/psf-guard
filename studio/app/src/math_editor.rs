@@ -153,6 +153,13 @@ impl MathEdit {
         self.chosen = 0;
     }
 
+    /// Puts the cursor before the character at `at`, counted from 0, or at
+    /// the end of the text when `at` is past it.
+    pub fn place(&mut self, at: usize) {
+        self.cursor = at.min(self.text.len());
+        self.chosen = 0;
+    }
+
     /// Moves the cursor to the start of the text, or to its end.
     pub fn jump(&mut self, to_end: bool) {
         self.cursor = if to_end { self.text.len() } else { 0 };
@@ -427,6 +434,17 @@ mod tests {
         assert_eq!(edit.text(), "~t + * ");
         edit.backspace(true);
         assert_eq!(edit.text(), "~t + ");
+    }
+
+    #[test]
+    fn the_cursor_is_placed_at_a_character() {
+        let mut edit = MathEdit::new(step(), "t * 2");
+        edit.place(2);
+        edit.insert("+ 1 ");
+        assert_eq!(edit.text(), "t + 1 * 2");
+        edit.place(99);
+        edit.insert("!");
+        assert_eq!(edit.text(), "t + 1 * 2!");
     }
 
     #[test]

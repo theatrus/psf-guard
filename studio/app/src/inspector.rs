@@ -869,6 +869,32 @@ impl Studio {
         )
     }
 
+    /// The press handler for the character at `at` of the expression
+    /// `field`. A press moves the cursor to before that character. When
+    /// the expression is not being edited, the press starts an edit of
+    /// `source` first.
+    fn math_press(field: MathField, source: String, at: usize, cx: &mut Context<Self>) -> Press {
+        Box::new(
+            cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
+                match this.mask_math.as_mut().filter(|edit| edit.field == field) {
+                    Some(edit) => edit.place(at),
+                    None => {
+                        let mut edit = super::math_editor::MathEdit::new(field, &source);
+                        edit.place(at);
+                        this.mask_math = Some(edit);
+                    }
+                }
+                let focus = this
+                    .mask_math_focus
+                    .get_or_insert_with(|| cx.focus_handle())
+                    .clone();
+                focus.focus(window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+    }
+
     /// Pixel math a person reads and changes: `written`, which a click
     /// turns into an editor. The text is colored by what each part is, the
     /// arrow keys move in it, and the name being typed is offered in full:
@@ -895,23 +921,49 @@ impl Studio {
             Shown::Named | Shown::Space | Shown::Cursor => super::panes::TEXT,
         };
         // The text in its colors, wrapping between its parts.
-        let colored = |edit: &MathEdit, cursor: bool| {
+        // The text in its colors, a row for each line. Each character is a
+        // part of its own, so a press on one puts the cursor before it, and
+        // a press past the end of a line puts the cursor at the line's end.
+        // A press on an expression that is not being edited starts the edit
+        // with the cursor there.
+        let source = written.clone();
+        let colored = |edit: &MathEdit, cursor: bool, cx: &mut Context<Self>| {
+            let press =
+                |at: usize, cx: &mut Context<Self>| Self::math_press(field, source.clone(), at, cx);
             let mut rows = div().flex().flex_col().text_xs();
+            // The place in the text of the next character drawn.
+            let mut at = 0;
             for stretches in edit.lines(&inputs) {
                 // A line with nothing on it keeps its height.
                 let mut line = div().flex().flex_wrap().min_h(px(15.0));
                 for (text, kind) in stretches {
-                    line = match kind {
-                        Shown::Cursor if cursor => {
-                            line.child(div().w(px(1.0)).h(px(13.0)).bg(rgb(super::panes::TEXT)))
+                    if kind == Shown::Cursor {
+                        if cursor {
+                            line = line
+                                .child(div().w(px(1.0)).h(px(13.0)).bg(rgb(super::panes::TEXT)));
                         }
-                        Shown::Cursor => line,
+                        continue;
+                    }
+                    for character in text.chars() {
                         // A space keeps its width in a row of parts.
-                        Shown::Space => line.child(div().child(text.replace(' ', "\u{a0}"))),
-                        kind => line.child(div().text_color(rgb(color(kind))).child(text)),
-                    };
+                        let drawn = if character == ' ' {
+                            "\u{a0}".to_string()
+                        } else {
+                            character.to_string()
+                        };
+                        line = line.child(
+                            div()
+                                .text_color(rgb(color(kind)))
+                                .child(drawn)
+                                .on_mouse_down(gpui::MouseButton::Left, press(at, cx)),
+                        );
+                        at += 1;
+                    }
                 }
-                rows = rows.child(line);
+                // Past the line's last character: its end.
+                rows = rows.child(line.on_mouse_down(gpui::MouseButton::Left, press(at, cx)));
+                // The line break.
+                at += 1;
             }
             rows
         };
@@ -926,7 +978,7 @@ impl Studio {
                         .rounded_sm()
                         .bg(rgb(super::panes::CONTROL))
                         .cursor_text()
-                        .child(colored(&shown, false))
+                        .child(colored(&shown, false, cx))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let focus = this
                                 .mask_math_focus
@@ -953,7 +1005,7 @@ impl Studio {
             .border_1()
             .border_color(rgb(super::panes::SELECTED))
             .cursor_text()
-            .child(colored(&edit, true));
+            .child(colored(&edit, true, cx));
         if let Some(focus) = &self.mask_math_focus {
             editing = editing.track_focus(focus);
         }
@@ -1077,7 +1129,7 @@ impl Studio {
                     .child(problem)
             }))
             .child(Self::note(
-                "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion.".to_string(),
+                "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion. Click in the text to move the cursor.".to_string(),
             ))
             .children(help.and_then(Self::help))
     }
@@ -2476,3 +2528,6 @@ fn exposure_words(seconds: f64) -> String {
         format!("{rest} s")
     }
 }
+
+/// What a press of the mouse on part of an expression does.
+type Press = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App)>;

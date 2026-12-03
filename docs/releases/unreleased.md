@@ -1463,8 +1463,10 @@
   the functions and inputs that start with it, each with a short
   description. Press Tab to accept the highlighted suggestion, the up and
   down arrows to highlight another, or click any suggestion. Press Return
-  to apply the expression, or Esc to cancel. The mouse
-  does not place the cursor or select text yet.
+  to apply the expression, or Esc to cancel. Click in the
+  expression to move the cursor there; a click on an expression that is
+  not being edited starts the edit at that place. Selecting text with
+  the mouse is not available yet.
 - A Pixel math layer has **Templates**: expressions to start from, most of
   them what another adjustment does, written out so you can change the
   numbers. They are Exposure, Midtones, Contrast curve, Saturation, White
