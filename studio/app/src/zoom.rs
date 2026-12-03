@@ -27,6 +27,10 @@ pub(super) enum Fitted {
 pub(super) enum ZoomKey {
     /// Between the fitted view and the zoom chosen last.
     Toggle,
+    /// The whole picture in its pane.
+    Fit,
+    /// The pane filled with the picture.
+    Fill,
     /// One pixel of the picture on one pixel of the screen.
     Hundred,
     In,
@@ -51,6 +55,10 @@ pub(super) fn zoom_key(keystroke: &Keystroke) -> Option<ZoomKey> {
         "z" if !command && !modifiers.alt && !modifiers.shift => Some(ZoomKey::Toggle),
         // Option-0 types "º" on a Mac's keyboard.
         "0" | "º" if command && modifiers.alt => Some(ZoomKey::Hundred),
+        "1" if command && !modifiers.alt && !modifiers.shift => Some(ZoomKey::Hundred),
+        // Shift-0 types ")".
+        "0" | ")" if command && modifiers.shift => Some(ZoomKey::Fill),
+        "0" if command => Some(ZoomKey::Fit),
         "=" | "+" if command => Some(ZoomKey::In),
         "-" if command => Some(ZoomKey::Out),
         _ => None,
@@ -157,6 +165,8 @@ impl Studio {
         };
         match key {
             ZoomKey::Toggle => self.toggle_zoom(),
+            ZoomKey::Fit => self.zoom_fit(),
+            ZoomKey::Fill => self.zoom_fill(),
             ZoomKey::Hundred => self.zoom_to(1.0),
             ZoomKey::In | ZoomKey::Out => {
                 let now = self.canvas.read(|shared| shared.canvas.view.zoom);
@@ -187,7 +197,11 @@ mod tests {
         assert_eq!(zoom_key(&key("shift-z")), None);
         assert_eq!(zoom_key(&key("cmd-alt-0")), Some(ZoomKey::Hundred));
         assert_eq!(zoom_key(&key("ctrl-alt-0")), Some(ZoomKey::Hundred));
-        assert_eq!(zoom_key(&key("cmd-0")), None);
+        // Fit, Fill and 100% as Photoshop has them.
+        assert_eq!(zoom_key(&key("cmd-0")), Some(ZoomKey::Fit));
+        assert_eq!(zoom_key(&key("cmd-shift-0")), Some(ZoomKey::Fill));
+        assert_eq!(zoom_key(&key("cmd-1")), Some(ZoomKey::Hundred));
+        assert_eq!(zoom_key(&key("1")), None);
         assert_eq!(zoom_key(&key("cmd-=")), Some(ZoomKey::In));
         assert_eq!(zoom_key(&key("cmd--")), Some(ZoomKey::Out));
         assert_eq!(zoom_key(&key("-")), None);

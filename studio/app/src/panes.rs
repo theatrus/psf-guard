@@ -2065,7 +2065,7 @@ impl Render for Studio {
                     || this.press_brush_key(&event.keystroke)
                     || this.press_zoom_key(&event.keystroke)
                     || this.press_space(&event.keystroke)
-                    || this.press_shortcut(&event.keystroke, window)
+                    || this.press_shortcut(&event.keystroke, window, cx)
                 {
                     this.follow_second_wanted(cx);
                     cx.stop_propagation();

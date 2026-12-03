@@ -77,6 +77,14 @@ impl Render for Tip {
     }
 }
 
+/// The key that goes with a letter in a shortcut, as a tooltip writes it:
+/// `Command-` on a Mac and `Ctrl+` elsewhere.
+pub(super) const COMMAND: &str = if cfg!(target_os = "macos") {
+    "Command-"
+} else {
+    "Ctrl+"
+};
+
 /// A tooltip with a control's name and what it does.
 pub(super) fn tip(
     name: impl Into<SharedString>,
@@ -185,23 +193,23 @@ pub(super) fn layout_words(split: Split) -> (&'static str, &'static str) {
     match split {
         Split::WithPicture => (
             split.name(),
-            "Two panes. Left: the picture as the selected row leaves it. Right: the final picture, with every step. With the final picture selected there is one pane.",
+            "Two panes. Left: the picture as the selected row leaves it. Right: the final picture, with every step. With the final picture selected there is one pane. Press D.",
         ),
         Split::BeforeAndAfter => (
             split.name(),
-            "Three panes. Left: the picture one row before the selected row, without what the row does. Middle: the picture as the selected row leaves it. Right: the final picture.",
+            "Three panes. Left: the picture one row before the selected row, without what the row does. Middle: the picture as the selected row leaves it. Right: the final picture. Press Y; press it again to go back.",
         ),
         Split::Wipe => (
             split.name(),
-            "One pane with a divider to drag. Left of it: the picture one row before the selected row. Right of it: the picture as the selected row leaves it.",
+            "One pane with a divider to drag. Left of it: the picture one row before the selected row. Right of it: the picture as the selected row leaves it. Press \\; press it again to go back.",
         ),
         Split::One => (
             split.name(),
-            "One pane: the picture as the selected row leaves it.",
+            "One pane: the picture as the selected row leaves it. Press E.",
         ),
         Split::Final => (
             split.name(),
-            "One pane: the final picture, with every step. The pane does not follow the selected row.",
+            "One pane: the final picture, with every step. The pane does not follow the selected row. Press P.",
         ),
     }
 }
@@ -366,7 +374,7 @@ impl Studio {
             icons::HELP,
             Look::Toggle(Self::help_shown()),
             "Help",
-            "Shows a sentence under each control that says what it does.",
+            "Shows a sentence under each control that says what it does. Press ? or F1.",
             cx,
             |_| Self::toggle_help(),
         )
@@ -380,7 +388,7 @@ impl Studio {
             icons::SETTINGS,
             Look::Toggle(shown),
             "Settings",
-            "Shows the catalogs and models Studio reads for color calibration, plate solving, the Seiza noise model and the Seiza sharpen model: where each is, and how to install one that is missing. A second click shows the picture again.",
+            format!("Shows the catalogs and models Studio reads for color calibration, plate solving, the Seiza noise model and the Seiza sharpen model: where each is, and how to install one that is missing. A second click shows the picture again. {COMMAND}comma."),
             cx,
             move |this| this.show_settings(!shown),
         )
@@ -480,7 +488,7 @@ impl Studio {
                 icons::OPEN,
                 Look::Toggle(self.start_shown() && !self.settings_shown()),
                 "Open",
-                "Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again.",
+                format!("Shows the start page: the pictures Studio keeps, a new picture from stack files, and a target from a PSF Guard server. A second click shows the picture again. {COMMAND}O."),
             )
                 .on_click(cx.listener(|this, _, _, cx| {
                     // From Settings, Open goes to the start page.
@@ -496,7 +504,7 @@ impl Studio {
                 icons::SERVER,
                 Look::Toggle(self.servers.open),
                 "PSF Guard",
-                "Shows the PSF Guard servers Studio is connected to, with their targets and the pictures saved on them.",
+                format!("Shows the PSF Guard servers Studio is connected to, with their targets and the pictures saved on them. Shift-{COMMAND}O."),
             )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.toggle_server_panel(window, cx);
@@ -581,7 +589,7 @@ impl Studio {
                     icons::ZOOM_FIT,
                     Look::Mode(fit),
                     "Fit",
-                    "Shows the whole picture in its pane. Press Z to switch between this and the zoom you chose last.",
+                    format!("Shows the whole picture in its pane. {COMMAND}0. Press Z to switch between this and the zoom you chose last."),
                     cx,
                     |this| this.zoom_fit(),
                 ))
@@ -590,7 +598,7 @@ impl Studio {
                     icons::ZOOM_FILL,
                     Look::Mode(fill),
                     "Fill",
-                    "Fills the pane with the picture: its longer side runs past the pane's edges. Press Z to switch between this and the zoom you chose last.",
+                    format!("Fills the pane with the picture: its longer side runs past the pane's edges. Shift-{COMMAND}0. Press Z to switch between this and the zoom you chose last."),
                     cx,
                     |this| this.zoom_fill(),
                 ))
@@ -599,7 +607,7 @@ impl Studio {
                     icons::ZOOM_ACTUAL,
                     Look::Mode(hundred),
                     "100%",
-                    "Draws one pixel of the picture on one pixel of the screen. Command-Option-0. Command-= zooms in and Command-minus zooms out.",
+                    format!("Draws one pixel of the picture on one pixel of the screen. {COMMAND}1. {COMMAND}= zooms in and {COMMAND}minus zooms out."),
                     cx,
                     |this| this.zoom_to(1.0),
                 ))
@@ -612,7 +620,7 @@ impl Studio {
                 icons::SECOND_WINDOW,
                 Look::Toggle(self.second.open()),
                 "Second window",
-                "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. F11.",
+                "Opens another window with the picture and nothing else, to put on a second display. A bar in that window chooses what it shows: the row selected here, the final picture, or what it shows now, pinned. A second click closes it. Press F11.",
             )
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.second.open() {
@@ -631,7 +639,7 @@ impl Studio {
                 icons::STRETCH,
                 Look::Toggle(self.view_stretch_open),
                 "View stretch",
-                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture.",
+                "Opens a panel under this button with the stretch the panes use to draw a row that is not stretched yet. It changes how such rows are shown and is not saved with the picture. Press S.",
                 cx,
                 |this| this.view_stretch_open = !this.view_stretch_open,
             )
@@ -649,7 +657,7 @@ impl Studio {
                 icons::HDR,
                 Look::Toggle(self.document.headroom.is_some()),
                 "HDR",
-                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white.",
+                "Makes the picture HDR: its brightest parts go above white on a display that can show them, by the number of stops beside this button. Off, the picture ends at white. Press H.",
                 cx,
                 |this| {
                     let on = this.document.headroom.is_none();
@@ -687,7 +695,7 @@ impl Studio {
                         "headroom-less",
                         "−",
                         "Less headroom",
-                        "Lowers how far above white the picture reaches, by half a stop.",
+                        "Lowers how far above white the picture reaches, by half a stop. Press comma.",
                         cx,
                         |this| this.step_headroom(-0.5),
                     ))
@@ -700,7 +708,7 @@ impl Studio {
                         "headroom-more",
                         "+",
                         "More headroom",
-                        "Raises how far above white the picture reaches, by half a stop.",
+                        "Raises how far above white the picture reaches, by half a stop. Press period.",
                         cx,
                         |this| this.step_headroom(0.5),
                     ))
@@ -716,7 +724,7 @@ impl Studio {
                 icons::CLIPPING,
                 Look::Toggle(self.canvas.read(|shared| shared.canvas.show_clipping)),
                 "Clipping",
-                "Draws the picture gray, with pixels clipped to white in red and pixels clipped to black in blue.",
+                "Draws the picture gray, with pixels clipped to white in red and pixels clipped to black in blue. Press J.",
                 cx,
                 |this| {
                     this.canvas.edit(|canvas| {
@@ -735,7 +743,7 @@ impl Studio {
                     icons::HDR_RANGE,
                     Look::Toggle(self.canvas.read(|shared| shared.canvas.show_hdr_range)),
                     "In HDR range",
-                    "Draws the picture gray, with pixels brighter than SDR white in color: amber just above white, through to magenta at the brightest value the headroom allows.",
+                    "Draws the picture gray, with pixels brighter than SDR white in color: amber just above white, through to magenta at the brightest value the headroom allows. Press Shift-J.",
                     cx,
                     |this| {
                         this.canvas.edit(|canvas| {
@@ -753,7 +761,7 @@ impl Studio {
                 icons::LOUPE,
                 Look::Toggle(self.loupe_on),
                 "Loupe",
-                "Shows the picture's own pixels around the pointer, enlarged, with the red, green and blue of the pixel under it.",
+                "Shows the picture's own pixels around the pointer, enlarged, with the red, green and blue of the pixel under it. Press L.",
                 cx,
                 |this| this.set_loupe(!this.loupe_on),
             )

@@ -7,10 +7,16 @@
 //! | V, R, Q, K, M | The Pan, Crop, Heal, mask Brush and Gradient tools |
 //! | Space, held | Pans with any tool in hand |
 //! | J | Shows or hides clipping |
+//! | Shift-J | Shows or hides what is in HDR range |
 //! | L | The loupe |
 //! | H | HDR on or off |
+//! | , and . | Less and more headroom |
+//! | D | The selected row beside the final picture |
 //! | \ | The wipe between before and the selected row |
 //! | Y | Before, the selected row and the picture, side by side |
+//! | E | The selected row alone |
+//! | P | The final picture alone |
+//! | S | Opens or closes the view stretch |
 //! | Tab | Hides or shows the tree and the inspector |
 //! | F | Full screen |
 //! | F11 | Opens or closes the second window |
@@ -18,21 +24,41 @@
 //! | Up, Down | Selects the row above or below in the tree |
 //! | Delete | Removes the selected step |
 //! | Command-' | Save as a variant |
+//! | Command-O | The start page |
+//! | Shift-Command-O | The PSF Guard servers |
+//! | Command-, | Settings |
+//! | ? or F1 | Help |
+//!
+//! The zoom's keys are in `zoom.rs` and the brush's in `brush.rs`.
 //!
 //! Lightroom's L is Lights Out and its H hides pins; PSF Studio has
 //! neither, so those two letters are its own.
 
 use super::{Studio, Tool};
 use crate::studio_model::{tree_rows, Row, Split};
-use gpui::{Keystroke, Window};
+use gpui::{Context, Keystroke, Window};
 
 /// What a shortcut does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Shortcut {
     Tool(Tool),
     Clipping,
+    /// What of an HDR picture is brighter than white.
+    HdrRange,
     Loupe,
     Hdr,
+    /// Half a stop less (`false`) or more headroom.
+    Headroom(bool),
+    /// A pane layout, chosen outright.
+    Layout(Split),
+    /// Opens the view stretch's panel, or closes it.
+    ViewStretch,
+    /// Shows the start page, or the picture again.
+    Open,
+    /// Opens the PSF Guard servers' panel, or closes it.
+    Servers,
+    Settings,
+    Help,
     /// The wipe between before and the selected row, or back.
     Wipe,
     /// Before, the selected row and the picture, or back.
@@ -57,11 +83,22 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
     if command {
         return match key {
             "'" if !modifiers.alt && !modifiers.shift => Some(Shortcut::Variant),
+            "o" if !modifiers.alt && modifiers.shift => Some(Shortcut::Servers),
+            "o" if !modifiers.alt => Some(Shortcut::Open),
+            "," if !modifiers.alt && !modifiers.shift => Some(Shortcut::Settings),
             _ => None,
         };
     }
-    if modifiers.alt || modifiers.shift || modifiers.function {
+    if modifiers.alt || modifiers.function {
         return None;
+    }
+    if modifiers.shift {
+        return match key {
+            "j" => Some(Shortcut::HdrRange),
+            // Shift-/ is the question mark.
+            "/" | "?" => Some(Shortcut::Help),
+            _ => None,
+        };
     }
     Some(match key {
         "v" => Shortcut::Tool(Tool::Pan),
@@ -72,6 +109,13 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
         "j" => Shortcut::Clipping,
         "l" => Shortcut::Loupe,
         "h" => Shortcut::Hdr,
+        "," => Shortcut::Headroom(false),
+        "." => Shortcut::Headroom(true),
+        "d" => Shortcut::Layout(Split::WithPicture),
+        "e" => Shortcut::Layout(Split::One),
+        "p" => Shortcut::Layout(Split::Final),
+        "s" => Shortcut::ViewStretch,
+        "?" | "f1" => Shortcut::Help,
         "\\" => Shortcut::Wipe,
         "y" => Shortcut::SideBySide,
         "tab" => Shortcut::Panels,
@@ -91,11 +135,55 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
 impl Studio {
     /// Does what a shortcut asks. Returns whether the keystroke was one
     /// that did something, so the key goes no further.
-    pub(super) fn press_shortcut(&mut self, keystroke: &Keystroke, window: &mut Window) -> bool {
+    pub(super) fn press_shortcut(
+        &mut self,
+        keystroke: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(shortcut) = shortcut(keystroke) else {
             return false;
         };
+        // With no picture open, only the keys of the controls the bar
+        // still shows do anything.
+        let always = matches!(
+            shortcut,
+            Shortcut::Open
+                | Shortcut::Servers
+                | Shortcut::Settings
+                | Shortcut::Help
+                | Shortcut::FullScreen
+        );
+        if !always && !self.has_picture() {
+            return false;
+        }
         match shortcut {
+            Shortcut::HdrRange => {
+                if self.document.headroom.is_none() {
+                    self.say("Turn HDR on to see what is in HDR range.");
+                    return true;
+                }
+                self.canvas.edit(|canvas| {
+                    canvas.show_hdr_range = !canvas.show_hdr_range;
+                    canvas.show_clipping = false;
+                });
+            }
+            Shortcut::Headroom(more) => {
+                if self.document.headroom.is_none() {
+                    return false;
+                }
+                self.step_headroom(if more { 0.5 } else { -0.5 });
+            }
+            Shortcut::Layout(split) => self.set_split(split),
+            Shortcut::ViewStretch => self.view_stretch_open = !self.view_stretch_open,
+            Shortcut::Open => {
+                // From Settings, Open goes to the start page.
+                let shown = self.start_shown() && !self.settings_shown();
+                self.show_start(!shown);
+            }
+            Shortcut::Servers => self.toggle_server_panel(window, cx),
+            Shortcut::Settings => self.show_settings(!self.settings_shown()),
+            Shortcut::Help => Self::toggle_help(),
             Shortcut::Tool(tool) => match self.tool_unavailable(tool) {
                 Some(why) => self.say(why),
                 None => self.pick_tool(tool),
@@ -228,6 +316,27 @@ mod tests {
         assert_eq!(key("tab"), Some(Shortcut::Panels));
         assert_eq!(key("f"), Some(Shortcut::FullScreen));
         assert_eq!(key("f11"), Some(Shortcut::SecondWindow));
+    }
+
+    #[test]
+    fn every_top_bar_control_has_a_key() {
+        assert_eq!(key("cmd-o"), Some(Shortcut::Open));
+        assert_eq!(key("cmd-shift-o"), Some(Shortcut::Servers));
+        assert_eq!(key("cmd-,"), Some(Shortcut::Settings));
+        assert_eq!(key("shift-/"), Some(Shortcut::Help));
+        assert_eq!(key("f1"), Some(Shortcut::Help));
+        assert_eq!(key("d"), Some(Shortcut::Layout(Split::WithPicture)));
+        assert_eq!(key("e"), Some(Shortcut::Layout(Split::One)));
+        assert_eq!(key("p"), Some(Shortcut::Layout(Split::Final)));
+        assert_eq!(key("s"), Some(Shortcut::ViewStretch));
+        assert_eq!(key("h"), Some(Shortcut::Hdr));
+        assert_eq!(key(","), Some(Shortcut::Headroom(false)));
+        assert_eq!(key("."), Some(Shortcut::Headroom(true)));
+        assert_eq!(key("shift-j"), Some(Shortcut::HdrRange));
+        assert_eq!(key("l"), Some(Shortcut::Loupe));
+        // Command-S and Command-P are not the view's keys.
+        assert_eq!(key("cmd-s"), None);
+        assert_eq!(key("cmd-p"), None);
     }
 
     #[test]

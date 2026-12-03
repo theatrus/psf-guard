@@ -167,8 +167,14 @@
   | **V**, **R**, **Q**, **K**, **M** | Picks the Pan, Crop, Heal, Mask brush or Gradient tool |
   | **Space**, held | Pans with any tool in hand; the tool comes back when you let go |
   | **J** | Shows or hides clipping |
+  | **Shift-J** | With HDR on, shows or hides which pixels are brighter than SDR white |
   | **L** | Turns the loupe on or off |
   | **H** | Turns HDR on or off |
+  | **,** and **.** | With HDR on, lowers or raises the headroom by half a stop |
+  | **D** | Shows the selected row beside the final picture |
+  | **E** | Shows the selected row alone |
+  | **P** | Shows the final picture alone |
+  | **S** | Opens or closes the view stretch |
   | **\\** | Switches to the wipe between before and the selected row; press again to go back |
   | **Y** | Shows before, the selected row and the picture side by side; press again to go back |
   | **Tab** | Hides or shows the tree and the inspector |
@@ -178,6 +184,14 @@
   | **Up**, **Down** | Selects the row above or below in the tree |
   | **Delete** | Removes the selected step. A layer or an input is removed only with **Remove** |
   | **Command-'** | Saves the picture as a variant |
+  | **Command-0**, **Shift-Command-0**, **Command-1** | Zooms to Fit, Fill or 100% |
+  | **Command-O** | Shows the start page; press again to show the picture |
+  | **Shift-Command-O** | Opens or closes the list of PSF Guard servers |
+  | **Command-,** | Opens or closes Settings |
+  | **?** or **F1** | Turns Help on or off |
+
+  On Windows and Linux, use **Ctrl** in place of **Command**. Each top bar
+  button's tooltip shows its key.
 
 - PSF Studio's loupe shows the pixels under the pointer sooner, and the
   activity mark in the top bar no longer flickers as the loupe moves: it

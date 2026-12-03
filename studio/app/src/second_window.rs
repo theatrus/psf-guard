@@ -674,6 +674,14 @@ impl Render for SecondWindow {
                         });
                         true
                     }
+                    Some(super::zoom::ZoomKey::Fit) => {
+                        this.edit(|canvas| canvas.fit());
+                        true
+                    }
+                    Some(super::zoom::ZoomKey::Fill) => {
+                        this.edit(|canvas| canvas.fill());
+                        true
+                    }
                     Some(super::zoom::ZoomKey::Hundred) => {
                         this.edit(|canvas| canvas.view.zoom = canvas.allowed_zoom(1.0));
                         true
