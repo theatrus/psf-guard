@@ -193,23 +193,23 @@ pub(super) fn layout_words(split: Split) -> (&'static str, &'static str) {
     match split {
         Split::WithPicture => (
             split.name(),
-            "Two panes. Left: the picture as the selected row leaves it. Right: the final picture, with every step. With the final picture selected there is one pane. Press D.",
+            "Two panes. Left: the picture after the selected row. Right: the final picture. Press D.",
         ),
         Split::BeforeAndAfter => (
             split.name(),
-            "Three panes. Left: the picture one row before the selected row, without what the row does. Middle: the picture as the selected row leaves it. Right: the final picture. Press Y; press it again to go back.",
+            "Three panes. Left: the picture before the selected row. Middle: the picture after it. Right: the final picture. Press Y; press it again to go back.",
         ),
         Split::Wipe => (
             split.name(),
-            "One pane with a divider to drag. Left of it: the picture one row before the selected row. Right of it: the picture as the selected row leaves it. Press \\; press it again to go back.",
+            "One pane with a divider to drag. Left: the picture before the selected row. Right: the picture after it. Press \\; press it again to go back.",
         ),
         Split::One => (
             split.name(),
-            "One pane: the picture as the selected row leaves it. Press E.",
+            "One pane: the picture after the selected row. Press E.",
         ),
         Split::Final => (
             split.name(),
-            "One pane: the final picture, with every step. The pane does not follow the selected row. Press P.",
+            "One pane: the final picture. It stays when you select another row. Press P.",
         ),
     }
 }

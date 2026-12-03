@@ -2252,7 +2252,7 @@ impl Studio {
                         format!("the layer {} only", layer.name)
                     }
                     Some(layer) if layer.source.is_adjustment() => format!(
-                        "the picture as {} leaves it, as a Heal layer right above it",
+                        "the picture after {}, as a Heal layer right above it",
                         layer.name
                     ),
                     _ => "nothing: a group has no pixels to heal".to_string(),

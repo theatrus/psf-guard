@@ -863,8 +863,8 @@
   such as HDR, Clipping and the Loupe are lit while they are on.
 - The pane layouts in PSF Studio say what they show. Their tooltips name
   each pane: for example, **Before, selected row and final picture** shows
-  the picture one row before the selected row, the picture as the selected
-  row leaves it, and the final picture. They were With final, Before,
+  the picture before the selected row, the picture after it, and the final
+  picture. They were With final, Before,
   after, final, Wipe and Single.
 - PSF Studio's tools (Pan, Mask brush, Heal, Crop, Protect) are a strip of
   icons at the canvas's left edge. A tool that cannot be used with the
