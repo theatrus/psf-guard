@@ -1658,6 +1658,40 @@ impl Studio {
                 ))
             }))
             .into_any_element()];
+        // A layer's mask row, at `indent`, with `words` after its name.
+        let layer_row = |index: usize,
+                         mask: &crate::studio_model::LayerMask,
+                         indent: f32,
+                         words: String,
+                         cx: &mut Context<Self>| {
+            // A clipped layer is marked as the stack marks a row that
+            // belongs to the row beneath it.
+            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
+            self.tree_row(
+                ("layer-mask", index),
+                Row::LayerMask(mask.layer),
+                indent,
+                cx,
+            )
+            .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
+            .child(Self::named(mask.title(), words))
+            .into_any_element()
+        };
+        // The computed mask each layer is behind, and whether the layer
+        // uses its inverse.
+        let uses = |layer: Uuid| {
+            self.document
+                .layers()
+                .iter()
+                .find(|other| other.id == layer)
+                .and_then(|other| match &other.mask {
+                    Some(crate::studio_model::MaskRecord::Shared { mask, inverted }) => {
+                        Some((*mask, *inverted))
+                    }
+                    _ => None,
+                })
+        };
+        let mut nested: Vec<usize> = Vec::new();
         for (index, mask) in masks.iter().enumerate() {
             if !listed.contains(&&Row::Mask(mask.id)) {
                 continue;
@@ -1675,20 +1709,29 @@ impl Studio {
                     .child(Self::named(mask.name.clone(), words.join(" · ")))
                     .into_any_element(),
             );
+            // The layers behind this mask, under it: each is this mask or
+            // its inverse, not a mask of its own.
+            for (at, layer_mask) in limited.iter().enumerate() {
+                let Some((used, inverted)) = uses(layer_mask.layer) else {
+                    continue;
+                };
+                if used != mask.id || !listed.contains(&&Row::LayerMask(layer_mask.layer)) {
+                    continue;
+                }
+                nested.push(at);
+                let words = if inverted {
+                    "uses the inverse (weak)"
+                } else {
+                    "uses the mask (strong)"
+                };
+                rows.push(layer_row(at, layer_mask, 14.0, words.to_string(), cx));
+            }
         }
         for (index, mask) in limited.iter().enumerate() {
-            if !listed.contains(&&Row::LayerMask(mask.layer)) {
+            if nested.contains(&index) || !listed.contains(&&Row::LayerMask(mask.layer)) {
                 continue;
             }
-            // A clipped layer is marked as the stack marks a row that
-            // belongs to the row beneath it.
-            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
-            rows.push(
-                self.tree_row(("layer-mask", index), Row::LayerMask(mask.layer), 0.0, cx)
-                    .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
-                    .child(Self::named(mask.title(), mask.made_of().join(" · ")))
-                    .into_any_element(),
-            );
+            rows.push(layer_row(index, mask, 0.0, mask.made_of().join(" · "), cx));
         }
         rows
     }

@@ -234,21 +234,59 @@ impl Studio {
                 ))
             })
             .when_some(shared, |pane, (mask, inverted, users)| {
-                let mut notes = Vec::new();
-                if inverted {
-                    notes.push(
-                        "This layer uses the inverse of the expression: it shows where the expression is low."
-                            .to_string(),
-                    );
-                }
-                if users > 1 {
-                    notes.push(format!(
-                        "{users} layers use this mask. If you edit the expression, the mask changes for all of them."
-                    ));
-                }
-                pane.child(Self::heading("Pixel math"))
+                let name = self
+                    .document
+                    .mask(mask)
+                    .map(|mask| mask.name.clone())
+                    .unwrap_or_default();
+                let set = move |this: &mut Self, inverted: bool| {
+                    this.document
+                        .set_layer_shared_mask(id, Some((mask, inverted)));
+                };
+                pane.child(Self::heading("How this layer uses the mask"))
+                    .child(div().text_xs().child(if inverted {
+                        format!("This layer's mask = 1 - ({name}). The layer shows where {name} is black.")
+                    } else {
+                        format!("This layer's mask = {name}. The layer shows where {name} is white.")
+                    }))
+                    .child(Self::field(
+                        "Shows where",
+                        Self::segmented()
+                            .child(Self::act(
+                                "Strong",
+                                "layer-mask-strong",
+                                !inverted,
+                                cx,
+                                move |this| set(this, false),
+                            ))
+                            .child(Self::act(
+                                "Weak",
+                                "layer-mask-weak",
+                                inverted,
+                                cx,
+                                move |this| set(this, true),
+                            )),
+                    ))
+                    .children(Self::help(
+                        "Strong uses the mask as it is. Weak uses its inverse, 1 - the mask, after the mask's Reach, Smoothing and touch-ups. The inverse is this layer's setting and is not written in the pixel math, so two layers that use one mask, one Strong and one Weak, always cover the picture between them.",
+                    ))
+                    .child(Self::heading(format!("{name} · pixel math")))
                     .child(self.mask_math_field(mask, cx))
-                    .children(notes.into_iter().map(Self::note))
+                    .when(users > 1, |pane| {
+                        pane.child(Self::note(format!(
+                            "{users} layers use {name}. If you edit the expression, the mask changes for all of them."
+                        )))
+                    })
+                    .child(Self::act(
+                        format!("Edit {name}"),
+                        "layer-mask-shared",
+                        false,
+                        cx,
+                        move |this| this.selected = Row::Mask(mask),
+                    ))
+                    .children(Self::help(
+                        "Edit selects the mask itself, where you can also set its Reach and Smoothing and touch it up by hand.",
+                    ))
             })
             .child(Self::act(
                 format!("Select {layer_name}"),

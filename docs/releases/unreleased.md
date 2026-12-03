@@ -1399,6 +1399,16 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- PSF Studio shows more clearly how a layer uses a computed mask. A
+  layer's mask view has **How this layer uses the mask**, which gives the
+  formula, for example "This layer's mask = 1 - (Ha × OIII signal)", and
+  the **Strong** or **Weak** choice, so you can switch a layer to the
+  inverse of a mask there. The inverse is the layer's setting and is not
+  written in the mask's pixel math, so two layers that use one mask, one
+  Strong and one Weak, always cover the picture between them. Under
+  **Masks** in the left panel, the layers that use a computed mask are
+  listed under it, each marked as using the mask or its inverse, where
+  they looked like masks of their own before.
 - Pixel math in PSF Studio can be written on several lines. Press
   Shift-Return in the editor to start a new line, and the up and down
   arrows to move between lines. The end of a line ends a named part, so
