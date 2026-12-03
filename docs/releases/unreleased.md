@@ -1471,6 +1471,9 @@
   replaces the selected text, and Cut, Copy, Paste and Select All work
   on it. While you edit an expression, Undo and Redo apply to its text;
   after you press Return or Esc they apply to the picture again.
+- In a mask's **Inputs**, you can choose up to four inputs. PSF Studio
+  multiplies them, as it does two. Before, choosing a third input
+  replaced the first.
 - A Pixel math layer has **Templates**: expressions to start from, most of
   them what another adjustment does, written out so you can change the
   numbers. They are Exposure, Midtones, Contrast curve, Saturation, White

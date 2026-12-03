@@ -1323,9 +1323,9 @@ impl Studio {
                         if on && inputs.len() > 1 {
                             inputs.retain(|input| *input != channel);
                         } else if !on {
-                            // A mask follows two inputs at most: a third
-                            // takes the place of the one chosen first.
-                            if inputs.len() >= 2 {
+                            // A mask reads four inputs at most: a fifth
+                            // replaces the input chosen first.
+                            if inputs.len() >= SharedMask::MAX_INPUTS {
                                 inputs.remove(0);
                             }
                             inputs.push(channel.clone());
@@ -1406,7 +1406,7 @@ impl Studio {
                     )),
             ))
             .children(Self::help(
-                "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
+                "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. You can choose up to four inputs; a fifth replaces the input you chose first. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
             ))
             // 2. How the computed mask is adjusted.
             .child(Self::heading("2 · Adjust"))

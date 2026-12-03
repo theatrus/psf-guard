@@ -3321,7 +3321,14 @@ fn scene_sampled_at(
         // A mask written as pixel math is read again here. One that does
         // not read, or that names inputs in another order than the mask
         // lists them, is not drawn.
-        let expression = match shared.expression.as_deref() {
+        //
+        // The inputs chosen for a mask with no pixel math are multiplied.
+        // The product of one or two inputs is drawn as it has always
+        // been. The product of more is drawn as the pixel math that
+        // gives the same mask, shape included.
+        let product =
+            (shared.expression.is_none() && inputs.len() > 2).then(|| shared.pixel_math());
+        let expression = match shared.expression.as_deref().or(product.as_deref()) {
             None => Ok(None),
             Some(source) => seiza_compose::pixel_math::Expression::parse(source)
                 .ok()
@@ -3329,7 +3336,6 @@ fn scene_sampled_at(
                 .map(|expression| Some(std::sync::Arc::new(expression)))
                 .ok_or(()),
         };
-        // The product is of one or two inputs, as it has always been.
         let most = match &expression {
             Ok(Some(_)) => crate::canvas::MAX_MASK_INPUTS,
             _ => 2,

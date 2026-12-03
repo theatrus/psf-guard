@@ -1175,6 +1175,44 @@ fn a_mask_written_as_pixel_math_is_drawn() {
     assert_ne!(bytes(&other), bytes(&unmasked));
 }
 
+/// A mask of three chosen inputs and no pixel math is drawn as their
+/// product, the same as the pixel math the inspector shows for it.
+#[test]
+fn a_mask_of_three_chosen_inputs_is_drawn() {
+    use crate::studio_model::{MaskRecord, MaskShape, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    const SHO: [&str; 3] = ["ha", "oiii", "sii"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SHO, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SHO));
+    stretch_inputs_with(&mut document, "asinh");
+    let two = SharedMask::new(vec!["ha".to_string(), "oiii".to_string()]);
+    let three = SharedMask::new(vec![
+        "ha".to_string(),
+        "oiii".to_string(),
+        "sii".to_string(),
+    ]);
+    let mask = document.add_mask(two);
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let of_two = render(&document, &store, &Place::Final);
+    for shape in [MaskShape::PowerOfInverse, MaskShape::Value] {
+        let chosen = document.mask_mut(mask).unwrap();
+        chosen.inputs = three.inputs.clone();
+        chosen.expression = None;
+        chosen.shape = shape;
+        let of_three = render(&document, &store, &Place::Final);
+        assert!(of_three.not_drawn.is_empty(), "{:?}", of_three.not_drawn);
+        assert_ne!(bytes(&of_three), bytes(&of_two));
+        let source = document.mask(mask).unwrap().pixel_math();
+        document.set_mask_expression(mask, &source).unwrap();
+        let written = render(&document, &store, &Place::Final);
+        assert_eq!(bytes(&of_three), bytes(&written), "{source}");
+    }
+}
+
 /// An upright crop is that part of the picture, and a crop turned by a
 /// quarter turn is the same pixels turned.
 #[test]
