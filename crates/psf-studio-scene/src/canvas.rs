@@ -122,7 +122,7 @@ pub struct MaskBand {
 
 /// The most inputs one computed mask reads: as many as Seiza's GPU
 /// compositor draws.
-pub const MAX_MASK_INPUTS: usize = 4;
+pub const MAX_MASK_INPUTS: usize = 8;
 
 /// A mask computed at each pixel from the stretched samples of its bands:
 /// their product, or a pixel math expression of them.
@@ -523,16 +523,15 @@ mod tests {
         };
         let layers = [band_layer(3), exposure, band_layer(5)];
         let computed = [ComputedMask {
-            bands: [
-                Some(MaskBand {
+            bands: {
+                let mut bands = [None; MAX_MASK_INPUTS];
+                bands[0] = Some(MaskBand {
                     band: 7,
                     blended: None,
                     stretch_row: 2,
-                }),
-                None,
-                None,
-                None,
-            ],
+                });
+                bands
+            },
             expression: None,
             power_of_inverse: true,
             reach: 1.0,

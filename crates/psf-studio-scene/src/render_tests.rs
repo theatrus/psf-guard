@@ -1213,6 +1213,53 @@ fn a_mask_of_three_chosen_inputs_is_drawn() {
     }
 }
 
+/// A mask and a Pixel math step each read six inputs, and one that names
+/// nine is refused.
+#[test]
+fn a_mask_and_a_pixel_math_step_read_six_inputs() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    const SIX: [&str; 6] = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SIX, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SIX));
+    stretch_inputs_with(&mut document, "asinh");
+    let plain = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let of_one = render(&document, &store, &Place::Final);
+    document
+        .set_mask_expression(mask, "max(Ha, OIII, SII) * mean(red, green, blue)")
+        .unwrap();
+    assert_eq!(document.mask(mask).unwrap().inputs.len(), 6);
+    let of_six = render(&document, &store, &Place::Final);
+    assert!(of_six.not_drawn.is_empty(), "{:?}", of_six.not_drawn);
+    assert_ne!(bytes(&of_six), bytes(&of_one));
+    assert_ne!(bytes(&of_six), bytes(&plain));
+
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    document
+        .set_pixel_math(
+            id,
+            "rgb",
+            "t * 0.5 + 0.1 * mean(Ha, OIII, SII, red, green, blue)",
+        )
+        .unwrap();
+    let stepped = render(&document, &store, &Place::Final);
+    assert!(stepped.not_drawn.is_empty(), "{:?}", stepped.not_drawn);
+    assert_ne!(bytes(&stepped), bytes(&of_six));
+
+    let refused = document
+        .set_mask_expression(mask, "a + b + c + d + e + f + g + h + i")
+        .unwrap_err();
+    assert!(refused.contains("no input"), "{refused}");
+}
+
 /// An upright crop is that part of the picture, and a crop turned by a
 /// quarter turn is the same pixels turned.
 #[test]

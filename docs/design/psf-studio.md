@@ -3466,8 +3466,8 @@ reads in when it builds the picture, since a row's stretch is resolved
 then.
 
 The GPU reads a step's inputs from a computed mask's slot, so a draw
-holds eight masks and steps with inputs together, and a step reads four
-inputs. A Finish step has only the picture, with no tiles, so the scene
+holds eight masks and steps with inputs together, and a mask or a step
+reads eight inputs (`MAX_COMPUTED_READS` in Seiza's GPU compositor). A Finish step has only the picture, with no tiles, so the scene
 keeps a Pixel math step that reads inputs in the stack and does not move
 it to the Finish steps with the other steps on top.
 

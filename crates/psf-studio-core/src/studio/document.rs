@@ -240,7 +240,7 @@ impl SharedMask {
 
     /// The most inputs a mask written as pixel math reads: as many as
     /// Seiza's GPU compositor draws for one mask.
-    pub const MAX_INPUTS: usize = 4;
+    pub const MAX_INPUTS: usize = 8;
 
     /// The mask as pixel math: its expression, or the expression that
     /// gives the same mask as its inputs' product and its shape do.

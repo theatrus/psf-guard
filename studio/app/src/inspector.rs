@@ -864,7 +864,7 @@ impl Studio {
             MathField::Mask(id),
             "mask-math",
             mask.pixel_math(),
-            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to four inputs."),
+            Some("This expression sets the mask at each pixel, from 0 to 1, before Reach and Smoothing apply. Enter an input by its name, such as Ha or OIII. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A mask can read up to eight inputs."),
             cx,
         )
     }
@@ -1284,7 +1284,7 @@ impl Studio {
                 "As computed keeps each value the expression produces. In an HDR picture, values above white use the headroom. PSF Studio clips values above the picture's peak (white in an SDR picture) when it finishes the picture. Rescale scales a result that goes outside that range back into it, in proportion. To do this, PSF Studio measures the lowest and highest values over the whole picture. The measurement takes a few seconds after each change to this layer or to the layers beneath it, and the canvas shows the unscaled result until the measurement finishes. Rescale does not change a result that is already within the range.",
             ));
         block.children(Self::help(
-            "Choose One for RGB to enter one expression that PSF Studio applies to red, green and blue in turn; in it, t is the current channel of the picture beneath this layer. Choose Split to enter a separate expression for each channel. PSF Studio keeps what you entered in both. r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. An input name, such as Ha or OIII, is that input after its own Stretch step, wherever its layers are. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A layer can read up to four inputs. Opacity and masks limit this layer as they limit any adjustment. Click an expression to edit it.",
+            "Choose One for RGB to enter one expression that PSF Studio applies to red, green and blue in turn; in it, t is the current channel of the picture beneath this layer. Choose Split to enter a separate expression for each channel. PSF Studio keeps what you entered in both. r, g and b are the red, green and blue of the picture beneath this layer, and l is its luminance. An input name, such as Ha or OIII, is that input after its own Stretch step, wherever its layers are. ~x means 1 - x, and ^ raises a value to a power. You can use min, max, mean, iif(condition, then, otherwise), rescale(x, low, high) and mtf(midtones, x). To reuse part of an expression, name it on a line of its own, such as m = OIII ^ ~OIII, and then enter the name on a later line. A layer can read up to eight inputs. Opacity and masks limit this layer as they limit any adjustment. Click an expression to edit it.",
         ))
     }
 
@@ -1323,7 +1323,7 @@ impl Studio {
                         if on && inputs.len() > 1 {
                             inputs.retain(|input| *input != channel);
                         } else if !on {
-                            // A mask reads four inputs at most: a fifth
+                            // A mask reads eight inputs at most: a ninth
                             // replaces the input chosen first.
                             if inputs.len() >= SharedMask::MAX_INPUTS {
                                 inputs.remove(0);
@@ -1406,7 +1406,7 @@ impl Studio {
                     )),
             ))
             .children(Self::help(
-                "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. You can choose up to four inputs; a fifth replaces the input you chose first. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
+                "Pixel math is the full definition of the mask. Inputs and Shape are a shortcut: if you choose inputs or a shape, PSF Studio replaces the pixel math with the product of those inputs, lifted for faint signal or as stretched. You can choose up to eight inputs; a ninth replaces the input you chose first. The mask reads each input after its own Stretch step, so the mask follows the inputs.",
             ))
             // 2. How the computed mask is adjusted.
             .child(Self::heading("2 · Adjust"))

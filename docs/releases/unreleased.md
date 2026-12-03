@@ -1378,7 +1378,7 @@
   `^` for a power, `~x` for 1 − x, comparisons, `min`, `max`, `mean`,
   `iif(condition, then, otherwise)`, `rescale(x, low, high)`,
   `mtf(midtones, x)`, and `name = ...;` to name part of it. A mask reads
-  four inputs at most. If the expression cannot be read, a message under
+  eight inputs at most. If the expression cannot be read, a message under
   the field shows what is wrong and at which character, and the mask stays
   as it was. Choosing inputs or a
   shape with the buttons writes the pixel math again as their product.
@@ -1397,7 +1397,7 @@
   and press Return; a message under the field shows what is wrong when it
   cannot be read. The layer has an opacity, a painted or shared mask, a
   mask by brightness and **Applies to**, as other adjustments have. It
-  reads four inputs at most. You can change the expressions only in PSF
+  reads eight inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
 - PSF Studio shows more clearly how a layer uses a computed mask. A
   layer's mask view has **How this layer uses the mask**, which gives the
@@ -1471,7 +1471,7 @@
   replaces the selected text, and Cut, Copy, Paste and Select All work
   on it. While you edit an expression, Undo and Redo apply to its text;
   after you press Return or Esc they apply to the picture again.
-- In a mask's **Inputs**, you can choose up to four inputs. PSF Studio
+- In a mask's **Inputs**, you can choose up to eight inputs. PSF Studio
   multiplies them, as it does two. Before, choosing a third input
   replaced the first.
 - A Pixel math layer has **Templates**: expressions to start from, most of
