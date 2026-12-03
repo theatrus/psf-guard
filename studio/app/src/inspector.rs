@@ -870,18 +870,26 @@ impl Studio {
     }
 
     /// The press handler for the character at `at` of the expression
-    /// `field`. A press moves the cursor to before that character. When
-    /// the expression is not being edited, the press starts an edit of
-    /// `source` first.
+    /// `field`. A press moves the cursor to before that character, or
+    /// with Shift extends the selection to there. A double press selects
+    /// the word there, and a triple press the line. When the expression
+    /// is not being edited, the press starts an edit of `source` first.
     fn math_press(field: MathField, source: String, at: usize, cx: &mut Context<Self>) -> Press {
         Box::new(
-            cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
-                match this.mask_math.as_mut().filter(|edit| edit.field == field) {
-                    Some(edit) => edit.place(at),
-                    None => {
-                        let mut edit = super::math_editor::MathEdit::new(field, &source);
-                        edit.place(at);
-                        this.mask_math = Some(edit);
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                use super::math_editor::{MathEdit, Move};
+                if this
+                    .mask_math
+                    .as_ref()
+                    .is_none_or(|edit| edit.field != field)
+                {
+                    this.mask_math = Some(MathEdit::new(field, &source));
+                }
+                if let Some(edit) = this.mask_math.as_mut() {
+                    match event.click_count {
+                        2 => edit.select_word(at),
+                        3 => edit.select_line(at),
+                        _ => edit.go(Move::Place(at), event.modifiers.shift),
                     }
                 }
                 let focus = this
@@ -891,6 +899,24 @@ impl Studio {
                 focus.focus(window, cx);
                 cx.stop_propagation();
                 cx.notify();
+            }),
+        )
+    }
+
+    /// The handler of a mouse move over the character at `at` of the
+    /// expression `field`. A move with the left button down extends the
+    /// selection to that character.
+    fn math_drag(field: MathField, at: usize, cx: &mut Context<Self>) -> Drag {
+        Box::new(
+            cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(gpui::MouseButton::Left) {
+                    return;
+                }
+                if let Some(edit) = this.mask_math.as_mut().filter(|edit| edit.field == field) {
+                    edit.go(super::math_editor::Move::Place(at), true);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
             }),
         )
     }
@@ -930,6 +956,12 @@ impl Studio {
         let colored = |edit: &MathEdit, cursor: bool, cx: &mut Context<Self>| {
             let press =
                 |at: usize, cx: &mut Context<Self>| Self::math_press(field, source.clone(), at, cx);
+            // A move of the mouse with its button down extends the
+            // selection to the character under the pointer.
+            let drag = |at: usize, cx: &mut Context<Self>| Self::math_drag(field, at, cx);
+            let selection = edit.selection().filter(|_| cursor);
+            let selected =
+                |at: usize| selection.is_some_and(|(start, end)| start <= at && at < end);
             let mut rows = div().flex().flex_col().text_xs();
             // The place in the text of the next character drawn.
             let mut at = 0;
@@ -954,14 +986,19 @@ impl Studio {
                         line = line.child(
                             div()
                                 .text_color(rgb(color(kind)))
+                                .when(selected(at), |part| part.bg(rgb(super::panes::SELECTED)))
                                 .child(drawn)
-                                .on_mouse_down(gpui::MouseButton::Left, press(at, cx)),
+                                .on_mouse_down(gpui::MouseButton::Left, press(at, cx))
+                                .on_mouse_move(drag(at, cx)),
                         );
                         at += 1;
                     }
                 }
                 // Past the line's last character: its end.
-                rows = rows.child(line.on_mouse_down(gpui::MouseButton::Left, press(at, cx)));
+                rows = rows.child(
+                    line.on_mouse_down(gpui::MouseButton::Left, press(at, cx))
+                        .on_mouse_move(drag(at, cx)),
+                );
                 // The line break.
                 at += 1;
             }
@@ -1019,7 +1056,29 @@ impl Studio {
                 let label = |input: &str| channel_label(input);
                 let offered = edit.completions(&inputs, &label);
                 let command = keystroke.modifiers.secondary(cx);
+                let shift = keystroke.modifiers.shift;
+                use super::math_editor::Move;
                 match keystroke.key.as_str() {
+                    "a" if command => edit.select_all(),
+                    "c" if command => {
+                        if let Some(text) = edit.selected() {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
+                    }
+                    "x" if command => {
+                        if let Some(text) = edit.cut() {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                        }
+                    }
+                    "z" if command && shift => {
+                        edit.redo();
+                    }
+                    "y" if command => {
+                        edit.redo();
+                    }
+                    "z" if command => {
+                        edit.undo();
+                    }
                     "v" if command => {
                         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
                             edit.insert(&text);
@@ -1027,20 +1086,20 @@ impl Studio {
                     }
                     "backspace" => edit.backspace(keystroke.modifiers.alt || command),
                     "delete" => edit.delete(),
-                    "left" if command => edit.jump(false),
-                    "right" if command => edit.jump(true),
-                    "left" => edit.step(-1),
-                    "right" => edit.step(1),
-                    "home" => edit.jump(false),
-                    "end" => edit.jump(true),
+                    "left" if command => edit.go(Move::Jump(false), shift),
+                    "right" if command => edit.go(Move::Jump(true), shift),
+                    "left" => edit.go(Move::Step(-1), shift),
+                    "right" => edit.go(Move::Step(1), shift),
+                    "home" => edit.go(Move::Jump(false), shift),
+                    "end" => edit.go(Move::Jump(true), shift),
                     "down" if !offered.is_empty() => {
                         edit.chosen = (edit.chosen + 1) % offered.len();
                     }
                     "up" if !offered.is_empty() => {
                         edit.chosen = (edit.chosen + offered.len() - 1) % offered.len();
                     }
-                    "down" => edit.line(true),
-                    "up" => edit.line(false),
+                    "down" => edit.go(Move::Line(true), shift),
+                    "up" => edit.go(Move::Line(false), shift),
                     // Return applies; with Shift or Option it starts a
                     // new line.
                     "enter" if keystroke.modifiers.shift || keystroke.modifiers.alt => {
@@ -1129,7 +1188,7 @@ impl Studio {
                     .child(problem)
             }))
             .child(Self::note(
-                "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion. Click in the text to move the cursor.".to_string(),
+                "Press Return to apply or Esc to cancel. Press Shift-Return to start a new line, and Tab to accept the highlighted suggestion. Click in the text to move the cursor, and drag to select text. Undo and Redo apply to the text until you press Return.".to_string(),
             ))
             .children(help.and_then(Self::help))
     }
@@ -2531,3 +2590,6 @@ fn exposure_words(seconds: f64) -> String {
 
 /// What a press of the mouse on part of an expression does.
 type Press = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App)>;
+
+/// What a move of the mouse over part of an expression does.
+type Drag = Box<dyn Fn(&gpui::MouseMoveEvent, &mut gpui::Window, &mut gpui::App)>;

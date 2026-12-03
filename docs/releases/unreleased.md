@@ -1465,8 +1465,12 @@
   down arrows to highlight another, or click any suggestion. Press Return
   to apply the expression, or Esc to cancel. Click in the
   expression to move the cursor there; a click on an expression that is
-  not being edited starts the edit at that place. Selecting text with
-  the mouse is not available yet.
+  not being edited starts the edit at that place. Drag to select text,
+  double-click to select a word, or triple-click to select a line. Hold
+  Shift with a click or an arrow key to extend the selection. Typing
+  replaces the selected text, and Cut, Copy, Paste and Select All work
+  on it. While you edit an expression, Undo and Redo apply to its text;
+  after you press Return or Esc they apply to the picture again.
 - A Pixel math layer has **Templates**: expressions to start from, most of
   them what another adjustment does, written out so you can change the
   numbers. They are Exposure, Midtones, Contrast curve, Saturation, White

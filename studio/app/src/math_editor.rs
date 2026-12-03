@@ -13,6 +13,16 @@ pub(crate) struct MathEdit {
     text: Vec<char>,
     /// Where the next character goes: a place between characters, from 0.
     cursor: usize,
+    /// The other end of the selection: the selected text is between this
+    /// place and the cursor. `None` when nothing is selected.
+    anchor: Option<usize>,
+    /// The text and cursor before each change, oldest first, for Undo.
+    undone_to: Vec<(Vec<char>, usize)>,
+    /// The text and cursor each Undo replaced, for Redo.
+    redone_to: Vec<(Vec<char>, usize)>,
+    /// Whether the last change was a typed character. Characters typed
+    /// one after another are one change to undo.
+    typing_run: bool,
     /// What is wrong with the text last applied.
     pub problem: Option<String>,
     /// The completion Tab takes, among those offered.
@@ -49,6 +59,22 @@ pub(crate) struct Completion {
     pub note: String,
 }
 
+/// A move of the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Move {
+    /// By this many characters.
+    Step(isize),
+    /// To the start of the text, or with `true` to its end.
+    Jump(bool),
+    /// A line up, or with `true` a line down.
+    Line(bool),
+    /// To before the character at this place.
+    Place(usize),
+}
+
+/// The most changes kept for Undo.
+const UNDO_STEPS: usize = 200;
+
 /// The most completions offered at once.
 const OFFERED: usize = 6;
 
@@ -60,18 +86,194 @@ impl MathEdit {
             field,
             cursor: text.len(),
             text,
+            anchor: None,
+            undone_to: Vec::new(),
+            redone_to: Vec::new(),
+            typing_run: false,
             problem: None,
             chosen: 0,
         }
+    }
+
+    /// The selected text's first place and the place after its last, or
+    /// `None` when nothing is selected.
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        let anchor = self.anchor.filter(|anchor| *anchor != self.cursor)?;
+        Some((anchor.min(self.cursor), anchor.max(self.cursor)))
+    }
+
+    /// The selected text.
+    pub fn selected(&self) -> Option<String> {
+        let (start, end) = self.selection()?;
+        Some(self.text[start..end].iter().collect())
+    }
+
+    /// Moves the cursor. With `extend` the selection grows or shrinks to
+    /// the cursor's new place; without it the selection ends, and a step
+    /// left or right from a selection goes to that end of it.
+    pub fn go(&mut self, to: Move, extend: bool) {
+        self.typing_run = false;
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            let selection = self.selection();
+            self.anchor = None;
+            if let (Some((start, end)), Move::Step(by)) = (selection, to) {
+                self.cursor = if by < 0 { start } else { end };
+                self.chosen = 0;
+                return;
+            }
+        }
+        match to {
+            Move::Step(by) => self.step(by),
+            Move::Jump(to_end) => self.jump(to_end),
+            Move::Line(down) => self.line(down),
+            Move::Place(at) => self.place(at),
+        }
+    }
+
+    /// Selects all of the text.
+    pub fn select_all(&mut self) {
+        self.typing_run = false;
+        self.anchor = Some(0);
+        self.cursor = self.text.len();
+        self.chosen = 0;
+    }
+
+    /// Selects the word at `at`: the name, number or run of other
+    /// characters there.
+    pub fn select_word(&mut self, at: usize) {
+        let at = at.min(self.text.len().saturating_sub(1));
+        let Some(here) = self.text.get(at) else {
+            return;
+        };
+        let class = |character: &char| {
+            if character.is_alphanumeric() || matches!(character, '_' | '.' | '@' | '$') {
+                0
+            } else if character.is_whitespace() {
+                1
+            } else {
+                2
+            }
+        };
+        let kind = class(here);
+        let mut start = at;
+        while start > 0 && class(&self.text[start - 1]) == kind && self.text[start - 1] != '\n' {
+            start -= 1;
+        }
+        let mut end = at + 1;
+        while end < self.text.len() && class(&self.text[end]) == kind && self.text[end] != '\n' {
+            end += 1;
+        }
+        self.typing_run = false;
+        self.anchor = Some(start);
+        self.cursor = end;
+        self.chosen = 0;
+    }
+
+    /// Selects the line with the character at `at`.
+    pub fn select_line(&mut self, at: usize) {
+        self.place(at);
+        let at = self.cursor;
+        let start = self.text[..at]
+            .iter()
+            .rposition(|character| *character == '\n')
+            .map_or(0, |found| found + 1);
+        let end = self.text[at..]
+            .iter()
+            .position(|character| *character == '\n')
+            .map_or(self.text.len(), |found| at + found);
+        self.typing_run = false;
+        self.anchor = Some(start);
+        self.cursor = end;
+    }
+
+    /// Keeps the text as it is for Undo, before a change. Characters
+    /// typed one after another are kept as one change.
+    fn record(&mut self, typing: bool) {
+        if !(typing && self.typing_run) {
+            self.undone_to.push((self.text.clone(), self.cursor));
+            if self.undone_to.len() > UNDO_STEPS {
+                self.undone_to.remove(0);
+            }
+        }
+        self.redone_to.clear();
+        self.typing_run = typing;
+    }
+
+    /// Puts the text back as it was before the last change. Returns
+    /// whether there was a change to undo.
+    pub fn undo(&mut self) -> bool {
+        let Some((text, cursor)) = self.undone_to.pop() else {
+            return false;
+        };
+        let now = (std::mem::replace(&mut self.text, text), self.cursor);
+        self.redone_to.push(now);
+        self.cursor = cursor;
+        self.after_history();
+        true
+    }
+
+    /// Makes the change the last Undo took back again.
+    pub fn redo(&mut self) -> bool {
+        let Some((text, cursor)) = self.redone_to.pop() else {
+            return false;
+        };
+        let now = (std::mem::replace(&mut self.text, text), self.cursor);
+        self.undone_to.push(now);
+        self.cursor = cursor;
+        self.after_history();
+        true
+    }
+
+    fn after_history(&mut self) {
+        self.anchor = None;
+        self.typing_run = false;
+        self.chosen = 0;
+    }
+
+    /// Removes the selected text and leaves the cursor in its place.
+    /// Returns whether text was selected.
+    fn remove_selected(&mut self) -> bool {
+        let selection = self.selection();
+        self.anchor = None;
+        let Some((start, end)) = selection else {
+            return false;
+        };
+        self.text.drain(start..end);
+        self.cursor = start;
+        true
+    }
+
+    /// Removes the selected text, for Cut. Returns what was removed.
+    pub fn cut(&mut self) -> Option<String> {
+        let selected = self.selected()?;
+        self.record(false);
+        self.remove_selected();
+        self.chosen = 0;
+        Some(selected)
     }
 
     pub fn text(&self) -> String {
         self.text.iter().collect()
     }
 
-    /// Writes `typed` at the cursor. A line end of any kind becomes one
-    /// line break, and a tab a space.
+    /// Writes `typed` at the cursor, in place of the selected text when
+    /// there is some. A line end of any kind becomes one line break, and a
+    /// tab a space.
     pub fn insert(&mut self, typed: &str) {
+        let mut characters = typed.chars();
+        let one_letter = matches!(
+            (characters.next(), characters.next()),
+            (Some(first), None) if !first.is_whitespace()
+        );
+        self.record(one_letter && self.selection().is_none());
+        self.remove_selected();
+        self.write(typed);
+    }
+
+    /// Writes `typed` at the cursor.
+    fn write(&mut self, typed: &str) {
         for character in typed.replace("\r\n", "\n").chars() {
             let character = match character {
                 '\r' => '\n',
@@ -120,9 +322,20 @@ impl MathEdit {
         self.chosen = 0;
     }
 
-    /// Removes the character before the cursor, or the whole word and the
-    /// spaces before it with `word`.
+    /// Removes the selected text. With nothing selected, removes the
+    /// character before the cursor, or the whole word and the spaces
+    /// before it with `word`.
     pub fn backspace(&mut self, word: bool) {
+        self.chosen = 0;
+        if self.selection().is_some() {
+            self.record(false);
+            self.remove_selected();
+            return;
+        }
+        if self.cursor == 0 {
+            return;
+        }
+        self.record(false);
         let mut from = self.cursor;
         if word {
             while from > 0 && self.text[from - 1].is_whitespace() {
@@ -139,12 +352,17 @@ impl MathEdit {
         self.chosen = 0;
     }
 
-    /// Removes the character after the cursor.
+    /// Removes the selected text, or with nothing selected the character
+    /// after the cursor.
     pub fn delete(&mut self) {
-        if self.cursor < self.text.len() {
+        self.chosen = 0;
+        if self.selection().is_some() {
+            self.record(false);
+            self.remove_selected();
+        } else if self.cursor < self.text.len() {
+            self.record(false);
             self.text.remove(self.cursor);
         }
-        self.chosen = 0;
     }
 
     /// Moves the cursor by `by` characters, held within the text.
@@ -289,8 +507,9 @@ impl MathEdit {
     fn typing(&self) -> Option<(usize, String)> {
         let part =
             |character: &char| character.is_alphanumeric() || matches!(character, '_' | '.' | '@');
-        // Not in the middle of a name.
-        if self.text.get(self.cursor).is_some_and(part) {
+        // Not in the middle of a name, and not while text is selected: the
+        // up and down arrows then move the selection's end.
+        if self.selection().is_some() || self.text.get(self.cursor).is_some_and(part) {
             return None;
         }
         let mut start = self.cursor;
@@ -379,6 +598,8 @@ impl MathEdit {
         let Some((start, _)) = self.typing() else {
             return;
         };
+        self.record(false);
+        self.anchor = None;
         self.text.drain(start..self.cursor);
         self.cursor = start;
         // A function's bracket is not written twice.
@@ -387,7 +608,7 @@ impl MathEdit {
             Some(name) if follows_bracket => name,
             _ => completion.insert.as_str(),
         };
-        self.insert(insert);
+        self.write(insert);
     }
 }
 
@@ -445,6 +666,61 @@ mod tests {
         edit.place(99);
         edit.insert("!");
         assert_eq!(edit.text(), "t + 1 * 2!");
+    }
+
+    #[test]
+    fn typing_replaces_the_selected_text() {
+        let mut edit = MathEdit::new(step(), "Ha * OIII");
+        edit.go(Move::Place(5), false);
+        edit.go(Move::Jump(true), true);
+        assert_eq!(edit.selected().as_deref(), Some("OIII"));
+        edit.insert("r");
+        assert_eq!(edit.text(), "Ha * r");
+        assert_eq!(edit.selection(), None);
+        // Shift with a move changes the selection, and a move without it
+        // ends the selection at that side.
+        edit.go(Move::Step(-1), true);
+        edit.go(Move::Step(-2), true);
+        assert_eq!(edit.selected().as_deref(), Some("* r"));
+        edit.go(Move::Step(-1), false);
+        assert_eq!((edit.cursor, edit.selection()), (3, None));
+        edit.select_word(0);
+        assert_eq!(edit.selected().as_deref(), Some("Ha"));
+        assert!(edit.completions(&inputs(), &label).is_empty());
+        assert_eq!(edit.cut().as_deref(), Some("Ha"));
+        assert_eq!(edit.text(), " * r");
+        edit.select_all();
+        edit.backspace(false);
+        assert_eq!(edit.text(), "");
+        let mut lines = MathEdit::new(step(), "a = r\nmax(a, g)");
+        lines.select_line(8);
+        assert_eq!(lines.selected().as_deref(), Some("max(a, g)"));
+        lines.select_word(9);
+        assert_eq!(lines.selected().as_deref(), Some("("));
+    }
+
+    #[test]
+    fn a_change_is_undone_and_made_again() {
+        let mut edit = MathEdit::new(step(), "t");
+        // Letters typed in a row are one change.
+        for letter in [" ", "*", " ", "m", "a", "x"] {
+            edit.insert(letter);
+        }
+        assert_eq!(edit.text(), "t * max");
+        assert!(edit.undo());
+        assert_eq!(edit.text(), "t * ");
+        assert!(edit.redo());
+        assert_eq!(edit.text(), "t * max");
+        edit.select_all();
+        edit.delete();
+        assert_eq!(edit.text(), "");
+        assert!(edit.undo());
+        assert_eq!((edit.text().as_str(), edit.cursor), ("t * max", 7));
+        // A change after an undo leaves nothing to make again.
+        edit.backspace(true);
+        assert!(!edit.redo());
+        while edit.undo() {}
+        assert_eq!(edit.text(), "t");
     }
 
     #[test]

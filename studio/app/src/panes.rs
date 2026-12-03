@@ -1987,12 +1987,24 @@ impl Render for Studio {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .track_focus(&self.focus)
+            // While an expression is being edited, Undo and Redo apply to
+            // its text and the document stays as it is.
             .on_action(cx.listener(|this, _: &super::Undo, _, cx| {
-                this.undo();
+                match this.mask_math.as_mut() {
+                    Some(edit) => {
+                        edit.undo();
+                    }
+                    None => this.undo(),
+                }
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &super::Redo, _, cx| {
-                this.redo();
+                match this.mask_math.as_mut() {
+                    Some(edit) => {
+                        edit.redo();
+                    }
+                    None => this.redo(),
+                }
                 cx.notify();
             }))
             // The bracket keys size and feather the brush in hand. A text

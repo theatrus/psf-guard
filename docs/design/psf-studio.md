@@ -3567,8 +3567,18 @@ parser ends a named part at the end of its line as at a semicolon
 (`tokens` marks a token that follows a line break). The field draws each
 character as its own element, so a press on one moves the cursor to
 before it (`MathEdit::place`), and a press past the end of a line moves
-the cursor to that line's end. Not built: selecting with the mouse, and
-undo within the editor.
+the cursor to that line's end. A mouse move over a character with the
+left button down extends the selection to it. `MathEdit` stores the
+selection as an anchor and the cursor, and `MathEdit::go` makes every
+cursor move, with or without extending the selection.
+
+`MathEdit` keeps its own undo history: the text and cursor before each
+change, with letters typed one after another kept as one change. The
+window's Undo and Redo actions (`panes.rs`) go to the editor while an
+expression is being edited, because GPUI dispatches a bound key as an
+action before the field's key handler sees it. The document's history
+is not changed until Return applies the expression. Completions are not
+offered while text is selected.
 
 **Removing what is in use (2026-12-02).** The user asked that removing
 something other layers use "should warn you and ask for acknowledgement".
