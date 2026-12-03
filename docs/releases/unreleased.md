@@ -1400,6 +1400,17 @@
   mask by brightness and **Applies to**, as other adjustments have. It
   reads four inputs at most. You can change the expressions only in PSF
   Studio, not on PSF Guard's page for the picture.
+- In PSF Studio, double-click the picture with the Pan tool to zoom to
+  100% at the point you clicked. Double-click again to return to the zoom
+  and position you had before. The second window does the same.
+- PSF Studio's second window has the same icons as the main window's top
+  bar for the layout and for **Fit**, **Fill** and **100%**, and icons for
+  **Follow selection**, **Final picture** and **Pin**. Hold the pointer
+  over an icon to read its name and what it does.
+- The **Masks** heading in PSF Studio's left panel has a **New mask**
+  button. It adds a mask computed from the picture's first input and
+  selects it, so you can write its pixel math before any layer uses it.
+  Choose the mask for a layer under that layer's **Mask**.
 - In PSF Studio, the mask view of a layer behind a mask computed from
   inputs now shows that mask's **Pixel math**, which you can edit there. A
   note says when the layer uses the inverse of the expression, and when

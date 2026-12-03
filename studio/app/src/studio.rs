@@ -1686,6 +1686,9 @@ pub struct Studio {
     fitted: zoom::Fitted,
     /// The zoom chosen last, which Z comes back to: 100% to begin with.
     zoomed: f64,
+    /// The view a double click on the canvas left for 100%: its zoom and
+    /// its centre, which the next double click goes back to.
+    before_hundred: Option<(f64, [f64; 2])>,
     /// What the window showed of the work under way when the tick last
     /// had it drawn ([`Studio::shown_mark`]), and when that was.
     tick_mark: u64,
@@ -2332,6 +2335,7 @@ impl Studio {
             busy_since: Cell::new(None),
             fitted: zoom::Fitted::Fit,
             zoomed: 1.0,
+            before_hundred: None,
             tick_mark: 0,
             tick_drawn: Instant::now(),
             scene_planes: Default::default(),
@@ -2616,6 +2620,15 @@ impl Studio {
                 ];
                 self.change_heal(step, Some(Some(offset)), None);
             }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
+        // A double click with the Pan tool goes between 100% and the view
+        // before it, as a click on the picture does in Lightroom.
+        if event.click_count == 2 && self.tool == Tool::Pan {
+            let at = self.to_document(event.position);
+            self.double_click_zoom(at);
             self.drag = None;
             cx.notify();
             return;

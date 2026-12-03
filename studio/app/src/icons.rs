@@ -160,6 +160,24 @@ pub(super) const SECOND_WINDOW: &str = icon!(
     r#"<rect x="2.5" y="3" width="11" height="8.5" rx="1.2"/><rect x="6.5" y="8.5" width="11" height="8.5" rx="1.2" fill="black" fill-opacity="0.45"/>"#
 );
 
+/// A list with an arrow at one of its rows: the row selected in the main
+/// window. Only the second window, which macOS alone has, draws this and
+/// the two after it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const FOLLOW_SELECTION: &str =
+    icon!(r#"<path d="M3 5h7M3 10h7M3 15h7"/><path d="M13.5 7.5 16.5 10l-3 2.5"/>"#);
+
+/// A finished picture in its frame: hills and a sun.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const FINAL_PICTURE: &str = icon!(
+    r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M4.5 13.5 8 9.5l2.8 3 1.8-1.8 3 2.8"/><path d="M13.5 7.5h0"/>"#
+);
+
+/// A pin.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const PIN: &str =
+    icon!(r#"<path d="M7.5 3h5l-.8 5 2.8 3h-9l2.8-3z"/><path d="M10 11v6"/>"#);
+
 /// A sun with its rays: brighter than white.
 pub(super) const HDR: &str = icon!(
     r#"<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/>"#
@@ -201,6 +219,9 @@ mod tests {
             super::ZOOM_ACTUAL,
             super::SECOND_WINDOW,
             super::HDR,
+            super::FOLLOW_SELECTION,
+            super::FINAL_PICTURE,
+            super::PIN,
         ] {
             assert!(
                 icon.starts_with("<svg ") && icon.ends_with("</svg>"),

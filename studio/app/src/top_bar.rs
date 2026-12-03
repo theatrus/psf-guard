@@ -91,7 +91,7 @@ pub(super) fn tip(
 
 /// How a control looks, which says what kind it is.
 #[derive(Clone, Copy, PartialEq)]
-enum Look {
+pub(super) enum Look {
     /// Does something once.
     Action,
     /// Is on or off.
@@ -124,7 +124,7 @@ pub(super) fn icon(drawing: &'static str, color: u32) -> gpui::Svg {
 
 /// An icon button with a tooltip. A person who uses a screen reader hears
 /// `name`.
-fn icon_button(
+pub(super) fn icon_button(
     id: impl Into<gpui::ElementId>,
     drawing: &'static str,
     look: Look,

@@ -12,8 +12,9 @@
 //! (`psf_studio_render::CanvasId`). Each window is presented by a thread
 //! of its own and keeps its own display's pace.
 
-use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, SELECTED, TEXT};
-use super::top_bar::tip;
+use super::icons;
+use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, TEXT};
+use super::top_bar::{icon_button, Look};
 use super::{CanvasHandle, CanvasState, Studio};
 use crate::studio_model::{panes, Place, Split};
 use gpui::{
@@ -260,6 +261,8 @@ pub(super) struct SecondWindow {
     scale_factor: f32,
     /// Where a drag that pans was last, while one is under way.
     panning: Option<Point<Pixels>>,
+    /// The view a double click left for 100%: its zoom and its centre.
+    before_hundred: Option<(f64, [f64; 2])>,
 }
 
 impl SecondWindow {
@@ -315,6 +318,7 @@ impl SecondWindow {
             canvas_bounds: Rc::default(),
             scale_factor: window.scale_factor(),
             panning: None,
+            before_hundred: None,
         }
     }
 
@@ -350,6 +354,29 @@ impl SecondWindow {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        // A double click goes between 100% and the view before it, as in
+        // the main window.
+        if event.click_count == 2 {
+            let at = self.to_document(event.position);
+            let before = self.before_hundred.take();
+            let mut left = None;
+            self.edit(|canvas| {
+                let zoom = canvas.view.zoom;
+                if (zoom - 1.0).abs() > 1e-3 {
+                    left = Some((zoom, canvas.view.center));
+                    canvas.zoom_about(at, 1.0 / zoom);
+                } else if let Some((zoom, center)) = before {
+                    canvas.view.zoom = canvas.allowed_zoom(zoom);
+                    canvas.view.center = center;
+                } else {
+                    canvas.fit();
+                }
+            });
+            self.before_hundred = left;
+            self.panning = None;
+            cx.notify();
+            return;
+        }
         self.panning = Some(event.position);
     }
 
@@ -405,29 +432,17 @@ impl SecondWindow {
         cx.notify();
     }
 
-    /// A button of the bar: lit while `on`.
+    /// An icon button of the bar, as the main window's top bar has them.
     fn button(
         id: &'static str,
-        label: &'static str,
-        on: bool,
+        drawing: &'static str,
+        look: Look,
+        name: &'static str,
         what: &'static str,
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        div()
-            .id(id)
-            .flex_none()
-            .px_2()
-            .py_0p5()
-            .rounded_sm()
-            .cursor_pointer()
-            .whitespace_nowrap()
-            .text_xs()
-            .role(gpui::Role::Button)
-            .aria_label(format!("{label}: {what}"))
-            .bg(rgb(if on { SELECTED } else { CONTROL }))
-            .child(label)
-            .tooltip(tip(label, what))
+        icon_button(id, drawing, look, name, what)
             .on_click(cx.listener(move |this, _, _, cx| {
                 act(this, cx);
                 cx.notify();
@@ -476,8 +491,9 @@ impl SecondWindow {
             .text_color(rgb(TEXT))
             .child(Self::button(
                 "second-selection",
+                icons::FOLLOW_SELECTION,
+                Look::Mode(shows == SecondShows::Selection),
                 "Follow selection",
-                shows == SecondShows::Selection,
                 "Shows the row selected in the main window, and follows it as the selection changes.",
                 cx,
                 |this, cx| this.tell_studio(cx, |studio| {
@@ -486,8 +502,9 @@ impl SecondWindow {
             ))
             .child(Self::button(
                 "second-final",
+                icons::FINAL_PICTURE,
+                Look::Mode(shows == SecondShows::Final),
                 "Final picture",
-                shows == SecondShows::Final,
                 "Shows the final picture, whatever is selected in the main window.",
                 cx,
                 |this, cx| this.tell_studio(cx, |studio| {
@@ -496,8 +513,9 @@ impl SecondWindow {
             ))
             .child(Self::button(
                 "second-pin",
-                if pinned { "Pinned" } else { "Pin" },
-                pinned,
+                icons::PIN,
+                Look::Toggle(pinned),
+                "Pin",
                 "Keeps this window on its current row while the selection in the main window changes. Click again to follow the selection.",
                 cx,
                 move |this, cx| {
@@ -514,16 +532,18 @@ impl SecondWindow {
             .child(gap())
             .child(Self::button(
                 "second-one",
-                "One",
-                split == Split::One,
+                icons::PANES_ONE,
+                Look::Mode(split == Split::One),
+                "Selected row only",
                 "Shows one pane.",
                 cx,
                 |this, cx| this.tell_studio(cx, |studio| studio.set_second_split(Split::One)),
             ))
             .child(Self::button(
                 "second-with-picture",
-                "With picture",
-                split == Split::WithPicture,
+                icons::PANES_WITH_FINAL,
+                Look::Mode(split == Split::WithPicture),
+                "Selected row and final picture",
                 "Shows the selected row and the final picture side by side.",
                 cx,
                 |this, cx| {
@@ -532,8 +552,9 @@ impl SecondWindow {
             ))
             .child(Self::button(
                 "second-before-after",
-                "Before and after",
-                split == Split::BeforeAndAfter,
+                icons::PANES_BEFORE_AFTER,
+                Look::Mode(split == Split::BeforeAndAfter),
+                "Before, selected row and final picture",
                 "Shows before, the selected row and the final picture side by side.",
                 cx,
                 |this, cx| {
@@ -543,25 +564,28 @@ impl SecondWindow {
             .child(gap())
             .child(Self::button(
                 "second-fit",
+                icons::ZOOM_FIT,
+                Look::Mode(same(zoom, fit)),
                 "Fit",
-                same(zoom, fit),
                 "Shows the whole picture in its pane.",
                 cx,
                 |this, _| this.edit(CanvasState::fit),
             ))
             .child(Self::button(
                 "second-fill",
+                icons::ZOOM_FILL,
+                Look::Mode(same(zoom, fill) && !same(fit, fill)),
                 "Fill",
-                same(zoom, fill) && !same(fit, fill),
                 "Fills the pane with the picture.",
                 cx,
                 |this, _| this.edit(CanvasState::fill),
             ))
             .child(Self::button(
                 "second-hundred",
+                icons::ZOOM_ACTUAL,
+                Look::Mode(same(zoom, 1.0)),
                 "100%",
-                same(zoom, 1.0),
-                "Draws one pixel of the picture on one pixel of the screen.",
+                "Draws one pixel of the picture on one pixel of the screen. A double click on the picture goes between this and the view before it.",
                 cx,
                 |this, _| this.edit(|canvas| canvas.view.zoom = canvas.allowed_zoom(1.0)),
             ))

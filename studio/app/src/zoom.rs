@@ -6,6 +6,8 @@
 //!   pixel of the picture on one pixel of the screen.
 //! - **Z** goes between the fitted view chosen last, Fit or Fill, and the
 //!   zoom chosen last, which starts as 100%: Lightroom's Toggle Zoom View.
+//! - A **double click** on the canvas with the Pan tool goes to 100% at
+//!   the point clicked, and the next one goes back to the view before it.
 //! - **Command-Option-0** (Control-Alt-0) is 100%, **Command-=** zooms in
 //!   and **Command-minus** zooms out.
 
@@ -117,6 +119,34 @@ impl Studio {
                 Fitted::Fit => self.canvas.edit(|canvas| canvas.fit()),
                 Fitted::Fill => self.canvas.edit(|canvas| canvas.fill()),
             }
+        }
+    }
+
+    /// What a double click on the canvas at the document point `at` does.
+    /// From any other zoom it goes to 100% with `at` staying under the
+    /// pointer, and keeps the view it left. At 100% it goes back to that
+    /// view, zoom and place, or to the fitted view when there is none.
+    pub(super) fn double_click_zoom(&mut self, at: [f64; 2]) {
+        let (zoom, center) = self
+            .canvas
+            .read(|shared| (shared.canvas.view.zoom, shared.canvas.view.center));
+        if !same_zoom(zoom, 1.0) {
+            self.before_hundred = Some((zoom, center));
+            self.canvas.edit(|canvas| canvas.zoom_about(at, 1.0 / zoom));
+            self.zoomed = 1.0;
+            return;
+        }
+        match self.before_hundred.take() {
+            Some((before, center)) if !same_zoom(before, 1.0) => {
+                self.canvas.edit(|canvas| {
+                    canvas.view.zoom = canvas.allowed_zoom(before);
+                    canvas.view.center = center;
+                });
+            }
+            _ => match self.fitted {
+                Fitted::Fit => self.canvas.edit(|canvas| canvas.fit()),
+                Fitted::Fill => self.canvas.edit(|canvas| canvas.fill()),
+            },
         }
     }
 

@@ -1636,10 +1636,28 @@ impl Studio {
             .collect();
         let masks = self.document.masks();
         let limited = crate::studio_model::layer_masks(&self.document);
-        if listed.is_empty() {
-            return Vec::new();
-        }
-        let mut rows = vec![Self::heading("Masks").into_any_element()];
+        // The heading has New mask beside it, so a mask can be made before
+        // any layer has one. A new mask reads the picture's first input;
+        // its pixel math, in the inspector, changes that.
+        let first_input = self.document.inputs().into_iter().next();
+        let mut rows = vec![div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(Self::heading("Masks"))
+            .children(first_input.map(|input| {
+                Self::act("New mask", "mask-new", false, cx, move |this| {
+                    let mask = this
+                        .document
+                        .add_mask(crate::studio_model::SharedMask::new(vec![input.clone()]));
+                    this.selected = Row::Mask(mask);
+                })
+                .tooltip(super::top_bar::tip(
+                    "New mask",
+                    "Adds a mask computed from the picture's first input and selects it. Edit its pixel math in the inspector, then choose the mask for a layer under that layer's Mask.",
+                ))
+            }))
+            .into_any_element()];
         for (index, mask) in masks.iter().enumerate() {
             if !listed.contains(&&Row::Mask(mask.id)) {
                 continue;
