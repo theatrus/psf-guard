@@ -300,9 +300,9 @@ impl Studio {
                 None,
                 Row::Input(channel.to_string()),
             ),
-            StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Combined),
+            StepAt::Holder(layer) => ("Remove", "layer-remove", Some(layer.id), Row::Final),
             StepAt::Own { layer, .. } => ("Remove", "step-remove", None, Row::Layer(*layer)),
-            StepAt::Picture(_) => ("Remove", "step-remove", None, Row::Combined),
+            StepAt::Picture(_) => ("Remove", "step-remove", None, Row::Final),
         };
         let remove = Self::act(remove_label, remove_id, false, cx, move |this| {
             match holder {

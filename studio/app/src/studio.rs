@@ -2371,7 +2371,7 @@ impl Studio {
             scene_planes: Default::default(),
             scale_factor: window.scale_factor(),
             document,
-            selected: Row::Combined,
+            selected: Row::Final,
             alone: false,
             mask_shown: false,
             brush_removes: false,

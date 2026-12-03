@@ -1940,7 +1940,7 @@ impl Studio {
         self.tools.store = Some(task.path);
         self.tools.document = Some(document_path);
         self.tools.status = String::new();
-        self.selected = crate::studio_model::Row::Combined;
+        self.selected = crate::studio_model::Row::Final;
         self.pins.clear();
         self.open_menu = None;
         self.stroke = None;

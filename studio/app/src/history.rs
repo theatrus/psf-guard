@@ -484,9 +484,11 @@ impl Studio {
                 }
             }
             Row::Finish(step) => has_step(&self.document, *step).then(|| self.selected.clone()),
-            Row::Combined | Row::Final => Some(self.selected.clone()),
+            Row::Final => Some(self.selected.clone()),
+            // The layers combined have no row.
+            Row::Combined => None,
         };
-        self.selected = kept.unwrap_or(Row::Combined);
+        self.selected = kept.unwrap_or(Row::Final);
     }
 }
 

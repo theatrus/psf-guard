@@ -342,7 +342,7 @@ impl Studio {
                         cx,
                         move |this| {
                             this.document.remove_layer(id);
-                            this.selected = Row::Combined;
+                            this.selected = Row::Final;
                         },
                     ))]
                 .into_iter()
@@ -604,7 +604,7 @@ impl Studio {
                 [
                     Some(Self::act("Ungroup", "ungroup", false, cx, move |this| {
                         this.document.ungroup(id);
-                        this.selected = Row::Combined;
+                        this.selected = Row::Final;
                     })),
                     can_nest.then(|| {
                         Self::act("Group", "group-group", false, cx, move |this| {
@@ -839,7 +839,7 @@ impl Studio {
         let users = self.clipped_to_layer(id);
         self.remove_warning(id, &users, Self::clipped_warning(&users), cx, move |this| {
             this.document.remove_layer(id);
-            this.selected = Row::Combined;
+            this.selected = Row::Final;
         })
     }
 
@@ -1360,7 +1360,7 @@ impl Studio {
         column()
             .child(Self::title(
                 format!("Mask: {}", mask.name),
-                "A mask computed from inputs at each pixel. White shows the layer, black hides it. Any layer can use this mask or its inverse.",
+                "A mask computed from inputs at each pixel. Any layer can use this mask or its inverse.",
             ))
             .child(Self::heading("View"))
             .child(
@@ -1467,7 +1467,7 @@ impl Studio {
             }))
             .child(self.remove_act(id, "Remove mask", "mask-remove", &users, cx, move |this| {
                 this.document.remove_mask(id);
-                this.selected = Row::Combined;
+                this.selected = Row::Final;
             }))
             .children(self.remove_warning(
                 id,
@@ -1481,7 +1481,7 @@ impl Studio {
                 cx,
                 move |this| {
                     this.document.remove_mask(id);
-                    this.selected = Row::Combined;
+                    this.selected = Row::Final;
                 },
             ))
             .children(Self::help(
@@ -1681,30 +1681,6 @@ impl Studio {
             .children(Self::help(
                 "Each input's processing tools, in the order they run. Click an input to change them.",
             ))
-    }
-
-    fn inspect_combined(&self, cx: &mut Context<Self>) -> AnyElement {
-        column()
-            .child(Self::title(
-                "Combined",
-                "Every layer, blended bottom to top.",
-            ))
-            .child(self.tools_table(cx))
-            .child(self.palette_block(None, cx))
-            .child(self.section("tones", "Tones", false, cx, |this, cx| this.tones_block(cx)))
-            .child(Self::act("Balance colors", "balance", false, cx, |this| {
-                let mut layers = this.document.layers().to_vec();
-                balance_colors(&mut layers);
-                for balanced in layers {
-                    if let Some(layer) = this.document.layer_mut(balanced.id) {
-                        layer.color = balanced.color;
-                    }
-                }
-            }))
-            .children(Self::help(
-                "Scales the added layers together so their sum is full scale.",
-            ))
-            .into_any_element()
     }
 
     /// For a group of layers that shows a whole group of stacks: whether
@@ -2128,6 +2104,21 @@ impl Studio {
             .child(self.crop_block(cx))
             .child(self.editor_block(crate::studio_model::Place::Final, cx))
             .child(self.workspace_block(cx))
+            .child(self.tools_table(cx))
+            .child(self.palette_block(None, cx))
+            .child(self.section("tones", "Tones", false, cx, |this, cx| this.tones_block(cx)))
+            .child(Self::act("Balance colors", "balance", false, cx, |this| {
+                let mut layers = this.document.layers().to_vec();
+                balance_colors(&mut layers);
+                for balanced in layers {
+                    if let Some(layer) = this.document.layer_mut(balanced.id) {
+                        layer.color = balanced.color;
+                    }
+                }
+            }))
+            .children(Self::help(
+                "Scales the added layers together so their sum is full scale.",
+            ))
             .into_any_element()
     }
 
@@ -2339,7 +2330,7 @@ impl Studio {
                         cx,
                         move |this| {
                             this.document.remove_layer(id);
-                            this.selected = Row::Combined;
+                            this.selected = Row::Final;
                         },
                     )
                     .into_any_element()],
@@ -2501,7 +2492,9 @@ impl Studio {
             Row::Mask(mask) => self.inspect_mask(mask, cx),
             Row::LayerMask(layer) => self.inspect_layer_mask(layer, cx),
             Row::LayerStep { layer, step } => self.inspect_layer_step(layer, step, cx),
-            Row::Combined => self.inspect_combined(cx),
+            // The layers combined have no row; a document that selected
+            // them shows the final picture's controls.
+            Row::Combined => self.inspect_final(cx),
             Row::Finish(step) => self.inspect_finish(step, cx),
             Row::Final => self.inspect_final(cx),
         };

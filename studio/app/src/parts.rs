@@ -305,7 +305,7 @@ impl Studio {
     pub(super) fn choose_recipe(&mut self, recipe: &crate::studio_model::Recipe) {
         let inputs = self.inputs();
         self.document.use_recipe(recipe, &inputs);
-        self.selected = Row::Combined;
+        self.selected = Row::Final;
         self.separate_stars();
     }
 
@@ -424,7 +424,7 @@ impl Studio {
     /// Removes a part with its layers.
     pub(super) fn remove_part(&mut self, part: Uuid) {
         self.document.remove_part(part);
-        self.selected = Row::Combined;
+        self.selected = Row::Final;
     }
 }
 

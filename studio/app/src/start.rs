@@ -124,7 +124,9 @@ pub fn prepare_launch(options: &mut Options) -> (Option<Row>, bool) {
 pub fn row_in(document: &Document, row: &Row) -> bool {
     let layers = document.layers();
     match row {
-        Row::Combined | Row::Final => true,
+        Row::Final => true,
+        // The layers combined have no row.
+        Row::Combined => false,
         Row::Input(channel) | Row::InputStack(channel) => document.channels().contains(channel),
         Row::InputGroup { first, .. } => {
             crate::studio_model::nesting_group(document, first).is_some()
@@ -733,7 +735,8 @@ mod tests {
     #[test]
     fn a_remembered_row_is_selected_only_while_the_document_has_it() {
         let document = super::super::panes::flow_document(&["red".to_string()]);
-        assert!(row_in(&document, &Row::Combined));
+        // The layers combined have no row.
+        assert!(!row_in(&document, &Row::Combined));
         assert!(row_in(&document, &Row::Final));
         assert!(row_in(&document, &Row::Input("red".into())));
         assert!(!row_in(&document, &Row::Input("ha".into())));
@@ -747,9 +750,9 @@ mod tests {
                 step: uuid::Uuid::new_v4()
             }
         ));
-        // A document with no inputs has its two fixed rows.
+        // A document with no inputs has its one fixed row.
         let empty = super::super::panes::flow_document(&[]);
-        assert!(row_in(&empty, &Row::Combined));
+        assert!(row_in(&empty, &Row::Final));
         assert!(!row_in(&empty, &Row::Input("red".into())));
     }
 }

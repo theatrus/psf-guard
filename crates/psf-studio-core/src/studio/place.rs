@@ -767,8 +767,8 @@ impl Row {
 /// The rows of the tree in the order they are on screen, top first, with
 /// the folded rows left out. A row uses everything below it:
 ///
-/// 1. The final picture, the Finish steps with the last to run on top, and
-///    the layers combined.
+/// 1. The final picture, and the Finish steps with the last to run on top.
+///    The layers combined have no row: the top layer's row shows them.
 /// 2. The layers, the one drawn last on top, each followed by its own
 ///    edits with the last to run on top.
 /// 3. The masks layers share, then the mask of every layer a mask limits.
@@ -784,7 +784,6 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
     for step in document.stage(StageKind::Finish).steps.iter().rev() {
         push(TreeSection::Picture, Row::Finish(step.id));
     }
-    push(TreeSection::Picture, Row::Combined);
 
     for layer in document.layers().iter().rev() {
         push(TreeSection::Layers, Row::Layer(layer.id));

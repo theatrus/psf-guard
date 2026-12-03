@@ -315,7 +315,7 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
         .unwrap();
     let applied = added["commands"][0].clone();
     assert!(applied["step"].is_string() && applied["layer"].is_string());
-    let top = &added["tree"]["rows"][2];
+    let top = &added["tree"]["rows"][1];
     assert_eq!(top["name"], "Tone and color");
     assert_eq!(top["edit"]["removable"], true);
     assert_eq!(top["edit"]["controls"][0]["id"], "exposure");
@@ -344,7 +344,7 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
         )
         .await
         .unwrap();
-    assert_eq!(held["tree"]["rows"][2]["edit"]["controls"][0]["value"], 3.0);
+    assert_eq!(held["tree"]["rows"][1]["edit"]["controls"][0]["value"], 3.0);
 
     // What is refused, with the reason.
     let refused = |commands: Vec<Value>| server.edit(&id, Base::Revision(1), commands);

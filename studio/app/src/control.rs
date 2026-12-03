@@ -810,7 +810,7 @@ impl Studio {
                                     None => self
                                         .document
                                         .insert_step(stage, usize::MAX, step)
-                                        .map(|()| Row::Combined),
+                                        .map(|()| Row::Final),
                                 }
                                 .map(|row| match row {
                                     Row::Layer(layer) => Some(layer),
@@ -932,7 +932,7 @@ impl Studio {
                 Some(step) => {
                     let removed = self.document.remove_step(step).is_some();
                     if self.selected_step() == Some(step) {
-                        self.selected = Row::Combined;
+                        self.selected = Row::Final;
                     }
                     self.refresh_canvas();
                     Ok(json!({ "removed": removed }))

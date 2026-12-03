@@ -731,7 +731,7 @@ The page has three parts:
 
 - **The tree**, on the left, lists the picture's rows in the order PSF
   Studio lists them, with PSF Studio's names. The final picture is on top,
-  then **Combined**, the layers, the masks, the stars and lines, and the
+  then the layers, the masks, the stars and lines, and the
   inputs. A row uses everything below it. An input's row shows the input
   after its steps. Click the arrow beside an input to list its steps, the
   last to run on top, and its **Stack** row at the bottom. Click the arrow
@@ -767,8 +767,7 @@ What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
-| **Combined** | **Recipe** and **Palette**. |
+| **Final picture** | **Recipe** and **Palette**. **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |

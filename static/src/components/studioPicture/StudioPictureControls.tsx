@@ -181,7 +181,6 @@ export default function StudioPictureControls({
   const palette = tree.palettes.find((offered) => offered.chosen)?.name ?? '';
   const [adding, setAdding] = useState(PICTURE_STEPS[0] ?? '');
   const isFinal = row.row === 'final';
-  const isCombined = row.row === 'combined';
 
   const stepControlRows: ReactNode[] = [];
   let heading: string | undefined;
@@ -345,7 +344,7 @@ export default function StudioPictureControls({
         </>
       )}
 
-      {isCombined && (
+      {isFinal && (
         <>
           <div className="studio-picture-choice">
             <label htmlFor="studio-picture-recipe">Recipe</label>

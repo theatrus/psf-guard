@@ -834,7 +834,7 @@ impl Studio {
                 cx,
                 Box::new(move |this| {
                     this.document.ungroup(id);
-                    this.selected = Row::Combined;
+                    this.selected = Row::Final;
                 }),
             ))
             .child(item(
@@ -850,7 +850,7 @@ impl Studio {
                 cx,
                 Box::new(move |this| {
                     this.document.remove_layer(id);
-                    this.selected = Row::Combined;
+                    this.selected = Row::Final;
                 }),
             ))
         };
@@ -2340,7 +2340,7 @@ mod tests {
         let document = document(&["ha", "oiii", "sii", "ha@stars"]);
         // The tree as a window first shows it: nothing opened or folded.
         let rows = on_screen(&document, &Row::Final, &TreeFolds::default());
-        let mut expected = vec![Row::Final, Row::Combined];
+        let mut expected = vec![Row::Final];
         // The layer drawn last is listed first.
         expected.extend(
             document
@@ -2431,8 +2431,7 @@ mod tests {
         // A step on the picture is a layer on top of every layer.
         let added = document.add_picture_step(operation("Curves"));
         let rows = on_screen(&document, &Row::Final, &folds);
-        let combined = rows.iter().position(|row| *row == Row::Combined).unwrap();
-        assert_eq!(rows[combined + 1], Row::Layer(added));
+        assert_eq!(rows[..2], [Row::Final, Row::Layer(added)]);
 
         // A second Stretch of an input runs after its first, so it is
         // listed right under the input's row.

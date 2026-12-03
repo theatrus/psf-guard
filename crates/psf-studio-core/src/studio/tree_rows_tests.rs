@@ -218,7 +218,6 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         "Final".to_string(),
         "finish Tone and color".to_string(),
         "finish Curves".to_string(),
-        "Combined".to_string(),
     ];
     for name in &names {
         expected.push(name.clone());

@@ -10,6 +10,11 @@
   only**: one pane with the final picture, whichever row is selected. A
   mask pane's label is now the mask's name alone.
 
+- PSF Studio's layers list no longer has a **Combined** row, in the app
+  and on the picture's page in the browser. Its controls are now under
+  **Final picture**: the palette, the recipe, the tools, **Tones** and
+  **Balance colors**. To see every layer blended, select the top layer.
+
 - Color calibration can predict each star's colors through your filters and
   sensor. Under **Color calibration**, set **Filters** to your filters:
   Chroma, Antlia, Astronomik or Baader LRGB and narrowband, or Chroma Sloan.

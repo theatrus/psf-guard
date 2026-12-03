@@ -3016,10 +3016,18 @@ the inputs, the stars take part in the masks.
 
 ### Color tones
 
-A palette is a starting point. The Combined row's controls list every
+A palette is a starting point. The Final picture row's controls list every
 layer that shows an input with its hue and saturation, so the tone of each
 can be set in one place. The same two sliders are in each layer's own
 controls.
+
+Until 2026-12-02 these controls, the palette, the tools table and Balance
+colors were on a Combined row under Final picture. Steps on the picture
+are layers, so Combined and Final picture showed the same picture, and
+the top layer's row shows every layer blended. The row is gone and its
+controls are Final picture's. `Row::Combined` and `Place::Combined`
+remain as values: a remembered selection of Combined opens on Final
+picture.
 
 ### What is being edited is always shown
 
