@@ -159,6 +159,10 @@
   with **Fit**, **Fill** and **100%**. The tools stay in the main window. Both
   windows share the same loaded tiles.
 
+- PSF Studio's top bar shows an export's progress: the file's name, a bar
+  with the share of the picture rendered, and the time since the export
+  started. Before, only the line under **Export** showed it.
+
 - PSF Studio has keyboard shortcuts for its tools and views, most of them
   Lightroom Classic's. They work while no text field has the keyboard.
 

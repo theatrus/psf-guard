@@ -209,7 +209,7 @@ pub(super) fn layout_words(split: Split) -> (&'static str, &'static str) {
         ),
         Split::Final => (
             split.name(),
-            "One pane: the final picture. It stays when you select another row. Press P.",
+            "One pane: the final picture. It does not change with the selected row. Press P.",
         ),
     }
 }

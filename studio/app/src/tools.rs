@@ -1598,10 +1598,26 @@ impl Studio {
 
     /// How far the run in hand has got: what it is doing, the share of
     /// that done when the run reports one, and the time since it started.
+    /// With no run, the same of an export, of a store being opened, or of
+    /// a plane being worked out.
     /// A tool's progress is a line such as
     /// `ha: RC-Astro StarXTerminator (40%)`.
     pub(super) fn run_progress(&self) -> Option<(String, Option<f32>, std::time::Duration)> {
         let Some(run) = self.tools.run.as_ref() else {
+            // An export is shown as a run is: its file, the share of the
+            // picture rendered, and the time since it started.
+            if let Some(export) = self.export.as_ref().filter(|export| !export.ended()) {
+                let name = export
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                return Some((
+                    format!("Exporting {name}"),
+                    Some(export.share().clamp(0.0, 1.0)),
+                    export.elapsed(),
+                ));
+            }
             if let Some(task) = &self.store_opening {
                 return Some((
                     "Opening the store".to_string(),
