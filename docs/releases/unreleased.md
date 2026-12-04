@@ -1612,3 +1612,7 @@
   the default, stars are stretched as before. Above 0, the stars are
   worked out again from the whole image when you change the Star stretch,
   which takes a few seconds.
+- A color preview always shows why its processing could not start. Before,
+  when the server refused a step quickly, for example RC-Astro on a server
+  without it, **Apply processing stack** sometimes did nothing and showed
+  no reason.
