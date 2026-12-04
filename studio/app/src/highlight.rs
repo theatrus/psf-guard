@@ -1,6 +1,8 @@
 //! Highlights: ellipses a person draws on the canvas to point at part of the
 //! picture, for an assistant that drives Studio through its control channel
 //! to read. An assistant may add highlights too, to point something out.
+//! The control channel is built on macOS only, so what only it calls is
+//! unused elsewhere.
 //!
 //! A highlight is a note about the picture, not part of it: it is kept for
 //! the window, not in the document, changes no pixel, and is not undone or
@@ -51,6 +53,7 @@ pub(super) enum By {
     /// A person, with the Highlight tool.
     Person,
     /// An assistant, through the control channel.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Assistant,
 }
 
@@ -61,6 +64,7 @@ pub(super) struct Highlight {
     pub(super) radii: [f64; 2],
     pub(super) by: By,
     /// What an assistant said the highlight shows, if it said.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) note: Option<String>,
 }
 
@@ -94,6 +98,7 @@ impl Highlight {
     /// The highlight for an assistant: its number from 1, its centre, and
     /// the rectangle around it, kept inside a picture `width` by `height`,
     /// as `sample` takes a region.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn report(&self, number: usize, width: u32, height: u32) -> Value {
         let (width, height) = (f64::from(width), f64::from(height));
         let left = (self.center[0] - self.radii[0]).clamp(0.0, width);
@@ -227,6 +232,7 @@ impl Studio {
 
     /// The highlights for an assistant, in the order they were drawn, with
     /// the size of the picture their pixels are of.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_highlights(&self) -> Value {
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
         let highlights: Vec<Value> = self
@@ -240,6 +246,7 @@ impl Studio {
 
     /// Adds a highlight an assistant asked for: the ellipse inside the
     /// rectangle at `x`, `y`, `width` by `height`, in document pixels.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_highlight(&mut self, params: &Value) -> Result<Value, String> {
         let number = |name: &str| {
             params[name]
@@ -271,6 +278,7 @@ impl Studio {
 
     /// Removes the highlight `number` (from 1), or every highlight when no
     /// number is given.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(super) fn control_clear_highlights(&mut self, params: &Value) -> Result<Value, String> {
         match params["number"].as_u64() {
             Some(number) if number >= 1 && number as usize <= self.highlights.len() => {
