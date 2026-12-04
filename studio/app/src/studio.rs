@@ -2283,8 +2283,10 @@ impl Studio {
                 this.follow_tools();
                 this.follow_stack_facts();
                 this.follow_links();
-                this.follow_picture();
+                // The scenes first: they say which sampling is wanted, and
+                // the picture's samples are taken in only for that one.
                 this.follow_scenes();
+                this.follow_picture();
                 this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_file_layers();

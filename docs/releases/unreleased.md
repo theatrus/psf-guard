@@ -1616,3 +1616,6 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio no longer rebuilds the picture twice a second while a mask
+  is selected. Before, selecting a mask after viewing the picture kept
+  Studio and the GPU working until you selected another row.
