@@ -561,7 +561,12 @@ mod tests {
         let decoder =
             png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
         let mut reader = decoder.read_info().unwrap();
-        let mut bytes = vec![0; reader.output_buffer_size()];
+        let mut bytes = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .expect("the PNG frame fits in memory")
+        ];
         let info = reader.next_frame(&mut bytes).unwrap();
         assert_eq!((info.width, info.height), (1024, 512));
         // The gray stays as an SDR display shows it; the corner averages

@@ -32,7 +32,7 @@ psf-guard-director-meta = { path = "crates/director-meta" }
 psf-guard-director-interop = { path = "crates/director-interop" }
 psf-guard-ts-planner = { path = "crates/ts-planner" }
 clap = { version = "4", features = ["derive"] }
-rusqlite = { version = "0.42", features = ["backup", "bundled", "hooks"] }
+rusqlite = { version = "0.43", features = ["backup", "bundled", "hooks"] }
 serde = { version = "1.0", features = ["derive"] }
 # `float_roundtrip` makes float parsing correctly rounded. A workspace crate
 # turned it on in September 2026 and feature unification switched the whole
@@ -44,7 +44,7 @@ anyhow = "1.0"
 thiserror = "2"
 half = "2"
 argon2 = "0.6.0"
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 regex = "1.12"
 # N.I.N.A. profile import. Already in the tree; read with DTDs refused.
@@ -141,7 +141,7 @@ libc = "0.2"
 # The worker as a Windows service: a thin wrapper of the Service Control
 # Manager API.
 windows-service = "0.8"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Storage_FileSystem",
     "Win32_Security",
@@ -154,7 +154,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-filetime = "0.2"
 
 [features]
 default = []
