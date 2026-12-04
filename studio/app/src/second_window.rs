@@ -177,7 +177,6 @@ impl Studio {
 
     /// The second window for the control socket: whether it is open, what
     /// it shows and how its canvas is divided.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_second(&self) -> serde_json::Value {
         let document = &self.document;
         let (surface, zoom, center, scenes) = self.canvas.read(|shared| {
@@ -216,7 +215,6 @@ impl Studio {
     /// Opens or closes the second window and sets what it shows, for the
     /// control socket: `open`, `shows` ("selection", "final" or "pinned")
     /// and `split`, each optional.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_set_second(
         &mut self,
         params: &serde_json::Value,

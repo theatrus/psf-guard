@@ -1242,7 +1242,6 @@ impl Studio {
     }
 }
 
-#[cfg(target_os = "macos")]
 impl Studio {
     /// The control socket's `crop`: drives the Crop tool as the bar above
     /// the canvas and the pointer do, in the order a person would, and

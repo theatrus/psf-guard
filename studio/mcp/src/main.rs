@@ -1,6 +1,7 @@
 //! `psf-studio-mcp`: a Model Context Protocol server, over standard input
 //! and output, that drives PSF Studio through each window's control socket
-//! (`$TMPDIR/psf-studio/<pid>.sock`, see `studio/app/src/control.rs`).
+//! (`psf-studio/<pid>.sock` in the temporary folder, see
+//! `studio/app/src/control.rs`).
 //!
 //! An assistant can open a Studio window on a copy of a document, read what
 //! it shows, select rows, change settings, wait until the canvas has caught
@@ -12,10 +13,14 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+// Windows has Unix sockets too; the standard library does not open them yet.
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 /// The MCP protocol version this server speaks.
 const PROTOCOL: &str = "2025-06-18";
@@ -394,6 +399,21 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "on": { "type": "boolean" }, "x": { "type": "integer" }, "y": { "type": "integer" }, "pane": { "type": "integer" } }), &[]),
         },
         {
+            "name": "studio_highlights",
+            "description": "Lists the parts of the picture the person pointed at with the Highlight tool, so you know what they mean by \"this\" or \"here\", with any you added. Each has its `number` from 1 in the order drawn, who drew it (`by`: \"person\" or \"assistant\"), its `center`, and the rectangle around it as `x`, `y`, `width` and `height`, all in pixels of the picture, whose size is `picture`. Pass a highlight's rectangle to studio_sample to look at it at full resolution. `studio_state` lists the same under `highlights`. The window draws each highlight in yellow with its number; studio_capture shows the canvas without them. Read them again when the person says they highlighted something.",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_highlight",
+            "description": "Draws a highlight on the canvas to point something out to the person: the ellipse inside the rectangle at `x`, `y`, `width` by `height`, in pixels of the picture. `note` says what it shows, for your own later reading. A highlight changes nothing in the picture and is not saved. Answers as studio_highlights does. A window keeps 16 highlights; one more replaces the oldest.",
+            "inputSchema": object(json!({ "instance": instance, "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number" }, "height": { "type": "number" }, "note": { "type": "string" } }), &["x", "y", "width", "height"]),
+        },
+        {
+            "name": "studio_clear_highlights",
+            "description": "Removes highlight `number` (from 1, as studio_highlights lists them), or every highlight when no number is given. Answers as studio_highlights does.",
+            "inputSchema": object(json!({ "instance": instance, "number": { "type": "integer" } }), &[]),
+        },
+        {
             "name": "studio_resize",
             "description": "Resizes the window's content to `width` by `height` points (at least 400 by 300), as dragging its corner does, to check a layout at another size.",
             "inputSchema": object(json!({ "instance": instance, "width": { "type": "number" }, "height": { "type": "number" } }), &["width", "height"]),
@@ -405,7 +425,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_brush",
-            "description": "Sets the tool in hand and its brush, as the tool strip, the bar above the canvas and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask) or \"heal\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `opacity` how strongly the mask brush paints (0.01 to 1); `heal_offset` where the heal strokes made from now on copy from, as [dx, dy] in document pixels, or \"auto\" to have Seiza choose a source for each stroke; `heal_matched` whether those strokes' copies are matched to the place healed (Matched) or copied as they are (Exact); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
+            "description": "Sets the tool in hand and its brush, as the tool strip, the bar above the canvas and the pointer do, and answers with it: `tool` is \"pan\", \"brush\" (the mask brush, for a row that can have a mask), \"heal\" or \"highlight\"; `size` the brush's radius in points on screen (2 to 200); `feather` the share of the radius over which a stroke's edge fades (0 to 1); `opacity` how strongly the mask brush paints (0.01 to 1); `heal_offset` where the heal strokes made from now on copy from, as [dx, dy] in document pixels, or \"auto\" to have Seiza choose a source for each stroke; `heal_matched` whether those strokes' copies are matched to the place healed (Matched) or copied as they are (Exact); `at` the document pixel [x, y] the pointer is over, where the canvas draws the brush's outline, or null for off the canvas. Anything left out stays as it is. `studio_state` lists the same under `brush`, with the radius in document pixels at the current zoom and the Blur a painted mask has or will be made with.",
             "inputSchema": object(json!({ "instance": instance, "tool": { "type": "string" }, "size": { "type": "number" }, "feather": { "type": "number" }, "opacity": { "type": "number" }, "heal_offset": { "type": ["array", "string"], "items": { "type": "integer" } }, "heal_matched": { "type": "boolean" }, "at": { "type": ["array", "null"], "items": { "type": "number" } } }), &[]),
         },
         {
@@ -723,6 +743,15 @@ impl Server {
                 json!({ "show": arguments["show"], "open": arguments["open"] }),
             ),
             "studio_loupe" => forward(self.instance(arguments)?, "loupe", arguments.clone()),
+            "studio_highlights" => forward(self.instance(arguments)?, "highlights", json!({})),
+            "studio_highlight" => {
+                forward(self.instance(arguments)?, "highlight", arguments.clone())
+            }
+            "studio_clear_highlights" => forward(
+                self.instance(arguments)?,
+                "clear_highlights",
+                json!({ "number": arguments["number"] }),
+            ),
             "studio_resize" => forward(
                 self.instance(arguments)?,
                 "resize",
@@ -900,8 +929,16 @@ impl Server {
                 "Studio {pid} was not opened by this server; it may be a window a person is working in, so it is left open"
             ));
         }
-        Command::new("kill")
+        // Asks the window to close, as a click on its close button does.
+        #[cfg(unix)]
+        let mut close = Command::new("kill");
+        #[cfg(windows)]
+        let mut close = Command::new("taskkill");
+        #[cfg(windows)]
+        close.arg("/PID");
+        close
             .arg(pid.to_string())
+            .stdout(Stdio::null())
             .status()
             .map_err(|error| error.to_string())?;
         self.opened.retain(|opened| *opened != pid);
@@ -1042,7 +1079,7 @@ fn studio_program() -> Result<PathBuf, String> {
     }
     let beside = std::env::current_exe()
         .map_err(|error| error.to_string())?
-        .with_file_name("psf-studio");
+        .with_file_name(format!("psf-studio{}", std::env::consts::EXE_SUFFIX));
     if beside.is_file() {
         Ok(beside)
     } else {

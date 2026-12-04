@@ -6,6 +6,14 @@
 
 ## Changes
 
+- PSF Studio on Windows can be driven by an assistant too. Studio listens on
+  its local control socket there, and both Windows installers include the
+  MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
+  installed in, with your assistant.
+
+- PSF Studio for macOS includes the MCP server. Connect an assistant to a
+  running picture using the executable inside the installed app.
+
 - In an HDR picture in PSF Studio, a mask by brightness now covers the
   whole HDR range. **From** and **To** go up to the brightest value the
   headroom allows, where 1.00 is SDR white, so **From** at 1.00 selects
@@ -168,7 +176,7 @@
 
   | Key | Result |
   |---|---|
-  | **V**, **R**, **Q**, **K**, **M** | Picks the Pan, Crop, Heal, Mask brush or Gradient tool |
+  | **V**, **R**, **Q**, **K**, **M**, **G** | Picks the Pan, Crop, Heal, Mask brush, Gradient or Highlight tool |
   | **Space**, held | Pans with any tool in hand; the tool comes back when you let go |
   | **J** | Shows or hides clipping |
   | **Shift-J** | With HDR on, shows or hides which pixels are brighter than SDR white |
@@ -443,6 +451,17 @@
     detail in pixels, **Threshold** the difference left unsharpened so sky
     noise is not sharpened, and **Masking** limits the step to edges.
 
+- PSF Studio has a **Highlight** tool for pointing at part of the picture
+  when you work with an assistant connected through `psf-studio-mcp`. Press
+  **G**, or choose Highlight in the tool strip, then press at the centre of
+  the part and drag out. Each pane outlines every highlight in yellow
+  with its number, and the
+  assistant reads where they are (`studio_highlights`), so "this" or "here"
+  means the part you drew. The assistant can draw highlights too, to point
+  something out to you. **Remove last** and **Remove all** are in the bar
+  above the canvas. A highlight changes nothing in the picture and is not
+  saved with it; opening another picture removes it.
+
 - PSF Studio has a **Mask gradient** tool. It adds a linear or a radial
   gradient to the mask of the selected layer, layer's adjustment or Finish
   step, so the row applies in part of the picture and fades out.
@@ -452,6 +471,11 @@
     press at the centre and drag out to set the width and height.
     **Feather** in the inspector sets how much of the ellipse the fade
     takes.
+  - **Strength** sets how strongly a gradient applies where it is full. At
+    40%, a gradient that adds raises the mask to 40% there, so the row
+    applies at 40%; a gradient that subtracts lowers the mask to 60%. Set
+    it in the bar above the canvas before you draw, or change each
+    gradient's own **Strength** in the inspector afterwards.
   - **Subtract** takes a gradient away from the mask. **Invert** exchanges
     where a gradient applies and where it does not, and **Remove** deletes
     it. Gradients are drawn beneath the mask's brush strokes, so you can

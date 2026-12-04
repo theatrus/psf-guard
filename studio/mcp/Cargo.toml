@@ -8,3 +8,7 @@ description = "An MCP server that drives running PSF Studio windows through thei
 
 [dependencies]
 serde_json = "1"
+
+# Unix sockets on Windows, which the standard library does not open yet.
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"

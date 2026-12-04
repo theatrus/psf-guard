@@ -121,7 +121,6 @@ impl Studio {
     /// the curve's graph, for the control socket: the same handlers the
     /// pointer calls, with the editor as it was last drawn. Gives the
     /// curve's points afterwards.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_curve_drag(
         &mut self,
         from: [f32; 2],

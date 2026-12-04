@@ -711,7 +711,6 @@ impl Studio {
 
     /// Resolves a conflict, as **Save as a copy** or **Open the newer
     /// version** does.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_resolve_conflict(
         &mut self,
         params: &serde_json::Value,
@@ -1836,7 +1835,6 @@ impl Studio {
 }
 
 /// The control socket's view of the panel, for `psf-studio-mcp`.
-#[cfg(target_os = "macos")]
 impl Studio {
     /// The servers, the connect under way, and what is chosen and listed.
     pub(super) fn control_servers(&self) -> serde_json::Value {

@@ -418,16 +418,17 @@ jobs:
         extract="$RUNNER_TEMP/nsis-contents"
         rm -rf "$extract"
         7z x -o"$extract" "$installer" > /dev/null
-        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe; do
+        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
           inner=$(find "$extract" -name "$name" -print -quit)
           test -n "$inner" || { echo "FAIL: $name not found inside the installer"; exit 1; }
 
           # The build inputs can differ from the signed copies. Report their
           # sizes and hashes for diagnosis, then verify the packaged file.
           build_output="target/release/$name"
-          if [ "$name" = "psf-studio.exe" ]; then
-            build_output="studio/target/windows-bundle/psf-studio.exe"
-          fi
+          case "$name" in
+            psf-studio.exe|psf-studio-mcp.exe)
+              build_output="studio/target/windows-bundle/$name" ;;
+          esac
           build_hash=$(sha256sum "$build_output" | tr -d '\\' | cut -d' ' -f1)
           inner_hash=$(sha256sum "$inner" | tr -d '\\' | cut -d' ' -f1)
           build_size=$(stat -c %s "$build_output")
@@ -449,7 +450,7 @@ jobs:
         msi_extract="$RUNNER_TEMP/msi-contents"
         MSYS2_ARG_CONV_EXCL='*' pwsh -NoProfile -File scripts/expand-windows-msi.ps1 \
           -Package "$(cygpath -w "$msi")" -Destination "$(cygpath -w "$msi_extract")"
-        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe; do
+        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
           inner=$(find "$msi_extract" -iname "$name" -print -quit)
           echo "--- (from MSI) $name"
           verify "$inner"
@@ -462,7 +463,7 @@ jobs:
           echo "      pre-Authenticode bytes and updates would break."
           exit 1
         fi
-        echo "OK: the installers, Guard, CLI and Studio signatures verify; .sig is current"
+        echo "OK: the installers, Guard, CLI, Studio and Studio MCP signatures verify; .sig is current"
 
     # The keychain is unlocked again here because the CLI build before this
     # step can take most of an hour on a slow runner. The timeout fails a
@@ -498,6 +499,7 @@ jobs:
         test -n "$app" && test -d "$app"
         test -n "$dmg" && test -s "$dmg"
 
+        test -x "$app/Contents/Helpers/PSF Studio.app/Contents/MacOS/psf-studio-mcp"
         codesign --verify --deep --strict --verbose=2 "$app"
         xcrun stapler validate "$app"
         xcrun notarytool submit "$dmg" \
@@ -526,7 +528,12 @@ jobs:
         security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
         app="target/release/studio-bundle/PSF Studio.app"
         test -d "$app"
-        codesign --verify --strict --verbose=2 "$app"
+        codesign --verify --deep --strict --verbose=2 "$app"
+        "$app/Contents/MacOS/psf-studio-mcp" <<'MCP' | jq -es 'any(.[]; .id == 2 and any(.result.tools[]; .name == "studio_list"))'
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"release-check","version":"1"}}}
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+        MCP
         notarize() {
           xcrun notarytool submit "$1" \
             --key "$APPLE_API_KEY_PATH" \

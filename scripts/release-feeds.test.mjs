@@ -97,6 +97,10 @@ test('signed Windows updater builds carry Studio into both installers', async (t
     cwd: '.',
   });
   assert.equal(config.bundle.resources[stagedStudio], 'psf-studio.exe');
+  assert.equal(
+    config.bundle.resources['studio/target/windows-bundle/psf-studio-mcp.exe'],
+    'psf-studio-mcp.exe',
+  );
   assert.equal(config.bundle.windows.nsis.installerHooks, 'nsis/hooks.nsh');
   assert.deepEqual(config.bundle.windows.wix.componentRefs, [
     'StudioProtocol',
