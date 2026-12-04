@@ -3,7 +3,8 @@
 //! person has.
 //!
 //! Each running Studio listens on a Unix socket of its own,
-//! `$TMPDIR/psf-studio/<pid>.sock`, which only this user can open. A
+//! `psf-studio/<pid>.sock` in this user's temporary folder, which only this
+//! user can open. Windows has Unix sockets since Windows 10. A
 //! request is one line of JSON, `{"id": 1, "method": "state", "params":
 //! {}}`, and the reply is one line, `{"id": 1, "result": …}` or `{"id": 1,
 //! "error": "…"}`. Requests are handled on the UI thread, as a person's
@@ -22,10 +23,14 @@ use seiza_compose::ReferenceRegion;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Duration;
+// Windows has Unix sockets too; the standard library does not open them yet.
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 
 type Reply = Sender<Result<Value, String>>;
 
@@ -107,14 +112,25 @@ pub(super) fn control_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("psf-studio"))
 }
 
+/// Lets only this user open `path`. On Windows the temporary folder the
+/// socket is in is already this user's alone.
+#[cfg(unix)]
+fn only_this_user(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+#[cfg(windows)]
+fn only_this_user(_: &Path, _: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
 impl Control {
     /// Listens on this process's socket. `None`, with the reason printed,
     /// when the socket cannot be made.
     pub(super) fn start() -> Option<Self> {
-        use std::os::unix::fs::PermissionsExt;
         let dir = control_dir();
-        let made = std::fs::create_dir_all(&dir)
-            .and_then(|()| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)));
+        let made = std::fs::create_dir_all(&dir).and_then(|()| only_this_user(&dir, 0o700));
         if let Err(error) = made {
             eprintln!("control: could not make {}: {error}", dir.display());
             return None;
@@ -128,7 +144,7 @@ impl Control {
                 return None;
             }
         };
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        let _ = only_this_user(&path, 0o600);
         let (send, incoming) = channel();
         std::thread::Builder::new()
             .name("control".into())

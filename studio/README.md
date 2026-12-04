@@ -657,6 +657,18 @@ list the open pictures with `studio_list`. Each window has a local control
 socket accessible only to your account. Start Studio with `--no-control` to
 turn off assistant access for that window.
 
+On Windows, Studio listens on the same control socket, in your account's
+temporary folder. The Windows installers do not include the MCP server yet.
+Build it from this folder and register the built `psf-studio-mcp.exe` the
+same way:
+
+```bash
+cargo build --release -p psf-studio-mcp
+```
+
+Set `PSF_STUDIO_BIN` to the installed `psf-studio.exe` if the assistant
+should open Studio windows itself with `studio_open`.
+
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
 cancels, and can send a drag of the pointer or a press of Return or Escape

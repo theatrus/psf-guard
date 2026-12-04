@@ -10,11 +10,9 @@
 //! brush paints the layer's own mask.
 
 use super::Studio;
-#[cfg(target_os = "macos")]
 use crate::studio_model::{layer_masks, StrokeMode};
 use crate::studio_model::{Document, LayerMask, Row, Stroke};
 use gpui::{div, prelude::*, AnyElement, Context};
-#[cfg(target_os = "macos")]
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -52,7 +50,6 @@ pub(super) fn stroke_radius(asked: Option<f64>) -> f32 {
 /// The brush's own radius is always positive. A radius that is not a
 /// positive number, which only the control socket can send, becomes
 /// [`LEAST_RADIUS`] or the brush's usual 20 pixels.
-#[cfg(target_os = "macos")]
 pub(super) fn stroke_from(params: &Value, hardness: f32) -> Option<Stroke> {
     let points: Vec<[f32; 2]> = serde_json::from_value(params["points"].clone()).ok()?;
     if points.is_empty() {
@@ -113,7 +110,6 @@ impl Studio {
 
     /// The control socket's `paint`: one stroke of the mask brush on the
     /// selected row.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_paint(&mut self, params: &Value) -> Result<Value, String> {
         let Some(stroke) = stroke_from(params, self.brush_hardness()) else {
             return Err("`points` (a list of [x, y]) is needed".to_string());
@@ -134,7 +130,6 @@ impl Studio {
     /// The masks of single layers as the control socket's `state` lists
     /// them: the row to select, the row's name, and what the mask is made
     /// of.
-    #[cfg(target_os = "macos")]
     pub(super) fn control_layer_masks(&self) -> Vec<Value> {
         layer_masks(&self.document)
             .into_iter()
@@ -380,7 +375,6 @@ mod tests {
         assert_eq!(stroke_radius(Some(f64::INFINITY)), 20.0);
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_stroke_asked_for_is_the_mask_brush_s() {
         let stroke = stroke_from(
@@ -525,7 +519,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_stroke_painted_through_the_command_changes_the_layer_s_mask() {
         use crate::studio_model::MaskRecord;

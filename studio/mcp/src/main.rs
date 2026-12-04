@@ -1,6 +1,7 @@
 //! `psf-studio-mcp`: a Model Context Protocol server, over standard input
 //! and output, that drives PSF Studio through each window's control socket
-//! (`$TMPDIR/psf-studio/<pid>.sock`, see `studio/app/src/control.rs`).
+//! (`psf-studio/<pid>.sock` in the temporary folder, see
+//! `studio/app/src/control.rs`).
 //!
 //! An assistant can open a Studio window on a copy of a document, read what
 //! it shows, select rows, change settings, wait until the canvas has caught
@@ -12,10 +13,14 @@
 
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+// Windows has Unix sockets too; the standard library does not open them yet.
+#[cfg(windows)]
+use uds_windows::UnixStream;
 
 /// The MCP protocol version this server speaks.
 const PROTOCOL: &str = "2025-06-18";
@@ -924,8 +929,16 @@ impl Server {
                 "Studio {pid} was not opened by this server; it may be a window a person is working in, so it is left open"
             ));
         }
-        Command::new("kill")
+        // Asks the window to close, as a click on its close button does.
+        #[cfg(unix)]
+        let mut close = Command::new("kill");
+        #[cfg(windows)]
+        let mut close = Command::new("taskkill");
+        #[cfg(windows)]
+        close.arg("/PID");
+        close
             .arg(pid.to_string())
+            .stdout(Stdio::null())
             .status()
             .map_err(|error| error.to_string())?;
         self.opened.retain(|opened| *opened != pid);
@@ -1066,7 +1079,7 @@ fn studio_program() -> Result<PathBuf, String> {
     }
     let beside = std::env::current_exe()
         .map_err(|error| error.to_string())?
-        .with_file_name("psf-studio");
+        .with_file_name(format!("psf-studio{}", std::env::consts::EXE_SUFFIX));
     if beside.is_file() {
         Ok(beside)
     } else {

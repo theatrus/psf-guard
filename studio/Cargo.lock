@@ -4206,6 +4206,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "thiserror",
+ "uds_windows",
  "ureq",
  "uuid",
  "wgpu 30.0.2",
@@ -4264,6 +4265,7 @@ name = "psf-studio-mcp"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "uds_windows",
 ]
 
 [[package]]

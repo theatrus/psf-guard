@@ -62,7 +62,6 @@ pub struct Options {
     /// Where to write how far the CPU render of the picture's sampled
     /// patches is from the canvas's, once the canvas has sampled them.
     pub parity_report: Option<PathBuf>,
-    #[cfg(target_os = "macos")]
     /// Whether Studio listens on its control socket, for `psf-studio-mcp`.
     pub control: bool,
 }
@@ -70,7 +69,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            #[cfg(target_os = "macos")]
             control: true,
             bench_output: None,
             bench_frames: 600,
@@ -323,7 +321,6 @@ pub struct CanvasState {
     pub refit: bool,
     /// The name of a capture to take on the next frame.
     pub capture: Option<String>,
-    #[cfg(target_os = "macos")]
     /// A capture the control socket asked for, by its number.
     pub control_capture: Option<u64>,
     /// Whether clipped pixels are marked: red at the peak, blue at black,
@@ -435,7 +432,6 @@ impl CanvasState {
             fitted: false,
             refit: false,
             capture: None,
-            #[cfg(target_os = "macos")]
             control_capture: None,
             show_clipping: false,
             show_hdr_range: false,
@@ -791,7 +787,6 @@ struct Shared {
     loupe_readings: u64,
     /// The preview last drawn, with the id of the request it answers.
     preview_image: Option<(u64, PreviewImage)>,
-    #[cfg(target_os = "macos")]
     /// The frame copied for the control socket, with its capture's number.
     control_captured: Option<(u64, psf_studio_render::Captured)>,
     /// What the GPU could not draw of each pane's scene, as Seiza words it,
@@ -1031,10 +1026,7 @@ fn render_thread(
             canvas.show_clipping = shared.canvas.show_clipping;
             canvas.show_hdr_range = shared.canvas.show_hdr_range;
             canvas.loupe = shared.canvas.loupe;
-            #[cfg(target_os = "macos")]
-            {
-                canvas.control_capture = shared.canvas.control_capture.take();
-            }
+            canvas.control_capture = shared.canvas.control_capture.take();
             if !shared.canvas.fitted && canvas.surface_size.0 > 1 {
                 canvas.fit();
                 shared.canvas.view = canvas.view;
@@ -1072,10 +1064,7 @@ fn render_thread(
                     second.wipe = state.wipe;
                     second.show_clipping = state.show_clipping;
                     second.show_hdr_range = state.show_hdr_range;
-                    #[cfg(target_os = "macos")]
-                    {
-                        second.control_capture = state.control_capture.take();
-                    }
+                    second.control_capture = state.control_capture.take();
                     if !state.fitted && second.surface_size.0 > 1 {
                         second.fit();
                         state.view = second.view;
@@ -1167,19 +1156,18 @@ fn render_thread(
                 marks: None,
             };
             // A capture the control socket asked of this canvas.
-            #[cfg(target_os = "macos")]
             let capture = second.control_capture.take();
-            #[cfg(target_os = "macos")]
             renderer.capture_next(CanvasId::Second, capture.is_some());
             let drawn = renderer.render_on(CanvasId::Second, &frame);
-            #[cfg(target_os = "macos")]
-            if let (Some(id), Some(captured)) = (capture, renderer.take_captured(CanvasId::Second))
-            {
-                lock.lock().expect("canvas state").control_captured = Some((id, captured));
+            // On Windows every frame is copied for the window to show, so
+            // the control socket takes a copy of its own.
+            let copied = renderer.take_captured(CanvasId::Second);
+            if let (Some(id), Some(captured)) = (capture, copied.as_ref()) {
+                lock.lock().expect("canvas state").control_captured = Some((id, captured.clone()));
             }
             #[cfg(windows)]
             if let Some(frames) = &second_frames {
-                windows_canvas::publish(frames, renderer.take_captured(CanvasId::Second));
+                windows_canvas::publish(frames, copied);
             }
             // Keep drawing this canvas while its tiles arrive.
             second_animating = drawn.is_ok_and(|stats| {
@@ -1256,14 +1244,9 @@ fn render_thread(
             }),
         };
         let capture = canvas.capture.take();
-        #[allow(unused_mut)]
         let mut captures = capture.is_some() && options.capture_prefix.is_some();
-        #[cfg(target_os = "macos")]
         let control_capture = canvas.control_capture.take();
-        #[cfg(target_os = "macos")]
-        {
-            captures |= control_capture.is_some();
-        }
+        captures |= control_capture.is_some();
         renderer.capture_next(CanvasId::Main, captures);
         let result = renderer.render(&frame);
         // A preview is drawn even while the window shows nothing.
@@ -1301,10 +1284,10 @@ fn render_thread(
                 previewed = None;
             }
         }
-        #[cfg(target_os = "macos")]
+        let rendered = renderer.take_captured(CanvasId::Main);
         if let Some(id) = control_capture {
             let mut shared = lock.lock().expect("canvas state");
-            match renderer.take_captured(CanvasId::Main) {
+            match rendered.clone() {
                 Some(captured) => shared.control_captured = Some((id, captured)),
                 // A frame that was not drawn is captured on the next one.
                 None => {
@@ -1313,7 +1296,6 @@ fn render_thread(
                 }
             }
         }
-        let rendered = renderer.take_captured(CanvasId::Main);
         if let (Some(name), Some(prefix), Some(captured)) =
             (capture, &options.capture_prefix, rendered.as_ref())
         {
@@ -1844,7 +1826,6 @@ pub struct Studio {
     scene_version: u64,
     /// The thread that builds the canvas's scenes.
     scene_worker: scene_worker::SceneWorker,
-    #[cfg(target_os = "macos")]
     /// The control socket `psf-studio-mcp` drives Studio through.
     control: Option<control::Control>,
     /// Counts the changes to the bands' samples, so the scene worker makes
@@ -2045,7 +2026,6 @@ impl Studio {
             server_documents::quit_after_saving(cx);
             false
         });
-        #[cfg(target_os = "macos")]
         let control_wanted = options.control;
         let parity_report = options.parity_report.clone();
         // SAFETY: `NSView` is an AppKit class, windows are opened on the main
@@ -2081,7 +2061,6 @@ impl Studio {
                 loupe: None,
                 loupe_readings: 0,
                 preview_image: None,
-                #[cfg(target_os = "macos")]
                 control_captured: None,
                 gpu_left_out: Vec::new(),
             }),
@@ -2216,7 +2195,6 @@ impl Studio {
 
         // Requests from the control socket are answered within a few
         // frames, as a person's clicks are.
-        #[cfg(target_os = "macos")]
         cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor()
                 .timer(Duration::from_millis(25))
@@ -2424,7 +2402,6 @@ impl Studio {
             stroke: None,
             scene_version: 0,
             scene_worker,
-            #[cfg(target_os = "macos")]
             control: control_wanted.then(control::Control::start).flatten(),
             bands_generation: 0,
             base_bands: band_info.clone(),
@@ -3378,7 +3355,6 @@ mod brush;
 mod calibrate;
 #[path = "canvas_settings.rs"]
 mod canvas_settings;
-#[cfg(target_os = "macos")]
 #[path = "control.rs"]
 mod control;
 #[path = "crop_tool.rs"]

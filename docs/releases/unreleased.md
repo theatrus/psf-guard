@@ -6,6 +6,11 @@
 
 ## Changes
 
+- PSF Studio on Windows can be driven by an assistant too: Studio listens on
+  its local control socket there, and `psf-studio-mcp` builds and runs on
+  Windows. The Windows installers do not include the MCP server yet; build
+  it from `studio/` with `cargo build --release -p psf-studio-mcp`.
+
 - PSF Studio for macOS includes the MCP server. Connect an assistant to a
   running picture using the executable inside the installed app.
 

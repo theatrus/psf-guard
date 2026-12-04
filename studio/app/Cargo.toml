@@ -52,6 +52,9 @@ security-framework = "3"
 async-channel = "2"
 image = { version = "0.25", default-features = false }
 smallvec = "1"
+# Unix sockets, for the control socket: the standard library does not open
+# them on Windows yet.
+uds_windows = "1.2"
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
