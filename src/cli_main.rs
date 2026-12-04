@@ -260,6 +260,7 @@ pub fn main() -> Result<()> {
             db,
             dest,
             include_pending,
+            no_calibration,
             project,
             target,
             filter,
@@ -318,6 +319,7 @@ pub fn main() -> Result<()> {
                 filter_name: filter,
                 layout: layout.into(),
                 exclude_uncalibrated: crate::calibration::exclude_uncalibrated_enabled(),
+                exclude_calibration: no_calibration,
                 ..Default::default()
             };
             let placement = if link && placement == crate::cli::ExportPlacementArg::Copy {

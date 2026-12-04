@@ -6,6 +6,12 @@
 
 ## Changes
 
+- The export dialog has **Include calibration frames**. Turn it off to
+  export the lights without flats, darks, dark flats or bias frames, for
+  example when you calibrate with masters you built in PixInsight. The
+  lights keep the folders they would have with calibration frames. The CLI
+  has the same option as `psf-guard export --no-calibration`.
+
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
