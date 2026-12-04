@@ -15,7 +15,8 @@
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
-  installed in, with your assistant.
+  installed in, with your assistant. Your assistant can open a picture in
+  Windows Studio even before you have started Studio yourself.
 
 - PSF Studio for macOS includes the MCP server. Connect an assistant to a
   running picture using the executable inside the installed app.

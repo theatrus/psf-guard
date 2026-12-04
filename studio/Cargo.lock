@@ -4265,6 +4265,7 @@ name = "psf-studio-mcp"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tempfile",
  "uds_windows",
 ]
 

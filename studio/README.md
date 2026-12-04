@@ -660,7 +660,8 @@ turn off assistant access for that window.
 On Windows, Studio listens on the same control socket, in your account's
 temporary folder, and both PSF Guard installers include the MCP server.
 Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
-folder PSF Guard is installed in, beside `psf-studio.exe`.
+folder PSF Guard is installed in, beside `psf-studio.exe`. When your assistant
+opens a picture with `studio_open`, the Windows canvas uses sRGB.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
