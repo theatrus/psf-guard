@@ -449,7 +449,8 @@
 - PSF Studio has a **Highlight** tool for pointing at part of the picture
   when you work with an assistant connected through `psf-studio-mcp`. Press
   **G**, or choose Highlight in the tool strip, then press at the centre of
-  the part and drag out. The canvas outlines each highlight, and the
+  the part and drag out. Each pane outlines every highlight in yellow
+  with its number, and the
   assistant reads where they are (`studio_highlights`), so "this" or "here"
   means the part you drew. The assistant can draw highlights too, to point
   something out to you. **Remove last** and **Remove all** are in the bar

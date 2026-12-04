@@ -395,7 +395,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_highlights",
-            "description": "Lists the parts of the picture the person pointed at with the Highlight tool, so you know what they mean by \"this\" or \"here\", with any you added. Each has its `number` from 1 in the order drawn, who drew it (`by`: \"person\" or \"assistant\"), its `center`, and the rectangle around it as `x`, `y`, `width` and `height`, all in pixels of the picture, whose size is `picture`. Pass a highlight's rectangle to studio_sample to look at it at full resolution. `studio_state` lists the same under `highlights`. Read them again when the person says they highlighted something.",
+            "description": "Lists the parts of the picture the person pointed at with the Highlight tool, so you know what they mean by \"this\" or \"here\", with any you added. Each has its `number` from 1 in the order drawn, who drew it (`by`: \"person\" or \"assistant\"), its `center`, and the rectangle around it as `x`, `y`, `width` and `height`, all in pixels of the picture, whose size is `picture`. Pass a highlight's rectangle to studio_sample to look at it at full resolution. `studio_state` lists the same under `highlights`. The window draws each highlight in yellow with its number; studio_capture shows the canvas without them. Read them again when the person says they highlighted something.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
         },
         {

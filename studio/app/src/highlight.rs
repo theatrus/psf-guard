@@ -4,13 +4,16 @@
 //!
 //! A highlight is a note about the picture, not part of it: it is kept for
 //! the window, not in the document, changes no pixel, and is not undone or
-//! saved. The canvas outlines every highlight whichever tool is in hand.
+//! saved. Every pane outlines each highlight in yellow over a dark line,
+//! with its number, whichever tool is in hand. The window draws the
+//! outlines over the canvas, so they stand out on a picture of any color
+//! and are not part of what the canvas itself draws.
 //! With the Highlight tool, press at a highlight's centre and drag out to
 //! set its width and height.
 
 use super::Studio;
-use gpui::{prelude::*, AnyElement, Context};
-use seiza_compose::picture::Segment;
+use crate::studio_model::turned;
+use gpui::{div, prelude::*, px, AnyElement, Context};
 use serde_json::{json, Value};
 
 /// How many straight pieces a highlight's outline is drawn with.
@@ -22,6 +25,24 @@ const SMALLEST_RADIUS: f64 = 4.0;
 
 /// The most highlights a window keeps. One more replaces the oldest.
 const MOST: usize = 16;
+
+/// The most dots one outline is drawn with in one pane.
+const MOST_DOTS: usize = 720;
+
+/// The color of a highlight's outline and of its number's ground.
+pub(super) const MARK: u32 = 0xffd60a;
+
+/// The color under the outline and of the number, so both read on a bright
+/// part of the picture too.
+pub(super) const MARK_EDGE: u32 = 0x101010;
+
+/// A highlight as one pane shows it: the dots of its outline that are in
+/// the pane, and its number with where the number goes, all in window
+/// points from the canvas's corner. A highlight being drawn has no number.
+pub(super) struct Mark {
+    pub(super) outline: Vec<[f32; 2]>,
+    pub(super) label: Option<(usize, [f32; 2])>,
+}
 
 /// Who drew a highlight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,25 +80,14 @@ impl Highlight {
         })
     }
 
-    /// The outline, `line` wide.
-    pub(super) fn outline(&self, line: f32) -> Vec<Segment> {
-        let corner = |piece: usize| {
-            let angle = piece as f64 / OUTLINE_PIECES as f64 * std::f64::consts::TAU;
-            [
-                (self.center[0] + self.radii[0] * angle.cos()) as f32,
-                (self.center[1] + self.radii[1] * angle.sin()) as f32,
-            ]
-        };
-        (0..OUTLINE_PIECES)
-            .map(|piece| Segment {
-                from: corner(piece),
-                to: corner((piece + 1) % OUTLINE_PIECES),
-                radius: line,
-                hardness: 1.0,
-                value: 1.0,
-                blend: Default::default(),
-            })
-            .collect()
+    /// The document point of the outline `share` of the way round, from
+    /// the right end and through the bottom.
+    fn point(&self, share: f64) -> [f64; 2] {
+        let angle = share * std::f64::consts::TAU;
+        [
+            self.center[0] + self.radii[0] * angle.cos(),
+            self.center[1] + self.radii[1] * angle.sin(),
+        ]
     }
 
     /// The highlight for an assistant: its number from 1, its centre, and
@@ -114,11 +124,103 @@ impl Studio {
         self.highlights.push(highlight);
     }
 
-    /// The outlines of every highlight, `line` wide, for the canvas to show.
-    pub(super) fn highlight_outlines(&self, line: f32) -> Vec<Segment> {
-        self.highlights
+    /// Every highlight as each pane shows it, with the one being drawn,
+    /// for the window to draw over the canvas.
+    pub(super) fn highlight_marks(&self) -> Vec<Mark> {
+        let scale = f64::from(self.scale_factor.max(1.0));
+        let drawing = self
+            .highlight_from
+            .zip(self.highlight_edge)
+            .and_then(|(center, edge)| Highlight::drawn(center, edge, By::Person));
+        self.canvas.read(|shared| {
+            let canvas = &shared.canvas;
+            let mut marks = Vec::new();
+            for index in 0..canvas.scenes.len() {
+                let (whole, part) = canvas.pane_rects(index);
+                let middle = [
+                    f64::from(whole[0]) + f64::from(whole[2]) / 2.0,
+                    f64::from(whole[1]) + f64::from(whole[3]) / 2.0,
+                ];
+                // A document point in window points from the canvas's
+                // corner, the other way round from `document_at`.
+                let on_canvas = |at: [f64; 2]| {
+                    let across = turned(
+                        [
+                            (at[0] - canvas.view.center[0]) * canvas.view.zoom,
+                            (at[1] - canvas.view.center[1]) * canvas.view.zoom,
+                        ],
+                        canvas.turn,
+                    );
+                    [
+                        ((middle[0] + across[0]) / scale) as f32,
+                        ((middle[1] + across[1]) / scale) as f32,
+                    ]
+                };
+                let clip = part.map(|edge| (f64::from(edge) / scale) as f32);
+                let numbered = self
+                    .highlights
+                    .iter()
+                    .enumerate()
+                    .map(|(at, each)| (Some(at + 1), each));
+                for (number, highlight) in numbered.chain(drawing.iter().map(|each| (None, each))) {
+                    // A dot about every two points along the outline.
+                    let longest =
+                        highlight.radii[0].max(highlight.radii[1]) * canvas.view.zoom / scale;
+                    let dots = ((longest * std::f64::consts::TAU / 2.0) as usize)
+                        .clamp(OUTLINE_PIECES, MOST_DOTS);
+                    let outline: Vec<[f32; 2]> = (0..dots)
+                        .map(|dot| on_canvas(highlight.point(dot as f64 / dots as f64)))
+                        .filter(|at| {
+                            at[0] >= clip[0]
+                                && at[0] < clip[0] + clip[2]
+                                && at[1] >= clip[1]
+                                && at[1] < clip[1] + clip[3]
+                        })
+                        .collect();
+                    if outline.is_empty() {
+                        continue;
+                    }
+                    // The number sits at the top of the outline.
+                    let top = on_canvas(highlight.point(0.75));
+                    let label = number.filter(|_| {
+                        top[0] >= clip[0]
+                            && top[0] < clip[0] + clip[2]
+                            && top[1] >= clip[1]
+                            && top[1] < clip[1] + clip[3]
+                    });
+                    marks.push(Mark {
+                        outline,
+                        label: label.map(|number| (number, top)),
+                    });
+                }
+            }
+            marks
+        })
+    }
+
+    /// The highlights' numbers, each at the top of its outline.
+    pub(super) fn highlight_labels(marks: &[Mark]) -> Vec<AnyElement> {
+        marks
             .iter()
-            .flat_map(|highlight| highlight.outline(line))
+            .filter_map(|mark| mark.label)
+            .map(|(number, at)| {
+                div()
+                    .absolute()
+                    .left(px(at[0] - 8.0))
+                    .top(px((at[1] - 20.0).max(0.0)))
+                    .min_w(px(16.0))
+                    .h(px(16.0))
+                    .px_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_sm()
+                    .bg(gpui::rgb(MARK))
+                    .text_color(gpui::rgb(MARK_EDGE))
+                    .text_xs()
+                    .child(number.to_string())
+                    .into_any_element()
+            })
             .collect()
     }
 
@@ -223,9 +325,11 @@ mod tests {
         // A drag along one axis still has some height.
         let flat = Highlight::drawn([100.0, 50.0], [200.0, 50.0], By::Person).unwrap();
         assert_eq!(flat.radii, [100.0, 10.0]);
-        let outline = drawn.outline(1.0);
-        assert_eq!(outline.len(), OUTLINE_PIECES);
-        assert_eq!(outline[0].from, [140.0, 50.0]);
+        // The outline starts at the right end and is at the top three
+        // quarters of the way round.
+        assert_eq!(drawn.point(0.0), [140.0, 50.0]);
+        let top = drawn.point(0.75);
+        assert!((top[0] - 100.0).abs() < 1e-9 && (top[1] - 30.0).abs() < 1e-9);
     }
 
     #[test]

@@ -1811,6 +1811,8 @@ pub struct Studio {
     highlights: Vec<highlight::Highlight>,
     /// Where a highlight being drawn is centred.
     highlight_from: Option<[f64; 2]>,
+    /// Where the pointer is while a highlight is drawn.
+    highlight_edge: Option<[f64; 2]>,
     /// Where a gradient being drawn was pressed.
     gradient_from: Option<[f64; 2]>,
     /// Whether the Gradient tool draws a radial gradient, not a linear one.
@@ -2406,6 +2408,7 @@ impl Studio {
             protect_from: None,
             highlights: Vec::new(),
             highlight_from: None,
+            highlight_edge: None,
             gradient_from: None,
             gradient_radial: false,
             gradient_removes: false,
@@ -2686,6 +2689,7 @@ impl Studio {
         }
         if self.tool == Tool::Highlight {
             self.highlight_from = Some(self.to_document(event.position));
+            self.highlight_edge = None;
             return;
         }
         if self.tool == Tool::Gradient {
@@ -2806,21 +2810,10 @@ impl Studio {
                     cx.notify();
                     return;
                 }
-                // The highlight being drawn shows as its outline, with the
-                // others.
-                if let (Tool::Highlight, Some(center)) = (tool, self.highlight_from) {
-                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
-                    let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
-                    let mut outlines = self.highlight_outlines(line);
-                    if let Some(drawn) =
-                        highlight::Highlight::drawn(center, to, highlight::By::Person)
-                    {
-                        outlines.extend(drawn.outline(line));
-                    }
-                    self.canvas.edit(|canvas| {
-                        canvas.strokes_replaced += 1;
-                        canvas.strokes = outlines;
-                    });
+                // The window draws the highlight being drawn from where
+                // the pointer is.
+                if tool == Tool::Highlight && self.highlight_from.is_some() {
+                    self.highlight_edge = Some(to);
                     self.drag = Some(Drag::Canvas(event.position));
                     cx.notify();
                     return;
@@ -2895,6 +2888,7 @@ impl Studio {
             return;
         }
         if let Some(center) = self.highlight_from.take() {
+            self.highlight_edge = None;
             let edge = self.to_document(event.position);
             if let Some(drawn) = highlight::Highlight::drawn(center, edge, highlight::By::Person) {
                 self.add_highlight(drawn);

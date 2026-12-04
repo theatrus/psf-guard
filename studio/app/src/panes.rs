@@ -753,8 +753,6 @@ impl Studio {
         // cross, and the selected heal's source area at half strength.
         let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
         let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
-        // Highlights show whichever tool is in hand.
-        overlay.extend(self.highlight_outlines(line));
         if self.tool == Tool::Heal
             && let Some(source) = self.heal_source
         {
@@ -1973,6 +1971,8 @@ impl Render for Studio {
         let scale_factor = self.scale_factor;
         let handle = self.canvas.clone();
         let canvas_bounds = self.canvas_bounds.clone();
+        let highlight_marks = self.highlight_marks();
+        let highlight_labels = Self::highlight_labels(&highlight_marks);
 
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
@@ -2172,10 +2172,34 @@ impl Render for Studio {
                                                                         });
                                                                     }
                                                                 },
-                                                                |_, _, _, _| {},
+                                                                // Highlights, over the picture:
+                                                                // yellow dots on dark ones.
+                                                                move |bounds, _, window, _| {
+                                                                    for (size, color) in [
+                                                                        (4.0, super::highlight::MARK_EDGE),
+                                                                        (2.0, super::highlight::MARK),
+                                                                    ] {
+                                                                        for at in highlight_marks
+                                                                            .iter()
+                                                                            .flat_map(|mark| &mark.outline)
+                                                                        {
+                                                                            window.paint_quad(gpui::fill(
+                                                                                gpui::Bounds::new(
+                                                                                    gpui::point(
+                                                                                        bounds.origin.x + px(at[0] - size / 2.0),
+                                                                                        bounds.origin.y + px(at[1] - size / 2.0),
+                                                                                    ),
+                                                                                    gpui::size(px(size), px(size)),
+                                                                                ),
+                                                                                gpui::rgb(color),
+                                                                            ));
+                                                                        }
+                                                                    }
+                                                                },
                                                             )
                                                             .size_full(),
                                                         )
+                                                        .children(highlight_labels)
                                                         .children(self.pane_labels(cx))
                                                         .children(self.loupe_panel())
                                                         .children(self.canvas_progress()),
