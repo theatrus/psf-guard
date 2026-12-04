@@ -1846,6 +1846,9 @@ pub struct Studio {
     /// more.
     derived: Vec<Arc<crate::derived::DerivedPlane>>,
     derive_tasks: Vec<crate::derived::DeriveTask>,
+    /// Whether a plane came in, or was dropped, that the canvas does not
+    /// draw from yet: the planes are shown together once every task ends.
+    derived_unshown: bool,
     /// The measuring of a Pixel math step's result over the whole picture
     /// that is under way: set once it is done.
     range_task: Option<Arc<RangeTask>>,
@@ -2417,6 +2420,7 @@ impl Studio {
             analysed: Vec::new(),
             derived: Vec::new(),
             derive_tasks: Vec::new(),
+            derived_unshown: false,
             range_task: None,
             range_not_on_gpu: None,
             whole_samples: None,

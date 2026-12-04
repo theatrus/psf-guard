@@ -1616,3 +1616,7 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio applies a Star stretch change about twice as fast: on a
+  26-megapixel picture with 42 stored channels, a change of Amount settled
+  in about 4 seconds, down from 9. The stars of red, green and blue now
+  appear together instead of one color after another.
