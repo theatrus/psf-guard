@@ -2774,7 +2774,10 @@ mod tests {
                 note.contains("4 calibration file(s) matched these lights but could not be found"),
                 "{note}"
             );
-            assert!(note.contains("/far-0.fits\n"), "{note}");
+            assert!(
+                note.contains(&format!("{}far-0.fits\n", std::path::MAIN_SEPARATOR)),
+                "{note}"
+            );
             let script = wbpp::shell_script(&plan, &wbpp::WbppScriptSpec::default());
             assert!(
                 script.contains("# WARNING: 4 matched calibration files could not be found or"),
