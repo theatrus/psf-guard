@@ -496,7 +496,10 @@ impl Studio {
                         Ok(Some(super::Tool::Gradient))
                     }
                     Some("gradient") => Err("the selected row takes no gradient".to_string()),
-                    Some(other) => Err(format!("`{other}` is not pan, brush, heal or gradient")),
+                    Some("highlight") => Ok(Some(super::Tool::Highlight)),
+                    Some(other) => Err(format!(
+                        "`{other}` is not pan, brush, heal, gradient or highlight"
+                    )),
                     None => Ok(None),
                 };
                 match tool {
@@ -1270,6 +1273,11 @@ impl Studio {
                 servers
             }),
             "capture" => return self.start_capture(params, reply.clone()),
+            // The parts of the picture a person pointed at with the Highlight
+            // tool, and those an assistant added.
+            "highlights" => Ok(self.control_highlights()),
+            "highlight" => self.control_highlight(params),
+            "clear_highlights" => self.control_clear_highlights(params),
             "sample" => return self.start_sample(params, reply.clone()),
             other => Err(format!("unknown method `{other}`")),
         })
@@ -1324,6 +1332,7 @@ impl Studio {
                 super::Tool::Crop => "crop",
                 super::Tool::Protect => "protect",
                 super::Tool::Gradient => "gradient",
+                super::Tool::Highlight => "highlight",
             },
             "size": self.brush_size,
             "feather": self.brush_feather,
@@ -1469,6 +1478,7 @@ impl Studio {
             "loupe_on": self.loupe_on,
             "loupe": loupe,
             "brush": self.control_brush(),
+            "highlights": self.control_highlights()["highlights"],
             "crop": self.crop_state(),
             "selected": self.selected,
             "split": self.split,

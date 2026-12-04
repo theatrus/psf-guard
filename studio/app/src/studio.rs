@@ -99,6 +99,8 @@ enum Tool {
     Protect,
     /// Draws a gradient of the selected row's painted mask.
     Gradient,
+    /// Draws a highlight: a note of where a person is pointing.
+    Highlight,
 }
 
 /// The pixel math a person is typing: a shared mask's expression, or one
@@ -1805,6 +1807,10 @@ pub struct Studio {
     crop_seen: Option<crate::studio_model::CropRecord>,
     /// Where a protected region being drawn is centred.
     protect_from: Option<[f64; 2]>,
+    /// The parts of the picture a person or an assistant pointed at.
+    highlights: Vec<highlight::Highlight>,
+    /// Where a highlight being drawn is centred.
+    highlight_from: Option<[f64; 2]>,
     /// Where a gradient being drawn was pressed.
     gradient_from: Option<[f64; 2]>,
     /// Whether the Gradient tool draws a radial gradient, not a linear one.
@@ -2398,6 +2404,8 @@ impl Studio {
             crop_fit_wanted: false,
             crop_seen: None,
             protect_from: None,
+            highlights: Vec::new(),
+            highlight_from: None,
             gradient_from: None,
             gradient_radial: false,
             gradient_removes: false,
@@ -2676,6 +2684,10 @@ impl Studio {
             }
             return;
         }
+        if self.tool == Tool::Highlight {
+            self.highlight_from = Some(self.to_document(event.position));
+            return;
+        }
         if self.tool == Tool::Gradient {
             if self.gradient_target().is_some() {
                 self.gradient_from = Some(self.to_document(event.position));
@@ -2794,6 +2806,25 @@ impl Studio {
                     cx.notify();
                     return;
                 }
+                // The highlight being drawn shows as its outline, with the
+                // others.
+                if let (Tool::Highlight, Some(center)) = (tool, self.highlight_from) {
+                    let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
+                    let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
+                    let mut outlines = self.highlight_outlines(line);
+                    if let Some(drawn) =
+                        highlight::Highlight::drawn(center, to, highlight::By::Person)
+                    {
+                        outlines.extend(drawn.outline(line));
+                    }
+                    self.canvas.edit(|canvas| {
+                        canvas.strokes_replaced += 1;
+                        canvas.strokes = outlines;
+                    });
+                    self.drag = Some(Drag::Canvas(event.position));
+                    cx.notify();
+                    return;
+                }
                 // The gradient being drawn shows as its guides, with the
                 // mask's others.
                 if let (Tool::Gradient, Some(pressed)) = (tool, self.gradient_from) {
@@ -2822,7 +2853,7 @@ impl Studio {
                     }
                     // The canvas shows a stroke as mask coverage while it is
                     // drawn, for the brush and for healing alike.
-                    Tool::Crop | Tool::Protect | Tool::Gradient => {}
+                    Tool::Crop | Tool::Protect | Tool::Gradient | Tool::Highlight => {}
                     Tool::Brush | Tool::Heal => canvas.strokes.push(Segment {
                         from: [from[0] as f32, from[1] as f32],
                         to: [to[0] as f32, to[1] as f32],
@@ -2859,6 +2890,15 @@ impl Studio {
         if let Some(center) = self.protect_from.take() {
             let edge = self.to_document(event.position);
             self.add_protected_ellipse(center, edge);
+            self.refresh_canvas();
+            cx.notify();
+            return;
+        }
+        if let Some(center) = self.highlight_from.take() {
+            let edge = self.to_document(event.position);
+            if let Some(drawn) = highlight::Highlight::drawn(center, edge, highlight::By::Person) {
+                self.add_highlight(drawn);
+            }
             self.refresh_canvas();
             cx.notify();
             return;
@@ -3365,6 +3405,8 @@ mod file_layers;
 mod gradient;
 #[path = "heal.rs"]
 mod heal;
+#[path = "highlight.rs"]
+mod highlight;
 #[path = "history.rs"]
 mod history;
 #[path = "icons.rs"]

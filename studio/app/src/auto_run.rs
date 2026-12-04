@@ -135,7 +135,7 @@ impl Studio {
         match self.tool {
             super::Tool::Brush | super::Tool::Gradient => self.can_mask(),
             super::Tool::Heal | super::Tool::Protect => true,
-            super::Tool::Pan | super::Tool::Crop => false,
+            super::Tool::Pan | super::Tool::Crop | super::Tool::Highlight => false,
         }
     }
 

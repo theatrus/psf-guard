@@ -106,6 +106,7 @@ pub(super) fn shortcut(keystroke: &Keystroke) -> Option<Shortcut> {
         "q" => Shortcut::Tool(Tool::Heal),
         "k" => Shortcut::Tool(Tool::Brush),
         "m" => Shortcut::Tool(Tool::Gradient),
+        "g" => Shortcut::Tool(Tool::Highlight),
         "j" => Shortcut::Clipping,
         "l" => Shortcut::Loupe,
         "h" => Shortcut::Hdr,
@@ -309,6 +310,7 @@ mod tests {
         assert_eq!(key("q"), Some(Shortcut::Tool(Tool::Heal)));
         assert_eq!(key("k"), Some(Shortcut::Tool(Tool::Brush)));
         assert_eq!(key("m"), Some(Shortcut::Tool(Tool::Gradient)));
+        assert_eq!(key("g"), Some(Shortcut::Tool(Tool::Highlight)));
         assert_eq!(key("v"), Some(Shortcut::Tool(Tool::Pan)));
         assert_eq!(key("j"), Some(Shortcut::Clipping));
         assert_eq!(key("\\"), Some(Shortcut::Wipe));

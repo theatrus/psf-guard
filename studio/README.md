@@ -597,7 +597,9 @@ Drag to pan. Pinch on a trackpad, or scroll with Command held, to zoom. The
 tools are icons at the canvas's left edge: choose the Mask brush there and
 drag to paint the selected row's mask, choose Mask gradient and drag to
 add a linear or a radial gradient to that mask, or choose Crop to
-[crop and rotate the picture](#crop-and-rotate-a-picture). The bar above the canvas shows the
+[crop and rotate the picture](#crop-and-rotate-a-picture). Choose Highlight
+and drag to point at part of the picture for an assistant connected through
+`psf-studio-mcp`; a highlight changes nothing in the picture. The bar above the canvas shows the
 settings of the tool in hand, such as the brush's Size, Feather and
 Opacity. Hold the pointer over an icon in the
 tool strip or the top bar to read its name and what it does; the top bar's
@@ -670,7 +672,11 @@ canvas has caught up (`studio_wait_idle`, which also waits for a heal's match
 to be measured), and return the canvas or a region
 of the final picture rendered on the CPU as images with their values
 (`studio_capture`, `studio_sample`; with `pane`, `studio_sample` renders
-what a canvas pane shows, such as a mask in gray). `studio_settings`
+what a canvas pane shows, such as a mask in gray). `studio_highlights`
+lists the parts of the picture a person drew with the Highlight tool, each
+as a rectangle in picture pixels that `studio_sample` takes;
+`studio_highlight` draws one for the person to see, and
+`studio_clear_highlights` removes one or all. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a

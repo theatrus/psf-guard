@@ -753,6 +753,8 @@ impl Studio {
         // cross, and the selected heal's source area at half strength.
         let zoom = self.canvas.read(|shared| shared.canvas.view.zoom);
         let line = (1.5 * self.scale_factor as f64 / zoom) as f32;
+        // Highlights show whichever tool is in hand.
+        overlay.extend(self.highlight_outlines(line));
         if self.tool == Tool::Heal
             && let Some(source) = self.heal_source
         {
@@ -837,7 +839,7 @@ impl Studio {
     /// input, of the selected layer, or of the combined picture.
     pub(super) fn commit_stroke(&mut self, stroke: Stroke) {
         match self.tool {
-            Tool::Pan | Tool::Crop | Tool::Protect | Tool::Gradient => {}
+            Tool::Pan | Tool::Crop | Tool::Protect | Tool::Gradient | Tool::Highlight => {}
             Tool::Brush => {
                 // The brush adds to a mask, or erases from it, as the
                 // person chose.
@@ -1569,6 +1571,7 @@ impl Studio {
             (Tool::Protect, _) => {
                 Some("Drag a region for the background fit to leave out".to_string())
             }
+            (Tool::Highlight, _) => Some("Drag to highlight part of the picture".to_string()),
             (Tool::Gradient, _) if self.gradient_removes => {
                 Some("Gradient takes away from its mask".to_string())
             }
