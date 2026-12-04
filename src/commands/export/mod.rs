@@ -2724,7 +2724,13 @@ mod tests {
             // resolved it, which may differ from the temporary path's spelling.
             let missing_calibration = |plan: &ExportPlan| {
                 plan.missing_calibration()
-                    .map(|path| path.rsplit('/').next().unwrap().to_string())
+                    .map(|path| {
+                        std::path::Path::new(path)
+                            .file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .collect::<Vec<_>>()
             };
 
