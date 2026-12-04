@@ -35,6 +35,28 @@ describe('ExportDialog', () => {
     expect(onConfirm.mock.lastCall?.[0]).toMatchObject({ include_pending: false });
   });
 
+  it('includes calibration frames by default and lets the export leave them out', () => {
+    const onConfirm = vi.fn();
+    render(
+      <ExportDialog
+        request={{ ...request, kind: 'server' }}
+        defaultLayout="standard"
+        busy={false}
+        onClose={() => {}}
+        onConfirm={onConfirm}
+      />
+    );
+    const calibration = screen.getByRole('checkbox', { name: /Include calibration frames/ });
+    expect(calibration).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Start export' }));
+    expect(onConfirm.mock.lastCall?.[0]).not.toHaveProperty('exclude_calibration');
+
+    fireEvent.click(calibration);
+    expect(screen.getByText(/No calibration frames\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start export' }));
+    expect(onConfirm.mock.lastCall?.[0]).toMatchObject({ exclude_calibration: true });
+  });
+
   it('references frames in place only with the WBPP layout, with an optional remote root', () => {
     const onConfirm = vi.fn();
     render(
@@ -119,6 +141,9 @@ describe('ExportDialog', () => {
     expect(download()).not.toContain('placement=');
     fireEvent.click(screen.getByRole('checkbox', { name: /Include ungraded lights/ }));
     expect(download()).not.toContain('include_pending');
+    expect(download()).not.toContain('exclude_calibration');
+    fireEvent.click(screen.getByRole('checkbox', { name: /Include calibration frames/ }));
+    expect(download()).toContain('exclude_calibration=true');
 
     fireEvent.click(screen.getByRole('radio', { name: /Scripts only/ }));
     fireEvent.change(screen.getByRole('textbox', { name: /^PixInsight path/ }), {

@@ -59,7 +59,7 @@ pub(super) fn current() -> Result<Account> {
     // The first call reports the size, terminator included.
     unsafe { GetUserNameExW(NameSamCompatible, ptr::null_mut(), &mut size) };
     let mut buffer = vec![0u16; size.max(1) as usize];
-    if !unsafe { GetUserNameExW(NameSamCompatible, buffer.as_mut_ptr(), &mut size) } {
+    if unsafe { GetUserNameExW(NameSamCompatible, buffer.as_mut_ptr(), &mut size) } == 0 {
         return Err(last_error()).context("finding the account running this command");
     }
     buffer.truncate(size as usize);
@@ -283,7 +283,7 @@ pub(super) fn revoke_service_logon(sid: &str) -> Result<()> {
     let sid = Sid::parse(sid)?;
     let mut buffer = wide(SERVICE_LOGON_RIGHT);
     let right = lsa_string(&mut buffer);
-    nt(unsafe { LsaRemoveAccountRights(policy.0, sid.0, false, &right, 1) })
+    nt(unsafe { LsaRemoveAccountRights(policy.0, sid.0, 0, &right, 1) })
         .context("removing the right to log on as a service")?;
     Ok(())
 }

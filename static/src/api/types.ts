@@ -920,6 +920,8 @@ export interface ExportChoice {
   layout: ExportLayout;
   /** Also export ungraded (Pending) lights; rejects are never exported. */
   include_pending: boolean;
+  /** Export the lights without calibration frames, for calibrating with your own masters. */
+  exclude_calibration?: boolean;
   /** How the frames land; for a zip download, `reference` means the scripts alone. */
   placement?: ExportPlacement;
   /** For a referenced export: the folder the runner names frames below, as the server sees it. */

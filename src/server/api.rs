@@ -929,6 +929,10 @@ pub struct ExportQuery {
     pub target_id: Option<i32>,
     #[serde(default)]
     pub include_pending: bool,
+    /// Export the lights without calibration frames, for someone who
+    /// calibrates with their own masters.
+    #[serde(default)]
+    pub exclude_calibration: bool,
     /// Restrict to one filter name (exact, case-insensitive).
     #[serde(default)]
     pub filter_name: Option<String>,
@@ -991,6 +995,10 @@ pub struct LocalExportRequest {
     pub target_id: Option<i32>,
     #[serde(default)]
     pub include_pending: bool,
+    /// Export the lights without calibration frames, for someone who
+    /// calibrates with their own masters.
+    #[serde(default)]
+    pub exclude_calibration: bool,
     #[serde(default)]
     pub filter_name: Option<String>,
     /// How the destination tree is arranged.
@@ -1032,6 +1040,10 @@ pub struct ServerExportRequest {
     pub target_id: Option<i32>,
     #[serde(default)]
     pub include_pending: bool,
+    /// Export the lights without calibration frames, for someone who
+    /// calibrates with their own masters.
+    #[serde(default)]
+    pub exclude_calibration: bool,
     #[serde(default)]
     pub filter_name: Option<String>,
     #[serde(default)]

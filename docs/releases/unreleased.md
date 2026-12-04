@@ -6,6 +6,12 @@
 
 ## Changes
 
+- The export dialog has **Include calibration frames**. Turn it off to
+  export the lights without flats, darks, dark flats or bias frames, for
+  example when you calibrate with masters you built in PixInsight. The
+  lights keep the folders they would have with calibration frames. The CLI
+  has the same option as `psf-guard export --no-calibration`.
+
 - PSF Guard can calibrate frames that include overscan. In **Settings ›
   Processing › Calibration › Rigs**, enter a rig's optical area and
   overscan regions under **Overscan**. Masters and stacks then keep only

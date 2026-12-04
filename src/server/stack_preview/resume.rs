@@ -493,10 +493,8 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         store(cache.path(), &manifest(vec![frame(1, "f1")]));
         let manifest = manifest_path(cache.path(), "db", 7, "Ha", None);
-        let month_ago = filetime::FileTime::from_system_time(
-            std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 86_400),
-        );
-        filetime::set_file_mtime(&manifest, month_ago).unwrap();
+        let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 86_400);
+        std::fs::set_times(&manifest, std::fs::FileTimes::new().set_modified(month_ago)).unwrap();
 
         assert!(try_load(cache.path(), &[(1, "f1"), (2, "f2")]).is_some());
 

@@ -2878,19 +2878,20 @@ mod tests {
         let replacement = directory.path().join("replacement.fits");
         std::fs::write(&path, b"original").unwrap();
         let original_metadata = std::fs::metadata(&path).unwrap();
-        let original_mtime = filetime::FileTime::from_last_modification_time(&original_metadata);
+        let original_mtime = original_metadata.modified().unwrap();
         let before = remote_image_file_identity(&path).unwrap();
 
         std::fs::write(&replacement, b"replaced").unwrap();
-        filetime::set_file_mtime(&replacement, original_mtime).unwrap();
+        std::fs::set_times(
+            &replacement,
+            std::fs::FileTimes::new().set_modified(original_mtime),
+        )
+        .unwrap();
         std::fs::remove_file(&path).unwrap();
         std::fs::rename(&replacement, &path).unwrap();
 
         let after_metadata = std::fs::metadata(&path).unwrap();
-        assert_eq!(
-            filetime::FileTime::from_last_modification_time(&after_metadata),
-            original_mtime
-        );
+        assert_eq!(after_metadata.modified().unwrap(), original_mtime);
         let after = remote_image_file_identity(&path).unwrap();
         assert_ne!(before, after);
     }
@@ -2902,18 +2903,19 @@ mod tests {
         let path = directory.path().join("mapped.fits");
         std::fs::write(&path, b"original").unwrap();
         let original_metadata = std::fs::metadata(&path).unwrap();
-        let original_mtime = filetime::FileTime::from_last_modification_time(&original_metadata);
+        let original_mtime = original_metadata.modified().unwrap();
         let before = remote_image_file_identity(&path).unwrap();
 
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&path, b"replaced").unwrap();
-        filetime::set_file_mtime(&path, original_mtime).unwrap();
+        std::fs::set_times(
+            &path,
+            std::fs::FileTimes::new().set_modified(original_mtime),
+        )
+        .unwrap();
 
         let after_metadata = std::fs::metadata(&path).unwrap();
-        assert_eq!(
-            filetime::FileTime::from_last_modification_time(&after_metadata),
-            original_mtime
-        );
+        assert_eq!(after_metadata.modified().unwrap(), original_mtime);
         let after = remote_image_file_identity(&path).unwrap();
         assert_eq!(before.file_index, after.file_index);
         assert_eq!(before.creation_time, after.creation_time);

@@ -861,6 +861,12 @@ Exports can group frames by target or use PixInsight WBPP's folder layout
 with runner scripts. Matched calibration inputs include bias, dark,
 dark-flat, and flat frames when suitable matches exist.
 
+To calibrate with your own masters, turn off **Include calibration frames**,
+or pass `--no-calibration` to `psf-guard export`. The export then contains
+the lights alone, in the same folders they would have with calibration
+frames. Lights that can't be calibrated are still left out when **Leave out
+lights that can't be calibrated** is on.
+
 ```bash
 psf-guard export my-db --dest ./stacking --dry-run
 psf-guard export my-db --dest ./stacking
@@ -1106,7 +1112,7 @@ psf-guard remove-imported <slug-or-path> [--dry-run]  # undo an import's project
 
 # Export accepted lights and matched calibration frames.
 # Add --layout wbpp for WBPP folders and runner scripts.
-psf-guard export <slug-or-path> --dest ./stacking [--include-pending]
+psf-guard export <slug-or-path> --dest ./stacking [--include-pending] [--no-calibration]
 psf-guard export my-db --dest ./stacking --target "M 31" --link  # hardlinks
 
 # Reject archival

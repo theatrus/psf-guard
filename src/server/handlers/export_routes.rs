@@ -18,6 +18,7 @@ pub async fn export_archive_route(
 
     let options = ExportOptions {
         include_pending: query.include_pending,
+        exclude_calibration: query.exclude_calibration,
         project_id: query.project_id,
         target_id: query.target_id,
         filter_name: query.filter_name.clone(),
@@ -242,6 +243,7 @@ pub async fn export_local_route(
 
     let options = ExportOptions {
         include_pending: req.include_pending,
+        exclude_calibration: req.exclude_calibration,
         project_id: req.project_id,
         target_id: req.target_id,
         filter_name: req.filter_name.clone(),
@@ -359,6 +361,7 @@ pub async fn start_server_export_route(
 
     let options = ExportOptions {
         include_pending: req.include_pending,
+        exclude_calibration: req.exclude_calibration,
         project_id: req.project_id,
         target_id: req.target_id,
         filter_name: req.filter_name.clone(),
