@@ -6,6 +6,9 @@
 
 ## Changes
 
+- PSF Studio for macOS includes the MCP server. Connect an assistant to a
+  running picture using the executable inside the installed app.
+
 - In an HDR picture in PSF Studio, a mask by brightness now covers the
   whole HDR range. **From** and **To** go up to the brightest value the
   headroom allows, where 1.00 is SDR white, so **From** at 1.00 selects
