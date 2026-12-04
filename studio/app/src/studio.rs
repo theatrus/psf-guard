@@ -8,6 +8,11 @@ use gpui::{
 };
 
 actions!(studio, [Undo, Redo, Quit]);
+
+/// How long the window goes without being drawn while nothing it shows
+/// changes: the tick draws it again this often for what
+/// [`Studio::shown_mark`] does not watch.
+const IDLE_REDRAW: Duration = Duration::from_secs(2);
 #[cfg(target_os = "macos")]
 use gpui::{rgb, Menu, MenuItem, NativeView};
 #[cfg(target_os = "macos")]
@@ -17,7 +22,8 @@ use objc2::{
     runtime::AnyObject,
 };
 use psf_studio_render::{
-    pane_rect, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled, View,
+    pane_rect, CanvasId, Frame, FrameMarks, FrameStats, Output, Pane, ProbeSlot, Renderer, Sampled,
+    View,
 };
 pub(crate) use psf_studio_scene::scene::{picture_patches, Scene};
 #[cfg(target_os = "macos")]
@@ -82,7 +88,7 @@ impl Default for Options {
 const PANEL_WIDTH: f32 = 320.0;
 const STEPS_WIDTH: f32 = 300.0;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Tool {
     Pan,
     Brush,
@@ -93,6 +99,64 @@ enum Tool {
     Protect,
     /// Draws a gradient of the selected row's painted mask.
     Gradient,
+}
+
+/// The pixel math a person is typing: a shared mask's expression, or one
+/// channel (`red`, `green` or `blue`) of a Pixel math step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MathField {
+    Mask(uuid::Uuid),
+    Step(uuid::Uuid, &'static str),
+}
+
+/// A Pixel math step's result for the render thread to measure on the GPU:
+/// the picture up to the step, with the step's result as computed, read
+/// back whole, a few patches at a time.
+pub(crate) struct RangeRequest {
+    /// What the range is kept by: `Scene::range_key`.
+    pub key: u64,
+    /// The version of the scene the picture was made from, whose inputs
+    /// the picture's are: the render thread measures once it draws scenes
+    /// of this version.
+    pub version: u64,
+    pub picture: seiza_compose::picture::Picture,
+    /// The part of the document measured: x, y, width and height.
+    pub region: [u32; 4],
+}
+
+/// A measuring of a [`RangeRequest`] on the render thread.
+struct RangeRun {
+    key: u64,
+    /// The version of the scene the picture measured was made from.
+    version: u64,
+    scene: GpuScene,
+    patches: Vec<[u32; 2]>,
+    size: u32,
+    /// The patches read so far.
+    read: usize,
+    extremes: Option<[f32; 2]>,
+}
+
+/// How many patches of a range the GPU draws and returns together.
+const RANGE_BATCH: usize = 8;
+
+/// The side of a patch a range is read in, in document pixels.
+const RANGE_PATCH: u32 = 512;
+
+/// The measuring of a Pixel math step's result that is under way.
+#[derive(Default)]
+pub(crate) struct RangeTask {
+    /// The range's key.
+    pub key: u64,
+    /// The version of the scene the picture being measured was made from.
+    pub version: u64,
+    /// Whether the render thread measures it on the GPU. Otherwise a
+    /// thread of its own does on the CPU.
+    pub on_gpu: bool,
+    /// Set once the range is measured and kept.
+    pub done: std::sync::atomic::AtomicBool,
+    /// How far the measuring is, in thousandths.
+    pub progress: std::sync::atomic::AtomicU32,
 }
 
 /// A slider in a pane.
@@ -115,6 +179,12 @@ enum SliderId {
     StarReduction,
     /// The Star stretch's amount, set from the stars it stretches.
     StarStretch,
+    /// The Star stretch's Headroom from, in an HDR picture.
+    StarHeadroomFrom,
+    /// The Star stretch's Headroom amount, in an HDR picture.
+    StarHeadroomAmount,
+    /// The Star stretch's Preserve highlights.
+    StarPreserveHighlights,
     /// One setting of one processing tool of the selected input, by its
     /// place in the list of the input's tool settings.
     ToolParam(usize),
@@ -140,6 +210,7 @@ enum SliderId {
     Headroom,
     /// Where an HDR picture's stretches continue into the headroom.
     HdrKnee,
+    RollOffKnee,
     /// The selected stretch step's sky floor, for a stretch with none of
     /// its own.
     SkyFloor,
@@ -185,12 +256,6 @@ enum SliderId {
     /// The feather of a radial gradient of the selected row's mask, by the
     /// gradient's place in the mask.
     GradientFeather(usize),
-    /// The hue of one layer, by its place in the stack, in the palette's
-    /// list of tones.
-    ToneHue(usize),
-    /// The saturation of one layer, by its place in the stack, in the
-    /// palette's list of tones.
-    ToneSaturation(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -251,6 +316,9 @@ pub struct CanvasState {
     /// dimmed outside `crop`.
     pub crop_marks: Option<(Arc<Vec<[f32; 4]>>, f32)>,
     fitted: bool,
+    /// For the second window's canvas: set to fit the picture to a pane
+    /// again when its next scenes come.
+    pub refit: bool,
     /// The name of a capture to take on the next frame.
     pub capture: Option<String>,
     #[cfg(target_os = "macos")]
@@ -259,6 +327,9 @@ pub struct CanvasState {
     /// Whether clipped pixels are marked: red at the peak, blue at black,
     /// over the picture in gray.
     pub show_clipping: bool,
+    /// Whether the pixels brighter than SDR white are marked, over the
+    /// picture in gray: what of an HDR picture is in its headroom.
+    pub show_hdr_range: bool,
     /// The pixels the loupe wants read, while it follows the pointer.
     pub loupe: Option<loupe::LoupeRequest>,
     /// Set to measure the GPU's cost of the next frame with no display.
@@ -270,6 +341,9 @@ pub struct CanvasState {
     /// The final picture to sample for the histogram: the same patches,
     /// with every Finish step drawn by the GPU.
     final_probe: Option<Arc<PictureRequest>>,
+    /// A Pixel math step's result to measure on the GPU: see
+    /// [`RangeRequest`].
+    pub range_probe: Option<Arc<RangeRequest>>,
     /// A small picture of the whole final picture to draw, for the list of
     /// a server's documents.
     pub preview: Option<Arc<PreviewRequest>>,
@@ -357,16 +431,30 @@ impl CanvasState {
             turn: 0.0,
             crop_marks: None,
             fitted: false,
+            refit: false,
             capture: None,
             #[cfg(target_os = "macos")]
             control_capture: None,
             show_clipping: false,
+            show_hdr_range: false,
             loupe: None,
             measure_gpu: false,
             gpu_frame_ms: None,
             probe: None,
             final_probe: None,
+            range_probe: None,
             preview: None,
+        }
+    }
+
+    /// Fits the picture to a pane of this canvas, the second window's,
+    /// with the document and the crop of `main`, the main window's.
+    pub(super) fn fit_as(&mut self, main: &CanvasState) {
+        self.document_size = main.document_size;
+        self.crop = main.crop;
+        self.turn = main.turn;
+        if self.surface_size.0 > 1 {
+            self.fit();
         }
     }
 
@@ -451,6 +539,23 @@ impl CanvasState {
         self.view = View {
             center,
             zoom: self.fit_zoom(),
+        };
+    }
+
+    /// The zoom at which the picture fills its pane: its shorter side
+    /// reaches the pane's edges and its longer side runs past them.
+    pub fn fill_zoom(&self) -> f64 {
+        let [_, _, width, height] = self.pane(0);
+        let (_, size) = self.fitted();
+        (width as f64 / size[0].max(1.0)).max(height as f64 / size[1].max(1.0))
+    }
+
+    /// Fills the pane with the picture, about its middle.
+    pub fn fill(&mut self) {
+        let (center, _) = self.fitted();
+        self.view = View {
+            center,
+            zoom: self.allowed_zoom(self.fill_zoom()),
         };
     }
 
@@ -651,6 +756,17 @@ struct Shared {
     held_sources: Vec<(u64, HeldSource)>,
     /// Set by the UI when the canvas changed; cleared by the render thread.
     dirty: bool,
+    /// The second window's canvas, while that window is open. It shares
+    /// the document, its inputs and its crop with `canvas`; its view, its
+    /// scenes and its size are its own.
+    second: Option<CanvasState>,
+    /// Set by the UI when the second canvas changed; cleared by the render
+    /// thread.
+    second_dirty: bool,
+    /// The window that owns the second canvas.
+    second_window: Option<gpui::WindowId>,
+    /// Set by the UI, taken by the render thread.
+    second_change: Option<SecondCanvasChange>,
     /// When the oldest input not yet drawn arrived.
     input_at: Option<Instant>,
     readout: Readout,
@@ -659,6 +775,13 @@ struct Shared {
     picture: Option<Arc<PictureSamples>>,
     /// The samples of the final picture last read, likewise.
     final_picture: Option<(u64, Arc<Vec<f32>>)>,
+    /// The range last measured for a [`RangeRequest`], by its key: set by
+    /// the render thread, taken by the UI. `None` for a range the GPU
+    /// could not measure, which the UI then measures on the CPU.
+    range_measured: Option<(u64, Option<[f32; 2]>)>,
+    /// How many patches of the range being measured are read, and of how
+    /// many.
+    range_progress: (usize, usize),
     /// The pixels last read for the loupe: set by the render thread, read
     /// by the UI.
     loupe: Option<Arc<loupe::LoupePixels>>,
@@ -669,11 +792,21 @@ struct Shared {
     #[cfg(target_os = "macos")]
     /// The frame copied for the control socket, with its capture's number.
     control_captured: Option<(u64, psf_studio_render::Captured)>,
-    #[cfg(windows)]
-    next_image: Option<Arc<gpui::RenderImage>>,
     /// What the GPU could not draw of each pane's scene, as Seiza words it,
     /// with the scene's version: set by the render thread, read by the UI.
     gpu_left_out: Vec<(u64, Vec<String>)>,
+}
+
+enum SecondCanvasTarget {
+    #[cfg(target_os = "macos")]
+    Surface(wgpu::Surface<'static>),
+    #[cfg(windows)]
+    Image(windows_canvas::FrameSender),
+}
+
+enum SecondCanvasChange {
+    Open(SecondCanvasTarget),
+    Close,
 }
 
 impl Shared {
@@ -722,17 +855,52 @@ impl CanvasHandle {
     /// `version`: a source held for scenes of that version or earlier is
     /// drawn from with them, so the scenes and the source number the tile
     /// channels alike.
-    fn edit_scenes<R>(&self, version: u64, edit: impl FnOnce(&mut CanvasState) -> R) -> R {
+    ///
+    /// The edit has the second window's canvas too, when that window is
+    /// open.
+    fn edit_scenes<R>(
+        &self,
+        version: u64,
+        edit: impl FnOnce(&mut CanvasState, Option<&mut CanvasState>) -> R,
+    ) -> R {
         let mut shared = self.0 .0.lock().expect("canvas state");
         if let Some(held) = take_held(&mut shared.held_sources, version) {
             shared.canvas.inputs = held.inputs;
             shared.new_source = Some(held.source);
         }
-        let result = edit(&mut shared.canvas);
+        let shared = &mut *shared;
+        let result = edit(&mut shared.canvas, shared.second.as_mut());
         shared.dirty = true;
+        shared.second_dirty = true;
         shared.input_at.get_or_insert_with(Instant::now);
         self.0 .1.notify_one();
         result
+    }
+
+    /// Changes the second window's canvas and wakes the render thread to
+    /// draw it; the main canvas is not drawn again for it. `None` when no
+    /// second window is open.
+    fn edit_second<R>(&self, edit: impl FnOnce(&mut CanvasState) -> R) -> Option<R> {
+        let mut shared = self.0 .0.lock().expect("canvas state");
+        let result = edit(shared.second.as_mut()?);
+        shared.second_dirty = true;
+        self.0 .1.notify_all();
+        Some(result)
+    }
+
+    /// Opens a canvas for this window, or removes it when the window closes.
+    fn set_second(&self, window: gpui::WindowId, target: Option<SecondCanvasTarget>) {
+        let mut shared = self.0 .0.lock().expect("canvas state");
+        if target.is_none() && shared.second_window != Some(window) {
+            return;
+        }
+        let open = target.is_some();
+        shared.second = open.then(CanvasState::new);
+        shared.second_window = open.then_some(window);
+        shared.second_dirty = open;
+        shared.second_change =
+            Some(target.map_or(SecondCanvasChange::Close, SecondCanvasChange::Open));
+        self.0 .1.notify_all();
     }
 
     fn read<R>(&self, read: impl FnOnce(&Shared) -> R) -> R {
@@ -747,11 +915,19 @@ impl CanvasHandle {
 
 /// Draws frames until the process exits. wgpu waits for the display here, so
 /// the UI thread never does.
+/// How long the render thread waits for a canvas's frame to be presented
+/// before it draws that canvas again without it.
+const UNPRESENTED_WAIT: Duration = Duration::from_millis(250);
+
+/// Where the second canvas's scene versions start, apart from the main
+/// canvas's, which count up from 0.
+const SECOND_VERSIONS: u64 = 1 << 40;
+
 fn render_thread(
     handle: CanvasHandle,
     mut renderer: Renderer,
     options: Options,
-    #[cfg(windows)] image_ready: async_channel::Sender<()>,
+    #[cfg(windows)] main_frames: windows_canvas::FrameSender,
 ) {
     let (lock, wake) = &*handle.0;
     let mut canvas = CanvasState::new();
@@ -770,6 +946,8 @@ fn render_thread(
     let mut probe_scene: Option<(u64, GpuScene, [f64; MAX_LAYERS])> = None;
     let mut final_scene: Option<(u64, GpuScene)> = None;
     let mut final_sampled: Option<u64> = None;
+    let mut range_run: Option<RangeRun> = None;
+    let mut range_done: Option<(u64, u64)> = None;
     // The samplings that stopped because the GPU did not return their
     // patches, each with why. They are not asked for again.
     let mut picture_failed: Option<(u64, String)> = None;
@@ -778,14 +956,56 @@ fn render_thread(
     let mut previewed: Option<u64> = None;
     // The loupe's reading last delivered, by its sampling's id.
     let mut loupe_read: Option<u64> = None;
+    // The second window's canvas as this thread draws it, with its scenes
+    // packed for the GPU.
+    let mut second = CanvasState::new();
+    let mut second_scenes: Vec<(GpuScene, f32)> = Vec::new();
+    let mut second_packed_for = None;
+    let mut second_version = 0u64;
+    let mut second_animating = false;
+    #[cfg(windows)]
+    let mut second_frames = None;
+    // When each canvas was last drawn.
+    let mut main_drawn = Instant::now();
+    let mut second_drawn = Instant::now();
     loop {
-        let input_at = {
+        let (input_at, draw_main, draw_second, second_change) = {
             let mut shared = lock.lock().expect("canvas state");
-            while !shared.dirty && !animate {
-                shared = wake.wait(shared).expect("canvas state");
-                last_frame = None;
+            // A canvas is drawn again once its last frame is presented, so
+            // each is drawn at its own display's pace. A canvas whose
+            // frame has not been presented a quarter of a second after it
+            // was drawn, as while its window is covered, is drawn again
+            // all the same: a capture or a sampling may wait for it.
+            let (draw_main, draw_second) = loop {
+                let main_wants = shared.dirty || animate;
+                let second_wants =
+                    shared.second.is_some() && (shared.second_dirty || second_animating);
+                let free = |canvas: CanvasId, drawn: Instant| {
+                    !renderer.presenting(canvas) || drawn.elapsed() >= UNPRESENTED_WAIT
+                };
+                let main = main_wants && free(CanvasId::Main, main_drawn);
+                let second = second_wants && free(CanvasId::Second, second_drawn);
+                if main || second || shared.second_change.is_some() {
+                    break (main, second);
+                }
+                if main_wants || second_wants {
+                    shared = wake
+                        .wait_timeout(shared, Duration::from_millis(25))
+                        .expect("canvas state")
+                        .0;
+                } else {
+                    shared = wake.wait(shared).expect("canvas state");
+                    last_frame = None;
+                }
+            };
+            if draw_main {
+                shared.dirty = false;
+                main_drawn = Instant::now();
             }
-            shared.dirty = false;
+            if draw_second {
+                second_drawn = Instant::now();
+            }
+            let second_change = shared.second_change.take();
             if let Some(source) = shared.new_source.take() {
                 renderer.replace_source(source);
             }
@@ -800,12 +1020,14 @@ fn render_thread(
             canvas.scenes = shared.canvas.scenes.clone();
             canvas.probe = shared.canvas.probe.clone();
             canvas.final_probe = shared.canvas.final_probe.clone();
+            canvas.range_probe = shared.canvas.range_probe.clone();
             canvas.preview = shared.canvas.preview.clone();
             canvas.wipe = shared.canvas.wipe;
             canvas.crop = shared.canvas.crop;
             canvas.turn = shared.canvas.turn;
             canvas.crop_marks = shared.canvas.crop_marks.clone();
             canvas.show_clipping = shared.canvas.show_clipping;
+            canvas.show_hdr_range = shared.canvas.show_hdr_range;
             canvas.loupe = shared.canvas.loupe;
             #[cfg(target_os = "macos")]
             {
@@ -833,8 +1055,141 @@ fn render_thread(
                     .strokes
                     .extend_from_slice(&shared.canvas.strokes[known..]);
             }
-            shared.input_at.take()
+            if draw_second {
+                shared.second_dirty = false;
+                // The second canvas draws the same document.
+                second.document_size = canvas.document_size;
+                second.band_count = canvas.band_count;
+                second.inputs = canvas.inputs.clone();
+                second.sliders = canvas.sliders;
+                second.crop = canvas.crop;
+                second.turn = canvas.turn;
+                if let Some(state) = shared.second.as_mut() {
+                    second.surface_size = state.surface_size;
+                    second.scenes = state.scenes.clone();
+                    second.wipe = state.wipe;
+                    second.show_clipping = state.show_clipping;
+                    second.show_hdr_range = state.show_hdr_range;
+                    #[cfg(target_os = "macos")]
+                    {
+                        second.control_capture = state.control_capture.take();
+                    }
+                    if !state.fitted && second.surface_size.0 > 1 {
+                        second.fit();
+                        state.view = second.view;
+                        state.fitted = true;
+                    } else {
+                        second.view = state.view;
+                    }
+                }
+            }
+            let input_at = if draw_main {
+                shared.input_at.take()
+            } else {
+                None
+            };
+            (input_at, draw_main, draw_second, second_change)
         };
+        // The second window opened or closed.
+        if let Some(change) = second_change {
+            second_animating = false;
+            second_packed_for = None;
+            match change {
+                SecondCanvasChange::Open(target) => match output(&options) {
+                    Ok(output) => match target {
+                        #[cfg(target_os = "macos")]
+                        SecondCanvasTarget::Surface(surface) => {
+                            renderer.open_second(Some(surface), &output);
+                        }
+                        #[cfg(windows)]
+                        SecondCanvasTarget::Image(frames) => {
+                            renderer.open_second(None, &output);
+                            second_frames = Some(frames);
+                        }
+                    },
+                    Err(error) => eprintln!("the second window's canvas did not open: {error}"),
+                },
+                SecondCanvasChange::Close => {
+                    renderer.close_second();
+                    #[cfg(windows)]
+                    {
+                        second_frames = None;
+                    }
+                }
+            }
+        }
+        if draw_second
+            && renderer.has(CanvasId::Second)
+            && second.surface_size.0 > 1
+            && second.surface_size.1 > 1
+        {
+            renderer.resize_canvas(
+                CanvasId::Second,
+                second.surface_size.0,
+                second.surface_size.1,
+            );
+            let packed_for = (
+                second.sliders,
+                second.scenes.first().map_or(0, |scene| scene.version),
+                second.scenes.len(),
+            );
+            if second_packed_for != Some(packed_for) {
+                second_scenes = second.gpu_scenes();
+                second_packed_for = Some(packed_for);
+                second_version += 1;
+            }
+            let panes: Vec<Pane> = second_scenes
+                .iter()
+                .enumerate()
+                .map(|(index, (scene, peak))| {
+                    let (viewport, scissor) = second.pane_rects(index);
+                    Pane {
+                        scene,
+                        peak: *peak,
+                        // Apart from the main canvas's versions.
+                        version: Some(SECOND_VERSIONS + second_version * 16 + index as u64),
+                        viewport,
+                        scissor,
+                    }
+                })
+                .collect();
+            let frame = Frame {
+                view: second.view,
+                panes: &panes,
+                overlay: &[],
+                overlay_strength: 0.0,
+                crop: second.crop,
+                show_clipping: second.show_clipping,
+                show_hdr_range: second.show_hdr_range,
+                turn: second.turn as f32,
+                marks: None,
+            };
+            // A capture the control socket asked of this canvas.
+            #[cfg(target_os = "macos")]
+            let capture = second.control_capture.take();
+            #[cfg(target_os = "macos")]
+            renderer.capture_next(CanvasId::Second, capture.is_some());
+            let drawn = renderer.render_on(CanvasId::Second, &frame);
+            #[cfg(target_os = "macos")]
+            if let (Some(id), Some(captured)) = (capture, renderer.take_captured(CanvasId::Second))
+            {
+                lock.lock().expect("canvas state").control_captured = Some((id, captured));
+            }
+            #[cfg(windows)]
+            if let Some(frames) = &second_frames {
+                windows_canvas::publish(frames, renderer.take_captured(CanvasId::Second));
+            }
+            // Keep drawing this canvas while its tiles arrive.
+            second_animating = drawn.is_ok_and(|stats| {
+                stats.tiles_coarse > 0
+                    || stats.tiles_in_flight > 0
+                    || stats.tiles_uploaded > 0
+                    || stats.tiles_loading_for_view > 0
+            });
+        }
+        if !draw_main {
+            continue;
+        }
         let (width, height) = canvas.surface_size;
         if width <= 1 || height <= 1 {
             std::thread::sleep(Duration::from_millis(5));
@@ -891,6 +1246,7 @@ fn render_thread(
             overlay_strength: 1.0,
             crop: canvas.crop,
             show_clipping: canvas.show_clipping,
+            show_hdr_range: canvas.show_hdr_range,
             turn: canvas.turn as f32,
             marks: canvas.crop_marks.as_ref().map(|(guides, line)| FrameMarks {
                 guides: guides.as_slice(),
@@ -898,13 +1254,15 @@ fn render_thread(
             }),
         };
         let capture = canvas.capture.take();
-        renderer.capture_next = capture.is_some() && options.capture_prefix.is_some();
+        #[allow(unused_mut)]
+        let mut captures = capture.is_some() && options.capture_prefix.is_some();
         #[cfg(target_os = "macos")]
         let control_capture = canvas.control_capture.take();
         #[cfg(target_os = "macos")]
         {
-            renderer.capture_next |= control_capture.is_some();
+            captures |= control_capture.is_some();
         }
+        renderer.capture_next(CanvasId::Main, captures);
         let result = renderer.render(&frame);
         // A preview is drawn even while the window shows nothing.
         let mut preview_pending = false;
@@ -944,7 +1302,7 @@ fn render_thread(
         #[cfg(target_os = "macos")]
         if let Some(id) = control_capture {
             let mut shared = lock.lock().expect("canvas state");
-            match renderer.captured.take() {
+            match renderer.take_captured(CanvasId::Main) {
                 Some(captured) => shared.control_captured = Some((id, captured)),
                 // A frame that was not drawn is captured on the next one.
                 None => {
@@ -953,7 +1311,7 @@ fn render_thread(
                 }
             }
         }
-        let rendered = renderer.captured.take();
+        let rendered = renderer.take_captured(CanvasId::Main);
         if let (Some(name), Some(prefix), Some(captured)) =
             (capture, &options.capture_prefix, rendered.as_ref())
         {
@@ -969,10 +1327,7 @@ fn render_thread(
             }
         }
         #[cfg(windows)]
-        if let Some(image) = rendered.and_then(windows_canvas::image) {
-            lock.lock().expect("canvas state").next_image = Some(image);
-            let _ = image_ready.try_send(());
-        }
+        windows_canvas::publish(&main_frames, rendered);
 
         if std::mem::take(&mut canvas.measure_gpu) {
             canvas.gpu_frame_ms = Some(renderer.offscreen_frame_ms(40));
@@ -1018,7 +1373,7 @@ fn render_thread(
             || stats.tiles_uploaded > 0
             || stats.tiles_loading_for_view > 0
             || stats.tiles_loading_for_preview > 0
-            || stats.tiles_loading_for_samplings != [0; 3]
+            || stats.tiles_loading_for_samplings != [0; 4]
             || preview_pending;
         // A sampling no document asks for any more is stopped.
         if canvas.probe.is_none() && probe_scene.take().is_some() {
@@ -1199,6 +1554,76 @@ fn render_thread(
                 }
             }
         }
+        // A Pixel math step's result, read back whole to measure it.
+        if canvas.range_probe.is_none() && range_run.take().is_some() {
+            renderer.stop_sampling(ProbeSlot::Fourth);
+        }
+        if let Some(request) = canvas.range_probe.clone()
+            && range_done != Some((request.key, request.version))
+            && canvas
+                .scenes
+                .iter()
+                .any(|scene| scene.version == request.version)
+        {
+            if range_run
+                .as_ref()
+                .is_none_or(|run| (run.key, run.version) != (request.key, request.version))
+            {
+                let (patches, size) =
+                    psf_studio_scene::math_range::patches_over(request.region, RANGE_PATCH);
+                range_run = Some(RangeRun {
+                    key: request.key,
+                    version: request.version,
+                    scene: GpuScene::new(&request.picture, &canvas.inputs),
+                    patches,
+                    size,
+                    read: 0,
+                    extremes: None,
+                });
+            }
+            let run = range_run.as_mut().expect("the request's measuring");
+            // `Some` once the measuring has ended, with the range or with
+            // none when the GPU cannot give it.
+            let mut ended: Option<Option<[f32; 2]>> = None;
+            if !run.scene.left_out.is_empty() {
+                // The GPU would draw another picture than the CPU does.
+                ended = Some(None);
+            } else {
+                let batch = &run.patches[run.read..(run.read + RANGE_BATCH).min(run.patches.len())];
+                match renderer.sample_picture(
+                    ProbeSlot::Fourth,
+                    request
+                        .key
+                        .wrapping_add(request.version)
+                        .wrapping_add(run.read as u64),
+                    &run.scene,
+                    None,
+                    batch,
+                    run.size,
+                ) {
+                    Sampled::Ready(samples) => {
+                        run.extremes =
+                            psf_studio_scene::math_range::extremes_of(&samples, run.extremes);
+                        run.read += batch.len();
+                        if run.read >= run.patches.len() {
+                            ended = Some(Some(run.extremes.unwrap_or([0.0, 0.0])));
+                        }
+                        animate = true;
+                    }
+                    Sampled::Pending { .. } => animate = true,
+                    Sampled::Failed(why) => {
+                        eprintln!("a Pixel math result was not measured on the GPU: {why}");
+                        ended = Some(None);
+                    }
+                }
+            }
+            let mut state = lock.lock().expect("canvas state");
+            state.range_progress = (run.read, run.patches.len());
+            if let Some(range) = ended {
+                range_done = Some((request.key, request.version));
+                state.range_measured = Some((request.key, range));
+            }
+        }
         if let Some(bench) = &mut bench {
             bench.after_frame(&mut canvas, &stats);
             animate = true;
@@ -1226,7 +1651,8 @@ fn render_thread(
 
         let mut shared = lock.lock().expect("canvas state");
         let readout = &mut shared.readout;
-        readout.error = None;
+        // The surface has no texture while the window is covered.
+        readout.error = renderer.present_error(CanvasId::Main);
         readout.stats = stats;
         readout.histogram_patches = histogram_patches;
         // A failure is of one sampling: it is dropped once the canvas asks
@@ -1279,6 +1705,37 @@ pub struct Studio {
     /// loupe is on.
     loupe_at: Option<Point<Pixels>>,
     drag: Option<Drag>,
+    /// The pane a drag on the canvas began in, and the scene under the
+    /// pointer there: the drag stays that pane's until the button is let
+    /// go, wherever the pointer goes. A split view's other pane has its own
+    /// place for every window position, so a drag read there would jump.
+    drag_pane: Option<(usize, usize)>,
+    /// The tool Space took while it is held to pan
+    /// ([`Studio::press_space`]).
+    space_tool: Option<Tool>,
+    /// The split a wipe or a side-by-side view came from, which its key
+    /// goes back to.
+    split_before: Option<Split>,
+    /// Whether the tree and the inspector are hidden, to give the canvas
+    /// the window.
+    panels_hidden: bool,
+    /// When the work under way began, for the activity mark
+    /// ([`Studio::busy_shown`]).
+    busy_since: Cell<Option<Instant>>,
+    /// The fitted view chosen last, Fit or Fill, which Z goes back to.
+    fitted: zoom::Fitted,
+    /// The zoom chosen last, which Z comes back to: 100% to begin with.
+    zoomed: f64,
+    /// The view a double click on the canvas left for 100%: its zoom and
+    /// its centre, which the next double click goes back to.
+    before_hundred: Option<(f64, [f64; 2])>,
+    /// What the window showed of the work under way when the tick last
+    /// had it drawn ([`Studio::shown_mark`]), and when that was.
+    tick_mark: u64,
+    tick_drawn: Instant,
+    /// The planes the canvas's scenes wait for and read, kept for the
+    /// scenes they were listed from ([`Studio::scene_planes`]).
+    scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
     scale_factor: f32,
     /// The document the panes show and edit.
     document: Document,
@@ -1393,6 +1850,11 @@ pub struct Studio {
     /// more.
     derived: Vec<Arc<crate::derived::DerivedPlane>>,
     derive_tasks: Vec<crate::derived::DeriveTask>,
+    /// The measuring of a Pixel math step's result over the whole picture
+    /// that is under way: set once it is done.
+    range_task: Option<Arc<RangeTask>>,
+    /// The range the GPU could not measure, which is measured on the CPU.
+    range_not_on_gpu: Option<u64>,
     /// The task that samples every band over the whole image, for the
     /// stretches, while it runs.
     whole_samples: Option<WholeSampling>,
@@ -1456,6 +1918,14 @@ pub struct Studio {
     /// installs under way.
     settings: settings::Settings,
     rename_focus: Option<gpui::FocusHandle>,
+    /// A mask's pixel math while a person types it: the mask, the text so
+    /// far, and what is wrong with the text they last tried to apply.
+    pub(crate) mask_math: Option<math_editor::MathEdit>,
+    mask_math_focus: Option<gpui::FocusHandle>,
+    /// The mask or the layer a person clicked Remove on while other
+    /// layers use it: the inspector shows who uses it and waits for
+    /// Remove anyway or Cancel.
+    confirm_remove: Option<uuid::Uuid>,
     /// Whether a TIFF export holds 32-bit floats, in place of 16 bits.
     tiff_float: bool,
     /// Whether a JPEG of an HDR picture is exported as its SDR rendition
@@ -1509,6 +1979,8 @@ pub struct Studio {
     /// Whether a picture has just opened and the canvas has not yet shown
     /// it as the document has it.
     opening: bool,
+    /// Whether the list of problems and of what is under way is open.
+    problems_open: bool,
     /// The canvas's settings, as chosen: they apply from the next start.
     canvas_settings: canvas_settings::CanvasSettings,
     /// Whether the loupe was on before the eyedropper was armed, to put it
@@ -1527,15 +1999,24 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
-    /// While a layer is dragged: the layer row under the pointer, and
-    /// whether the pointer is over its lower half, where a drop places the
-    /// dragged layer below it.
+    /// While a layer or an input's step is dragged: the row of that kind
+    /// under the pointer, and whether the pointer is over its lower half,
+    /// where a drop places the dragged row below it.
     drop_lower: Option<(uuid::Uuid, bool)>,
-    /// The layer being dragged while the pointer is over a layer's row,
-    /// for the mark of where it would go.
+    /// The layer or step being dragged while the pointer is over such a
+    /// row, for the mark of where it would go.
     drop_dragged: Option<uuid::Uuid>,
     /// The layer whose menu a right click opened, and where.
     layer_menu: Option<(uuid::Uuid, Point<Pixels>)>,
+    /// The step whose menu a right click opened: its row, and where.
+    step_menu: Option<(Row, Point<Pixels>)>,
+    /// What the second window shows, and the window while it is open.
+    second: second_window::SecondView,
+    /// The GPU instance the canvases' surfaces are made from.
+    #[cfg(target_os = "macos")]
+    instance: wgpu::Instance,
+    /// Where a click on the save mark opened its menu.
+    save_menu: Option<Point<Pixels>>,
     /// The window's own focus, so Undo, Redo and other keys reach it when
     /// no control has the keyboard.
     focus: gpui::FocusHandle,
@@ -1579,18 +2060,22 @@ impl Studio {
                 float_tiles_wanted: None,
                 held_sources: Vec::new(),
                 dirty: true,
+                second: None,
+                second_dirty: false,
+                second_window: None,
+                second_change: None,
                 input_at: None,
                 readout: Readout::default(),
                 picture: None,
                 final_picture: None,
+                range_measured: None,
+                range_progress: (0, 0),
                 loupe: None,
                 loupe_readings: 0,
                 preview_image: None,
                 #[cfg(target_os = "macos")]
                 control_captured: None,
                 gpu_left_out: Vec::new(),
-                #[cfg(windows)]
-                next_image: None,
             }),
             Condvar::new(),
         )));
@@ -1612,7 +2097,7 @@ impl Studio {
         #[cfg(windows)]
         let surface = Ok(None);
         #[cfg(windows)]
-        let (image_ready, images) = async_channel::bounded(1);
+        let main_frames = windows_canvas::frames(window, cx, |studio| &mut studio.canvas_image);
         let workers = std::thread::available_parallelism()
             .map(|count| count.get().saturating_sub(4).max(2))
             .unwrap_or(4);
@@ -1675,6 +2160,15 @@ impl Studio {
         let renderer = surface
             .and_then(|surface| Ok((surface, output(&options)?, source?)))
             .and_then(|(surface, output, source)| {
+                // A frame presented wakes the render thread, which waits
+                // for it before it draws that canvas again.
+                let presented: psf_studio_render::Presented = Arc::new({
+                    let handle = canvas.clone();
+                    move || {
+                        let _held = handle.0 .0.lock().expect("canvas state");
+                        handle.0 .1.notify_all();
+                    }
+                });
                 pollster::block_on(Renderer::new(
                     &instance,
                     surface,
@@ -1682,6 +2176,7 @@ impl Studio {
                     workers,
                     source,
                     output,
+                    presented,
                 ))
             });
         match renderer {
@@ -1703,23 +2198,13 @@ impl Studio {
                             renderer,
                             options,
                             #[cfg(windows)]
-                            image_ready,
+                            main_frames,
                         )
                     })
                     .expect("spawning the render thread");
             }
             Err(error) => canvas.0 .0.lock().expect("canvas state").readout.error = Some(error),
         }
-
-        #[cfg(windows)]
-        cx.spawn(async move |this, cx| {
-            while images.recv().await.is_ok() {
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
 
         // Requests from the control socket are answered within a few
         // frames, as a person's clicks are.
@@ -1730,8 +2215,10 @@ impl Studio {
                 .await;
             let updated = this.update(cx, |this, cx| {
                 this.control.as_ref()?;
-                this.follow_control();
-                cx.notify();
+                if this.follow_control() {
+                    cx.notify();
+                }
+                this.follow_second_wanted(cx);
                 this.control
                     .as_mut()
                     .map(|control| (std::mem::take(&mut control.inputs), control.resize.take()))
@@ -1765,22 +2252,30 @@ impl Studio {
         // its pixels, not at the panel's pace.
         cx.spawn(async move |this, cx| {
             let mut drawn = 0;
+            // With the loupe on, its pixels show within a frame of being
+            // read; with it off there is nothing to wait for.
+            let mut pause = Duration::from_millis(100);
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(30))
-                    .await;
-                let updated = this.update(cx, |this, cx| {
-                    if !this.loupe_on {
-                        return;
-                    }
-                    let readings = this.canvas.read(|shared| shared.loupe_readings);
-                    if readings != drawn {
-                        drawn = readings;
-                        cx.notify();
-                    }
+                cx.background_executor().timer(pause).await;
+                // Looked at without updating Studio: an update has the
+                // window drawn again, and this runs thirty times a second.
+                let readings = this.read_with(cx, |this, _| {
+                    this.loupe_on
+                        .then(|| this.canvas.read(|shared| shared.loupe_readings))
                 });
-                if updated.is_err() {
-                    break;
+                pause = Duration::from_millis(match readings {
+                    Ok(Some(_)) => 8,
+                    _ => 100,
+                });
+                match readings {
+                    Ok(Some(readings)) if readings != drawn => {
+                        drawn = readings;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => break,
                 }
             }
         })
@@ -1826,7 +2321,18 @@ impl Studio {
                         layer.as_ref().is_some_and(|(_, extended)| *extended);
                     shared.readout.layer = layer.map(|(described, _)| described);
                 }
-                cx.notify();
+                // The window is drawn again when something it shows has
+                // changed since it was last drawn, and at a slow beat for
+                // anything this does not watch. Drawn at every tick, a
+                // window with many rows held a third of a core while
+                // nothing on it changed.
+                let mark = this.shown_mark();
+                let now = Instant::now();
+                if mark != this.tick_mark || now.duration_since(this.tick_drawn) >= IDLE_REDRAW {
+                    this.tick_mark = mark;
+                    this.tick_drawn = now;
+                    cx.notify();
+                }
             });
             if updated.is_err() {
                 break;
@@ -1854,9 +2360,20 @@ impl Studio {
             loupe_on: false,
             loupe_at: None,
             drag: None,
+            drag_pane: None,
+            space_tool: None,
+            split_before: None,
+            panels_hidden: false,
+            busy_since: Cell::new(None),
+            fitted: zoom::Fitted::Fit,
+            zoomed: 1.0,
+            before_hundred: None,
+            tick_mark: 0,
+            tick_drawn: Instant::now(),
+            scene_planes: Default::default(),
             scale_factor: window.scale_factor(),
             document,
-            selected: Row::Combined,
+            selected: Row::Final,
             alone: false,
             mask_shown: false,
             brush_removes: false,
@@ -1904,6 +2421,8 @@ impl Studio {
             analysed: Vec::new(),
             derived: Vec::new(),
             derive_tasks: Vec::new(),
+            range_task: None,
+            range_not_on_gpu: None,
             whole_samples: None,
             store_opening: None,
             picture_samples: None,
@@ -1929,6 +2448,9 @@ impl Studio {
             stack_facts: None,
             settings: settings::Settings::new(),
             rename_focus: None,
+            mask_math: None,
+            mask_math_focus: None,
+            confirm_remove: None,
             tiff_float: false,
             jpeg_sdr_only: false,
             export_format: None,
@@ -1954,6 +2476,7 @@ impl Studio {
             slider_search_from: None,
             entry_focus: None,
             opening: false,
+            problems_open: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
             loupe_before_pick: None,
             view_stretch_button: Rc::default(),
@@ -1965,6 +2488,11 @@ impl Studio {
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,
+            step_menu: None,
+            save_menu: None,
+            second: second_window::SecondView::default(),
+            #[cfg(target_os = "macos")]
+            instance: instance.clone(),
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
             start: start::Start::new(example),
@@ -2018,20 +2546,11 @@ impl Studio {
         self.canvas.read(|shared| {
             let canvas = &shared.canvas;
             let count = canvas.scenes.len().max(1);
-            let pane = (0..count)
-                .rev()
-                .map(|index| canvas.pane(index))
-                .find(|pane| x >= pane[0] as f64 && y >= pane[1] as f64)
-                .unwrap_or_else(|| canvas.pane(0));
-            let over = (0..count)
-                .find(|index| {
-                    let part = canvas.pane_rects(*index).1;
-                    x >= part[0] as f64
-                        && x < (part[0] + part[2]) as f64
-                        && y >= part[1] as f64
-                        && y < (part[1] + part[3]) as f64
-                })
-                .unwrap_or(0);
+            let (at, over) = self
+                .drag_pane
+                .filter(|(at, over)| *at < count && *over < count)
+                .unwrap_or_else(|| Self::pane_under(canvas, count, [x, y]));
+            let pane = canvas.pane(at);
             (
                 over,
                 canvas.document_at([
@@ -2040,6 +2559,40 @@ impl Studio {
                 ]),
             )
         })
+    }
+
+    /// The pane whose place a canvas position is read in, and the scene the
+    /// position is over, for `position` in canvas pixels.
+    fn pane_under(canvas: &CanvasState, count: usize, [x, y]: [f64; 2]) -> (usize, usize) {
+        let at = (0..count)
+            .rev()
+            .find(|index| {
+                let pane = canvas.pane(*index);
+                x >= pane[0] as f64 && y >= pane[1] as f64
+            })
+            .unwrap_or(0);
+        let over = (0..count)
+            .find(|index| {
+                let part = canvas.pane_rects(*index).1;
+                x >= part[0] as f64
+                    && x < (part[0] + part[2]) as f64
+                    && y >= part[1] as f64
+                    && y < (part[1] + part[3]) as f64
+            })
+            .unwrap_or(0);
+        (at, over)
+    }
+
+    /// Keeps a drag on the canvas in the pane it begins in, at `position`.
+    fn lock_drag_pane(&mut self, position: Point<Pixels>) {
+        let bounds = self.canvas_bounds.get();
+        let scale = self.scale_factor as f64;
+        let x = f64::from(position.x - bounds.origin.x) * scale;
+        let y = f64::from(position.y - bounds.origin.y) * scale;
+        self.drag_pane = Some(self.canvas.read(|shared| {
+            let canvas = &shared.canvas;
+            Self::pane_under(canvas, canvas.scenes.len().max(1), [x, y])
+        }));
     }
 
     /// The brush's radius in document pixels at the current zoom.
@@ -2055,6 +2608,8 @@ impl Studio {
     }
 
     fn canvas_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // Whatever the press starts stays in the pane it is in.
+        self.lock_drag_pane(event.position);
         if self.loupe_on {
             self.point_loupe(event.position);
         }
@@ -2097,6 +2652,15 @@ impl Studio {
                 ];
                 self.change_heal(step, Some(Some(offset)), None);
             }
+            self.drag = None;
+            cx.notify();
+            return;
+        }
+        // A double click with the Pan tool goes between 100% and the view
+        // before it, as a click on the picture does in Lightroom.
+        if event.click_count == 2 && self.tool == Tool::Pan {
+            let at = self.to_document(event.position);
+            self.double_click_zoom(at);
             self.drag = None;
             cx.notify();
             return;
@@ -2162,6 +2726,7 @@ impl Studio {
         }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
+            self.drag_pane = None;
             // The brush's outline follows the pointer over the canvas.
             self.point_brush(event.position);
             return;
@@ -2278,7 +2843,13 @@ impl Studio {
         }
     }
 
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The release is read in the pane the drag began in, and ends it.
+        self.released(event, window, cx);
+        self.drag_pane = None;
+    }
+
+    fn released(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         // A new width of the right pane is kept for the next start.
         if matches!(self.drag, Some(Drag::Panel | Drag::Tree)) {
             self.keep_panel_width();
@@ -2398,7 +2969,7 @@ impl Studio {
         ))
     }
 
-    fn readout(&self) -> Vec<String> {
+    pub(crate) fn readout(&self) -> Vec<String> {
         self.canvas.read(|shared| {
             let (canvas, readout) = (&shared.canvas, &shared.readout);
             if let Some(error) = &readout.error {
@@ -2808,16 +3379,24 @@ mod local_tools;
 mod loupe;
 #[path = "mask_view.rs"]
 mod mask_view;
+#[path = "math_editor.rs"]
+mod math_editor;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]
 mod panes;
 #[path = "parts.rs"]
 mod parts;
+#[path = "problems.rs"]
+mod problems;
 #[path = "protect.rs"]
 mod protect;
 #[path = "scene_worker.rs"]
 mod scene_worker;
+#[path = "scope.rs"]
+mod scope;
+#[path = "second_window.rs"]
+mod second_window;
 #[path = "server_documents.rs"]
 mod server_documents;
 #[path = "server_panel.rs"]
@@ -2828,6 +3407,8 @@ pub(crate) mod servers;
 mod settings;
 #[path = "setup.rs"]
 mod setup;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 #[path = "sliders.rs"]
 mod sliders;
 #[path = "start.rs"]
@@ -2849,6 +3430,8 @@ mod widgets;
 mod windows_canvas;
 #[path = "workspace.rs"]
 mod workspace;
+#[path = "zoom.rs"]
+mod zoom;
 
 #[cfg(all(test, target_os = "macos"))]
 mod output_tests {

@@ -201,7 +201,8 @@ async fn the_tree_lists_the_rows_the_core_lists_in_its_order() {
     let last = rows.last().unwrap();
     assert_eq!(last["row"], json!({ "input_stack": "oiii" }));
     assert_eq!(last["input"], "oiii");
-    assert_eq!(last["depth"], 1);
+    // OIII is nested under the lines' group, so its stack is two deep.
+    assert_eq!(last["depth"], 2);
 
     // A Stretch step has the controls the schema shows for its kind, each
     // with the value the step runs with.
@@ -314,7 +315,7 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
         .unwrap();
     let applied = added["commands"][0].clone();
     assert!(applied["step"].is_string() && applied["layer"].is_string());
-    let top = &added["tree"]["rows"][2];
+    let top = &added["tree"]["rows"][1];
     assert_eq!(top["name"], "Tone and color");
     assert_eq!(top["edit"]["removable"], true);
     assert_eq!(top["edit"]["controls"][0]["id"], "exposure");
@@ -343,7 +344,7 @@ async fn an_edit_makes_a_draft_and_says_which_rows_changed() {
         )
         .await
         .unwrap();
-    assert_eq!(held["tree"]["rows"][2]["edit"]["controls"][0]["value"], 3.0);
+    assert_eq!(held["tree"]["rows"][1]["edit"]["controls"][0]["value"], 3.0);
 
     // What is refused, with the reason.
     let refused = |commands: Vec<Value>| server.edit(&id, Base::Revision(1), commands);

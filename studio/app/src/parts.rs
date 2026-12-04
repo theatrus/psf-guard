@@ -9,6 +9,7 @@
 
 use super::panes::{swatch, CONTROL};
 use super::Studio;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     channel_label, palettes_for, recipes_for, stars_channel, BlendMode, Document, LayerRecord,
     PartKind, Row,
@@ -28,7 +29,7 @@ impl Studio {
         self.document
             .channels()
             .into_iter()
-            .filter(|channel| !channel.contains('@'))
+            .filter(|channel| channel.is_stack())
             .collect()
     }
 
@@ -304,7 +305,7 @@ impl Studio {
     pub(super) fn choose_recipe(&mut self, recipe: &crate::studio_model::Recipe) {
         let inputs = self.inputs();
         self.document.use_recipe(recipe, &inputs);
-        self.selected = Row::Combined;
+        self.selected = Row::Final;
         self.separate_stars();
     }
 
@@ -423,7 +424,7 @@ impl Studio {
     /// Removes a part with its layers.
     pub(super) fn remove_part(&mut self, part: Uuid) {
         self.document.remove_part(part);
-        self.selected = Row::Combined;
+        self.selected = Row::Final;
     }
 }
 

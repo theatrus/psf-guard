@@ -63,7 +63,16 @@ pub struct DeriveTask {
 impl DeriveTask {
     /// Works out the plane `key` names from `store`, each band read as
     /// `reads` gives it, on a thread of its own.
-    pub fn start(store: Arc<StoreTiles>, key: DerivedKey, reads: Vec<BandRead>) -> Self {
+    ///
+    /// With `kept`, the file the plane is kept in between sessions, the
+    /// plane is read from it when it is there, and kept there once it is
+    /// worked out.
+    pub fn start(
+        store: Arc<StoreTiles>,
+        key: DerivedKey,
+        reads: Vec<BandRead>,
+        kept: Option<std::path::PathBuf>,
+    ) -> Self {
         let progress = Arc::new(AtomicU32::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let done = Arc::new(Mutex::new(None));
@@ -77,9 +86,21 @@ impl DeriveTask {
         std::thread::Builder::new()
             .name("derive plane".into())
             .spawn(move || {
-                let result = work_out(&store, &key, &reads, &progress, &|| {
-                    stop.load(Ordering::Relaxed)
-                });
+                let read = kept
+                    .as_deref()
+                    .and_then(|path| psf_studio_scene::derived::read_kept(path, &key));
+                let result = match read {
+                    Some(plane) => Ok(plane),
+                    None => {
+                        let result = work_out(&store, &key, &reads, &progress, &|| {
+                            stop.load(Ordering::Relaxed)
+                        });
+                        if let (Ok(plane), Some(path)) = (&result, &kept) {
+                            psf_studio_scene::derived::keep(path, plane);
+                        }
+                        result
+                    }
+                };
                 *done.lock().expect("derived plane") = Some(result);
             })
             .expect("spawning a task");

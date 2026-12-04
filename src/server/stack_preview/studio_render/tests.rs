@@ -147,6 +147,8 @@ struct Server {
     state: Arc<AppState>,
     ctx: Arc<DatabaseContext>,
     cards: Vec<LatestStackPreviewGroup>,
+    /// The stand-in for Seiza's noise model, which counts its runs.
+    engine: Option<Arc<crate::remote_work::noise_model::testing::FixedEngine>>,
 }
 
 impl Server {
@@ -163,10 +165,11 @@ impl Server {
                 "noise-v1",
             )),
         };
+        let for_workers = engine.clone();
         state
             .workers
             .set_tool_source(Arc::new(move || crate::remote_work::LocalTools {
-                seiza_models: engine
+                seiza_models: for_workers
                     .clone()
                     .map(|engine| engine as Arc<dyn crate::remote_work::noise_model::Engine>),
                 this_server: true,
@@ -199,6 +202,7 @@ impl Server {
             state,
             ctx: Arc::new(ctx),
             cards,
+            engine,
         };
         server.publish();
         server
@@ -290,6 +294,33 @@ impl Server {
         self.rendered_at(id, output, &Place::Final)
     }
 
+    /// How many times the stand-in noise model has run.
+    fn tool_runs(&self) -> usize {
+        self.engine.as_ref().map_or(0, |engine| {
+            engine.runs.load(std::sync::atomic::Ordering::SeqCst)
+        })
+    }
+
+    /// Renders `document` as a draft of the picture `id`, as Studio's edits
+    /// are rendered before they are saved, and waits for it.
+    fn rendered_draft(&self, id: &str, document: Document) -> picture::Artifact {
+        let draft = self
+            .line()
+            .keep_draft(&self.ctx.id, id, picture::Draft::new(document));
+        let request = || Request {
+            wanted: Wanted::Draft(draft.clone()),
+            ..self.request(id, PREVIEW, Priority::Interactive)
+        };
+        if let Asked::Ready(artifact) = self.ask(request()).unwrap() {
+            return artifact;
+        }
+        self.wait_idle();
+        match self.ask(request()).unwrap() {
+            Asked::Ready(artifact) => artifact,
+            Asked::Generating => panic!("the draft was not rendered"),
+        }
+    }
+
     fn rendered_at(&self, id: &str, output: Output, place: &Place) -> picture::Artifact {
         let request = || Request {
             place: place.clone(),
@@ -301,10 +332,23 @@ impl Server {
         self.wait_idle();
         match self.ask(request()).unwrap() {
             Asked::Ready(artifact) => artifact,
-            Asked::Generating => panic!(
-                "the picture was not rendered: {:?}",
-                self.status(id, &Wanted::Newest, output, place).error
-            ),
+            Asked::Generating => {
+                fn walk(folder: &Path, into: &mut Vec<String>) {
+                    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                        let path = entry.path();
+                        into.push(path.display().to_string());
+                        if path.is_dir() {
+                            walk(&path, into);
+                        }
+                    }
+                }
+                let mut files = Vec::new();
+                walk(self.temp.path(), &mut files);
+                panic!(
+                    "the picture was not rendered: {:#?}\nfiles: {files:#?}",
+                    self.status(id, &Wanted::Newest, output, place)
+                )
+            }
         }
     }
 
@@ -923,7 +967,6 @@ fn every_kind_of_place_is_read_from_a_request() {
         Place::Mask(id),
         Place::LayerMask(id),
         Place::Combined,
-        Place::Finish(id),
         Place::Final,
     ];
     // A new kind of place fails to compile here until it is listed above.
@@ -936,7 +979,6 @@ fn every_kind_of_place_is_read_from_a_request() {
             | Place::Mask(_)
             | Place::LayerMask(_)
             | Place::Combined
-            | Place::Finish(_)
             | Place::Final => {}
         }
         let text = serde_json::to_string(place).unwrap();
@@ -965,9 +1007,7 @@ fn the_server_renders_every_place_render_document_does() {
         settings: serde_json::json!({ "amount": 0.2 }),
     });
     let finish = curves.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, curves)
-        .unwrap();
+    document.add_picture_step(curves);
     // As the server reads it: a step on the picture is held by a layer,
     // and the place after it is the stack up to that layer.
     let document = Document::from_json(&document.to_json()).unwrap();
@@ -1004,8 +1044,11 @@ fn the_server_renders_every_place_render_document_does() {
             layer: after_curves,
             alone: false,
         },
-        // Refused: the step is on a layer, and is no Finish step.
-        Place::Finish(finish),
+        // Refused: the step is the picture's, not one of this layer's own.
+        Place::LayerEdit {
+            layer,
+            after: Some(finish),
+        },
         Place::Final,
     ];
     for place in &places {
@@ -1057,13 +1100,7 @@ fn a_tool_the_server_lacks_is_listed_as_not_drawn() {
             tool_step(serde_json::json!({ "provider": "nxt" })),
         )
         .unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            tool_step(serde_json::json!({ "provider": "noise-model" })),
-        )
-        .unwrap();
+    document.add_picture_step(tool_step(serde_json::json!({ "provider": "noise-model" })));
     let id = server.save(&document);
 
     let preview = server.rendered(&id, PREVIEW);
@@ -1094,13 +1131,7 @@ fn a_tool_after_one_the_server_lacks_is_not_run() {
     let mut document = document();
     // The server has the noise tool, and not the star removal.
     for provider in ["sxt", "noise-model"] {
-        document
-            .insert_step(
-                StageKind::Finish,
-                usize::MAX,
-                tool_step(serde_json::json!({ "provider": provider })),
-            )
-            .unwrap();
+        document.add_picture_step(tool_step(serde_json::json!({ "provider": provider })));
     }
     let id = server.save(&document);
 
@@ -1145,9 +1176,7 @@ fn a_late_tool_runs_on_the_servers_workers() {
     let mut document = document();
     let noise = tool_step(serde_json::json!({ "provider": "noise-model" }));
     let step = noise.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, noise)
-        .unwrap();
+    document.add_picture_step(noise);
     let id = server.save(&document);
 
     let preview = server.rendered(&id, PREVIEW);
@@ -1177,6 +1206,87 @@ fn a_late_tool_runs_on_the_servers_workers() {
     assert_ne!(
         std::fs::read(&plain.path).unwrap(),
         std::fs::read(&preview.path).unwrap()
+    );
+}
+
+/// A change to a Background extraction gives the picture a new store, and
+/// an input's tool before the background extraction is not run again: its
+/// kept result is in the sources folder every store of the picture shares.
+#[test]
+fn a_background_change_runs_no_tool_whose_image_it_does_not_change() {
+    let server = Server::new(Tools::NoiseModel);
+    let mut document = document();
+    // A noise reduction of H-alpha, before the background extraction.
+    document
+        .insert_step(
+            StageKind::Linear,
+            0,
+            tool_step(serde_json::json!({ "provider": "noise-model" })).for_band("ha"),
+        )
+        .unwrap();
+    let id = server.save(&document);
+    server.rendered(&id, PREVIEW);
+    let first_runs = server.tool_runs();
+    assert!(first_runs >= 1, "the input's tool ran");
+    let first = server.stores(&id);
+    assert_eq!(first.len(), 1);
+
+    let mut changed = document.clone();
+    let background = changed
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == crate::studio::flow_operations::BACKGROUND)
+        .unwrap()
+        .clone();
+    let crate::studio::StepKind::Operation { mut settings, .. } = background.kind else {
+        unreachable!()
+    };
+    settings["config"]["border_fraction"] = serde_json::json!(0.07);
+    assert!(changed.set_step_settings(background.id, settings));
+    server.rendered_draft(&id, changed);
+    // A new store, prepared from the same sources folder: the input's tool
+    // was read, not run.
+    let stores = server.stores(&id);
+    assert_eq!(stores.len(), 2);
+    assert_eq!(
+        picture::sources_of(&stores[0]),
+        picture::sources_of(&stores[1])
+    );
+    assert_eq!(server.tool_runs(), first_runs, "the input's tool ran again");
+}
+
+/// A store's late tool results go to a new store of the same picture: a
+/// result is named by everything its image depends on.
+#[test]
+fn a_new_store_links_the_late_results_of_the_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let old = folder.path().join("old.pgtiles");
+    let new = folder.path().join("new.pgtiles");
+    let late = |store: &Path| psf_studio_scene::late_tools::folder(store);
+    std::fs::create_dir_all(late(&old)).unwrap();
+    std::fs::write(late(&old).join("abc.fits"), b"result").unwrap();
+    std::fs::write(late(&old).join("abc.stars.fits"), b"stars").unwrap();
+    std::fs::write(late(&old).join("def.input.fits"), b"image").unwrap();
+    std::fs::create_dir_all(late(&new)).unwrap();
+    std::fs::write(late(&new).join("ghi.fits"), b"its own").unwrap();
+    picture::share_late_results(&new);
+    let mut names: Vec<String> = std::fs::read_dir(late(&new))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["abc.fits", "abc.stars.fits", "ghi.fits"]);
+    assert_eq!(
+        std::fs::read(late(&new).join("abc.fits")).unwrap(),
+        b"result"
+    );
+    // Removing the old store's results leaves the new store's.
+    std::fs::remove_dir_all(late(&old)).unwrap();
+    assert_eq!(
+        std::fs::read(late(&new).join("abc.fits")).unwrap(),
+        b"result"
     );
 }
 
@@ -1431,11 +1541,30 @@ fn set_used(path: &Path, ago: Duration) {
         .set_accessed(when)
         .set_modified(when);
     let file = if path.is_dir() {
-        std::fs::File::open(path).unwrap()
+        open_folder(path)
     } else {
         std::fs::File::options().write(true).open(path).unwrap()
     };
     file.set_times(times).unwrap();
+}
+
+/// A folder opened so its times can be set: Windows opens a folder only
+/// with backup semantics, and sets its times only with write access.
+fn open_folder(path: &Path) -> std::fs::File {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(path)
+            .unwrap()
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path).unwrap()
+    }
 }
 
 /// Writes what a store keeps in `folder` under `name`, last used `ago`.

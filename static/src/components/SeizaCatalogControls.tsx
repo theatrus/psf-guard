@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../api/client';
 import { openSettings } from '../utils/settingsIntent';
@@ -66,6 +66,56 @@ function resourceDetail(resource: AstrometryResourceCapability): string {
 /** Where a view sends a person to install Gaia colors. */
 export const GAIA_COLORS_FIELD = 'gaia_photometry';
 
+/** One optional catalog: what it is for, whether it is installed, and a
+ *  button that installs or updates it. */
+function OptionalCatalog({
+  id,
+  name,
+  about,
+  resource,
+  installing,
+  busy,
+  onInstall,
+  buttonRef,
+}: {
+  id: string;
+  name: string;
+  about: string;
+  resource?: AstrometryResourceCapability;
+  installing: boolean;
+  busy: boolean;
+  onInstall: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
+  const installed = resource?.status === 'available';
+  return (
+    <section className="catalog-optional" aria-labelledby={id}>
+      <div>
+        <strong id={id}>{name}</strong>
+        <small>{about}</small>
+      </div>
+      <span className="catalog-optional-state" data-installed={installed ? 'true' : 'false'}>
+        {installed
+          ? `Installed${resource?.size_bytes ? ` · ${formatBytes(resource.size_bytes)}` : ''}`
+          : installing ? 'Installing…' : 'Not installed'}
+      </span>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="browse-button"
+        aria-label={installed ? `Update ${name}` : `Install ${name}`}
+        onClick={onInstall}
+        disabled={busy}
+      >
+        {installing ? 'Installing…' : installed ? 'Update' : 'Install'}
+      </button>
+      {resource?.status === 'invalid' && resource.error && (
+        <small className="catalog-optional-error">{resource.error}</small>
+      )}
+    </section>
+  );
+}
+
 export default function SeizaCatalogControls({
   focus = null,
 }: {
@@ -116,9 +166,6 @@ export default function SeizaCatalogControls({
   const progress = installStatus.data?.progress;
   const selectedPreset = PRESETS.find((candidate) => candidate.value === preset)!;
   const resources = capabilities.data?.resources;
-  const gaia = resources?.gaia_photometry;
-  const gaiaInstalled = gaia?.status === 'available';
-  const installingGaia = running && progress?.preset === 'gaia_photometry';
   const busy = running || install.isPending || validation.isPending;
 
   return (
@@ -184,30 +231,32 @@ export default function SeizaCatalogControls({
         </div>
       )}
 
-      <section className="catalog-optional" aria-labelledby="gaia-colors-title">
-        <div>
-          <strong id="gaia-colors-title">Gaia colors</strong>
-          <small>Star colors for color calibration · about 480 MB</small>
-        </div>
-        <span className="catalog-optional-state" data-installed={gaiaInstalled ? 'true' : 'false'}>
-          {gaiaInstalled
-            ? `Installed${gaia?.size_bytes ? ` · ${formatBytes(gaia.size_bytes)}` : ''}`
-            : installingGaia ? 'Installing…' : 'Not installed'}
-        </span>
-        <button
-          ref={gaiaInstall}
-          type="button"
-          className="browse-button"
-          aria-label={gaiaInstalled ? 'Update Gaia colors' : 'Install Gaia colors'}
-          onClick={() => install.mutate('gaia_photometry')}
-          disabled={busy}
-        >
-          {installingGaia ? 'Installing…' : gaiaInstalled ? 'Update' : 'Install'}
-        </button>
-        {gaia?.status === 'invalid' && gaia.error && (
-          <small className="catalog-optional-error">{gaia.error}</small>
-        )}
-      </section>
+      <OptionalCatalog
+        id="gaia-colors-title"
+        name="Gaia colors"
+        about="Star colors for color calibration · about 480 MB"
+        resource={resources?.gaia_photometry}
+        installing={running && progress?.preset === 'gaia_photometry'}
+        busy={busy}
+        onInstall={() => install.mutate('gaia_photometry')}
+        buttonRef={gaiaInstall}
+      />
+      {/* A server older than the spectra catalog does not report it. */}
+      {resources?.gaia_spectra && (
+        <OptionalCatalog
+          id="gaia-spectra-title"
+          name="Gaia spectra"
+          about={
+            'Star spectra for color calibration through filter and sensor curves: stars to'
+            + ' magnitude 13 are predicted from their own spectra rather than as black bodies'
+            + ' · about 720 MB'
+          }
+          resource={resources.gaia_spectra}
+          installing={running && progress?.preset === 'gaia_spectra'}
+          busy={busy}
+          onInstall={() => install.mutate('gaia_spectra')}
+        />
+      )}
 
       <div className="catalog-install-controls">
         <label htmlFor="catalog-preset">Catalog package</label>

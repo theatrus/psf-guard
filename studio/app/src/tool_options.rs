@@ -192,7 +192,7 @@ impl Studio {
             Self::bar_choice(
                 "tool-heal-copy",
                 "Copy",
-                "Matched: the copy keeps the source's grain and takes the brightness and color around the stroke, all along it. Exact: the copy is the source as it is, as a clone brush copies.",
+                "Matched: the copy keeps the source's grain, and PSF Studio adjusts it to the brightness and color around the stroke, along its whole length. Exact: the copy is the source unchanged, as with a clone brush.",
                 Self::segmented()
                     .child(Self::act(
                         "Matched",

@@ -145,6 +145,31 @@ fn is_saved(link: &ServerLink, text: &str) -> bool {
         && link.sent.as_deref() == Some(text_hash(text).as_str())
 }
 
+/// The name of a variant of the picture named `name`: "M 27 (variant)",
+/// then "M 27 (variant 2)" for a variant of that one, and so on. A name too
+/// long for the mark is cut short to keep it.
+pub fn variant_name(name: &str) -> String {
+    let (base, next) = match name
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" (variant"))
+    {
+        Some((base, "")) => (base, 2),
+        Some((base, number)) => match number.trim().parse::<u32>() {
+            Ok(number) => (base, number.saturating_add(1)),
+            Err(_) => (name, 1),
+        },
+        None => (name, 1),
+    };
+    let mark = if next == 1 {
+        " (variant)".to_string()
+    } else {
+        format!(" (variant {next})")
+    };
+    let room = super::panes::MAX_PICTURE_NAME.saturating_sub(mark.chars().count());
+    let base: String = base.chars().take(room).collect();
+    format!("{}{mark}", base.trim_end())
+}
+
 /// Whether `id` is a document id as PSF Guard makes them: a UUID, written
 /// in lowercase with hyphens.
 pub fn is_document_id(id: &str) -> bool {
@@ -1317,18 +1342,52 @@ impl Studio {
 
     /// Saves this computer's edits as a new document on the server.
     pub(super) fn save_as_copy(&mut self) {
+        let name = format!("{} (copy)", self.document.name);
+        self.link_as_new_document(name);
+    }
+
+    /// Makes the open picture a new document on its server target, named
+    /// as a variant of the one it was: **Save as a variant**. The document
+    /// it was stays on the server as it was last saved there, and this
+    /// computer goes on with the variant, which the next save creates.
+    /// Edits not saved to the server yet go to the variant only. Returns
+    /// the variant's name.
+    ///
+    /// Refused for a picture that is on no server, and while a save is
+    /// under way, whose answer is for the document the picture was.
+    pub(super) fn save_as_variant(&mut self) -> Result<String, String> {
+        if self.server_save.link.is_none() {
+            return Err(
+                "This picture is on no server. Save it to a server target first, from Servers."
+                    .to_string(),
+            );
+        }
+        if self.server_save.running.is_some() {
+            return Err("The picture is being saved. Try again when it is saved.".to_string());
+        }
+        let name = variant_name(&self.document.name);
+        self.link_as_new_document(name.clone());
+        self.note_edit();
+        self.save_document();
+        Ok(name)
+    }
+
+    /// Unlinks the open picture from the server document it was and names
+    /// it `name`: the next save creates a document on the same target.
+    fn link_as_new_document(&mut self, name: String) {
         let Some((path, mut link)) = self.server_save.link.clone() else {
             return;
         };
         link.document_id = None;
         link.revision = None;
         link.sent = None;
-        self.document.name = format!("{} (copy)", self.document.name);
+        self.document.name = name;
         let _ = link.save(&path);
         self.server_save.link = Some((path, link));
         self.server_save.state = None;
         self.server_save.changed = None;
         self.server_save.retry_after = None;
+        self.server_save.newer = None;
     }
 
     /// Discards this computer's edits and opens the server's newest
@@ -1912,6 +1971,18 @@ mod tests {
             NewerRevision::of(&newest, 3).unwrap().line(),
             "Changed on another computer"
         );
+    }
+
+    #[test]
+    fn a_variant_is_named_after_its_picture() {
+        assert_eq!(variant_name("M 27"), "M 27 (variant)");
+        assert_eq!(variant_name("M 27 (variant)"), "M 27 (variant 2)");
+        assert_eq!(variant_name("M 27 (variant 9)"), "M 27 (variant 10)");
+        assert_eq!(variant_name("M 27 (copy)"), "M 27 (copy) (variant)");
+        let long = "x".repeat(super::super::panes::MAX_PICTURE_NAME);
+        let named = variant_name(&long);
+        assert!(named.ends_with(" (variant)"));
+        assert_eq!(named.chars().count(), super::super::panes::MAX_PICTURE_NAME);
     }
 
     #[test]

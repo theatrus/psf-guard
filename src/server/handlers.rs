@@ -443,6 +443,14 @@ pub async fn get_image_astrometry(
         astrometry
             .analyze_image(image_id, &fits_path, expected_target)
             .map(|analysis| astrometry.with_cached_solution(&cache_dir, analysis))
+            .map(|analysis| crate::astrometry::AstrometryAnalysis {
+                // Empty when the file names no camera: asked, and none found.
+                camera: Some(
+                    crate::image_analysis::FitsImage::extract_camera_model(&fits_path)
+                        .unwrap_or_default(),
+                ),
+                ..analysis
+            })
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Image astrometry task failed: {error}")))?
@@ -483,7 +491,14 @@ pub async fn solve_image_astrometry(
         {
             crate::astrometry::persist_pixel_analysis(&cache_dir, &analysis)?;
         }
-        Ok::<_, String>(analysis)
+        Ok::<_, String>(crate::astrometry::AstrometryAnalysis {
+            // Empty when the file names no camera: asked, and none found.
+            camera: Some(
+                crate::image_analysis::FitsImage::extract_camera_model(&fits_path)
+                    .unwrap_or_default(),
+            ),
+            ..analysis
+        })
     })
     .await
     .map_err(|error| AppError::InternalError(format!("Plate solve task failed: {error}")))?

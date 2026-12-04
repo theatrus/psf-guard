@@ -197,6 +197,7 @@ export default function StackStretchControls({
         />
         {channels === 3 && !displayReferred && (
           <ColorCalibrationSwitch
+            oneShotColor
             calibration={request.color_calibration}
             disabled={disabled || busy}
             onChange={(color_calibration) => setRequest((current) => ({

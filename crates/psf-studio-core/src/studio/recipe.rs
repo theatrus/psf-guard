@@ -11,6 +11,7 @@
 //! Setup, the page that shows what goes where, reads [`Document::routes`]
 //! and so shows the layers as they are, however they were made.
 
+use super::InputName;
 use std::collections::BTreeMap;
 
 use uuid::Uuid;
@@ -238,7 +239,7 @@ impl Document {
                 let LayerSource::Band { band } = &layer.source else {
                     return None;
                 };
-                let input = band.split('@').next().unwrap_or(band).to_string();
+                let input = band.stack().to_string();
                 Some(Route {
                     input,
                     shows: band.clone(),
@@ -316,11 +317,9 @@ impl Document {
     /// The hue and blend a new layer for `shows` gets by default: a
     /// narrowband input in its line's hue, screened; anything else white.
     pub fn default_tone(shows: &str) -> (f32, f32, BlendMode) {
-        let input = shows.split('@').next().unwrap_or(shows);
+        let input = shows.stack();
         match LINES.iter().find(|(line, _)| *line == input) {
-            Some((_, hue)) if !shows.contains('@') || shows.ends_with("@line") => {
-                (*hue, 1.0, BlendMode::Screen)
-            }
+            Some((_, hue)) if shows.is_stack() || shows.is_line() => (*hue, 1.0, BlendMode::Screen),
             _ => match COLOR.iter().position(|name| *name == input) {
                 Some(at) => (at as f32 * 120.0, 1.0, BlendMode::Screen),
                 None => (0.0, 0.0, BlendMode::Screen),
@@ -380,7 +379,10 @@ impl Document {
                     .map(|name| (name.to_string(), stars_channel(name)))
                     .collect();
                 self.apply_palette_in(Some(group), rgb(), &stars);
-                self.add_star_stretch();
+                // The stars of the color inputs, stretched together.
+                let band = super::input_group_of(&stars_channel(COLOR[0]))
+                    .map_or_else(|| stars_channel(COLOR[0]), |(band, _)| band);
+                self.add_star_stretch(&band);
                 group
             }
             PartKind::Lines => {
@@ -395,7 +397,7 @@ impl Document {
                     let (hue, saturation, blend) = Self::default_tone(&input);
                     // The line with its continuum subtracted, when the store
                     // has it: what adds only the line's own light.
-                    let line = format!("{input}@line");
+                    let line = super::made_input(&input, super::Made::Line);
                     let shows = if channels.contains(&line) {
                         line
                     } else {
@@ -410,24 +412,24 @@ impl Document {
         Some(group)
     }
 
-    /// Adds the Star stretch step, at the amount a new one starts with
-    /// ([`super::starting_settings`]), unless the
-    /// document has one. With it the stars of red, green and blue are one
-    /// linked display layer, as PSF Guard's RGB stars are.
-    pub fn add_star_stretch(&mut self) {
-        let has = self
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .any(|step| step.kind.name() == flow_operations::STAR_STRETCH);
+    /// Adds a Star stretch step for `band`, the stars of one input or of a
+    /// group such as `rgb@stars`, at the amount a new one starts with
+    /// ([`super::starting_settings`]), unless the document has one for that
+    /// band. With it a group's stars are one linked display layer, as PSF
+    /// Guard's RGB stars are.
+    pub fn add_star_stretch(&mut self, band: &str) {
+        let has = self.stage(StageKind::Stretch).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::STAR_STRETCH && step.band.as_deref() == Some(band)
+        });
         if has {
             return;
         }
-        let step = StepRecord::new(StepKind::Operation {
+        let mut step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::STAR_STRETCH.to_string(),
             accepts: crate::image_steps::Accepts::Linear,
             settings: super::starting_settings(flow_operations::STAR_STRETCH),
         });
+        step.band = Some(band.to_string());
         // A step the stage refuses leaves the stars with their inputs'
         // stretch, which is what they had.
         let _ = self.insert_step(StageKind::Stretch, usize::MAX, step);

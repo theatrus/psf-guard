@@ -43,6 +43,8 @@ struct PendingCapture {
     pane: Option<usize>,
     divide: f32,
     max_width: u32,
+    /// Whether the capture is of the second window's canvas.
+    second: bool,
 }
 
 /// The UI thread's side of the control socket.
@@ -232,12 +234,17 @@ fn uuid_param(params: &Value, name: &str) -> Result<uuid::Uuid, String> {
 
 impl Studio {
     /// Answers the requests the control socket has read, and the captures
-    /// the render thread has drawn.
-    pub(super) fn follow_control(&mut self) {
+    /// the render thread has drawn. Returns whether there was a request,
+    /// or a capture is still waiting for its frame: the window is drawn
+    /// again then, and not otherwise. This runs many times a second, and
+    /// drawing the window each time held a third of a core with no one
+    /// asking anything.
+    pub(super) fn follow_control(&mut self) -> bool {
         let Some(control) = self.control.as_mut() else {
-            return;
+            return false;
         };
         let requests: Vec<Request> = control.incoming.try_iter().collect();
+        let asked = !requests.is_empty();
         for request in requests {
             let answer = self.handle(&request.method, &request.params, &request.reply);
             if let Some(answer) = answer {
@@ -245,6 +252,11 @@ impl Studio {
             }
         }
         self.follow_captures();
+        asked
+            || self
+                .control
+                .as_ref()
+                .is_some_and(|control| !control.captures.is_empty())
     }
 
     /// One request's answer, or `None` when it is answered later.
@@ -258,6 +270,22 @@ impl Studio {
             "info" => Ok(self.control_info()),
             "state" => Ok(self.control_state()),
             "busy" => Ok(json!({ "busy": self.busy() })),
+            // The problems the ⚠ mark counts; `open` opens or closes their
+            // list.
+            "problems" => {
+                if let Some(open) = params["open"].as_bool() {
+                    self.problems_open = open;
+                }
+                Ok(json!({
+                    "open": self.problems_open,
+                    "opening_another_picture": self.opening_another_picture(),
+                    "problems": self
+                        .problems()
+                        .into_iter()
+                        .map(|problem| json!({ "what": problem.what, "detail": problem.detail }))
+                        .collect::<Vec<_>>(),
+                }))
+            }
             // How far what the canvas resolved from patches of the picture
             // was from what the whole picture gives, and whether the canvas
             // draws with the whole picture's values.
@@ -275,6 +303,9 @@ impl Studio {
                     self.set_split(split);
                     json!({ "split": split })
                 }),
+            // The second window: open or closed, what it shows and how its
+            // canvas is divided.
+            "set_second_window" => self.control_set_second(params),
             "set_step" => self.control_set_step(params),
             "move_layer" => match uuid_param(params, "layer") {
                 Ok(id) => {
@@ -311,6 +342,20 @@ impl Studio {
                     (layer, gpui::point(at("x"), at("y")))
                 });
                 Ok(json!({ "open": self.layer_menu.is_some() }))
+            }
+            // Opens the menu a right click on a step's row opens, for the
+            // row `row` (as `select` takes one), at the window point `x`,
+            // `y`; with no row, closes it.
+            "step_menu" => {
+                let row = serde_json::from_value::<Row>(params["row"].clone()).ok();
+                if let Some(row) = &row {
+                    self.select(row.clone());
+                }
+                self.step_menu = row.map(|row| {
+                    let at = |name: &str| gpui::px(params[name].as_f64().unwrap_or(120.0) as f32);
+                    (row, gpui::point(at("x"), at("y")))
+                });
+                Ok(json!({ "open": self.step_menu.is_some() }))
             }
             // Marks where the layer `dragged` would go if dropped on the row
             // of `over`, on its lower half when `lower`, as a drag over that
@@ -378,13 +423,32 @@ impl Studio {
             // Opens or closes the View stretch panel: `open`.
             "view_stretch" => {
                 self.view_stretch_open = params["open"].as_bool().unwrap_or(true);
-                Ok(json!({ "open": self.view_stretch_open }))
+                // `type`, when given, chooses the view stretch, as the
+                // panel's menu does.
+                if let Some(kind) = params["type"].as_str() {
+                    self.view_stretch = super::panes::new_stretch(kind);
+                    self.refresh_canvas();
+                }
+                Ok(json!({ "open": self.view_stretch_open, "stretch": self.view_stretch }))
             }
             "crop" => self.control_crop(params),
             "show_clipping" => {
                 let on = params["on"].as_bool().unwrap_or(true);
-                self.canvas.edit(|canvas| canvas.show_clipping = on);
+                self.canvas.edit(|canvas| {
+                    canvas.show_clipping = on;
+                    canvas.show_hdr_range &= !on;
+                });
                 Ok(json!({ "show_clipping": on }))
+            }
+            // Marks what of an HDR picture is brighter than SDR white, as
+            // In HDR range in the top bar does.
+            "show_hdr_range" => {
+                let on = params["on"].as_bool().unwrap_or(true);
+                self.canvas.edit(|canvas| {
+                    canvas.show_hdr_range = on;
+                    canvas.show_clipping &= !on;
+                });
+                Ok(json!({ "show_hdr_range": on }))
             }
             "set_view" => {
                 let fit = params["fit"].as_bool().unwrap_or(false);
@@ -590,23 +654,82 @@ impl Studio {
                 }
                 _ => Err("`step` (an id) and `channel` are needed".to_string()),
             },
+            // Where a step can apply, as the inspector's Applies to lists
+            // it: each place with its label and whether the step is there
+            // now. `input` is the input a step of the inputs is listed
+            // under.
+            "step_targets" => uuid_param(params, "step").map(|step| {
+                let choices: Vec<Value> = self
+                    .document
+                    .step_targets(step, params["input"].as_str())
+                    .into_iter()
+                    .map(|choice| {
+                        json!({
+                            "target": choice.target,
+                            "label": choice.label,
+                            "on": choice.on,
+                        })
+                    })
+                    .collect();
+                json!({ "now": self.document.step_target(step), "targets": choices })
+            }),
+            // Moves a step to apply to `target`, one of `step_targets`, as
+            // a click on Applies to does, and selects it where it now is.
+            "set_step_target" => uuid_param(params, "step").and_then(|step| {
+                let target: crate::studio_model::StepTarget =
+                    serde_json::from_value(params["target"].clone())
+                        .map_err(|error| format!("`target` is not a target: {error}"))?;
+                let row = self
+                    .document
+                    .set_step_target(step, params["input"].as_str(), &target)
+                    .map_err(|error| error.to_string())?;
+                self.selected = row.clone();
+                self.refresh_canvas();
+                Ok(json!({ "selected": row }))
+            }),
+            // Whether a group of layers that shows a whole group of stacks
+            // is stretched after its linear inputs are combined (`after`),
+            // or each input is stretched first: the group's Stretch choice.
+            "set_stretch_place" => uuid_param(params, "layer").and_then(|layer| {
+                let after = params["after"]
+                    .as_bool()
+                    .ok_or_else(|| "`after` (true or false) is needed".to_string())?;
+                if !self.document.set_stretch_after_combining(layer, after) {
+                    return Err(
+                        "that layer is not a group that shows a whole group of stacks and nothing else"
+                            .to_string(),
+                    );
+                }
+                self.refresh_canvas();
+                Ok(json!({ "after": self.document.stretches_after_combining(layer) }))
+            }),
             // A processing tool added as a step of an input or of a color
             // group, where a new tool goes.
+            // Adds a stack file to the open picture as a new input, as Add
+            // input from a file does.
+            "add_input_file" => match params["path"].as_str() {
+                Some(path) => Ok(json!({ "started": self.add_input_file(path.into()) })),
+                None => Err("`path` is needed".to_string()),
+            },
             "add_tool" => match (params["band"].as_str(), params["provider"].as_str()) {
                 (Some(band), Some(provider)) => {
                     let tool = json!({
                         "provider": provider,
                         "parameters": params.get("parameters").cloned().unwrap_or_else(|| json!({})),
                     });
-                    let operation = crate::studio_model::tool_operation(provider);
-                    let at =
-                        crate::studio_model::new_tool_step_index(&self.document, band, operation);
-                    let step = crate::studio_model::tool_step(tool).for_band(band);
+                    let step = crate::studio_model::tool_step(tool);
                     let id = step.id;
-                    match self.document.insert_step(StageKind::Linear, at, step) {
-                        Ok(()) => {
+                    let target = self.document.input_target(Some(band));
+                    match self.document.add_step(&target, step, &Default::default()) {
+                        Ok(_) => {
                             self.refresh_canvas();
-                            Ok(json!({ "step": id.to_string(), "index": at }))
+                            let index = self
+                                .document
+                                .stage(StageKind::Linear)
+                                .steps
+                                .iter()
+                                .position(|step| step.id == id);
+                            Ok(json!({ "step": id.to_string(), "index": index }))
                         }
                         Err(error) => Err(error.to_string()),
                     }
@@ -627,7 +750,14 @@ impl Studio {
                 let operation = params["operation"].as_str();
                 match (stage, operation) {
                     (Ok(stage), Some(operation)) => {
-                        let accepts = if stage.works_on() == crate::image_steps::Domain::Linear {
+                        // An adjustment works on display samples wherever
+                        // it is added: on an input it follows the stretch.
+                        let adjustment = crate::studio_model::addable_picture_steps()
+                            .iter()
+                            .any(|(name, _)| *name == operation);
+                        let accepts = if stage.works_on() == crate::image_steps::Domain::Linear
+                            && !adjustment
+                        {
                             crate::image_steps::Accepts::Either
                         } else {
                             crate::image_steps::Accepts::Display
@@ -649,9 +779,6 @@ impl Studio {
                                 None => crate::studio_model::starting_settings(operation),
                             },
                         });
-                        if let Some(band) = params["band"].as_str() {
-                            step = step.for_band(band);
-                        }
                         // A layer's own step, given the layer.
                         let layer = params["layer"]
                             .as_str()
@@ -664,21 +791,44 @@ impl Studio {
                             Some(Err(error)) => Err(format!("`mask` is not a mask: {error}")),
                             mask => {
                                 step.mask = mask.and_then(Result::ok);
+                                // An adjustment of a group of inputs that
+                                // works on them combined.
+                                step.combined = params["combined"].as_bool().unwrap_or(false);
                                 let id = step.id;
-                                // A step on the picture is an adjustment
-                                // layer on top of every layer.
+                                // Where the step applies: one layer, the
+                                // picture, or the inputs its band names.
+                                // The document puts it where a new step of
+                                // its kind goes, as the menus do.
+                                use crate::studio_model::{Row, StepTarget};
                                 let inserted = match layer {
-                                    Some(layer) => {
-                                        self.document.insert_layer_step(layer, step).map(|()| None)
-                                    }
-                                    None if stage == StageKind::Finish => {
-                                        Ok(Some(self.document.add_picture_step(step)))
+                                    Some(layer) => self.document.add_step(
+                                        &StepTarget::Own(layer),
+                                        step,
+                                        &Default::default(),
+                                    ),
+                                    None if stage == StageKind::Finish => self.document.add_step(
+                                        &StepTarget::Beneath(None),
+                                        step,
+                                        &Default::default(),
+                                    ),
+                                    None if matches!(
+                                        stage,
+                                        StageKind::Linear | StageKind::Stretch
+                                    ) =>
+                                    {
+                                        let target =
+                                            self.document.input_target(params["band"].as_str());
+                                        self.document.add_step(&target, step, &Default::default())
                                     }
                                     None => self
                                         .document
                                         .insert_step(stage, usize::MAX, step)
-                                        .map(|()| None),
-                                };
+                                        .map(|()| Row::Final),
+                                }
+                                .map(|row| match row {
+                                    Row::Layer(layer) => Some(layer),
+                                    _ => None,
+                                });
                                 match inserted {
                                     Ok(layer) => {
                                         self.refresh_canvas();
@@ -795,7 +945,7 @@ impl Studio {
                 Some(step) => {
                     let removed = self.document.remove_step(step).is_some();
                     if self.selected_step() == Some(step) {
-                        self.selected = Row::Combined;
+                        self.selected = Row::Final;
                     }
                     self.refresh_canvas();
                     Ok(json!({ "removed": removed }))
@@ -847,6 +997,42 @@ impl Studio {
                     "headroom": self.document.headroom,
                     "knee": self.document.hdr_knee.unwrap_or(crate::tone_step::DEFAULT_HDR_KNEE),
                 }))
+            }
+            // Writes a shared mask as pixel math: `mask`, its id, and
+            // `expression`. Answers with the inputs the mask then reads.
+            "set_mask_expression" => uuid_param(params, "mask").and_then(|mask| {
+                let source = params["expression"].as_str().unwrap_or_default();
+                self.document.set_mask_expression(mask, source)?;
+                self.refresh_canvas();
+                Ok(json!({ "inputs": self.document.mask(mask).map(|mask| mask.inputs.clone()) }))
+            }),
+            // Writes one channel of a Pixel math step: `step`, its id,
+            // `channel` (red, green or blue) and `expression`.
+            "set_pixel_math" => uuid_param(params, "step").and_then(|step| {
+                // `split`, when given, chooses an expression for each
+                // channel (true) or one for all three (false).
+                if let Some(split) = params["split"].as_bool() {
+                    self.document.set_pixel_math_split(step, split)?;
+                }
+                // `rescale`, when given, chooses what the step does with a
+                // result that leaves the picture's range.
+                if let Some(rescale) = params["rescale"].as_bool() {
+                    self.document.set_pixel_math_rescale(step, rescale)?;
+                }
+                let channel = params["channel"].as_str();
+                if let Some(channel) = channel {
+                    let source = params["expression"].as_str().unwrap_or_default();
+                    self.document.set_pixel_math(step, channel, source)?;
+                }
+                self.refresh_canvas();
+                Ok(json!({ "channel": channel }))
+            }),
+            "set_roll_off" => {
+                // A knee makes values above white roll off; null clips them.
+                self.document
+                    .set_roll_off(params["knee"].as_f64().map(|knee| knee as f32));
+                self.refresh_canvas();
+                Ok(json!({ "roll_off": self.document.roll_off }))
             }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
@@ -1076,6 +1262,13 @@ impl Studio {
             "open_server_target" => self.control_open_server_target(),
             "save_picture_to_server" => self.control_save_picture(),
             "resolve_conflict" => self.control_resolve_conflict(params),
+            // Save as a variant: the open picture goes on as a new document
+            // on its server target, beside the one it was.
+            "save_as_variant" => self.save_as_variant().map(|name| {
+                let mut servers = self.control_servers();
+                servers["variant"] = json!(name);
+                servers
+            }),
             "capture" => return self.start_capture(params, reply.clone()),
             "sample" => return self.start_sample(params, reply.clone()),
             other => Err(format!("unknown method `{other}`")),
@@ -1206,19 +1399,6 @@ impl Studio {
                 value
             })
             .collect();
-        let finish: Vec<Value> = document
-            .stage(StageKind::Finish)
-            .steps
-            .iter()
-            .map(|step| {
-                json!({
-                    "row": Row::Finish(step.id),
-                    "name": step.kind.name(),
-                    "enabled": step.enabled,
-                    "settings": settings_of(step),
-                })
-            })
-            .collect();
         type Drawn = (Option<Place>, Vec<String>, Vec<String>);
         let drawn: Vec<Drawn> = self.canvas.read(|shared| {
             shared
@@ -1292,6 +1472,7 @@ impl Studio {
             "crop": self.crop_state(),
             "selected": self.selected,
             "split": self.split,
+            "second_window": self.control_second(),
             "headroom": document.headroom,
             "can_undo": self.history_can(false),
             "can_redo": self.history_can(true),
@@ -1330,7 +1511,6 @@ impl Studio {
                 }))
                 .collect::<Vec<Value>>(),
             "layer_masks": self.control_layer_masks(),
-            "finish": finish,
             "status": self.run_status(),
             "export": {
                 "running": self.export.is_some(),
@@ -1382,6 +1562,10 @@ impl Studio {
         if let Some(enabled) = params["enabled"].as_bool() {
             self.document.set_step_enabled(id, enabled);
         }
+        // Works on, for an adjustment of a group of inputs.
+        if let Some(combined) = params["combined"].as_bool() {
+            self.document.set_step_combined(id, combined);
+        }
         if let Some(opacity) = params["opacity"].as_f64() {
             self.document
                 .set_step_opacity(id, (opacity as f32).clamp(0.0, 1.0));
@@ -1391,6 +1575,7 @@ impl Studio {
         Ok(json!({
             "enabled": step.enabled,
             "opacity": step.opacity,
+            "combined": step.combined,
             "settings": settings_of(step),
         }))
     }
@@ -1411,7 +1596,23 @@ impl Studio {
     }
 
     /// Asks the render thread to copy its next frame.
+    /// Asks the render thread to copy the next frame of the main canvas,
+    /// or of the second window's, for capture `id`.
+    fn ask_capture(&self, id: u64, second: bool) {
+        if second {
+            self.canvas
+                .edit_second(|canvas| canvas.control_capture = Some(id));
+        } else {
+            self.canvas.edit(|canvas| canvas.control_capture = Some(id));
+        }
+    }
+
     fn start_capture(&mut self, params: &Value, reply: Reply) -> Option<Result<Value, String>> {
+        // `window` "second" captures the second window's canvas.
+        let second = params["window"].as_str() == Some("second");
+        if second && !self.second.open() {
+            return Some(Err("the second window is not open".into()));
+        }
         let control = self.control.as_mut()?;
         let id = control.next_capture;
         control.next_capture += 1;
@@ -1421,8 +1622,9 @@ impl Studio {
             pane: params["pane"].as_u64().map(|pane| pane as usize),
             divide: params["divide"].as_f64().unwrap_or(1.0) as f32,
             max_width: params["max_width"].as_u64().unwrap_or(1400) as u32,
+            second,
         });
-        self.canvas.edit(|canvas| canvas.control_capture = Some(id));
+        self.ask_capture(id, second);
         None
     }
 
@@ -1451,18 +1653,31 @@ impl Studio {
         };
         let pending = control.captures.remove(at);
         // A capture asked for later is drawn on a later frame.
-        if !control.captures.is_empty() {
-            let next = control.captures[0].id;
-            self.canvas
-                .edit(|canvas| canvas.control_capture = Some(next));
+        if let Some(next) = control.captures.first().map(|next| (next.id, next.second)) {
+            self.ask_capture(next.0, next.1);
         }
-        let region = self.canvas.read(|shared| match pending.pane {
-            Some(pane) if pane < shared.canvas.scenes.len() => shared.canvas.pane_rects(pane).1,
-            _ => [0, 0, captured.width, captured.height],
+        let region = self.canvas.read(|shared| {
+            let canvas = if pending.second {
+                shared.second.as_ref()
+            } else {
+                Some(&shared.canvas)
+            };
+            match (pending.pane, canvas) {
+                (Some(pane), Some(canvas)) if pane < canvas.scenes.len() => {
+                    canvas.pane_rects(pane).1
+                }
+                _ => [0, 0, captured.width, captured.height],
+            }
         });
         let label = pending
             .pane
-            .and_then(|pane| self.places.get(pane))
+            .and_then(|pane| {
+                if pending.second {
+                    self.second_places().get(pane).cloned()
+                } else {
+                    self.places.get(pane).cloned()
+                }
+            })
             .map(|place| place.label(&self.document));
         let path = control_dir().join(format!("capture-{}-{id}.png", std::process::id()));
         if let Some(control) = self.control.as_mut() {

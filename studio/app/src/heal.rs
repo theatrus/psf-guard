@@ -133,14 +133,16 @@ impl Studio {
                     }),
                 }
             }
-            Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
+            Row::Combined | Row::Final | Row::Mask(_) => {
                 let top = self.document.layers().last()?;
                 Some(Place::Layer {
                     layer: top.id,
                     alone: false,
                 })
             }
-            Row::Input(_) | Row::InputStack(_) | Row::InputStep { .. } => None,
+            Row::Input(_) | Row::InputStack(_) | Row::InputStep { .. } | Row::InputGroup { .. } => {
+                None
+            }
         }
     }
 

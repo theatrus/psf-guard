@@ -58,15 +58,20 @@ test('explicit validation opens and exhaustively validates the installed catalog
     status: 'available',
     validated: true,
   });
-  // Gaia colors are optional: without them the catalog is not configured,
-  // rather than missing like a required resource.
-  expect(resources.find((resource) => resource.name === 'gaia_photometry')).toMatchObject({
-    status: 'not_configured',
-    validated: false,
-  });
+  // Gaia colors and spectra are optional: without them each is not
+  // configured, rather than missing like a required resource.
+  for (const optional of ['gaia_photometry', 'gaia_spectra']) {
+    expect(resources.find((resource) => resource.name === optional)).toMatchObject({
+      status: 'not_configured',
+      validated: false,
+    });
+  }
   expect(
     resources
-      .filter((resource) => !['objects', 'stars', 'gaia_photometry'].includes(resource.name))
+      .filter(
+        (resource) =>
+          !['objects', 'stars', 'gaia_photometry', 'gaia_spectra'].includes(resource.name)
+      )
       .map((resource) => [resource.name, resource.status, resource.validated])
   ).toEqual([
     ['star_identifiers', 'missing', false],

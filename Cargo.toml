@@ -53,20 +53,20 @@ quick-xml = "0.42"
 globset = "0.4"
 semver = "1"
 byteorder = "1.5"
-seiza = "0.59.0"
-seiza-download = "0.12.1"
+seiza = "0.61.0"
+seiza-download = "0.13.0"
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.10.0"
+seiza-model = "0.12.0"
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
-seiza-fits = "=0.11.0"
-seiza-image-io = "0.16.0"
-seiza-satellites = { version = "0.26.2", features = ["serde"] }
-seiza-stacking = "0.67.0"
+seiza-fits = "=0.13.0"
+seiza-image-io = "0.18.0"
+seiza-satellites = { version = "0.27.1", features = ["serde"] }
+seiza-stacking = "0.69.0"
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.3.0", default-features = false }
-seiza-stretch = "0.6.0"
+seiza-compose = { version = "0.5.0", default-features = false }
+seiza-stretch = "0.7.0"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
@@ -75,11 +75,11 @@ psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", 
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
-seiza-xisf = "0.12.0"
+seiza-xisf = "0.14.0"
 seiza-background = "0.5.0"
-seiza-calibration = "0.12.2"
-seiza-deconvolution = "0.3.2"
-seiza-stars = "0.7.2"
+seiza-calibration = "0.13.0"
+seiza-deconvolution = "0.3.4"
+seiza-stars = "0.7.4"
 sha2 = "0.11"
 base64 = "0.23"
 rayon = "1"
@@ -165,30 +165,6 @@ tauri = [
     "dep:tauri-plugin-single-instance",
     "dep:tauri-plugin-updater",
 ]
-
-# Seiza main at theatrus/seiza#534's merge, which adds seiza-compose's white
-# balance and unsharp mask steps and gradient masks, and seiza-image-io's JPEG
-# writers. Every Seiza crate is taken from the same commit so they agree with
-# seiza-compose on their types. Remove this once a Seiza release has #534.
-[patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "b6dfb16aad1ed77389e4bfb6f35e486f0b406c3f" }
-
 [profile.release]
 # Enable maximum optimizations for performance
 opt-level = 3

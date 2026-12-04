@@ -32,6 +32,20 @@ pub enum StackColorRole {
 }
 
 impl StackColorRole {
+    /// The name of the role's input in a picture, which is also the name
+    /// the role has in saved settings ([`role_name`]).
+    pub fn input_name(self) -> &'static str {
+        match self {
+            Self::Luminance => "luminance",
+            Self::Red => "red",
+            Self::Green => "green",
+            Self::Blue => "blue",
+            Self::Ha => "ha",
+            Self::Oiii => "oiii",
+            Self::Sii => "sii",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Luminance => "L",
@@ -84,15 +98,32 @@ impl StackStretchRequest {
     /// The stretch as PSF Guard runs it for a preview, a color build or a
     /// store's stretched plane. Each of those is an SDR picture, so a
     /// Layered, HDR stretch runs with no headroom: its curve rolls off to
-    /// SDR white, as PSF Studio draws the stretch in a picture with HDR
-    /// off. With the headroom the model stores, every value above SDR white
-    /// would be drawn as white. The stored model is not changed.
+    /// SDR white at the image's brightest sample, as PSF Studio draws the
+    /// stretch in a picture with HDR off. With the headroom the model
+    /// stores, every value above SDR white would be drawn as white.
+    ///
+    /// The plain Layered stretch runs as the HDR one with no headroom and
+    /// no core compression, which is the same curve with that roll-off.
+    /// Its own curve ends at the white of the range, the 99.9th
+    /// percentile, and the star cores above it were all drawn as white.
+    /// A Layered stretch that compresses star cores stays as it is: the
+    /// HDR one has no such compression. The stored model is not changed.
     pub fn config(&self) -> StretchConfig {
         let model = match &self.model {
             StretchModel::LayeredHdr(params) => {
                 let mut params = *params;
                 params.hdr.headroom = 0.0;
                 StretchModel::LayeredHdr(params)
+            }
+            StretchModel::Layered(params) if params.dynamic_range_compression <= 0.0 => {
+                StretchModel::LayeredHdr(seiza_stretch::LayeredHdrParams {
+                    layered: *params,
+                    hdr: seiza_stretch::LayeredHdr {
+                        headroom: 0.0,
+                        core_compression: 0.0,
+                        ..Default::default()
+                    },
+                })
             }
             other => other.clone(),
         };
@@ -841,6 +872,36 @@ pub fn classify_filter(filter_name: &str) -> Option<StackColorRole> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A layered stretch runs with a roll-off to white: the HDR one with
+    /// no headroom, and the plain one as the HDR one without core
+    /// compression, unless it compresses star cores itself.
+    #[test]
+    fn layered_stretches_run_with_a_roll_off_to_white() {
+        let config = |model: serde_json::Value| {
+            serde_json::from_value::<StackStretchRequest>(serde_json::json!({ "model": model }))
+                .unwrap()
+                .config()
+                .model
+        };
+        let StretchModel::LayeredHdr(hdr) = config(serde_json::json!({ "type": "layered-hdr" }))
+        else {
+            panic!("the HDR layered stretch stays one");
+        };
+        assert_eq!(hdr.hdr.headroom, 0.0);
+        assert!(hdr.hdr.core_compression > 0.0);
+        let StretchModel::LayeredHdr(plain) =
+            config(serde_json::json!({ "type": "layered", "target_background": 0.2 }))
+        else {
+            panic!("the plain layered stretch runs as the HDR one");
+        };
+        assert_eq!((plain.hdr.headroom, plain.hdr.core_compression), (0.0, 0.0));
+        assert_eq!(plain.layered.target_background, 0.2);
+        assert!(matches!(
+            config(serde_json::json!({ "type": "layered", "dynamic_range_compression": 0.5 })),
+            StretchModel::Layered(_)
+        ));
+    }
 
     #[test]
     fn a_region_drawn_in_the_settings_is_kept_with_or_without_the_catalog() {

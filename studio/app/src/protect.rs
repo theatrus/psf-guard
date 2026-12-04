@@ -145,7 +145,7 @@ impl Studio {
                 |this| this.tool = super::Tool::Protect,
             ))
             .children(Self::help(
-                "The background is measured outside these regions, so a faint halo is not taken for sky. With Protect, press at a region's centre and drag out: the drag sets its width and height. The canvas outlines them while this step is selected. The change takes effect when the tools run.",
+                "The background is measured outside these regions, so a faint halo is not measured as sky. With Protect, press at a region's centre and drag out: the drag sets its width and height. The canvas outlines them while this step is selected. The change takes effect when the tools run.",
             ))
     }
 }

@@ -3,6 +3,7 @@
 
 use crate::derived::{BandRead, DerivedKey, DerivedKind, DerivedPlane};
 use crate::image_steps::Region;
+use crate::studio_model::InputName;
 use crate::studio_model::{RegionReader, StoreLevel, StudioError, TileStore};
 use crate::tiles::{Pyramid, TileKey, TileSource, TILE};
 use seiza_compose::picture::{CoreStage, LayeredStage, Transfer, TransferStage};
@@ -85,7 +86,7 @@ fn record_states(
     }
     let background_first = record["background_first"].as_bool().unwrap_or(false);
     let mut states = BTreeMap::new();
-    for name in names.iter().filter(|name| !name.contains('@')) {
+    for name in names.iter().filter(|name| name.is_stack()) {
         let has = |plane: &str| names.iter().any(|other| other == plane);
         let tools = format!("{name}@tools");
         let corrected = format!("{name}@background");
@@ -194,11 +195,21 @@ fn core_key(core: &ResolvedCore) -> MapsKey {
 
 /// One stage of a band's stretch: one of Seiza's stretches, or core
 /// compression, which brings a bright core's broad glow down before the
-/// stretch that follows it.
+/// stretch that follows it. A plane worked out already scaled, such as the
+/// stars under the Star stretch, has a transfer of its own instead, which
+/// the canvas applies as it is ([`Stretch::Fixed`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stretch {
     Model(StretchModel),
     Core(CoreCompression),
+    /// The whole transfer of a plane that is not one of the store's bands:
+    /// the only stage of its row, which no analysis resolves.
+    Fixed(seiza_compose::picture::Transfer),
+    /// The band with no stretch, for looking: a view stretch of None. The
+    /// band is drawn in proportion, from its range's black to its brightest
+    /// sample at white, so a star's value is its share of the brightest
+    /// star's. The only stage of its row.
+    Unstretched,
 }
 
 impl From<StretchModel> for Stretch {
@@ -327,24 +338,61 @@ impl BandStretch {
             .copied()
             .filter(|sample| sample.is_finite())
             .fold(0.0_f32, f32::max);
-        let brightest = self
-            .brightest
-            .and_then(|brightest| self.domain.apply(&[brightest], 1).ok())
-            .and_then(|unit| unit.first().copied())
-            .filter(|unit| unit.is_finite());
+        let brightest = self.brightest_unit();
+        let plain = brightest.map_or(quarter, |brightest| brightest.max(quarter));
         // After core compression the brightest is what the compression
-        // leaves of it.
-        let white = compressed_white
-            .unwrap_or_else(|| brightest.map_or(quarter, |brightest| brightest.max(quarter)));
+        // leaves of it: of large structure, which is what reaches the top
+        // of an HDR picture's headroom. A roll-off to white ends at the
+        // brightest sample instead, compressed or not, so that no star's
+        // core is above it.
+        let white = match compressed_white {
+            Some(compressed) if headroom > 0.0 => compressed,
+            Some(compressed) => compressed.max(plain),
+            None => plain,
+        };
+        // A generalized hyperbolic stretch's own HDR settings shape how it
+        // enters an HDR picture's headroom. Outside one they are not shown
+        // and change nothing: the roll-off leaves at the picture's knee.
+        let read = match curve {
+            ResolvedCurve::Ghs(ghs) if headroom <= 0.0 => StretchConfig {
+                model: StretchModel::Ghs(seiza_stretch::GhsParams {
+                    headroom_start: None,
+                    headroom_strength: 1.0,
+                    ..ghs.params()
+                }),
+                color_strategy: Default::default(),
+                max_analysis_samples: ANALYSIS_SAMPLES,
+            }
+            .resolve_explicit(1)
+            .ok()
+            .and_then(|plan| plan.curves().first().copied())
+            .unwrap_or(curve),
+            other => other,
+        };
         seiza_stretch::HdrTail::resolve(
-            curve,
+            read,
             seiza_stretch::HdrTailParams {
                 headroom,
                 knee,
                 white: f64::from(white),
-                ..Default::default()
+                // With no headroom the tail is a roll-off to white, which
+                // turns to its own slope sooner, so star cores keep apart.
+                relax: if headroom > 0.0 {
+                    seiza_stretch::HdrTailParams::default().relax
+                } else {
+                    seiza_stretch::ROLL_OFF_RELAX
+                },
             },
         )
+    }
+
+    /// The band's brightest sample in the stretch's range, where the
+    /// range's white is 1. `None` when the canvas has not given one.
+    fn brightest_unit(&self) -> Option<f32> {
+        self.brightest
+            .and_then(|brightest| self.domain.apply(&[brightest], 1).ok())
+            .and_then(|unit| unit.first().copied())
+            .filter(|unit| unit.is_finite())
     }
 
     /// Gives the band its quarter-resolution copy, `width` by `height`
@@ -410,6 +458,25 @@ impl BandStretch {
             return Transfer::of([unit]);
         }
         let mut transfer = vec![TransferStage::Domain(self.domain)];
+        // A band looked at with no stretch is drawn in proportion up to its
+        // brightest sample. The range's white is the brightness one sample
+        // in a thousand exceeds, so with white there every star would be
+        // above it, and all of them would be drawn at or near white.
+        if stages
+            .iter()
+            .cloned()
+            .any(|stage| stage.into() == Stretch::Unstretched)
+        {
+            let white = self.brightest_unit().map_or(1.0, |unit| unit.max(1.0));
+            transfer.extend([
+                TransferStage::Curve(ResolvedCurve::Linear {
+                    black: 0.0,
+                    white: f64::from(white),
+                }),
+                unit,
+            ]);
+            return Transfer::of(transfer);
+        }
         // The band's samples as the stages so far left them. They are only
         // needed from the second stage on.
         let mut seen: Option<Vec<f32>> = None;
@@ -424,7 +491,7 @@ impl BandStretch {
                 model,
                 StretchModel::Layered(_) | StretchModel::LayeredHdr(_)
             )),
-            Stretch::Core(_) => None,
+            Stretch::Core(_) | Stretch::Fixed(_) | Stretch::Unstretched => None,
         });
         let mut compressed_white = None;
         if first_layered == Some(false)
@@ -442,7 +509,7 @@ impl BandStretch {
             .into_iter()
             .filter_map(|stage| match stage {
                 Stretch::Model(model) => Some(model),
-                Stretch::Core(_) => None,
+                Stretch::Core(_) | Stretch::Fixed(_) | Stretch::Unstretched => None,
             })
             .collect();
         for (at, stage) in stages.iter().enumerate() {
@@ -459,9 +526,16 @@ impl BandStretch {
                     params.hdr.headroom = headroom;
                     StretchModel::LayeredHdr(params)
                 }
-                // In an HDR picture the plain layered stretch reaches into
-                // the headroom too, without compressing the core.
-                StretchModel::Layered(params) if headroom > 0.0 => {
+                // The plain layered stretch is drawn as the HDR one without
+                // core compression: in an HDR picture it reaches into the
+                // headroom, and outside one it rolls off to white at the
+                // band's brightest, where its own curve would draw every
+                // sample above the range's white as white. Outside an HDR
+                // picture one that compresses star cores stays as it is:
+                // the HDR stretch has no such compression.
+                StretchModel::Layered(params)
+                    if headroom > 0.0 || params.dynamic_range_compression <= 0.0 =>
+                {
                     StretchModel::LayeredHdr(seiza_stretch::LayeredHdrParams {
                         layered: *params,
                         hdr: seiza_stretch::LayeredHdr {
@@ -540,6 +614,18 @@ impl BandStretch {
                     }
                     channel
                 });
+                // With no headroom the stretch rolls off to white at the
+                // band's brightest sample, which the maps, measured at a
+                // quarter of the resolution, do not hold: a star's core.
+                let maps = match self.brightest_unit() {
+                    Some(brightest) if layered.rolls_off_to_white() && brightest > maps.white => {
+                        Arc::new(LayeredMaps {
+                            white: brightest,
+                            ..(*maps).clone()
+                        })
+                    }
+                    _ => maps,
+                };
                 let stage = LayeredStage::new(layered, maps).with_guides(luminance, fine.flatten());
                 peak = stage.peak();
                 transfer.extend([
@@ -549,12 +635,15 @@ impl BandStretch {
                         high: peak,
                     },
                 ]);
-            } else if let Some(tail) = (at == 0 && headroom > 0.0)
+            } else if let Some(tail) = (at == 0)
                 .then(|| self.hdr_tail(curve, hdr, compressed_white))
                 .flatten()
             {
-                // In an HDR picture any stretch continues into the headroom
-                // above its knee, up to the band's brightest.
+                // The first stretch continues above its knee up to the
+                // band's brightest: into the headroom in an HDR picture,
+                // and outside one as a roll-off to white. Without the tail
+                // every sample above the range's white, the cores of the
+                // stars, would be drawn as white.
                 peak = tail.peak();
                 transfer.extend([
                     TransferStage::TailedCurve { curve, tail },
@@ -610,6 +699,9 @@ pub struct Bands {
     /// The planes worked out from the store, and the tile channel each is
     /// drawn from: after the store's own.
     derived: Vec<(DerivedKey, usize)>,
+    /// The ranges of Pixel math steps' results measured from these bands:
+    /// shared by every copy of them, and empty again for bands read anew.
+    pub math_ranges: crate::math_range::Ranges,
     /// Per band: the input's name, as PSF Guard's settings give it, such
     /// as `ha` or `red`.
     pub names: Vec<String>,
@@ -735,11 +827,22 @@ impl Bands {
                 if rgb.len() == 3 {
                     self.linked = rgb;
                 }
-                format!(
-                    "Calibrated on {} Gaia stars",
-                    record["stars"].as_u64().unwrap_or(0)
-                )
+                let rgb = format!(
+                    "Calibrated on {} Gaia stars{}",
+                    record["stars"].as_u64().unwrap_or(0),
+                    match record["with_spectra"].as_u64() {
+                        Some(count) if count > 0 => {
+                            format!(", {count} with their Gaia spectra")
+                        }
+                        _ => String::new(),
+                    }
+                );
+                match line_words(&record["lines"]) {
+                    Some(lines) => format!("{rgb}. {lines}"),
+                    None => rgb,
+                }
             }
+            Some("lines") => line_words(record).unwrap_or_default(),
             Some("skipped") => format!(
                 "Not calibrated: {}",
                 record["why"].as_str().unwrap_or("no reason given")
@@ -755,7 +858,7 @@ impl Bands {
 
     /// Whether the store holds the stars a tool took out of an input.
     pub fn has_stars(&self) -> bool {
-        self.names.iter().any(|name| name.ends_with("@stars"))
+        self.names.iter().any(|name| name.is_stars())
     }
 
     /// Whether red, green and blue were calibrated and share one stretch.
@@ -1240,11 +1343,7 @@ impl StoreTiles {
         // in another state, and is not a band of its own.
         let named = |name: String| self.names.iter().position(|other| *other == name);
         // The stars a tool took out of a channel are an input of their own.
-        let is_band = |channel: usize| {
-            self.names.get(channel).is_none_or(|name| {
-                !name.contains('@') || name.ends_with("@stars") || name.ends_with("@line")
-            })
-        };
+        let is_band = |channel: usize| self.names.get(channel).is_none_or(|name| name.is_input());
         let mut bands = Bands::default();
         for channel in (0..self.bands).filter(|channel| is_band(*channel)) {
             let name = self.names.get(channel).cloned();
@@ -1275,7 +1374,7 @@ impl StoreTiles {
             // so one stretch serves both.
             let scale = name
                 .as_deref()
-                .and_then(|name| name.strip_suffix("@stars"))
+                .and_then(|name| name.stars_of())
                 .and_then(|input| bands.names.iter().position(|other| other == input))
                 .map_or(scale, |input| bands.scales[input]);
             // A plane stretched for display is drawn as it is, up to the
@@ -1658,7 +1757,12 @@ mod tests {
         let curve = compressed
             .stages
             .iter()
-            .position(|stage| matches!(stage, TransferStage::Curve(_)))
+            .position(|stage| {
+                matches!(
+                    stage,
+                    TransferStage::Curve(_) | TransferStage::TailedCurve { .. }
+                )
+            })
             .expect("the stretch");
         assert!(at < curve, "the compression comes before the stretch");
         // At the core, the compressed picture is darker than the plain one.
@@ -1792,6 +1896,94 @@ mod tests {
             levels
         };
         assert_eq!(sdr(&half), sdr(&plain));
+    }
+
+    /// Outside an HDR picture the first stretch rolls off to white at the
+    /// band's brightest sample: two star cores far above the range's
+    /// white are drawn apart, only the brighter at white, and the sky and
+    /// what is below the knee are where the curve alone puts them.
+    #[test]
+    fn outside_hdr_star_cores_above_white_are_not_all_drawn_white() {
+        let mut samples: Vec<f32> = (0..40_000)
+            .map(|at| 100.0 + (at % 211) as f32 * 0.5)
+            .collect();
+        samples[..5].fill(20_000.0);
+        samples[5..10].fill(60_000.0);
+        let mut band = BandStretch::analyse(&samples).unwrap();
+        let (black, white) = band.domain.input_range();
+        assert!(white < 300.0, "white is at the bright percentile: {white}");
+        band.set_quarter(&samples[..256], 16, 16);
+        band.brightest = Some(60_000.0);
+        let auto = StretchModel::AutoMtf(StretchParams::default());
+        let transfer = band.transfer(
+            std::slice::from_ref(&auto),
+            0.0,
+            (0.0, 0.75),
+            &|_| None,
+            &mut Vec::new(),
+        );
+        let curve = transfer
+            .stages
+            .iter()
+            .find_map(|stage| match stage {
+                TransferStage::TailedCurve { curve, .. } => Some(*curve),
+                _ => None,
+            })
+            .expect("a roll-off");
+        let sky = black + (white - black) * 0.2;
+        let mut drawn = [sky, white, 20_000.0, 60_000.0];
+        transfer.apply(&mut drawn);
+        let [sky_drawn, at_white, fainter, brightest] = drawn;
+        assert!((sky_drawn - curve.map(0.2)).abs() < 1e-5, "{drawn:?}");
+        assert!(at_white < fainter - 0.02, "{drawn:?}");
+        assert!(fainter < brightest - 0.02, "{drawn:?}");
+        assert!((brightest - 1.0).abs() < 1e-3, "{drawn:?}");
+        // A later stretch has the cores apart to work with too.
+        let two = band.transfer(
+            &[auto.clone(), auto],
+            0.0,
+            (0.0, 0.75),
+            &|_| None,
+            &mut Vec::new(),
+        );
+        let mut drawn = [20_000.0, 60_000.0];
+        two.apply(&mut drawn);
+        assert!(drawn[0] < drawn[1], "{drawn:?}");
+    }
+
+    /// A band looked at with no stretch is drawn in proportion up to its
+    /// brightest sample: a star a third as bright as the brightest is at a
+    /// third, where the curve of None would draw both near white.
+    #[test]
+    fn a_band_viewed_with_no_stretch_is_drawn_in_proportion() {
+        let mut samples: Vec<f32> = (0..40_000)
+            .map(|at| 100.0 + (at % 211) as f32 * 0.5)
+            .collect();
+        samples[..5].fill(20_000.0);
+        samples[5..10].fill(60_000.0);
+        let mut band = BandStretch::analyse(&samples).unwrap();
+        let (black, _) = band.domain.input_range();
+        band.brightest = Some(60_000.0);
+        let draw = |stage: Stretch| {
+            let transfer = band.transfer(
+                std::slice::from_ref(&stage),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut drawn = [20_000.0, 60_000.0];
+            transfer.apply(&mut drawn);
+            drawn
+        };
+        let [fainter, brightest] = draw(Stretch::Unstretched);
+        assert!((brightest - 1.0).abs() < 1e-4, "{brightest}");
+        let share = (20_000.0 - black) / (60_000.0 - black);
+        assert!((fainter - share).abs() < 1e-3, "{fainter} and {share}");
+        // The curve of None keeps the range's white, so both are above its
+        // knee.
+        let [fainter, _] = draw(Stretch::Model(StretchModel::Identity));
+        assert!(fainter > 0.75, "{fainter}");
     }
 
     #[test]
@@ -1949,10 +2141,16 @@ mod tests {
             &|_| None,
             &mut Vec::new(),
         );
-        assert!(!sdr_alone
-            .stages
-            .iter()
-            .any(|stage| matches!(stage, TransferStage::TailedCurve { .. })));
+        // Without a brightest sample the roll-off ends at the brightest of
+        // the quarter-resolution copy, and reaches white there.
+        let sdr_peak = sdr_alone.stages.iter().find_map(|stage| match stage {
+            TransferStage::TailedCurve { tail, .. } => Some(tail.peak),
+            _ => None,
+        });
+        assert!(
+            sdr_peak.is_some_and(|peak| (peak - 1.0).abs() < 1e-6),
+            "{sdr_peak:?}"
+        );
         let layered: StretchModel =
             serde_json::from_value(serde_json::json!({ "type": "layered" })).unwrap();
         let hdr_layered = band.transfer(
@@ -2058,5 +2256,48 @@ mod tests {
             .stages
             .iter()
             .any(|stage| matches!(stage, TransferStage::Curve(_))));
+    }
+}
+
+/// What a record's narrowband calibration says: the lines' gains, H-alpha's
+/// 1, so lines of equal flux come out equal. `None` without one.
+fn line_words(lines: &serde_json::Value) -> Option<String> {
+    let gains = lines["gains"].as_array()?;
+    let words: Vec<String> = gains
+        .iter()
+        .filter_map(|pair| {
+            let role = pair[0].as_str()?;
+            let gain = pair[1].as_f64()?;
+            let name = match role {
+                "ha" => "H-alpha",
+                "oiii" => "OIII",
+                "sii" => "SII",
+                other => other,
+            };
+            Some(format!("{name} x{gain:.2}"))
+        })
+        .collect();
+    Some(format!(
+        "Narrowband lines calibrated on {} Gaia stars: {}",
+        lines["stars"].as_u64().unwrap_or(0),
+        words.join(", ")
+    ))
+}
+
+#[cfg(test)]
+mod line_word_tests {
+    use super::line_words;
+
+    #[test]
+    fn a_narrowband_calibration_reads_as_each_lines_gain() {
+        let record = serde_json::json!({
+            "gains": [["sii", 1.42], ["ha", 1.0], ["oiii", 0.81]],
+            "stars": 31
+        });
+        assert_eq!(
+            line_words(&record).as_deref(),
+            Some("Narrowband lines calibrated on 31 Gaia stars: SII x1.42, H-alpha x1.00, OIII x0.81")
+        );
+        assert_eq!(line_words(&serde_json::Value::Null), None);
     }
 }

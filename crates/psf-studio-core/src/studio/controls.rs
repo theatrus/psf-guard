@@ -64,6 +64,75 @@ pub const GHS_HEADROOM_START: &str = "headroom_start";
 /// of a generalized hyperbolic stretch reaches, as Seiza names the setting.
 pub const GHS_HEADROOM_STRENGTH: &str = "headroom_strength";
 
+/// Where the Star stretch's stars continue above SDR white: the stretched
+/// stars' brightness, from 0.1 to 0.95, above which they rise into the
+/// headroom. Lower, more and fainter stars do. Unset, it is the picture's
+/// Knee. In an SDR picture the stars come back under white from here, with
+/// each pixel's color kept.
+pub const STAR_HEADROOM_FROM: &str = "headroom_from";
+
+/// The share of the picture's headroom, in stops, that the Star stretch's
+/// brightest star reaches, from 0 to 1. Unset, it is 0: the stars end at
+/// SDR white, as they did before the setting. An SDR picture's stars rise
+/// by this share of [`DEFAULT_HEADROOM`] and are then brought back under
+/// white, the brightest of a pixel's channels along a roll-off and the
+/// others scaled with it, so a star's channels end further apart than the
+/// curve alone leaves them and the star has more color.
+pub const STAR_HEADROOM_AMOUNT: &str = "headroom_amount";
+
+/// How much the Star stretch holds its brightest stars back from white,
+/// from 0 to 1. At 0 the curve is Seiza's star stretch alone, which draws
+/// every star brighter than a few hundredths of the brightest as white in
+/// every channel, so the cores have no color. Above 0 the curve rolls off
+/// from a knee to white at the brightest star, and the cores keep their
+/// brightness apart, channel by channel. The knee is at 0.95 of white at
+/// the smallest setting and at 0.3 at 1. Unset, it is
+/// [`STAR_PRESERVE_HIGHLIGHTS_DEFAULT`].
+pub const STAR_PRESERVE_HIGHLIGHTS: &str = "preserve_highlights";
+
+/// [`STAR_PRESERVE_HIGHLIGHTS`] of a Star stretch that does not give it.
+pub const STAR_PRESERVE_HIGHLIGHTS_DEFAULT: f64 = 0.5;
+
+/// [`STAR_PRESERVE_HIGHLIGHTS`] of `settings`, held to its slider's range.
+pub fn star_preserve_highlights(settings: &Value) -> f64 {
+    settings[STAR_PRESERVE_HIGHLIGHTS]
+        .as_f64()
+        .unwrap_or(STAR_PRESERVE_HIGHLIGHTS_DEFAULT)
+        .clamp(0.0, 1.0)
+}
+
+/// Whether the Star stretch keeps each star's color. On, each star is
+/// found and drawn in one color, measured from all of its light outside
+/// the core, with its brightness from the curve of the brightest of its
+/// channels at each pixel. Off, the curve is run on each channel, which
+/// draws the channels of a bright star closer together the brighter it is,
+/// until the core is white. Unset, it is off.
+///
+/// On, the stars are worked out again from the whole image when the Star
+/// stretch's settings change, as they are with a Star reduction. Off, the
+/// curve is drawn on the canvas as the slider moves.
+pub const STAR_KEEP_COLOR: &str = "keep_color";
+
+/// [`STAR_KEEP_COLOR`] of `settings`: off unless it is set to on.
+pub fn star_keeps_color(settings: &Value) -> bool {
+    settings[STAR_KEEP_COLOR].as_bool().unwrap_or(false)
+}
+
+/// The Star stretch's HDR settings ([`STAR_HEADROOM_FROM`] and
+/// [`STAR_HEADROOM_AMOUNT`]) of `settings`, the first defaulting to the
+/// picture's `knee`, each held to its slider's range.
+pub fn star_hdr(settings: &Value, knee: f64) -> (f64, f64) {
+    let from = settings[STAR_HEADROOM_FROM]
+        .as_f64()
+        .unwrap_or(knee)
+        .clamp(0.1, 0.95);
+    let amount = settings[STAR_HEADROOM_AMOUNT]
+        .as_f64()
+        .unwrap_or(0.0)
+        .clamp(0.0, 1.0);
+    (from, amount)
+}
+
 /// Whether `key` is one of a stretch's HDR settings, which have sliders
 /// only on an input's first Stretch step and only while the picture is HDR.
 pub fn is_hdr_setting(key: &str) -> bool {
@@ -241,6 +310,18 @@ pub const HEADROOM: (&str, &str, f32, f32) = (
 /// the headroom starts, as the stretch's output.
 pub const HDR_KNEE: (&str, &str, f32, f32) = ("hdr_knee", "Knee", 0.3, 0.95);
 
+/// The knee of the picture's roll-off above its peak: where the roll-off
+/// starts, as a share of the peak. Seiza's range and default.
+pub const ROLL_OFF_KNEE: (&str, &str, f32, f32) = (
+    "roll_off",
+    "Knee",
+    seiza_compose::roll_off::KNEE.2,
+    seiza_compose::roll_off::KNEE.3,
+);
+
+/// The knee a roll-off starts with when it is turned on.
+pub const DEFAULT_ROLL_OFF_KNEE: f32 = seiza_compose::roll_off::DEFAULT_KNEE;
+
 /// The HDR knee of a picture that sets none: three quarters of white.
 pub const DEFAULT_HDR_KNEE: f32 = 0.75;
 
@@ -256,6 +337,23 @@ pub const RANGE_TOP_POSITION: f32 = 0.995;
 /// The widest feather the Softness slider gives.
 pub const RANGE_MAX_FEATHER: f32 = 0.5;
 
+/// The controls of a Compress highlights step, by their keys in its
+/// settings: the level the range above the knee is brought under, from a
+/// quarter of SDR white to the brightest value the most headroom allows,
+/// and the knee, where the compression starts, as a share of that level.
+pub fn compress_controls() -> [(&'static str, &'static str, f32, f32); 2] {
+    let most = seiza_stretch::extended_srgb_encode(seiza_compose::tone::MAX_HEADROOM.exp2());
+    [
+        ("ceiling", "Compress to", 0.25, most),
+        ("knee", "Knee", 0.0, seiza_compose::roll_off::MAX_KNEE_SHARE),
+    ]
+}
+/// What a new Compress highlights step's controls are at: SDR white, from
+/// four fifths of it.
+pub const COMPRESS_DEFAULTS: [f32; 2] = [1.0, seiza_compose::roll_off::DEFAULT_KNEE];
+/// The least change a slider of a Compress highlights step makes.
+pub const COMPRESS_STEPS: [f32; 2] = [0.01, 0.01];
+
 /// The canvas's adjustments a person adds above a layer or on the picture.
 pub const ADJUSTMENT_NAMES: [&str; 4] = [
     own::EXPOSURE,
@@ -266,7 +364,7 @@ pub const ADJUSTMENT_NAMES: [&str; 4] = [
 
 /// The steps offered on the combined picture, each with the samples it
 /// works on.
-pub const PICTURE_STEPS: [(&str, Accepts); 11] = [
+pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
     (op::OUTPUT_STRETCH, Accepts::Display),
     (own::WHITE_BALANCE, Accepts::Display),
     (own::TONE, Accepts::Display),
@@ -276,6 +374,8 @@ pub const PICTURE_STEPS: [(&str, Accepts); 11] = [
     (own::MULTISCALE_HDR, Accepts::Display),
     (own::HDR_TO_SDR, Accepts::Display),
     (own::UNSHARP_MASK, Accepts::Display),
+    (own::COMPRESS_HIGHLIGHTS, Accepts::Display),
+    (own::PIXEL_MATH, Accepts::Display),
     (own::CURVES, Accepts::Display),
     (own::SATURATION, Accepts::Display),
 ];
@@ -295,6 +395,16 @@ pub fn addable_picture_steps() -> Vec<(&'static str, Accepts)> {
         }
     }
     steps
+}
+
+/// The steps PSF Guard's web page adds to a picture and removes from one:
+/// those of [`addable_picture_steps`] whose settings are controls the page
+/// draws. Pixel math is written in PSF Studio.
+pub fn web_picture_steps() -> Vec<(&'static str, Accepts)> {
+    addable_picture_steps()
+        .into_iter()
+        .filter(|(name, _)| matches!(step_controls(name), StepControls::Controls(_)))
+        .collect()
 }
 
 /// A 32-bit number of Seiza's as the number a person wrote: 0.95, not
@@ -360,6 +470,12 @@ pub enum Shown {
     /// The step is the first Stretch step of its input that is on: the
     /// one that reads the input as stacked.
     FirstStretch,
+    /// The step is shown from a narrowband line's input, or for the whole
+    /// picture.
+    LineInput,
+    /// The step is shown from a luminance, red, green or blue input, or for
+    /// the whole picture.
+    BroadbandInput,
 }
 
 /// One control: a setting a person sets without a canvas tool.
@@ -775,6 +891,16 @@ fn background_controls() -> Vec<Control> {
 /// an operation of [`STEP_OPERATIONS`] is not answered here.
 pub fn step_controls(operation: &str) -> StepControls {
     use StepControls::{Controls, NoControls};
+    if operation == op::STAR_STRETCH {
+        let (low, high) = amount_range(operation).unwrap_or((0.0, 8.0));
+        return Controls(vec![
+            Control::slider(amount_key(operation), "Amount", plain(low), plain(high)),
+            Control::slider(STAR_PRESERVE_HIGHLIGHTS, "Preserve highlights", 0.0, 1.0),
+            Control::switch(STAR_KEEP_COLOR, "Keep star color"),
+            Control::slider(STAR_HEADROOM_FROM, "Headroom from", 0.1, 0.95).under("Headroom"),
+            Control::slider(STAR_HEADROOM_AMOUNT, "Headroom amount", 0.0, 1.0).under("Headroom"),
+        ]);
+    }
     if let Some((low, high)) = amount_range(operation).filter(|_| operation != op::BACKGROUND) {
         return Controls(vec![Control::slider(
             amount_key(operation),
@@ -800,6 +926,9 @@ pub fn step_controls(operation: &str) -> StepControls {
                 })
                 .collect(),
         ),
+        own::PIXEL_MATH => NoControls(
+            "Pixel math is three expressions, written in PSF Studio: select the step there to change them.",
+        ),
         own::TONE_CURVE => Controls(curve_controls()),
         own::COLOR_MIXER => Controls(color_controls(false)),
         own::COLOR_GRADING => Controls(color_controls(true)),
@@ -809,6 +938,12 @@ pub fn step_controls(operation: &str) -> StepControls {
             seiza_compose::white_balance::CONTROLS
                 .iter()
                 .map(|control| Control::seiza(*control))
+                .collect(),
+        ),
+        own::COMPRESS_HIGHLIGHTS => Controls(
+            compress_controls()
+                .iter()
+                .map(|control| Control::seiza(*control).shown_as(2, ""))
                 .collect(),
         ),
         own::UNSHARP_MASK => Controls(
@@ -853,9 +988,7 @@ pub fn step_controls(operation: &str) -> StepControls {
             }
             Controls(controls)
         }
-        op::COLOR_CALIBRATION => NoControls(
-            "Color calibration has no settings in a picture. Turn the step on or off.",
-        ),
+        op::COLOR_CALIBRATION => Controls(color_calibration_controls()),
         op::EMISSION => NoControls(
             "Continuum subtraction is chosen for Ha, OIII and SII together in PSF Studio, which adds each line as an input.",
         ),
@@ -865,8 +998,85 @@ pub fn step_controls(operation: &str) -> StepControls {
         op::CHANNEL_STACK | op::FOLLOW_CHANNELS | op::RC_ASTRO_INPUT | op::OTHER => {
             NoControls(NO_SETTINGS)
         }
+        op::LINEAR_FIT => NoControls(
+            "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha.",
+        ),
         _ => NoControls("PSF Studio has no controls for this step."),
     }
+}
+
+/// The Color calibration step's setting for the narrowband filters, which
+/// may be another maker's than the LRGB filters; `none` calibrates no line.
+/// Unset, it shows the LRGB filters' maker's narrowband filters when the
+/// old Narrowband switch is on, which calibration then uses, and `none`
+/// otherwise.
+const NARROWBAND_FILTERS: &str = "narrowband_filters";
+
+/// The narrowband filters of the maker of the LRGB filters `filters`, as
+/// calibration uses them when no narrowband filters are chosen.
+fn makers_narrowband_filters(filters: &str) -> Option<&'static str> {
+    match filters {
+        "chroma" => Some("chroma_3nm"),
+        "antlia" => Some("antlia_3nm_pro"),
+        "astronomik" => Some("astronomik_maxfr_6nm"),
+        "baader" => Some("baader_ultra_3_5nm"),
+        _ => None,
+    }
+}
+
+/// The Color calibration step's controls: the filters and sensor whose
+/// curves predict the stars' colors, and whether the narrowband lines are
+/// calibrated too.
+fn color_calibration_controls() -> Vec<Control> {
+    vec![
+        Control::choice(
+            "filters",
+            "LRGB filters",
+            &[
+                ("none", "None"),
+                ("chroma", "Chroma LRGB"),
+                ("antlia", "Antlia LRGB-V Pro"),
+                ("astronomik", "Astronomik Deep-Sky RGB"),
+                ("baader", "Baader LRGB CMOS"),
+                ("chroma_sloan", "Chroma Sloan"),
+            ],
+        )
+        .when(Shown::BroadbandInput),
+        Control::choice(
+            "sensor",
+            "Sensor",
+            &[
+                ("auto", "From camera"),
+                ("sony_imx571", "IMX571 mono"),
+                ("sony_imx455", "IMX455 mono"),
+                ("sony_imx585", "IMX585 mono"),
+                ("sony_imx533", "IMX533 mono"),
+                ("sony_imx571_color", "IMX571 color"),
+                ("sony_imx455_color", "IMX455 color"),
+                ("sony_imx585_color", "IMX585 color"),
+                ("sony_imx533_color", "IMX533 color"),
+                ("sony_imx294_color", "IMX294 color"),
+            ],
+        ),
+        Control::choice(
+            NARROWBAND_FILTERS,
+            "Narrowband filters",
+            &[
+                ("none", "None"),
+                ("chroma_3nm", "Chroma 3 nm"),
+                ("chroma_5nm", "Chroma 5 nm"),
+                ("chroma_8nm", "Chroma 8 nm"),
+                ("antlia_3nm_pro", "Antlia 3 nm Pro"),
+                ("antlia_4_5nm_edge", "Antlia 4.5 nm Edge"),
+                ("astronomik_maxfr_6nm", "Astronomik MaxFR 6 nm"),
+                ("astronomik_maxfr_12nm", "Astronomik MaxFR 12 nm"),
+                ("baader_ultra_3_5nm", "Baader Ultra-Narrowband 3.5 nm"),
+                ("baader_cmos_6_5nm", "Baader CMOS 6.5 nm"),
+            ],
+        )
+        .when(Shown::LineInput),
+        Control::switch("neutralize_background", "Neutral sky").when(Shown::BroadbandInput),
+    ]
 }
 
 /// A layer's controls: its opacity and how it blends.
@@ -942,6 +1152,11 @@ pub struct ControlContext {
     pub knee: f64,
     /// Whether the step is its input's first Stretch step that is on.
     pub first_stretch: bool,
+    /// For a step shared by every input, such as Color calibration, the
+    /// kind of input it is shown from: `Some(true)` for a narrowband line
+    /// (H-alpha, OIII, SII), `Some(false)` for luminance, red, green or
+    /// blue, and `None` when it is shown for the whole picture.
+    pub line_input: Option<bool>,
 }
 
 impl Default for ControlContext {
@@ -950,6 +1165,7 @@ impl Default for ControlContext {
             picture_hdr: false,
             knee: f64::from(DEFAULT_HDR_KNEE),
             first_stretch: true,
+            line_input: None,
         }
     }
 }
@@ -1049,6 +1265,18 @@ pub fn control_value(
             if operation == own::TONE_CURVE {
                 return json!(curve_of(settings).channels.to_string());
             }
+            if operation == op::COLOR_CALIBRATION
+                && control.path == NARROWBAND_FILTERS
+                && settings[NARROWBAND_FILTERS].as_str().is_none()
+            {
+                // Unset, the old Narrowband switch decides, through the
+                // LRGB filters' maker's narrowband filters.
+                let maker = settings["filters"]
+                    .as_str()
+                    .and_then(makers_narrowband_filters)
+                    .filter(|_| settings["narrowband"] == true);
+                return json!(maker.unwrap_or("none"));
+            }
             at_path(settings, &control.path)
                 .and_then(Value::as_str)
                 .map(str::to_string)
@@ -1067,6 +1295,17 @@ pub fn control_value(
                     "core_compression/threshold" => Some(core.threshold),
                     _ => Some(core.scale),
                 }
+            } else if operation == op::STAR_STRETCH && control.path == STAR_PRESERVE_HIGHLIGHTS {
+                Some(star_preserve_highlights(settings))
+            } else if operation == op::STAR_STRETCH
+                && (control.path == STAR_HEADROOM_FROM || control.path == STAR_HEADROOM_AMOUNT)
+            {
+                let (from, amount) = star_hdr(settings, context.knee);
+                Some(if control.path == STAR_HEADROOM_FROM {
+                    from
+                } else {
+                    amount
+                })
             } else if stretch && control.path == SKY_FLOOR {
                 Some(sky_floor(settings))
             } else if let Some(key) = control.path.strip_prefix("model/").filter(|_| stretch) {
@@ -1132,6 +1371,8 @@ fn holds(
         Shown::ControlOn { id } => value_of(id) == Some(Value::Bool(true)),
         Shown::PictureHdr => context.picture_hdr,
         Shown::FirstStretch => context.first_stretch,
+        Shown::LineInput => context.line_input != Some(false),
+        Shown::BroadbandInput => context.line_input != Some(true),
     })
 }
 
@@ -1407,9 +1648,9 @@ fn schema_entry(operation: &str) -> Value {
 pub fn control_schema() -> Value {
     let steps: serde_json::Map<String, Value> = STEP_OPERATIONS
         .iter()
-        .map(|(operation, _)| (operation.to_string(), schema_entry(operation)))
+        .map(|operation| (operation.name.to_string(), schema_entry(operation.name)))
         .collect();
-    let addable: Vec<&str> = addable_picture_steps()
+    let addable: Vec<&str> = web_picture_steps()
         .into_iter()
         .map(|(name, _)| name)
         .collect();
@@ -1428,6 +1669,73 @@ pub fn control_schema() -> Value {
 mod tests {
     use super::*;
 
+    /// Color calibration shown from a narrowband line offers its narrowband
+    /// filters, and from luminance, red, green or blue its LRGB filters;
+    /// for the whole picture, both. No switch turns the lines on: choosing
+    /// their filters does.
+    #[test]
+    fn color_calibration_offers_the_filters_of_the_input_it_is_shown_from() {
+        let settings = starting_settings(op::COLOR_CALIBRATION);
+        let ids = |line_input: Option<bool>| -> Vec<String> {
+            let context = ControlContext {
+                line_input,
+                ..ControlContext::default()
+            };
+            shown_controls(op::COLOR_CALIBRATION, &settings, &context)
+                .into_iter()
+                .map(|control| control.id)
+                .collect()
+        };
+        assert_eq!(ids(Some(true)), ["sensor", "narrowband_filters"]);
+        assert_eq!(
+            ids(Some(false)),
+            ["filters", "sensor", "neutralize_background"]
+        );
+        assert_eq!(
+            ids(None),
+            [
+                "filters",
+                "sensor",
+                "narrowband_filters",
+                "neutralize_background"
+            ]
+        );
+        let narrowband = shown_controls(
+            op::COLOR_CALIBRATION,
+            &settings,
+            &ControlContext {
+                line_input: Some(true),
+                ..ControlContext::default()
+            },
+        )
+        .into_iter()
+        .find(|control| control.id == "narrowband_filters")
+        .unwrap();
+        assert_eq!(
+            control_value(
+                op::COLOR_CALIBRATION,
+                &settings,
+                &narrowband,
+                &ControlContext::default()
+            ),
+            json!("none")
+        );
+        // A picture that calibrated its lines with the old switch shows the
+        // filters it used.
+        let mut old = settings.clone();
+        old["filters"] = json!("antlia");
+        old["narrowband"] = json!(true);
+        assert_eq!(
+            control_value(
+                op::COLOR_CALIBRATION,
+                &old,
+                &narrowband,
+                &ControlContext::default()
+            ),
+            json!("antlia_3nm_pro")
+        );
+    }
+
     fn controls(operation: &str) -> Vec<Control> {
         step_controls(operation).list()
     }
@@ -1436,7 +1744,7 @@ mod tests {
     /// why it has none.
     #[test]
     fn every_operation_has_controls_or_a_reason_for_none() {
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             match step_controls(operation) {
                 StepControls::Controls(controls) => {
                     assert!(!controls.is_empty(), "{operation}");
@@ -1474,7 +1782,7 @@ mod tests {
             picture_hdr: true,
             ..ControlContext::default()
         };
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             let settings = starting_settings(operation);
             for control in shown_controls(operation, &settings, &context) {
                 let Some((min, max)) = control.range() else {
@@ -1876,7 +2184,7 @@ mod tests {
     #[test]
     fn the_schema_lists_every_operation_and_the_steps_to_add() {
         let schema = control_schema();
-        for (operation, _) in STEP_OPERATIONS {
+        for operation in STEP_OPERATIONS.map(|operation| operation.name) {
             let entry = &schema["steps"][operation];
             assert!(
                 entry["controls"].is_array() || entry["no_controls"].is_string(),
@@ -1889,11 +2197,15 @@ mod tests {
         assert_eq!(schema["picture"][1]["max"], 4.0);
         assert_eq!(schema["range_mask"][2]["max"], 0.5);
         let steps = schema["picture_steps"].as_array().unwrap();
-        assert_eq!(steps.len(), 13);
+        assert_eq!(steps.len(), 14);
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[4], "Output stretch");
         assert_eq!(steps[5], "White balance");
         assert_eq!(steps[12], "Unsharp mask");
+        assert_eq!(steps[13], "Compress highlights");
+        let compress = &schema["steps"]["Compress highlights"]["controls"];
+        assert_eq!(compress[0]["label"], "Compress to");
+        assert_eq!(compress[1]["label"], "Knee");
         // Each step a person can add has controls.
         for step in steps {
             assert!(

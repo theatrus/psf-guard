@@ -3,12 +3,15 @@
 //! A change to an input's tools, to a deconvolution, or to how the stars
 //! are stretched shows only once the store is prepared again. Studio
 //! starts that run itself, a moment after the last change, so a slider
-//! being moved does not start one for every value on the way. A run a
+//! being moved does not start one for every value on the way. While the
+//! mask brush, a gradient, a heal or a protected region is being drawn,
+//! the run waits until that tool is put down. A run a
 //! person stopped, or one that failed, is not started again for the same
 //! tools: **Run tools** in the top bar starts it, and so does the next
 //! change to the tools.
 
 use super::Studio;
+use crate::studio_model::InputName;
 use std::time::{Duration, Instant};
 
 /// How long the tools to run must stay the same before they run on their
@@ -107,7 +110,7 @@ impl Studio {
     /// it, such as its stars, or a shared mask is made from it.
     pub(super) fn input_in_use(&self, input: &str) -> bool {
         // A state of an input, such as `red@stars`, is in use with it.
-        let base = |name: &str| name.split('@').next().unwrap_or(name).to_string();
+        let base = |name: &str| name.stack().to_string();
         let input = base(input);
         let of = |name: &str| base(name) == input;
         self.document
@@ -121,6 +124,21 @@ impl Studio {
                 .any(|mask| mask.inputs.iter().any(|read| of(read)))
     }
 
+    /// Whether a person is painting or drawing on the selected row: the
+    /// mask brush or a gradient on a row with a mask, a heal, or a region
+    /// a background extraction keeps out. Each stroke changes what the
+    /// tools after it read, a mask on a layer beneath a tool on the picture
+    /// as much as an input step's own mask, so the tools run once, when
+    /// the person puts the tool down or selects a row it cannot edit, not
+    /// after every pause between strokes.
+    pub(super) fn editing_by_hand(&self) -> bool {
+        match self.tool {
+            super::Tool::Brush | super::Tool::Gradient => self.can_mask(),
+            super::Tool::Heal | super::Tool::Protect => true,
+            super::Tool::Pan | super::Tool::Crop => false,
+        }
+    }
+
     /// Starts the tools when a change needs them and nothing else is
     /// under way. Called as Studio follows its work.
     pub(super) fn follow_auto_run(&mut self) {
@@ -131,8 +149,21 @@ impl Studio {
         let busy = self.is_running()
             || self.store_opening.is_some()
             || self.drag.is_some()
-            || !self.derive_tasks.is_empty();
+            || !self.derive_tasks.is_empty()
+            || self.editing_by_hand();
         if self.auto_run.starts(needed, busy, Instant::now()) {
+            // What started it, for PSF_STUDIO_TIMING: the inputs Studio
+            // takes for out of date, and the tools on layers not run.
+            if std::env::var_os("PSF_STUDIO_TIMING").is_some() {
+                eprintln!(
+                    "automatic run: inputs {:?}, late {:?}",
+                    self.inputs_to_run(),
+                    self.late_to_run()
+                        .into_iter()
+                        .map(|step| step.identity)
+                        .collect::<Vec<_>>()
+                );
+            }
             self.run_tools();
         }
     }

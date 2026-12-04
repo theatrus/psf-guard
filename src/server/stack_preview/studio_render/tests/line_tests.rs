@@ -222,13 +222,7 @@ async fn a_readers_request_is_never_a_persons_work() {
 /// server prepares by running the tool.
 fn with_noise_tool(saved: &Document) -> Document {
     let mut document = saved.clone();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            tool_step(serde_json::json!({ "provider": "noise-model" })),
-        )
-        .unwrap();
+    document.add_picture_step(tool_step(serde_json::json!({ "provider": "noise-model" })));
     document
 }
 
@@ -705,8 +699,16 @@ async fn an_export_that_was_not_kept_says_so() {
     let _ = std::fs::remove_dir(&files);
     std::fs::write(&files, b"").unwrap();
 
+    // The export is in the cache, so keeping it is all the job does, and
+    // it fails at once. The request reads where the export stands after it
+    // asks, so it is answered 202 while the job runs and 200, with the
+    // error, when the job has already ended.
     let asked = post_export(&server, &id, export_request(None, true)).await;
-    assert_eq!(asked.status(), StatusCode::ACCEPTED);
+    assert!(
+        matches!(asked.status(), StatusCode::ACCEPTED | StatusCode::OK),
+        "{}",
+        asked.status()
+    );
     server.wait_idle_async().await;
 
     let output = Output::Export(ExportFormat::Tiff);

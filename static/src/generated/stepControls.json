@@ -120,7 +120,8 @@
     "Color grading",
     "Multiscale HDR",
     "HDR to SDR",
-    "Unsharp mask"
+    "Unsharp mask",
+    "Compress highlights"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [
@@ -299,7 +300,157 @@
       "no_controls": "The step has no settings. Turn it on or off."
     },
     "Color calibration": {
-      "no_controls": "Color calibration has no settings in a picture. Turn the step on or off."
+      "controls": [
+        {
+          "choices": [
+            {
+              "label": "None",
+              "value": "none"
+            },
+            {
+              "label": "Chroma LRGB",
+              "value": "chroma"
+            },
+            {
+              "label": "Antlia LRGB-V Pro",
+              "value": "antlia"
+            },
+            {
+              "label": "Astronomik Deep-Sky RGB",
+              "value": "astronomik"
+            },
+            {
+              "label": "Baader LRGB CMOS",
+              "value": "baader"
+            },
+            {
+              "label": "Chroma Sloan",
+              "value": "chroma_sloan"
+            }
+          ],
+          "id": "filters",
+          "kind": "choice",
+          "label": "LRGB filters",
+          "path": "filters",
+          "shown_when": [
+            {
+              "when": "broadband_input"
+            }
+          ]
+        },
+        {
+          "choices": [
+            {
+              "label": "From camera",
+              "value": "auto"
+            },
+            {
+              "label": "IMX571 mono",
+              "value": "sony_imx571"
+            },
+            {
+              "label": "IMX455 mono",
+              "value": "sony_imx455"
+            },
+            {
+              "label": "IMX585 mono",
+              "value": "sony_imx585"
+            },
+            {
+              "label": "IMX533 mono",
+              "value": "sony_imx533"
+            },
+            {
+              "label": "IMX571 color",
+              "value": "sony_imx571_color"
+            },
+            {
+              "label": "IMX455 color",
+              "value": "sony_imx455_color"
+            },
+            {
+              "label": "IMX585 color",
+              "value": "sony_imx585_color"
+            },
+            {
+              "label": "IMX533 color",
+              "value": "sony_imx533_color"
+            },
+            {
+              "label": "IMX294 color",
+              "value": "sony_imx294_color"
+            }
+          ],
+          "id": "sensor",
+          "kind": "choice",
+          "label": "Sensor",
+          "path": "sensor"
+        },
+        {
+          "choices": [
+            {
+              "label": "None",
+              "value": "none"
+            },
+            {
+              "label": "Chroma 3 nm",
+              "value": "chroma_3nm"
+            },
+            {
+              "label": "Chroma 5 nm",
+              "value": "chroma_5nm"
+            },
+            {
+              "label": "Chroma 8 nm",
+              "value": "chroma_8nm"
+            },
+            {
+              "label": "Antlia 3 nm Pro",
+              "value": "antlia_3nm_pro"
+            },
+            {
+              "label": "Antlia 4.5 nm Edge",
+              "value": "antlia_4_5nm_edge"
+            },
+            {
+              "label": "Astronomik MaxFR 6 nm",
+              "value": "astronomik_maxfr_6nm"
+            },
+            {
+              "label": "Astronomik MaxFR 12 nm",
+              "value": "astronomik_maxfr_12nm"
+            },
+            {
+              "label": "Baader Ultra-Narrowband 3.5 nm",
+              "value": "baader_ultra_3_5nm"
+            },
+            {
+              "label": "Baader CMOS 6.5 nm",
+              "value": "baader_cmos_6_5nm"
+            }
+          ],
+          "id": "narrowband_filters",
+          "kind": "choice",
+          "label": "Narrowband filters",
+          "path": "narrowband_filters",
+          "shown_when": [
+            {
+              "when": "line_input"
+            }
+          ]
+        },
+        {
+          "id": "neutralize_background",
+          "kind": "switch",
+          "label": "Neutral sky",
+          "path": "neutralize_background",
+          "shown_when": [
+            {
+              "when": "broadband_input"
+            }
+          ]
+        }
+      ]
     },
     "Color grading": {
       "controls": [
@@ -805,6 +956,34 @@
         }
       ]
     },
+    "Compress highlights": {
+      "controls": [
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "ceiling",
+          "kind": "slider",
+          "label": "Compress to",
+          "max": 3.294416,
+          "min": 0.25,
+          "path": "ceiling",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "knee",
+          "kind": "slider",
+          "label": "Knee",
+          "max": 0.99,
+          "min": 0.0,
+          "path": "knee",
+          "signed": false,
+          "step": 0.01
+        }
+      ]
+    },
     "Curves": {
       "controls": [
         {
@@ -961,6 +1140,9 @@
     },
     "Inputs follow their channel cards": {
       "no_controls": "The step has no settings. Turn it on or off."
+    },
+    "Linear fit": {
+      "no_controls": "A linear fit has no settings: it brings each input of its group to the levels of the group's middle input, green or H-alpha."
     },
     "Multiscale HDR": {
       "controls": [
@@ -1756,6 +1938,9 @@
         }
       ]
     },
+    "Pixel math": {
+      "no_controls": "Pixel math is three expressions, written in PSF Studio: select the step there to change them."
+    },
     "Processing tool": {
       "no_controls": "A tool's settings come from the tool's provider on the computer that runs it. Set them in PSF Studio."
     },
@@ -1795,6 +1980,50 @@
           "max": 8.0,
           "min": 0.0,
           "path": "amount",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "id": "preserve_highlights",
+          "kind": "slider",
+          "label": "Preserve highlights",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "preserve_highlights",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "id": "keep_color",
+          "kind": "switch",
+          "label": "Keep star color",
+          "path": "keep_color"
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Headroom",
+          "id": "headroom_from",
+          "kind": "slider",
+          "label": "Headroom from",
+          "max": 0.95,
+          "min": 0.1,
+          "path": "headroom_from",
+          "signed": false,
+          "step": 0.01
+        },
+        {
+          "by_ratio": false,
+          "decimals": 2,
+          "heading": "Headroom",
+          "id": "headroom_amount",
+          "kind": "slider",
+          "label": "Headroom amount",
+          "max": 1.0,
+          "min": 0.0,
+          "path": "headroom_amount",
           "signed": false,
           "step": 0.01
         }

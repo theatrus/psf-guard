@@ -6,7 +6,8 @@
 use crate::image_steps::Accepts;
 use crate::render::Rendered;
 use crate::render_tests::{bare, bytes, document, picture_step, render, sky, write_store};
-use crate::rendered::{Drawing, RENDERED};
+use crate::rendered::{rendered, Drawing};
+use crate::studio_model::InputName;
 use crate::studio_model::{
     adjustment_layer, flow_operations as op, starting_settings, step_operations as own, BlendMode,
     CropRecord, Document, HealSurface, LayerSource, MaskRecord, MaskShape, Place, SharedMask,
@@ -111,6 +112,15 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
             on_picture(&mut document, json!({ "temperature": 0.6, "tint": -0.4 }))
         }
         own::UNSHARP_MASK => on_picture(&mut document, json!({ "amount": 2.0, "radius": 2.0 })),
+        // Under a level the test picture reaches, so the step changes it.
+        own::COMPRESS_HIGHLIGHTS => {
+            on_picture(&mut document, json!({ "ceiling": 0.6, "knee": 0.3 }))
+        }
+        // The picture beneath and an input by name.
+        own::PIXEL_MATH => on_picture(
+            &mut document,
+            json!({ "mode": "split", "red": "g", "green": "mean(r, OIII)", "blue": "~b * Ha" }),
+        ),
         own::EXPOSURE => on_picture(&mut document, json!({ "amount": 1.0 })),
         own::CURVES => on_picture(&mut document, json!({ "amount": 0.9 })),
         own::SATURATION => on_picture(&mut document, json!({ "amount": 2.0 })),
@@ -156,7 +166,7 @@ fn document_with(operation: &str) -> (Document, Uuid, Inputs) {
         op::STAR_STRETCH => {
             document = bare(crate::render_tests::document(&COLOR_WITH_STARS));
             let end = document.stage(StageKind::Stretch).steps.len();
-            let mut step = crate::scene::operation(op::STAR_STRETCH, Accepts::Linear);
+            let mut step = crate::render_tests::rgb_star_stretch();
             let id = step.id;
             if let StepKind::Operation { settings, .. } = &mut step.kind {
                 settings["amount"] = json!(7.0);
@@ -264,7 +274,7 @@ fn each_drawn_operation_changes_the_picture() {
         std::fs::create_dir_all(&folder).unwrap();
         (inputs, store(&folder, inputs))
     });
-    for (operation, drawing) in RENDERED {
+    for (operation, drawing) in rendered() {
         if drawing != Drawing::Drawn {
             continue;
         }
@@ -430,7 +440,7 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         );
     }
     let end = document.stage(StageKind::Stretch).steps.len();
-    let mut star_stretch = crate::scene::operation(op::STAR_STRETCH, Accepts::Linear);
+    let mut star_stretch = crate::render_tests::rgb_star_stretch();
     if let StepKind::Operation { settings, .. } = &mut star_stretch.kind {
         settings["amount"] = json!(6.0);
     }
@@ -681,6 +691,24 @@ fn everything(folder: &Path) -> (Document, PathBuf, PathBuf) {
         None,
         1.0,
     );
+    // The top of the range brought under a level, at part strength.
+    on_picture(
+        &mut document,
+        own::COMPRESS_HIGHLIGHTS,
+        json!({ "ceiling": 0.9, "knee": 0.6 }),
+        None,
+        0.7,
+    );
+    // Pixel math of the picture beneath and of two inputs by name.
+    on_picture(
+        &mut document,
+        own::PIXEL_MATH,
+        json!({
+            "mode": "split", "red": "r", "green": "mean(g, g, Ha)", "blue": "b + 0.1 * OIII * ~r",
+        }),
+        None,
+        0.6,
+    );
 
     // A file on top, multiplied in at part strength behind the inverse of
     // a second shared mask, and behind a painted mask as well.
@@ -883,7 +911,7 @@ fn parts_of_everything(document: &Document) -> Vec<Change> {
             // the stars are stretched by the Star stretch, not their own.
             step.band
                 .as_deref()
-                .is_none_or(|band| EVERY_INPUT.contains(&band) && !band.ends_with("@stars"))
+                .is_none_or(|band| EVERY_INPUT.contains(&band) && !band.is_stars())
         })
         .map(|step| (StageKind::Stretch, step))
         .chain(
@@ -965,7 +993,7 @@ fn the_document_with_everything_has_every_blend_mode() {
         );
     }
     // And each operation a render draws.
-    for (operation, drawing) in RENDERED {
+    for (operation, drawing) in rendered() {
         let used = document
             .stages()
             .iter()
@@ -1027,24 +1055,30 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 /// the pixels in [`EVERYTHING_AT`] within a tolerance and prints its
 /// digest. Add it to this list from a build of a commit whose digest is
 /// known to be right on a listed computer.
+///
+/// A digest also changes when [`everything`] gains a part, as it does
+/// with each new operation. Take the new digest in a change that adds
+/// only that part, after the old digest passed on the same build, so the
+/// change of pixels is the new part's alone. Compress highlights was added
+/// so on 2026-12-02.
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "e51d4a2b56cf27575df8d0b175b77ffb4fb4badb6929aaf4c91418e90a48cd80",
+    "2086980ad271bf5ac196da06d15986ea8ccc9df17bbbb12445ffdbe2b7056934",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
 /// [`PINNED`] was taken.
-const PINNED_AT: (&str, &str) = ("1", "0.3.0");
+const PINNED_AT: (&str, &str) = ("2", "0.5.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
-    ((20, 20), [0.653388, 0.6588932, 0.29036278]),
-    ((190, 140), [0.85229176, 0.9054124, 0.71648836]),
-    ((150, 110), [0.64420146, 0.6709812, 0.25491935]),
-    ((300, 60), [0.044711724, 0.035126828, 1.3621663e-5]),
+    ((20, 20), [0.5628368, 0.58992445, 0.24783432]),
+    ((190, 140), [0.7520911, 0.8152202, 0.6410221]),
+    ((150, 110), [0.6092969, 0.71100366, 0.23944314]),
+    ((300, 60), [0.04701954, 0.15973532, 0.003518812]),
 ];
 
 /// How far a pixel of [`EVERYTHING_AT`] may be from its value on a

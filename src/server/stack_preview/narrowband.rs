@@ -1453,6 +1453,7 @@ mod tests {
                 None,
                 None,
                 None,
+                &color_calibration::tests::NO_SPECTRA,
             )),
         };
         job.narrowband_resolution.as_mut().unwrap().rc_astro_ids = plan

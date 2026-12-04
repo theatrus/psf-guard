@@ -14,8 +14,12 @@
 //! that order, and [`Studio::tree`] draws them from it. Setup is not part
 //! of that order: its row is fixed at the foot of the pane.
 
-use super::panes::{counted, is_drawn, mask_words, swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
+use super::panes::{
+    counted, is_drawn, mask_words, swatch, CONTROL, KIND_ADJUSTMENT, KIND_GROUP, KIND_LINEAR,
+    KIND_STRETCHED, KIND_TOOL, PANE, QUIET, SELECTED, TEXT,
+};
 use super::Studio;
+use crate::studio_model::InputName;
 use crate::studio_model::{
     channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
     StepKind, StepRecord, TreeRow, TreeSection,
@@ -23,10 +27,30 @@ use crate::studio_model::{
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, DragMoveEvent, SharedString, Window};
 use uuid::Uuid;
 
+/// One item of a row's menu: its words, its element id, and what a click
+/// on it does.
+type MenuItem = (String, &'static str, Box<dyn Fn(&mut Studio)>);
+
 /// A layer being dragged in the tree.
 struct DragLayer(Uuid);
 /// One layer's own edit being dragged in the tree.
 struct DragStep(Uuid);
+/// An input's step being dragged in the tree, among that input's steps.
+struct DragInputStep {
+    step: Uuid,
+    channel: String,
+}
+
+/// The adjustments an input takes after its stretch: every step a layer
+/// takes, in the order the layers' menu lists them. Each layer that shows
+/// the input draws them first among its own steps, so a step that works on
+/// color works on the layer's color.
+fn input_adjustments() -> Vec<&'static str> {
+    crate::studio_model::addable_picture_steps()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
 
 /// What follows the pointer while a row is dragged.
 struct DragLabel(SharedString);
@@ -60,6 +84,63 @@ const DROP_LINE: u32 = 0x7fb6ff;
 /// From a row's edge to the middle of the gap beside it.
 const GAP_TO_ROW: f32 = 8.0;
 
+/// The color of the mark on a layer whose own work is not done yet.
+const UPDATING: u32 = 0xe0a030;
+
+/// Why a layer does not show the document yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    /// Work of its own is still to do.
+    Own,
+    /// It is drawn from a layer whose work is still to do.
+    Beneath,
+}
+
+impl Pending {
+    /// What the layer's row says.
+    fn words(self) -> &'static str {
+        match self {
+            Pending::Own => "updating",
+            Pending::Beneath => "waiting on a layer beneath",
+        }
+    }
+}
+
+/// The layers that do not show the document yet
+/// ([`Studio::layers_updating`]).
+struct Updating {
+    own: std::collections::HashSet<Uuid>,
+    beneath: std::collections::HashSet<Uuid>,
+}
+
+impl Updating {
+    fn of(&self, layer: Uuid) -> Option<Pending> {
+        if self.own.contains(&layer) {
+            Some(Pending::Own)
+        } else if self.beneath.contains(&layer) {
+            Some(Pending::Beneath)
+        } else {
+            None
+        }
+    }
+}
+
+/// Where a step's row is in the tree, and what it offers
+/// ([`Studio::step_row`]).
+struct StepRowAt {
+    /// The kind of row, for its element ids, and its number among them.
+    key: (&'static str, usize),
+    /// The row a click selects.
+    row: Row,
+    indent: f32,
+    /// Whether the step runs on others as well as the row above it: it
+    /// gets the mark of a shared step.
+    shared: bool,
+    /// Whether the row has its on and off switch and its menu, opened with
+    /// the right mouse button. A shadow has neither and is drawn dim.
+    controls: bool,
+}
+
 /// How far a row that belongs to the row above it is indented.
 const CHILD_INDENT: f32 = 22.0;
 
@@ -73,6 +154,13 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let selected = self.selected == row;
+        // What the row is shows as a colored edge and a faint tint.
+        let kind = self.row_kind(&row);
+        let background = match (selected, kind) {
+            (true, _) => SELECTED,
+            (false, Some(kind)) => mix_color(CONTROL, kind, 0.12),
+            (false, None) => CONTROL,
+        };
         div()
             .id(id)
             .pl(px(8.0 + indent))
@@ -83,16 +171,120 @@ impl Studio {
             .flex()
             .items_center()
             .gap_2()
-            .bg(rgb(if selected { SELECTED } else { CONTROL }))
+            .bg(rgb(background))
+            .when_some(kind, |row, kind| row.border_l_2().border_color(rgb(kind)))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.select(row.clone());
                 cx.notify();
             }))
     }
 
+    /// What kind of row `row` is, by its color: an input's linear step or
+    /// its stack, an input's step after its stretch, a processing tool, an
+    /// adjustment, or a group. `None` for an input, a layer that shows one,
+    /// and the picture's rows.
+    fn row_kind(&self, row: &Row) -> Option<u32> {
+        let step_kind = |step: &StepRecord, stage: StageKind| {
+            if crate::studio_model::is_tool_step(step) {
+                KIND_TOOL
+            } else if matches!(step.kind, StepKind::Heal { .. }) {
+                if stage == StageKind::Linear {
+                    KIND_LINEAR
+                } else {
+                    KIND_ADJUSTMENT
+                }
+            } else {
+                match stage {
+                    StageKind::Linear | StageKind::Sources => KIND_LINEAR,
+                    StageKind::Stretch => {
+                        let name = step.kind.name();
+                        if name == crate::studio_model::flow_operations::STRETCH
+                            || name == crate::studio_model::flow_operations::STAR_STRETCH
+                        {
+                            KIND_STRETCHED
+                        } else {
+                            KIND_ADJUSTMENT
+                        }
+                    }
+                    _ => KIND_ADJUSTMENT,
+                }
+            }
+        };
+        match row {
+            Row::InputStack(_) => Some(KIND_LINEAR),
+            Row::InputStep { step, .. } => {
+                let (stage, step) = self.document.step(*step)?;
+                Some(step_kind(step, stage))
+            }
+            Row::LayerStep { step, .. } => {
+                let (_, step) = self.document.step(*step)?;
+                Some(step_kind(step, StageKind::Combine))
+            }
+            Row::Layer(id) => match &self.layer(*id)?.source {
+                LayerSource::Group => Some(KIND_GROUP),
+                LayerSource::Adjust { step } => Some(step_kind(step, StageKind::Combine)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A step's row, wherever the step is kept: a step of an input, a
+    /// layer's own step, or the shadow of a step drawn on a group of
+    /// layers. The mark says whether the step is the row above's alone
+    /// or runs on others as well; `words` is the line under its name
+    /// ([`StepRowAt`]).
+    fn step_row(
+        &self,
+        at: StepRowAt,
+        step: &StepRecord,
+        words: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let StepRowAt {
+            key: (kind, key),
+            row,
+            indent,
+            shared,
+            controls,
+        } = at;
+        let (id, enabled) = (step.id, step.enabled);
+        let switch = match kind {
+            "input-step" => "input-step-on",
+            _ => "layer-step-on",
+        };
+        self.tree_row((kind, key), row.clone(), indent, cx)
+            .when(!controls, |row| row.opacity(0.55))
+            .child(if shared {
+                Self::linked_mark()
+            } else {
+                Self::child_mark()
+            })
+            .child(Self::named(step.kind.name().to_string(), words))
+            .when(controls, |element| {
+                element
+                    .child(Self::switch(
+                        (switch, key),
+                        enabled,
+                        ("on", "off"),
+                        cx,
+                        move |this| {
+                            this.document.set_step_enabled(id, !enabled);
+                        },
+                    ))
+                    .on_mouse_down(gpui::MouseButton::Right, self.opens_step_menu(row, cx))
+            })
+    }
+
     /// The mark in front of a row that belongs to the row above it.
     fn child_mark() -> gpui::Div {
         div().text_color(rgb(QUIET)).child("↳")
+    }
+
+    /// The mark in front of a step that runs on other inputs as well: a
+    /// step of a group or of every input, which each of them lists.
+    fn linked_mark() -> gpui::Div {
+        div().text_color(rgb(QUIET)).child("⇉")
     }
 
     /// A row's name, with a quiet line under it that says what the row
@@ -219,10 +411,34 @@ impl Studio {
         if to_run.iter().any(|input| input == channel) {
             words.push_str(" · tools not run");
         }
-        self.tree_row(("input", index), Row::Input(channel.to_string()), 0.0, cx)
+        let row = Row::Input(channel.to_string());
+        let depth = row.depth(&self.document);
+        let indent = depth as f32 * CHILD_INDENT;
+        self.tree_row(("input", index), row, indent, cx)
+            .when(depth > 0, |row| row.child(Self::child_mark()))
             .child(fold)
             .child(Self::named(channel_label(channel), words))
             .into_any_element()
+    }
+
+    /// The head of a group of inputs: its inputs' names, and how many inputs
+    /// and steps of its own it has. The group's steps and inputs are nested
+    /// under it.
+    fn input_group_row(&self, row: &Row, cx: &mut Context<Self>) -> AnyElement {
+        let Row::InputGroup { first, .. } = row else {
+            return div().into_any_element();
+        };
+        self.tree_row(
+            ("input-group", self.channel_index(first)),
+            row.clone(),
+            0.0,
+            cx,
+        )
+        .child(Self::named(
+            row.name(&self.document).unwrap_or_default(),
+            row.words(&self.document),
+        ))
+        .into_any_element()
     }
 
     /// Where `channel` is among the document's inputs, for its rows' ids.
@@ -251,25 +467,76 @@ impl Studio {
             channel: channel.to_string(),
             step: id,
         };
-        let enabled = step.enabled;
+        // Under its group or under its input, by what it applies to.
+        let indent = row.depth(&self.document) as f32 * CHILD_INDENT;
         let key = self.channel_index(channel) * 64 + at;
+        let label: SharedString = step.kind.name().to_string().into();
+        let own = channel.to_string();
+        let target = channel.to_string();
+        let drop = self.input_step_drop(channel, id);
         Some(
-            self.tree_row(("input-step", key), row, CHILD_INDENT, cx)
-                .child(Self::child_mark())
-                .child(Self::named(
-                    step.kind.name().to_string(),
-                    self.step_words(stage, step, applies_to),
-                ))
-                .child(Self::switch(
-                    ("input-step-on", key),
-                    enabled,
-                    ("on", "off"),
-                    cx,
-                    move |this| {
-                        this.document.set_step_enabled(id, !enabled);
-                    },
-                ))
-                .into_any_element(),
+            self.step_row(
+                StepRowAt {
+                    key: ("input-step", key),
+                    row,
+                    indent,
+                    shared: listed[at].shared,
+                    controls: true,
+                },
+                step,
+                self.step_words(stage, step, applies_to),
+                cx,
+            )
+            // Dragged beside another step of the same input, it goes in
+            // the gap above or below that step's row, by the half of the
+            // row the pointer is over; a line marks the gap.
+            .on_drag(
+                DragInputStep {
+                    step: id,
+                    channel: own,
+                },
+                move |_, _, _, cx| cx.new(|_| DragLabel(label.clone())),
+            )
+            .relative()
+            .when_some(drop, |row, place| row.child(Self::drop_line(place)))
+            .on_drag_move(
+                cx.listener(move |this, event: &DragMoveEvent<DragInputStep>, _, cx| {
+                    let position = event.event.position;
+                    let over = event.bounds.contains(&position).then(|| {
+                        (
+                            id,
+                            position.y > event.bounds.center().y,
+                            event.drag(cx).step,
+                        )
+                    });
+                    this.mark_drop(id, over, cx);
+                }),
+            )
+            .on_drop(cx.listener(move |this, dragged: &DragInputStep, _, cx| {
+                // Below the row is before `id` in the order the steps run.
+                let after = !this
+                    .drop_lower
+                    .take()
+                    .is_some_and(|(over, lower)| over == id && lower);
+                this.drop_dragged = None;
+                if dragged.channel == target
+                    && crate::studio_model::move_input_step_beside(
+                        &mut this.document,
+                        dragged.step,
+                        &target,
+                        id,
+                        after,
+                    )
+                {
+                    this.selected = Row::InputStep {
+                        channel: target.clone(),
+                        step: dragged.step,
+                    };
+                    this.refresh_canvas();
+                }
+                cx.notify();
+            }))
+            .into_any_element(),
         )
     }
 
@@ -278,10 +545,11 @@ impl Studio {
     /// starts from it.
     fn input_stack_row(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
         let row = Row::InputStack(channel.to_string());
+        let indent = row.depth(&self.document) as f32 * CHILD_INDENT;
         self.tree_row(
             ("input-stack", self.channel_index(channel)),
             row.clone(),
-            CHILD_INDENT,
+            indent,
             cx,
         )
         .child(Self::child_mark())
@@ -307,6 +575,7 @@ impl Studio {
                 Row::Input(channel) => Some(self.input_row(channel, &to_run, cx)),
                 Row::InputStep { channel, step } => self.input_step_row(channel, *step, cx),
                 Row::InputStack(channel) => Some(self.input_stack_row(channel, cx)),
+                Row::InputGroup { .. } => Some(self.input_group_row(&listed.row, cx)),
                 _ => None,
             })
             .collect()
@@ -375,14 +644,11 @@ impl Studio {
         if !takes_edits || self.document.layer_of_step(step) == Some(target) {
             return;
         }
-        if let Some(moved) = self.document.remove_step(step) {
-            let id = moved.id;
-            if self.document.insert_layer_step(target, moved).is_ok() {
-                self.selected = Row::LayerStep {
-                    layer: target,
-                    step: id,
-                };
-            }
+        if let Ok(row) =
+            self.document
+                .set_step_target(step, None, &crate::studio_model::StepTarget::Own(target))
+        {
+            self.selected = row;
         }
     }
 
@@ -432,6 +698,63 @@ impl Studio {
                 DropPlace::Above
             },
         )
+    }
+
+    /// Where the input step being dragged would go if dropped on the row of
+    /// `target`, a step of `channel`, while the pointer is over that row:
+    /// above it or below it by the half of the row the pointer is over.
+    /// `None` when the drop would be refused or would change nothing.
+    fn input_step_drop(&self, channel: &str, target: Uuid) -> Option<DropPlace> {
+        let (over, lower) = self.drop_lower?;
+        let dragged = self.drop_dragged?;
+        if over != target {
+            return None;
+        }
+        // Above the row is after `target` in the order the steps run.
+        crate::studio_model::input_step_drop_index(&self.document, dragged, channel, target, !lower)
+            .map(|_| {
+                if lower {
+                    DropPlace::Below
+                } else {
+                    DropPlace::Above
+                }
+            })
+    }
+
+    /// The line in the gap above or below a row that marks where a dragged
+    /// row would go, as a child of that row (which must be `relative`).
+    fn drop_line(place: DropPlace) -> gpui::Div {
+        let line = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .h(px(2.0))
+            .rounded_sm()
+            .bg(rgb(DROP_LINE));
+        // In the middle of the gap between two rows.
+        if place == DropPlace::Below {
+            line.bottom(px(-GAP_TO_ROW))
+        } else {
+            line.top(px(-GAP_TO_ROW))
+        }
+    }
+
+    /// Records the row `row` the pointer is over during a drag, as `over`
+    /// gives it: the row, whether the pointer is over its lower half, and
+    /// what is dragged. `None` takes the mark away once the pointer leaves
+    /// the row that has it.
+    fn mark_drop(&mut self, row: Uuid, over: Option<(Uuid, bool, Uuid)>, cx: &mut Context<Self>) {
+        let was = self.drop_lower.zip(self.drop_dragged);
+        let now = match over {
+            Some((id, lower, dragged)) => Some(((id, lower), dragged)),
+            None if self.drop_lower.is_some_and(|(marked, _)| marked == row) => None,
+            None => was,
+        };
+        if now != was {
+            self.drop_lower = now.map(|(row, _)| row);
+            self.drop_dragged = now.map(|(_, dragged)| dragged);
+            cx.notify();
+        }
     }
 
     /// The menu a right click on a layer's row opens, at the pointer: what
@@ -515,7 +838,7 @@ impl Studio {
                 cx,
                 Box::new(move |this| {
                     this.document.ungroup(id);
-                    this.selected = Row::Combined;
+                    this.selected = Row::Final;
                 }),
             ))
             .child(item(
@@ -531,7 +854,7 @@ impl Studio {
                 cx,
                 Box::new(move |this| {
                     this.document.remove_layer(id);
-                    this.selected = Row::Combined;
+                    this.selected = Row::Final;
                 }),
             ))
         };
@@ -556,6 +879,338 @@ impl Studio {
                     gpui::MouseButton::Right,
                     cx.listener(|this, _, _, cx| {
                         this.layer_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
+    }
+
+    /// The menu of a mask's row: its label, and each item's words, id and
+    /// action. `None` for a row that is not a mask's.
+    ///
+    /// A computed mask is duplicated or removed. A mask that layers use is
+    /// not removed from the menu: the item opens the inspector's warning,
+    /// which lists those layers. A layer's mask row switches the layer
+    /// between a computed mask and its inverse, takes the layer out from
+    /// behind its mask, or selects the layer.
+    fn mask_menu(&self, row: &Row) -> Option<(String, Vec<MenuItem>)> {
+        use crate::studio_model::MaskRecord;
+        let mut items: Vec<MenuItem> = Vec::new();
+        match row {
+            Row::Mask(id) => {
+                let id = *id;
+                let mask = self.document.mask(id)?;
+                let used = self.document.layers_using_mask(id).count() > 0;
+                items.push((
+                    "Duplicate".to_string(),
+                    "mask-menu-duplicate",
+                    Box::new(move |this| {
+                        let Some(mut copy) = this.document.mask(id).cloned() else {
+                            return;
+                        };
+                        copy.id = Uuid::new_v4();
+                        copy.name = format!("{} copy", copy.name);
+                        this.selected = Row::Mask(this.document.add_mask(copy));
+                    }),
+                ));
+                items.push((
+                    if used {
+                        "Remove mask…"
+                    } else {
+                        "Remove mask"
+                    }
+                    .to_string(),
+                    "mask-menu-remove",
+                    Box::new(move |this| {
+                        if used {
+                            this.confirm_remove = Some(id);
+                        } else {
+                            this.document.remove_mask(id);
+                            this.selected = Row::Final;
+                        }
+                    }),
+                ));
+                Some((format!("{}: mask menu", mask.name), items))
+            }
+            Row::LayerMask(layer) => {
+                let layer = *layer;
+                let record = self.document.layers().iter().find(|own| own.id == layer)?;
+                if let Some(MaskRecord::Shared { mask, inverted }) = &record.mask {
+                    let (mask, inverted) = (*mask, *inverted);
+                    items.push((
+                        if inverted {
+                            "Use the mask (strong)"
+                        } else {
+                            "Use the inverse (weak)"
+                        }
+                        .to_string(),
+                        "mask-menu-invert",
+                        Box::new(move |this| {
+                            this.document
+                                .set_layer_shared_mask(layer, Some((mask, !inverted)));
+                        }),
+                    ));
+                    items.push((
+                        "Edit mask".to_string(),
+                        "mask-menu-edit",
+                        Box::new(move |this| this.selected = Row::Mask(mask)),
+                    ));
+                }
+                if record.mask.is_some() {
+                    items.push((
+                        "Remove mask".to_string(),
+                        "mask-menu-unmask",
+                        Box::new(move |this| {
+                            if let Some(own) = this.document.layer_mut(layer) {
+                                own.mask = None;
+                            }
+                            this.selected = Row::Layer(layer);
+                        }),
+                    ));
+                }
+                items.push((
+                    "Select layer".to_string(),
+                    "mask-menu-layer",
+                    Box::new(move |this| this.selected = Row::Layer(layer)),
+                ));
+                Some((format!("{}: mask menu", record.name), items))
+            }
+            _ => None,
+        }
+    }
+
+    /// What a right click on a step's or a mask's row does: selects the row and opens
+    /// the row's menu at the pointer.
+    fn opens_step_menu(
+        &self,
+        row: Row,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+            this.select(row.clone());
+            this.layer_menu = None;
+            this.step_menu = Some((row.clone(), event.position));
+            this.refresh_canvas();
+            cx.stop_propagation();
+            cx.notify();
+        })
+    }
+
+    /// The menu a right click on a step's or a mask's row opens, at the
+    /// pointer: what can be done with the step or the mask where it is. A press anywhere else, or
+    /// Escape, closes it.
+    pub(super) fn step_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (row, at) = self.step_menu.clone()?;
+        let item = |label: String,
+                    key: &'static str,
+                    cx: &mut Context<Self>,
+                    action: Box<dyn Fn(&mut Self)>| {
+            div()
+                .id(key)
+                .px_3()
+                .py_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .whitespace_nowrap()
+                .role(gpui::Role::MenuItem)
+                .hover(|item| item.bg(rgb(SELECTED)))
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.step_menu = None;
+                    action(this);
+                    this.refresh_canvas();
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+        };
+        let shell = |label: String| {
+            div()
+                .id("step-menu")
+                .absolute()
+                .left(at.x)
+                .top(at.y)
+                .min_w(px(180.0))
+                .flex()
+                .flex_col()
+                .p_1()
+                .rounded_md()
+                .bg(rgb(PANE))
+                .border_1()
+                .border_color(rgb(CONTROL))
+                .shadow_lg()
+                .role(gpui::Role::Menu)
+                .aria_label(label)
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        };
+        let menu = if let Some((label, items)) = self.mask_menu(&row) {
+            // A mask's row: what can be done with the mask.
+            let mut menu = shell(label);
+            for (label, key, action) in items {
+                menu = menu.child(item(label, key, cx, action));
+            }
+            menu
+        } else {
+            let id = match &row {
+                Row::InputStep { step, .. } | Row::LayerStep { step, .. } => *step,
+                _ => return None,
+            };
+            let (stage, step) = self.document.step(id)?;
+            let (enabled, masked) = (step.enabled, step.mask.is_some());
+            let name = step.kind.name().to_string();
+            let mut menu = shell(format!("{name}: step menu")).child(item(
+                if enabled { "Turn off" } else { "Turn on" }.to_string(),
+                "step-menu-on",
+                cx,
+                Box::new(move |this| {
+                    this.document.set_step_enabled(id, !enabled);
+                }),
+            ));
+            if masked {
+                menu = menu.child(item(
+                    "Remove mask".to_string(),
+                    "step-menu-unmask",
+                    cx,
+                    Box::new(move |this| {
+                        this.document.clear_step_mask(id);
+                    }),
+                ));
+            }
+            // An input's steps move among the input's own, in run order.
+            if let Row::InputStep { channel, .. } = &row {
+                for (label, key, later) in [
+                    ("Move up", "step-menu-later", true),
+                    ("Move down", "step-menu-earlier", false),
+                ] {
+                    let channel = channel.clone();
+                    menu = menu.child(item(
+                        label.to_string(),
+                        key,
+                        cx,
+                        Box::new(move |this| {
+                            crate::studio_model::move_linear_step(
+                                &mut this.document,
+                                id,
+                                &channel,
+                                later,
+                            );
+                        }),
+                    ));
+                }
+            }
+            // Where the step applies: the same choices as the inspector's
+            // Applies to, the one in use left out.
+            let listed_under = match &row {
+                Row::InputStep { channel, .. } => Some(channel.clone()),
+                _ => None,
+            };
+            if let Some(choices) = self.scope_choices(id, listed_under.as_deref()) {
+                for choice in choices.choices.into_iter().filter(|choice| !choice.on) {
+                    let scope = choice.scope;
+                    // "Apply to every input", but "Apply to R only".
+                    let label = match choice.label.split_once(' ') {
+                        Some((first, rest))
+                            if ["All", "Every", "Everything", "Beneath"].contains(&first) =>
+                        {
+                            format!("Apply to {} {rest}", first.to_lowercase())
+                        }
+                        _ => format!("Apply to {}", choice.label),
+                    };
+                    menu = menu.child(item(
+                        label,
+                        choice.id,
+                        cx,
+                        Box::new(move |this| this.choose_scope(id, &scope)),
+                    ));
+                }
+            }
+            let duplicate = {
+                let row = row.clone();
+                move |this: &mut Self| {
+                    let Some((stage, step)) = this.document.step(id) else {
+                        return;
+                    };
+                    let mut copy = step.clone();
+                    copy.id = Uuid::new_v4();
+                    let copied = copy.id;
+                    let done = match &row {
+                        Row::LayerStep { layer, .. } => {
+                            this.document.insert_layer_step(*layer, copy).is_ok()
+                        }
+                        _ => {
+                            let at = this
+                                .document
+                                .stage(stage)
+                                .steps
+                                .iter()
+                                .position(|other| other.id == id)
+                                .map_or(usize::MAX, |at| at + 1);
+                            this.document.insert_step(stage, at, copy).is_ok()
+                        }
+                    };
+                    if done {
+                        this.selected = match &row {
+                            Row::InputStep { channel, .. } => Row::InputStep {
+                                channel: channel.clone(),
+                                step: copied,
+                            },
+                            Row::LayerStep { layer, .. } => Row::LayerStep {
+                                layer: *layer,
+                                step: copied,
+                            },
+                            other => other.clone(),
+                        };
+                    }
+                }
+            };
+            let parent = match &row {
+                Row::InputStep { channel, .. } => Row::Input(channel.clone()),
+                Row::LayerStep { layer, .. } => Row::Layer(*layer),
+                _ => Row::Final,
+            };
+            let _ = stage;
+            menu = menu
+                .child(div().my_1().h(px(1.0)).bg(rgb(CONTROL)))
+                .child(item(
+                    "Duplicate".to_string(),
+                    "step-menu-duplicate",
+                    cx,
+                    Box::new(duplicate),
+                ))
+                .child(item(
+                    "Remove".to_string(),
+                    "step-menu-remove",
+                    cx,
+                    Box::new(move |this| {
+                        this.document.remove_step(id);
+                        this.selected = parent.clone();
+                    }),
+                ));
+            menu
+        };
+        Some(
+            // Over everything: a press anywhere but the menu closes it.
+            div()
+                .id("step-menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.step_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.step_menu = None;
                         cx.stop_propagation();
                         cx.notify();
                     }),
@@ -597,13 +1252,29 @@ impl Studio {
             .into_any_element()
     }
 
-    fn layer_row(&self, index: usize, layer: &LayerRecord, cx: &mut Context<Self>) -> AnyElement {
+    fn layer_row(
+        &self,
+        index: usize,
+        layer: &LayerRecord,
+        updating: &Updating,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // The steps a dragged step must not light this row for.
+        let own_steps: Vec<Uuid> = layer.steps.iter().map(|step| step.id).collect();
+        let takes_steps = !layer.source.is_adjustment();
         let id = layer.id;
         let visible = layer.visible;
         let is_adjustment = layer.source.is_adjustment();
         let is_group = layer.source == LayerSource::Group;
         // The core crate's words, which PSF Guard's web page shows too.
-        let words = crate::studio_model::layer_words(&self.document, layer);
+        let mut words = crate::studio_model::layer_words(&self.document, layer);
+        // A layer whose own work is not done yet, or that is drawn from
+        // one beneath it that is not, says so and is marked: what it shows
+        // is not the document's yet.
+        let pending = updating.of(id);
+        if let Some(why) = pending {
+            words = format!("{words} · {}", why.words());
+        }
         let name = layer.name.clone();
         let label: SharedString = name.clone().into();
         // A member is indented once for each group it is in.
@@ -630,6 +1301,17 @@ impl Studio {
                 row.child(div().w(px(14.0)).text_color(rgb(QUIET)).child("▾"))
             })
             .child(Self::named(name, words))
+            .when_some(pending, |row, why| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_color(rgb(match why {
+                            Pending::Own => UPDATING,
+                            Pending::Beneath => QUIET,
+                        }))
+                        .child("⟳"),
+                )
+            })
             .child(Self::eye(
                 ("layer-shown", index),
                 visible,
@@ -651,23 +1333,18 @@ impl Studio {
             .when(drop == Some(DropPlace::Into), |row| row.bg(rgb(SELECTED)))
             .when_some(
                 drop.filter(|place| *place != DropPlace::Into),
-                |row, place| {
-                    let line = div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .h(px(2.0))
-                        .rounded_sm()
-                        .bg(rgb(DROP_LINE));
-                    // In the middle of the gap between two rows.
-                    row.child(if place == DropPlace::Above {
-                        line.top(px(-GAP_TO_ROW))
-                    } else {
-                        line.bottom(px(-GAP_TO_ROW))
-                    })
-                },
+                |row, place| row.child(Self::drop_line(place)),
             )
-            .drag_over::<DragStep>(|style, _, _, _| style.bg(rgb(SELECTED)))
+            // A step lights the row when dropping it there makes it this
+            // layer's own: not its own step, which would stay where it is,
+            // and not onto an adjustment layer, which takes no steps.
+            .drag_over::<DragStep>(move |style, dragged, _, _| {
+                if takes_steps && !own_steps.contains(&dragged.0) {
+                    style.bg(rgb(SELECTED))
+                } else {
+                    style
+                }
+            })
             // Which half of the row the pointer is over, for the drop and
             // for its mark.
             .on_drag_move(
@@ -677,18 +1354,7 @@ impl Studio {
                         .bounds
                         .contains(&position)
                         .then(|| (id, position.y > event.bounds.center().y, event.drag(cx).0));
-                    let was = this.drop_lower.zip(this.drop_dragged);
-                    let now = match over {
-                        Some((id, lower, dragged)) => Some(((id, lower), dragged)),
-                        // The pointer left this row: its mark goes.
-                        None if this.drop_lower.is_some_and(|(row, _)| row == id) => None,
-                        None => was,
-                    };
-                    if now != was {
-                        this.drop_lower = now.map(|(row, _)| row);
-                        this.drop_dragged = now.map(|(_, dragged)| dragged);
-                        cx.notify();
-                    }
+                    this.mark_drop(id, over, cx);
                 }),
             )
             // A right click opens the row's menu.
@@ -774,7 +1440,6 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = step.id;
-        let enabled = step.enabled;
         let row = Row::LayerStep {
             layer: layer.id,
             step: id,
@@ -782,27 +1447,81 @@ impl Studio {
         let label: SharedString = step.kind.name().to_string().into();
         let draggable = matches!(step.kind, StepKind::Operation { .. });
         let indent = (self.document.ancestors(layer.id).len() + 1) as f32 * CHILD_INDENT;
-        self.tree_row(("layer-step", index), row, indent, cx)
-            .child(Self::child_mark())
-            .child(Self::named(
-                step.kind.name().to_string(),
-                self.step_words(StageKind::Combine, step, format!("{} only", layer.name)),
-            ))
-            .child(Self::switch(
-                ("layer-step-on", index),
-                enabled,
-                ("on", "off"),
-                cx,
-                move |this| {
-                    this.document.set_step_enabled(id, !enabled);
-                },
-            ))
-            .when(draggable, |row| {
-                row.on_drag(DragStep(id), move |_, _, _, cx| {
-                    cx.new(|_| DragLabel(label.clone()))
-                })
+        self.step_row(
+            StepRowAt {
+                key: ("layer-step", index),
+                row,
+                indent,
+                shared: false,
+                controls: true,
+            },
+            step,
+            self.step_words(StageKind::Combine, step, format!("{} only", layer.name)),
+            cx,
+        )
+        .when(draggable, |row| {
+            row.on_drag(DragStep(id), move |_, _, _, cx| {
+                cx.new(|_| DragLabel(label.clone()))
             })
-            .into_any_element()
+        })
+        // Another of this layer's own steps dragged here goes in the gap
+        // above or below this row, by the half of the row the pointer is
+        // over; a line marks the gap.
+        .relative()
+        .when_some(self.layer_step_drop(id), |row, place| {
+            row.child(Self::drop_line(place))
+        })
+        .on_drag_move(
+            cx.listener(move |this, event: &DragMoveEvent<DragStep>, _, cx| {
+                let position = event.event.position;
+                let over = event
+                    .bounds
+                    .contains(&position)
+                    .then(|| (id, position.y > event.bounds.center().y, event.drag(cx).0));
+                this.mark_drop(id, over, cx);
+            }),
+        )
+        .on_drop(cx.listener(move |this, dragged: &DragStep, _, cx| {
+            // Below the row is before `id` in the order the steps run.
+            let after = !this
+                .drop_lower
+                .take()
+                .is_some_and(|(over, lower)| over == id && lower);
+            this.drop_dragged = None;
+            if this.document.move_layer_step_beside(dragged.0, id, after) {
+                if let Some(layer) = this.document.layer_of_step(dragged.0) {
+                    this.selected = Row::LayerStep {
+                        layer,
+                        step: dragged.0,
+                    };
+                }
+                this.refresh_canvas();
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
+    /// Where the layer's own step being dragged would go if dropped on the
+    /// row of `target`, another own step of the same layer, while the
+    /// pointer is over that row: above it or below it. `None` when the drop
+    /// would be refused or would change nothing.
+    fn layer_step_drop(&self, target: Uuid) -> Option<DropPlace> {
+        let (over, lower) = self.drop_lower?;
+        let dragged = self.drop_dragged?;
+        if over != target {
+            return None;
+        }
+        // Above the row is after `target` in the order the steps run.
+        self.document
+            .layer_step_drop_index(dragged, target, !lower)
+            .map(|_| {
+                if lower {
+                    DropPlace::Below
+                } else {
+                    DropPlace::Above
+                }
+            })
     }
 
     /// The gaps beneath the layer at `index`, where a dragged row can be
@@ -846,19 +1565,26 @@ impl Studio {
         // The layer whose rows are being drawn: the gaps beneath it follow
         // its last own edit.
         let mut open: Option<usize> = None;
+        let updating = self.layers_updating();
+        // The shadows of the steps of a group of inputs that are drawn on
+        // the group of layers whose rows are being drawn. They run before
+        // the group's own edits, so they follow them.
+        let mut shadows: Vec<AnyElement> = Vec::new();
         for listed in rows
             .iter()
             .filter(|listed| listed.section == TreeSection::Layers)
         {
             match &listed.row {
                 Row::Layer(id) => {
+                    drawn.append(&mut shadows);
                     if let Some(above) = open.take() {
                         drawn.extend(self.slots_beneath(above, cx));
                     }
                     let Some(index) = layers.iter().position(|layer| layer.id == *id) else {
                         continue;
                     };
-                    drawn.push(self.layer_row(index, &layers[index], cx));
+                    drawn.push(self.layer_row(index, &layers[index], &updating, cx));
+                    shadows = self.combined_step_shadows(index, &layers[index], cx);
                     open = Some(index);
                 }
                 Row::LayerStep { layer, step } => {
@@ -882,10 +1608,127 @@ impl Studio {
                 _ => {}
             }
         }
+        drawn.append(&mut shadows);
         if let Some(above) = open {
             drawn.extend(self.slots_beneath(above, cx));
         }
         drawn
+    }
+
+    /// The layers that do not show the document yet: those with work of
+    /// their own still to do, and those drawn from one of them.
+    ///
+    /// A layer's own work is a tool on it that has not run on what it reads
+    /// now, an input it shows whose steps the picture has not been prepared
+    /// with, or a plane worked out from the whole image that is not done,
+    /// such as its stars stretched. The layers that read it follow up the
+    /// stack: the groups it is in, and each adjustment or tool layer above
+    /// it that changes what is beneath.
+    fn layers_updating(&self) -> Updating {
+        use psf_studio_scene::late_tools::LateOn;
+        let layers = self.document.layers();
+        let mut own: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+        for late in self.late_to_run() {
+            match late.on {
+                LateOn::Layer(layer) | LateOn::Beneath(layer) => {
+                    own.insert(layer);
+                }
+            }
+        }
+        // The inputs to prepare again, and the bands of the planes not
+        // worked out yet.
+        let mut bands: Vec<String> = self.inputs_to_run();
+        for key in self.scene_planes().missing.iter().cloned() {
+            if self.derive_failed(&key) {
+                continue;
+            }
+            // A plane of stars is read by the layers that show those
+            // stars; the inputs it is worked out with are listed first.
+            let names = key
+                .bands
+                .iter()
+                .filter_map(|band| self.band_info.names.get(*band));
+            let (stars, others): (Vec<&String>, Vec<&String>) =
+                names.partition(|name| name.is_stars());
+            let read = if stars.is_empty() { others } else { stars };
+            bands.extend(read.into_iter().cloned());
+        }
+        for layer in layers {
+            if let LayerSource::Band { band } = &layer.source
+                && bands
+                    .iter()
+                    .any(|other| other == band || other == band.stack())
+            {
+                own.insert(layer.id);
+            }
+        }
+        let mut beneath = std::collections::HashSet::new();
+        for (at, layer) in layers.iter().enumerate() {
+            if !own.contains(&layer.id) {
+                continue;
+            }
+            let around = self.document.ancestors(layer.id);
+            beneath.extend(around.iter().copied());
+            for above in &layers[at + 1..] {
+                let reads_it = above.source.is_adjustment()
+                    && above.group.is_none_or(|group| around.contains(&group));
+                if reads_it {
+                    beneath.insert(above.id);
+                }
+            }
+        }
+        Updating { own, beneath }
+    }
+
+    /// A shadow row for each adjustment of a group of inputs that is drawn
+    /// on the group of layers `layer`, on what its members make together
+    /// ([`crate::studio_model::Document::combined_steps_on`]). The step
+    /// itself is a step of the inputs, listed under each of them; the
+    /// shadow shows where it takes effect. A click selects the step under
+    /// its first input, where its settings are.
+    fn combined_step_shadows(
+        &self,
+        index: usize,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if layer.source != LayerSource::Group {
+            return Vec::new();
+        }
+        let indent = (self.document.ancestors(layer.id).len() + 1) as f32 * CHILD_INDENT;
+        self.document
+            .combined_steps_on(layer.id)
+            .into_iter()
+            .rev()
+            .enumerate()
+            .map(|(at, (step, channel))| {
+                let row = Row::InputStep {
+                    channel,
+                    step: step.id,
+                };
+                // "R stars, G stars, B stars", from "All of R stars, ...".
+                let inputs = step.band.as_deref().map_or(String::new(), |band| {
+                    let label = self.document.target_label(
+                        &crate::studio_model::StepTarget::InputGroup(band.to_string()),
+                        false,
+                    );
+                    label.trim_start_matches("All of ").to_string()
+                });
+                self.step_row(
+                    StepRowAt {
+                        key: ("combined-shadow", index * 64 + at),
+                        row,
+                        indent,
+                        shared: true,
+                        controls: false,
+                    },
+                    step,
+                    format!("applied here · step of {inputs}"),
+                    cx,
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     /// The document's masks, each a row of its own, between the layers
@@ -902,10 +1745,66 @@ impl Studio {
             .collect();
         let masks = self.document.masks();
         let limited = crate::studio_model::layer_masks(&self.document);
-        if listed.is_empty() {
-            return Vec::new();
-        }
-        let mut rows = vec![Self::heading("Masks").into_any_element()];
+        // The heading has New mask beside it, so a mask can be made before
+        // any layer has one. A new mask reads the picture's first input;
+        // its pixel math, in the inspector, changes that.
+        let first_input = self.document.inputs().into_iter().next();
+        let mut rows = vec![div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(Self::heading("Masks"))
+            .children(first_input.map(|input| {
+                Self::act("New mask", "mask-new", false, cx, move |this| {
+                    let mask = this
+                        .document
+                        .add_mask(crate::studio_model::SharedMask::new(vec![input.clone()]));
+                    this.selected = Row::Mask(mask);
+                })
+                .tooltip(super::top_bar::tip(
+                    "New mask",
+                    "Adds a computed mask that no layer uses yet, and selects it. Edit its pixel math in the inspector, then select a layer and choose the mask under Mask, Computed from inputs. To add a mask for one layer directly, select the layer and click New mask for this layer.",
+                ))
+            }))
+            .into_any_element()];
+        // A layer's mask row, at `indent`, with `words` after its name.
+        let layer_row = |index: usize,
+                         mask: &crate::studio_model::LayerMask,
+                         indent: f32,
+                         words: String,
+                         cx: &mut Context<Self>| {
+            // A clipped layer is marked as the stack marks a row that
+            // belongs to the row beneath it.
+            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
+            self.tree_row(
+                ("layer-mask", index),
+                Row::LayerMask(mask.layer),
+                indent,
+                cx,
+            )
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                self.opens_step_menu(Row::LayerMask(mask.layer), cx),
+            )
+            .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
+            .child(Self::named(mask.title(), words))
+            .into_any_element()
+        };
+        // The computed mask each layer is behind, and whether the layer
+        // uses its inverse.
+        let uses = |layer: Uuid| {
+            self.document
+                .layers()
+                .iter()
+                .find(|other| other.id == layer)
+                .and_then(|other| match &other.mask {
+                    Some(crate::studio_model::MaskRecord::Shared { mask, inverted }) => {
+                        Some((*mask, *inverted))
+                    }
+                    _ => None,
+                })
+        };
+        let mut nested: Vec<usize> = Vec::new();
         for (index, mask) in masks.iter().enumerate() {
             if !listed.contains(&&Row::Mask(mask.id)) {
                 continue;
@@ -919,24 +1818,37 @@ impl Studio {
             }
             rows.push(
                 self.tree_row(("mask", index), Row::Mask(mask.id), 0.0, cx)
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        self.opens_step_menu(Row::Mask(mask.id), cx),
+                    )
                     .child(div().w(px(14.0)).text_color(rgb(QUIET)).child("◑"))
                     .child(Self::named(mask.name.clone(), words.join(" · ")))
                     .into_any_element(),
             );
+            // The layers behind this mask, under it: each is this mask or
+            // its inverse, not a mask of its own.
+            for (at, layer_mask) in limited.iter().enumerate() {
+                let Some((used, inverted)) = uses(layer_mask.layer) else {
+                    continue;
+                };
+                if used != mask.id || !listed.contains(&&Row::LayerMask(layer_mask.layer)) {
+                    continue;
+                }
+                nested.push(at);
+                let words = if inverted {
+                    "uses the inverse (weak)"
+                } else {
+                    "uses the mask (strong)"
+                };
+                rows.push(layer_row(at, layer_mask, 14.0, words.to_string(), cx));
+            }
         }
         for (index, mask) in limited.iter().enumerate() {
-            if !listed.contains(&&Row::LayerMask(mask.layer)) {
+            if nested.contains(&index) || !listed.contains(&&Row::LayerMask(mask.layer)) {
                 continue;
             }
-            // A clipped layer is marked as the stack marks a row that
-            // belongs to the row beneath it.
-            let mark = if mask.clip.is_some() { "↳" } else { "◐" };
-            rows.push(
-                self.tree_row(("layer-mask", index), Row::LayerMask(mask.layer), 0.0, cx)
-                    .child(div().w(px(14.0)).text_color(rgb(QUIET)).child(mark))
-                    .child(Self::named(mask.title(), mask.made_of().join(" · ")))
-                    .into_any_element(),
-            );
+            rows.push(layer_row(index, mask, 0.0, mask.made_of().join(" · "), cx));
         }
         rows
     }
@@ -969,66 +1881,387 @@ impl Studio {
             }))
     }
 
-    /// The rows of the final picture, as `rows` lists them: the final
-    /// picture, the steps on the combined picture with the last to run on
-    /// top, and the layers combined.
+    /// What can be added to the selected input of a section, beside the
+    /// section's heading: an adjustment after its stretch, and, for an
+    /// input of stacks, a tool or a step before it. The stars and lines a
+    /// tool took out take adjustments and a stretch only: their samples are
+    /// made by the tool. With no input of the section selected, a note says
+    /// to select one.
+    fn input_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
+        let row = self.input_step_add_row(section, cx);
+        if section != TreeSection::Inputs {
+            return row;
+        }
+        // A new input, beside what is added to the selected one.
+        div().flex().flex_col().gap_1().child(row).child(
+            div().flex().child(
+                Self::button("Add input from a file…", "inputs-add-file", false)
+                    .tooltip(super::top_bar::tip(
+                        "Add input from a file",
+                        "Adds a stack file to the picture as a new input. Its channel is read from the file's FILTER header or its name, such as M42_Ha.fits. The picture is prepared again with it, and keeps its layers and steps.",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pick_input_file(cx);
+                        cx.stop_propagation();
+                    })),
+            ),
+        )
+    }
+
+    fn input_step_add_row(&self, section: TreeSection, cx: &mut Context<Self>) -> gpui::Div {
+        let stars = section == TreeSection::Stars;
+        // A group's row adds to the group's first input, which offers the
+        // group's choices too.
+        let channel = self
+            .selected
+            .input()
+            .or(match &self.selected {
+                Row::InputGroup { first, .. } => Some(first.as_str()),
+                _ => None,
+            })
+            .filter(|channel| !channel.is_stack() == stars)
+            .map(str::to_string);
+        let key = if stars { "stars" } else { "inputs" };
+        let Some(channel) = channel else {
+            return div().children(Self::help(if stars {
+                "Select stars or lines to add a step to them."
+            } else {
+                "Select an input to add a step to it."
+            }));
+        };
+        let label = channel_label(&channel);
+        let mut adjustments: Vec<super::widgets::Pick> = input_adjustments()
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                let (name, channel) = (*name, channel.clone());
+                Self::pick(
+                    name,
+                    (SharedString::from(format!("{key}-add-adjustment")), index),
+                    false,
+                    cx,
+                    move |this| {
+                        this.add_input_adjustment(&channel, name);
+                    },
+                )
+            })
+            .collect();
+        // An input of a color group, or the stars of one, can take one for
+        // the whole group, which each of its inputs lists.
+        if let Some((group, members)) = crate::studio_model::input_group_of(&channel) {
+            let channels = self.document.channels();
+            let together = members
+                .iter()
+                .filter(|member| channels.contains(member))
+                .map(|member| channel_label(member))
+                .collect::<Vec<_>>()
+                .join(", ");
+            for (index, name) in input_adjustments().iter().enumerate() {
+                let (name, channel, group) = (*name, channel.clone(), group.clone());
+                adjustments.push(Self::pick(
+                    format!("{name} on all of {together}"),
+                    (
+                        SharedString::from(format!("{key}-add-group-adjustment")),
+                        index,
+                    ),
+                    false,
+                    cx,
+                    move |this| this.add_group_adjustment(&group, &channel, name),
+                ));
+            }
+        }
+        let tools = {
+            let channel = channel.clone();
+            Self::tool_picks(
+                if stars {
+                    "stars-add-tool"
+                } else {
+                    "inputs-add-tool"
+                },
+                cx,
+                move |this, step| this.add_input_tool(&channel, step),
+            )
+        };
+        // A line with its continuum subtracted is made after the tools run,
+        // from its input's last state: tools go on that input.
+        let takes_tools = !channel.is_line();
+        let mut steps = vec![{
+            let channel = channel.clone();
+            Self::pick(
+                "Stretch",
+                (SharedString::from(format!("{key}-add-step")), 0),
+                false,
+                cx,
+                move |this| {
+                    this.add_input_stretch(&channel);
+                },
+            )
+        }];
+        if takes_tools {
+            let channel = channel.clone();
+            steps.push(Self::pick(
+                "Deconvolution",
+                (SharedString::from(format!("{key}-add-step")), 1),
+                false,
+                cx,
+                move |this| this.add_deconvolution(&channel),
+            ));
+        }
+        // A group of stacks takes a Linear fit, once.
+        let channels = self.document.channels();
+        let fits =
+            crate::studio_model::nesting_group(&self.document, &channel).filter(|(group, _)| {
+                crate::studio_model::fit_reference(group, &channels).is_some()
+                    && !self
+                        .document
+                        .stage(StageKind::Linear)
+                        .steps
+                        .iter()
+                        .any(|step| {
+                            step.kind.name() == crate::studio_model::flow_operations::LINEAR_FIT
+                                && step.band.as_deref() == Some(group.as_str())
+                        })
+            });
+        if let Some((group, members)) = fits {
+            let together = members
+                .iter()
+                .map(|member| channel_label(member))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let channel = channel.clone();
+            steps.push(Self::pick(
+                format!("Linear fit of {together}"),
+                (SharedString::from(format!("{key}-add-step")), 2),
+                false,
+                cx,
+                move |this| {
+                    this.add_step_to(
+                        crate::studio_model::StepTarget::InputGroup(group.clone()),
+                        super::panes::operation(
+                            crate::studio_model::flow_operations::LINEAR_FIT,
+                            crate::image_steps::Accepts::Linear,
+                        ),
+                        crate::studio_model::InHand::input(&channel),
+                    )
+                },
+            ));
+        }
+        let adjustment_menu = format!("{key}-add-adjustment");
+        let tool_menu = format!("{key}-add-tool");
+        let step_menu = format!("{key}-add-step");
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(Self::note(format!("Add to {label}")))
+                    .child(self.menu_head(
+                        &adjustment_menu,
+                        "Adjustment",
+                        "Add adjustment",
+                        "Adds an adjustment after the input's stretch: it changes the input wherever it is shown, before each layer's own steps.",
+                        false,
+                        cx,
+                    ))
+                    .when(takes_tools, |row| {
+                        row.child(self.menu_head(
+                            &tool_menu,
+                            "Tool",
+                            "Add tool",
+                            "Adds a processing tool to the input: it runs on the input as its earlier steps leave it, when the picture is prepared.",
+                            false,
+                            cx,
+                        ))
+                    })
+                    .child(self.menu_head(
+                        &step_menu,
+                        "Step",
+                        "Add step",
+                        if takes_tools {
+                            "Adds a Stretch after the input's stretches, or a Deconvolution before its tools."
+                        } else {
+                            "Adds a Stretch of its own."
+                        },
+                        false,
+                        cx,
+                    )),
+            )
+            .children(self.menu_picks(&adjustment_menu, adjustments))
+            .children(takes_tools.then(|| self.menu_picks(&tool_menu, tools)).flatten())
+            .children(self.menu_picks(&step_menu, steps))
+    }
+
+    /// Asks for a stack file, then adds it to the picture as a new input.
+    fn pick_input_file(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Add input".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(files))) = picked.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(file) = files.into_iter().next() {
+                    this.add_input_file(file);
+                    this.refresh_canvas();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Adds the stack `file` to the open picture as a new input: its
+    /// channel is read from its FILTER header or its name, the document
+    /// gets the input with a stretch, and the picture is prepared again
+    /// with the file among its stacks. The picture keeps its layers and
+    /// steps; the new input is shown once a layer is given it. Returns
+    /// whether the run that prepares the picture started.
+    pub(super) fn add_input_file(&mut self, file: std::path::PathBuf) -> bool {
+        use psf_studio_core::prepare::{channel_of_file, osc_origins, picture_files};
+        let Some(store) = self.store_path().map(std::path::Path::to_path_buf) else {
+            self.say("Not added: no picture is open");
+            return false;
+        };
+        let folder = psf_studio_core::tools::host::sources_folder(&store);
+        let Some(mut files) = picture_files(&folder) else {
+            self.say("Not added: this picture's stacks come from a PSF Guard server. Add the stack to the target's build in PSF Guard, then open the target again.");
+            return false;
+        };
+        if self.is_running() {
+            self.say("Not added: wait for the run under way to end, then add the input");
+            return false;
+        }
+        // A stack of three planes is one-shot color.
+        if psf_studio_core::osc::planes(&file).is_ok_and(|planes| planes == 3) {
+            self.say("Not added: a one-shot-color stack is several channels. Open it as a picture of its own.");
+            return false;
+        }
+        let role = match channel_of_file(&file) {
+            Ok(role) => role,
+            Err(why) => {
+                self.say(&format!(
+                    "Not added: {why:#}. Rename the file to end in its filter, such as M42_Ha.fits, or set its FILTER header."
+                ));
+                return false;
+            }
+        };
+        let Ok(channel) = psf_studio_core::color::role_name(role) else {
+            self.say("Not added: the file's filter is not one a picture takes");
+            return false;
+        };
+        if self.document.channels().contains(&channel) {
+            self.say(&format!(
+                "Not added: the picture already has a {} input",
+                channel_label(&channel)
+            ));
+            return false;
+        }
+        let source = StepRecord::new(StepKind::Operation {
+            operation: crate::studio_model::flow_operations::CHANNEL_STACK.to_string(),
+            accepts: crate::image_steps::Accepts::Linear,
+            settings: serde_json::json!({}),
+        })
+        .for_band(&channel);
+        if let Err(why) = self
+            .document
+            .insert_step(StageKind::Sources, usize::MAX, source)
+        {
+            self.say(&format!("Not added: {why}"));
+            return false;
+        }
+        self.add_input_stretch(&channel);
+        self.selected = Row::Input(channel);
+        // The run reads the document from its file.
+        if let Err(why) = self.save_document_now() {
+            self.say(&format!("Not added: the picture was not saved: {why}"));
+            return false;
+        }
+        files.push(file);
+        // The picture's one-shot-color stacks keep their modes.
+        let modes: std::collections::BTreeMap<_, _> = osc_origins(&folder)
+            .into_iter()
+            .map(|origin| (origin.file, origin.split.mode))
+            .collect();
+        let splits = files
+            .iter()
+            .map(|file| super::open::split_of_file(file, &modes))
+            .collect();
+        let name = store
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.prepare_files_here(&name, files, splits)
+    }
+
+    /// Gives the input `channel` the adjustment `name` after its last
+    /// Stretch-stage step, and selects it.
+    fn add_input_adjustment(&mut self, channel: &str, name: &str) {
+        let step = super::panes::operation(name, crate::image_steps::Accepts::Display);
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
+    }
+
+    /// Gives the color group `group` the adjustment `name` after the
+    /// Stretch-stage steps of `channel`, one of its inputs, and selects it
+    /// under that input. Each input of the group lists it.
+    fn add_group_adjustment(&mut self, group: &str, channel: &str, name: &str) {
+        let step = super::panes::operation(name, crate::image_steps::Accepts::Display);
+        self.add_step_to(
+            crate::studio_model::StepTarget::InputGroup(group.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
+    }
+
+    /// Gives the input `channel` a Stretch step after its others, and
+    /// selects it.
+    fn add_input_stretch(&mut self, channel: &str) {
+        let step = super::panes::stretch_step(&self.document, Some(channel));
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
+    }
+
+    /// Gives the input `channel` the tool `step`, where a new tool of its
+    /// kind goes among the input's Linear steps, and selects it.
+    fn add_input_tool(&mut self, channel: &str, step: StepRecord) {
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
+    }
+
+    /// The rows of the final picture, as `rows` lists them.
     fn picture_rows(&self, rows: &[TreeRow], cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let finish = &self.document.stage(StageKind::Finish).steps;
         let mut drawn = Vec::new();
         for listed in rows
             .iter()
             .filter(|listed| listed.section == TreeSection::Picture)
         {
-            match &listed.row {
-                Row::Final => drawn.push(
+            if listed.row == Row::Final {
+                drawn.push(
                     self.tree_row("final", Row::Final, 0.0, cx)
                         .child(Self::named(
                             Row::Final.name(&self.document).unwrap_or_default(),
                             Row::Final.words(&self.document),
                         ))
                         .into_any_element(),
-                ),
-                // Steps on the picture are adjustment layers; a document
-                // from before them may still have Finish steps.
-                Row::Finish(id) => {
-                    let Some(index) = finish.iter().position(|step| step.id == *id) else {
-                        continue;
-                    };
-                    let step = &finish[index];
-                    let (id, enabled) = (step.id, step.enabled);
-                    drawn.push(
-                        self.tree_row(("finish", index), Row::Finish(id), CHILD_INDENT, cx)
-                            .child(Self::child_mark())
-                            .child(Self::named(
-                                step.kind.name().to_string(),
-                                self.step_words(
-                                    StageKind::Finish,
-                                    step,
-                                    "the whole picture".to_string(),
-                                ),
-                            ))
-                            .child(Self::switch(
-                                ("finish-on", index),
-                                enabled,
-                                ("on", "off"),
-                                cx,
-                                move |this| {
-                                    this.document.set_step_enabled(id, !enabled);
-                                },
-                            ))
-                            .into_any_element(),
-                    );
-                    drawn.extend(self.stars_row(step, 2.0 * CHILD_INDENT, index, cx));
-                }
-                Row::Combined => drawn.push(
-                    self.tree_row("combined", Row::Combined, 0.0, cx)
-                        .child(Self::named(
-                            Row::Combined.name(&self.document).unwrap_or_default(),
-                            Row::Combined.words(&self.document),
-                        ))
-                        .into_any_element(),
-                ),
-                _ => {}
+                );
             }
         }
         drawn
@@ -1061,16 +2294,15 @@ impl Studio {
             // The stars and lines are taken out of the inputs, so they are
             // listed above them.
             .when(
-                self.document.channels().iter().any(|c| c.contains('@')),
+                self.document.channels().iter().any(|c| !c.is_stack()),
                 |tree| {
-                    tree.child(self.stars_head(cx)).children(self.input_rows(
-                        &rows,
-                        TreeSection::Stars,
-                        cx,
-                    ))
+                    tree.child(self.stars_head(cx))
+                        .child(self.input_add_row(TreeSection::Stars, cx))
+                        .children(self.input_rows(&rows, TreeSection::Stars, cx))
                 },
             )
             .child(Self::heading("Inputs"))
+            .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
@@ -1089,7 +2321,7 @@ impl Studio {
                 div()
                     .flex_none()
                     .px_3()
-                    .py_2()
+                    .py_1()
                     .border_t_1()
                     .border_color(rgb(CONTROL))
                     .child(self.setup_row(cx)),
@@ -1135,6 +2367,16 @@ impl Studio {
     }
 }
 
+/// `base` moved `share` of the way toward `toward`, channel by channel.
+fn mix_color(base: u32, toward: u32, share: f32) -> u32 {
+    let channel = |color: u32, shift: u32| ((color >> shift) & 0xff) as f32;
+    [16, 8, 0].iter().fold(0, |mixed, shift| {
+        let from = channel(base, *shift);
+        let value = from + (channel(toward, *shift) - from) * share;
+        mixed | ((value.round().clamp(0.0, 255.0) as u32) << shift)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1167,7 +2409,7 @@ mod tests {
         let document = document(&["ha", "oiii", "sii", "ha@stars"]);
         // The tree as a window first shows it: nothing opened or folded.
         let rows = on_screen(&document, &Row::Final, &TreeFolds::default());
-        let mut expected = vec![Row::Final, Row::Combined];
+        let mut expected = vec![Row::Final];
         // The layer drawn last is listed first.
         expected.extend(
             document
@@ -1183,7 +2425,12 @@ mod tests {
         );
         // The stars' part starts open, above the inputs it is taken from.
         expected.push(Row::Input("ha@stars".to_string()));
-        expected.extend(["ha", "oiii", "sii"].map(|input| Row::Input(input.to_string())));
+        // Ha, OIII and SII are nested under the lines' group, in its order.
+        expected.push(Row::InputGroup {
+            band: "lines".to_string(),
+            first: "sii".to_string(),
+        });
+        expected.extend(["sii", "ha", "oiii"].map(|input| Row::Input(input.to_string())));
         assert_eq!(rows, expected);
         // Setup is not one of the rows: it is fixed at the foot of the pane.
         assert_eq!(stack_words("ha"), "as stacked, before any step");
@@ -1253,8 +2500,7 @@ mod tests {
         // A step on the picture is a layer on top of every layer.
         let added = document.add_picture_step(operation("Curves"));
         let rows = on_screen(&document, &Row::Final, &folds);
-        let combined = rows.iter().position(|row| *row == Row::Combined).unwrap();
-        assert_eq!(rows[combined + 1], Row::Layer(added));
+        assert_eq!(rows[..2], [Row::Final, Row::Layer(added)]);
 
         // A second Stretch of an input runs after its first, so it is
         // listed right under the input's row.

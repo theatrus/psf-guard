@@ -21,7 +21,7 @@
 /// PSF Guard's server keys a rendered picture by it, with
 /// `seiza_compose::OUTPUT_VERSION`, so a release that changes a picture's
 /// pixels here renders the picture again. Raise it with any such change.
-pub const SCENE_VERSION: &str = "1";
+pub const SCENE_VERSION: &str = "2";
 
 // The document model, under the names the modules here were written with.
 use psf_studio_core::{image_steps, studio as studio_model};
@@ -43,6 +43,7 @@ pub mod file_layers;
 /// image it takes and the result it leaves beside the store.
 pub mod late_tools;
 /// The Multiscale HDR and HDR to SDR steps' settings.
+pub mod math_range;
 pub mod multiscale_step;
 /// The output stretches of the combined picture.
 pub mod output_stretch;

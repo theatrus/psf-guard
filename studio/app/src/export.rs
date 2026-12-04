@@ -53,6 +53,8 @@ pub(super) struct ExportRun {
     /// open by the time it ends, the file is kept but nothing is recorded
     /// in the open picture's document.
     picture: super::tools::PictureId,
+    /// When the export started, for the time the top bar shows.
+    started: std::time::Instant,
 }
 
 impl ExportRun {
@@ -63,6 +65,16 @@ impl ExportRun {
     /// Whether the export has ended.
     pub(super) fn ended(&self) -> bool {
         self.done.lock().map_or(true, |done| done.is_some())
+    }
+
+    /// The share of the picture rendered, from 0 to 1.
+    pub(super) fn share(&self) -> f32 {
+        self.progress.load(Ordering::Relaxed) as f32 / 1000.0
+    }
+
+    /// How long the export has run.
+    pub(super) fn elapsed(&self) -> std::time::Duration {
+        self.started.elapsed()
     }
 }
 
@@ -192,6 +204,7 @@ impl Studio {
             preview,
             of_final,
             picture: self.picture_id(),
+            started: std::time::Instant::now(),
         });
         self.export = Some(run.clone());
         self.tell_export(&format!("Exporting {}…", file_name(&path)));

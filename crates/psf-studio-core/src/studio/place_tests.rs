@@ -342,6 +342,8 @@ fn before_a_layer_is_the_stack_beneath_it() {
 fn splits_choose_their_panes_from_the_selection() {
     let document = document(&["red", "green", "blue"]);
     let green = Row::Input("green".to_string()).place(false);
+    // The final picture alone, whichever row is selected.
+    assert_eq!(panes(Split::Final, &green, &document), [Place::Final]);
     assert_eq!(
         panes(Split::One, &green, &document),
         std::slice::from_ref(&green)
@@ -1276,7 +1278,7 @@ fn every_layer_a_mask_limits_has_a_row_named_for_what_limits_it() {
     );
     assert_eq!(
         clipped.legend(),
-        format!("{bottom} has no mask, so {top} applies everywhere")
+        Some(format!("{bottom} has no mask, so {top} applies everywhere"))
     );
     // The middle layer is clipped to it as well, and its own mask still
     // limits it: its row does not say it applies everywhere.
@@ -1285,12 +1287,12 @@ fn every_layer_a_mask_limits_has_a_row_named_for_what_limits_it() {
         own.made_of()[1],
         format!("{bottom} has no mask, so the clip limits {middle} no further")
     );
-    assert_eq!(own.legend(), "white is where it applies");
+    assert_eq!(own.legend(), None);
     // Clipped to a hidden layer, it does not show at all.
     document.layer_mut(ids[0]).unwrap().visible = false;
     assert_eq!(
         LayerMask::of(&document, ids[2]).unwrap().legend(),
-        format!("{bottom} is hidden, so {top} does not show")
+        Some(format!("{bottom} is hidden, so {top} does not show"))
     );
     assert_eq!(
         LayerMask::of(&document, ids[2]).unwrap().made_of(),
@@ -1360,7 +1362,7 @@ fn a_layers_mask_is_a_row_with_a_place_of_its_own() {
     let label = place.label(&document);
     assert!(label.starts_with("Mask: "), "{label}");
     assert!(label.contains("clipped to"), "{label}");
-    assert!(label.ends_with("white is where it applies"), "{label}");
+    assert!(!label.contains("white"), "{label}");
     // A layer that nothing limits says so.
     assert!(Place::LayerMask(ids[2])
         .label(&document)
@@ -1388,9 +1390,7 @@ fn a_place_whose_row_is_gone_is_told_apart() {
         settings: serde_json::json!({}),
     });
     let finish_id = finish.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, finish)
-        .unwrap();
+    let finish_layer = document.add_picture_step(finish);
     let folds = TreeFolds {
         open_inputs: document.channels().into_iter().collect(),
         stars_folded: false,
@@ -1406,9 +1406,11 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     let ha = || "ha".to_string();
     let an_input_step = input_steps(&document, "ha")[0].id;
     let gone = [
-        Place::Finish(nowhere),
-        // A step of an input is not a step on the picture.
-        Place::Finish(an_input_step),
+        // A step of an input is not one of a layer's own.
+        Place::LayerEdit {
+            layer,
+            after: Some(an_input_step),
+        },
         Place::Input {
             channel: ha(),
             after: Some(nowhere),
@@ -1447,7 +1449,10 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     }
     // The same places of what the document has.
     for place in [
-        Place::Finish(finish_id),
+        Place::Layer {
+            layer: finish_layer,
+            alone: false,
+        },
         Place::LayerEdit {
             layer,
             after: Some(own_id),
@@ -1459,30 +1464,95 @@ fn a_place_whose_row_is_gone_is_told_apart() {
     ] {
         assert_eq!(place.gone(&document), None, "{place:?}");
     }
-    // A step on the picture that a layer holds has no place among the
-    // Finish steps: a view up to it would apply every step.
-    let on_a_layer = StepRecord::new(StepKind::Operation {
-        operation: "Curves".to_string(),
+    // Once the step's layer is removed its place is gone.
+    document.remove_layer(finish_layer);
+    assert!(Place::Layer {
+        layer: finish_layer,
+        alone: false
+    }
+    .gone(&document)
+    .is_some());
+}
+
+/// An adjustment moves between one layer, a group, the layers beneath it
+/// in a group and every layer beneath it in the stack, and keeps its id
+/// and settings on the way.
+#[test]
+fn an_adjustment_applies_to_a_layer_a_group_or_the_stack() {
+    let (mut document, [blue, _, red], inner, outer) = nested_groups();
+    let step = StepRecord::new(StepKind::Operation {
+        operation: "Exposure".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: serde_json::json!({ "amount": 0.7 }),
+    });
+    let id = step.id;
+    document.insert_layer_step(blue, step).unwrap();
+    assert_eq!(document.step_scope(id), Some(StepScope::Own(blue)));
+    let at = |document: &Document, id: Uuid| {
+        document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == id)
+            .unwrap()
+    };
+
+    // All of S: S's own step.
+    assert_eq!(
+        document.set_step_scope(id, StepScope::Own(inner)).unwrap(),
+        inner
+    );
+    assert_eq!(document.step_scope(id), Some(StepScope::Own(inner)));
+    assert!(document.layers()[at(&document, blue)].steps.is_empty());
+
+    // The layers beneath it in S: a layer at the top of S's members.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(Some(inner)))
+        .unwrap();
+    assert_eq!(
+        document.step_scope(id),
+        Some(StepScope::Beneath(Some(inner)))
+    );
+    assert_eq!(document.ancestors(holder), [outer, inner]);
+    assert_eq!(at(&document, holder) + 1, at(&document, inner));
+
+    // The layers beneath it in G: at the top of G's members.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(Some(outer)))
+        .unwrap();
+    assert_eq!(document.ancestors(holder), [outer]);
+    assert_eq!(at(&document, holder) + 1, at(&document, outer));
+
+    // Every layer beneath it: out of the groups, right above G.
+    let holder = document
+        .set_step_scope(id, StepScope::Beneath(None))
+        .unwrap();
+    assert_eq!(document.step_scope(id), Some(StepScope::Beneath(None)));
+    assert!(document.ancestors(holder).is_empty());
+    assert_eq!(at(&document, holder), at(&document, outer) + 1);
+    assert!(at(&document, holder) < at(&document, red));
+
+    // Red alone, with the same id and settings.
+    assert_eq!(
+        document.set_step_scope(id, StepScope::Own(red)).unwrap(),
+        red
+    );
+    let (_, own) = document.step(id).unwrap();
+    assert!(matches!(&own.kind, StepKind::Operation { settings, .. } if settings["amount"] == 0.7));
+    assert_eq!(document.layers().len(), 5);
+
+    // A step that reads more than a pixel can be one layer's too: the
+    // canvas draws it over that layer alone.
+    let tone = StepRecord::new(StepKind::Operation {
+        operation: "Tone".to_string(),
         accepts: crate::image_steps::Accepts::Display,
         settings: serde_json::json!({}),
     });
-    let on_a_layer_id = on_a_layer.id;
-    let its_layer = document.add_picture_step(on_a_layer);
-    assert!(Place::Finish(on_a_layer_id)
-        .gone(&document)
-        .is_some_and(|words| words.contains("on a layer")));
-    assert_eq!(
-        Place::Layer {
-            layer: its_layer,
-            alone: false
-        }
-        .gone(&document),
-        None
-    );
-    // Once the step is removed its place is gone.
-    document.remove_step(finish_id);
-    assert_eq!(
-        Place::Finish(finish_id).gone(&document).as_deref(),
-        Some("its step is no longer in the picture")
-    );
+    let tone_id = tone.id;
+    document
+        .insert_layer_above(None, adjustment_layer(tone))
+        .unwrap();
+    document
+        .set_step_scope(tone_id, StepScope::Own(red))
+        .unwrap();
+    assert_eq!(document.step_scope(tone_id), Some(StepScope::Own(red)));
 }

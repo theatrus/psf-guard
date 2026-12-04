@@ -144,7 +144,7 @@ impl Studio {
         if launch {
             self.launch_editor(&path)?;
             self.say(&format!(
-                "Opened {} in its default app. Save it there and its layer shows the edit.",
+                "Opened {} in its default app. When you save the file there, its layer shows the edit.",
                 file_name(&path)
             ));
         }

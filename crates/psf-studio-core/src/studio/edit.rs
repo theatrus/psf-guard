@@ -7,13 +7,14 @@
 //! Studio's, because it needs the canvas: see [`EDITOR_ONLY`].
 
 use super::controls::{
-    addable_picture_steps, set_control, ControlContext, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM,
-    HDR_KNEE, HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION,
+    set_control, web_picture_steps, ControlContext, DEFAULT_HDR_KNEE, DEFAULT_HEADROOM, HDR_KNEE,
+    HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
 };
 use super::flow_operations as op;
 use super::palette::{layer_name, palettes_for};
 use super::recipe::recipes_for;
 use super::step_defaults::starting_settings;
+use super::InputName;
 use super::{
     BlendMode, Document, LayerSource, MaskRecord, StageKind, StepKind, StepRecord, StudioError,
 };
@@ -70,8 +71,7 @@ pub enum EditCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layer: Option<Uuid>,
     },
-    /// Removes a step of the whole picture: an adjustment layer's step, or
-    /// a Finish step.
+    /// Removes a step of the whole picture: an adjustment layer's step.
     RemovePictureStep { step: Uuid },
     /// Makes the picture HDR, or SDR.
     SetHdr { on: bool },
@@ -84,8 +84,10 @@ pub enum EditCommand {
     /// Replaces the layers a palette made with another palette's.
     ChoosePalette { name: String },
     /// Sets the numbers of a mask by brightness. `of` is the layer or the
-    /// step the mask limits. A number left out stays as it is. `to` at or
-    /// above 0.995 selects up to the brightest.
+    /// step the mask limits. A number left out stays as it is. `from` and
+    /// `to` are brightnesses from 0 to the picture's peak: 1 for an SDR
+    /// picture, and above 1 for an HDR one. `to` at or above 0.995 of the
+    /// peak selects up to the brightest.
     SetRangeMask {
         of: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -172,6 +174,7 @@ impl Document {
             picture_hdr: self.headroom.is_some(),
             knee: f64::from(self.hdr_knee.unwrap_or(DEFAULT_HDR_KNEE)),
             first_stretch: self.is_first_stretch(step),
+            line_input: None,
         }
     }
 
@@ -202,6 +205,16 @@ impl Document {
         self.hdr_knee = Some(knee.clamp(low, high));
     }
 
+    /// Sets what the finished picture does with values above its peak:
+    /// a roll-off from `knee`, held to the knee control's range, or a clip
+    /// at the peak with `None`.
+    pub fn set_roll_off(&mut self, knee: Option<f32>) {
+        let (_, _, low, high) = ROLL_OFF_KNEE;
+        self.roll_off = knee
+            .filter(|knee| knee.is_finite())
+            .map(|knee| knee.clamp(low, high));
+    }
+
     /// Sets the numbers of the mask by brightness that limits the layer or
     /// the step `of`: each of `from`, `to` and `softness` that is given,
     /// held to its control's range. `to` at or above the top of its slider
@@ -214,6 +227,9 @@ impl Document {
         softness: Option<f64>,
     ) -> Result<(), StudioError> {
         let is_layer = self.layers().iter().any(|layer| layer.id == of);
+        // From and To are brightnesses of the picture, which in an HDR
+        // picture go up to its peak above white.
+        let peak = self.peak();
         let mask = if is_layer {
             self.layer_mut(of).map(|layer| &mut layer.mask)
         } else {
@@ -225,14 +241,14 @@ impl Document {
             ));
         };
         if let Some(from) = from {
-            *low = number(from, "From")?.clamp(0.0, 1.0) as f32;
+            *low = (number(from, "From")? as f32).clamp(0.0, peak);
         }
         if let Some(to) = to {
             let to = number(to, "To")? as f32;
-            *high = if to >= RANGE_TOP_POSITION {
+            *high = if to >= RANGE_TOP_POSITION * peak {
                 RANGE_BRIGHTEST
             } else {
-                to.clamp(0.0, 1.0)
+                to.clamp(0.0, peak)
             };
         }
         if let Some(softness) = softness {
@@ -280,7 +296,7 @@ impl Document {
                     return Err(no_step(*step));
                 };
                 // A step of an input is applied in full.
-                if !matches!(stage, StageKind::Combine | StageKind::Finish) {
+                if stage != StageKind::Combine {
                     return Err(refused(
                         "A step of an input has no opacity: it is applied in full.",
                     ));
@@ -316,11 +332,11 @@ impl Document {
                 step,
                 layer,
             } => {
-                let Some((name, accepts)) = addable_picture_steps()
+                let Some((name, accepts)) = web_picture_steps()
                     .into_iter()
                     .find(|(name, _)| name == operation)
                 else {
-                    let names: Vec<&str> = addable_picture_steps()
+                    let names: Vec<&str> = web_picture_steps()
                         .into_iter()
                         .map(|(name, _)| name)
                         .collect();
@@ -362,18 +378,17 @@ impl Document {
                 });
             }
             EditCommand::RemovePictureStep { step } => {
-                let Some((stage, record)) = self.step(*step) else {
+                let Some((_, record)) = self.step(*step) else {
                     return Err(no_step(*step));
                 };
-                let of_picture =
-                    self.layer_of_adjustment(*step).is_some() || stage == StageKind::Finish;
+                let of_picture = self.layer_of_adjustment(*step).is_some();
                 let name = record.kind.name().to_string();
                 if !of_picture {
                     return Err(refused(format!(
                         "{name} is a step of an input or of one layer. Remove it in PSF Studio."
                     )));
                 }
-                if !addable_picture_steps()
+                if !web_picture_steps()
                     .iter()
                     .any(|(addable, _)| *addable == name)
                 {
@@ -422,7 +437,7 @@ impl Document {
                 let channels = self.channels();
                 let without_stars = self.layers().iter().any(|layer| {
                     matches!(&layer.source, LayerSource::Band { band }
-                        if band.contains('@') && !channels.contains(band))
+                        if !band.is_stack() && !channels.contains(band))
                 });
                 if without_stars {
                     return Err(refused(format!(
@@ -465,7 +480,7 @@ impl Document {
     pub fn inputs(&self) -> Vec<String> {
         self.channels()
             .into_iter()
-            .filter(|channel| !channel.contains('@'))
+            .filter(|channel| channel.is_stack())
             .collect()
     }
 }

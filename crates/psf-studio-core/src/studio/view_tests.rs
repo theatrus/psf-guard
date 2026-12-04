@@ -49,19 +49,13 @@ fn a_documents_channels_are_its_sources() {
 }
 
 #[test]
-fn a_channel_view_draws_one_channel_in_gray_with_no_finish_steps() {
+fn a_channel_view_draws_one_channel_in_gray_without_the_picture_s_steps() {
     let mut document = document();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            StepRecord::new(StepKind::Operation {
-                operation: "Curves".into(),
-                accepts: crate::image_steps::Accepts::Display,
-                settings: Value::Null,
-            }),
-        )
-        .unwrap();
+    document.add_picture_step(StepRecord::new(StepKind::Operation {
+        operation: "Curves".into(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: Value::Null,
+    }));
     let plan = plan(
         &document,
         &view(
@@ -71,7 +65,6 @@ fn a_channel_view_draws_one_channel_in_gray_with_no_finish_steps() {
         ),
     );
     assert!(!plan.combined);
-    assert!(plan.finish.is_empty());
     assert_eq!(plan.channels.len(), 1);
     let green = &plan.channels[0];
     assert_eq!(green.channel, "green");
@@ -93,13 +86,12 @@ fn a_channel_view_draws_one_channel_in_gray_with_no_finish_steps() {
         "green on its own, with every step, drawn with the document's stretch."
     );
 
-    // The combined view applies the Finish step and draws every layer.
+    // The combined view draws every layer.
     let combined = super::view::plan(
         &document,
         &view(Subject::Combined, UpTo::Final, DisplayStretch::Document),
     );
     assert!(combined.combined);
-    assert_eq!(combined.finish.len(), 1);
     let drawn: Vec<&str> = combined
         .channels
         .iter()

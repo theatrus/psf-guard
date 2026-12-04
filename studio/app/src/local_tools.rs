@@ -164,8 +164,8 @@ pub(super) fn prepare_from_sources(
     // server that had no solve of its reference frame, has no plate solve
     // of its first stack. It is solved now, so this run calibrates the
     // colors; a picture that has a solve keeps it.
-    set_line(run, "Plate solving the first stack");
-    match super::calibrate::solve_first_file(&picture, &stacks[0].path, &folder) {
+    let solving = || set_line(run, "Plate solving the first stack");
+    match super::calibrate::solve_first_file(&picture, &stacks[0].path, &folder, &solving) {
         Ok(Some(solved)) => set_line(run, &solved),
         Ok(None) => {}
         Err(why) => set_line(run, &format!("Not plate solved: {why}")),

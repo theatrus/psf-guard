@@ -10,6 +10,7 @@
 //! does not depend on the preview pipeline. PSF Guard's own tests hold it to
 //! the typed form.
 
+use super::InputName;
 use super::{Document, LayerRecord, LayerSource, StageKind, StepKind, StepRecord, StudioError};
 use crate::image_steps::Accepts;
 use serde_json::{Map, Value};
@@ -29,7 +30,7 @@ pub mod flow_operations {
     /// One processing tool that sharpens, by a provider such as RC-Astro's
     /// BlurXTerminator or Seiza's sharpen model. Its settings are one step of PSF Guard's tool
     /// chains: `{"provider": "bxt", "parameters": {...}}`. A tool step's
-    /// band is an input, or a color group ([`super::COLOR_GROUPS`]), whose
+    /// band is an input, or a group of inputs ([`super::stack_groups`]), whose
     /// registered inputs it runs on combined into one color image.
     pub const SHARPENING: &str = "Sharpening";
     /// One processing tool that reduces noise, such as RC-Astro's
@@ -55,6 +56,11 @@ pub mod flow_operations {
     pub const RC_ASTRO_COLOR: &str = "Processing tools on color";
     /// Photometric color calibration against Gaia.
     pub const COLOR_CALIBRATION: &str = "Color calibration";
+    /// The inputs of a group brought to the levels of one of them, by an
+    /// offset and a gain each ([`crate::linear_fit`]), so they combine
+    /// while still linear without one tinting the picture. Its band is the
+    /// group's; the reference is [`super::fit_reference`].
+    pub const LINEAR_FIT: &str = "Linear fit";
     /// One display stretch of one channel.
     pub const STRETCH: &str = "Stretch";
     /// The stretch of the stars of red, green and blue, as one linked
@@ -184,40 +190,112 @@ pub fn tool_step(mut tool: Value) -> StepRecord {
 }
 
 /// Whether a Linear step changes the samples of `channel` when a store is
-/// prepared: a tool step or a deconvolution of the input or of its color
-/// group, or a Background extraction step for every input or for this
-/// one. The stars a tool took out, and the other states a store keeps of
-/// an input, are changed by none.
+/// prepared: a tool step or a deconvolution of the input, of its group or
+/// of every input, or a Background extraction step for every input or for
+/// this one. The stars a star removal took out are an input like any other,
+/// though no background is extracted from them; a line with its continuum
+/// subtracted is changed by none.
 pub fn changes_input(step: &StepRecord, channel: &str) -> bool {
-    if channel.contains('@') {
+    // A line with its continuum subtracted is made after the Linear steps,
+    // from its input's last state.
+    if channel.is_line() {
         return false;
     }
+    let stars = channel.is_stars();
     let band = step.band.as_deref();
+    let of_group =
+        |band: &str| super::input_group_of(channel).is_some_and(|(group, _)| group == band);
     if step.kind.name() == op::BACKGROUND {
-        return band.is_none_or(|band| {
-            band == channel || color_group_of(channel).is_some_and(|(group, _)| group == band)
-        });
+        // Preparing a store extracts the background of the stacks only.
+        return !stars && band.is_none_or(|band| band == channel || of_group(band));
+    }
+    if step.kind.name() == op::LINEAR_FIT {
+        // Each stack of the group, the reference among them: its samples
+        // stay, and the others are read against it.
+        return !stars && band.is_some_and(of_group);
     }
     if !is_tool_step(step) && step.kind.name() != op::DECONVOLUTION {
         return false;
     }
-    band == Some(channel)
-        || band.is_some_and(|band| color_group_of(channel).is_some_and(|(group, _)| group == band))
+    // A tool or a deconvolution for every input runs on each input, the
+    // stars taken out of each among them.
+    band.is_none_or(|band| band == channel || of_group(band))
+}
+
+/// What the document asks of color calibration, as preparing a store reads
+/// it: `Null` when it asks for the default (no Color calibration step, or
+/// one that is on with the default settings), `"off"` when the step is off,
+/// and else the step's settings. A store prepared for one value is out of
+/// date for another. The default is `Null` so that stores prepared before
+/// this was recorded are not taken for out of date.
+pub fn calibration_settings(document: &Document) -> Value {
+    let Some(step) = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == op::COLOR_CALIBRATION)
+    else {
+        return Value::Null;
+    };
+    if !step.enabled {
+        return Value::from("off");
+    }
+    let StepKind::Operation { settings, .. } = &step.kind else {
+        return Value::Null;
+    };
+    // Each setting the step leaves out has its starting value, as
+    // preparing reads it.
+    let asked = super::filled_settings(op::COLOR_CALIBRATION, settings);
+    if asked == super::filled_settings(op::COLOR_CALIBRATION, &Value::Null) {
+        Value::Null
+    } else {
+        asked
+    }
+}
+
+/// The Star stretch step that stretches the stars `stars`, such as
+/// `red@stars`: a Star stretch of those stars alone, or else one of their
+/// group, which stretches the group's stars together so each star keeps its
+/// color. An enabled step comes before a disabled one.
+pub fn star_stretch_step<'a>(document: &'a Document, stars: &str) -> Option<&'a StepRecord> {
+    let group = super::input_group_of(stars).map(|(group, _)| group);
+    let steps = &document.stage(StageKind::Stretch).steps;
+    let of = |band: &str| -> Vec<&'a StepRecord> {
+        steps
+            .iter()
+            .filter(|step| {
+                step.kind.name() == op::STAR_STRETCH && step.band.as_deref() == Some(band)
+            })
+            .collect()
+    };
+    let mut found = of(stars);
+    if let Some(group) = &group {
+        found.extend(of(group));
+    }
+    found
+        .iter()
+        .find(|step| step.enabled)
+        .or(found.first())
+        .copied()
+}
+
+/// The stars a Star stretch step stretches together, by their names: the
+/// stars its band names, or each of the group its band names.
+pub fn star_stretch_members(step: &StepRecord) -> Vec<String> {
+    match step.band.as_deref() {
+        Some(band) => super::input_group_members(band).unwrap_or_else(|| vec![band.to_string()]),
+        None => Vec::new(),
+    }
 }
 
 /// Whether the stars a star removal takes out of `channel` are kept linear
-/// in the store, for PSF Studio to stretch with the document's Star stretch
-/// as it draws: `channel` is red, green or blue, an enabled Star stretch is
-/// in the document, and an enabled star removal changes the channel.
-/// Otherwise a channel stretched by the layered stretch has its stars
-/// stretched with it when the store is prepared.
+/// in the store, for PSF Studio to stretch with a Star stretch as it draws:
+/// an enabled Star stretch stretches them ([`star_stretch_step`]), and an
+/// enabled star removal changes the channel. Otherwise a channel stretched
+/// by the layered stretch has its stars stretched with it when the store is
+/// prepared.
 pub fn stars_follow_star_stretch(document: &Document, channel: &str) -> bool {
-    ["red", "green", "blue"].contains(&channel)
-        && document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .any(|step| step.enabled && step.kind.name() == op::STAR_STRETCH)
+    star_stretch_step(document, &stars_channel(channel)).is_some_and(|step| step.enabled)
         && document.stage(StageKind::Linear).steps.iter().any(|step| {
             step.enabled && step.kind.name() == op::STAR_REMOVAL && changes_input(step, channel)
         })
@@ -261,12 +339,22 @@ pub fn input_program(document: &Document, channel: &str) -> Vec<Value> {
             {
                 settings.remove("strength");
             }
-            serde_json::json!({
+            let mut entry = serde_json::json!({
                 "step": step.id.to_string(),
                 "operation": step.kind.name(),
                 "band": step.band,
                 "settings": settings,
-            })
+            });
+            // A tool's or a deconvolution's painted mask changes what the
+            // step leaves, so the store records it; with none, the entry
+            // is as before masks were kept.
+            if let Some(super::MaskRecord::Painted(mask)) = &step.mask
+                && !mask.is_empty()
+                && (is_tool_step(step) || step.kind.name() == op::DECONVOLUTION)
+            {
+                entry["mask"] = serde_json::to_value(mask).unwrap_or_default();
+            }
+            entry
         })
         // Whether the stars are kept linear for the Star stretch decides
         // how the store holds them, so turning the Star stretch on or off
@@ -349,19 +437,17 @@ pub fn bakes_last_state(document: &Document, channel: &str) -> bool {
 /// `channels`: red, green and blue when it has two of them, else the
 /// narrowband lines.
 fn color_tools_group(channels: &[String]) -> &'static str {
-    let present = |members: &[&str; 3]| {
+    let present = |members: &[&str]| {
         members
             .iter()
             .filter(|member| channels.iter().any(|channel| channel == *member))
             .count()
     };
-    match COLOR_GROUPS
-        .iter()
+    let mut groups = super::stack_groups();
+    let first = groups.next().map_or("rgb", |(group, _)| group);
+    super::stack_groups()
         .find(|(_, members)| present(members) >= 2)
-    {
-        Some((group, _)) => group,
-        None => COLOR_GROUPS[0].0,
-    }
+        .map_or(first, |(group, _)| group)
 }
 
 /// The tool steps one chain of PSF Guard's settings makes, in its order.
@@ -434,10 +520,35 @@ pub fn split_tool_chains(document: &mut Document) {
     }
 }
 
-/// Moves a Linear step one place earlier or later among the steps listed
-/// for `channel`: past the step before or after it there. A store prepared
-/// after the move runs the steps in the new order, so a tool can run
-/// before or after the background extraction. Returns whether the step
+/// The places, in their stage, of the steps listed for `channel` in the
+/// stage `step` is in, and the place of `step` among them.
+fn places_in_stage(
+    document: &Document,
+    step: uuid::Uuid,
+    channel: &str,
+) -> Option<(StageKind, Vec<usize>, usize)> {
+    let (stage, _) = document.step(step)?;
+    let listed: Vec<uuid::Uuid> = super::input_steps(document, channel)
+        .into_iter()
+        .map(|listed| listed.id)
+        .collect();
+    let steps = &document.stage(stage).steps;
+    let positions: Vec<usize> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, other)| listed.contains(&other.id))
+        .map(|(at, _)| at)
+        .collect();
+    let here = positions.iter().position(|at| steps[*at].id == step)?;
+    Some((stage, positions, here))
+}
+
+/// Moves a step one place earlier or later among the steps listed for
+/// `channel` in its stage: past the step before or after it there. A Linear
+/// step stays among the Linear steps and a Stretch step among the
+/// stretches, since every Linear step runs before any stretch. A store
+/// prepared after the move runs the steps in the new order, so a tool can
+/// run before or after the background extraction. Returns whether the step
 /// moved; the first step does not move earlier, nor the last later.
 pub fn move_linear_step(
     document: &mut Document,
@@ -445,18 +556,7 @@ pub fn move_linear_step(
     channel: &str,
     later: bool,
 ) -> bool {
-    let listed: Vec<uuid::Uuid> = super::input_steps(document, channel)
-        .into_iter()
-        .map(|listed| listed.id)
-        .collect();
-    let steps = &document.stage(StageKind::Linear).steps;
-    let positions: Vec<usize> = steps
-        .iter()
-        .enumerate()
-        .filter(|(_, other)| listed.contains(&other.id))
-        .map(|(at, _)| at)
-        .collect();
-    let Some(here) = positions.iter().position(|at| steps[*at].id == step) else {
+    let Some((_, positions, here)) = places_in_stage(document, step, channel) else {
         return false;
     };
     let target = if later {
@@ -466,6 +566,55 @@ pub fn move_linear_step(
     };
     match target {
         Some(target) => document.move_step(step, target),
+        None => false,
+    }
+}
+
+/// Where in its stage `step` goes when dropped beside `target` among the
+/// steps listed for `channel`: right after `target` in the order the steps
+/// run when `after`, else right before it. The tree lists the last step to
+/// run on top, so `after` is a drop in the gap above `target`'s row.
+///
+/// Returns `None` when the drop is refused or would change nothing: both
+/// steps must be listed for `channel` in one stage, and `step` must not
+/// already be in that place.
+pub fn input_step_drop_index(
+    document: &Document,
+    step: uuid::Uuid,
+    channel: &str,
+    target: uuid::Uuid,
+    after: bool,
+) -> Option<usize> {
+    if step == target {
+        return None;
+    }
+    let (stage, positions, here) = places_in_stage(document, step, channel)?;
+    let (target_stage, _, there) = places_in_stage(document, target, channel)?;
+    if stage != target_stage {
+        return None;
+    }
+    // Already next to `target` on that side.
+    if (after && here == there + 1) || (!after && here + 1 == there) {
+        return None;
+    }
+    // `move_step` takes the index in the stage once `step` is taken out.
+    let target_at = positions[there] - usize::from(positions[here] < positions[there]);
+    Some(target_at + usize::from(after))
+}
+
+/// Moves `step` beside `target` among the steps listed for `channel`, as a
+/// drop in the gap above or below `target`'s row does: right after `target`
+/// in the order the steps run when `after`, else right before it. See
+/// [`input_step_drop_index`]. Returns whether the step moved.
+pub fn move_input_step_beside(
+    document: &mut Document,
+    step: uuid::Uuid,
+    channel: &str,
+    target: uuid::Uuid,
+    after: bool,
+) -> bool {
+    match input_step_drop_index(document, step, channel, target, after) {
+        Some(index) => document.move_step(step, index),
         None => false,
     }
 }
@@ -502,12 +651,24 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     if let Some(last) = own.last() {
         return last + 1;
     }
+    // A tool on stars follows the last star removal that takes them out:
+    // of the input, or of its color group.
+    if let Some(of) = band.stars_of() {
+        let takes_out = |other: &str| {
+            other == of
+                || super::input_group_of(of).is_some_and(|(group, _)| group == other)
+                || super::input_group_members(of)
+                    .is_some_and(|members| members.iter().any(|member| member == other))
+        };
+        return steps
+            .iter()
+            .rposition(|step| {
+                step.kind.name() == op::STAR_REMOVAL && step.band.as_deref().is_some_and(takes_out)
+            })
+            .map_or(steps.len(), |at| at + 1);
+    }
     // A group's tool follows its members' own tools.
-    let members: Vec<&str> = COLOR_GROUPS
-        .iter()
-        .find(|(group, _)| *group == band)
-        .map(|(_, members)| members.to_vec())
-        .unwrap_or_else(|| vec![band]);
+    let members = super::input_group_members(band).unwrap_or_else(|| vec![band.to_string()]);
     let after_members = steps
         .iter()
         .rposition(|step| {
@@ -515,7 +676,7 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
                 && step
                     .band
                     .as_deref()
-                    .is_some_and(|other| members.contains(&other))
+                    .is_some_and(|other| members.iter().any(|member| member == other))
         })
         .map(|at| at + 1);
     let background = steps
@@ -531,21 +692,30 @@ pub fn new_tool_step_index(document: &Document, band: &str, operation: &str) -> 
     }
 }
 
-/// The groups whose inputs' tools can run together, as one color image:
-/// the band of the group's tools step and its inputs in the order the
-/// color image holds them. PSF Guard removes stars on each channel stack
-/// alone, so these steps are Studio's only.
-pub const COLOR_GROUPS: [(&str, [&str; 3]); 2] = [
-    ("rgb", ["red", "green", "blue"]),
-    ("lines", ["sii", "ha", "oiii"]),
-];
-
-/// The color group an input belongs to, if any.
-pub fn color_group_of(channel: &str) -> Option<(&'static str, [&'static str; 3])> {
-    COLOR_GROUPS
+/// The input a Linear fit step for the group `band` fits the group's others
+/// to, among `channels`: the middle of the group's inputs, which is green
+/// for red, green and blue and H-alpha for the lines, or the first the
+/// picture has when it lacks that one. `None` for a band that is no group
+/// of stacks, or with fewer than two of its inputs.
+pub fn fit_reference(band: &str, channels: &[String]) -> Option<String> {
+    let (_, members) = super::stack_groups().find(|(group, _)| *group == band)?;
+    let present: Vec<&str> = members
         .iter()
-        .find(|(_, inputs)| inputs.contains(&channel))
         .copied()
+        .filter(|member| channels.iter().any(|channel| channel == member))
+        .collect();
+    if present.len() < 2 {
+        return None;
+    }
+    let middle = members[members.len() / 2];
+    Some(
+        if present.contains(&middle) {
+            middle
+        } else {
+            present[0]
+        }
+        .to_string(),
+    )
 }
 
 /// The name of the channel that holds `channel` after its stretches, for a
@@ -558,7 +728,7 @@ pub fn stretched_channel(channel: &str) -> String {
 /// The name of the channel that holds the stars a star removal tool took
 /// out of `channel`.
 pub fn stars_channel(channel: &str) -> String {
-    format!("{channel}@stars")
+    super::made_input(channel, super::Made::Stars)
 }
 
 /// The settings keys this module turns into steps.
@@ -818,7 +988,7 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
         // A channel that is another's in another state, such as the stars
         // a tool took out of it, is Studio's: PSF Guard's settings have no
         // place for it.
-        .filter(|step| step.band.as_deref().is_none_or(|band| !band.contains('@')));
+        .filter(|step| step.band.as_deref().is_none_or(|band| band.is_stack()));
     for step in steps {
         let StepKind::Operation {
             operation,
@@ -852,24 +1022,19 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
                 let tool = &value[crate::background_method::TOOL_KEY];
                 // Every input, one input, or each input of a color group.
                 let inputs = document.channels();
-                let group = step.band.as_deref().and_then(|band| {
-                    COLOR_GROUPS
-                        .iter()
-                        .find(|(group, _)| *group == band)
-                        .map(|(_, members)| *members)
-                });
+                let group = step.band.as_deref().and_then(super::input_group_members);
                 let bands: Vec<String> = match (&step.band, group) {
                     (None, _) => inputs,
                     (Some(_), Some(members)) => inputs
                         .into_iter()
-                        .filter(|input| members.contains(&input.as_str()))
+                        .filter(|input| members.contains(input))
                         .collect(),
                     (Some(band), None) => vec![band.clone()],
                 };
                 let map = per_channel
                     .entry("input_rc_astro".to_string())
                     .or_insert_with(|| Value::Object(Map::new()));
-                for band in bands.into_iter().filter(|band| !band.contains('@')) {
+                for band in bands.into_iter().filter(|band| band.is_stack()) {
                     let Value::Object(map) = &mut *map else {
                         break;
                     };
@@ -900,13 +1065,17 @@ pub fn color_setup_from_document(document: &Document) -> Result<Value, StudioErr
             op::FOLLOW_CHANNELS => {
                 settings.insert("input_processing".to_string(), value.clone());
             }
+            // A deconvolution for every input is Studio's own.
+            op::DECONVOLUTION if step.band.is_none() => {}
             op::DECONVOLUTION => into_channel_map("input_deconvolutions")?,
             // An input's tool steps are its chain, in their order; a color
             // group's are PSF Guard's color tools, except star removal,
             // which PSF Guard runs on channel stacks only.
+            // A tool for every input is Studio's own.
+            name if op::TOOLS.contains(&name) && step.band.is_none() => {}
             name if op::TOOLS.contains(&name) => {
                 let band = channel()?;
-                let group = COLOR_GROUPS.iter().any(|(group, _)| *group == band);
+                let group = super::stack_groups().any(|(group, _)| group == band);
                 if group && name == op::STAR_REMOVAL {
                     continue;
                 }

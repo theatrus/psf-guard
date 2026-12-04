@@ -451,7 +451,9 @@ impl Studio {
         };
         let channels = self.document.channels();
         let kept = match &self.selected {
-            Row::Input(channel) | Row::InputStack(channel) => {
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputGroup { first: channel, .. } => {
                 channels.contains(channel).then(|| self.selected.clone())
             }
             Row::InputStep { channel, step } => {
@@ -481,10 +483,11 @@ impl Studio {
                     has_layer(&self.document, *layer).then_some(Row::Layer(*layer))
                 }
             }
-            Row::Finish(step) => has_step(&self.document, *step).then(|| self.selected.clone()),
-            Row::Combined | Row::Final => Some(self.selected.clone()),
+            Row::Final => Some(self.selected.clone()),
+            // The layers combined have no row.
+            Row::Combined => None,
         };
-        self.selected = kept.unwrap_or(Row::Combined);
+        self.selected = kept.unwrap_or(Row::Final);
     }
 }
 

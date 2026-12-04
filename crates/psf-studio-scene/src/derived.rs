@@ -30,17 +30,33 @@ pub enum DerivedKind {
     /// drawn smaller about its center, with the stars found once from the
     /// brightest of the bands so the bands' colors keep.
     ReducedStars { pick: usize, amount_milli: u32 },
-    /// The stars of red, green or blue (`pick`), stretched as Seiza's RGB
-    /// star stretch does at `amount_milli` thousandths: each star sample
-    /// over the range of the three channels with their stars, then a
-    /// midtones curve. `bands` are red, green and blue as their star
-    /// removal left them, then their stars. Above 0, `reduced_milli`
+    /// The stars of one input (`pick`) of those a Star stretch stretches
+    /// together, stretched as Seiza's RGB star stretch does at
+    /// `amount_milli` thousandths: each star sample over the range of the
+    /// inputs with their stars, then a midtones curve. `bands` are the
+    /// inputs as their star removal left them, then the stars of each in
+    /// the same order: red, green and blue and their stars for the stars
+    /// of that group, or one input and its stars. Above 0, `reduced_milli`
     /// thousandths of Seiza's star reduction then draw the stretched stars
-    /// smaller.
+    /// smaller. In an HDR picture, `hdr` holds where the stars leave the
+    /// curve for the headroom and how far above SDR white the brightest
+    /// star reaches, both in thousandths (of the stretched brightness, and
+    /// of a stop); `None` ends them at white.
     StretchedStars {
         pick: usize,
         amount_milli: u32,
+        /// The Star stretch's Preserve highlights, in thousandths.
+        preserve_milli: u32,
+        /// Whether the curve is run on the brightest of the stars' channels
+        /// at each pixel, with its gain given to the others, so each star
+        /// keeps its color.
+        keep_color: bool,
         reduced_milli: u32,
+        hdr: Option<(u32, u32)>,
+        /// Whether the stars, taken above white by `hdr`, are brought back
+        /// under it with each pixel's color kept: an SDR picture's Star
+        /// stretch with a Headroom amount.
+        under_white: bool,
     },
     /// One channel of the file a file layer shows, read from the
     /// picture's copy of it.
@@ -139,6 +155,122 @@ impl DerivedPlane {
     }
 }
 
+/// How many kept planes a picture's folder holds at most: the oldest are
+/// removed when a new one is kept.
+const KEPT_PLANES: usize = 16;
+
+/// What starts a kept plane's file.
+const KEPT_MAGIC: &[u8; 8] = b"PGPLANE1";
+
+/// The file a plane worked out from the store is kept in, so opening the
+/// picture again reads it and does not work it out again: in `folder`,
+/// named by the store's key, the plane's key and how its bands are read.
+/// `None` for a plane that is read from a file of its own, which is not
+/// kept twice.
+pub fn kept_path(
+    folder: &std::path::Path,
+    store_key: &str,
+    key: &DerivedKey,
+    reads: &[BandRead],
+) -> Option<std::path::PathBuf> {
+    use sha2::{Digest, Sha256};
+    if matches!(
+        key.kind,
+        DerivedKind::File { .. } | DerivedKind::Tool { .. }
+    ) || store_key.is_empty()
+    {
+        return None;
+    }
+    let named = format!("{}|{store_key}|{key:?}|{reads:?}", crate::SCENE_VERSION);
+    let digest: String = Sha256::digest(named.as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Some(folder.join(format!("plane-{digest}.bin")))
+}
+
+/// Reads the plane kept at `path` for `key`. `None` when there is none, or
+/// it is not whole.
+pub fn read_kept(path: &std::path::Path, key: &DerivedKey) -> Option<DerivedPlane> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut at = 0usize;
+    let mut take = |count: usize| -> Option<&[u8]> {
+        let part = bytes.get(at..at.checked_add(count)?)?;
+        at += count;
+        Some(part)
+    };
+    if take(8)? != KEPT_MAGIC {
+        return None;
+    }
+    let scale = f32::from_le_bytes(take(4)?.try_into().ok()?);
+    let count = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;
+    let mut levels = Vec::with_capacity(count);
+    for _ in 0..count {
+        let width = u64::from_le_bytes(take(8)?.try_into().ok()?) as usize;
+        let height = u64::from_le_bytes(take(8)?.try_into().ok()?) as usize;
+        let samples: Vec<f32> = take(width.checked_mul(height)?.checked_mul(4)?)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|sample| f32::from_le_bytes(*sample))
+            .collect();
+        levels.push((width, height, samples));
+    }
+    (!levels.is_empty() && at == bytes.len()).then(|| DerivedPlane {
+        key: key.clone(),
+        levels,
+        scale,
+    })
+}
+
+/// Keeps `plane` at `path`, written beside its place and renamed over it,
+/// and removes the oldest kept planes of the folder past
+/// [`KEPT_PLANES`]. A plane that cannot be kept is worked out again next
+/// time.
+pub fn keep(path: &std::path::Path, plane: &DerivedPlane) {
+    let Some(folder) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(folder).is_err() {
+        return;
+    }
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(KEPT_MAGIC);
+    bytes.extend_from_slice(&plane.scale.to_le_bytes());
+    bytes.extend_from_slice(&(plane.levels.len() as u32).to_le_bytes());
+    for (width, height, samples) in &plane.levels {
+        bytes.extend_from_slice(&(*width as u64).to_le_bytes());
+        bytes.extend_from_slice(&(*height as u64).to_le_bytes());
+        for sample in samples {
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+    }
+    let partial = path.with_extension("bin.partial");
+    let written = std::fs::write(&partial, &bytes).and_then(|()| std::fs::rename(&partial, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+        return;
+    }
+    // The oldest go once the folder holds more than it keeps.
+    let mut kept: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("plane-") && name.ends_with(".bin")
+        })
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    kept.sort();
+    let extra = kept.len().saturating_sub(KEPT_PLANES);
+    for (_, old) in kept.into_iter().take(extra) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 /// The plane `key` names, from the store at full resolution. `stop` is
 /// asked between strips of the store, and ends the work when it is true.
 pub fn work_out(
@@ -157,14 +289,26 @@ pub fn work_out(
     if let DerivedKind::StretchedStars {
         pick,
         amount_milli,
+        preserve_milli,
+        keep_color,
         reduced_milli,
+        hdr,
+        under_white,
     } = key.kind
     {
         return stretched_stars(
             store,
             key,
             reads,
-            (pick, amount_milli, reduced_milli),
+            StarStretch {
+                pick,
+                amount_milli,
+                preserve_milli,
+                keep_color,
+                reduced_milli,
+                hdr,
+                under_white,
+            },
             progress,
             stop,
         );
@@ -307,22 +451,146 @@ impl DerivedPlane {
 }
 
 /// The stretched stars `key` names, from the store at full resolution: two
-/// passes, the first for the range of red, green and blue with their stars,
-/// the second for the stars stretched over it, as Seiza's RGB star stretch.
+/// passes, the first for the range of the inputs with their stars, the
+/// second for the stars stretched over it, as Seiza's RGB star stretch.
+/// What a plane of stretched stars is asked for: see
+/// [`DerivedKind::StretchedStars`].
+struct StarStretch {
+    pick: usize,
+    amount_milli: u32,
+    preserve_milli: u32,
+    keep_color: bool,
+    reduced_milli: u32,
+    hdr: Option<(u32, u32)>,
+    under_white: bool,
+}
+
+/// The Star stretch's curve of a star sample over the range of the inputs
+/// with their stars (0 to 1), at an amount of `amount_milli`
+/// thousandths: Seiza's RGB star stretch, the midtones curve
+/// `g x / (1 + (g − 1) x)` with `g = 3^amount`, which is PixInsight's
+/// histogram transformation with its midtones at `1 / (1 + g)`.
+///
+/// With `hdr` (where the stars leave SDR, and how far above white, both in
+/// thousandths: of the stretched brightness, and of a stop), a star brighter
+/// than that start takes more light: its light on the extended sRGB curve is
+/// multiplied by `2^(stops · s)`, where `s` rises smoothly from 0 at the
+/// start to 1 a quarter of the brightness range above it, or at SDR white
+/// when that is nearer (`s = t²(3 − 2t)`). Every star brighter than that
+/// takes the whole boost, so the start chooses which stars go above white:
+/// a lower start takes fainter stars, and more of each star's glow. The
+/// curve keeps its value and slope at the start, so no edge shows where a
+/// star's glow crosses it, and a value above the picture's peak is held
+/// there.
+///
+/// Returns the curve and the largest value it gives.
+/// How far above the start, in stretched brightness, a star takes the
+/// whole boost: see [`star_curve`].
+const STAR_HDR_RAMP: f64 = 0.25;
+
+/// The Star stretch's curve up to SDR white at `amount`, and the roll-off
+/// that preserves its highlights at `preserve`, from 0 to 1.
+///
+/// The curve is Seiza's RGB star stretch, `g x / (1 + (g − 1) x)` with
+/// `g = 3^amount`. At the starting amount of 5 it draws a star at a
+/// twentieth of the brightest at 0.93 and one at a tenth at 0.96, in every
+/// channel, so every core is white. With `preserve` above 0 the curve is
+/// kept up to a knee, at `0.95 − 0.65 · preserve` of white, and above it
+/// continues as Seiza's tail with no headroom does: a roll-off that
+/// reaches white at the brightest star. A star at a tenth of the brightest
+/// is then at about 0.8 at a `preserve` of a half, and red, green and blue
+/// keep their difference in the core. `None` at 0, or when the curve
+/// leaves the tail no room.
+pub fn star_sdr_curve(
+    amount: f64,
+    preserve: f64,
+) -> (seiza_stretch::ResolvedCurve, Option<seiza_stretch::HdrTail>) {
+    let gain = 3.0_f64.powf(amount);
+    let curve = seiza_stretch::ResolvedCurve::Mtf {
+        shadows: 0.0,
+        midtone: 1.0 / (1.0 + gain),
+        highlights: 1.0,
+    };
+    let preserve = preserve.clamp(0.0, 1.0);
+    let tail = (preserve > 0.0)
+        .then(|| {
+            seiza_stretch::HdrTail::resolve(
+                curve,
+                seiza_stretch::HdrTailParams {
+                    knee: 0.95 - 0.65 * preserve,
+                    headroom: 0.0,
+                    white: 1.0,
+                    relax: seiza_stretch::ROLL_OFF_RELAX,
+                },
+            )
+        })
+        .flatten();
+    (curve, tail)
+}
+
+pub fn star_curve(
+    amount_milli: u32,
+    preserve_milli: u32,
+    hdr: Option<(u32, u32)>,
+) -> (impl Fn(f64) -> f32, f32) {
+    use seiza_stretch::{extended_srgb_decode, extended_srgb_encode};
+    let (curve, tail) = star_sdr_curve(
+        f64::from(amount_milli) / 1000.0,
+        f64::from(preserve_milli) / 1000.0,
+    );
+    let boost = hdr.filter(|(_, stops)| *stops > 0).map(|(from, stops)| {
+        (
+            (f64::from(from) / 1000.0).clamp(0.0, 0.99),
+            f64::from(stops) / 1000.0,
+        )
+    });
+    let peak = boost.map_or(1.0, |(_, stops)| extended_srgb_encode(stops.exp2() as f32));
+    let map = move |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        let sdr = match &tail {
+            Some(tail) => tail.map(curve, x as f32),
+            None => curve.map(x as f32),
+        };
+        match boost {
+            Some((from, stops)) if f64::from(sdr) > from => {
+                let ramp = STAR_HDR_RAMP.min(1.0 - from);
+                let t = ((f64::from(sdr) - from) / ramp).clamp(0.0, 1.0);
+                let s = t * t * (3.0 - 2.0 * t);
+                let light = extended_srgb_decode(sdr) * (stops * s).exp2() as f32;
+                extended_srgb_encode(light).min(peak)
+            }
+            _ => sdr,
+        }
+    };
+    (map, peak)
+}
+
+/// What a pass over the store is handed for each pixel: the pixel's place,
+/// the inputs with their stars, and their stars.
+type EachPixel<'a> = dyn FnMut(usize, &[f32], &[f32]) + 'a;
+
 fn stretched_stars(
     store: &StoreTiles,
     key: &DerivedKey,
     reads: &[BandRead],
-    (pick, amount_milli, reduced_milli): (usize, u32, u32),
+    StarStretch {
+        pick,
+        amount_milli,
+        preserve_milli,
+        keep_color,
+        reduced_milli,
+        hdr,
+        under_white,
+    }: StarStretch,
     progress: &AtomicU32,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
-    let [red, green, blue, red_stars, green_stars, blue_stars] = reads else {
-        return Err("stretched stars read red, green and blue and their stars".to_string());
-    };
-    let (starless, stars) = ([red, green, blue], [red_stars, green_stars, blue_stars]);
-    if pick > 2 {
-        return Err("no such channel of stars".to_string());
+    if reads.is_empty() || !reads.len().is_multiple_of(2) {
+        return Err("stretched stars read each input and then the stars of each".to_string());
+    }
+    let (starless, stars) = reads.split_at(reads.len() / 2);
+    if pick >= stars.len() {
+        return Err("no such input of stars".to_string());
     }
     let level = store
         .full_level()
@@ -331,9 +599,10 @@ fn stretched_stars(
     let (width, height) = (shape.width, shape.height);
     let channels = store.bands();
     let strip = 256.min(height.max(1));
-    // Each pass reads the store in strips and hands each pixel's three
-    // channels with their stars, and their stars, to `each`.
-    let pass = |each: &mut dyn FnMut(usize, [f32; 3], [f32; 3]), part: u32| -> Result<(), String> {
+    // Each pass reads the store in strips and hands each pixel's inputs
+    // with their stars, and their stars, to `each`.
+    let pass = |each: &mut EachPixel, part: u32| -> Result<(), String> {
+        let (mut with, mut star) = (vec![0.0; stars.len()], vec![0.0; stars.len()]);
         let mut y = 0;
         while y < height {
             if stop() {
@@ -352,38 +621,52 @@ fn stretched_stars(
                 value
             };
             for pixel in 0..width * rows {
-                let star = stars.map(|read| value(read, pixel));
-                let with =
-                    std::array::from_fn(|channel| value(starless[channel], pixel) + star[channel]);
-                each(y * width + pixel, with, star);
+                for (channel, read) in stars.iter().enumerate() {
+                    star[channel] = value(read, pixel);
+                    with[channel] = value(&starless[channel], pixel) + star[channel];
+                }
+                each(y * width + pixel, &with, &star);
             }
             y += rows;
             progress.store(part * 400 + (400 * y / height) as u32, Ordering::Relaxed);
         }
         Ok(())
     };
-    // The range of the three channels with their stars.
+    let timing_start = std::time::Instant::now();
+    // The range of the inputs with their stars.
     let (mut floor, mut peak) = (f32::INFINITY, f32::NEG_INFINITY);
     pass(
         &mut |_, with, _| {
             if with.iter().all(|value| value.is_finite()) {
                 for value in with {
-                    floor = floor.min(value);
-                    peak = peak.max(value);
+                    floor = floor.min(*value);
+                    peak = peak.max(*value);
                 }
             }
         },
         0,
     )?;
     if !peak.is_finite() {
-        return Err("red, green and blue have no samples".to_string());
+        return Err("the inputs of the stars have no samples".to_string());
     }
     // As Seiza's RGB star stretch: a range of at least 1.
     let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
-    let gain = 3.0_f64.powf(f64::from(amount_milli) / 1000.0);
-    let stretch = |star: f32| {
-        let x = (f64::from(star) / scale).clamp(0.0, 1.0);
-        (gain * x / (1.0 + (gain - 1.0) * x)) as f32
+    let (curve, top) = star_curve(amount_milli, preserve_milli, hdr);
+    let stretch = |star: f32| curve(f64::from(star) / scale);
+    // In an SDR picture the stars that the headroom took above white come
+    // back under it: the brightest of a pixel's channels along a roll-off
+    // from where the stars left the curve, and the others scaled with it.
+    // Each channel rose by its own brightness, so a blue star's blue is
+    // further above its red than the curve alone leaves it, and the
+    // roll-off keeps that.
+    let roll_off = (under_white && top > 1.0).then(|| seiza_compose::roll_off::RollOff {
+        knee: hdr.map_or(1.0, |(from, _)| from as f32 / 1000.0),
+        peak: 1.0,
+        ceiling: None,
+    });
+    let under = |brightest: f32| match roll_off {
+        Some(roll_off) => roll_off.curve(brightest),
+        None => brightest,
     };
     let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
@@ -392,19 +675,103 @@ fn stretched_stars(
     } else {
         Vec::new()
     };
-    pass(
-        &mut |at, with, star| {
-            if with.iter().any(|value| !value.is_finite()) {
-                return;
+    if keep_color {
+        // The brightest channel of the stars at each pixel, and the picked
+        // channel: what the curve is run on, and what takes its gain.
+        let mut lead = vec![f32::NAN; width * height];
+        let mut own = vec![0.0_f32; width * height];
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                lead[at] = star.iter().copied().fold(0.0_f32, f32::max);
+                own[at] = star[pick].max(0.0);
+            },
+            1,
+        )?;
+        // The stars, found where Seiza's star stretch at its starting
+        // amount draws them, so the same stars are found at any setting.
+        let found_on: Vec<f32> = lead
+            .iter()
+            .map(|lead| found_star_level(*lead, scale))
+            .collect();
+        let stars_found = seiza_compose::StarPatches::find(&found_on, width, height);
+        drop(found_on);
+        let mut peaks = vec![0.0_f32; stars_found.len()];
+        for (at, lead) in lead.iter().enumerate() {
+            if let Some(found) = stars_found.star_at(at) {
+                peaks[found] = peaks[found].max(*lead);
             }
-            let stretched = star.map(stretch);
-            values[at] = stretched[pick];
+        }
+        // Each star's color, from the ring of its light that is well below
+        // its peak, where no frame clipped; from all of it for a star too
+        // small to have such a ring.
+        let mut ring = vec![[0.0_f64; MAX_STAR_CHANNELS]; stars_found.len()];
+        let mut whole = vec![[0.0_f64; MAX_STAR_CHANNELS]; stars_found.len()];
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                let Some(found) = stars_found.star_at(at) else {
+                    return;
+                };
+                let in_ring = in_color_ring(lead[at], peaks[found]);
+                for (channel, value) in star.iter().take(MAX_STAR_CHANNELS).enumerate() {
+                    let value = f64::from(value.max(0.0));
+                    whole[found][channel] += value;
+                    if in_ring {
+                        ring[found][channel] += value;
+                    }
+                }
+            },
+            1,
+        )?;
+        let colors: Vec<Option<[f32; MAX_STAR_CHANNELS]>> = ring
+            .iter()
+            .zip(&whole)
+            .map(|(ring, whole)| star_color(ring).or_else(|| star_color(whole)))
+            .collect();
+        for at in 0..width * height {
+            if !lead[at].is_finite() {
+                continue;
+            }
+            let star = stars_found
+                .star_at(at)
+                .and_then(|found| Some(colors[found]?[pick.min(MAX_STAR_CHANNELS - 1)]));
+            let stretched = under(stretch(lead[at]));
+            values[at] = stretched * star_share(own[at], lead[at], star);
             if reduced {
-                brightest[at] = stretched.into_iter().fold(0.0, f32::max);
+                brightest[at] = stretched;
             }
-        },
-        1,
-    )?;
+        }
+    } else {
+        pass(
+            &mut |at, with, star| {
+                if with.iter().any(|value| !value.is_finite()) {
+                    return;
+                }
+                let own = stretch(star[pick]);
+                if roll_off.is_none() && !reduced {
+                    values[at] = own;
+                    return;
+                }
+                let lead = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
+                let stretched = under(lead);
+                values[at] = if lead > 0.0 {
+                    own * (stretched / lead)
+                } else {
+                    own
+                };
+                if reduced {
+                    brightest[at] = stretched;
+                }
+            },
+            1,
+        )?;
+    }
+    let timing_passes = timing_start.elapsed();
     if reduced {
         values = reduce_stars(&values, &brightest, width, height, reduced_milli);
     }
@@ -415,12 +782,68 @@ fn stretched_stars(
         levels.push(halve(last, *w, *h));
     }
     progress.store(1000, Ordering::Relaxed);
+    if std::env::var_os("PSF_STUDIO_TIMING").is_some() {
+        eprintln!(
+            "stretched stars {pick}: {width}x{height}, passes {:?}, all {:?}",
+            timing_passes,
+            timing_start.elapsed()
+        );
+    }
     Ok(DerivedPlane {
         key: key.clone(),
         levels,
-        // Stretched stars run from 0 to 1.
-        scale: 1.0,
+        // Stretched stars run from 0 to 1, or up to the HDR peak.
+        scale: if roll_off.is_some() { 1.0 } else { top },
     })
+}
+
+/// The most channels of stars a Star stretch keeps the color of together:
+/// red, green and blue.
+const MAX_STAR_CHANNELS: usize = 3;
+
+/// The level `lead`, the brightest channel of the stars at a pixel over
+/// `scale`, has for finding stars: Seiza's star stretch at its starting
+/// amount of 5, whatever the Star stretch is set to.
+fn found_star_level(lead: f32, scale: f64) -> f32 {
+    if !lead.is_finite() {
+        return f32::NAN;
+    }
+    let gain = 3.0_f64.powi(5);
+    let x = (f64::from(lead) / scale).clamp(0.0, 1.0);
+    (gain * x / (1.0 + (gain - 1.0) * x)) as f32
+}
+
+/// Whether a pixel whose brightest channel is `lead` counts toward the
+/// color of a star whose brightest pixel is at `peak`: all of the star but
+/// its core, the pixels above half of the peak. The core may have clipped
+/// in the frames, and then has no color of its own. Everything outside it
+/// counts, since the channels' stars differ in width: a ring close to the
+/// core has more of the narrow channel's light than the star has.
+fn in_color_ring(lead: f32, peak: f32) -> bool {
+    lead <= 0.5 * peak
+}
+
+/// A star's color from the sums of its channels: each channel's share of
+/// the brightest. `None` when the sums hold no light.
+fn star_color(sums: &[f64; MAX_STAR_CHANNELS]) -> Option<[f32; MAX_STAR_CHANNELS]> {
+    let top = sums.iter().copied().fold(0.0_f64, f64::max);
+    (top > 0.0).then(|| sums.map(|sum| (sum / top) as f32))
+}
+
+/// The share of the curve's value that a channel of stars takes at a pixel
+/// when the Star stretch keeps color. `own` is the channel and `lead` the
+/// brightest channel at the pixel. `star` is the channel's share in the
+/// color of the star the pixel belongs to.
+///
+/// A pixel of a star takes the star's one color, so a core that clipped in
+/// the frames, and an edge where the channels' stars differ in size or
+/// place, are the color of the star and not of the pixel. A pixel of no
+/// star keeps its own proportion, and one with no light has none to keep.
+fn star_share(own: f32, lead: f32, star: Option<f32>) -> f32 {
+    if lead <= 0.0 {
+        return 0.0;
+    }
+    star.unwrap_or_else(|| (own / lead).clamp(0.0, 1.0))
 }
 
 /// One band's stars, `stars`, reduced by `amount_milli` thousandths with
@@ -466,6 +889,147 @@ fn halve(samples: &[f32], width: usize, height: usize) -> (usize, usize, Vec<f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plane kept on disk reads back as it was, by the store's key and
+    /// its own; a file that is not whole is not read, and the oldest kept
+    /// planes go past the number a folder keeps.
+    #[test]
+    fn a_kept_plane_reads_back_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let key = DerivedKey {
+            kind: DerivedKind::Luminance,
+            bands: vec![0, 1, 2],
+            states: vec![BandState::default(); 3],
+            range: (0.0, 1.0),
+        };
+        let plane = DerivedPlane {
+            key: key.clone(),
+            levels: vec![(2, 2, vec![0.0, 0.25, f32::NAN, 1.0]), (1, 1, vec![0.5])],
+            scale: 1.5,
+        };
+        let reads = [BandRead {
+            plane: 0,
+            corrected: None,
+            scale: 1.0,
+            display: false,
+        }];
+        let path = kept_path(folder.path(), "channels:1", &key, &reads).unwrap();
+        assert_ne!(
+            Some(&path),
+            kept_path(folder.path(), "channels:2", &key, &reads).as_ref()
+        );
+        assert!(read_kept(&path, &key).is_none());
+        keep(&path, &plane);
+        let read = read_kept(&path, &key).unwrap();
+        assert_eq!(read.scale, 1.5);
+        assert_eq!(read.levels[1], plane.levels[1]);
+        assert!(read.levels[0].2[2].is_nan() && read.levels[0].2[3] == 1.0);
+        // Cut short, it is not a plane.
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &bytes[..bytes.len() - 3]).unwrap();
+        assert!(read_kept(&path, &key).is_none());
+        // A plane read from its own file is not kept.
+        let file = DerivedKey {
+            kind: DerivedKind::File {
+                layer: uuid::Uuid::nil(),
+                channel: 0,
+            },
+            ..key.clone()
+        };
+        assert!(kept_path(folder.path(), "channels:1", &file, &reads).is_none());
+        for at in 0..KEPT_PLANES + 3 {
+            keep(&folder.path().join(format!("plane-{at:02}.bin")), &plane);
+        }
+        let kept = std::fs::read_dir(folder.path()).unwrap().count();
+        assert_eq!(kept, KEPT_PLANES);
+    }
+
+    /// Keeping color, a pixel in a star takes the star's one color, which
+    /// is measured from all of the star but its core.
+    #[test]
+    fn keeping_color_gives_a_star_one_color() {
+        // A pixel of no star keeps its own proportion to the brightest.
+        assert!((star_share(0.2, 0.4, None) - 0.5).abs() < 1e-6);
+        assert_eq!(star_share(0.0, 0.0, None), 0.0);
+        // In a star the star's color wins over the pixel's own, in the core
+        // and at the edge alike.
+        assert_eq!(star_share(0.9, 1.0, Some(0.5)), 0.5);
+        assert_eq!(star_share(0.02, 0.02, Some(0.5)), 0.5);
+        assert_eq!(star_share(0.0, 0.0, Some(0.5)), 0.0);
+        // The color is measured from all of the star but its core.
+        assert!(in_color_ring(0.3, 1.0) && in_color_ring(0.01, 1.0));
+        assert!(!in_color_ring(0.8, 1.0));
+        // A color is each channel's share of the brightest.
+        assert_eq!(star_color(&[1.0, 2.0, 4.0]), Some([0.25, 0.5, 1.0]));
+        assert_eq!(star_color(&[0.0; 3]), None);
+        // Stars are found at one level whatever the Star stretch's amount.
+        assert!((found_star_level(0.5, 1.0) - 243.0 * 0.5 / 122.0).abs() < 1e-5);
+        assert!(found_star_level(f32::NAN, 1.0).is_nan());
+    }
+
+    /// Preserve highlights keeps the Star stretch's curve below a knee and
+    /// rolls off above it to white at the brightest star, so stars a tenth
+    /// and a half as bright as the brightest are drawn apart. At 0 the
+    /// curve is Seiza's star stretch alone, which draws both near white.
+    #[test]
+    fn preserve_highlights_keeps_bright_stars_apart() {
+        let (plain, _) = star_curve(5000, 0, None);
+        let gain = 3.0_f64.powi(5);
+        for x in [0.001, 0.05, 0.5] {
+            let expected = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
+            assert!((plain(x) - expected).abs() < 1e-5, "{x}");
+        }
+        assert!(plain(0.1) > 0.96 && plain(0.5) > 0.995);
+        let (kept, top) = star_curve(5000, 500, None);
+        assert_eq!(top, 1.0);
+        // The knee is at 0.625: below it the curve is as it was.
+        assert!((kept(0.001) - plain(0.001)).abs() < 1e-5);
+        assert!(kept(0.1) < 0.9 && kept(0.1) > 0.625, "{}", kept(0.1));
+        assert!(kept(0.5) > kept(0.1) + 0.05, "{} {}", kept(0.1), kept(0.5));
+        assert!((kept(1.0) - 1.0).abs() < 1e-3, "{}", kept(1.0));
+        let mut last = 0.0;
+        for step in 0..=1000 {
+            let value = kept(f64::from(step) / 1000.0);
+            assert!(value >= last, "{step}");
+            last = value;
+        }
+        // More of it holds the stars further back.
+        let (most, _) = star_curve(5000, 1000, None);
+        assert!(most(0.1) < kept(0.1));
+        // In an HDR picture the boost starts from the preserved curve.
+        let (hdr, peak) = star_curve(5000, 500, Some((750, 2000)));
+        assert!((hdr(1.0) - peak).abs() < 1e-3 && peak > 1.5);
+    }
+
+    /// Without HDR the star curve is Seiza's RGB star stretch; with it, a
+    /// star the curve draws white reaches the peak, stars brighter than the
+    /// start rise above white, and below the start nothing changes.
+    #[test]
+    fn the_star_curve_takes_white_stars_to_the_peak() {
+        let (plain, top) = star_curve(5000, 0, None);
+        let gain = 243.0_f64;
+        for x in [0.0_f64, 0.001, 0.01, 0.2, 1.0] {
+            let expected = (gain * x / (1.0 + (gain - 1.0) * x)) as f32;
+            assert!((plain(x) - expected).abs() < 1e-6, "{x}");
+        }
+        assert_eq!(top, 1.0);
+        let (hdr, peak) = star_curve(5000, 0, Some((750, 2000)));
+        assert!((peak - 1.8248).abs() < 1e-3, "{peak}");
+        assert!((hdr(1.0) - peak).abs() < 1e-4, "{}", hdr(1.0));
+        // A star core the curve draws at 0.96 is well above white.
+        assert!(plain(0.1) > 0.95 && hdr(0.1) > 1.4, "{}", hdr(0.1));
+        // Below the start nothing changes, and the curve rises throughout.
+        assert_eq!(hdr(0.005), plain(0.005));
+        let mut last = 0.0;
+        for step in 0..=1000 {
+            let value = hdr(f64::from(step) / 1000.0);
+            assert!(value >= last, "{step}");
+            last = value;
+        }
+        // A lower start takes more of a star's glow above white.
+        let (lower, _) = star_curve(5000, 0, Some((400, 2000)));
+        assert!(lower(0.02) > hdr(0.02));
+    }
 
     #[test]
     fn reduced_stars_shrink_and_keep_their_colors() {

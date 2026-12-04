@@ -68,7 +68,6 @@ function tree(change: { exposure?: number; opacity?: number; draft?: string; rev
           in_studio: ['The crop and the rotation are set on the canvas, in PSF Studio.'],
         },
       }),
-      row({ row: 'combined', name: 'Combined', words: 'every layer', place: 'combined' }),
       row({
         row: { layer: TONE_LAYER },
         section: 'layers',
@@ -313,7 +312,7 @@ describe('StudioPicture', () => {
     show();
     await screen.findByTestId('studio-picture-tree');
     // The server's order: nothing is sorted or regrouped here.
-    expect(rowNames()).toEqual(['Final picture', 'Combined', 'Tone and color', 'Ha in red', 'Ha']);
+    expect(rowNames()).toEqual(['Final picture', 'Tone and color', 'Ha in red', 'Ha']);
     const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
     expect(headings.slice(0, 3)).toEqual(['Picture', 'Layers', 'Inputs']);
 
@@ -321,11 +320,11 @@ describe('StudioPicture', () => {
     // the stack last.
     fireEvent.click(screen.getByRole('button', { name: 'Show the steps of Ha' }));
     expect(rowNames()).toEqual([
-      'Final picture', 'Combined', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Stack',
+      'Final picture', 'Tone and color', 'Ha in red', 'Ha', 'Stretch', 'Stack',
     ]);
     expect(screen.getByText('Tool not run: the server runs it before it renders the picture.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the steps of Ha' }));
-    expect(rowNames()).toHaveLength(5);
+    expect(rowNames()).toHaveLength(4);
   });
 
   it('draws a row\'s controls from the control schema', async () => {
@@ -499,7 +498,7 @@ describe('StudioPicture', () => {
     fireEvent.change(slider(/^Opacity/), { target: { value: '0.4' } });
     await waitFor(() => expect(asked.edits).toHaveLength(1));
     // Selecting another row stays on the page.
-    await selectRow('Combined');
+    await selectRow('Final picture');
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await act(async () => { void router.navigate('/stacks?db=test&project=1'); });
@@ -523,12 +522,11 @@ describe('StudioPicture', () => {
     expect(selected.textContent).toContain('Ha in red');
     expect(screen.getByRole('complementary', { name: 'Controls of Ha in red' })).toBeInTheDocument();
     // Selecting a row writes it to the address, with the scope kept.
-    await selectRow('Combined');
-    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('row')).toBe('"combined"'));
+    await selectRow('Final picture');
+    await waitFor(() => expect(new URLSearchParams(router.state.location.search).get('row')).toBe('"final"'));
     const params = new URLSearchParams(router.state.location.search);
     expect([params.get('db'), params.get('project'), params.get('target'), params.get('revision')])
       .toEqual(['test', '1', '42', '3']);
-    expect((screen.getByRole('combobox', { name: 'Palette' }) as HTMLSelectElement).value).toBe('SHO');
   });
 
   it('writes the newest revision to an address that names none', async () => {
@@ -592,8 +590,9 @@ describe('StudioPicture', () => {
   it('shows an edit the server refuses and keeps the picture as it is', async () => {
     const asked = serve();
     show();
-    await selectRow('Combined');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Recipe' }), { target: { value: 'Narrowband' } });
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Narrowband' }));
     await waitFor(() => expect(asked.edits).toHaveLength(1));
     expect((await screen.findByRole('alert')).textContent).toContain('Choose the recipe in PSF Studio.');
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -688,8 +687,8 @@ describe('StudioPicture', () => {
     await screen.findByTestId('studio-picture-tree');
     expect(rowNames()).toContain('Stretch');
     // Selecting a row outside Ha leaves Ha open, so no row moves.
-    await selectRow('Combined');
-    await screen.findByRole('complementary', { name: 'Controls of Combined' });
+    await selectRow('Final picture');
+    await screen.findByRole('complementary', { name: 'Controls of Final picture' });
     expect(rowNames()).toContain('Stretch');
 
     // The arrow folds Ha while one of its steps is selected.
@@ -758,20 +757,19 @@ describe('StudioPicture', () => {
     expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
     await selectRow('Final picture');
     expect(screen.queryByRole('button', { name: 'Add step' })).toBeNull();
-    await selectRow('Combined');
-    expect(screen.getByRole('combobox', { name: 'Recipe' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: 'Palette' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Recipe' })).toBeNull();
     expect(asked.edits).toEqual([]);
   });
 
-  it('offers only the recipes and palettes the server lists', async () => {
+  it('offers only the recipes the server lists, and marks the one the picture uses', async () => {
     serve();
     show();
-    await selectRow('Combined');
-    const names = (name: string) =>
-      within(screen.getByRole('combobox', { name })).getAllByRole('option').map((option) => option.textContent);
-    expect(names('Recipe')).toEqual(['Narrowband']);
-    expect(names('Palette')).toEqual(['SHO', 'HOO']);
+    await screen.findByTestId('studio-picture-tree');
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe' }));
+    const offered = within(within(screen.getByRole('dialog')).getByText('Narrowband').parentElement as HTMLElement)
+      .getAllByRole('button');
+    expect(offered.map((button) => button.textContent)).toEqual(['Narrowband']);
+    expect(offered[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows the render\'s error, and posts nothing again, when the draft is not forgotten', async () => {

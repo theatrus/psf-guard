@@ -246,6 +246,7 @@ fn graxpert_extracts_the_background_of_a_background_extraction_step() {
                     heard.lock().unwrap().push(format!("{channel}: {tool}"))
                 },
                 stopped: &|| false,
+                masks: Default::default(),
             }),
             None,
             &seiza_stacking::GpuOptions::cpu(),
@@ -689,6 +690,7 @@ fn scene(overlay: &Overlay, solved: bool) -> Scene {
             rms_arcsec: 0.2,
             pixel_scale_arcsec_per_pixel: 1.0,
             of_stack: false,
+            camera: None,
         },
     )
     .unwrap();
@@ -744,6 +746,7 @@ fn extract(
             steps,
             progress: &|_, _, _| {},
             stopped: &|| false,
+            masks: Default::default(),
         }),
         None,
         &seiza_stacking::GpuOptions::cpu(),
@@ -922,6 +925,7 @@ fn a_reference_with_no_solution_in_its_header_is_placed_by_the_one_kept_with_it(
         rms_arcsec: 0.3,
         pixel_scale_arcsec_per_pixel: 2.0,
         of_stack: false,
+        camera: None,
     })
     .unwrap();
     scene.solution = Some(kept.clone());
@@ -1026,6 +1030,7 @@ fn gradient_methods_on_real_stacks() {
                 steps,
                 progress: &|_, _, _| {},
                 stopped: &|| false,
+                masks: Default::default(),
             }),
             None,
             &seiza_stacking::GpuOptions::cpu(),
@@ -1138,6 +1143,7 @@ fn gradient_methods_on_real_stacks() {
                 rms_arcsec: 0.0,
                 pixel_scale_arcsec_per_pixel: 1.0,
                 of_stack: false,
+                camera: None,
             }
         }
     };

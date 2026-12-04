@@ -155,7 +155,6 @@ fn listed(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<String>
         .into_iter()
         .map(|listed| match &listed.row {
             Row::Final => "Final".to_string(),
-            Row::Finish(id) => format!("finish {}", step(id)),
             Row::Combined => "Combined".to_string(),
             Row::Layer(id) => layer(id),
             Row::LayerStep { step: id, .. } => format!("  {}", step(id)),
@@ -164,6 +163,7 @@ fn listed(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<String>
             Row::Input(channel) => channel.clone(),
             Row::InputStep { step: id, .. } => format!("  {}", step(id)),
             Row::InputStack(channel) => format!("  stack of {channel}"),
+            Row::InputGroup { band, .. } => format!("group {band}"),
         })
         .collect()
 }
@@ -188,9 +188,7 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         .insert_layer_step(layers[0], own("Tone and color"))
         .unwrap();
     for name in ["Curves", "Tone and color"] {
-        document
-            .insert_step(StageKind::Finish, usize::MAX, own(name))
-            .unwrap();
+        document.add_picture_step(own(name));
     }
     document
         .paint_layer_mask(
@@ -213,12 +211,9 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
         .rev()
         .map(|layer| layer.name.clone())
         .collect();
-    let mut expected = vec![
-        "Final".to_string(),
-        "finish Tone and color".to_string(),
-        "finish Curves".to_string(),
-        "Combined".to_string(),
-    ];
+    // A step on the picture is a layer: the last added is on top.
+    let mut expected = vec!["Final".to_string()];
+    assert_eq!(names[..2], ["Tone and color", "Curves"]);
     for name in &names {
         expected.push(name.clone());
         if *name == document.layers()[0].name {
@@ -229,7 +224,9 @@ fn the_tree_reads_bottom_to_top_with_the_final_picture_on_top() {
     expected.push(format!("mask of {}", document.layers()[1].name));
     // The stars' part is open and above the inputs it is taken from; the
     // inputs are folded until one is opened.
-    expected.extend(["ha@stars", "ha", "oiii", "sii"].map(str::to_string));
+    // Ha, OIII and SII are the lines' group, nested under its row in the
+    // group's order.
+    expected.extend(["ha@stars", "group lines", "sii", "ha", "oiii"].map(str::to_string));
     assert_eq!(rows, expected);
 
     // The parts come in one order.

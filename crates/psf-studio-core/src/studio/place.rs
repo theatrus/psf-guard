@@ -29,6 +29,7 @@
 
 use super::palette::channel_label;
 use super::view::{plan, DisplayStretch, OwnUntil, PlannedStretch, Subject, UpTo, View};
+use super::InputName;
 use super::{Document, StageKind};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -46,8 +47,16 @@ pub enum Row {
     /// the stars or the line a tool took out of an input, what the tool
     /// took out. The bottom row of the input's group.
     InputStack(String),
-    /// A step, as it applies to one input.
+    /// A step, as it applies to one input. A step of a group of inputs or
+    /// of every input is listed under each input it runs on, at its place
+    /// in the order that input's steps run.
     InputStep { channel: String, step: Uuid },
+    /// The head of a group of inputs that the tree nests its members under:
+    /// a color group such as red, green and blue, or the stars a star
+    /// removal took out of a color group's inputs. `band` is the group's
+    /// band, as its steps record it ([`super::input_group_members`]), and
+    /// `first` its first input in the picture, which the row shows.
+    InputGroup { band: String, first: String },
     /// A layer of the stack: one that shows an input, or an adjustment of
     /// the layers beneath it.
     Layer(Uuid),
@@ -61,8 +70,6 @@ pub enum Row {
     LayerMask(Uuid),
     /// Every layer, blended.
     Combined,
-    /// A step on the combined picture.
-    Finish(Uuid),
     /// The picture with every step.
     Final,
 }
@@ -91,10 +98,8 @@ pub enum Place {
     /// compositor applies it: the layer's own mask times, for a clipped
     /// layer, the mask it is clipped by.
     LayerMask(Uuid),
-    /// Every layer, blended, before the Finish steps.
+    /// Every layer, blended.
     Combined,
-    /// The combined picture after this Finish step.
-    Finish(Uuid),
     /// The picture with every step.
     Final,
 }
@@ -117,23 +122,41 @@ pub fn input_steps(document: &Document, channel: &str) -> Vec<InputStep> {
         .flat_map(|stage| {
             let steps = &document.stage(stage).steps;
             steps.iter().filter_map(move |step| match &step.band {
-                // A color group's tools belong to the group's inputs.
+                // A setting of PSF Guard's color previews that Studio keeps
+                // for them and does not act on is no step of an input.
+                _ if step.kind.name() == super::flow_operations::FOLLOW_CHANNELS => None,
+                // A group's tools and deconvolutions belong to the group's
+                // inputs, and so do its adjustments after the stretch. The
+                // stars of a color group are a group of their own.
                 Some(band)
-                    if super::flow::is_tool_step(step)
-                        && super::COLOR_GROUPS.iter().any(|(group, _)| group == band) =>
+                    if (super::flow::is_tool_step(step)
+                        || step.kind.name() == super::flow_operations::DECONVOLUTION
+                        || step.kind.name() == super::flow_operations::LINEAR_FIT
+                        || stage == StageKind::Stretch)
+                        && super::is_input_group(band) =>
                 {
-                    let (group, _) = super::flow::color_group_of(channel)?;
-                    (group == band).then_some(InputStep {
+                    let (group, _) = super::input_group_of(channel)?;
+                    (group == *band).then_some(InputStep {
                         id: step.id,
                         shared: true,
                     })
                 }
-                // The star stretch belongs to the stars of red, green and
-                // blue, and to no other input.
-                None if step.kind.name() == super::flow_operations::STAR_STRETCH
-                    && !["red@stars", "green@stars", "blue@stars"].contains(&channel) =>
+                // An adjustment for every input adds to each input's own,
+                // the stars and lines a tool took out among them: no
+                // input's own adjustment takes its place.
+                None if super::is_input_adjustment(stage, step) => Some(InputStep {
+                    id: step.id,
+                    shared: true,
+                }),
+                // So does a tool or a deconvolution for every input, which
+                // runs on each input but a line ([`super::changes_input`]).
+                None if super::flow::is_tool_step(step)
+                    || step.kind.name() == super::flow_operations::DECONVOLUTION =>
                 {
-                    None
+                    super::changes_input(step, channel).then_some(InputStep {
+                        id: step.id,
+                        shared: true,
+                    })
                 }
                 Some(band) if band == channel => Some(InputStep {
                     id: step.id,
@@ -161,6 +184,7 @@ impl Row {
     pub fn place(&self, alone: bool) -> Place {
         match self {
             Row::Input(channel) => Place::InputResult(channel.clone()),
+            Row::InputGroup { first, .. } => Place::InputResult(first.clone()),
             Row::InputStack(channel) => Place::Input {
                 channel: channel.clone(),
                 after: None,
@@ -181,7 +205,6 @@ impl Row {
             Row::Mask(mask) => Place::Mask(*mask),
             Row::LayerMask(layer) => Place::LayerMask(*layer),
             Row::Combined => Place::Combined,
-            Row::Finish(step) => Place::Finish(*step),
             Row::Final => Place::Final,
         }
     }
@@ -234,7 +257,6 @@ impl Place {
                 (Subject::LayerMask(*layer), UpTo::EndOf(StageKind::Stretch))
             }
             Place::Combined => (Subject::Combined, UpTo::EndOf(StageKind::Combine)),
-            Place::Finish(step) => (Subject::Combined, UpTo::Step(*step)),
             Place::Final => (Subject::Combined, UpTo::Final),
         };
         View {
@@ -249,7 +271,6 @@ impl Place {
     /// place with nothing before it returns itself.
     pub fn before(&self, document: &Document) -> Place {
         let layers = document.layers();
-        let finish = &document.stage(StageKind::Finish).steps;
         match self {
             Place::Input { after: None, .. } => self.clone(),
             Place::Input {
@@ -304,11 +325,6 @@ impl Place {
                 }
             }
             Place::Combined | Place::Mask(_) | Place::LayerMask(_) => self.clone(),
-            Place::Finish(step) => finish
-                .iter()
-                .position(|other| other.id == *step)
-                .and_then(|at| at.checked_sub(1))
-                .map_or(Place::Combined, |before| Place::Finish(finish[before].id)),
             Place::Final => Place::Combined,
         }
     }
@@ -372,22 +388,6 @@ impl Place {
                 Some(_) => None,
                 None => Some("its mask is no longer in the picture".to_string()),
             },
-            Place::Finish(step) => {
-                let finish = &document.stage(StageKind::Finish).steps;
-                if finish.iter().any(|other| other.id == *step) {
-                    None
-                } else if document.layer_of_adjustment(*step).is_some() {
-                    // A document that is opened holds each step on the
-                    // picture in a layer: the place after it is the
-                    // stack up to that layer.
-                    Some(
-                        "its step is on a layer of the picture, and is not a Finish step"
-                            .to_string(),
-                    )
-                } else {
-                    no_step()
-                }
-            }
             Place::Combined | Place::Final => None,
         }
     }
@@ -430,7 +430,6 @@ impl Place {
     /// What the pane shows and up to where, without the stretch it is
     /// drawn with: [`Self::stretch_shown`] gives that.
     pub fn name(&self, document: &Document) -> String {
-        let finish = &document.stage(StageKind::Finish).steps;
         let step_name = |id: &Uuid| {
             document
                 .step(*id)
@@ -490,26 +489,25 @@ impl Place {
                 after: Some(step),
             } => format!("{} · alone · after {}", layer_name(layer), step_name(step)),
             Place::Mask(mask) => format!(
-                "Mask: {} · white is where it shows",
+                "Mask: {}",
                 document
                     .mask(*mask)
                     .map_or("a mask that is gone", |mask| mask.name.as_str())
             ),
-            // The label says whose mask it is and what the gray stands
-            // for. What the mask is made of is on its row and in its
+            // The label says whose mask it is, and why when the mask is one
+            // flat value. What the mask is made of is on its row and in its
             // controls: the label has one line beside the next pane's.
             Place::LayerMask(layer) => match super::LayerMask::of(document, *layer) {
-                Some(mask) => format!("Mask: {} · {}", mask.title(), mask.legend()),
+                Some(mask) => match mask.legend() {
+                    Some(legend) => format!("Mask: {} · {legend}", mask.title()),
+                    None => format!("Mask: {}", mask.title()),
+                },
                 None => format!(
                     "Mask: {} has none · it applies everywhere",
                     layer_name(layer)
                 ),
             },
-            // Steps on the picture are layers; a document from before them
-            // may still have Finish steps.
-            Place::Combined if finish.is_empty() => "Combined".to_string(),
-            Place::Combined => "Combined · before Finish".to_string(),
-            Place::Finish(step) => format!("Combined · after {}", step_name(step)),
+            Place::Combined => "Combined".to_string(),
             Place::Final => "Final picture".to_string(),
         }
     }
@@ -554,8 +552,9 @@ impl StretchShown {
 
 /// How a canvas is divided into panes.
 ///
-/// Every split but [`Split::One`] ends with the final picture, so a person
-/// always sees what an edit does to the result. The panes before it follow
+/// Every split but [`Split::One`] and [`Split::Wipe`] ends with the final
+/// picture, so a person always sees what an edit does to the result, and
+/// [`Split::Final`] is that picture alone. The panes before it follow
 /// the selected row. A person may pin any pane to a place of their own,
 /// such as a stage to compare against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -573,15 +572,18 @@ pub enum Split {
     /// row before the selected one on its left, the selected row on its
     /// right.
     Wipe,
+    /// One pane: the final picture, whichever row is selected.
+    Final,
 }
 
 impl Split {
     /// Every split, in the order a person is offered them.
-    pub const ALL: [Split; 4] = [
+    pub const ALL: [Split; 5] = [
         Split::WithPicture,
         Split::BeforeAndAfter,
         Split::Wipe,
         Split::One,
+        Split::Final,
     ];
 
     /// The split's name, as a person reads it.
@@ -591,6 +593,7 @@ impl Split {
             Split::WithPicture => "Selected row and final picture",
             Split::BeforeAndAfter => "Before, selected row and final picture",
             Split::Wipe => "Wipe between before and selected row",
+            Split::Final => "Final picture only",
         }
     }
 }
@@ -601,6 +604,7 @@ impl Split {
 pub fn panes(split: Split, selected: &Place, document: &Document) -> Vec<Place> {
     let mut panes = match split {
         Split::One => vec![selected.clone()],
+        Split::Final => vec![Place::Final],
         Split::WithPicture => vec![selected.clone(), Place::Final],
         Split::BeforeAndAfter => vec![selected.before(document), selected.clone(), Place::Final],
         // A wipe is always its two sides.
@@ -663,7 +667,49 @@ impl TreeFolds {
 /// Whether `channel` is the stars or the line a tool took out of an input,
 /// which the tree lists in its Stars part.
 fn is_taken_out(channel: &str) -> bool {
-    channel.contains('@')
+    !channel.is_stack()
+}
+
+/// The group the tree nests `channel` under, by the group's band, with the
+/// group's inputs the picture has: a color group, or the stars of one.
+/// `None` when the picture has fewer than two of the group's inputs, as a
+/// group of one would only repeat its input.
+pub fn nesting_group(document: &Document, channel: &str) -> Option<(String, Vec<String>)> {
+    let (band, members) = super::input_group_of(channel)?;
+    let channels = document.channels();
+    let present: Vec<String> = members
+        .into_iter()
+        .filter(|member| channels.contains(member))
+        .collect();
+    (present.len() >= 2).then_some((band, present))
+}
+
+/// Pushes the rows of one input: its head and, when it is open, every
+/// step that runs on it with the last to run on top, then its stack. A
+/// step of its group or of every input is among them, at its place in the
+/// order the steps run.
+fn push_input(
+    push: &mut impl FnMut(TreeSection, Row),
+    document: &Document,
+    selected: &Row,
+    folds: &TreeFolds,
+    section: TreeSection,
+    channel: &str,
+) {
+    push(section, Row::Input(channel.to_string()));
+    if !folds.input_is_open(channel, selected) {
+        return;
+    }
+    for step in input_steps(document, channel).into_iter().rev() {
+        push(
+            section,
+            Row::InputStep {
+                channel: channel.to_string(),
+                step: step.id,
+            },
+        );
+    }
+    push(section, Row::InputStack(channel.to_string()));
 }
 
 /// One row of the tree and the part it is in.
@@ -688,8 +734,8 @@ impl Row {
 /// The rows of the tree in the order they are on screen, top first, with
 /// the folded rows left out. A row uses everything below it:
 ///
-/// 1. The final picture, the Finish steps with the last to run on top, and
-///    the layers combined.
+/// 1. The final picture. The layers combined have no row: the top
+///    layer's row shows them. A step on the picture is a layer.
 /// 2. The layers, the one drawn last on top, each followed by its own
 ///    edits with the last to run on top.
 /// 3. The masks layers share, then the mask of every layer a mask limits.
@@ -702,10 +748,6 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
     let mut push = |section: TreeSection, row: Row| rows.push(TreeRow { section, row });
 
     push(TreeSection::Picture, Row::Final);
-    for step in document.stage(StageKind::Finish).steps.iter().rev() {
-        push(TreeSection::Picture, Row::Finish(step.id));
-    }
-    push(TreeSection::Picture, Row::Combined);
 
     for layer in document.layers().iter().rev() {
         push(TreeSection::Layers, Row::Layer(layer.id));
@@ -735,24 +777,35 @@ pub fn tree_rows(document: &Document, selected: &Row, folds: &TreeFolds) -> Vec<
         if taken_out && folds.stars_are_folded(selected) {
             continue;
         }
+        let mut listed: HashSet<&str> = HashSet::new();
         for channel in channels
             .iter()
             .filter(|channel| is_taken_out(channel) == taken_out)
         {
-            push(section, Row::Input(channel.clone()));
-            if !folds.input_is_open(channel, selected) {
+            if !listed.insert(channel.as_str()) {
                 continue;
             }
-            for step in input_steps(document, channel).into_iter().rev() {
-                push(
-                    section,
-                    Row::InputStep {
-                        channel: channel.clone(),
-                        step: step.id,
-                    },
-                );
+            let Some((band, members)) = nesting_group(document, channel) else {
+                push_input(&mut push, document, selected, folds, section, channel);
+                continue;
+            };
+            // A group: its head, then each of its inputs. Each input lists
+            // every step that runs on it, the group's among them, in the
+            // order they run: a group's step is in each member's list.
+            let first = members[0].clone();
+            push(
+                section,
+                Row::InputGroup {
+                    band: band.clone(),
+                    first,
+                },
+            );
+            for member in &members {
+                if let Some(member) = channels.iter().find(|known| *known == member) {
+                    listed.insert(member.as_str());
+                }
+                push_input(&mut push, document, selected, folds, section, member);
             }
-            push(section, Row::InputStack(channel.clone()));
         }
     }
     rows

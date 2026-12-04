@@ -355,3 +355,14 @@ span.studio-picture-tree-fold {
     height: 60vh;
   }
 }
+
+.studio-picture-recipes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.studio-picture-recipes [aria-pressed='true'] {
+  color: var(--color-text-primary);
+  background: var(--state-on-bg);
+}

@@ -80,8 +80,7 @@ test('the tree lists the picture top first, and an edit is saved as the next rev
   // input's steps folded until its row is opened.
   const names = tree.getByTestId('studio-picture-tree-row').locator('strong');
   await expect(names.first()).toHaveText('Final picture');
-  await expect(names.nth(1)).toHaveText('Combined');
-  await expect(names.nth(2)).toHaveText('Tone and color');
+  await expect(names.nth(1)).toHaveText('Tone and color');
   await expect(names.last()).toHaveText('OIII');
   await page.getByRole('button', { name: 'Show the steps of OIII' }).click();
   await expect(names.last()).toHaveText('Stack');

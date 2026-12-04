@@ -135,7 +135,7 @@ impl StepKind {
         }
     }
 
-    fn accepts(&self) -> Accepts {
+    pub(super) fn accepts(&self) -> Accepts {
         match self {
             StepKind::Operation { accepts, .. } => *accepts,
             StepKind::Heal { .. } => Accepts::Either,
@@ -187,8 +187,17 @@ pub struct SharedMask {
     /// The mask's name, as a person reads it.
     pub name: String,
     /// The inputs whose stretched samples are multiplied, by PSF Guard's
-    /// role names. One or two.
+    /// role names: [`Self::MAX_INPUTS`] at most. The product of more than
+    /// two is drawn as the pixel math that gives the same mask.
     pub inputs: Vec<String>,
+    /// The mask as pixel math: an expression of the inputs' stretched
+    /// samples, read by `seiza_compose::pixel_math`, whose value from 0 to
+    /// 1 is the mask before `reach`. It takes the place of the product and
+    /// `shape`. `inputs` then lists the inputs it names, in the order it
+    /// first names them ([`Document::set_mask_expression`]). `None` is the
+    /// product of `inputs`, shaped by `shape`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
     /// How the product becomes the mask.
     pub shape: MaskShape,
     /// The power the shaped mask is raised to. 1 leaves it as it is; below
@@ -220,12 +229,48 @@ impl SharedMask {
             id: Uuid::new_v4(),
             name: Self::name_for(&inputs),
             inputs,
+            expression: None,
             shape: MaskShape::PowerOfInverse,
             reach: 1.0,
             smoothing: Self::default_smoothing(),
             touch_ups: Vec::new(),
             slots: Vec::new(),
             part: None,
+        }
+    }
+
+    /// The most inputs a mask written as pixel math reads: as many as
+    /// Seiza's GPU compositor draws for one mask.
+    pub const MAX_INPUTS: usize = 8;
+
+    /// The mask as pixel math: its expression, or the expression that
+    /// gives the same mask as its inputs' product and its shape do.
+    pub fn pixel_math(&self) -> String {
+        if let Some(expression) = &self.expression {
+            return expression.clone();
+        }
+        let labels: Vec<String> = self
+            .inputs
+            .iter()
+            .map(|input| super::channel_label(input))
+            .collect();
+        // An input is written as a person reads it where that is its
+        // role name in other capitals, as `OIII` is of `oiii`; `R` is not
+        // `red`, so red is written by its role name.
+        let names: Vec<&str> = labels
+            .iter()
+            .zip(&self.inputs)
+            .map(|(label, input)| {
+                if label.to_lowercase() == *input {
+                    label.as_str()
+                } else {
+                    input.as_str()
+                }
+            })
+            .collect();
+        match self.shape {
+            MaskShape::Value => names.join(" * "),
+            MaskShape::PowerOfInverse => seiza_compose::pixel_math::power_of_inverse(&names),
         }
     }
 
@@ -247,6 +292,152 @@ impl SharedMask {
         } else {
             format!("{} signal", labels.join(" × "))
         }
+    }
+}
+
+/// The settings of a Pixel math step that are the expression of one
+/// channel each, read when the step's `mode` is `split`.
+pub const PIXEL_MATH_CHANNELS: [&str; 3] = ["red", "green", "blue"];
+
+/// The setting of a Pixel math step that is one expression for all three
+/// channels, read when the step's `mode` is `rgb`. In it `t` is the channel
+/// being worked out, as the picture beneath has it.
+pub const PIXEL_MATH_RGB: &str = "rgb";
+
+/// A canned Pixel math step: expressions a person starts from, most of
+/// them what another adjustment layer does, written out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelMathTemplate {
+    /// The template's name, as a person reads it.
+    pub name: &'static str,
+    /// What it does, as a sentence.
+    pub does: &'static str,
+    /// The expressions of red, green and blue, or the one expression for
+    /// all three.
+    pub expressions: TemplateExpressions,
+    /// The inputs the expressions name, which a picture must have.
+    pub needs: &'static [&'static str],
+}
+
+/// A template's expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateExpressions {
+    /// One expression for red, green and blue.
+    Rgb(&'static str),
+    /// An expression for each of red, green and blue.
+    Split([&'static str; 3]),
+}
+
+/// The canned Pixel math steps, in the order a menu lists them.
+pub const PIXEL_MATH_TEMPLATES: [PixelMathTemplate; 11] = [
+    PixelMathTemplate {
+        name: "Exposure",
+        does: "Brightens the picture by half a stop, exactly as the Exposure adjustment does at 0.5. Change 0.5 to set the stops; a negative number darkens.",
+        expressions: TemplateExpressions::Rgb("t * 2 ^ 0.5"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Midtones",
+        does: "Brightens the midtones and leaves black and white where they are. Lower the first number to brighten more; a number above 0.5 darkens.",
+        expressions: TemplateExpressions::Rgb("mtf(0.4, t)"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Contrast curve",
+        does: "Applies an S curve: values below one half become darker, and values above it brighter.",
+        expressions: TemplateExpressions::Rgb(
+            "x = range(t, 0, 1); iif(x < 0.5, 2 * x ^ 2, 1 - 2 * (1 - x) ^ 2)",
+        ),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Saturation",
+        does: "Strengthens color exactly as the Saturation adjustment does at 1.4: each channel moves away from the pixel's luminance, l. Change 1.4 to set the amount; a number below 1 weakens color, and 0 gives gray.",
+        expressions: TemplateExpressions::Rgb("max(l + (t - l) * 1.4, 0)"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "White balance",
+        does: "Multiplies each channel by its own number. As written, red goes up and blue down by a tenth, which warms the picture.",
+        expressions: TemplateExpressions::Split(["r * 1.1", "g", "b * 0.9"]),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Green reduction",
+        does: "Limits green to the brighter of red and blue, which removes a green cast from a narrowband palette.",
+        expressions: TemplateExpressions::Split(["r", "min(g, max(r, b))", "b"]),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Invert",
+        does: "Inverts the picture: white becomes black, and black becomes white.",
+        expressions: TemplateExpressions::Rgb("~t"),
+        needs: &[],
+    },
+    PixelMathTemplate {
+        name: "Foraxx, SHO",
+        does: "Builds the dynamic SHO palette from the inputs. Red is SII where OIII is strong and Ha elsewhere. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
+        expressions: TemplateExpressions::Split([
+            "m = OIII ^ ~OIII; m * SII + ~m * Ha",
+            "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
+            "OIII",
+        ]),
+        needs: &["sii", "ha", "oiii"],
+    },
+    PixelMathTemplate {
+        name: "Foraxx, HOO",
+        does: "Builds the dynamic HOO palette from the inputs. Red is Ha. Green is Ha where Ha and OIII are both strong and OIII elsewhere. Blue is OIII. This replaces the picture beneath the layer.",
+        expressions: TemplateExpressions::Split([
+            "Ha",
+            "p = Ha * OIII; m = p ^ ~p; m * Ha + ~m * OIII",
+            "OIII",
+        ]),
+        needs: &["ha", "oiii"],
+    },
+    PixelMathTemplate {
+        name: "Ha into red",
+        does: "Sets red to H-alpha wherever H-alpha is brighter, which adds the nebula to a broadband picture.",
+        expressions: TemplateExpressions::Split(["max(r, Ha)", "g", "b"]),
+        needs: &["ha"],
+    },
+    PixelMathTemplate {
+        name: "OIII into green and blue",
+        does: "Sets green and blue to OIII wherever OIII is brighter.",
+        expressions: TemplateExpressions::Split(["r", "max(g, OIII)", "max(b, OIII)"]),
+        needs: &["oiii"],
+    },
+];
+
+/// Whether a Pixel math step with these settings rescales a result that
+/// leaves the picture's range: its `result` is `rescale`. Otherwise the
+/// result is left as computed, and what is above the picture's peak is cut
+/// there when the picture ends.
+pub fn pixel_math_rescales(settings: &serde_json::Value) -> bool {
+    settings["result"].as_str() == Some("rescale")
+}
+
+/// Whether a Pixel math step with these settings, as the document holds
+/// them, has an expression for each channel and not one for all three. A
+/// step written before the choice existed has no `mode` and holds an
+/// expression for each channel.
+pub fn pixel_math_is_split(settings: &serde_json::Value) -> bool {
+    match settings["mode"].as_str() {
+        Some(mode) => mode == "split",
+        None => PIXEL_MATH_CHANNELS
+            .iter()
+            .any(|channel| settings[*channel].is_string()),
+    }
+}
+
+/// The expressions of red, green and blue a Pixel math step with these
+/// settings runs: its three, or its one for each.
+pub fn pixel_math_expressions(settings: &serde_json::Value) -> [String; 3] {
+    let filled = super::filled_settings(super::step_operations::PIXEL_MATH, settings);
+    let written = |key: &str| filled[key].as_str().unwrap_or_default().to_string();
+    if pixel_math_is_split(settings) {
+        PIXEL_MATH_CHANNELS.map(written)
+    } else {
+        [(); 3].map(|()| written(PIXEL_MATH_RGB))
     }
 }
 
@@ -304,6 +495,12 @@ pub struct StepRecord {
     /// How strongly the step applies, from 0 to 1.
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub opacity: f32,
+    /// For an adjustment of a group of inputs: whether it works on the
+    /// group's inputs combined into one image, where a group of layers
+    /// shows them all ([`Document::inputs_shown_together`]). Off, which a
+    /// new step is, it changes each input of the group on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub combined: bool,
 }
 
 fn full() -> f32 {
@@ -324,6 +521,7 @@ impl StepRecord {
             mask: None,
             band: None,
             opacity: 1.0,
+            combined: false,
         }
     }
 
@@ -668,11 +866,29 @@ pub struct Stage {
     pub junction: Junction,
 }
 
+/// Whether reading a document changed it from what its file holds
+/// ([`Document::upgraded`]). It says how the document was read, not what it
+/// holds, so two documents are equal whatever each one's is.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Upgraded(pub bool);
+
+impl PartialEq for Upgraded {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// A processing attempt: six stages in a fixed order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     /// The format version the document was written with.
     pub version: u32,
+    /// Whether reading the document changed it from what its file holds:
+    /// a step of an older build took the form this build writes
+    /// ([`Self::from_json`]). PSF Studio saves such a document as soon as
+    /// it opens, so the file is upgraded without an edit. Not saved.
+    #[serde(skip)]
+    pub upgraded: Upgraded,
     /// The document's name.
     pub name: String,
     stages: Vec<Stage>,
@@ -700,6 +916,13 @@ pub struct Document {
     /// own knee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_knee: Option<f32>,
+    /// What the finished picture does with values above its peak, SDR
+    /// white or the top of the headroom. `None` clips each channel there.
+    /// A number is the knee of a roll-off, as a share of the peak: values
+    /// above it are brought under the peak with each pixel's color kept,
+    /// after every layer and step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll_off: Option<f32>,
 }
 
 /// What part of the image a picture keeps.
@@ -798,6 +1021,7 @@ impl Document {
     pub fn new(name: &str) -> Self {
         Self {
             version: DOCUMENT_VERSION,
+            upgraded: Upgraded(false),
             name: name.to_string(),
             stages: StageKind::ALL
                 .into_iter()
@@ -814,6 +1038,7 @@ impl Document {
             crop: CropRecord::Automatic,
             headroom: None,
             hdr_knee: None,
+            roll_off: None,
         }
     }
 
@@ -827,9 +1052,216 @@ impl Document {
         self.masks.iter().find(|mask| mask.id == id)
     }
 
+    /// The brightest value the picture's stages hold after their
+    /// stretches: 1, SDR white, or for an HDR picture the value its
+    /// headroom reaches, in the extended sRGB encoding a stretched picture
+    /// is in.
+    pub fn peak(&self) -> f32 {
+        self.headroom.map_or(1.0, |stops| {
+            seiza_stretch::extended_srgb_encode(stops.max(0.0).exp2())
+        })
+    }
+
     /// One shared mask, to change it.
     pub fn mask_mut(&mut self, id: Uuid) -> Option<&mut SharedMask> {
         self.masks.iter_mut().find(|mask| mask.id == id)
+    }
+
+    /// Writes the shared mask `id` as pixel math: `source`, an expression
+    /// of the document's inputs by name, in any case. The mask then reads
+    /// the inputs the expression names. Refused, with what is wrong, when
+    /// the expression does not read, names something that is not an input,
+    /// or names more than [`SharedMask::MAX_INPUTS`].
+    pub fn set_mask_expression(&mut self, id: Uuid, source: &str) -> Result<(), String> {
+        let expression = seiza_compose::pixel_math::Expression::parse(source)
+            .map_err(|error| error.to_string())?;
+        let channels = self.channels();
+        // A name is an input's role name, or the label a person reads for
+        // it: `Ha stars` has a space, so its role name `ha@stars` is the
+        // one to write.
+        let inputs: Vec<String> = expression.inputs().to_vec();
+        for input in &inputs {
+            if !channels.contains(input) {
+                let known: Vec<&str> = channels.iter().map(String::as_str).collect();
+                return Err(format!(
+                    "There is no input `{input}`. The inputs are {}.",
+                    known.join(", ")
+                ));
+            }
+        }
+        if inputs.len() > SharedMask::MAX_INPUTS {
+            return Err(format!(
+                "A mask reads {} inputs at most, and this names {}.",
+                SharedMask::MAX_INPUTS,
+                inputs.len()
+            ));
+        }
+        let Some(mask) = self.mask_mut(id) else {
+            return Err("The picture has no such mask.".to_string());
+        };
+        // A name made from the inputs follows them.
+        if mask.name == SharedMask::name_for(&mask.inputs) {
+            mask.name = SharedMask::name_for(&inputs);
+        }
+        mask.expression = Some(source.trim().to_string());
+        mask.inputs = inputs;
+        // A mask a person changed is theirs: a palette no longer remakes it.
+        mask.slots.clear();
+        Ok(())
+    }
+
+    /// Writes an expression of the Pixel math step `step`: `channel` is
+    /// `rgb`, the one expression for all three channels, or `red`, `green`
+    /// or `blue`. `source` is an expression of `r`, `g` and `b`, the
+    /// picture beneath the step, of `t`, the channel being worked out, and
+    /// of the document's inputs by name. Refused, with what is wrong, when
+    /// the expression does not read, names something that is none of
+    /// those, or the expressions the step runs would name more than
+    /// [`SharedMask::MAX_INPUTS`] inputs.
+    pub fn set_pixel_math(
+        &mut self,
+        step: Uuid,
+        channel: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        if channel != PIXEL_MATH_RGB && !PIXEL_MATH_CHANNELS.contains(&channel) {
+            return Err(format!("A picture has no channel `{channel}`."));
+        }
+        seiza_compose::pixel_math::Expression::parse(source).map_err(|error| error.to_string())?;
+        let mut settings = self.pixel_math_settings(step)?;
+        settings[channel] = source.trim().into();
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// Chooses whether the Pixel math step `step` has an expression for
+    /// each channel (`split`) or one for all three. Each keeps what was
+    /// written in it. Refused as [`Self::set_pixel_math`] refuses when the
+    /// expressions the step would then run cannot be.
+    pub fn set_pixel_math_split(&mut self, step: Uuid, split: bool) -> Result<(), String> {
+        let mut settings = self.pixel_math_settings(step)?;
+        settings["mode"] = if split { "split" } else { "rgb" }.into();
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// The canned Pixel math steps this document's inputs can fill: those
+    /// of [`PIXEL_MATH_TEMPLATES`] whose inputs it has.
+    pub fn pixel_math_templates(&self) -> Vec<&'static PixelMathTemplate> {
+        let channels = self.channels();
+        PIXEL_MATH_TEMPLATES
+            .iter()
+            .filter(|template| {
+                template
+                    .needs
+                    .iter()
+                    .all(|input| channels.iter().any(|channel| channel == input))
+            })
+            .collect()
+    }
+
+    /// Writes the template `name` into the Pixel math step `step`: its
+    /// expressions, as one for all three channels or one for each. What
+    /// the step's other expressions hold is kept. Refused when there is no
+    /// such template or the document lacks an input it names.
+    pub fn use_pixel_math_template(&mut self, step: Uuid, name: &str) -> Result<(), String> {
+        let Some(template) = PIXEL_MATH_TEMPLATES
+            .iter()
+            .find(|template| template.name == name)
+        else {
+            return Err(format!("There is no pixel math template `{name}`."));
+        };
+        let mut settings = self.pixel_math_settings(step)?;
+        match template.expressions {
+            TemplateExpressions::Rgb(expression) => {
+                settings["mode"] = "rgb".into();
+                settings[PIXEL_MATH_RGB] = expression.into();
+            }
+            TemplateExpressions::Split(expressions) => {
+                settings["mode"] = "split".into();
+                for (channel, expression) in PIXEL_MATH_CHANNELS.iter().zip(expressions) {
+                    settings[*channel] = expression.into();
+                }
+            }
+        }
+        self.check_pixel_math(&settings)?;
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// Chooses what the Pixel math step `step` does with a result that
+    /// leaves the picture's range, 0 to its peak: rescales it into the
+    /// range, in proportion, from its lowest and highest value over the
+    /// whole picture, or leaves it as computed.
+    pub fn set_pixel_math_rescale(&mut self, step: Uuid, rescale: bool) -> Result<(), String> {
+        let mut settings = self.pixel_math_settings(step)?;
+        settings["result"] = if rescale { "rescale" } else { "computed" }.into();
+        self.set_step_settings(step, settings);
+        Ok(())
+    }
+
+    /// The settings of the Pixel math step `step`, with its mode written
+    /// out and every expression it does not hold filled in.
+    fn pixel_math_settings(&self, step: Uuid) -> Result<serde_json::Value, String> {
+        let Some((_, record)) = self.step(step) else {
+            return Err("The picture has no such step.".to_string());
+        };
+        match &record.kind {
+            StepKind::Operation {
+                operation,
+                settings,
+                ..
+            } if operation == super::step_operations::PIXEL_MATH => {
+                let mut filled = super::filled_settings(operation, settings);
+                filled["mode"] = if pixel_math_is_split(settings) {
+                    "split"
+                } else {
+                    "rgb"
+                }
+                .into();
+                Ok(filled)
+            }
+            _ => Err("That step is not pixel math.".to_string()),
+        }
+    }
+
+    /// Whether the expressions a Pixel math step with `settings` runs name
+    /// only the picture beneath and inputs of the document, and no more
+    /// inputs than a step reads.
+    fn check_pixel_math(&self, settings: &serde_json::Value) -> Result<(), String> {
+        use seiza_compose::pixel_math::{Expression, BENEATH, LUMINANCE, THIS_CHANNEL};
+        let channels = self.channels();
+        let mut named: Vec<String> = Vec::new();
+        for written in pixel_math_expressions(settings) {
+            let expression = Expression::parse(&written).map_err(|error| error.to_string())?;
+            for name in expression.inputs() {
+                if BENEATH.contains(&name.as_str())
+                    || name == THIS_CHANNEL
+                    || name == LUMINANCE
+                    || named.contains(name)
+                {
+                    continue;
+                }
+                if !channels.contains(name) {
+                    let known: Vec<&str> = channels.iter().map(String::as_str).collect();
+                    return Err(format!(
+                        "There is no input `{name}`. Enter r, g or b for the picture beneath, t for the current channel, l for the luminance beneath, or one of the inputs: {}.",
+                        known.join(", ")
+                    ));
+                }
+                named.push(name.clone());
+            }
+        }
+        if named.len() > SharedMask::MAX_INPUTS {
+            return Err(format!(
+                "A pixel math step reads {} inputs at most, and its expressions name {}.",
+                SharedMask::MAX_INPUTS,
+                named.len()
+            ));
+        }
+        Ok(())
     }
 
     /// Adds a shared mask and returns its id.
@@ -905,6 +1337,115 @@ impl Document {
         &self.stages[kind as usize]
     }
 
+    /// Adds the input `name`, a further stack of a channel the document
+    /// has the first stack of, such as `ha.2`, with the steps the first
+    /// stack has, so it starts out prepared and stretched as the first is:
+    ///
+    /// - a copy of each step that is the first stack's own;
+    /// - for the first input of its set in a group, a copy of each step
+    ///   for the first set's group, or for what a tool made from that
+    ///   group, for its own set's: the star removal on `rgb` is copied for
+    ///   `rgb.2`, and the Star stretch on `rgb@stars` for `rgb.2@stars`.
+    ///
+    /// The copies are the input's and its set's from then on, so short
+    /// exposures can be stretched another way than long ones. The input
+    /// gets no layer: a person adds one where the picture is to use it.
+    /// Returns whether the input was added: not when the document has it,
+    /// or has no first stack of its channel.
+    pub fn add_numbered_input(&mut self, name: &str) -> bool {
+        use super::InputName;
+        let (role, number) = name.role_and_number();
+        let inputs = self.channels();
+        if number < 2
+            || !name.is_stack()
+            || inputs.iter().any(|input| input == name)
+            || !inputs.iter().any(|input| input == role)
+        {
+            return false;
+        }
+        // The set's group steps are copied with the set's first input in
+        // the group.
+        let group = super::stack_groups().find(|(_, members)| members.contains(&role));
+        let first_of_set_in_group = group.is_some_and(|(_, members)| {
+            !inputs.iter().any(|input| {
+                let (other, of_set) = input.role_and_number();
+                input.is_stack() && of_set == number && members.contains(&other)
+            })
+        });
+        if let (Some((group, _)), true) = (group, first_of_set_in_group) {
+            for stage in &mut self.stages {
+                let steps = &mut stage.steps;
+                let mut at = 0;
+                while at < steps.len() {
+                    let of_group = steps[at].band.as_deref().and_then(|band| {
+                        (band.role_and_number() == (group, 1)).then(|| {
+                            let rest = &band[band.stack().len()..];
+                            format!("{}{rest}", super::numbered(group, number))
+                        })
+                    });
+                    if let Some(band) = of_group {
+                        let mut copy = steps[at].clone();
+                        copy.id = Uuid::new_v4();
+                        copy.band = Some(band);
+                        steps.insert(at + 1, copy);
+                        at += 1;
+                    }
+                    at += 1;
+                }
+            }
+        }
+        for kind in [StageKind::Sources, StageKind::Linear, StageKind::Stretch] {
+            let steps = &mut self.stages[kind as usize].steps;
+            // After the first stack's steps, and after those of the
+            // stacks numbered before this one.
+            let mut at = 0;
+            while at < steps.len() {
+                if steps[at].band.as_deref() == Some(role) {
+                    let mut copy = steps[at].clone();
+                    copy.id = Uuid::new_v4();
+                    copy.band = Some(name.to_string());
+                    let mut after = at + 1;
+                    while steps.get(after).is_some_and(|next| {
+                        next.band
+                            .as_deref()
+                            .is_some_and(|band| band.is_stack() && band.role() == role)
+                            && next.kind == copy.kind
+                    }) {
+                        after += 1;
+                    }
+                    steps.insert(after, copy);
+                    at = after;
+                }
+                at += 1;
+            }
+        }
+        true
+    }
+
+    /// The document as set `number` of the picture's stacks is prepared
+    /// from it: the steps for that set, by the plain names its stacks go
+    /// by while it is prepared ([`super::band_in_set`]). `own` are the
+    /// roles whose stack in the set is the set's own. The layers are left
+    /// as they are; preparing a store does not read them by input.
+    pub fn for_stack_set(&self, number: u32, own: &[&str]) -> Document {
+        let mut set = self.clone();
+        for stage in &mut set.stages {
+            stage.steps.retain_mut(|step| {
+                let Some(band) = step.band.as_deref() else {
+                    return true;
+                };
+                match super::band_in_set(band, number, own) {
+                    Some(band) => {
+                        step.band = Some(band);
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+        set
+    }
+
     /// One stage's junction, to record an export or an edit.
     pub fn junction_mut(&mut self, kind: StageKind) -> &mut Junction {
         &mut self.stages[kind as usize].junction
@@ -922,9 +1463,25 @@ impl Document {
         index: usize,
         step: StepRecord,
     ) -> Result<(), StudioError> {
-        step.kind
-            .accepts()
-            .check(step.kind.name(), stage.works_on())?;
+        // A step on the picture is a layer. The Finish stage is read from
+        // documents an earlier build wrote, whose steps become layers as
+        // the document opens, and takes no step.
+        if stage == StageKind::Finish {
+            return Err(StudioError::Document(
+                "a step on the picture is a layer: add it with add_picture_step".to_string(),
+            ));
+        }
+        // An input's steps in the Stretch stage follow its stretch, so one
+        // that works on display values belongs there too: an adjustment of
+        // one input, of a group's inputs, or of every input, drawn after
+        // each one's stretch.
+        let input_display_step =
+            stage == StageKind::Stretch && step.kind.accepts() == Accepts::Display;
+        if !input_display_step {
+            step.kind
+                .accepts()
+                .check(step.kind.name(), stage.works_on())?;
+        }
         let manual =
             step.kind.is_manual_edit() || matches!(step.mask, Some(MaskRecord::Painted(_)));
         if manual && !stage.allows_manual_edits() {
@@ -1452,13 +2009,57 @@ impl Document {
     }
 
     /// The steps that change every layer beneath them, in the order they
-    /// apply: each adjustment layer's, bottom layer first, then the Finish
-    /// stage's.
+    /// apply: each adjustment layer's, bottom layer first.
     pub fn picture_steps(&self) -> impl Iterator<Item = &StepRecord> {
         self.layers()
             .iter()
             .filter_map(|layer| layer.source.adjustment_step())
-            .chain(self.stage(StageKind::Finish).steps.iter())
+    }
+
+    /// Where among its layer's own steps `step` goes when dropped beside
+    /// `target`, another of that layer's own steps: right after `target`
+    /// in the order the steps run when `after`, else right before it. The
+    /// tree lists the last step to run on top, so `after` is a drop in the
+    /// gap above `target`'s row. The index is the place in the layer's
+    /// steps once `step` is taken out.
+    ///
+    /// `None` when the drop is refused or would change nothing: the steps
+    /// must be two of one layer's own, and `step` not already there.
+    pub fn layer_step_drop_index(&self, step: Uuid, target: Uuid, after: bool) -> Option<usize> {
+        if step == target {
+            return None;
+        }
+        let layer = self.layers().iter().find(|layer| {
+            layer.steps.iter().any(|own| own.id == step)
+                && layer.steps.iter().any(|own| own.id == target)
+        })?;
+        let place = |id: Uuid| layer.steps.iter().position(|own| own.id == id);
+        let (here, there) = (place(step)?, place(target)?);
+        if (after && here == there + 1) || (!after && here + 1 == there) {
+            return None;
+        }
+        Some(there - usize::from(here < there) + usize::from(after))
+    }
+
+    /// Moves one of a layer's own steps beside another of them, as a drop
+    /// in the gap above or below `target`'s row does. See
+    /// [`Self::layer_step_drop_index`]. Returns whether the step moved.
+    pub fn move_layer_step_beside(&mut self, step: Uuid, target: Uuid, after: bool) -> bool {
+        let Some(index) = self.layer_step_drop_index(step, target, after) else {
+            return false;
+        };
+        let Some(layer) = self
+            .layer_of_step(step)
+            .and_then(|layer| self.layer_mut(layer))
+        else {
+            return false;
+        };
+        let Some(from) = layer.steps.iter().position(|own| own.id == step) else {
+            return false;
+        };
+        let moved = layer.steps.remove(from);
+        layer.steps.insert(index.min(layer.steps.len()), moved);
+        true
     }
 
     /// The layer a step belongs to, when it is one layer's own step.
@@ -1486,13 +2087,7 @@ impl Document {
         if target.source.is_adjustment() {
             return Err(refuse("an adjustment has no pixels of its own to adjust"));
         }
-        // A layer's own edits are those that change one pixel at a time and
-        // processing tools; a step that reads the whole picture beneath it,
-        // such as an output stretch, stays a layer of the stack.
-        let own_kind = |step: &StepRecord| {
-            ["Exposure", "Curves", "Saturation", "Green reduction"].contains(&step.kind.name())
-                || super::flow::is_tool_step(step)
-        };
+        let own_kind = can_be_own;
         // A layer kept the older way is brought up to date first.
         if let Some(layer) = self.layer_mut(adjustment)
             && let LayerSource::Adjustment {
@@ -1511,9 +2106,7 @@ impl Document {
             layer.id == adjustment && layer.source.adjustment_step().is_some_and(own_kind)
         });
         if !fits {
-            return Err(refuse(
-                "only an exposure, a curve, a saturation or a tool can be given to one layer",
-            ));
+            return Err(refuse("a heal cannot be given to another layer"));
         }
         let layer = self.remove_layer(adjustment).expect("the layer was found");
         let LayerSource::Adjust { mut step } = layer.source else {
@@ -1564,6 +2157,150 @@ impl Document {
         layers.insert(at + 1, layer);
         self.keep_groups_together();
         Ok(id)
+    }
+
+    /// Where the adjustment or tool `step` applies now: one layer's own
+    /// step (a group's own step changes all of the group), or a layer of
+    /// the stack in a group or in none. `None` when no layer has the step.
+    pub(crate) fn step_scope(&self, step: Uuid) -> Option<StepScope> {
+        self.layers().iter().find_map(|layer| {
+            if layer.steps.iter().any(|own| own.id == step) {
+                Some(StepScope::Own(layer.id))
+            } else if layer
+                .source
+                .adjustment_step()
+                .is_some_and(|own| own.id == step)
+            {
+                Some(StepScope::Beneath(layer.group))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Moves the adjustment or tool `step` to apply to `scope`:
+    ///
+    /// - [`StepScope::Own`] makes it the own step of that layer, or of that
+    ///   group, which it then changes alone ([`Self::attach_adjustment`]);
+    /// - [`StepScope::Beneath`] with a group makes it a layer at the top of
+    ///   that group's members beneath it, or right above the layer it
+    ///   belonged to when that layer is in the group;
+    /// - [`StepScope::Beneath`] with no group makes it a layer of the stack
+    ///   in no group, right above the group it was in, which changes every
+    ///   layer beneath it.
+    ///
+    /// The step keeps its id, settings, mask and opacity. Refuses a step a
+    /// layer cannot have as its own ([`can_be_own`]) for an own place.
+    /// Returns where the step is now: the layer it belongs to, or the
+    /// adjustment layer that holds it.
+    pub(crate) fn set_step_scope(
+        &mut self,
+        step: Uuid,
+        scope: StepScope,
+    ) -> Result<Uuid, StudioError> {
+        let refuse = |why: &str| StudioError::Document(why.to_string());
+        let now = self
+            .step_scope(step)
+            .ok_or_else(|| refuse("the step does not belong to a layer"))?;
+        if now == scope {
+            return match now {
+                StepScope::Own(layer) => Ok(layer),
+                StepScope::Beneath(_) => self
+                    .holder_of(step)
+                    .ok_or_else(|| refuse("the step does not belong to a layer")),
+            };
+        }
+        let target = match scope {
+            StepScope::Own(layer) | StepScope::Beneath(Some(layer)) => Some(layer),
+            StepScope::Beneath(None) => None,
+        };
+        if let Some(target) = target
+            && !self.layers().iter().any(|layer| layer.id == target)
+        {
+            return Err(refuse("the layer is not in the document"));
+        }
+        if let StepScope::Beneath(Some(group)) = scope
+            && !self
+                .layers()
+                .iter()
+                .any(|layer| layer.id == group && layer.source == LayerSource::Group)
+        {
+            return Err(refuse("only a group has members to adjust"));
+        }
+        if let StepScope::Own(_) = scope {
+            let own = self
+                .step(step)
+                .map(|(_, record)| record.clone())
+                .ok_or_else(|| refuse("the step does not belong to a layer"))?;
+            if !can_be_own(&own) {
+                return Err(refuse(
+                    "only an exposure, a curve, a saturation, a green reduction or a tool can be one layer's own",
+                ));
+            }
+        }
+        // Where it was: the layer it belonged to.
+        let owner = match now {
+            StepScope::Own(layer) => Some(layer),
+            StepScope::Beneath(_) => None,
+        };
+        let holder = match now {
+            StepScope::Own(_) => self.detach_adjustment(step)?,
+            StepScope::Beneath(_) => self
+                .holder_of(step)
+                .ok_or_else(|| refuse("the step does not belong to a layer"))?,
+        };
+        match scope {
+            StepScope::Own(target) => {
+                self.attach_adjustment(holder, target)?;
+                Ok(target)
+            }
+            StepScope::Beneath(group) => {
+                let layers = &mut self.stages[StageKind::Combine as usize].layers;
+                let at = layers
+                    .iter()
+                    .position(|layer| layer.id == holder)
+                    .expect("the holder was found");
+                let mut layer = layers.remove(at);
+                // Whether it belonged to a member of `group`, above which
+                // the detached layer already is.
+                let beside_owner = group.is_some()
+                    && owner.is_some_and(|owner| {
+                        layers
+                            .iter()
+                            .any(|other| other.id == owner && other.group == group)
+                    });
+                let index = match group {
+                    _ if beside_owner => at,
+                    // At the top of the group's members: right beneath the
+                    // group's own record.
+                    Some(group) => layers
+                        .iter()
+                        .position(|other| other.id == group)
+                        .unwrap_or(at),
+                    // Right above the outermost group it was in.
+                    None => outermost_group(layers, layer.group)
+                        .and_then(|group| layers.iter().position(|other| other.id == group))
+                        .map_or(at, |group| group + 1),
+                };
+                layer.group = group;
+                layers.insert(index.min(layers.len()), layer);
+                self.keep_groups_together();
+                Ok(holder)
+            }
+        }
+    }
+
+    /// The adjustment layer that holds `step`.
+    fn holder_of(&self, step: Uuid) -> Option<Uuid> {
+        self.layers()
+            .iter()
+            .find(|layer| {
+                layer
+                    .source
+                    .adjustment_step()
+                    .is_some_and(|own| own.id == step)
+            })
+            .map(|layer| layer.id)
     }
 
     /// Replaces an operation's settings. Returns whether the document has
@@ -1623,6 +2360,15 @@ impl Document {
         }
         self.step_mut(id)
             .map(|(_, step)| step.enabled = enabled)
+            .is_some()
+    }
+
+    /// Sets whether an adjustment of a group of inputs works on the group's
+    /// inputs combined ([`StepRecord::combined`]). Returns whether the
+    /// document has the step.
+    pub fn set_step_combined(&mut self, id: Uuid, combined: bool) -> bool {
+        self.step_mut(id)
+            .map(|(_, step)| step.combined = combined)
             .is_some()
     }
 
@@ -1776,6 +2522,27 @@ impl Document {
             }
         }
         Ok(())
+    }
+
+    /// The step `id` as it applies: its record with the switch, the opacity
+    /// and the mask that are in force for it. For a step an adjustment
+    /// layer holds those are the layer's, which is what
+    /// [`Self::set_step_enabled`], [`Self::set_step_opacity`] and
+    /// [`Self::step_mask_mut`] change; for any other step they are its
+    /// own. Whoever shows or draws a step reads it here, so no caller
+    /// needs to know which of the two keeps them.
+    pub fn step_as_applied(&self, id: Uuid) -> Option<(StageKind, StepRecord)> {
+        let (stage, step) = self.step(id)?;
+        let mut step = step.clone();
+        if let Some(holder) = self
+            .layer_of_adjustment(id)
+            .and_then(|layer| self.layers().iter().find(|other| other.id == layer))
+        {
+            step.enabled = holder.visible;
+            step.opacity = holder.opacity;
+            step.mask = holder.mask.clone();
+        }
+        Some((stage, step))
     }
 
     /// Sets how strongly a step applies, from 0 to 1. Returns whether the
@@ -2229,6 +2996,17 @@ impl Document {
         self.stages[StageKind::Combine as usize].layers.push(layer);
     }
 
+    /// Gives a Star stretch step with no band the band it had by rule, for
+    /// a document from before the step said whose stars it stretches: the
+    /// stars of red, green and blue.
+    fn name_star_stretch_stars(&mut self) {
+        for step in &mut self.stages[StageKind::Stretch as usize].steps {
+            if step.kind.name() == super::flow_operations::STAR_STRETCH && step.band.is_none() {
+                step.band = Some("rgb@stars".to_string());
+            }
+        }
+    }
+
     /// The document as JSON.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a document is always valid JSON")
@@ -2251,14 +3029,58 @@ impl Document {
                 "its stages are missing or out of order".to_string(),
             ));
         }
+        // Each change below takes what an older build wrote to the form
+        // this build writes. A document any of them changed says so, and is
+        // saved in the new form when it opens.
+        let read = document.clone();
         // A document from before each tool was a step of its own.
         super::flow::split_tool_chains(&mut document);
         // And from before the Finish stage was adjustment layers.
         document.adopt_adjustment_layers();
         // And from before a picture edited in another app was a file layer.
         document.adopt_edited_file();
+        // And from before a Star stretch said whose stars it stretches.
+        document.name_star_stretch_stars();
+        document.upgraded = Upgraded(document != read);
         Ok(document)
     }
+}
+
+/// Where an adjustment or a tool in the layer stack applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepScope {
+    /// One layer's own step: it changes that layer alone, or for a group
+    /// the group's members blended together.
+    Own(Uuid),
+    /// A layer of the stack: it changes every layer beneath it in this
+    /// group, or with none every layer beneath it in the stack.
+    Beneath(Option<Uuid>),
+}
+
+/// Whether a layer or a group can have `step` as its own: any operation.
+/// An adjustment changes the layer a pixel at a time; a tool runs on it;
+/// a step that reads more than a pixel, such as white balance, Tone or an
+/// output stretch, is drawn over the layer alone, as a group of its own.
+/// A heal stays where it was painted.
+pub fn can_be_own(step: &StepRecord) -> bool {
+    matches!(step.kind, StepKind::Operation { .. })
+}
+
+/// The outermost of the groups around `group`, `group` among them, in
+/// `layers`. `None` for no group.
+fn outermost_group(layers: &[LayerRecord], group: Option<Uuid>) -> Option<Uuid> {
+    let mut at = group?;
+    for _ in 0..layers.len() {
+        match layers
+            .iter()
+            .find(|layer| layer.id == at)
+            .and_then(|layer| layer.group)
+        {
+            Some(parent) => at = parent,
+            None => break,
+        }
+    }
+    Some(at)
 }
 
 #[cfg(test)]

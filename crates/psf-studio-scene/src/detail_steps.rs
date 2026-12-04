@@ -1,18 +1,22 @@
-//! The White balance and Unsharp mask steps of a document: adjustment
-//! layers Seiza draws. Seiza's [`WhiteBalance`] and [`UnsharpMask`] do the
-//! work; this file reads and writes the steps' settings.
+//! The White balance, Unsharp mask and Compress highlights steps of a
+//! document: adjustment layers Seiza draws. Seiza's [`WhiteBalance`],
+//! [`UnsharpMask`] and [`RollOff`] do the work; this file reads and writes
+//! the steps' settings.
 //!
 //! A step's settings are one number per control, keyed by the control's
 //! name in Seiza: `temperature` and `tint` for White balance; `amount`,
-//! `radius`, `threshold` and `masking` for Unsharp mask.
+//! `radius`, `threshold` and `masking` for Unsharp mask; `ceiling` and
+//! `knee` for Compress highlights.
 
 use seiza_compose::picture::FinishKind;
+use seiza_compose::roll_off::RollOff;
 use seiza_compose::sharpen::{self, UnsharpMask};
 use seiza_compose::white_balance::{self, WhiteBalance};
 
 /// The names of the steps in a document.
 pub const WHITE_BALANCE: &str = crate::studio_model::step_operations::WHITE_BALANCE;
 pub const UNSHARP_MASK: &str = crate::studio_model::step_operations::UNSHARP_MASK;
+pub const COMPRESS_HIGHLIGHTS: &str = crate::studio_model::step_operations::COMPRESS_HIGHLIGHTS;
 
 /// One control of a step: its key in the settings, its label, its range,
 /// the value a new step has, and the least change a slider makes.
@@ -76,9 +80,10 @@ impl Control {
     }
 }
 
-/// Whether a step of this name is a White balance or an Unsharp mask step.
+/// Whether a step of this name is a White balance, an Unsharp mask or a
+/// Compress highlights step.
 pub fn is_detail_step(operation: &str) -> bool {
-    operation == WHITE_BALANCE || operation == UNSHARP_MASK
+    operation == WHITE_BALANCE || operation == UNSHARP_MASK || operation == COMPRESS_HIGHLIGHTS
 }
 
 fn listed<const N: usize>(
@@ -115,6 +120,11 @@ pub fn controls(operation: &str) -> Vec<Control> {
             &sharpen::CONTROL_DEFAULTS,
             &sharpen::CONTROL_STEPS,
         ),
+        COMPRESS_HIGHLIGHTS => listed(
+            &crate::studio_model::compress_controls(),
+            &crate::studio_model::COMPRESS_DEFAULTS,
+            &crate::studio_model::COMPRESS_STEPS,
+        ),
         _ => Vec::new(),
     }
 }
@@ -146,6 +156,13 @@ pub fn finish_kind(operation: &str, settings: &serde_json::Value) -> Option<Fini
             threshold: value("threshold"),
             masking: value("masking"),
         })),
+        // The range above the knee comes under the level chosen, whatever
+        // the picture's peak, which Seiza sets.
+        COMPRESS_HIGHLIGHTS => Some(FinishKind::RollOff(RollOff {
+            knee: value("knee"),
+            peak: 1.0,
+            ceiling: Some(value("ceiling")),
+        })),
         _ => None,
     }
 }
@@ -165,7 +182,22 @@ mod tests {
             finish_kind(UNSHARP_MASK, &new_settings(UNSHARP_MASK)),
             Some(FinishKind::Unsharp(UnsharpMask::default()))
         );
-        for operation in [WHITE_BALANCE, UNSHARP_MASK] {
+        // A new Compress highlights step brings the picture under SDR
+        // white from four fifths of it, and its level is a setting.
+        let compress = finish_kind(COMPRESS_HIGHLIGHTS, &json!({ "ceiling": 2.5, "knee": 0.5 }));
+        let Some(FinishKind::RollOff(step)) = compress else {
+            panic!("{compress:?}");
+        };
+        assert_eq!(step.packed(), [1.25, 2.5]);
+        assert_eq!(
+            finish_kind(COMPRESS_HIGHLIGHTS, &new_settings(COMPRESS_HIGHLIGHTS)),
+            Some(FinishKind::RollOff(RollOff {
+                knee: 0.8,
+                peak: 1.0,
+                ceiling: Some(1.0),
+            }))
+        );
+        for operation in [WHITE_BALANCE, UNSHARP_MASK, COMPRESS_HIGHLIGHTS] {
             let settings = new_settings(operation);
             assert_eq!(
                 settings.as_object().unwrap().len(),

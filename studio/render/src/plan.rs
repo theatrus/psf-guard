@@ -31,7 +31,7 @@ use std::collections::HashSet;
 pub(crate) const SAMPLING_TILES_HELD: usize = 16;
 
 /// The tiles the view asks for in one frame.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ViewTiles {
     /// The coarser tiles drawn where a visible tile is not loaded yet.
     pub fallback: Vec<TileKey>,
@@ -54,7 +54,7 @@ pub(crate) struct FramePlan {
     pub loading_for_view: u32,
     /// How many tiles each sampling waits for. A tile two readers wait
     /// for is counted for each.
-    pub loading_for_samplings: [u32; 3],
+    pub loading_for_samplings: [u32; 4],
     /// How many tiles the preview waits for.
     pub loading_for_preview: u32,
 }
@@ -66,7 +66,7 @@ pub(crate) struct FramePlan {
 /// tile is in the cache.
 pub(crate) fn plan_frame(
     view: &ViewTiles,
-    samplings: [&[TileKey]; 3],
+    samplings: [&[TileKey]; 4],
     preview: &[TileKey],
     pinned: &HashSet<TileKey>,
     budget_tiles: usize,
@@ -253,7 +253,7 @@ mod tests {
                 let cache = &self.cache;
                 plan_frame(
                     &self.view,
-                    [&self.held, &[], &[]],
+                    [&self.held, &[], &[], &[]],
                     &[],
                     &self.pinned,
                     self.budget,
@@ -393,7 +393,7 @@ mod tests {
         let pinned: HashSet<TileKey> = [key(4, 0, 0)].into();
         // 12 visible, one fallback and one pinned leave room for 6 of the
         // ring's 18 tiles in a budget of 20.
-        let plan = plan_frame(&view, [&[], &[], &[]], &[], &pinned, 20, &|_| false);
+        let plan = plan_frame(&view, [&[], &[], &[], &[]], &[], &pinned, 20, &|_| false);
         assert_eq!(plan.ahead.len(), 6);
         assert_eq!(plan.wanted.len(), 13 + 6);
         assert_eq!(plan.loading_for_view, 19);
@@ -402,9 +402,9 @@ mod tests {
         assert_eq!(&plan.wanted[1..13], view.visible.as_slice());
         // A sampling's tiles take room from the ring and are counted apart.
         let held = block(0, 0, 2, 2);
-        let plan = plan_frame(&view, [&[], &held, &[]], &[], &pinned, 20, &|_| false);
+        let plan = plan_frame(&view, [&[], &held, &[], &[]], &[], &pinned, 20, &|_| false);
         assert_eq!(plan.ahead.len(), 2);
-        assert_eq!(plan.loading_for_samplings, [0, 4, 0]);
+        assert_eq!(plan.loading_for_samplings, [0, 4, 0, 0]);
         assert!(held.iter().all(|key| plan.needed.contains(key)));
     }
 
@@ -417,7 +417,7 @@ mod tests {
         };
         let held = [key(0, 5, 5)];
         let pinned = HashSet::new();
-        let plan = plan_frame(&view, [&held, &[], &[]], &[], &pinned, 3, &|_| true);
+        let plan = plan_frame(&view, [&held, &[], &[], &[]], &[], &pinned, 3, &|_| true);
         // The held tile is the oldest, then the ring tile, then two tiles
         // nothing asks for.
         let tiles = [

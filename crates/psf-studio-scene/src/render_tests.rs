@@ -269,14 +269,28 @@ fn an_input_stretch_is_resolved_from_the_whole_band() {
     .resolve(&analysis)
     .unwrap();
     let curve = plan.curves()[0];
+    // Below the knee the picture is Seiza's curve. Above it the curve rolls
+    // off to white at the band's brightest sample, so the picture is no
+    // brighter than the curve and no darker than the knee.
+    let knee = crate::tone_step::DEFAULT_HDR_KNEE;
+    let mut above = 0;
     for (x, y) in PLACES {
         let expected = curve.map(unit[y * SIZE.0 + x]).min(1.0);
-        assert!(
-            close(at(&rendered, x, y), [expected; 3], 1e-5),
-            "{x},{y}: {:?} and {expected}",
-            at(&rendered, x, y)
-        );
+        let drawn = at(&rendered, x, y);
+        if expected < knee {
+            assert!(
+                close(drawn, [expected; 3], 1e-5),
+                "{x},{y}: {drawn:?} and {expected}"
+            );
+        } else {
+            above += 1;
+            assert!(
+                drawn[0] <= expected + 1e-5 && drawn[0] >= knee - 1e-3,
+                "{x},{y}: {drawn:?} and {expected}"
+            );
+        }
     }
+    assert!(above > 0, "a place above the knee is compared");
 }
 
 /// Red, green and blue that color calibration balanced share one layered
@@ -317,7 +331,7 @@ const LAYERED_RGB: [[f32; 3]; 4] = [
     [0.04150694, 0.030727798, 0.018558534],
     [0.64601654, 0.5422149, 0.21225792],
     [0.5463868, 0.27819192, 0.28268027],
-    [0.95462084, 0.8719906, 0.5964971],
+    [0.9418493, 0.8194356, 0.5585557],
 ];
 
 /// The red light within 8 pixels of the star at 140, 180.
@@ -350,11 +364,7 @@ fn stars_layers_are_drawn_from_stretched_and_reduced_planes() {
     let mut document = bare(document(&names));
     let end = document.stage(StageKind::Stretch).steps.len();
     document
-        .insert_step(
-            StageKind::Stretch,
-            end,
-            crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear),
-        )
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
         .unwrap();
     let unreduced = render(&document, &store, &Place::Final);
     assert!(unreduced.not_drawn.is_empty(), "{:?}", unreduced.not_drawn);
@@ -387,6 +397,157 @@ fn stars_layers_are_drawn_from_stretched_and_reduced_planes() {
         at(&reduced, 500, 500),
         at(&unreduced, 500, 500)
     );
+}
+
+/// In an HDR picture the Star stretch's Headroom amount takes the stars
+/// above SDR white, and a lower Headroom from takes more of each star
+/// there. With no amount the stars end at white, as before.
+#[test]
+fn the_star_stretch_takes_stars_into_the_headroom() {
+    use crate::studio_model::{STAR_HEADROOM_AMOUNT, STAR_HEADROOM_FROM};
+    let folder = tempfile::tempdir().unwrap();
+    let names = [
+        "red",
+        "green",
+        "blue",
+        "red@stars",
+        "green@stars",
+        "blue@stars",
+    ];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 3);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
+        .unwrap();
+    let step = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .unwrap()
+        .id;
+    // Highlights not preserved, so the brightest star is at white and the
+    // headroom's gain on it can be read.
+    let mut settings = match &document.step(step).unwrap().1.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => unreachable!(),
+    };
+    settings[crate::studio_model::STAR_PRESERVE_HIGHLIGHTS] = 0.0.into();
+    assert!(document.set_step_settings(step, settings));
+    // The red stars alone, each layer tinted as it is in the picture.
+    let red_stars = document
+        .layers()
+        .iter()
+        .find(|layer| layer.name.contains("R stars"))
+        .unwrap()
+        .id;
+    for layer in document
+        .layers()
+        .iter()
+        .map(|layer| layer.id)
+        .collect::<Vec<_>>()
+    {
+        document.layer_mut(layer).unwrap().visible = layer == red_stars;
+    }
+    let set = |document: &mut Document, from: Option<f64>, amount: f64| {
+        let mut settings = match &document.step(step).unwrap().1.kind {
+            StepKind::Operation { settings, .. } => settings.clone(),
+            StepKind::Heal { .. } => unreachable!(),
+        };
+        settings[STAR_HEADROOM_AMOUNT] = amount.into();
+        if let Some(from) = from {
+            settings[STAR_HEADROOM_FROM] = from.into();
+        }
+        assert!(document.set_step_settings(step, settings));
+    };
+    let sdr = render(&document, &store, &Place::Final);
+    document.headroom = Some(2.0);
+    // HDR alone leaves the stars where they were.
+    let at_white = render(&document, &store, &Place::Final);
+    assert!(at_white.not_drawn.is_empty(), "{:?}", at_white.not_drawn);
+    set(&mut document, None, 1.0);
+    let into_headroom = render(&document, &store, &Place::Final);
+    set(&mut document, Some(0.4), 1.0);
+    let from_lower = render(&document, &store, &Place::Final);
+    let center = |rendered: &Rendered| at(rendered, 140, 180)[0];
+    assert!(close(at(&sdr, 140, 180), at(&at_white, 140, 180), 1e-4));
+    // The brightest star reaches the headroom's peak, two stops: on the
+    // extended sRGB curve, 1.82 times its value at white.
+    let gain = center(&into_headroom) / center(&at_white);
+    assert!((gain - 1.8248).abs() < 0.02, "{gain}");
+    // Each star's glow rises too, and more from a lower start.
+    assert!(star_light(&into_headroom) > star_light(&at_white) * 1.2);
+    assert!(
+        star_light(&from_lower) > star_light(&into_headroom),
+        "{} and {}",
+        star_light(&from_lower),
+        star_light(&into_headroom)
+    );
+}
+
+/// In an SDR picture the Star stretch's Headroom amount gives a bright
+/// star more color: its channels rise above white each by its own
+/// brightness and come back under it scaled alike, so they end further
+/// apart than the curve alone leaves them, and nothing is above white.
+#[test]
+fn the_star_stretchs_headroom_gives_stars_more_color_in_an_sdr_picture() {
+    use crate::studio_model::STAR_HEADROOM_AMOUNT;
+    let folder = tempfile::tempdir().unwrap();
+    let names = [
+        "red",
+        "green",
+        "blue",
+        "red@stars",
+        "green@stars",
+        "blue@stars",
+    ];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 3);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document
+        .insert_step(StageKind::Stretch, end, rgb_star_stretch())
+        .unwrap();
+    let step = document
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        .unwrap()
+        .id;
+    // The stars alone.
+    for layer in document
+        .layers()
+        .iter()
+        .map(|layer| (layer.id, layer.name.contains("stars")))
+        .collect::<Vec<_>>()
+    {
+        document.layer_mut(layer.0).unwrap().visible = layer.1;
+    }
+    assert!(document.headroom.is_none());
+    let before = render(&document, &store, &Place::Final);
+    let mut settings = match &document.step(step).unwrap().1.kind {
+        StepKind::Operation { settings, .. } => settings.clone(),
+        StepKind::Heal { .. } => unreachable!(),
+    };
+    settings[STAR_HEADROOM_AMOUNT] = 1.0.into();
+    assert!(document.set_step_settings(step, settings));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    assert_eq!(after.peak, 1.0);
+    let brightest = after.image.data.iter().copied().fold(f32::MIN, f32::max);
+    assert!(brightest < 1.0, "{brightest}");
+    // The star's core: red is the brightest channel and blue the faintest.
+    let (was, now) = (at(&before, 140, 180), at(&after, 140, 180));
+    assert!(was[0] > was[2] && now[0] > now[2], "{was:?} and {now:?}");
+    assert!(
+        now[2] / now[0] < was[2] / was[0] - 0.05,
+        "{was:?} and {now:?}"
+    );
+    // The sky between the stars, under Headroom from, is as it was.
+    assert!(close(at(&before, 10, 10), at(&after, 10, 10), 1e-5));
 }
 
 /// Stars a tool took out of H-alpha, reduced with no star stretch: a plane
@@ -571,9 +732,9 @@ fn a_narrowband_balance_is_resolved_and_drawn() {
 /// [`a_narrowband_balance_is_resolved_and_drawn`]'s picture at [`PLACES`].
 const BALANCED: [[f32; 3]; 4] = [
     [0.07066653, 0.03742256, 0.035317637],
-    [0.82632893, 0.9567975, 0.9663943],
-    [0.7304959, 0.60514766, 0.5977726],
-    [1.0, 0.9999999, 1.0],
+    [0.8193198, 0.9406694, 0.9496569],
+    [0.72849846, 0.60424566, 0.5969404],
+    [0.9771442, 0.99230915, 0.9944911],
 ];
 
 /// A layer's painted mask and a heal of the picture, both already in the
@@ -720,6 +881,383 @@ fn an_hdr_picture_keeps_its_headroom() {
     assert!(brightest(&hdr) > 1.2 && brightest(&hdr) <= hdr.peak);
     // The sky and the nebula, below the knee, are as the SDR picture's.
     assert!(close(at(&hdr, 10, 10), at(&sdr, 10, 10), 1e-5));
+}
+
+/// A white balance takes star cores past white. Clipped, the picture's
+/// default, each channel of a core stops at white; with the roll-off no
+/// value reaches white, and a core keeps one channel above the others.
+#[test]
+fn values_above_white_are_clipped_or_rolled_off_as_the_picture_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    document.add_picture_step(picture_step("White balance", json!({ "temperature": 1.0 })));
+    assert_eq!(document.roll_off, None);
+    let clipped = render(&document, &store, &Place::Final);
+    document.set_roll_off(Some(0.8));
+    let rolled = render(&document, &store, &Place::Final);
+    assert!(rolled.not_drawn.is_empty(), "{:?}", rolled.not_drawn);
+    assert_eq!(rolled.peak, 1.0);
+
+    let at_white = |rendered: &Rendered| {
+        rendered
+            .image
+            .data
+            .iter()
+            .filter(|value| **value >= 1.0)
+            .count()
+    };
+    assert!(at_white(&clipped) > 20, "{}", at_white(&clipped));
+    assert_eq!(at_white(&rolled), 0);
+    // The brightest pixel, a star's core: red at white when clipped, and
+    // under it, in the same order as the other two, when rolled off.
+    let pixels = clipped.image.data.len() / 3;
+    let core = (0..pixels)
+        .max_by(|a, b| {
+            let sum = |at: usize| -> f32 { rolled.image.data[at * 3..at * 3 + 3].iter().sum() };
+            sum(*a).total_cmp(&sum(*b))
+        })
+        .unwrap();
+    let (x, y) = (core % clipped.image.width, core / clipped.image.width);
+    let (was, now) = (at(&clipped, x, y), at(&rolled, x, y));
+    assert_eq!(was[0], 1.0, "{was:?}");
+    assert!(
+        now[0] > 0.9 && now[0] < 1.0 && now[0] > now[1] && now[1] > now[2],
+        "{now:?}"
+    );
+    // The sky, under the knee, is not changed.
+    assert_eq!(at(&clipped, 10, 10), at(&rolled, 10, 10));
+    // A view of one input is not the finished picture and has no roll-off.
+    let input = Place::InputResult("red".to_string());
+    let of_input = render(&document, &store, &input);
+    document.set_roll_off(None);
+    assert_eq!(bytes(&of_input), bytes(&render(&document, &store, &input)));
+}
+
+/// A Pixel math step on the picture: as it is made it changes nothing, it
+/// swaps the picture's channels when written to, and it reads inputs by
+/// name beside the picture beneath.
+#[test]
+fn a_pixel_math_step_is_drawn_from_the_picture_beneath_and_from_inputs() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    let unchanged = render(&document, &store, &Place::Final);
+    assert!(unchanged.not_drawn.is_empty(), "{:?}", unchanged.not_drawn);
+    assert_eq!(bytes(&unchanged), bytes(&before));
+
+    // One expression for all three, of the channel it is worked out for.
+    document
+        .set_pixel_math(id, "rgb", "$T * 0.5 + 0.25 * g")
+        .unwrap();
+    let halved = render(&document, &store, &Place::Final);
+    let (was, now) = (at(&before, 350, 300), at(&halved, 350, 300));
+    for channel in 0..3 {
+        let expected = was[channel] * 0.5 + 0.25 * was[1];
+        assert!(
+            (now[channel] - expected).abs() < 1e-6,
+            "{was:?} and {now:?}"
+        );
+    }
+    // An expression for each channel; the one for all three is kept.
+    document.set_pixel_math_split(id, true).unwrap();
+    assert_eq!(
+        bytes(&render(&document, &store, &Place::Final)),
+        bytes(&before)
+    );
+    document.set_pixel_math(id, "red", "b").unwrap();
+    document.set_pixel_math(id, "blue", "r * 0.5").unwrap();
+    let swapped = render(&document, &store, &Place::Final);
+    let (was, now) = (at(&before, 350, 300), at(&swapped, 350, 300));
+    assert_eq!([now[0], now[1]], [was[2], was[1]]);
+    assert!((now[2] - was[0] * 0.5).abs() < 1e-6, "{was:?} and {now:?}");
+
+    // The inputs by name: each channel from an input as it is stretched,
+    // which the picture beneath does not hold apart.
+    document.set_pixel_math(id, "red", "Ha").unwrap();
+    document
+        .set_pixel_math(id, "green", "m = OIII ^ ~OIII; m * Ha + ~m * g")
+        .unwrap();
+    document.set_pixel_math(id, "blue", "OIII").unwrap();
+    let mixed = render(&document, &store, &Place::Final);
+    assert!(mixed.not_drawn.is_empty(), "{:?}", mixed.not_drawn);
+    let now = at(&mixed, 350, 300);
+    assert!(
+        now.iter().all(|value| *value > 0.0 && *value <= 1.0),
+        "{now:?}"
+    );
+    assert_ne!(bytes(&mixed), bytes(&before));
+    // Red is H-alpha alone and blue OIII alone, so a picture of each input
+    // in gray has them.
+    let ha = at(
+        &render(&document, &store, &Place::InputResult("ha".to_string())),
+        350,
+        300,
+    );
+    let oiii = at(
+        &render(&document, &store, &Place::InputResult("oiii".to_string())),
+        350,
+        300,
+    );
+    assert!(
+        (now[0] - ha[0]).abs() < 1e-5 && (now[2] - oiii[0]).abs() < 1e-5,
+        "{now:?}, {ha:?}, {oiii:?}"
+    );
+
+    let refused = document.set_pixel_math(id, "red", "nii + r").unwrap_err();
+    assert!(
+        refused.starts_with("There is no input `nii`. Enter r, g or b"),
+        "{refused}"
+    );
+    assert!(document.set_pixel_math(id, "alpha", "r").is_err());
+    // Back to the one expression, as it was written.
+    document.set_pixel_math_split(id, false).unwrap();
+    assert_eq!(
+        bytes(&render(&document, &store, &Place::Final)),
+        bytes(&halved)
+    );
+}
+
+/// The Exposure and Saturation templates draw what the adjustments of
+/// those names draw, at the same amounts.
+#[test]
+fn the_exposure_and_saturation_templates_match_the_adjustments() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let base = {
+        let mut document = bare(document(&NARROWBAND));
+        stretch_inputs_with(&mut document, "asinh");
+        document
+    };
+    let adjusted = |operation: &str, amount: f64| {
+        let mut document = base.clone();
+        document.add_picture_step(picture_step(operation, json!({ "amount": amount })));
+        render(&document, &store, &Place::Final)
+    };
+    let written = |template: &str| {
+        let mut document = base.clone();
+        let step = picture_step("Pixel math", json!({}));
+        let id = step.id;
+        document.add_picture_step(step);
+        document.use_pixel_math_template(id, template).unwrap();
+        render(&document, &store, &Place::Final)
+    };
+    for (operation, amount) in [("Exposure", 0.5), ("Saturation", 1.4)] {
+        let (adjustment, template) = (adjusted(operation, amount), written(operation));
+        assert!(template.not_drawn.is_empty(), "{:?}", template.not_drawn);
+        assert_ne!(
+            bytes(&adjustment),
+            bytes(&render(&base, &store, &Place::Final))
+        );
+        let widest = adjustment
+            .image
+            .data
+            .iter()
+            .zip(&template.image.data)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(widest < 1e-5, "{operation}: {widest}");
+    }
+}
+
+/// A Pixel math step whose result leaves the picture's range: as computed
+/// it is cut at white when the picture ends, and rescaled it is brought
+/// into the range in proportion, from its lowest and highest value over
+/// the whole picture, whatever part is rendered.
+#[test]
+fn a_pixel_math_result_outside_the_range_is_rescaled_when_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    document.set_pixel_math(id, "rgb", "t * 4 - 0.5").unwrap();
+    let cut = render(&document, &store, &Place::Final);
+    let at_white = |rendered: &Rendered| {
+        rendered
+            .image
+            .data
+            .iter()
+            .filter(|value| **value >= 1.0)
+            .count()
+    };
+    assert!(at_white(&cut) > 1000, "{}", at_white(&cut));
+
+    document.set_pixel_math_rescale(id, true).unwrap();
+    let rescaled = render(&document, &store, &Place::Final);
+    assert!(rescaled.not_drawn.is_empty(), "{:?}", rescaled.not_drawn);
+    let values = || rescaled.image.data.iter().copied();
+    let (low, high) = (
+        values().fold(f32::INFINITY, f32::min),
+        values().fold(f32::NEG_INFINITY, f32::max),
+    );
+    // The whole range is used, and only the brightest pixel is at white.
+    assert!(
+        low.abs() < 1e-4 && (high - 1.0).abs() < 1e-4,
+        "{low} to {high}"
+    );
+    assert!(at_white(&rescaled) < 10, "{}", at_white(&rescaled));
+    // In proportion: two pixels keep the ratio of their differences from
+    // a third as the expression gave them.
+    let before = render(
+        &{
+            let mut plain = document.clone();
+            plain.set_pixel_math(id, "rgb", "t").unwrap();
+            plain
+        },
+        &store,
+        &Place::Final,
+    );
+    let raw = |x: usize, y: usize| at(&before, x, y)[0] * 4.0 - 0.5;
+    let now = |x: usize, y: usize| at(&rescaled, x, y)[0];
+    let expected = (raw(190, 140) - raw(20, 20)) / (raw(150, 110) - raw(20, 20));
+    let found = (now(190, 140) - now(20, 20)) / (now(150, 110) - now(20, 20));
+    assert!((expected - found).abs() < 1e-3, "{expected} and {found}");
+    // A result within the range is left as computed.
+    document.set_pixel_math(id, "rgb", "t * 0.5 + 0.1").unwrap();
+    let within = render(&document, &store, &Place::Final);
+    document.set_pixel_math_rescale(id, false).unwrap();
+    assert_eq!(
+        bytes(&within),
+        bytes(&render(&document, &store, &Place::Final))
+    );
+}
+
+/// A layer behind a mask written as pixel math: the expression of the
+/// built-in mask draws the same picture, and another expression, with a
+/// named value and a comparison, is drawn too.
+#[test]
+fn a_mask_written_as_pixel_math_is_drawn() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "asinh");
+    let unmasked = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string(), "oiii".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let built_in = render(&document, &store, &Place::Final);
+    assert!(built_in.not_drawn.is_empty(), "{:?}", built_in.not_drawn);
+    assert_ne!(bytes(&built_in), bytes(&unmasked));
+
+    let source = document.mask(mask).unwrap().pixel_math();
+    document.set_mask_expression(mask, &source).unwrap();
+    let written = render(&document, &store, &Place::Final);
+    assert!(written.not_drawn.is_empty(), "{:?}", written.not_drawn);
+    let widest = built_in
+        .image
+        .data
+        .iter()
+        .zip(&written.image.data)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(widest < 1e-5, "{widest}");
+
+    document
+        .set_mask_expression(mask, "m = max(Ha, OIII); iif(m > 0.4, 1, m / 0.4)")
+        .unwrap();
+    let other = render(&document, &store, &Place::Final);
+    assert!(other.not_drawn.is_empty(), "{:?}", other.not_drawn);
+    assert_ne!(bytes(&other), bytes(&written));
+    assert_ne!(bytes(&other), bytes(&unmasked));
+}
+
+/// A mask of three chosen inputs and no pixel math is drawn as their
+/// product, the same as the pixel math the inspector shows for it.
+#[test]
+fn a_mask_of_three_chosen_inputs_is_drawn() {
+    use crate::studio_model::{MaskRecord, MaskShape, SharedMask};
+    let folder = tempfile::tempdir().unwrap();
+    const SHO: [&str; 3] = ["ha", "oiii", "sii"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SHO, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SHO));
+    stretch_inputs_with(&mut document, "asinh");
+    let two = SharedMask::new(vec!["ha".to_string(), "oiii".to_string()]);
+    let three = SharedMask::new(vec![
+        "ha".to_string(),
+        "oiii".to_string(),
+        "sii".to_string(),
+    ]);
+    let mask = document.add_mask(two);
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let of_two = render(&document, &store, &Place::Final);
+    for shape in [MaskShape::PowerOfInverse, MaskShape::Value] {
+        let chosen = document.mask_mut(mask).unwrap();
+        chosen.inputs = three.inputs.clone();
+        chosen.expression = None;
+        chosen.shape = shape;
+        let of_three = render(&document, &store, &Place::Final);
+        assert!(of_three.not_drawn.is_empty(), "{:?}", of_three.not_drawn);
+        assert_ne!(bytes(&of_three), bytes(&of_two));
+        let source = document.mask(mask).unwrap().pixel_math();
+        document.set_mask_expression(mask, &source).unwrap();
+        let written = render(&document, &store, &Place::Final);
+        assert_eq!(bytes(&of_three), bytes(&written), "{source}");
+    }
+}
+
+/// A mask and a Pixel math step each read six inputs, and one that names
+/// nine is refused.
+#[test]
+fn a_mask_and_a_pixel_math_step_read_six_inputs() {
+    use crate::studio_model::{MaskRecord, SharedMask};
+    const SIX: [&str; 6] = ["ha", "oiii", "sii", "red", "green", "blue"];
+    let folder = tempfile::tempdir().unwrap();
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &SIX, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&SIX));
+    stretch_inputs_with(&mut document, "asinh");
+    let plain = render(&document, &store, &Place::Final);
+    let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
+    let layer = document.layers()[0].id;
+    document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
+        mask,
+        inverted: false,
+    });
+    let of_one = render(&document, &store, &Place::Final);
+    document
+        .set_mask_expression(mask, "max(Ha, OIII, SII) * mean(red, green, blue)")
+        .unwrap();
+    assert_eq!(document.mask(mask).unwrap().inputs.len(), 6);
+    let of_six = render(&document, &store, &Place::Final);
+    assert!(of_six.not_drawn.is_empty(), "{:?}", of_six.not_drawn);
+    assert_ne!(bytes(&of_six), bytes(&of_one));
+    assert_ne!(bytes(&of_six), bytes(&plain));
+
+    let step = picture_step("Pixel math", json!({}));
+    let id = step.id;
+    document.add_picture_step(step);
+    document
+        .set_pixel_math(
+            id,
+            "rgb",
+            "t * 0.5 + 0.1 * mean(Ha, OIII, SII, red, green, blue)",
+        )
+        .unwrap();
+    let stepped = render(&document, &store, &Place::Final);
+    assert!(stepped.not_drawn.is_empty(), "{:?}", stepped.not_drawn);
+    assert_ne!(bytes(&stepped), bytes(&of_six));
+
+    let refused = document
+        .set_mask_expression(mask, "a + b + c + d + e + f + g + h + i")
+        .unwrap_err();
+    assert!(refused.contains("no input"), "{refused}");
 }
 
 /// An upright crop is that part of the picture, and a crop turned by a
@@ -1106,6 +1644,90 @@ fn a_tools_result_is_read_and_a_tool_not_run_is_listed() {
     }
 }
 
+/// A tool among a layer's own steps reads the layer at full strength,
+/// without the layer's mask, opacity, blend or clipping: they decide how
+/// the layer joins the picture after the tool. Painting the layer's mask
+/// or moving its opacity keeps the tool's result, and a result made before
+/// the tool read the layer this way is still found for a layer with no
+/// mask.
+#[test]
+fn a_layers_mask_and_opacity_do_not_change_what_its_tool_reads() {
+    use crate::late_tools::{found_result, late_steps, render_input, result_path, write_fits};
+    use crate::studio_model::{BlendMode, LayerSource, Stroke, StrokeMode};
+    let folder = tempfile::tempdir().unwrap();
+    let store = narrowband_store(folder.path());
+    let mut document = bare(document(&NARROWBAND));
+    stretch_inputs_with(&mut document, "auto-mtf");
+    let oiii = document
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "oiii"))
+        .map(|layer| layer.id)
+        .unwrap();
+    let tool = crate::studio_model::tool_step(json!({ "provider": "nxt" }));
+    let tool_id = tool.id;
+    document.insert_layer_step(oiii, tool).unwrap();
+    let late = |document: &Document| {
+        late_steps(document, &store)
+            .into_iter()
+            .find(|step| step.id == tool_id)
+            .unwrap()
+    };
+    let reads = |document: &Document| {
+        render_input(
+            document,
+            &store,
+            &NoFiles,
+            &ResultsBeside(store.clone()),
+            &late(document),
+            None,
+        )
+        .unwrap()
+        .image
+        .data
+    };
+    let plain = late(&document);
+    let plain_image = reads(&document);
+
+    let mut changed = document.clone();
+    let layer = changed.layer_mut(oiii).unwrap();
+    layer.opacity = 0.4;
+    layer.blend = BlendMode::Multiply;
+    layer.name = "OIII signal".to_string();
+    changed
+        .paint_layer_mask(
+            oiii,
+            Stroke {
+                points: vec![[350.0, 300.0]],
+                radius: 60.0,
+                hardness: 1.0,
+                mode: StrokeMode::Add,
+                opacity: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(late(&changed).identity, plain.identity);
+    assert_eq!(reads(&changed), plain_image);
+
+    // A result kept under the name the layer's whole record gave it is
+    // read while the layer has no mask, and not once it has one.
+    std::fs::create_dir_all(crate::late_tools::folder(&store)).unwrap();
+    let kept = result_path(&store, &plain.identities_with_layer_look[0]);
+    assert_ne!(plain.identities_with_layer_look[0], plain.identity);
+    write_fits(
+        &kept,
+        &crate::late_tools::seiza_stacking_image::Image {
+            width: SIZE.0,
+            height: SIZE.1,
+            channels: 1,
+            data: vec![0.5; SIZE.0 * SIZE.1],
+        },
+    )
+    .unwrap();
+    assert_eq!(found_result(&store, &plain).unwrap().result, kept);
+    assert!(found_result(&store, &late(&changed)).is_none());
+}
+
 /// A result's identity follows what the store was prepared from, not the
 /// store file's size and time: the same store written again keeps it.
 #[test]
@@ -1398,16 +2020,10 @@ fn a_tool_does_not_run_on_an_image_without_the_tool_before_it() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let removal = crate::studio_model::tool_step(json!({ "provider": "sxt" }));
     let removal_id = removal.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, removal)
-        .unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(removal);
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     // This computer has the noise tool, and not the star removal.
     let host = Halving::offering(&[NOISE_MODEL]);
     let late = late_steps(&document, &store);
@@ -1481,13 +2097,9 @@ fn a_tool_does_not_run_on_an_image_without_a_layers_file() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let files = folder.path().join("picture.files");
     let layer = document.add_file_layer("Retouched", layer_file(&files, SIZE, [0.25, 0.5, 0.75]));
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     let host = Halving::offering(&[NOISE_MODEL]);
     let noise = late_steps(&document, &store).pop().unwrap();
 
@@ -1530,13 +2142,9 @@ fn a_tool_stopped_during_its_render_ends_as_stopped() {
     let folder = tempfile::tempdir().unwrap();
     let store = narrowband_store(folder.path());
     let mut document = bare(document(&NARROWBAND));
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            crate::studio_model::tool_step(json!({ "provider": NOISE_MODEL })),
-        )
-        .unwrap();
+    document.add_picture_step(crate::studio_model::tool_step(
+        json!({ "provider": NOISE_MODEL }),
+    ));
     let host = Halving::offering(&[NOISE_MODEL]);
     let noise = late_steps(&document, &store).pop().unwrap();
     let stop = psf_studio_core::tools::host::CancelSignal::new(|| true);
@@ -1555,8 +2163,7 @@ fn a_tool_stopped_during_its_render_ends_as_stopped() {
 }
 
 /// A place whose step, layer, mask or input the document no longer has is
-/// refused: a view of it would draw another picture, such as the final
-/// one for a Finish step that is gone.
+/// refused: a view of it would draw another picture.
 #[test]
 fn a_place_whose_row_is_gone_is_not_rendered() {
     let folder = tempfile::tempdir().unwrap();
@@ -1565,9 +2172,7 @@ fn a_place_whose_row_is_gone_is_not_rendered() {
     stretch_inputs_with(&mut document, "auto-mtf");
     let curves = picture_step("Curves", json!({ "amount": 0.3 }));
     let curves_id = curves.id;
-    document
-        .insert_step(StageKind::Finish, usize::MAX, curves)
-        .unwrap();
+    let curves_layer = document.add_picture_step(curves);
     let layer = document.layers()[0].id;
     let nowhere = uuid::Uuid::new_v4();
     let draw = |place: &Place| {
@@ -1581,10 +2186,13 @@ fn a_place_whose_row_is_gone_is_not_rendered() {
         )
     };
     // The rows the document has are rendered.
-    assert!(draw(&Place::Finish(curves_id)).is_ok());
+    assert!(draw(&Place::Layer {
+        layer: curves_layer,
+        alone: false
+    })
+    .is_ok());
     assert!(draw(&Place::LayerMask(layer)).is_ok());
     let gone = [
-        (Place::Finish(nowhere), "its step is no longer"),
         (
             Place::Input {
                 channel: "ha".to_string(),
@@ -1688,4 +2296,472 @@ fn a_place_before_the_pictures_steps_does_not_sample_the_picture() {
     });
     assert_eq!(count, 0);
     assert_eq!(bytes(&beneath), bytes(&combined_before));
+}
+
+/// An adjustment of an input, after its stretch, changes the input
+/// wherever it is shown: in the picture and in the input's own pane, and
+/// not before the step's place in the input's list.
+#[test]
+fn an_inputs_adjustment_changes_the_input_wherever_it_is_shown() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let stretch = crate::studio_model::input_steps(&document, "red")
+        .into_iter()
+        .find(|listed| document.step(listed.id).unwrap().1.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    let alone = |document: &Document, after| {
+        render(
+            document,
+            &store,
+            &Place::Input {
+                channel: "red".to_string(),
+                after: Some(after),
+            },
+        )
+    };
+    let before = render(&document, &store, &Place::Final);
+    let stretched_before = alone(&document, stretch);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("red");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    let id = exposure.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    // Red is darker; green and blue change only by the red layer's share
+    // of them in the working space.
+    assert!(now[0] < was[0] * 0.8, "{was:?} and {now:?}");
+    assert!(
+        now[1] / was[1] > now[0] / was[0] && now[2] / was[2] > now[0] / was[0],
+        "{was:?} and {now:?}"
+    );
+    // The input's own pane shows it from the step on, and not at its
+    // stretch, before it.
+    assert!(at(&alone(&document, id), x, y)[0] < at(&stretched_before, x, y)[0] * 0.8);
+    assert!(close(
+        at(&alone(&document, stretch), x, y),
+        at(&stretched_before, x, y),
+        1e-4
+    ));
+}
+
+/// An input takes the steps that work on the whole image too, as a layer
+/// does: Tone on red darkens red wherever red is shown, in the picture
+/// and in the input's own pane, and is drawn. For its group, it darkens
+/// each of the group's inputs.
+#[test]
+fn an_input_takes_a_step_that_works_on_the_whole_image() {
+    use crate::studio_model::{InHand, StepTarget};
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let tone = picture_step(crate::tone_step::OPERATION, json!({ "exposure": -1.0 }));
+    let id = tone.id;
+    let row = document
+        .add_step(
+            &StepTarget::Input("red".to_string()),
+            tone,
+            &InHand::input("red"),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        crate::studio_model::Row::InputStep {
+            channel: "red".to_string(),
+            step: id
+        }
+    );
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    assert!(now[0] < was[0] * 0.8, "{was:?} and {now:?}");
+    assert!(now[1] / was[1] > now[0] / was[0], "{was:?} and {now:?}");
+    // The input's own pane shows it from the step on.
+    let alone = |document: &Document, after| {
+        render(
+            document,
+            &store,
+            &Place::Input {
+                channel: "red".to_string(),
+                after: Some(after),
+            },
+        )
+    };
+    let stretch = crate::studio_model::input_steps(&document, "red")
+        .into_iter()
+        .find(|listed| document.step(listed.id).unwrap().1.kind.name() == flow_operations::STRETCH)
+        .unwrap()
+        .id;
+    assert!(at(&alone(&document, id), x, y)[0] < at(&alone(&document, stretch), x, y)[0] * 0.8);
+
+    // For the group, green and blue darken as red does.
+    document
+        .set_step_target(id, Some("red"), &StepTarget::InputGroup("rgb".to_string()))
+        .unwrap();
+    let grouped = render(&document, &store, &Place::Final);
+    assert!(grouped.not_drawn.is_empty(), "{:?}", grouped.not_drawn);
+    let all = at(&grouped, x, y);
+    assert!(
+        all[1] < was[1] * 0.8 && all[2] < was[2] * 0.8,
+        "{was:?} and {all:?}"
+    );
+}
+
+/// An adjustment of a group of inputs set to work on them combined is
+/// drawn once on a group of layers that shows all of that group's inputs, on what they make together, so a
+/// color step works on the color image: Saturation of red, green and blue
+/// at its highest deepens the picture's color there. With the layers in no
+/// group it is drawn on each input alone, one tinted channel at a time,
+/// which does not deepen the picture's color.
+#[test]
+fn a_group_of_inputs_is_adjusted_together_where_one_group_of_layers_shows_it() {
+    use crate::studio_model::{InHand, StepTarget};
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut apart = bare(document(&names));
+    stretch_inputs_with(&mut apart, "asinh");
+    let plain = apart.clone();
+    let mut saturation = crate::scene::operation("Saturation", Accepts::Display);
+    let StepKind::Operation { settings, .. } = &mut saturation.kind else {
+        unreachable!()
+    };
+    let (_, highest) = crate::scene::amount_range("Saturation").unwrap();
+    settings["amount"] = json!(highest);
+    apart
+        .add_step(
+            &StepTarget::InputGroup("rgb".to_string()),
+            saturation,
+            &InHand::input("red"),
+        )
+        .unwrap();
+    // The step set to work on the inputs combined changes nothing while
+    // no group of layers shows them all.
+    let step = apart
+        .stage(StageKind::Stretch)
+        .steps
+        .iter()
+        .find(|step| step.kind.name() == "Saturation")
+        .unwrap()
+        .id;
+    let each = at(&render(&apart, &store, &Place::Final), 350, 300);
+    assert!(apart.set_step_combined(step, true));
+    assert!(close(
+        at(&render(&apart, &store, &Place::Final), 350, 300),
+        each,
+        1e-6
+    ));
+    // The same picture with its three layers in one group.
+    let mut grouped = apart.clone();
+    let ids: Vec<_> = grouped.layers().iter().map(|layer| layer.id).collect();
+    let group = grouped.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = grouped
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(grouped.place_layer(*id, under, Some(group)));
+    }
+    assert_eq!(apart.inputs_shown_together(group), None);
+    assert_eq!(grouped.inputs_shown_together(group).as_deref(), Some("rgb"));
+    let spread = |document: &Document| {
+        let rendered = render(document, &store, &Place::Final);
+        assert!(rendered.not_drawn.is_empty(), "{:?}", rendered.not_drawn);
+        let pixel = at(&rendered, 350, 300);
+        let (low, high) = pixel
+            .iter()
+            .take(3)
+            .fold((f32::MAX, f32::MIN), |(low, high), value| {
+                (low.min(*value), high.max(*value))
+            });
+        high - low
+    };
+    let (before, alone, together) = (spread(&plain), spread(&apart), spread(&grouped));
+    // Set back to each input, the group of layers draws it as the layers
+    // apart do.
+    let mut split = grouped.clone();
+    assert!(split.set_step_combined(step, false));
+    assert!((spread(&split) - alone).abs() < 1e-4);
+    assert!(before > 0.02, "the sky has a color: {before}");
+    assert!(together > before * 1.3, "{together} and {before}");
+    assert!(alone < before, "{alone} and {before}");
+}
+
+/// A group of layers that shows red, green and blue can be stretched after
+/// they are combined, while still linear: the inputs' stretches are turned
+/// off and the group gets an Output stretch of its own, which is drawn.
+/// Turned back, the picture is as it was.
+#[test]
+fn a_group_of_stacks_is_stretched_after_it_is_combined() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
+    let group = document.group_layer(ids[0]).unwrap();
+    for id in &ids[1..] {
+        let under = document
+            .layers()
+            .iter()
+            .position(|layer| layer.id == group)
+            .unwrap();
+        assert!(document.place_layer(*id, under, Some(group)));
+    }
+    assert_eq!(document.stretches_after_combining(group), Some(false));
+    let each = render(&document, &store, &Place::Final);
+
+    assert!(document.set_stretch_after_combining(group, true));
+    assert_eq!(document.stretches_after_combining(group), Some(true));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    let (was, now) = (at(&each, x, y), at(&after, x, y));
+    // Stretched, and by another stretch than each input's.
+    assert!(now[1] > 0.05, "{now:?}");
+    assert!(!close(now, was, 1e-3), "{was:?} and {now:?}");
+
+    assert!(document.set_stretch_after_combining(group, false));
+    assert_eq!(document.stretches_after_combining(group), Some(false));
+    assert!(close(
+        at(&render(&document, &store, &Place::Final), x, y),
+        was,
+        1e-5
+    ));
+}
+
+/// An input's adjustment moved to all of its color group, then to every
+/// input, darkens each input it now applies to, and is drawn.
+#[test]
+fn an_adjustment_of_a_group_or_of_every_input_changes_each_of_them() {
+    use crate::studio_model::StepTarget;
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("red");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    let id = exposure.id;
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    let (x, y) = (350, 300);
+    let was = at(&before, x, y);
+    for scope in [
+        StepTarget::InputGroup("rgb".to_string()),
+        StepTarget::EveryInput,
+    ] {
+        document.set_step_target(id, Some("red"), &scope).unwrap();
+        let after = render(&document, &store, &Place::Final);
+        assert!(
+            after.not_drawn.is_empty(),
+            "{scope:?}: {:?}",
+            after.not_drawn
+        );
+        let now = at(&after, x, y);
+        for channel in 0..3 {
+            assert!(
+                now[channel] < was[channel] * 0.8,
+                "{scope:?}, channel {channel}: {was:?} and {now:?}"
+            );
+        }
+    }
+}
+
+/// A layer's own step that works on the whole image, such as Tone and
+/// color, changes that layer alone: the layer and the step are drawn as a
+/// group of their own.
+#[test]
+fn a_layers_own_tone_changes_that_layer_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let red = document
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, crate::studio_model::LayerSource::Band { band } if band == "red"))
+        .unwrap()
+        .id;
+    let before = render(&document, &store, &Place::Final);
+    let tone = picture_step(crate::tone_step::OPERATION, json!({ "exposure": 1.0 }));
+    document.insert_layer_step(red, tone).unwrap();
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (10, 10);
+    let (was, now) = (at(&before, x, y), at(&after, x, y));
+    assert!(now[0] > was[0] * 1.2, "{was:?} and {now:?}");
+    // Green and blue move only by the red layer's share of them.
+    assert!(
+        now[1] / was[1] < now[0] / was[0] && now[2] / was[2] < now[0] / was[0],
+        "{was:?} and {now:?}"
+    );
+}
+
+/// A white balance layer given to a group becomes the group's own step,
+/// as a saturation does, and is drawn: it changes what the group's members
+/// make together.
+#[test]
+fn a_white_balance_can_be_a_groups_own_step() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let bottom = document.layers()[0].id;
+    let group = document.group_layer(bottom).unwrap();
+    let before = render(&document, &store, &Place::Final);
+    let balance = picture_step("White balance", json!({ "temperature": 0.8 }));
+    let step = balance.id;
+    let layer = document.add_picture_step(balance);
+    let attached = document.attach_adjustment(layer, group).unwrap();
+    assert_eq!(attached, step);
+    assert_eq!(document.layer_of_step(step), Some(group));
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (x, y) = (350, 300);
+    assert!(!close(at(&before, x, y), at(&after, x, y), 1e-4));
+}
+
+/// An adjustment of a color group, after the stretch, changes each of the
+/// group's inputs.
+#[test]
+fn a_color_groups_adjustment_changes_each_of_its_inputs() {
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["red", "green", "blue"];
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &sky(SIZE.0, SIZE.1));
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    let before = render(&document, &store, &Place::Final);
+    let mut exposure = crate::scene::operation("Exposure", Accepts::Display).for_band("rgb");
+    let StepKind::Operation { settings, .. } = &mut exposure.kind else {
+        unreachable!()
+    };
+    settings["amount"] = json!(-1.0);
+    document
+        .insert_step(StageKind::Stretch, usize::MAX, exposure)
+        .unwrap();
+    for channel in names {
+        assert_eq!(
+            crate::studio_model::input_steps(&document, channel)
+                .iter()
+                .filter(|listed| listed.shared)
+                .filter(|listed| document.step(listed.id).unwrap().1.kind.name() == "Exposure")
+                .count(),
+            1,
+            "{channel}"
+        );
+    }
+    let after = render(&document, &store, &Place::Final);
+    assert!(after.not_drawn.is_empty(), "{:?}", after.not_drawn);
+    let (was, now) = (at(&before, 350, 300), at(&after, 350, 300));
+    for channel in 0..3 {
+        assert!(now[channel] < was[channel] * 0.8, "{was:?} and {now:?}");
+    }
+}
+
+/// Times a render of a real picture: `PSF_STUDIO_TIMING_DOC` and
+/// `PSF_STUDIO_TIMING_STORE` name a document and its store. Run with
+/// `--ignored --nocapture` and `PSF_STUDIO_TIMING=1` to see each plane.
+#[test]
+#[ignore]
+fn time_a_real_render() {
+    let (Some(doc), Some(store)) = (
+        std::env::var_os("PSF_STUDIO_TIMING_DOC"),
+        std::env::var_os("PSF_STUDIO_TIMING_STORE"),
+    ) else {
+        return;
+    };
+    let document: Document = serde_json::from_str(&std::fs::read_to_string(doc).unwrap()).unwrap();
+    let started = std::time::Instant::now();
+    let rendered = render(&document, Path::new(&store), &Place::Final);
+    eprintln!(
+        "final: {:?}, not drawn {:?}",
+        started.elapsed(),
+        rendered.not_drawn
+    );
+}
+
+/// A Star stretch stretches the stars of any group together, over one
+/// range, or the stars of one input alone.
+#[test]
+fn a_star_stretch_takes_the_stars_of_any_group_or_of_one_input() {
+    use crate::derived::DerivedKind;
+    use crate::studio_model::StepTarget;
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["ha", "oiii", "ha@stars", "oiii@stars"];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 2);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    // Each plane of stretched stars the picture waits for: which of the
+    // stars it is, and how many bands it reads.
+    let stretched = |document: &Document| -> Vec<(usize, usize)> {
+        let (_, bands) = crate::store_tiles::open_store(&store).unwrap();
+        let (mut scene, states) = crate::scene::scene(
+            document,
+            &bands,
+            &Place::Final.view(),
+            0,
+            None,
+            &mut Default::default(),
+            &[],
+        );
+        scene.stretches = std::sync::Arc::new(bands.stretches(&states).unwrap());
+        let mut found: Vec<(usize, usize)> = scene
+            .missing_planes()
+            .into_iter()
+            .filter_map(|key| match key.kind {
+                DerivedKind::StretchedStars { pick, .. } => Some((pick, key.bands.len())),
+                _ => None,
+            })
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    assert!(stretched(&document).is_empty());
+
+    let mut step = crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear);
+    step.band = Some("lines@stars".to_string());
+    let id = step.id;
+    let end = document.stage(StageKind::Stretch).steps.len();
+    document.insert_step(StageKind::Stretch, end, step).unwrap();
+    // Both inputs and the stars of both, for each of the two.
+    assert_eq!(stretched(&document), [(0, 4), (1, 4)]);
+
+    document
+        .set_step_target(
+            id,
+            Some("ha@stars"),
+            &StepTarget::Input("ha@stars".to_string()),
+        )
+        .unwrap();
+    assert_eq!(stretched(&document), [(0, 2)]);
+}
+
+/// A Star stretch step of the stars of red, green and blue together.
+pub(crate) fn rgb_star_stretch() -> crate::studio_model::StepRecord {
+    let mut step = crate::scene::operation(flow_operations::STAR_STRETCH, Accepts::Linear);
+    step.band = Some("rgb@stars".to_string());
+    step
 }

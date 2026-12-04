@@ -636,12 +636,12 @@ impl Studio {
                     format!(", turned {angle:.2}°")
                 };
                 let why = if tool_changed {
-                    " The crop was committed because another tool was taken in hand."
+                    " PSF Studio committed the crop because you chose another tool."
                 } else {
                     ""
                 };
                 self.say(&format!(
-                    "Cropped the picture to {width} × {height} px{turned}.{why} Undo restores the crop it had."
+                    "Cropped the picture to {width} × {height} px{turned}.{why} Undo restores the previous crop."
                 ));
             }
             CropEnd::Unchanged if !commit && changed => {
@@ -880,7 +880,7 @@ impl Studio {
         let mut settings = vec![self.bar_menu(
             RATIO_MENU,
             "Ratio",
-            "The shape the frame keeps while it is resized. Free is any shape. Original is the picture's own shape. Choosing a ratio fits the frame to it about its centre.",
+            "Sets the frame's shape while you resize it. Free allows any shape. Original uses the picture's own shape. When you choose a ratio, PSF Studio fits the frame to it around the frame's centre.",
             ratio.label(),
             ratio_picks,
             cx,
@@ -925,7 +925,7 @@ impl Studio {
         settings.push(self.bar_menu(
             OVERLAY_MENU,
             "Guides",
-            "Lines drawn inside the frame to compose the picture by. They follow the frame, and no export has them.",
+            "Shows guide lines inside the frame to help you compose the picture. The lines follow the frame and are not exported.",
             overlay.label().to_string(),
             overlay_picks,
             cx,
@@ -975,7 +975,7 @@ impl Studio {
                     })
                     .tooltip(tip(
                         "Rotate 90° left",
-                        "Turns the picture a quarter turn counter-clockwise. The frame keeps the part of the picture it covers, so its width and height change places.",
+                        "Turns the picture a quarter turn counter-clockwise. The frame still covers the same part of the picture, so its width and height swap.",
                     )),
                 )
                 .child(
@@ -984,7 +984,7 @@ impl Studio {
                     })
                     .tooltip(tip(
                         "Rotate 90° right",
-                        "Turns the picture a quarter turn clockwise. The frame keeps the part of the picture it covers, so its width and height change places.",
+                        "Turns the picture a quarter turn clockwise. The frame still covers the same part of the picture, so its width and height swap.",
                     )),
                 )
                 .into_any_element(),
@@ -1037,7 +1037,7 @@ impl Studio {
                         .child("Commit crop")
                         .tooltip(tip(
                             "Commit crop",
-                            "Crops the picture to the frame, as one edit that Undo takes back, and puts the Crop tool down. Return does the same.",
+                            "Crops the picture to the frame and closes the Crop tool. The crop is one edit, which Undo reverses. You can also press Return.",
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_menu = None;
@@ -1056,7 +1056,7 @@ impl Studio {
                         .child("Cancel crop")
                         .tooltip(tip(
                             "Cancel crop",
-                            "Leaves the picture's crop as it was and puts the Crop tool down. Escape does the same.",
+                            "Closes the Crop tool without changing the picture's crop. You can also press Escape.",
                         ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_menu = None;

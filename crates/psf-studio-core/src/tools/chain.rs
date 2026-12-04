@@ -725,6 +725,7 @@ pub fn apply_chain(
             parameters: step
                 .parameters
                 .iter()
+                .filter(|(name, _)| tool_setting_applies(&step.provider, name, current.channels))
                 .map(|(name, value)| (name.clone(), *value))
                 .collect(),
             device: None,
@@ -884,4 +885,45 @@ fn rc_astro_cards(result: &StackRcAstroResult) -> Vec<seiza_fits::WriteHeaderCar
     }
     cards.push(text("SEIZATRF", "LINEAR", "linear sample transfer"));
     cards
+}
+/// Whether the tool `provider`'s setting `name` applies to an image of
+/// `channels` channels. NoiseXTerminator's intensity and color settings
+/// (`denoise-intensity`, `denoise-color` and their high- and low-frequency
+/// forms) split its Denoise between brightness and color, which an image of
+/// one channel does not have: there they are the Denoise setting again, and
+/// the tool refuses both at once. They are not sent for one channel.
+pub fn tool_setting_applies(provider: &str, name: &str, channels: usize) -> bool {
+    !(provider == "nxt"
+        && channels == 1
+        && (name.starts_with("denoise-intensity") || name.starts_with("denoise-color")))
+}
+
+#[cfg(test)]
+mod setting_tests {
+    use super::tool_setting_applies;
+
+    /// On one channel NoiseXTerminator gets its Denoise and the frequency
+    /// split of it, not the intensity and color settings, which it reads
+    /// there as Denoise again; on color it gets them all.
+    #[test]
+    fn noisexterminator_gets_no_intensity_or_color_settings_on_one_channel() {
+        for name in [
+            "denoise",
+            "denoise-high-freq",
+            "denoise-low-freq",
+            "iterations",
+        ] {
+            assert!(tool_setting_applies("nxt", name, 1), "{name}");
+        }
+        for name in [
+            "denoise-intensity",
+            "denoise-color",
+            "denoise-intensity-high-freq",
+            "denoise-color-low-freq",
+        ] {
+            assert!(!tool_setting_applies("nxt", name, 1), "{name}");
+            assert!(tool_setting_applies("nxt", name, 3), "{name}");
+        }
+        assert!(tool_setting_applies("bxt", "denoise-intensity", 1));
+    }
 }

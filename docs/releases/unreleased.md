@@ -6,6 +6,420 @@
 
 ## Changes
 
+- In an HDR picture in PSF Studio, a mask by brightness now covers the
+  whole HDR range. **From** and **To** go up to the brightest value the
+  headroom allows, where 1.00 is SDR white, so **From** at 1.00 selects
+  only what is brighter than white. Before, both stopped at 1.00.
+- PSF Studio has a **Compress highlights** adjustment. It brings
+  everything brighter than a knee under the brightness you set in
+  **Compress to**, keeps each pixel's color, and leaves the rest of the
+  picture as it is. Use it for a bright range that a stretch's HDR
+  controls do not bring down. Add it from **Adjustment**, or on the
+  picture's page in the browser with **Add step**.
+- With **HDR** on, PSF Studio's top bar has **In HDR range** beside
+  **Clipping**. It draws the picture gray and colors the pixels brighter
+  than SDR white, from amber just above white to magenta at the
+  brightest value the headroom allows.
+- **Setup** under PSF Studio's layers list is now **Picture setup**: it
+  sets up the picture, not the program. The button is one line with an
+  icon and a border, so it reads as a button and takes less room.
+
+- In PSF Studio, right-click a mask's row for a menu. A computed mask has
+  **Duplicate** and **Remove mask**. A layer's mask row has **Use the
+  inverse (weak)** or **Use the mask (strong)**, **Edit mask**, **Remove
+  mask** and **Select layer**.
+
+- In PSF Studio, the pane layouts in the top bar include **Final picture
+  only**: one pane with the final picture, whichever row is selected. A
+  mask pane's label is now the mask's name alone.
+
+- PSF Studio's layers list no longer has a **Combined** row, in the app
+  and on the picture's page in the browser. To see every layer blended,
+  select the top layer. The row's controls are gone with it: set a
+  layer's hue and saturation in that layer's controls, a group's palette
+  in the group's controls, and an input's tools on the input's row.
+  **Balance colors** is removed. On the picture's page in the browser,
+  the **Recipe** button at the top chooses a recipe; the page no longer
+  has a **Palette** menu.
+
+- Color calibration can predict each star's colors through your filters and
+  sensor. Under **Color calibration**, set **Filters** to your filters:
+  Chroma, Antlia, Astronomik or Baader LRGB and narrowband, or Chroma Sloan.
+  **Sensor** finds the Sony IMX571, IMX455 or IMX585 from the camera's name
+  in the reference frame, or you can choose it. The stars then only set each
+  channel's overall scale, so a field of stars of similar color still
+  calibrates. With **Filters** at **None**, the default, calibration fits the
+  stars' colors as before.
+
+- In PSF Studio, a layer's own Tone and color, color mixer, grading,
+  Tone curve, white balance or unsharp mask now changes that layer alone.
+  Such steps read a neighborhood or the whole image, so the layer and its
+  steps are drawn as a group of their own; before, they were not drawn on
+  a layer. Painting an input step's mask no longer prepares the picture
+  after every stroke: it is prepared once you put the mask brush down.
+
+- In PSF Studio, **Applies to** moves an adjustment or a tool in the layer
+  stack to one layer alone, all of its group, the layers beneath it in its
+  group, or every layer beneath it in the stack. Select the step, its
+  adjustment layer, or a Tone or tool layer, and choose under **Applies
+  to**; the step keeps its settings and mask. Every adjustment takes
+  all four: white balance, Tone and color, the Tone curve and the others
+  that read more than one pixel can be one layer's or one group's own, as
+  Saturation can, and dragging one onto a layer or a group nests it there.
+
+- In PSF Studio, inputs and stars take the same adjustments and tools as
+  layers, and each applies where you choose. Exposure, Curves, Saturation
+  and Green reduction can go on any input or set of stars, and so can any
+  tool or a deconvolution, on stars as on stacks. **Applies to** on the
+  step chooses that input only, all of its group (such as R, G and B, or
+  R, G and B stars), or every input. A tool on a group runs on its inputs
+  combined into one color image; a tool for every input runs on each one
+  alone. The step menu, opened with a right click on a step, offers the
+  same choices for every step. The Inputs and Stars sections nest each
+  group's inputs under the group's row. Each input lists every step that
+  runs on it, in the order the steps run, with the last on top. A step
+  shared with other inputs is marked with ⇉ and says which inputs it
+  applies to, so its place among the input's own steps is in view. A line with
+  its continuum subtracted takes adjustments but not tools; put the tool
+  on its input instead.
+
+- PSF Studio can combine inputs while they are still linear and stretch
+  the result, as well as stretching each input first. Select a group of
+  layers that shows R, G and B, or the narrowband lines, and nothing else,
+  and set **Stretch** to **After combining**. PSF Studio turns off each
+  input's Stretch step, keeping its settings, and gives the group an
+  Output stretch of its own; select that step to set the stretch. **Each
+  input** puts it back. Both orders can give the same picture; choose the
+  one that matches how you think about the work.
+
+- PSF Studio has a **Linear fit** step. Select an input of a group in the
+  Inputs section, open **Step**, and choose **Linear fit of R, G, B** (or
+  of the lines). Each input of the group takes the offset and gain that
+  bring its levels to the group's middle input, green or H-alpha, so the
+  inputs combine while linear without one tinting the picture. The fit
+  reads the sky and extended light and ignores stars that differ between
+  the inputs. It has no settings, and the picture is prepared again when
+  you add, remove or switch it. With Color calibration on, calibration adjusts after the
+  fit: the colors are the ones calibration measures from the stars, and
+  the fit still levels the inputs' skies. Without Color calibration, as
+  with narrowband lines, the fit sets the balance between the inputs.
+
+- In PSF Studio, an input takes every adjustment a layer takes. Select an
+  input, or stars, and choose **Adjustment**: Tone and color, Tone curve,
+  White balance, Color mixer, Color grading, Multiscale HDR, HDR to SDR,
+  Unsharp mask and Output stretch are offered beside Exposure, Curves,
+  Saturation and Green reduction. The adjustment changes the input wherever
+  it is shown, before any layer's own steps, and **Applies to** moves it
+  to all of the input's group or to every input. An adjustment for a group
+  of inputs changes each input on its own. Under **Works on**, choose
+  **Combined** to have it work on the group's inputs as one image, where
+  their layers are in one group of layers that holds no other layers, as
+  the R, G and B stars of an RGB stars part are. Saturation or White
+  balance of R, G and B then changes the picture's color. Anywhere else,
+  such as in one input's own pane, a combined adjustment still changes
+  each input on its own. The step's row in the Inputs or Stars
+  section says “combined”, with the group of layers it is combined in. That
+  group of layers shows a dimmed row for the step, under its own steps,
+  so you can see where it takes effect; click the dimmed row to select
+  the step.
+
+- PSF Studio's top bar has **Fit**, **Fill** and **100%**, as Lightroom's
+  Navigator does, with Lightroom Classic's keys. **Fit** shows the whole
+  picture in its pane, **Fill** fills the pane with it, and **100%** draws
+  one pixel of the picture on one pixel of the screen. Press **Z** to go
+  between the fitted view you chose last and the zoom you chose last,
+  which starts as 100%. **Command-Option-0** is 100%, **Command-=** zooms
+  in and **Command-minus** zooms out (Control on Windows).
+
+- PSF Studio opens a target that has more than one current stack of a
+  channel, such as an H-alpha stack of 60 s frames and one of 300 s
+  frames. Before, it refused the target. Every stack becomes an input.
+  The stack with the most integrated exposure is the channel's input, as
+  before, and the default picture is made from it. Each further stack is
+  listed under **Inputs** as “Ha 2”, “Ha 3” and so on, prepared and
+  stretched as the first is, on the same grid. A further stack is in no
+  layer until you add one for it. Further stacks of red, green and blue
+  form their own group, “RGB 2”, with a copy of the first group's steps,
+  so short exposures taken for the stars can be processed and stretched
+  their own way: add a star removal to the group, run it, and its stars
+  are listed under **Stars** to use in a layer. Preparing the
+  picture takes longer for each further set of stacks. A picture you
+  opened before keeps its inputs' names and gains the new ones.
+  `psf-guard studio-sources` opens every stack the same way, and PSF
+  Guard renders such a picture.
+
+- On macOS and Windows, PSF Studio can show the picture in a second window
+  that you can move to another display. Click **Second window** in the top
+  bar or press **F11**. The window has the picture and a bar that chooses what it
+  shows: **Follow selection** shows the row selected in the main window,
+  **Final picture** shows the finished picture whatever is selected, and
+  **Pin** keeps the window on what it shows now. Use **Selected row only**,
+  **Selected row and final picture**, or **Before, selected row and final
+  picture** to change the layout. The second window has its own pan and zoom,
+  with **Fit**, **Fill** and **100%**. The tools stay in the main window. Both
+  windows share the same loaded tiles.
+
+- PSF Studio's top bar shows an export's progress: the file's name, a bar
+  with the share of the picture rendered, and the time since the export
+  started. Before, only the line under **Export** showed it.
+
+- PSF Studio has keyboard shortcuts for its tools and views, most of them
+  Lightroom Classic's. They work while no text field has the keyboard.
+
+  | Key | Result |
+  |---|---|
+  | **V**, **R**, **Q**, **K**, **M** | Picks the Pan, Crop, Heal, Mask brush or Gradient tool |
+  | **Space**, held | Pans with any tool in hand; the tool comes back when you let go |
+  | **J** | Shows or hides clipping |
+  | **Shift-J** | With HDR on, shows or hides which pixels are brighter than SDR white |
+  | **L** | Turns the loupe on or off |
+  | **H** | Turns HDR on or off |
+  | **,** and **.** | With HDR on, lowers or raises the headroom by half a stop |
+  | **D** | Shows the selected row beside the final picture |
+  | **E** | Shows the selected row alone |
+  | **P** | Shows the final picture alone |
+  | **S** | Opens or closes the view stretch |
+  | **\\** | Switches to the wipe between before and the selected row; press again to go back |
+  | **Y** | Shows before, the selected row and the picture side by side; press again to go back |
+  | **Tab** | Hides or shows the tree and the inspector |
+  | **F** | Enters or leaves full screen |
+  | **F11** | Opens or closes the second window |
+  | **1** to **9**, **0** | With the Mask brush in hand, sets its opacity to 10% to 90%, or 100% |
+  | **Up**, **Down** | Selects the row above or below in the tree |
+  | **Delete** | Removes the selected step. A layer or an input is removed only with **Remove** |
+  | **Command-'** | Saves the picture as a variant |
+  | **Command-0**, **Shift-Command-0**, **Command-1** | Zooms to Fit, Fill or 100% |
+  | **Command-O** | Shows the start page; press again to show the picture |
+  | **Shift-Command-O** | Opens or closes the list of PSF Guard servers |
+  | **Command-,** | Opens or closes Settings |
+  | **?** or **F1** | Turns Help on or off |
+
+  On Windows and Linux, use **Ctrl** in place of **Command**. Each top bar
+  button's tooltip shows its key.
+
+- PSF Studio's loupe shows the pixels under the pointer sooner, and the
+  activity mark in the top bar no longer flickers as the loupe moves: it
+  now comes on once work has been under way for a third of a second.
+
+- In a split view, a drag on PSF Studio's canvas stays in the pane it
+  began in. Panning, painting, healing, cropping or drawing a gradient
+  past the edge of one pane no longer jumps as the pointer crosses into
+  the other pane.
+
+- PSF Studio can save a picture as a variant in PSF Guard. For a picture
+  that is on a server, click the save mark in the top bar, then **Save as
+  a variant**, or press **Command-'**. The
+  picture becomes a new document on the same target, named after the one
+  it was, such as “M 27 (variant)”, and the document it was stays in PSF
+  Guard as it was last saved. PSF Studio goes on with the variant. Edits
+  PSF Studio had not saved to the server yet go to the variant only. To go
+  back to the first document, open it from PSF Guard or from **Servers**.
+
+- PSF Studio no longer keeps a processor core busy while a picture is open
+  and nothing is changing. Each redraw of the window read the picture's
+  record of how it was prepared from disk several times; it is now read
+  once and kept until the picture is prepared again. PSF Studio also
+  worked out every input's stretch curve again at each tick and redraw,
+  only to list which planes it was waiting for; with many inputs and an
+  HDR picture that held a core. The list is now kept until the canvas
+  draws other scenes.
+  And the window itself was drawn about thirty times a second with
+  nothing on it changing. It is now drawn when something it shows
+  changes, when you do something, and every two seconds otherwise. An
+  idle PSF Studio now uses a few percent of a core.
+
+- PSF Studio keeps the stars it stretches or reduces, and the other planes
+  it works out from the whole image, beside the picture. Opening the
+  picture again reads them and does not work them out again. Up to 16 are
+  kept for a picture; the oldest are removed.
+
+- In PSF Studio's layer list, a layer that does not show your latest
+  change yet is marked ⟳ and says “updating”: a tool on it has not run on
+  what it reads now, its input is waiting to be prepared, or its stars are
+  still being stretched. The layers drawn from it, up the stack, are
+  marked in gray and say “waiting on a layer beneath”.
+
+- A White balance, Tone or other whole-image step that belongs to one layer
+  or one group no longer says “recorded, not drawn yet”. It was drawn; the
+  row was wrong.
+
+- PSF Studio's inspector draws a line above the controls that add a step
+  to the selected row, and above the row's block of **Order** and actions,
+  so they stand apart from the row's settings.
+
+- In PSF Studio's inspector, every row that can be moved or removed ends
+  with the same block: **Order**, with **Move up** and **Move down**, then
+  the row's actions (**Duplicate**, **Group**, **Ungroup**, **Own
+  settings**) with **Remove** last. The block is headed **Step**, **Layer**
+  or **Group**. A step of an input now moves with **Move up** and **Move
+  down**, as a layer does, in place of **Move earlier** and **Move
+  later**: the steps run from the bottom of the list up, so up is later.
+  A group's **Delete** is now **Remove with its layers**.
+
+- In PSF Studio, the inspector shows every step the same way, whether it
+  belongs to an input, a layer, a group or the whole picture: its
+  controls, the tool's state, **Applies to**, its mask, its order, then
+  **Remove**. A step you add goes to the same place whether you use a
+  menu, drag it, or a script adds it.
+
+- In PSF Studio, **Star stretch** works on any stars, not only the stars of
+  R, G and B. Select a stars input and choose **Star stretch** under
+  **Stretch**. A new Star stretch applies to the stars of the whole group,
+  such as Ha, OIII and SII stars, and stretches them together so each star
+  keeps its color. To stretch one input's stars alone, select the Star
+  stretch step and choose that input under **Applies to**. Each group of
+  stars can have its own Star stretch with its own Amount. Your pictures
+  keep the Star stretch they have, on the R, G and B stars: PSF Studio
+  saves a picture in the new form when you open it. Lines with
+  their continuum subtracted are now a group too, so an adjustment can
+  apply to all of them.
+
+- In PSF Studio, **Add input from a file…** in the Inputs section adds a
+  stack file to the open picture as a new input. Studio reads the channel
+  from the file's FILTER header or its name, such as `M42_Ha.fits`, and
+  prepares the picture again with it; the picture keeps its layers and
+  steps. Add a layer for the new input to show it. This works for a
+  picture opened from files. For a picture from a PSF Guard server, add
+  the stack to the target's build in PSF Guard.
+
+- PSF Studio no longer lists **Inputs follow their channel cards** under
+  each input. It is a setting of PSF Guard's color previews that Studio
+  keeps for them and does not act on.
+
+- In PSF Studio, painting a mask no longer starts the tools after every
+  pause. While the mask brush or a gradient is in hand on a row with a
+  mask, or the heal or protect tool is, automatic runs wait; the tools run
+  once when you put the tool down or select another row. Before, a stroke
+  on any layer beneath a tool on the picture, or beneath a tool layer,
+  started that tool again at each pause.
+
+- A layer's own tool in PSF Studio now works on the layer without the
+  layer's mask, clipping, opacity or blend mode, which apply after the
+  tool, so changing them does not run the tool again. If one of your layers
+  with a tool already had a mask or was clipped, its tool runs once more.
+
+- NoiseXTerminator on one input no longer offers, or sends, its intensity
+  and color settings. A single channel has no color, so the tool reads
+  them as its Denoise setting and refused a run with both set; on one
+  channel, set **Denoise** and its high- and low-frequency forms.
+
+- In PSF Studio, an input takes adjustments after its stretch. Select an
+  input, or one of its steps, and use the **Add to** row under **Inputs**
+  (or under **Stars and lines** for stars): **Adjustment** adds Exposure or
+  Curves, which change the input wherever it is shown, before each layer's
+  own steps; **Tool** adds a processing tool; **Step** adds another Stretch
+  or a Deconvolution. Stars take adjustments and a Stretch. An input of R,
+  G and B, or of the lines, can also take one for its group together,
+  which each input of the group lists.
+
+- PSF Studio's **Star stretch** amount now changes the stars at once. The
+  stars of red, green and blue are worked out once, and the canvas applies
+  the curve as it draws; before, each change worked out all three again,
+  about two seconds on a 26-megapixel picture. With star reduction or the
+  stars' HDR headroom on, a change still works them out again.
+
+- In PSF Studio, an input's tool or deconvolution step takes a painted
+  mask. Select the step under the input, take the mask brush and paint
+  where the step should leave the input as it was, such as a faint
+  planetary nebula that BlurXTerminator would shrink like a star. Where the
+  mask covers, the input keeps its pixels from before the step, and a star
+  removal leaves its stars in place there. The mask applies when the
+  picture is prepared; the tool's result is kept, so changing the mask
+  does not run the tool again. A color group's tools, such as star removal
+  on R, G and B together, take a mask the same way.
+
+- In an HDR picture, PSF Studio's **Star stretch** can take stars above SDR
+  white. Select the Star stretch step, or the RGB stars group, and raise
+  **Headroom amount**: stars brighter than **Headroom from** take more light,
+  up to the picture's peak at 100%. Lower Headroom from to take fainter
+  stars, and more of each star's glow, above white. Headroom amount starts
+  at 0%, so existing pictures keep their stars at white. PSF Guard's page
+  for a Studio picture shows the same two sliders, and the server's renders
+  follow them.
+
+- PSF Studio shows the calibration controls: select the **Color
+  calibration** step from an L, R, G or B input to choose the **LRGB
+  filters**, **Sensor** and **Neutral sky**, or from an H-alpha, OIII or SII
+  input to choose the **Narrowband filters** the lines were taken through.
+  A change marks red, green and blue as not run; Studio calibrates the
+  picture again when it next prepares it, keeping the tools' results and the
+  plate solve. Before, Studio had no controls for them, and a change made on
+  PSF Guard's page for a Studio picture was not applied until the picture
+  was prepared again for another reason.
+
+- One-shot-color stacks from a Sony IMX571, IMX455, IMX585, IMX533 or IMX294
+  color camera (ASI2600MC, ASI6200MC, ASI585MC, ASI533MC, ASI294MC and their
+  QHY, Player One and ToupTek twins) are now calibrated through the sensor's
+  own red, green and blue curves. PSF Guard finds the sensor from the
+  camera's name, or you can choose it under **Sensor**. The ASI533MM is
+  known too.
+
+- Calibration through curves now models each star as the black body with
+  the star's Gaia color, which fits real stars more closely. Install
+  **Gaia spectra** in Settings → Storage & backups → Reference catalogs, or
+  in PSF Studio's Settings under Catalogs and models, and stars to G 13 are
+  predicted from their own Gaia XP spectra. A one-shot-color preview
+  calibrated before the spectra were installed is marked out of date.
+
+- A Bayer pattern is now read however the FITS header writes it: in
+  lowercase, with spaces or without quotes, and under `COLORTYP` as well as
+  `BAYERPAT`.
+
+- In PSF Studio, you can reorder an input's steps, and the steps under
+  **Stars and lines**: drag a step above or below another step of the same
+  input, where a line shows the gap it will go in, or use **Move up**
+  and **Move down**. Stretches now move among the
+  stretches too; before, only tools, deconvolution and background
+  extraction could be moved, and only with the buttons. Every stretch still
+  runs after an input's other steps.
+
+- PSF Studio lists what went wrong in one place. The **⚠** mark at the
+  right of the top bar counts the problems: colors not calibrated, tool
+  steps whose tool this computer cannot run, a run that did not finish, a
+  layer's file that was not read, a picture not saved to the server. Click
+  it to see each with why, and what Studio is doing with how far it has
+  got. Escape closes the list.
+
+- PSF Studio shows a run's progress on the canvas as well as in the top
+  bar. While another picture opens, the canvas shows that picture's
+  progress instead of the picture before it.
+
+- Changing a Background extraction, or any other Linear step, in a
+  PSF Studio picture that PSF Guard renders no longer runs every tool
+  again or plate solves the first stack again. Before, PSF Guard prepared
+  the picture's new version in an empty folder, so it ran each input's
+  tools and each layer's tools from the start. Now each tool runs again
+  only when the image it works on has changed:
+  - an input's tool below the changed step keeps its result;
+  - a tool on a layer of another input keeps its result;
+  - a tool on a stars layer keeps its result when the step changed comes
+    after the star removal.
+
+  A tool on a layer drawn from the input you changed still runs again,
+  because its image has changed. PSF Studio's own preparation already kept
+  an input's tool results; its layer tools now follow the same rule, and
+  its status line no longer says it is plate solving when it reads a kept
+  solve.
+
+- PSF Studio no longer downloads each stack's clipping map when it opens a
+  target from PSF Guard, unless the picture subtracts continuum. The map is
+  as large as the stack, so opening a target took about twice as long as it
+  needed to.
+
+- Color calibration now measures stars before StarXTerminator removes them.
+  Before, a color preview whose R, G or B channel had a star removal step
+  was calibrated on the starless channel, and too few stars were left to
+  measure. PSF Guard now measures the gains on the stacks as loaded and
+  applies them to the starless channels; the card says `measured before star
+  removal`. PSF Studio already measured the stacks as registered.
+
+- In PSF Studio, the Color calibration step can calibrate H-alpha, OIII and
+  SII: select it from a line's input and choose its **Narrowband filters**,
+  at 3 to 12 nm from Chroma (measured), Antlia, Astronomik or Baader.
+  The gains make emission lines of equal flux come out equal, allowing for
+  each filter's width and the sensor's efficiency at each line. It is off by
+  default, and needs a field with many bright stars.
+
 - PSF Studio can open a mosaic project's mosaic. The **PSF Guard** panel
   now lists the mosaic first among the project's targets, by the name the
   server gives it, with its channel stacks: one stack of the whole mosaic
@@ -139,7 +553,7 @@
   before any step and lists what PSF Studio knows about its file. Selecting
   the input's own row now shows the input after its steps, as the layers
   receive it. A new step or layer appears at the top of its group.
-  **Setup** stays at the foot of the tree and no longer scrolls with the
+  **Picture setup** stays at the foot of the tree and no longer scrolls with the
   rows. Your pictures are unchanged, and you do not need to do anything.
 
 - PSF Studio shows its own icon in the Windows taskbar, Start menu, and
@@ -192,6 +606,12 @@
   date once after this update, and every color preview is composed again,
   because Seiza's stacking version moved; rebuild the stacks of such a
   camera.
+
+- Stacks keep small stars sharp. Registration resampled stars of about
+  2 pixels FWHM with a softer kernel, so they came out 7–10% wider than
+  PixInsight's StarAlignment makes them. Every stack is marked out of date
+  once more after this update, and every color preview is composed again;
+  rebuild a stack to get the sharper stars.
 
 - Background extraction has a second method, **Multiscale**, for a
   gradient that a plane or a gentle curve cannot follow, such as a glow
@@ -447,8 +867,8 @@
   such as HDR, Clipping and the Loupe are lit while they are on.
 - The pane layouts in PSF Studio say what they show. Their tooltips name
   each pane: for example, **Before, selected row and final picture** shows
-  the picture one row before the selected row, the picture as the selected
-  row leaves it, and the final picture. They were With final, Before,
+  the picture before the selected row, the picture after it, and the final
+  picture. They were With final, Before,
   after, final, Wipe and Single.
 - PSF Studio's tools (Pan, Mask brush, Heal, Crop, Protect) are a strip of
   icons at the canvas's left edge. A tool that cannot be used with the
@@ -504,8 +924,8 @@
   when the display or the canvas cannot show brighter than white, and
   explains that the highlights are clipped on screen and kept in the
   picture and its HDR exports. The HDR button is the word **HDR**.
-- In PSF Studio's layers list, **Combined** and **Final picture** are
-  under a **Picture** heading, apart from the masks.
+- In PSF Studio's layers list, **Final picture** is under a **Picture**
+  heading, apart from the masks.
 - In PSF Studio's layers list, each layer has an eye to show or hide it,
   in place of the words "shown" and "hidden". A right click on a layer
   opens a menu with **Hide** or **Show**, **Move up**, **Move down** and
@@ -805,7 +1225,7 @@
   document no longer takes a stack file's hash as its name: it starts with
   the target's name, or “Untitled picture”, and one named by a hash before
   shows as “Untitled picture” until you rename it.
-- PSF Studio has a **Setup** row at the top of its layer list. Choose it to
+- PSF Studio has a **Picture setup** button under its layer list. Choose it to
   see the whole picture's setup in place of the canvas: the recipes that
   fit your inputs, each input's tools and the parts it goes to, and a card
   for each part with its blend, palette, order and **Remove part**. Every
@@ -857,7 +1277,7 @@
   32-bit samples so it keeps more precision than the screen.
 - In PSF Studio each processing tool, such as BlurXTerminator, is a step of
   its own. You can turn one off, remove it, or move it before or after
-  Background extraction with **Move earlier** and **Move later**, for one
+  Background extraction with **Move up** and **Move down**, for one
   input or for every input. Documents saved before open with their tools
   split into these steps, and Studio reuses the tool results it already
   has. **Undo** and **Redo**, in the toolbar and the Edit menu (⌘Z and
@@ -955,3 +1375,210 @@
   picture. The top bar shows who saved it, such as **Changed in PSF Guard
   by ana**, with **Open the newer version**. Studio does not replace the
   open picture by itself.
+- PSF Studio and PSF Guard no longer draw the cores of stars and bright
+  nebulae as flat white outside HDR. A stretch used to end at the
+  brightness that one pixel in a thousand exceeds, and every pixel above it
+  was drawn as white. A stretch now keeps its curve up to the picture's
+  Knee and rolls off above it, reaching white only at the stack's brightest
+  pixel. Sky and nebulosity below the Knee are as bright as before. Tone,
+  Star stretch, Star reduction and core compression now have the cores to
+  work with. PSF Guard renders its stack previews, color previews and
+  copies of your Studio pictures again.
+- A Star stretch in PSF Studio has **Preserve highlights**, from 0 to 1,
+  which starts at 0.5. The Star stretch alone draws every star brighter
+  than a few hundredths of the brightest as white in red, green and blue,
+  so bright stars had no color. With **Preserve highlights** the brightest
+  stars are held back from white, more at a higher setting, and red, green
+  and blue keep their difference in the core. At 0 the stars are drawn as
+  before. Near 1 a bright star's glow turns gray.
+- Color calibration no longer turns the cores of bright stars white. A
+  star's core clips in the frames, so it has no color of its own, and PSF
+  Guard rendered it neutral. A clipped core now takes the color of the
+  star's own light just outside it. Color previews and PSF Studio pictures
+  with color calibration are made again.
+- In PSF Studio you can drag one of a layer's or a group's own adjustments
+  above or below another to change the order they run in. A line marks
+  where the adjustment will go. Before, such an adjustment could only be
+  dragged to another layer or out into the stack.
+- A Star stretch in PSF Studio has **Keep star color**, off to start with.
+  On, PSF Studio finds each star, measures its color from all of its light
+  outside the core, and draws the whole star in that one color, with its
+  brightness from the brightest of red, green and blue. A star keeps its
+  color into the core, a core that clipped in the frames has the star's
+  color, and no colored ring shows where a star is wider in one channel
+  than in another. Off, each channel is stretched alone, which draws a
+  bright star's channels together until its core is white. With it on, the
+  stars are worked out again from the whole image when you change the Star
+  stretch, which takes a few seconds. Faint stars inside a bright star's
+  glow take the bright star's color.
+- PSF Studio's picture settings have **Above white**, next to **HDR**,
+  with two choices. **Clip**, the default, is what PSF Studio did before:
+  where layers that add, an Exposure or another step leave the finished
+  picture brighter than white, each of red, green and blue stops at white,
+  so a star core that goes past white is pure white. **Roll off**
+  compresses brightness above the **Knee** so that it approaches white
+  without reaching it, and scales a pixel's three channels alike, so the
+  core keeps its color. Roll off also darkens what is between the Knee and
+  white a little; a higher Knee changes less of the picture. The canvas,
+  exports and PSF Guard's copy of the picture all follow the choice. You
+  can set it only in PSF Studio, not on PSF Guard's page for the picture.
+- A mask computed from inputs in PSF Studio is now written as pixel math
+  that you can read and change. Select the mask: **Pixel math** shows the
+  expression that makes it, such as `p = Ha * OIII; p ^ ~p` for the masks
+  the Foraxx palettes make. Click the expression, type another, and press
+  Return. The mask follows it on the canvas, and so do exports and PSF
+  Guard's copy of the picture. The language is close to PixInsight's
+  PixelMath: inputs by name (`Ha`, `OIII`, `red`, `ha@stars`), `+ - * /`,
+  `^` for a power, `~x` for 1 − x, comparisons, `min`, `max`, `mean`,
+  `iif(condition, then, otherwise)`, `rescale(x, low, high)`,
+  `mtf(midtones, x)`, and `name = ...;` to name part of it. A mask reads
+  eight inputs at most. If the expression cannot be read, a message under
+  the field shows what is wrong and at which character, and the mask stays
+  as it was. Choosing inputs or a
+  shape with the buttons writes the pixel math again as their product.
+  The inputs here are read as their own Stretch steps leave them.
+- PSF Studio has a **Pixel math** adjustment layer: **Add**, **Adjustment**,
+  **Pixel math**. Choose **One for RGB** to write one expression that runs
+  for each of red, green and blue, or **Split** to write an expression for
+  each channel; each keeps what you wrote in it. The language is the same
+  as a mask's pixel math. `r`, `g` and `b` are the picture beneath the
+  layer, `t` (or PixelMath's `$T`) is the channel being worked out, and an
+  input's name, such as `Ha` or `OIII`, is that input as its own Stretch
+  step leaves it. So one layer can write a whole Foraxx mix with **Split**,
+  for example Red `m = OIII ^ ~OIII; m * SII + ~m * Ha`, or change what is
+  beneath with one expression, for example `t + 0.2 * OIII * ~t`. A new
+  layer starts as `t`, which changes nothing. Click an expression, type,
+  and press Return; a message under the field shows what is wrong when it
+  cannot be read. The layer has an opacity, a painted or shared mask, a
+  mask by brightness and **Applies to**, as other adjustments have. It
+  reads eight inputs at most. You can change the expressions only in PSF
+  Studio, not on PSF Guard's page for the picture.
+- PSF Studio shows more clearly how a layer uses a computed mask. A
+  layer's mask view has **How this layer uses the mask**, which gives the
+  formula, for example "This layer's mask = 1 - (Ha × OIII signal)", and
+  the **Strong** or **Weak** choice, so you can switch a layer to the
+  inverse of a mask there. The inverse is the layer's setting and is not
+  written in the mask's pixel math, so two layers that use one mask, one
+  Strong and one Weak, always cover the picture between them. Under
+  **Masks** in the left panel, the layers that use a computed mask are
+  listed under it, each marked as using the mask or its inverse, where
+  they looked like masks of their own before.
+- Pixel math in PSF Studio can be written on several lines. Press
+  Shift-Return in the editor to start a new line, and the up and down
+  arrows to move between lines. The end of a line ends a named part, so
+  `p = Ha * OIII` on one line and `p ^ ~p` on the next needs no semicolon;
+  semicolons still work. Return still applies the expression.
+- PSF Studio asks before it removes a mask that layers use, or a layer
+  that other layers are clipped to. The first click on **Remove mask** or
+  **Remove** lists the layers affected and what happens to them; click
+  **Remove anyway** to go ahead or **Cancel** to keep it. A mask or a layer
+  that nothing uses is removed at once, as before.
+- PSF Studio's mask controls are reorganized. A computed mask's inspector
+  has four numbered groups: **1 · Computed from** (Pixel math, with
+  Inputs and Shape as a shortcut that rewrites it), **2 · Adjust** (Reach
+  and Smoothing), **3 · Touch up by hand** (the strokes painted so far,
+  and whether the brush **Adds** or **Removes**), and **4 · Used by**.
+  A layer's **Mask** section names the three kinds of mask and has
+  **Computed from inputs** and **By brightness** under their own
+  headings. There, **New mask for this layer** adds a computed mask and
+  puts the layer behind it; **New mask** under **Masks** in the left
+  panel adds one that no layer uses yet. The brush buttons were **Brush
+  adds** and **Brush removes**, and the layer's button was **New mask**.
+- In PSF Studio, double-click the picture with the Pan tool to zoom to
+  100% at the point you clicked. Double-click again to return to the zoom
+  and position you had before. The second window does the same.
+- PSF Studio's second window has the same icons as the main window's top
+  bar for the layout and for **Fit**, **Fill** and **100%**, and icons for
+  **Follow selection**, **Final picture** and **Pin**. Hold the pointer
+  over an icon to read its name and what it does.
+- The **Masks** heading in PSF Studio's left panel has a **New mask**
+  button. It adds a mask computed from the picture's first input and
+  selects it, so you can write its pixel math before any layer uses it.
+  Choose the mask for a layer under that layer's **Mask**.
+- In PSF Studio, the mask view of a layer behind a mask computed from
+  inputs now shows that mask's **Pixel math**, which you can edit there. A
+  note says when the layer uses the inverse of the expression, and when
+  other layers share the mask and an edit would change it for all of
+  them.
+- About 35 of PSF Studio's help texts and tooltips are reworded to say
+  what you do and what PSF Studio does, for example "Closes the Crop tool
+  without changing the picture's crop. You can also press Escape."
+- PSF Studio's top bar shows icons where it had words: **Open**, **PSF
+  Guard**, **Fit**, **Fill**, **100%**, **Second window**, **View
+  stretch** and **HDR**. Each button does what it did. Hold the pointer
+  over an icon to read its name and what it does; a screen reader reads
+  the same name.
+- Pixel math in PSF Studio, for a mask and for a Pixel math layer, is now
+  written in an editor. Click an expression to edit it. The text is
+  colored by what each part is: numbers, inputs, `r`, `g`, `b` and `t`,
+  functions, and in red any name or character the expression cannot use.
+  The left and right arrows, Home and End move the cursor, and Backspace
+  and Delete remove text at it. While you type a name, the editor lists
+  the functions and inputs that start with it, each with a short
+  description. Press Tab to accept the highlighted suggestion, the up and
+  down arrows to highlight another, or click any suggestion. Press Return
+  to apply the expression, or Esc to cancel. Click in the
+  expression to move the cursor there; a click on an expression that is
+  not being edited starts the edit at that place. Drag to select text,
+  double-click to select a word, or triple-click to select a line. Hold
+  Shift with a click or an arrow key to extend the selection. Typing
+  replaces the selected text, and Cut, Copy, Paste and Select All work
+  on it. While you edit an expression, Undo and Redo apply to its text;
+  after you press Return or Esc they apply to the picture again.
+- In a mask's **Inputs**, you can choose up to eight inputs. PSF Studio
+  multiplies them, as it does two. Before, choosing a third input
+  replaced the first.
+- A Pixel math layer has **Templates**: expressions to start from, most of
+  them what another adjustment does, written out so you can change the
+  numbers. They are Exposure, Midtones, Contrast curve, Saturation, White
+  balance, Green reduction and Invert, and, when the picture has the
+  inputs they read, Foraxx SHO, Foraxx HOO, Ha into red, and OIII into
+  green and blue. The Exposure and Saturation templates give exactly what
+  those adjustments give, and `l` in an expression is the luminance of
+  the picture beneath the layer. Hold the pointer over a template to read what it does;
+  click it to write its expressions in place of the ones shown.
+- A Pixel math layer has **Result**, with two choices. **As computed**,
+  the default, leaves each value as the expression gives it. In an HDR
+  picture a value above white is in the headroom; what is above the
+  picture's peak, or above white in an SDR picture, is cut there when the
+  picture ends. **Rescale** brings a result that leaves that range back
+  into it in proportion, as PixelMath's rescale does: PSF Studio measures
+  the lowest and highest value the expressions give over the whole
+  picture and maps them onto 0 to the peak. A result that only goes above
+  the peak is scaled down with black left where it was, and a result
+  already within the range is not changed. The measurement reads every
+  pixel of the part of the picture that every input covers, so it takes a
+  moment after each change to the layer or to what is beneath it (2 to 3
+  seconds on a 26-megapixel picture, on the GPU), and the canvas shows the
+  result as computed until it is done. The activity list
+  shows the measurement and how far it is. Exports and PSF Guard's copy of
+  the picture measure before they render.
+- On PSF Studio's canvas, a mask computed from inputs now reads an input
+  stretched with **Layered** as that stretch draws it, local contrast
+  included. Before, the canvas read such an input with the stretch's curve
+  alone, so the mask on the canvas differed a little from the mask in an
+  export. A Pixel math layer reads inputs the same way. A picture with
+  several layers of one input also draws more of them in full: they share
+  one stretch on the canvas where each took one of twelve places.
+- A Star stretch's **Preserve highlights** and **Keep star color** now
+  show in PSF Studio, under the Star stretch's **Amount**. They were added
+  to the document earlier but had no controls in the window.
+- In PSF Studio, an input viewed before its Stretch step with the view
+  stretch set to **None** is now drawn in proportion, up to its brightest
+  pixel. Before, white was at the brightness one pixel in a thousand
+  exceeds, so every star was above it and all of them were drawn at or
+  near white, about 0.99, whatever their real brightness. Now a star a
+  third as bright as the brightest reads a third. The sky and nebula are
+  much darker in this view than before, because they are far fainter than
+  the stars. The other view stretches, and every stretch in the document,
+  are unchanged.
+- A Star stretch's **Headroom from** and **Headroom amount** now work in an
+  SDR picture too, and give bright stars more color. Raise **Headroom
+  amount** above 0: each of a star's channels rises above white by its own
+  brightness, and PSF Studio then brings the star back under white with
+  its channels scaled alike. A blue star's blue stays well above its red,
+  where the Star stretch alone draws both near white. Stars brighter than
+  **Headroom from** are changed; lower it to include fainter stars. At 0,
+  the default, stars are stretched as before. Above 0, the stars are
+  worked out again from the whole image when you change the Star stretch,
+  which takes a few seconds.

@@ -50,6 +50,12 @@ pub mod step_operations {
     pub const WHITE_BALANCE: &str = "White balance";
     /// A sharpening of the luminance by a Gaussian's difference.
     pub const UNSHARP_MASK: &str = "Unsharp mask";
+    /// The range above a knee brought under a level a person chooses, each
+    /// pixel keeping its color: Seiza's roll-off to a ceiling.
+    pub const COMPRESS_HIGHLIGHTS: &str = "Compress highlights";
+    /// The new red, green and blue as pixel math expressions of the
+    /// picture beneath and of inputs by name.
+    pub const PIXEL_MATH: &str = "Pixel math";
     /// The canvas's own adjustments, each with one amount.
     pub const EXPOSURE: &str = "Exposure";
     pub const CURVES: &str = "Curves";
@@ -77,38 +83,196 @@ pub enum Source {
     NoSettings,
 }
 
-/// Every operation a document's step can have, with where its starting
-/// values come from. A test fails when PSF Studio offers an operation that
-/// is not listed.
-pub const STEP_OPERATIONS: [(&str, Source); 28] = [
-    (own::TONE, Source::Seiza),
-    (own::TONE_CURVE, Source::Seiza),
-    (own::COLOR_MIXER, Source::Seiza),
-    (own::COLOR_GRADING, Source::Seiza),
-    (own::MULTISCALE_HDR, Source::Seiza),
-    (own::HDR_TO_SDR, Source::Seiza),
-    (own::WHITE_BALANCE, Source::Seiza),
-    (own::UNSHARP_MASK, Source::Seiza),
-    (own::EXPOSURE, Source::Table),
-    (own::CURVES, Source::Table),
-    (own::SATURATION, Source::Table),
-    (op::GREEN_REDUCTION, Source::Table),
-    (op::STAR_STRETCH, Source::Table),
-    (op::STRETCH, Source::Seiza),
-    (op::OUTPUT_STRETCH, Source::Seiza),
-    (op::DECONVOLUTION, Source::Seiza),
-    (op::BACKGROUND, Source::DefaultSetup),
-    (op::COLOR_CALIBRATION, Source::DefaultSetup),
-    (op::EMISSION, Source::SharedType),
-    (op::NARROWBAND, Source::Seiza),
-    (op::SHARPENING, Source::ProviderSchema),
-    (op::NOISE_REDUCTION, Source::ProviderSchema),
-    (op::STAR_REMOVAL, Source::ProviderSchema),
-    (op::PROCESSING_TOOL, Source::ProviderSchema),
-    (op::CHANNEL_STACK, Source::NoSettings),
-    (op::FOLLOW_CHANNELS, Source::NoSettings),
-    (op::RC_ASTRO_INPUT, Source::NoSettings),
-    (op::OTHER, Source::NoSettings),
+/// What a render does for a step of one operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawing {
+    /// The scene draws the step from its settings, each time the picture
+    /// is rendered.
+    Drawn,
+    /// A step of the Linear stage. Preparing the store runs it, and the
+    /// store holds the input as the step left it. A render reads the
+    /// store and runs nothing.
+    Prepared,
+    /// A processing tool. In the Linear stage the store holds its result,
+    /// as for [`Drawing::Prepared`]. On a layer or on the picture, a
+    /// render reads the result the tool left and lists the step as not
+    /// drawn when the tool has not run on what the step reads now.
+    LateTool,
+    /// The step changes no pixel of a render, for the reason given.
+    NotDrawn(&'static str),
+}
+
+/// One operation a document's step can have: its name, where a new step's
+/// settings come from, and what a render does for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Operation {
+    pub name: &'static str,
+    pub source: Source,
+    pub drawing: Drawing,
+}
+
+/// Every operation a document's step can have, once: the one table a new
+/// operation is added to. Its controls ([`super::step_controls`]) and its
+/// starting settings ([`starting_settings`]) are asked by its name, and a
+/// test fails when either has no answer for a listed operation.
+pub const STEP_OPERATIONS: [Operation; 31] = [
+    Operation {
+        name: own::TONE,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::TONE_CURVE,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COLOR_MIXER,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COLOR_GRADING,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::MULTISCALE_HDR,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::HDR_TO_SDR,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::WHITE_BALANCE,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::UNSHARP_MASK,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::COMPRESS_HIGHLIGHTS,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::PIXEL_MATH,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::EXPOSURE,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::CURVES,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: own::SATURATION,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::GREEN_REDUCTION,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::STAR_STRETCH,
+        source: Source::Table,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::STRETCH,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::OUTPUT_STRETCH,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::DECONVOLUTION,
+        source: Source::Seiza,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::BACKGROUND,
+        source: Source::DefaultSetup,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::COLOR_CALIBRATION,
+        source: Source::DefaultSetup,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::EMISSION,
+        source: Source::SharedType,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::NARROWBAND,
+        source: Source::Seiza,
+        drawing: Drawing::Drawn,
+    },
+    Operation {
+        name: op::SHARPENING,
+        source: Source::ProviderSchema,
+        drawing: Drawing::LateTool,
+    },
+    Operation {
+        name: op::NOISE_REDUCTION,
+        source: Source::ProviderSchema,
+        drawing: Drawing::LateTool,
+    },
+    Operation {
+        name: op::STAR_REMOVAL,
+        source: Source::ProviderSchema,
+        drawing: Drawing::LateTool,
+    },
+    Operation {
+        name: op::PROCESSING_TOOL,
+        source: Source::ProviderSchema,
+        drawing: Drawing::LateTool,
+    },
+    Operation {
+        name: op::CHANNEL_STACK,
+        source: Source::NoSettings,
+        drawing: Drawing::NotDrawn("it is the source of an input, which the store holds"),
+    },
+    Operation {
+        name: op::LINEAR_FIT,
+        source: Source::NoSettings,
+        drawing: Drawing::Prepared,
+    },
+    Operation {
+        name: op::FOLLOW_CHANNELS,
+        source: Source::NoSettings,
+        drawing: Drawing::NotDrawn(
+            "it says where the inputs' Linear steps come from when the store is prepared",
+        ),
+    },
+    Operation {
+        name: op::RC_ASTRO_INPUT,
+        source: Source::NoSettings,
+        drawing: Drawing::NotDrawn("opening a document splits it into one tool step for each tool"),
+    },
+    Operation {
+        name: op::OTHER,
+        source: Source::NoSettings,
+        drawing: Drawing::NotDrawn("it keeps settings this build does not know, and draws nothing"),
+    },
 ];
 
 /// The amount a step with one amount starts with. Seiza takes each of
@@ -402,6 +566,19 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         own::HDR_TO_SDR => multiscale_controls(Multiscale::to_sdr()),
         own::WHITE_BALANCE => written(seiza_compose::white_balance::WhiteBalance::default()),
         own::UNSHARP_MASK => written(seiza_compose::sharpen::UnsharpMask::default()),
+        // Brought under SDR white from four fifths of it: an HDR
+        // picture's headroom compressed, until a person sets the level.
+        own::COMPRESS_HIGHLIGHTS => json!({
+            "ceiling": super::controls::COMPRESS_DEFAULTS[0],
+            "knee": super::controls::COMPRESS_DEFAULTS[1],
+        }),
+        // Each channel as the picture beneath has it: a step that changes
+        // nothing until a person writes it.
+        // `t` is each channel as the picture beneath has it.
+        own::PIXEL_MATH => json!({
+            "mode": "rgb", "rgb": "t", "red": "r", "green": "g", "blue": "b",
+            "result": "computed",
+        }),
         op::STRETCH | op::OUTPUT_STRETCH => stretch_fill(operation, settings),
         op::DECONVOLUTION => written(seiza_deconvolution::DeconvolutionConfig::conservative(
             STARTING_STAR_WIDTH,
@@ -412,7 +589,12 @@ fn fill_for(operation: &str, settings: &Value) -> Value {
         op::BACKGROUND => serde_json::from_value::<StackBackgroundExtraction>(settings.clone())
             .map(written)
             .unwrap_or_else(|_| default_setup()["background_extraction"].clone()),
-        op::COLOR_CALIBRATION => default_setup()["color_calibration"].clone(),
+        // The setup leaves out what calibrates as before: no filter curves,
+        // so a saved setup reads as it was written. A step shows them.
+        op::COLOR_CALIBRATION => laid_over(
+            json!({ "filters": "none", "sensor": "auto", "narrowband": false }),
+            &default_setup()["color_calibration"],
+        ),
         op::EMISSION => serde_json::from_value::<EmissionProcessing>(settings.clone())
             .map(written)
             .unwrap_or_else(|_| written(EmissionProcessing::default())),
@@ -493,8 +675,8 @@ mod tests {
     fn source_of(operation: &str) -> Option<Source> {
         STEP_OPERATIONS
             .iter()
-            .find(|(name, _)| *name == operation)
-            .map(|(_, source)| *source)
+            .find(|listed| listed.name == operation)
+            .map(|listed| listed.source)
     }
 
     /// Every operation the flow names, and every operation of PSF Studio's
@@ -515,6 +697,7 @@ mod tests {
             op::RC_ASTRO_INPUT,
             op::EMISSION,
             op::COLOR_CALIBRATION,
+            op::LINEAR_FIT,
             op::STRETCH,
             op::STAR_STRETCH,
             op::NARROWBAND,
@@ -528,7 +711,9 @@ mod tests {
         for (_, operation) in super::super::flow::TOOL_PROVIDERS {
             assert!(source_of(operation).is_some(), "{operation} is not listed");
         }
-        for (operation, source) in STEP_OPERATIONS {
+        for (operation, source) in
+            STEP_OPERATIONS.map(|operation| (operation.name, operation.source))
+        {
             let starting = starting_settings(operation);
             match source {
                 Source::ProviderSchema | Source::NoSettings => {
@@ -547,7 +732,10 @@ mod tests {
             );
         }
         // Each name is listed once.
-        let mut names: Vec<&str> = STEP_OPERATIONS.iter().map(|(name, _)| *name).collect();
+        let mut names: Vec<&str> = STEP_OPERATIONS
+            .iter()
+            .map(|operation| operation.name)
+            .collect();
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), STEP_OPERATIONS.len());
@@ -868,7 +1056,7 @@ mod tests {
         let mut document =
             super::super::document_from_color_setup("New", &setup, &channels).unwrap();
         document.use_starting_stretch();
-        document.add_star_stretch();
+        document.add_star_stretch("rgb@stars");
         let layers = document
             .layers()
             .iter()

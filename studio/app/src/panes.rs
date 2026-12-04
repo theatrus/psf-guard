@@ -15,6 +15,7 @@
 //! only lay that out with GPUI, and turn a place into what the canvas draws.
 
 use super::{picture_patches, Drag, SliderId, Studio, Tool};
+use crate::studio_model::InputName;
 // The scene a document becomes, and the settings of the steps a person
 // adds, are in `psf-studio-scene`. They keep their paths here.
 use crate::image_steps::Accepts;
@@ -40,7 +41,23 @@ pub(super) const PANE: u32 = 0x1e2126;
 pub(super) const CONTROL: u32 = 0x2a2e34;
 pub(super) const SELECTED: u32 = 0x3b6ea8;
 pub(super) const TEXT: u32 = 0xd8dee6;
+/// The edge of a tree row, by what the row is, so the parts of the flow
+/// read apart at a glance: an input's linear steps, its steps after the
+/// stretch, processing tools, adjustments, and groups. Muted, so they mark
+/// the rows without drawing the eye from the picture.
+pub(super) const KIND_LINEAR: u32 = 0x4f7396;
+pub(super) const KIND_STRETCHED: u32 = 0xa07e45;
+pub(super) const KIND_TOOL: u32 = 0x7d65a3;
+pub(super) const KIND_ADJUSTMENT: u32 = 0x478c80;
+pub(super) const KIND_GROUP: u32 = 0x6f7684;
 pub(super) const QUIET: u32 = 0x8a93a0;
+/// Pixel math as it is typed: a number, an input, the picture beneath a
+/// step, a function, and a name or a character the expression cannot use.
+pub(super) const MATH_NUMBER: u32 = 0xd9a85b;
+pub(super) const MATH_INPUT: u32 = 0x6cc5b3;
+pub(super) const MATH_BENEATH: u32 = 0x7fb2e5;
+pub(super) const MATH_FUNCTION: u32 = 0xb99be0;
+pub(super) const MATH_WRONG: u32 = 0xe07a6e;
 /// Behind the context line while a mask is being edited.
 const MASK_CONTEXT: u32 = 0x7a4a12;
 /// The ground of a warning: something is not shown as the document has it.
@@ -62,7 +79,7 @@ pub(super) fn brand_mark() -> Arc<gpui::Image> {
 }
 
 /// The most characters a picture's name keeps, as PSF Guard's server does.
-const MAX_PICTURE_NAME: usize = 120;
+pub(super) const MAX_PICTURE_NAME: usize = 120;
 
 /// The names documents had before they were named after their picture.
 pub(super) const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
@@ -114,9 +131,7 @@ impl Studio {
 
     pub(super) fn selected_step(&self) -> Option<Uuid> {
         match &self.selected {
-            Row::InputStep { step, .. } | Row::LayerStep { step, .. } | Row::Finish(step) => {
-                Some(*step)
-            }
+            Row::InputStep { step, .. } | Row::LayerStep { step, .. } => Some(*step),
             // An adjustment layer's step.
             Row::Layer(layer) => self
                 .layer(*layer)?
@@ -127,14 +142,51 @@ impl Studio {
         }
     }
 
-    /// The document's Star stretch step: its id, whether it is on, and its
-    /// amount. `None` when the document has none.
+    /// The stars the selected row is about: the stars of a selected input
+    /// or one of its steps, the stars a selected layer shows, or the first
+    /// stars a selected group of layers shows. `None` for any other row.
+    pub(super) fn selected_stars(&self) -> Option<String> {
+        let is_stars = |channel: &str| channel.is_stars();
+        match &self.selected {
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputStep { channel, .. }
+            | Row::InputGroup { first: channel, .. } => is_stars(channel).then(|| channel.clone()),
+            Row::Layer(id) | Row::LayerStep { layer: id, .. } | Row::LayerMask(id) => {
+                self.stars_shown_by(self.layer(*id)?)
+            }
+            Row::Mask(_) | Row::Combined | Row::Final => None,
+        }
+    }
+
+    /// The stars `layer` shows, or the first stars a group's members show.
+    pub(super) fn stars_shown_by(&self, layer: &LayerRecord) -> Option<String> {
+        let of = |layer: &LayerRecord| match &layer.source {
+            LayerSource::Band { band } if band.is_stars() => Some(band.clone()),
+            _ => None,
+        };
+        match layer.source {
+            LayerSource::Group => self.document.group_members(layer.id).find_map(of),
+            _ => of(layer),
+        }
+    }
+
+    /// The Star stretch step the selected row is about: the selected step
+    /// when it is one, or else the one that stretches the selected stars.
+    /// Its id, whether it is on, and its amount; `None` when there is none.
     pub(super) fn star_stretch(&self) -> Option<(Uuid, bool, f32)> {
-        self.document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .find(|step| step.kind.name() == flow_operations::STAR_STRETCH)
+        let selected = match &self.selected {
+            Row::InputStep { step, .. } => self
+                .document
+                .step(*step)
+                .map(|(_, step)| step)
+                .filter(|step| step.kind.name() == flow_operations::STAR_STRETCH),
+            _ => None,
+        };
+        selected
+            .or_else(|| {
+                crate::studio_model::star_stretch_step(&self.document, &self.selected_stars()?)
+            })
             .map(|step| (step.id, step.enabled, amount(step).clamp(0.0, 8.0)))
     }
 
@@ -156,17 +208,52 @@ impl Studio {
         }
     }
 
-    /// Chooses how the stars of red, green and blue are stretched: by the
-    /// Star stretch, which the document gets when it has none, or without
-    /// it, each input's stars as their input or with a stretch of their
-    /// own. The store keeps the stars differently for the two, so the
+    /// Sets one of the Star stretch step's settings, `key`, to `value`.
+    pub(super) fn set_star_setting(
+        &mut self,
+        step: Uuid,
+        key: &str,
+        value: impl Into<serde_json::Value>,
+    ) {
+        let settings = self
+            .document
+            .step(step)
+            .and_then(|(_, step)| match &step.kind {
+                StepKind::Operation { settings, .. } => {
+                    let mut settings = if settings.is_object() {
+                        settings.clone()
+                    } else {
+                        serde_json::json!({})
+                    };
+                    settings[key] = value.into();
+                    Some(settings)
+                }
+                StepKind::Heal { .. } => None,
+            });
+        if let Some(settings) = settings {
+            self.document.set_step_settings(step, settings);
+        }
+    }
+
+    /// Chooses how the selected stars are stretched: by a Star stretch,
+    /// which they get when they have none, or without it, each input's
+    /// stars as their input or with a stretch of their own. A new Star
+    /// stretch is for the stars of the whole group, so each star keeps its
+    /// color. The store keeps the stars differently for the two, so the
     /// tools need to run again after a change.
     pub(super) fn use_star_stretch(&mut self, on: bool) {
         match (self.star_stretch(), on) {
             (Some((id, enabled, _)), _) if enabled != on => {
                 self.document.set_step_enabled(id, on);
             }
-            (None, true) => self.document.add_star_stretch(),
+            (None, true) => {
+                let Some(stars) = self.selected_stars() else {
+                    return;
+                };
+                let band = crate::studio_model::nesting_group(&self.document, &stars)
+                    .map_or(stars, |(band, _)| band);
+                self.document.add_star_stretch(&band);
+            }
             _ => return,
         }
         // The store keeps the stars as stacked for the Star stretch and
@@ -208,15 +295,29 @@ impl Studio {
         }
     }
 
+    /// Whether the selected input step takes a painted mask: a tool or a
+    /// deconvolution, whose result preparing the picture mixes with the
+    /// input it ran on through the mask.
+    pub(super) fn input_step_masks(&self, id: Uuid) -> bool {
+        self.document.step(id).is_some_and(|(stage, step)| {
+            stage == StageKind::Linear
+                && (crate::studio_model::is_tool_step(step)
+                    || step.kind.name() == flow_operations::DECONVOLUTION)
+        })
+    }
+
     /// Whether the mask brush has something to paint: the canvas draws
     /// masks for layers, for a layer's own adjustments and for Finish
-    /// steps, and touch-ups for shared masks.
+    /// steps, and touch-ups for shared masks. An input's tool or
+    /// deconvolution takes a painted mask that preparing the picture
+    /// applies.
     pub(super) fn can_mask(&self) -> bool {
         match &self.selected {
+            Row::InputStep { step, .. } => self.input_step_masks(*step),
             // Behind a shared mask, painting limits the layer as well; the
             // shared mask is touched up on its own row.
             Row::Layer(id) | Row::LayerMask(id) => self.layer(*id).is_some(),
-            Row::Finish(_) | Row::Mask(_) => true,
+            Row::Mask(_) => true,
             Row::LayerStep { step, .. } => self
                 .document
                 .step(*step)
@@ -230,7 +331,8 @@ impl Studio {
     pub(super) fn mask_target(&self) -> Option<Uuid> {
         match &self.selected {
             Row::Layer(id) | Row::Mask(id) | Row::LayerMask(id) => Some(*id),
-            Row::LayerStep { step, .. } | Row::Finish(step) => Some(*step),
+            Row::LayerStep { step, .. } => Some(*step),
+            Row::InputStep { step, .. } if self.input_step_masks(*step) => Some(*step),
             _ => None,
         }
     }
@@ -252,7 +354,7 @@ impl Studio {
                     .map(|mask| mask.blur)
                     .or_else(|| painted(&layer.mask))
             }
-            Row::LayerStep { step, .. } | Row::Finish(step) => {
+            Row::LayerStep { step, .. } | Row::InputStep { step, .. } => {
                 painted(&self.document.step(*step)?.1.mask)
             }
             _ => None,
@@ -319,6 +421,11 @@ impl Studio {
         if matches!(row, Row::InputStack(_)) {
             self.read_stack_facts();
         }
+        // Pixel math being typed for another row is not applied: it ends
+        // as Esc ends it.
+        if self.selected != row {
+            self.mask_math = None;
+        }
         self.selected = row;
         // A slider value being typed for the row selected before is not
         // applied to this one.
@@ -329,6 +436,16 @@ impl Studio {
             self.tool = Tool::Pan;
         }
         self.refresh_canvas();
+    }
+
+    /// The pixel math being edited, while its editor has the keyboard
+    /// focus.
+    fn math_edit_in_focus(&mut self, window: &Window) -> Option<&mut super::math_editor::MathEdit> {
+        let focused = self
+            .mask_math_focus
+            .as_ref()
+            .is_some_and(|focus| focus.is_focused(window));
+        self.mask_math.as_mut().filter(|_| focused)
     }
 
     /// Divides the canvas another way. No pane stays pinned.
@@ -366,6 +483,10 @@ impl Studio {
     pub(super) fn set_hdr(&mut self, on: bool) {
         self.last_headroom = self.document.headroom.unwrap_or(self.last_headroom);
         self.document.headroom = on.then_some(self.last_headroom);
+        // An SDR picture has nothing above white to mark.
+        if !on {
+            self.canvas.edit(|canvas| canvas.show_hdr_range = false);
+        }
         // A canvas that cannot show brighter than white would show no
         // change, so say why.
         if let Some(warning) = self.hdr_warning() {
@@ -388,7 +509,6 @@ impl Studio {
                 StepKind::Heal { .. } => step_strokes(step),
                 StepKind::Operation { .. } => layer_strokes(layer),
             },
-            (Row::Finish(id), None) => step_strokes(self.document.step(*id)?.1),
             _ => return None,
         };
         if strokes.is_empty() {
@@ -516,31 +636,16 @@ impl Studio {
     /// the background extraction, so it runs on the stack as it came, and
     /// selects it.
     pub(super) fn add_deconvolution(&mut self, channel: &str) {
-        let steps = &self.document.stage(StageKind::Linear).steps;
-        let at = steps
-            .iter()
-            .position(|step| {
-                crate::studio_model::is_tool_step(step)
-                    || step.kind.name() == flow_operations::BACKGROUND
-            })
-            .unwrap_or(steps.len());
         let step = StepRecord::new(StepKind::Operation {
             operation: flow_operations::DECONVOLUTION.to_string(),
             accepts: Accepts::Linear,
             settings: new_deconvolution(),
-        })
-        .for_band(channel);
-        let id = step.id;
-        if self
-            .document
-            .insert_step(StageKind::Linear, at, step)
-            .is_ok()
-        {
-            self.selected = Row::InputStep {
-                channel: channel.to_string(),
-                step: id,
-            };
-        }
+        });
+        self.add_step_to(
+            crate::studio_model::StepTarget::Input(channel.to_string()),
+            step,
+            crate::studio_model::InHand::input(channel),
+        );
     }
 
     /// What a pane shows for the selected row: the row's own place, or,
@@ -563,15 +668,10 @@ impl Studio {
         if name != flow_operations::STAR_STRETCH {
             return place;
         }
-        // The stars of this input when they follow the Star stretch, and
-        // red's otherwise.
-        let input = channel.strip_suffix("@stars").unwrap_or(channel);
-        let stars = ["red", "green", "blue"]
-            .contains(&input)
-            .then_some(input)
-            .into_iter()
-            .chain(["red"])
-            .map(crate::studio_model::stars_channel)
+        // The stars the step is listed under, or else the first of the
+        // stars it stretches that the store has.
+        let stars = std::iter::once(channel.clone())
+            .chain(crate::studio_model::star_stretch_members(record))
             .find(|stars| self.band_info.band_of(stars).is_some());
         match stars {
             Some(channel) => Place::Input {
@@ -617,6 +717,7 @@ impl Studio {
             band_info: self.band_info.clone(),
             bands_generation: self.bands_generation,
             places: places.clone(),
+            second_places: self.second_places(),
             view_stretch: self.view_stretch_stages(),
             picture_samples: self.picture_samples.clone(),
             scene_version: self.scene_version,
@@ -802,7 +903,10 @@ impl Studio {
     fn add_heal_step(&mut self, step: StepRecord) -> Option<Row> {
         let id = step.id;
         match self.selected.clone() {
-            Row::Input(channel) | Row::InputStack(channel) | Row::InputStep { channel, .. } => self
+            Row::Input(channel)
+            | Row::InputStack(channel)
+            | Row::InputStep { channel, .. }
+            | Row::InputGroup { first: channel, .. } => self
                 .document
                 .insert_step(StageKind::Linear, usize::MAX, step.for_band(&channel))
                 .ok()
@@ -823,7 +927,7 @@ impl Studio {
                     self.heal_above(layer, step).map(Row::Layer)
                 }
             }
-            Row::Combined | Row::Finish(_) | Row::Final | Row::Mask(_) => {
+            Row::Combined | Row::Final | Row::Mask(_) => {
                 Some(Row::Layer(self.document.add_picture_step(step)))
             }
         }
@@ -897,6 +1001,11 @@ impl Studio {
             SliderId::HdrKnee => {
                 let (_, _, low, high) = tone_step::HDR_KNEE;
                 self.document.hdr_knee = Some(low + (high - low) * position);
+            }
+            SliderId::RollOffKnee => {
+                let (_, _, low, high) = tone_step::ROLL_OFF_KNEE;
+                self.document
+                    .set_roll_off(Some(low + (high - low) * position));
             }
             SliderId::CoreAmount | SliderId::CoreThreshold | SliderId::CoreScale => {
                 let Some(id) = self.selected_step() else {
@@ -1102,15 +1211,18 @@ impl Studio {
                 self.document.set_step_settings(id, changed);
             }
             SliderId::RangeLow | SliderId::RangeHigh | SliderId::RangeFeather => {
+                // From and To run to the picture's peak, above white in
+                // an HDR picture.
+                let peak = self.document.peak();
                 if let Some(Some(MaskRecord::Range { low, high, feather })) = self.range_mask_mut()
                 {
                     match slider {
-                        SliderId::RangeLow => *low = position,
+                        SliderId::RangeLow => *low = position * peak,
                         SliderId::RangeHigh => {
                             *high = if position >= RANGE_TOP_POSITION {
                                 RANGE_BRIGHTEST
                             } else {
-                                position
+                                position * peak
                             };
                         }
                         _ => *feather = position * RANGE_MAX_FEATHER,
@@ -1172,6 +1284,31 @@ impl Studio {
                     self.set_star_stretch_amount(id, position * 8.0);
                 }
             }
+            SliderId::StarPreserveHighlights => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    self.set_star_setting(
+                        id,
+                        crate::studio_model::STAR_PRESERVE_HIGHLIGHTS,
+                        f64::from(position),
+                    );
+                }
+            }
+            SliderId::StarHeadroomFrom | SliderId::StarHeadroomAmount => {
+                if let Some((id, _, _)) = self.star_stretch() {
+                    let (key, value) = if slider == SliderId::StarHeadroomFrom {
+                        (
+                            crate::studio_model::STAR_HEADROOM_FROM,
+                            0.1 + 0.85 * f64::from(position),
+                        )
+                    } else {
+                        (
+                            crate::studio_model::STAR_HEADROOM_AMOUNT,
+                            f64::from(position),
+                        )
+                    };
+                    self.set_star_setting(id, key, value);
+                }
+            }
             SliderId::StarReduction => {
                 if let Row::Layer(id) = &self.selected
                     && let Some(layer) = self.document.layer_mut(*id)
@@ -1196,11 +1333,6 @@ impl Studio {
                     return;
                 }
                 self.set_tone(id, slider == SliderId::Hue, position);
-            }
-            SliderId::ToneHue(index) | SliderId::ToneSaturation(index) => {
-                if let Some(id) = self.document.layers().get(index).map(|layer| layer.id) {
-                    self.set_tone(id, matches!(slider, SliderId::ToneHue(_)), position);
-                }
             }
         }
     }
@@ -1269,6 +1401,13 @@ impl Studio {
             cx.stop_propagation();
             cx.notify();
         }))
+    }
+
+    /// A thin line across the inspector that sets a block apart from the
+    /// controls above it: the controls that add to a row, and the row's
+    /// own block of order and actions.
+    pub(super) fn divider() -> gpui::Div {
+        div().mt_2().h(px(1.0)).w_full().bg(rgb(CONTROL))
     }
 
     pub(super) fn heading(text: impl Into<SharedString>) -> gpui::Div {
@@ -1372,6 +1511,10 @@ impl Studio {
         };
         match &self.selected {
             Row::Input(channel) => (channel_label(channel), "input, after its steps".to_string()),
+            Row::InputGroup { .. } => (
+                self.selected.name(&self.document).unwrap_or_default(),
+                format!("group · {} shown", self.selected.words(&self.document)),
+            ),
             Row::InputStack(channel) => (
                 stack_label(channel),
                 format!("{}, before any step", channel_label(channel)),
@@ -1403,7 +1546,6 @@ impl Studio {
             ),
             Row::LayerMask(id) => super::mask_view::context_words(&self.document, *id),
             Row::Combined => ("Combined picture".to_string(), "every layer".to_string()),
-            Row::Finish(step) => (step_name(step), "whole picture".to_string()),
             Row::Final => (
                 "Final picture".to_string(),
                 "every layer and step".to_string(),
@@ -1604,6 +1746,13 @@ impl Studio {
             .flex_none()
             .h(px(44.0))
             .w_full()
+            .relative()
+            // The list of problems and of what is under way, over the
+            // canvas.
+            .children(
+                self.problems_panel(cx)
+                    .map(|panel| gpui::deferred(panel).with_priority(2)),
+            )
             .flex()
             .items_center()
             .gap_2()
@@ -1725,6 +1874,7 @@ impl Studio {
                     ))
                 },
             )
+            .when(self.has_picture(), |bar| bar.child(self.problems_mark(cx)))
             .child(self.settings_button(cx))
             .child(Self::help_button(cx))
     }
@@ -1824,7 +1974,7 @@ impl Render for Studio {
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(windows)]
-        let bitmap = self.windows_canvas(window);
+        let bitmap = super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
         // A typed value being placed takes one try for each drawing.
         if self.follow_slider_search() {
             cx.notify();
@@ -1837,6 +1987,8 @@ impl Render for Studio {
         let view_stretch = self.view_stretch_panel(window, cx);
         let large_histogram = self.histogram_popover();
         let layer_menu = self.layer_menu_popup(cx);
+        let step_menu = self.step_menu_popup(cx);
+        let save_menu = self.save_menu_popup(cx);
         div()
             .size_full()
             .relative()
@@ -1848,17 +2000,36 @@ impl Render for Studio {
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &super::Undo, _, cx| {
-                this.undo();
+            // While an expression is being edited, Undo and Redo apply to
+            // its text and the document stays as it is. An editor without
+            // the keyboard focus is not being edited.
+            .on_action(cx.listener(|this, _: &super::Undo, window, cx| {
+                match this.math_edit_in_focus(window) {
+                    Some(edit) => {
+                        edit.undo();
+                    }
+                    None => this.undo(),
+                }
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &super::Redo, _, cx| {
-                this.redo();
+            .on_action(cx.listener(|this, _: &super::Redo, window, cx| {
+                match this.math_edit_in_focus(window) {
+                    Some(edit) => {
+                        edit.redo();
+                    }
+                    None => this.redo(),
+                }
                 cx.notify();
             }))
             // The bracket keys size and feather the brush in hand. A text
             // field takes its keys first and stops them there.
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
+                // Space let go gives back the tool it took.
+                if this.release_space(&event.keystroke) {
+                    cx.notify();
+                }
+            }))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // With the Crop tool in hand, Return commits the crop and
                 // Escape cancels it.
                 if this.press_crop_key(&event.keystroke) {
@@ -1871,16 +2042,32 @@ impl Render for Studio {
                 let escape = event.keystroke.key == "escape";
                 let closes = escape
                     && (this.layer_menu.is_some()
+                        || this.step_menu.is_some()
+                        || this.save_menu.is_some()
                         || this.picking.is_some()
-                        || this.view_stretch_open);
-                if escape && this.layer_menu.take().is_some() {
+                        || this.view_stretch_open
+                        || this.problems_open);
+                if escape && this.problems_open {
+                    // The list of problems closes first.
+                    this.problems_open = false;
+                } else if escape && this.layer_menu.take().is_some() {
                     // The layer menu closes first.
+                } else if escape && this.save_menu.take().is_some() {
+                    // The save mark's menu closes like the others.
+                } else if escape && this.step_menu.take().is_some() {
+                    // So does a step's.
                 } else if escape && this.picking.is_some() {
                     this.arm_pick(None);
                 } else if escape {
                     this.view_stretch_open = false;
                 }
-                if closes || this.press_brush_key(&event.keystroke) {
+                if closes
+                    || this.press_brush_key(&event.keystroke)
+                    || this.press_zoom_key(&event.keystroke)
+                    || this.press_space(&event.keystroke)
+                    || this.press_shortcut(&event.keystroke, window, cx)
+                {
+                    this.follow_second_wanted(cx);
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -1898,8 +2085,9 @@ impl Render for Studio {
                     .relative()
                     .flex()
                     .overflow_hidden()
-                    .child(self.tree(cx))
-                    .child(self.tree_edge(cx))
+                    .when(!self.panels_hidden, |page| {
+                        page.child(self.tree(cx)).child(self.tree_edge(cx))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -1987,7 +2175,7 @@ impl Render for Studio {
                                                         )
                                                         .children(self.pane_labels(cx))
                                                         .children(self.loupe_panel())
-                                                        .children(self.opening_note()),
+                                                        .children(self.canvas_progress()),
                                                 )
                                                 .when(self.setup_open, |area| {
                                                     area.child(self.setup_view(cx))
@@ -1996,8 +2184,9 @@ impl Render for Studio {
                                     ),
                             ),
                     )
-                    .child(self.panel_edge(cx))
-                    .child(self.inspector(cx))
+                    .when(!self.panels_hidden, |page| {
+                        page.child(self.panel_edge(cx)).child(self.inspector(cx))
+                    })
                     .when(self.start_shown(), |area| area.child(self.start_page(cx)))
                     // Settings covers the start page too.
                     .when(self.settings_shown(), |area| {
@@ -2006,6 +2195,8 @@ impl Render for Studio {
             )
             .children(large_histogram)
             .children(layer_menu)
+            .children(step_menu)
+            .children(save_menu)
             .children(view_stretch)
             .children(server_panel)
     }
@@ -2136,7 +2327,10 @@ mod tests {
                 flow_operations::STAR_REMOVAL,
             ]);
         for name in added {
-            let Some((_, source)) = STEP_OPERATIONS.iter().find(|(listed, _)| *listed == name)
+            let Some(source) = STEP_OPERATIONS
+                .iter()
+                .find(|listed| listed.name == name)
+                .map(|listed| &listed.source)
             else {
                 panic!("{name} has no starting settings in the core crate");
             };

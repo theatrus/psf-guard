@@ -12,9 +12,10 @@
 use super::panes::operation;
 use super::{Options, SliderId, Studio};
 use crate::image_steps::Accepts;
+use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, color_group_of, flow_operations, BlendMode, LayerRecord, LayerSource, Row,
-    StageKind, StepKind, StepRecord,
+    channel_label, flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind,
+    StepRecord,
 };
 use gpui::{div, prelude::*, Context};
 use psf_studio_core::tools::host::LocalHost;
@@ -228,6 +229,19 @@ impl Tools {
     }
 }
 
+/// The planes the canvas's scenes wait for and read
+/// ([`Studio::scene_planes`]).
+pub(super) struct ScenePlanes {
+    /// What tells the scenes these were listed from apart from others.
+    marks: Vec<[usize; 5]>,
+    /// The request each of the canvas's scenes was built for.
+    pub versions: Vec<u64>,
+    /// The planes the canvas's scenes wait for, each once.
+    pub missing: Vec<crate::derived::DerivedKey>,
+    /// The planes the canvas's scenes and its probes read.
+    pub read: Vec<crate::derived::DerivedKey>,
+}
+
 impl Studio {
     // ---- the document's tools -------------------------------------------
 
@@ -285,6 +299,10 @@ impl Studio {
             "continuum".to_string(),
             self.continuum_step()
                 .map_or(serde_json::Value::Null, |(_, settings)| settings),
+        );
+        chains.insert(
+            CALIBRATION_KEY.to_string(),
+            crate::studio_model::calibration_settings(&self.document),
         );
         chains.into()
     }
@@ -354,6 +372,7 @@ impl Studio {
                 let mut program = record["program"].as_object()?.clone();
                 program.insert("format".to_string(), 2.into());
                 program.insert("continuum".to_string(), now["continuum"].clone());
+                program.insert(CALIBRATION_KEY.to_string(), now[CALIBRATION_KEY].clone());
                 Some(serde_json::Value::Object(program))
             })
             .unwrap_or(now);
@@ -438,7 +457,7 @@ impl Studio {
         let together = (category == STARS)
             .then(|| self.stars_together(channel))
             .flatten();
-        let chain = match together {
+        let chain = match together.as_deref() {
             Some(band) => self.group_chain(band),
             None => self.chain(channel),
         };
@@ -449,7 +468,7 @@ impl Studio {
         if let Some(provider) = provider {
             chain.push(serde_json::json!({ "provider": provider, "parameters": {} }));
         }
-        match together {
+        match together.as_deref() {
             Some(band) => self.set_group_chain(band, chain),
             None => self.set_chain(channel, chain),
         }
@@ -463,7 +482,7 @@ impl Studio {
         let mut inputs: Vec<String> = Vec::new();
         for layer in self.document.layers() {
             if let LayerSource::Band { band } = &layer.source {
-                let input = band.strip_suffix("@stars").unwrap_or(band).to_string();
+                let input = band.stars_of().unwrap_or(band).to_string();
                 if !inputs.contains(&input) {
                     inputs.push(input);
                 }
@@ -480,7 +499,7 @@ impl Studio {
             .iter()
             .any(|layer| match &layer.source {
                 LayerSource::Band { band } => {
-                    band.ends_with("@stars") && self.band_info.band_of(band).is_none()
+                    band.is_stars() && self.band_info.band_of(band).is_none()
                 }
                 _ => false,
             })
@@ -503,9 +522,10 @@ impl Studio {
     /// The inputs of a color group, such as red, green and blue, lose their
     /// stars together, so the stars keep their colors.
     pub(super) fn separate_stars(&mut self) {
-        let shows_stars = self.document.layers().iter().any(
-            |layer| matches!(&layer.source, LayerSource::Band { band } if band.ends_with("@stars")),
-        );
+        let shows_stars =
+            self.document.layers().iter().any(
+                |layer| matches!(&layer.source, LayerSource::Band { band } if band.is_stars()),
+            );
         if !shows_stars {
             return;
         }
@@ -550,37 +570,17 @@ impl Studio {
 
     // ---- star removal on a color group ----------------------------------
 
-    /// The color group an input belongs to, when the document has at least
-    /// two of the group's inputs: its band and those inputs.
-    fn group_of(&self, channel: &str) -> Option<(&'static str, Vec<String>)> {
-        let (band, inputs) = color_group_of(channel)?;
-        let present: Vec<String> = self
-            .document
-            .channels()
-            .into_iter()
-            .filter(|other| inputs.contains(&other.as_str()))
-            .collect();
-        (present.len() >= 2).then_some((band, present))
+    /// The group an input belongs to, when the document has at least two of
+    /// the group's inputs: its band and those inputs.
+    fn group_of(&self, channel: &str) -> Option<(String, Vec<String>)> {
+        crate::studio_model::nesting_group(&self.document, channel)
     }
 
-    /// The inputs a color group's tool step applies to, as a person reads
-    /// them: "Ha, OIII, SII together". `None` for any other step.
+    /// The inputs a group's step applies to, as a person reads them: "Ha,
+    /// OIII, SII together" for a color group's tool. `None` for a step of
+    /// one input or of every input.
     pub(super) fn group_applies_to(&self, step: &StepRecord) -> Option<String> {
-        if !crate::studio_model::is_tool_step(step) {
-            return None;
-        }
-        let band = step.band.as_deref()?;
-        let (_, inputs) = crate::studio_model::COLOR_GROUPS
-            .iter()
-            .find(|(group, _)| *group == band)?;
-        let present: Vec<String> = self
-            .document
-            .channels()
-            .into_iter()
-            .filter(|channel| inputs.contains(&channel.as_str()))
-            .map(|channel| channel_label(&channel))
-            .collect();
-        Some(format!("{} together", present.join(", ")))
+        crate::studio_model::group_applies_to(&self.document, step)
     }
 
     /// A color group's tools in order.
@@ -595,9 +595,9 @@ impl Studio {
 
     /// The band of the group an input's stars are removed with, when they
     /// are removed with its group rather than on the input alone.
-    fn stars_together(&self, channel: &str) -> Option<&'static str> {
+    fn stars_together(&self, channel: &str) -> Option<String> {
         let (band, _) = self.group_of(channel)?;
-        self.group_chain(band)
+        self.group_chain(&band)
             .iter()
             .any(|step| self.is_of(Self::provider_of(step), STARS))
             .then_some(band)
@@ -632,21 +632,21 @@ impl Studio {
                 self.set_chain(input, chain);
             }
             let mut chain: Vec<_> = self
-                .group_chain(band)
+                .group_chain(&band)
                 .into_iter()
                 .filter(|step| !is_stars(self, step))
                 .collect();
             chain.push(tool);
-            self.set_group_chain(band, chain);
+            self.set_group_chain(&band, chain);
         } else {
             let (tools, rest): (Vec<_>, Vec<_>) = self
-                .group_chain(band)
+                .group_chain(&band)
                 .into_iter()
                 .partition(|step| is_stars(self, step));
             let Some(tool) = tools.into_iter().next() else {
                 return;
             };
-            self.set_group_chain(band, rest);
+            self.set_group_chain(&band, rest);
             for input in &inputs {
                 let mut chain: Vec<_> = self
                     .chain(input)
@@ -665,7 +665,7 @@ impl Studio {
         let mut chain = self.chain(channel);
         if let Some(band) = self.stars_together(channel) {
             chain.extend(
-                self.group_chain(band)
+                self.group_chain(&band)
                     .into_iter()
                     .filter(|step| self.is_of(Self::provider_of(step), STARS)),
             );
@@ -684,7 +684,7 @@ impl Studio {
         let together = self
             .stars_together(channel)
             .filter(|_| self.is_of(provider, STARS));
-        let mut chain = match together {
+        let mut chain = match together.as_deref() {
             Some(band) => self.group_chain(band),
             None => self.chain(channel),
         };
@@ -696,7 +696,7 @@ impl Studio {
                 step["parameters"][name] = value.clone();
             }
         }
-        match together {
+        match together.as_deref() {
             Some(band) => self.set_group_chain(band, chain),
             None => self.set_chain(channel, chain),
         }
@@ -739,17 +739,22 @@ impl Studio {
             .shown_chain(channel)
             .iter()
             .filter(|step| kind.is_none_or(|kind| self.is_of(Self::provider_of(step), kind)))
-            .flat_map(|step| self.settings_of_tool(step))
+            .flat_map(|step| self.settings_of_tool(step, true))
             .collect();
         listed.truncate(MAX_TOOL_SETTINGS);
         listed
     }
 
     /// The settings of one tool, as a tool step keeps it, that a person can
-    /// set: the tool, the setting, and its value now.
+    /// set: the tool, the setting, and its value now. On one channel
+    /// (`mono`), NoiseXTerminator's intensity and color settings are left
+    /// out: an image of one channel has no color, and its intensity is the
+    /// whole of it, so the tool reads them as its Denoise setting
+    /// ([`psf_studio_core::tools::chain::tool_setting_applies`]).
     fn settings_of_tool(
         &self,
         step: &serde_json::Value,
+        mono: bool,
     ) -> Vec<(String, Setting, serde_json::Value)> {
         let mut listed = Vec::new();
         {
@@ -771,6 +776,11 @@ impl Studio {
                     || matches!(setting.kind, SettingKind::Other)
                     || (removes_stars
                         && matches!(setting.name.as_str(), "stars" | "difference" | "unscreen"))
+                    || !psf_studio_core::tools::chain::tool_setting_applies(
+                        &provider,
+                        &setting.name,
+                        if mono { 1 } else { 3 },
+                    )
                 {
                     continue;
                 }
@@ -809,7 +819,8 @@ impl Studio {
     pub(super) fn tool_slider_moved(&mut self, index: usize, position: f32) {
         // A tool step on a layer or the picture keeps its own settings.
         if let Some((id, mut tool)) = self.selected_late_tool() {
-            let Some((_, setting, _)) = self.settings_of_tool(&tool).into_iter().nth(index) else {
+            let Some((_, setting, _)) = self.settings_of_tool(&tool, false).into_iter().nth(index)
+            else {
                 return;
             };
             let Some(value) = slider_value(&setting, position) else {
@@ -851,10 +862,62 @@ impl Studio {
         }
     }
 
+    /// The document's tool steps that are on but whose tool this computer
+    /// cannot run, each with its words and why. Empty until the tools are
+    /// listed.
+    pub(super) fn unavailable_tools(&self) -> Vec<(String, String)> {
+        if self.tools.tools.is_empty() {
+            return Vec::new();
+        }
+        let mut steps: Vec<(&crate::studio_model::StepRecord, String)> = Vec::new();
+        for stage in [
+            crate::studio_model::StageKind::Linear,
+            crate::studio_model::StageKind::Stretch,
+        ] {
+            for step in &self.document.stage(stage).steps {
+                let on = step
+                    .band
+                    .as_deref()
+                    .map(|band| format!(" on {}", crate::studio_model::channel_label(band)))
+                    .unwrap_or_default();
+                steps.push((step, on));
+            }
+        }
+        for layer in self.document.layers() {
+            for step in &layer.steps {
+                steps.push((step, format!(" on {}", layer.name)));
+            }
+        }
+        steps
+            .into_iter()
+            .filter(|(step, _)| step.enabled && crate::studio_model::is_tool_step(step))
+            .filter_map(|(step, on)| {
+                let provider = crate::studio_model::tool_of(step)?["provider"].as_str()?;
+                let why = match self.tools.tools.iter().find(|tool| tool.key == provider) {
+                    None => format!("{provider} is not on this computer"),
+                    Some(tool) => tool.unavailable.clone()?,
+                };
+                Some((format!("{}{on}", step.kind.name()), why))
+            })
+            .collect()
+    }
+
+    /// Whether the run under way prepares a picture other than the one
+    /// shown, which it opens when it ends.
+    pub(super) fn run_opens_another_picture(&self) -> bool {
+        let Some(run) = &self.tools.run else {
+            return false;
+        };
+        let opens = run.lock().expect("tool run").opens.clone();
+        opens.is_some_and(|(store, document)| {
+            !opens_same_picture(&store, Some(&document), &self.picture_id())
+        })
+    }
+
     /// Whether a picture other than the one shown is opening. The store of
     /// the picture shown opens again after every run, and a run asked for
     /// then waits for it.
-    fn other_picture_opening(&self) -> bool {
+    pub(super) fn other_picture_opening(&self) -> bool {
         self.store_opening.as_ref().is_some_and(|opening| {
             !opens_same_picture(
                 &opening.path,
@@ -962,8 +1025,14 @@ impl Studio {
     }
 
     /// Takes the document as saved on disk: what a picture opened with.
+    /// A document that reading upgraded from an older form differs from
+    /// its file, so it is left to be saved at once.
     pub(super) fn document_is_saved(&mut self) {
-        self.tools.saved = self.document.to_json();
+        self.tools.saved = if std::mem::take(&mut self.document.upgraded).0 {
+            String::new()
+        } else {
+            self.document.to_json()
+        };
     }
 
     /// The open picture's store, if any.
@@ -1125,7 +1194,146 @@ impl Studio {
     /// drawn in place of those layers: dropped, the scene would ask for it
     /// again. A plane whose task failed is not worked out again while the
     /// scenes still ask for it.
+    /// Measures, one at a time, the result of each Pixel math step that
+    /// rescales and has no range yet: the picture up to the step, every
+    /// pixel of the part every input covers. The render thread measures on
+    /// the GPU, reading the picture back a few patches at a time; a range
+    /// the GPU cannot give, since it would draw the picture otherwise than
+    /// the CPU does, is measured on the CPU on a thread of its own. The
+    /// canvas draws the step as computed until then, and is drawn again
+    /// when the range is known.
+    fn follow_math_ranges(&mut self) {
+        use std::sync::atomic::Ordering;
+        if let Some(task) = self.range_task.clone() {
+            if task.on_gpu {
+                // The canvas draws other scenes now, whose inputs may be
+                // numbered otherwise than the picture's: the measuring
+                // starts again from the scenes it has.
+                let drawn = self.canvas.read(|shared| {
+                    shared
+                        .canvas
+                        .scenes
+                        .iter()
+                        .any(|scene| scene.version == task.version)
+                });
+                if !drawn {
+                    self.canvas.edit(|canvas| canvas.range_probe = None);
+                    self.range_task = None;
+                    return;
+                }
+                let (measured, (read, of)) = self.canvas.read_mut(|shared| {
+                    let measured = shared.range_measured.take_if(|(key, _)| *key == task.key);
+                    (measured, shared.range_progress)
+                });
+                task.progress
+                    .store((1000 * read / of.max(1)) as u32, Ordering::Relaxed);
+                let Some((key, range)) = measured else {
+                    return;
+                };
+                self.canvas.edit(|canvas| canvas.range_probe = None);
+                match range {
+                    Some(range) => {
+                        self.band_info
+                            .math_ranges
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner())
+                            .insert(key, range);
+                    }
+                    None => self.range_not_on_gpu = Some(key),
+                }
+            } else if !task.done.load(Ordering::Relaxed) {
+                return;
+            }
+            self.range_task = None;
+            self.refresh_canvas();
+        }
+        let Some(store) = self.band_info.store.clone() else {
+            return;
+        };
+        let scenes = self.canvas.read(|shared| shared.canvas.scenes.clone());
+        let Some((version, key, picture)) = scenes
+            .iter()
+            .filter(|scene| scene.rescales())
+            .flat_map(|scene| {
+                scene
+                    .ranges_wanted()
+                    .into_iter()
+                    .map(|(key, picture)| (scene.version, key, picture))
+            })
+            .next()
+        else {
+            return;
+        };
+        let size = self.canvas.read(|shared| shared.canvas.document_size);
+        let region =
+            psf_studio_scene::math_range::measured_region(self.band_info.automatic_crop, size);
+        if self.range_not_on_gpu != Some(key) {
+            self.range_task = Some(Arc::new(super::RangeTask {
+                key,
+                version,
+                on_gpu: true,
+                ..Default::default()
+            }));
+            self.canvas.edit(|canvas| {
+                canvas.range_probe = Some(Arc::new(super::RangeRequest {
+                    key,
+                    version,
+                    picture,
+                    region,
+                }));
+            });
+            return;
+        }
+        let ranges = self.band_info.math_ranges.clone();
+        let planes = self.derived.clone();
+        let task = Arc::new(super::RangeTask {
+            key,
+            ..Default::default()
+        });
+        self.range_task = Some(task.clone());
+        let spawned = std::thread::Builder::new()
+            .name("pixel math range".into())
+            .spawn(move || {
+                let source = crate::store_tiles::StoreSource::of(store).with_planes(planes);
+                let [x, y, width, height] = region;
+                let region = seiza_compose::ReferenceRegion {
+                    x: x as usize,
+                    y: y as usize,
+                    width: width as usize,
+                    height: height as usize,
+                };
+                let progress = |share: f32| {
+                    task.progress
+                        .store((share.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+                };
+                // A picture with no pixel, or one that cannot be read, is
+                // given a range that rescales nothing, so it is not
+                // measured again at every tick.
+                let range = psf_studio_scene::math_range::extremes(
+                    &picture,
+                    &source,
+                    region,
+                    &seiza_compose::render::RenderOptions {
+                        progress: Some(&progress),
+                        ..seiza_compose::render::RenderOptions::default()
+                    },
+                )
+                .ok()
+                .flatten()
+                .unwrap_or([0.0, 0.0]);
+                ranges
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .insert(key, range);
+                task.done.store(true, Ordering::Relaxed);
+            });
+        if spawned.is_err() {
+            self.range_task = None;
+        }
+    }
+
     pub(super) fn follow_derived(&mut self) {
+        self.follow_math_ranges();
         // The stretches resolved again from the whole image's samples.
         let sampled = self
             .whole_samples
@@ -1175,40 +1383,21 @@ impl Studio {
             }
             return;
         };
-        let scenes = self.canvas.read(|shared| shared.canvas.scenes.clone());
-        let mut missing: Vec<crate::derived::DerivedKey> = Vec::new();
-        for key in scenes.iter().flat_map(|scene| scene.missing_planes()) {
-            if !missing.contains(&key) {
-                missing.push(key);
-            }
-        }
+        let listed = self.scene_planes();
+        let missing = listed.missing.clone();
         // Scenes being built may read planes the scenes drawn now do not,
         // so nothing is dropped or stopped until the canvas has the scenes
         // of the latest request.
-        let settled = !scenes.is_empty()
-            && scenes
+        let settled = !listed.versions.is_empty()
+            && listed
+                .versions
                 .iter()
-                .all(|scene| scene.version == self.scene_version);
+                .all(|version| *version == self.scene_version);
+        // The pictures sampled for the output stretches and the histogram
+        // read planes too.
         let read: Vec<crate::derived::DerivedKey> =
             if settled && self.derived.iter().any(|plane| worked_out_here(&plane.key)) {
-                // The pictures sampled for the output stretches and the
-                // histogram read planes too.
-                let probes = self.canvas.read(|shared| {
-                    [
-                        shared.canvas.probe.clone(),
-                        shared.canvas.final_probe.clone(),
-                    ]
-                });
-                scenes
-                    .iter()
-                    .flat_map(|scene| scene.planes_read())
-                    .chain(
-                        probes
-                            .iter()
-                            .flatten()
-                            .flat_map(|probe| probe.scene.planes_read()),
-                    )
-                    .collect()
+                listed.read.clone()
             } else {
                 Vec::new()
             };
@@ -1258,10 +1447,106 @@ impl Studio {
                 .iter()
                 .zip(&key.states)
                 .map(|(band, state)| self.base_bands.band_read(*band, *state))
-                .collect();
-            self.derive_tasks
-                .push(crate::derived::DeriveTask::start(store.clone(), key, reads));
+                .collect::<Vec<_>>();
+            // Kept beside the picture's tool results, by the store's key.
+            let kept = self.store_path().and_then(|path| {
+                psf_studio_scene::derived::kept_path(
+                    &psf_studio_scene::late_tools::folder(path),
+                    &self.late_store_key(path),
+                    &key,
+                    &reads,
+                )
+            });
+            self.derive_tasks.push(crate::derived::DeriveTask::start(
+                store.clone(),
+                key,
+                reads,
+                kept,
+            ));
         }
+    }
+
+    /// The status line, as the window shows it.
+    pub(super) fn status_line(&self) -> &str {
+        &self.tools.status
+    }
+
+    /// The planes the canvas's scenes wait for and read, with those its
+    /// probes read. Listing them resolves every band's stretch into the
+    /// curve the canvas draws, which is long for a picture with many
+    /// inputs, and the window asks each time it is drawn and at each tick.
+    /// So the list is kept for the scenes it was made from, and made again
+    /// only when the canvas has other scenes.
+    pub(super) fn scene_planes(&self) -> std::rc::Rc<ScenePlanes> {
+        // What tells one built scene from another: its request, and the
+        // stretches and planes it was given, which arrive after it.
+        let mark = |scene: &super::Scene| -> [usize; 5] {
+            [
+                scene.version as usize,
+                std::sync::Arc::as_ptr(&scene.stretches) as usize,
+                std::sync::Arc::as_ptr(&scene.planes) as usize,
+                scene.wanted_planes.len(),
+                scene.found_planes.len(),
+            ]
+        };
+        let marks: Vec<[usize; 5]> = self.canvas.read(|shared| {
+            shared
+                .canvas
+                .scenes
+                .iter()
+                .chain(
+                    [&shared.canvas.probe, &shared.canvas.final_probe]
+                        .into_iter()
+                        .flatten()
+                        .map(|probe| &probe.scene),
+                )
+                .map(mark)
+                .collect()
+        });
+        if let Some(known) = &*self.scene_planes.borrow()
+            && known.marks == marks
+        {
+            return known.clone();
+        }
+        let (scenes, probes) = self.canvas.read(|shared| {
+            (
+                shared.canvas.scenes.clone(),
+                [
+                    shared.canvas.probe.clone(),
+                    shared.canvas.final_probe.clone(),
+                ],
+            )
+        });
+        let mut missing: Vec<crate::derived::DerivedKey> = Vec::new();
+        for key in scenes.iter().flat_map(|scene| scene.missing_planes()) {
+            if !missing.contains(&key) {
+                missing.push(key);
+            }
+        }
+        let read = scenes
+            .iter()
+            .flat_map(|scene| scene.planes_read())
+            .chain(
+                probes
+                    .iter()
+                    .flatten()
+                    .flat_map(|probe| probe.scene.planes_read()),
+            )
+            .collect();
+        // The marks of what was read, which may be newer than `marks`.
+        let marks = scenes
+            .iter()
+            .chain(probes.iter().flatten().map(|probe| &probe.scene))
+            .map(mark)
+            .collect();
+        let listed = std::rc::Rc::new(ScenePlanes {
+            marks,
+            versions: scenes.iter().map(|scene| scene.version).collect(),
+            missing,
+            read,
+        });
+        *self.scene_planes.borrow_mut() = Some(listed.clone());
+        listed
     }
 
     /// Whether a plane the scenes wait for failed to be worked out, so
@@ -1313,10 +1598,26 @@ impl Studio {
 
     /// How far the run in hand has got: what it is doing, the share of
     /// that done when the run reports one, and the time since it started.
+    /// With no run, the same of an export, of a store being opened, or of
+    /// a plane being worked out.
     /// A tool's progress is a line such as
     /// `ha: RC-Astro StarXTerminator (40%)`.
     pub(super) fn run_progress(&self) -> Option<(String, Option<f32>, std::time::Duration)> {
         let Some(run) = self.tools.run.as_ref() else {
+            // An export is shown as a run is: its file, the share of the
+            // picture rendered, and the time since it started.
+            if let Some(export) = self.export.as_ref().filter(|export| !export.ended()) {
+                let name = export
+                    .path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                return Some((
+                    format!("Exporting {name}"),
+                    Some(export.share().clamp(0.0, 1.0)),
+                    export.elapsed(),
+                ));
+            }
             if let Some(task) = &self.store_opening {
                 return Some((
                     "Opening the store".to_string(),
@@ -1654,7 +1955,7 @@ impl Studio {
         self.tools.store = Some(task.path);
         self.tools.document = Some(document_path);
         self.tools.status = String::new();
-        self.selected = crate::studio_model::Row::Combined;
+        self.selected = crate::studio_model::Row::Final;
         self.pins.clear();
         self.open_menu = None;
         self.stroke = None;
@@ -1998,6 +2299,8 @@ impl Studio {
                     "No layer uses the inputs whose tools changed, so they have not run: a run prepares every input again. Run tools runs them now, and they run when a layer uses one."
                 } else if waits {
                     "The store was prepared with other tools. Run tools to update the picture."
+                } else if self.editing_by_hand() {
+                    "The store was prepared with other tools. The tools run when you finish with the brush or select another row."
                 } else {
                     "The store was prepared with other tools. They run in a moment."
                 }));
@@ -2192,7 +2495,7 @@ impl Studio {
             }
         };
         for (index, (_, setting, value)) in self
-            .settings_of_tool(&tool)
+            .settings_of_tool(&tool, false)
             .into_iter()
             .take(MAX_TOOL_SETTINGS)
             .enumerate()
@@ -2480,9 +2783,14 @@ fn plan_derived(state: &DerivedState) -> DerivedPlan {
     plan
 }
 
+/// The entry of a store's record of its steps that holds what color
+/// calibration was asked to do ([`crate::studio_model::calibration_settings`]).
+const CALIBRATION_KEY: &str = "calibration";
+
 /// Which of `channels` have Linear steps in `now` other than those in
-/// `prepared`, both as [`Studio::all_chains`] lists them: by input, and
-/// continuum subtraction, which counts for each line.
+/// `prepared`, both as [`Studio::all_chains`] lists them: by input,
+/// continuum subtraction, which counts for each line, and color
+/// calibration, which counts for red, green and blue.
 fn changed_inputs(
     prepared: &serde_json::Value,
     now: &serde_json::Value,
@@ -2507,6 +2815,19 @@ fn changed_inputs(
         }
         if key == "continuum" {
             changed.extend(lines);
+        } else if key == CALIBRATION_KEY {
+            // Calibration balances red, green and blue, and the lines
+            // when either side asks for them too.
+            changed.extend(["red", "green", "blue"]);
+            let lines_asked = |value: Option<&serde_json::Value>| {
+                value.is_some_and(|value| match value["narrowband_filters"].as_str() {
+                    Some(filters) => filters != "none",
+                    None => value["narrowband"] == true,
+                })
+            };
+            if lines_asked(now) || lines_asked(prepared) {
+                changed.extend(lines);
+            }
         } else {
             changed.push(key);
         }
@@ -2538,12 +2859,12 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
             _ => None,
         })
         .collect();
-    let shows_stars = read.iter().any(|band| band.ends_with("@stars"));
+    let shows_stars = read.iter().any(|band| band.is_stars());
     for name in names.iter().filter(|name| !known.contains(name)) {
         let source = operation(flow_operations::CHANNEL_STACK, Accepts::Linear).for_band(name);
         let _ = document.insert_step(StageKind::Sources, usize::MAX, source);
-        let stars = name.ends_with("@stars");
-        if name.ends_with("@line") || read.contains(name) || (stars && shows_stars) {
+        let stars = name.is_stars();
+        if name.is_line() || read.contains(name) || (stars && shows_stars) {
             continue;
         }
         let mut layer = LayerRecord::new(
@@ -2680,7 +3001,11 @@ mod tests {
             kind: crate::derived::DerivedKind::StretchedStars {
                 pick: 0,
                 amount_milli,
+                preserve_milli: 0,
+                keep_color: false,
                 reduced_milli: 0,
+                hdr: None,
+                under_white: false,
             },
             bands: vec![0, 1, 2],
             states: Vec::new(),
@@ -2891,11 +3216,12 @@ mod tests {
                 .iter()
                 .any(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH);
             if !stretched {
-                let star_stretch = StepRecord::new(StepKind::Operation {
+                let mut star_stretch = StepRecord::new(StepKind::Operation {
                     operation: flow_operations::STAR_STRETCH.to_string(),
                     accepts: crate::image_steps::Accepts::Either,
                     settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
                 });
+                star_stretch.band = Some("rgb@stars".to_string());
                 document
                     .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
                     .unwrap();
@@ -2911,9 +3237,7 @@ mod tests {
         let mut document = with_stars();
         let tool = sharpen();
         let tool_id = tool.id;
-        document
-            .insert_step(StageKind::Finish, usize::MAX, tool)
-            .unwrap();
+        document.add_picture_step(tool);
         let (before, after, kept) = planes_settled(&document, &inputs, tool_id);
         // The picture has stars under the star stretch.
         assert_eq!(before, 3, "the stars of red, green and blue, stretched");
@@ -3014,6 +3338,36 @@ mod tests {
         assert_eq!(
             changed_inputs(&prepared, &now, &channels),
             names(&["ha", "oiii", "sii"])
+        );
+    }
+
+    /// Other filters or another sensor for color calibration count for
+    /// red, green and blue, and for the lines too when either calibration
+    /// calibrates them. A record from before calibration was recorded, with
+    /// no entry, matches a document that asks for the default.
+    #[test]
+    fn a_calibration_change_names_the_inputs_it_balances() {
+        let channels = names(&["red", "green", "blue", "ha"]);
+        let prepared = serde_json::json!({
+            "format": 2, "red": [], "green": [], "blue": [], "ha": [], "continuum": null,
+        });
+        let mut now = prepared.clone();
+        now[CALIBRATION_KEY] = serde_json::Value::Null;
+        assert!(changed_inputs(&prepared, &now, &channels).is_empty());
+        now[CALIBRATION_KEY] = serde_json::json!({ "filters": "chroma", "narrowband": false });
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue"])
+        );
+        now[CALIBRATION_KEY] = serde_json::json!({ "filters": "chroma", "narrowband": true });
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue", "ha"])
+        );
+        now[CALIBRATION_KEY] = serde_json::json!("off");
+        assert_eq!(
+            changed_inputs(&prepared, &now, &channels),
+            names(&["red", "green", "blue"])
         );
     }
 

@@ -2472,12 +2472,7 @@ fn render_fits_variant(
                 .stack_previews
                 .stretch_runs
                 .report_stage(stretch_id, "Color calibration");
-            let open_catalog = || {
-                state
-                    .astrometry
-                    .gaia_photometry_catalog()
-                    .map(|(catalog, _)| catalog)
-            };
+            let open_catalog = || super::color_calibration::OpenedGaia::open(&state.astrometry);
             // A starless image has nebula where the clipped cores were, which
             // rendering them neutral would grey out.
             let clipped = rc_astro_outcome
@@ -3637,6 +3632,8 @@ mod tests {
                     }),
                     solution: solved.then(solution),
                     catalog,
+                    camera: None,
+                    spectra: super::super::color_calibration::tests::NO_SPECTRA.clone(),
                 }
             };
         async fn id(

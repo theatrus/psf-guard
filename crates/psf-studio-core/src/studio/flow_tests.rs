@@ -223,17 +223,11 @@ fn a_step_turned_off_leaves_the_settings() {
 fn steps_studio_adds_stay_out_of_psf_guards_settings() {
     let original = default_settings();
     let mut document = document_from_color_setup("Default", &original, &SHO).unwrap();
-    document
-        .insert_step(
-            StageKind::Finish,
-            usize::MAX,
-            StepRecord::new(StepKind::Operation {
-                operation: "Curves".to_string(),
-                accepts: crate::image_steps::Accepts::Display,
-                settings: json!({ "amount": 0.5 }),
-            }),
-        )
-        .unwrap();
+    document.add_picture_step(StepRecord::new(StepKind::Operation {
+        operation: "Curves".to_string(),
+        accepts: crate::image_steps::Accepts::Display,
+        settings: json!({ "amount": 0.5 }),
+    }));
     let back = color_setup_from_document(&document).unwrap();
     assert!(same_settings(&back, &original));
 }
@@ -518,7 +512,7 @@ fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
     assert!(!stars_follow_star_stretch(&document, "red"));
     let before = input_program(&document, "red");
 
-    document.add_star_stretch();
+    document.add_star_stretch("rgb@stars");
     for channel in ["red", "green", "blue"] {
         assert!(stars_follow_star_stretch(&document, channel));
     }
@@ -544,4 +538,160 @@ fn rgb_stars_under_the_star_stretch_are_part_of_the_program() {
     // Turned off, the stars follow their channel's stretch again.
     document.set_step_enabled(id, false);
     assert_eq!(input_program(&document, "red"), before);
+}
+
+/// A step dropped beside another of the same input goes right before or
+/// right after it, in its own stage only: a stretch among the stretches, a
+/// tool among the Linear steps.
+#[test]
+fn an_inputs_step_moves_beside_another_in_its_stage() {
+    let mut document = Document::new("Order");
+    let background = plain_step(op::BACKGROUND, None, json!({ "config": {} }));
+    let sharpen = tool_step(json!({ "provider": "bxt" })).for_band("ha");
+    let noise = tool_step(json!({ "provider": "nxt" })).for_band("ha");
+    let (background_id, sharpen_id, noise_id) = (background.id, sharpen.id, noise.id);
+    for step in [sharpen, background, noise] {
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+    }
+    let first = plain_step(op::STRETCH, Some("ha"), json!({}));
+    let second = plain_step(op::STRETCH, Some("ha"), json!({}));
+    let (first_id, second_id) = (first.id, second.id);
+    for step in [first, second] {
+        document
+            .insert_step(StageKind::Stretch, usize::MAX, step)
+            .unwrap();
+    }
+    let order = |document: &Document, stage: StageKind| -> Vec<uuid::Uuid> {
+        document
+            .stage(stage)
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .collect()
+    };
+
+    // The noise reduction dropped below the sharpening's row runs first.
+    assert!(move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        sharpen_id,
+        false
+    ));
+    assert_eq!(
+        order(&document, StageKind::Linear),
+        [noise_id, sharpen_id, background_id]
+    );
+    // Dropped above the background extraction's row, it runs last, past
+    // a step it was not next to.
+    assert!(move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        background_id,
+        true
+    ));
+    assert_eq!(
+        order(&document, StageKind::Linear),
+        [sharpen_id, background_id, noise_id]
+    );
+    // And back below the sharpening, from the far end.
+    assert!(move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        sharpen_id,
+        false
+    ));
+    assert_eq!(
+        order(&document, StageKind::Linear),
+        [noise_id, sharpen_id, background_id]
+    );
+    // A drop that would leave the order as it is changes nothing and is
+    // not marked: the noise reduction already runs right before the
+    // sharpening.
+    assert_eq!(
+        input_step_drop_index(&document, noise_id, "ha", sharpen_id, false),
+        None
+    );
+    assert!(!move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        sharpen_id,
+        false
+    ));
+    // A stretch cannot go among the Linear steps, nor a step beside itself
+    // or into another input's list.
+    assert!(!move_input_step_beside(
+        &mut document,
+        first_id,
+        "ha",
+        noise_id,
+        true
+    ));
+    assert!(!move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        noise_id,
+        true
+    ));
+    assert!(!move_input_step_beside(
+        &mut document,
+        noise_id,
+        "oiii",
+        sharpen_id,
+        true
+    ));
+    // Stretches reorder among themselves, by drop and by Move later.
+    assert!(move_input_step_beside(
+        &mut document,
+        second_id,
+        "ha",
+        first_id,
+        false
+    ));
+    assert_eq!(order(&document, StageKind::Stretch), [second_id, first_id]);
+    assert!(move_linear_step(&mut document, second_id, "ha", true));
+    assert_eq!(order(&document, StageKind::Stretch), [first_id, second_id]);
+}
+
+/// Another input's step between two of this input's steps does not count
+/// as a place: a drop is measured in the input's own list.
+#[test]
+fn a_drop_beside_a_step_skips_other_inputs_steps() {
+    let mut document = Document::new("Order");
+    let ha_sharpen = tool_step(json!({ "provider": "bxt" })).for_band("ha");
+    let oiii_sharpen = tool_step(json!({ "provider": "bxt" })).for_band("oiii");
+    let ha_noise = tool_step(json!({ "provider": "nxt" })).for_band("ha");
+    let (sharpen_id, other_id, noise_id) = (ha_sharpen.id, oiii_sharpen.id, ha_noise.id);
+    for step in [ha_sharpen, oiii_sharpen, ha_noise] {
+        document
+            .insert_step(StageKind::Linear, usize::MAX, step)
+            .unwrap();
+    }
+    // In H-alpha's list the noise reduction already runs right after the
+    // sharpening, though OIII's step sits between them in the stage.
+    assert_eq!(
+        input_step_drop_index(&document, noise_id, "ha", sharpen_id, true),
+        None
+    );
+    // Below the sharpening's row, it runs first.
+    assert!(move_input_step_beside(
+        &mut document,
+        noise_id,
+        "ha",
+        sharpen_id,
+        false
+    ));
+    let order: Vec<_> = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .map(|step| step.id)
+        .collect();
+    assert_eq!(order, [noise_id, sharpen_id, other_id]);
 }

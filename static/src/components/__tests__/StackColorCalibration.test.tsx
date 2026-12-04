@@ -8,6 +8,7 @@ import StackColorProcessingControls from '../StackColorProcessingControls';
 import StackStretchControls from '../StackStretchControls';
 import { calibrationOutdated } from '../stackCalibrationStale';
 import StackColorCalibrationLine from '../StackColorCalibrationLine';
+import ColorCalibrationSwitch from '../ColorCalibrationSwitch';
 import { defaultColorProcessing } from '../stackColorProcessing';
 import { colorSetupForRoles } from '../processingSetups';
 import { OPEN_SETTINGS_EVENT, type OpenSettingsDetail } from '../../utils/settingsIntent';
@@ -61,7 +62,35 @@ describe('Color calibration switch', () => {
     expect(toggle).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Apply processing stack' }));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
-      color_calibration: { enabled: false, neutralize_background: true, white_reference: 'solar' },
+      color_calibration: expect.objectContaining({
+        enabled: false, neutralize_background: true, white_reference: 'solar',
+      }),
+    }));
+  });
+
+  it('predicts star colors through the chosen filters and sensor', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    renderWithQueries(<StackColorProcessingControls label="RGB" roles={[...rgb]}
+      applied={defaultColorProcessing([...rgb])}
+      backgrounds={{}} protections={{}} fallbacks={{}} deconvolutions={{}}
+      disabled={false} onApply={onApply} />);
+    await openProcessingFlow();
+    const filters = screen.getByRole('combobox', { name: 'LRGB filters' });
+    expect(filters).toHaveValue('none');
+    expect(screen.queryByRole('combobox', { name: 'Sensor' })).not.toBeInTheDocument();
+
+    await user.selectOptions(filters, 'chroma');
+    const sensor = screen.getByRole('combobox', { name: 'Sensor' });
+    expect(sensor).toHaveValue('auto');
+    expect(screen.getByRole('option', { name: 'Baader LRGB CMOS' }))
+      .toBeInTheDocument();
+    await user.selectOptions(sensor, 'sony_imx455');
+    await user.click(screen.getByRole('button', { name: 'Apply processing stack' }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({
+      color_calibration: expect.objectContaining({
+        enabled: true, filters: 'chroma', sensor: 'sony_imx455',
+      }),
     }));
   });
 
@@ -86,6 +115,30 @@ describe('Color calibration switch', () => {
   });
 });
 
+describe('Color calibration switch of a one-shot-color stack', () => {
+  it('offers the color sensors and no filters', async () => {
+    const onChange = vi.fn();
+    render(<ColorCalibrationSwitch oneShotColor calibration={null} disabled={false} onChange={onChange} />);
+    expect(screen.queryByLabelText('LRGB filters')).not.toBeInTheDocument();
+    const sensor = screen.getByLabelText('Sensor');
+    expect(sensor).toHaveValue('auto');
+    expect(screen.getByRole('option', { name: 'IMX571 color' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'IMX571 mono' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(sensor, 'sony_imx294_color');
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ sensor: 'sony_imx294_color' }));
+  });
+
+  it('shows a mono sensor saved on a color stack as from the camera', () => {
+    render(<ColorCalibrationSwitch
+      oneShotColor
+      calibration={{ enabled: true, neutralize_background: true, white_reference: 'solar', sensor: 'sony_imx571' }}
+      disabled={false}
+      onChange={vi.fn()}
+    />);
+    expect(screen.getByLabelText('Sensor')).toHaveValue('auto');
+  });
+});
+
 describe('StackColorCalibrationLine', () => {
   const fit = { intercept: 0, slope: 0, scatter: 0.02, stars: 143 };
   const calibrated: StackColorCalibrationOutcome = {
@@ -107,6 +160,32 @@ describe('StackColorCalibrationLine', () => {
   it('gives the stars and the red and blue gains', () => {
     render(<StackColorCalibrationLine outcome={calibrated} />);
     expect(screen.getByText('Calibrated on 143 stars · R ×1.12, B ×0.87')).toBeInTheDocument();
+  });
+
+  it('says when the curves predicted the colors and the stacks were measured before star removal', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, model: 'spectral', measured_before_star_removal: true,
+    }} />);
+    expect(screen.getByText(
+      'Calibrated on 143 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · measured before star removal',
+    )).toBeInTheDocument();
+  });
+
+  it('says how many stars their Gaia spectra predicted', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, model: 'spectral', stars_with_spectra: 120,
+    }} />);
+    expect(screen.getByText(
+      'Calibrated on 143 stars · R ×1.12, B ×0.87 · through the filter and sensor curves · 120 stars from their Gaia spectra',
+    )).toBeInTheDocument();
+  });
+
+  it('says when the chosen filters\u2019 curves could not be used', () => {
+    render(<StackColorCalibrationLine outcome={{
+      ...calibrated, without_curves: 'the camera\u2019s sensor is not known; choose it under Sensor',
+    }} />);
+    expect(screen.getByText(/without the filter curves: the camera’s sensor is not known/))
+      .toBeInTheDocument();
   });
 
   it('says when channels stretched one by one undid the balance', () => {
@@ -183,11 +262,21 @@ describe('Color calibration of a one-shot-color stack', () => {
     await user.click(screen.getByRole('button', { name: 'Apply processing' }));
     expect(apply).toHaveBeenCalledWith(
       expect.objectContaining({
-        color_calibration: { enabled: false, neutralize_background: true, white_reference: 'solar' },
+        color_calibration: expect.objectContaining({
+          enabled: false, neutralize_background: true, white_reference: 'solar',
+        }),
       }),
       expect.any(Function),
       expect.anything()
     );
+  });
+
+  it('offers no filter curves for a color camera\u2019s stack', async () => {
+    const user = userEvent.setup();
+    renderWithQueries(<StackStretchControls label="Caldwell 23 L" channels={3} {...props} />);
+    await user.click(screen.getByText('View processing'));
+    expect(screen.getByRole('switch', { name: 'Color calibration' })).toBeChecked();
+    expect(screen.queryByRole('combobox', { name: 'LRGB filters' })).not.toBeInTheDocument();
   });
 
   it('is absent for a mono stack', async () => {

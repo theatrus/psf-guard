@@ -482,6 +482,31 @@ impl Work<'_> {
         Ok(())
     }
 
+    /// The lowest and the highest value of `picture` over `region`, every
+    /// pixel read, from the store and the planes in hand.
+    fn extremes(
+        &self,
+        picture: &Picture,
+        region: ReferenceRegion,
+    ) -> Result<Option<[f32; 2]>, String> {
+        let source = StoreSource::of(self.store.clone()).with_planes(self.planes.clone());
+        let stop = self.stop;
+        let stopped = move || stop.is_some_and(CancelSignal::is_cancelled);
+        crate::math_range::extremes(
+            picture,
+            &source,
+            region,
+            &RenderOptions {
+                stop: Some(&stopped),
+                ..RenderOptions::default()
+            },
+        )
+        .map_err(|error| match error {
+            seiza_compose::Error::Cancelled => STOPPED.to_string(),
+            error => error.to_string(),
+        })
+    }
+
     /// `region` of `picture`, rendered by Seiza on the CPU from the store
     /// and the planes in hand.
     fn render(
@@ -684,6 +709,25 @@ pub fn render_view(
     // beneath them, each as large as the picture, are no longer read.
     work.chains.beneath.clear();
     drawn.note_refused_stretches(&work.base.names);
+    // A Pixel math step that rescales its result needs the result's range
+    // over the whole picture, whatever part of it is rendered: measured
+    // here, one step after another, since a step's range depends on the
+    // rescaled steps beneath it.
+    while let Some((key, unscaled)) = drawn.ranges_wanted().into_iter().next() {
+        let [x, y, width, height] = crate::math_range::measured_region(automatic, size);
+        let region = ReferenceRegion {
+            x: x as usize,
+            y: y as usize,
+            width: width as usize,
+            height: height as usize,
+        };
+        let range = work.extremes(&unscaled, region)?.unwrap_or([0.0, 0.0]);
+        drawn
+            .ranges
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .insert(key, range);
+    }
     let picture = drawn.picture(&[]);
     let peak = picture.peak();
 

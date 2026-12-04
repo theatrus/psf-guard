@@ -7,6 +7,8 @@ import path from 'node:path';
 import { applyRealSchema, fitsLight } from '../e2e/fixtures/sync';
 import { openSettings } from '../e2e/helpers';
 
+const LONGITUDE = -120;
+
 async function api(request: APIRequestContext, method: string, url: string, data?: unknown) {
   const response = await request.fetch(url, { method, data });
   expect(response.ok(), `${method} ${url}: ${await response.text()}`).toBeTruthy();
@@ -73,7 +75,7 @@ test(`${executor}: arriving M31 files review measured data and replay a queued s
     await api(request, 'PUT', `/api/director/v1/catalogs/${slug}/rig/profile`, {
       expected_revision: profile.profile.revision,
       optics: { source: { kind: 'manual' }, value: { sensor_width_px: 6248, sensor_height_px: 4176, pixel_size_um: 3.76, focal_length_mm: 530, aperture_mm: null, rotation: { mode: 'rotator' } } },
-      site: { source: { kind: 'manual' }, value: { latitude_degrees: 35, longitude_degrees: -120, elevation_meters: 1000 } }, horizon: null, sky_quality: null,
+      site: { source: { kind: 'manual' }, value: { latitude_degrees: 35, longitude_degrees: LONGITUDE, elevation_meters: 1000 } }, horizon: null, sky_quality: null,
       limits: { source: { kind: 'manual' }, value: { minimum_altitude_degrees: 25, maximum_altitude_degrees: 88, meridian_exclusion: { before_ms: 600000, after_ms: 0 } } },
     });
     const connection = randomUUID();
@@ -98,8 +100,14 @@ test(`${executor}: arriving M31 files review measured data and replay a queued s
     await api(request, 'POST', `/api/director/v1/projects/${project}/activation/apply`, { preview_digest: activation.preview_digest, collaboration: collaborationVisit });
     const assigned = db.prepare('SELECT e.Id AS exposure_id,e.guid AS goal,t.Id AS target_id,t.projectId AS project_id,t.name FROM exposureplan e JOIN target t ON t.Id=e.targetId JOIN psf_guard_collaboration_plan c ON c.exposureplan_guid=e.guid WHERE c.import_id=?').get(imported.plan.import_id) as { exposure_id: number; goal: string; target_id: number; project_id: number; name: string };
 
-    const acquired = Math.floor(Date.now() / 1000) + 1;
-    const observingNight = new Date((acquired - 20 * 3600) * 1000).toISOString().slice(0, 10);
+    // An observing night starts at the rig's local noon. The four frames are
+    // captured over 20 minutes; when that span would cross noon, start it at
+    // noon so every frame belongs to one night.
+    const noon = (12 - LONGITUDE / 15) * 3600;
+    const now = Math.floor(Date.now() / 1000) + 1;
+    const untilNoon = 86400 - ((now - noon) % 86400);
+    const acquired = untilNoon <= 1200 ? now + untilNoon : now;
+    const observingNight = new Date((acquired - noon) * 1000).toISOString().slice(0, 10);
     const guids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const captures = guids.map(() => randomUUID());
     const exposure = executor === 'Director' ? 300.007 : 300;
@@ -107,7 +115,7 @@ test(`${executor}: arriving M31 files review measured data and replay a queued s
       .run(id, assigned.project_id, assigned.target_id, acquired + id * 300, grade, JSON.stringify({ FileName: `Q:\\NINA\\arrival-${id}.fits`, HFR: id === 1 ? 0.5 : 1 }), assigned.exposure_id, guids[id - 1]);
     const save = (id: number) => {
       const file = path.join(incoming, `arrival-${id}.fits`);
-      const headers = ['FOCALLEN=                530.0', 'SITELAT =                 35.0', 'SITELONG=               -120.0', 'SITEELEV=               1000.0', 'PGBAND  =                  7.0'];
+      const headers = ['FOCALLEN=                530.0', 'SITELAT =                 35.0', `SITELONG=               ${LONGITUDE.toFixed(1)}`, 'SITEELEV=               1000.0', 'PGBAND  =                  7.0'];
       if (executor === 'Director') headers.push(`PGCAPID = '${captures[id - 1]}'`, 'PGGRMS  =                  0.5', `PGHFR   =                  ${id === 1 ? '0.5' : '1.0'}`);
       writeFileSync(file, fitsLight(assigned.name, new Date((acquired + id * 300) * 1000).toISOString(), headers, exposure));
       const stat = statSync(file, { bigint: true });

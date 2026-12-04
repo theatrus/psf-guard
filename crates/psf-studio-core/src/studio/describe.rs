@@ -58,6 +58,12 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
     if before.hdr_knee != after.hdr_knee {
         changes.push("Changed the HDR knee".to_string());
     }
+    match (before.roll_off, after.roll_off) {
+        (None, Some(_)) => changes.push("Values above white roll off".to_string()),
+        (Some(_), None) => changes.push("Values above white are clipped".to_string()),
+        (Some(a), Some(b)) if a != b => changes.push("Changed the roll-off's knee".to_string()),
+        _ => {}
+    }
     if before.crop != after.crop {
         changes.push("Changed the crop".to_string());
     }

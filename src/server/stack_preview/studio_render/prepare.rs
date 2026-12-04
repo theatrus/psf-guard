@@ -797,7 +797,7 @@ fn write_store(
     use psf_studio_core::color::StackColorRole;
     use psf_studio_core::prepare::{prepare_store, Prepare};
     let plan = &looked.plan;
-    let folder = plan.store.with_extension("sources");
+    let folder = plan.sources();
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let first_source = &plan.stacks.sources[0];
     let first = FirstStack {
@@ -841,12 +841,12 @@ fn write_store(
             } else {
                 // A mosaic's stack has no reference frame: it is its own
                 // canvas, solved from its own pixels.
-                tell("Plate solving the first stack", None);
                 keep_stack_solve(
                     state,
                     &plan.stacks.prepare[0].path,
                     &first.identity,
                     &folder,
+                    &|| tell("Plate solving the first stack", None),
                 );
             }
         }
@@ -866,7 +866,7 @@ fn write_store(
             output: &plan.store,
             calibrate: &|prepared| {
                 psf_studio_core::calibration::calibrate_colors(
-                    prepared, &first, &folder, &plan.runs, &gaia,
+                    prepared, &first, &folder, &plan.runs, &gaia, &gaia,
                 )
             },
             report: &|line| tell(line.trim(), None),
@@ -875,7 +875,7 @@ fn write_store(
             },
             stopped: &|| halt.requested(),
         })
-        .map(|_| ())
+        .map(|_| picture::share_late_results(&plan.store))
         .map_err(|error| {
             if halt.requested() {
                 halt.reason().to_string()
@@ -898,12 +898,14 @@ fn keep_solve(
     folder: &Path,
 ) {
     use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
-    if read_solve::<KeptSolve>(folder, identity).is_some() {
+    // A solve kept before PSF Guard kept the camera is kept again with it.
+    if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.camera.is_some()) {
         return;
     }
     let (Some(image_id), Some(runtime)) = (image_id, state.runtime()) else {
         return;
     };
+    let mut camera = None;
     let solved = (|| -> Result<Option<crate::astrometry::AstrometrySolutionResponse>, String> {
         // One solve of a frame at a time, as the frame's own route does.
         let _one_solve = runtime.block_on(ctx.astrometry_solve_mutex.lock());
@@ -912,6 +914,7 @@ fn keep_solve(
                 ctx, image_id,
             ))
             .map_err(|error| error.message())?;
+        camera = crate::image_analysis::FitsImage::extract_camera_model(&path);
         let astrometry = &state.astrometry;
         let fresh = astrometry.analyze_image(image_id, &path, expected)?;
         let known = astrometry.with_cached_solution(&ctx.cache_dir_path, fresh);
@@ -934,7 +937,16 @@ fn keep_solve(
     })();
     match solved {
         Ok(Some(solution)) => {
-            if let Err(error) = write_solve(folder, identity, &solution) {
+            // Empty when the frame names no camera, so it is not asked
+            // for again.
+            let kept = serde_json::to_value(&solution).map(|mut kept| {
+                kept["camera"] = camera.unwrap_or_default().into();
+                kept
+            });
+            let written = kept
+                .map_err(anyhow::Error::from)
+                .and_then(|kept| write_solve(folder, identity, &kept));
+            if let Err(error) = written {
                 tracing::warn!("The plate solve of frame {image_id} was not kept: {error:#}");
             }
         }
@@ -948,12 +960,20 @@ fn keep_solve(
 /// whose stack is its canvas and has no reference frame. The solve is the
 /// one PSF Guard keeps beside the stack for its color previews, made now
 /// when there is none. Nothing is kept when the stack cannot be solved.
-fn keep_stack_solve(state: &Arc<AppState>, path: &Path, identity: &str, folder: &Path) {
+/// `solving` is called before a solve is made, not when one is kept.
+fn keep_stack_solve(
+    state: &Arc<AppState>,
+    path: &Path,
+    identity: &str,
+    folder: &Path,
+    solving: &dyn Fn(),
+) {
     use super::super::canvas_astrometry;
     use psf_studio_core::calibration::{read_solve, write_solve, KeptSolve};
     if read_solve::<KeptSolve>(folder, identity).is_some_and(|kept| kept.of_stack) {
         return;
     }
+    solving();
     if let Err(error) = canvas_astrometry::ensure(&state.astrometry, path) {
         tracing::info!("No plate solve of the stack {}: {error}", path.display());
         return;

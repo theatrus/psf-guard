@@ -244,7 +244,7 @@ impl Studio {
     /// thread of its own, and opens it when it is ready. `splits` gives,
     /// for each file that is a one-shot-color stack, how it is split.
     /// Returns whether the job started.
-    fn prepare_files_here(
+    pub(super) fn prepare_files_here(
         &mut self,
         name: &str,
         files: Vec<PathBuf>,
@@ -310,7 +310,10 @@ impl Studio {
 /// in the mode `modes` gives for it, or as its filter suggests. `None` for
 /// one channel's stack, and for a file that cannot be read, which preparing
 /// the picture reports.
-fn split_of_file(file: &std::path::Path, modes: &BTreeMap<PathBuf, OscMode>) -> Option<OscSplit> {
+pub(super) fn split_of_file(
+    file: &std::path::Path,
+    modes: &BTreeMap<PathBuf, OscMode>,
+) -> Option<OscSplit> {
     if psf_studio_core::osc::planes(file).ok()? != 3 {
         return None;
     }
@@ -431,10 +434,10 @@ fn prepare_files(
         (frame.image.width, frame.image.height)
     };
     write_file_sources(&folder, &stacks, size)?;
-    super::tools::set_line(run, "Plate solving the first stack");
     // A file that cannot be solved, or a computer without the star
     // catalog, leaves the colors as stacked; the picture still opens.
-    match super::calibrate::solve_first_file(&picture, &first.path, &folder) {
+    let solving = || super::tools::set_line(run, "Plate solving the first stack");
+    match super::calibrate::solve_first_file(&picture, &first.path, &folder, &solving) {
         Ok(Some(said)) => super::tools::set_line(run, &said),
         Ok(None) => {}
         // A missing catalog is installed from Settings.
@@ -463,6 +466,7 @@ fn prepare_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::studio_model::InputName;
 
     #[test]
     fn opening_a_stack_again_keeps_the_document_in_a_path_with_spaces_and_unicode() {
@@ -599,7 +603,7 @@ mod tests {
                 .unwrap();
         assert_eq!(picture.name, "NGC 2238");
         let mut channels = picture.channels();
-        channels.retain(|channel| !channel.contains('@'));
+        channels.retain(|channel| channel.is_stack());
         channels.sort();
         assert_eq!(channels, ["ha", "oiii"]);
         assert!(crate::store_tiles::open_store(&store).is_ok());

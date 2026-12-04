@@ -6,6 +6,7 @@
 //! After that every layer's color is the person's to change, to any hue and
 //! saturation, not only to pure red, green or blue.
 
+use super::InputName;
 use super::{BlendMode, Document, LayerRecord, LayerSource, MaskRecord, PaletteUse, SharedMask};
 use std::collections::BTreeMap;
 
@@ -249,12 +250,17 @@ pub fn default_palette(channels: &[String]) -> Option<&'static Palette> {
 /// An input's name as a person reads it: `Ha` for `ha`, `R` for `red`.
 pub fn channel_label(channel: &str) -> String {
     // The stars a star removal took out of an input.
-    if let Some(input) = channel.strip_suffix("@stars") {
+    if let Some(input) = channel.stars_of() {
         return format!("{} stars", channel_label(input));
     }
     // An emission line with the continuum under it subtracted.
-    if let Some(input) = channel.strip_suffix("@line") {
+    if let Some(input) = channel.line_of() {
         return format!("{} line", channel_label(input));
+    }
+    // A further stack of a channel: "Ha 2".
+    let (role, number) = channel.role_and_number();
+    if number > 1 {
+        return format!("{} {number}", channel_label(role));
     }
     match channel {
         "luminance" => "L".to_string(),
@@ -274,10 +280,10 @@ pub fn channel_label(channel: &str) -> String {
 /// the line a tool took out of an input, it says what was taken from which
 /// input, such as "Stars from Ha".
 pub fn stack_label(channel: &str) -> String {
-    if let Some(input) = channel.strip_suffix("@stars") {
+    if let Some(input) = channel.stars_of() {
         return format!("Stars from {}", channel_label(input));
     }
-    if let Some(input) = channel.strip_suffix("@line") {
+    if let Some(input) = channel.line_of() {
         return format!("Line from {}", channel_label(input));
     }
     "Stack".to_string()
@@ -368,7 +374,7 @@ pub fn band_layer(channel: &str, hue: f32, saturation: f32, blend: BlendMode) ->
 /// Whether a layer shows an input as prepared, not a state of one such
 /// as its stars.
 fn shows_an_input(layer: &LayerRecord) -> bool {
-    matches!(&layer.source, LayerSource::Band { band } if !band.contains('@'))
+    matches!(&layer.source, LayerSource::Band { band } if band.is_stack())
 }
 
 impl Document {
@@ -522,6 +528,8 @@ impl Document {
                     let mask = self.mask_mut(id).expect("the mask was just found");
                     mask.name = SharedMask::name_for(&read);
                     mask.inputs = read;
+                    // An expression names its inputs, which these replace.
+                    mask.expression = None;
                     id
                 }
                 None => self.add_mask(SharedMask {

@@ -55,6 +55,7 @@ const MOST_RESUMES: usize = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     GaiaPhotometry,
+    GaiaSpectra,
     StarCatalog,
     BlindIndex,
     NoiseModel,
@@ -63,8 +64,9 @@ pub enum Item {
 }
 
 impl Item {
-    pub const ALL: [Item; 6] = [
+    pub const ALL: [Item; 7] = [
         Item::GaiaPhotometry,
+        Item::GaiaSpectra,
         Item::StarCatalog,
         Item::BlindIndex,
         Item::NoiseModel,
@@ -77,6 +79,7 @@ impl Item {
     pub fn key(self) -> &'static str {
         match self {
             Item::GaiaPhotometry => "gaia_photometry",
+            Item::GaiaSpectra => "gaia_spectra",
             Item::StarCatalog => "star_catalog",
             Item::BlindIndex => "blind_index",
             Item::NoiseModel => "noise_model",
@@ -105,6 +108,7 @@ impl Item {
     pub fn name(self) -> &'static str {
         match self {
             Item::GaiaPhotometry => "Gaia photometry",
+            Item::GaiaSpectra => "Gaia spectra",
             Item::StarCatalog => "Star catalog",
             Item::BlindIndex => "Blind index",
             Item::NoiseModel => model::NAME,
@@ -118,6 +122,9 @@ impl Item {
         match self {
             Item::GaiaPhotometry => {
                 "Star colors from Gaia DR3. Color calibration measures the picture's stars against them."
+            }
+            Item::GaiaSpectra => {
+                "Star spectra from Gaia DR3. When Color calibration uses filter and sensor curves, stars to magnitude 13 are predicted from their own spectra rather than as black bodies. Optional."
             }
             Item::StarCatalog => {
                 "Star positions. Studio plate solves a picture made from stack files with them, which color calibration needs."
@@ -141,6 +148,7 @@ impl Item {
             Item::GaiaPhotometry => Some(0),
             Item::StarCatalog => Some(1),
             Item::BlindIndex => Some(2),
+            Item::GaiaSpectra => Some(3),
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => None,
         }
     }
@@ -150,6 +158,7 @@ impl Item {
     fn datasets(self) -> &'static [Dataset] {
         match self {
             Item::GaiaPhotometry => &[Dataset::GaiaPhotometry],
+            Item::GaiaSpectra => &[Dataset::GaiaSpectra],
             Item::StarCatalog => &[Dataset::StarsDeepGaia17],
             Item::BlindIndex => &[Dataset::BlindGaia16],
             Item::NoiseModel | Item::SharpenModel | Item::OnnxRuntime => &[],
@@ -162,6 +171,7 @@ impl Item {
     fn public_size(self) -> &'static str {
         match self {
             Item::GaiaPhotometry => "480 MB",
+            Item::GaiaSpectra => "720 MB",
             Item::StarCatalog => "1.5 GB",
             Item::BlindIndex => "1.6 GB",
             Item::NoiseModel => "560 MB",
@@ -262,6 +272,12 @@ pub fn catalog_source(index: usize, standard: &GaiaSource, kept: &Kept) -> GaiaS
 /// Where color calibration reads Gaia's photometry.
 pub(super) fn photometry_source() -> GaiaSource {
     catalog_source(0, &GaiaSource::Standard, &Kept::in_use())
+}
+
+/// Where color calibration reads Gaia's spectra: this computer's catalogs,
+/// or a PSF Guard server's on this computer when only it has them.
+pub(super) fn spectra_source() -> GaiaSource {
+    catalog_source(3, &GaiaSource::Standard, &Kept::in_use())
 }
 
 /// The folder a plate solve reads the star catalog and the blind index
@@ -1711,6 +1727,51 @@ mod tests {
         let found = found_in(Item::GaiaPhotometry, &standard, &config, &kept).unwrap();
         assert!(!found.from_server);
         assert_eq!(found.path, own.path().join(file));
+    }
+
+    #[test]
+    fn gaia_spectra_are_found_where_color_calibration_reads_them() {
+        let (own, server) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let standard = GaiaSource::At(own.path().to_path_buf());
+        let file = psf_studio_core::gaia_spectra::GAIA_SPECTRA_FILE;
+        let kept = Kept {
+            catalog_folder: Some(server.path().to_path_buf()),
+            ..Kept::default()
+        };
+        let config = own_at(own.path());
+        // The row is the catalog list's Gaia spectra, which Seiza's public
+        // downloads install by name.
+        let index = Item::GaiaSpectra.catalog().unwrap();
+        assert_eq!(
+            catalog_files(&standard)[index].name,
+            Item::GaiaSpectra.name()
+        );
+        assert_eq!(Item::GaiaSpectra.datasets(), &[Dataset::GaiaSpectra]);
+        assert_eq!(Dataset::GaiaSpectra.file_name(), file);
+        assert_eq!(found_in(Item::GaiaSpectra, &standard, &config, &kept), None);
+        // Only the server on this computer has it: the row says so, and
+        // color calibration reads it there, though Studio has its own
+        // Gaia photometry.
+        std::fs::write(
+            own.path()
+                .join(psf_studio_core::calibration::GAIA_PHOTOMETRY_FILE),
+            b"gaia",
+        )
+        .unwrap();
+        std::fs::write(server.path().join(file), b"spectra").unwrap();
+        let found = found_in(Item::GaiaSpectra, &standard, &config, &kept).unwrap();
+        assert!(found.from_server);
+        assert_eq!(catalog_source(0, &standard, &kept), standard);
+        assert_eq!(
+            catalog_source(index, &standard, &kept),
+            GaiaSource::At(server.path().to_path_buf())
+        );
+        assert!(
+            psf_studio_core::gaia_spectra::catalog_identity(&catalog_source(
+                index, &standard, &kept
+            ))
+            .is_some()
+        );
     }
 
     #[test]

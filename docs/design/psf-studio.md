@@ -851,8 +851,8 @@ all of it made again when it is gone:
 | File | What it is | Named by |
 |---|---|---|
 | `<store>.pgtiles`, `<store>.prepared.json` | The tile store and its record | The first 32 hex digits of the SHA-256 of the store's planned key (`planned_key`: each stack's job, group and revision, the Linear steps that run with their settings, continuum subtraction, the stretches kept in the store) and the Gaia photometry catalog's signature |
-| `<store>.sources/` | Fitted backgrounds, the plate solve, the Linear tools' results | The store |
-| `<store>.late/` | The late tools' results | Each by its step's identity |
+| `sources/` | The Linear tools' results, the plate solve of the first stack and the fitted backgrounds, which every store of the document is prepared from: a new store after a change to the Linear steps reads the tools' results and the solve kept here, so a tool whose image did not change does not run again | The document |
+| `<store>.late/` | The late tools' results. When a store is written, the results its document's other stores kept are linked in: a result's name says what its image depends on, so one that still applies is found | Each by its step's identity |
 | `renders/<key>.png`, `.tif`, `.fits`, `.xisf`, `.avif` with `<key>.json` | A rendered file and its record | The SHA-256 of: the store's key, the document without its name and without what a file layer records of another computer (for a preview, without its Export stage too), each layer file's hash and whether the server has it, each late tool's identity and whether it has run, `seiza_compose::OUTPUT_VERSION`, `psf_studio_scene::SCENE_VERSION`, the output (preview size or export format) and the place |
 | `files/<sha256>.<extension>` | A layer file under a name its reader needs: a link to the Studio folder's copy, or a copy across volumes | Its content |
 
@@ -952,7 +952,9 @@ no profile to be, where PSF Studio's is in Display P3 with its profile.
 budget's timer, and when a document's store is written, the server sweeps
 the Studio cache. A document's stores other than the one its newest
 revision is prepared into go once no render has read them for an hour,
-with their sources and tool results. A rendered file nobody asked for in
+with their late tools' results. The document's `sources/` folder stays
+while the document does; the storage budget may cull it when none of the
+document's stores is in use. A rendered file nobody asked for in
 30 days goes, and a temporary file a stopped server left goes after a day.
 A deleted document's folder goes with the document, and again in each
 sweep. The storage budget culls stores, rendered files and copies of layer
@@ -3014,10 +3016,27 @@ the inputs, the stars take part in the masks.
 
 ### Color tones
 
-A palette is a starting point. The Combined row's controls list every
-layer that shows an input with its hue and saturation, so the tone of each
-can be set in one place. The same two sliders are in each layer's own
-controls.
+A palette is a starting point. Each layer that shows an input has its hue
+and saturation in its own controls.
+
+Until 2026-12-02 a Combined row under Final picture listed every layer's
+hue and saturation, the palette of the layers in no group, a table of the
+tools by input and Balance colors. Steps on the picture are layers, so
+Combined and Final picture showed the same picture, and the top layer's
+row shows every layer blended. The row and those four controls are gone:
+each repeated a control of a layer, a group or an input, and Balance
+colors was not useful. `Row::Combined` and `Place::Combined` remain as
+values; a remembered selection of Combined opens on Final picture.
+
+The Finish stage went the same day. A document an earlier build wrote
+with Finish steps opens with each as an adjustment layer on top of the
+stack (`adopt_adjustment_layers`), so the stage is always empty once a
+document is open. `Row::Finish`, `Place::Finish`, the tree's Finish rows,
+the scene's drawing of Finish steps and `LateOn::Picture` are removed,
+and `insert_step` refuses the stage. `StageKind::Finish` remains: it is
+a stage of the stored document, the name the control socket gives a step
+on the picture (`stage: "finish"`), and the kind the scene gives an
+adjustment layer's step when it decides how to draw it.
 
 ### What is being edited is always shown
 
@@ -3250,20 +3269,461 @@ selection:
 | Before, selected row and final picture | The picture one row before the selected row, the picture as the selected row leaves it, and the final picture. |
 | Wipe between before and selected row | Both in one pane, with a divider a person drags: one row before the selected row on its left, the selected row on its right. |
 | Selected row only | The picture as the selected row leaves it. |
+| Final picture only | The final picture, whichever row is selected. Added 2026-12-02; its stored value and control socket name is `final`. |
 
 Until 2026-11-28 the four were named With final, Before, after, final,
 Wipe and Single, which did not say what "before" and "after" were
 relative to. The stored values and the control socket's names (`one`,
 `with_picture`, `before_and_after`, `wipe`) are unchanged.
 
-Every split but Selected row only ends with the final picture, so an
-edit's effect on the result is always in view; the panes before it follow
+Every split but Selected row only and Wipe ends with the final picture,
+so an edit's effect on the result is always in view; the panes before it follow
 the click. A pane is not repeated: with the final picture selected,
 Selected row and final picture is one pane. Pinning a pane keeps it on a
 place of the person's choice, such as a stage to compare against. “Input
 and picture” and “All inputs” are gone: the first is Selected row and
 final picture with an input selected, and the second showed panes that
 did not follow the selection.
+
+### Several stacks of one channel (2026-12-01)
+
+A target can have several current stacks of one channel, such as H-alpha
+at two exposure lengths. A picture opens them all:
+
+- The stack with the most integrated exposure is the channel's input by
+  its plain name, `ha`. Each further stack is numbered: `ha.2`, `ha.3`.
+  What a tool makes from one is named the same way: `ha.2@stars`
+  (`studio/input_name.rs`).
+- The stacks with one number are a set, with groups of their own:
+  `red.2`, `green.2` and `blue.2` are `rgb.2`.
+- A numbered stack is an input only. The default picture, its recipes and
+  its layers are made from the first stack of each channel. A numbered
+  input starts with a copy of the first stack's own steps, and its set
+  with a copy of each step for the first set's group and for that
+  group's stars (`Document::add_numbered_input`). The copies are the
+  set's own from then on, so short exposures taken for the stars can be
+  stretched another way than the long ones. A star removal is added to a
+  group when a layer shows its stars, for any group; a numbered set has
+  no layer by default, so a person adds the star removal to it.
+- A picture's sources folder lists the stacks in order: the first of each
+  channel, then the further ones. A picture opened again keeps that
+  order, so an input keeps its name when the target gains a stack.
+
+The store is prepared a set at a time (`prepare.rs`, `stack_sets`). The
+preparation is keyed by channel role and takes one stack per role, so
+each further set goes through the same code with its stacks standing in
+for their channels, by their plain names (`Document::for_stack_set`). A
+channel the set has no stack of is filled with the first stack, so a step
+that reads another channel, such as continuum subtraction, has one to
+read. Every set is registered onto the first set's grid
+(`RegisteredChannels::prepare_on`). The set's own planes then join the
+store under their numbered names, and the first set's planes it was
+prepared with are dropped. Color calibration runs for each set.
+
+Not built yet: choosing which stack is first by hand; the server's label
+for a numbered input, such as "Ha (60 s)", in the tree; and a faster
+preparation that does not prepare the first set's channels again for
+each further set.
+
+### Above a stretch's white (2026-12-02)
+
+A stack holds physical values, and a stretch works on values from 0 to 1.
+Seiza's default range puts 1 at the 99.9th percentile, so one pixel in a
+thousand is above it: the cores of stars and of a bright nebula. On six
+real stacks of 61 megapixels that was about 61,000 pixels of each channel,
+at up to 156 times the white, and between 2 and 6,447 of them were
+saturated. Outside HDR a stretch ended at 1, so all of them were drawn as
+white and no later step could bring them back.
+
+The range stays where it was, so a curve means what it did. What changed
+is what happens above the picture's Knee. Outside HDR the first stretch of
+an input now continues as Seiza's tail with no headroom: a roll-off that
+reaches white at the band's brightest sample. In an HDR picture the same
+tail reaches the top of the headroom, as before.
+
+- **The canvas** (`BandStretch::transfer_noting`) draws the first stretch
+  as a `TailedCurve` whether or not the picture is HDR. The tail's white is
+  the scale the band's tiles are divided by, which bands stretched together
+  share. A generalized hyperbolic stretch's own HDR settings are left out
+  of the roll-off: they have no sliders outside HDR.
+- **Layered stretches.** The HDR layered stretch runs with no headroom, in
+  a store's stretched planes and in PSF Guard's previews
+  (`StackStretchRequest::config`). Seiza ended its tail at the brightest
+  large structure, measured at a quarter of the resolution, which star
+  cores are far above; theatrus/seiza#546 ends it at the brightest sample.
+  The plain layered stretch runs as the HDR one without core compression,
+  unless it compresses star cores itself, which the HDR one cannot do.
+- **The turn.** With no headroom the tail turns from the curve's slope to
+  its own within `seiza_stretch::ROLL_OFF_RELAX`, a quarter of a
+  natural-log unit, and under a steep curve within less. At Seiza's
+  default of 1 the tail was within a ten-thousandth of white for nearly
+  every pixel above the range's white.
+
+On the real OIII stack, the default stretch alone: the median and 99th
+percentile of the nebula's core are unchanged (0.249 and 0.442), and the
+pixels at 0.9999 or above fall from 55,610 to 3.
+
+`SCENE_VERSION` went to 2 and `seiza_stretch::OUTPUT_VERSION` to 0.7.0 with
+this, and a store that keeps stretched planes has another key, so pictures,
+previews and those planes are made again.
+
+**Still open.** A second or later stretch of a chain, and a layered stretch
+that compresses star cores, end at 1 as before.
+
+### The Star stretch's Preserve highlights (2026-12-02)
+
+Seiza's star stretch, `g x / (1 + (g − 1) x)` with `g = 3^amount`, is run
+on each channel. At the starting amount of 5 a star a tenth as bright as
+the brightest is at 0.96 in every channel, so every bright star was white.
+
+`preserve_highlights`, from 0 to 1 and 0.5 when a step does not give it,
+keeps the curve up to a knee at `0.95 − 0.65 · preserve` of white and
+rolls off above it to white at the brightest star
+(`derived::star_sdr_curve`, the same tail with no headroom). At 0.5 a star
+a tenth as bright as the brightest is at about 0.8. It is one curve per
+channel, so it is drawn live on the canvas like the amount, and the plane
+of stretched stars that Star reduction and the HDR boost read holds it too.
+
+The curve is still run on each channel. It keeps the channels' difference
+in a core, and it flattens a bright star's glow toward gray at a high
+setting.
+
+### Keep star color (2026-12-02)
+
+A curve run on each channel draws a bright star's channels together, so
+its core is white whatever its color. `keep_color` on a Star stretch, off
+when a step does not give it, runs the curve on the brightest channel at
+each pixel and gives the star one color (`derived::stretched_stars`):
+
+1. The stars are found with Seiza's `StarPatches`, on the brightest channel
+   as Seiza's star stretch draws it at its starting amount, so the same
+   stars are found at any setting.
+2. A star's color is the sum of each channel over all of the star but its
+   core, the pixels above half of its peak, as shares of the brightest.
+3. Every pixel of the star is the curve of its brightest channel times the
+   star's share for the channel. A pixel of no star keeps its own
+   proportion.
+
+It is one color per star and not per pixel because of what three real
+stacks, registered by PSF Studio, measure: red stars are 7% narrower than
+green ones (10th to 90th percentile 0.75 to 1.19), red sits 0.35 px inward
+of green at the left and right thirds of the frame, with 0.61 px RMS over
+7,534 stars, and a core that clipped has the gains' tint. Per pixel, each
+of those shows as a colored ring or a pink or cyan core.
+
+The plane is worked out from the whole image, as with a Star reduction,
+so the curve is not drawn live while this is on. Faint stars inside a
+bright star's glow are part of its patch and take its color.
+
+### Clipped star cores after color calibration (2026-12-02)
+
+A star's core clips in the frames, at a different level in each channel
+once the stack scales them, and color calibration's gains tint it. PSF
+Guard rendered those pixels neutral (`seiza_compose::neutralize_clipped`),
+which made every star bright enough to clip white in the middle.
+`calibration::recolor_clipped` now gives each clipped pixel the color of
+the unclipped light around it (`seiza_compose::recolor_clipped`,
+theatrus/seiza#546), and `STACK_COLOR_CACHE_VERSION` went to 18, so PSF
+Guard's color previews are made again.
+
+PSF Studio's own Color calibration step does not read the clipping maps
+yet: it measures gains and applies them, so a clipped core keeps the tint
+the gains give it.
+
+### Pixel math masks (2026-12-02)
+
+The user asked for pixel math in the manner of PixInsight's PixelMath:
+masks made from it, an adjustment layer of it, and the Foraxx palettes'
+masks shown as expressions a person can change. Both are built; the
+adjustment layer has its own section.
+
+The language is `seiza_compose::pixel_math` (theatrus/seiza#546):
+`Expression::parse` reads an expression into a short stack program,
+`Expression::value` runs it for a pixel, and the layers shader runs the
+same program (`run_program` in `layers.wgsl`), so a mask is drawn live.
+A `seiza_compose::picture::ComputedMask` carries the expression in place
+of the product of its reads and `power_of_inverse`; `reach`, the
+smoothing, the touch-ups and the inversion apply after it as before. The
+GPU draws four reads a mask and 256 program steps a draw.
+
+In the document, `SharedMask::expression` holds the text, and
+`SharedMask::inputs` the inputs it names in the order it first names
+them, which is the order the scene hands their stretched samples over
+(`Document::set_mask_expression`). A mask with no expression is the
+product and `shape` as before, so documents and their renders are
+unchanged; `SharedMask::pixel_math` writes that mask as the equivalent
+expression for the inspector to show. The Foraxx blend factor
+`p ^ (1 - p)` is `p ^ ~p`; a test holds the expression's render to the
+built-in mask's.
+
+A name is an input's role name in any case. `Ha stars` is `ha@stars`, and
+red is `red`, since its label `R` is not its role name.
+
+The inspector's field appends and deletes at its end, as the picture's
+name field does: the app has no text editor with a cursor yet.
+
+### The Pixel math adjustment layer (2026-12-02)
+
+The user chose an adjustment layer that reads "picture beneath + inputs,
+as named", limited by a mask and a clip as other adjustments are.
+
+The step is the operation `Pixel math`, with settings `red`, `green` and
+`blue`, each an expression (`Document::set_pixel_math`). `r`, `g` and `b`
+are the picture beneath; any other name is an input. It is one of
+`PICTURE_STEPS`, so it is added as an adjustment layer and takes an
+opacity, a painted mask, a shared mask, a range mask and a scope from the
+layer, with no code of its own for those.
+
+Seiza draws it as `FinishKind::PixelMath`
+(`seiza_compose::pixel_math::PixelMath`, theatrus/seiza#546). The scene
+builds the step with a stand-in read for each input its expressions name
+(`pixel_math_step`), then, once the layers are laid out, gives each name
+its band and a row of the stretch tables, as a shared mask's inputs get
+theirs (`read_band!`, `Scene::math`). `canvas::picture` puts the real
+reads in when it builds the picture, since a row's stretch is resolved
+then.
+
+The GPU reads a step's inputs from a computed mask's slot, so a draw
+holds eight masks and steps with inputs together, and a mask or a step
+reads eight inputs (`MAX_COMPUTED_READS` in Seiza's GPU compositor). A Finish step has only the picture, with no tiles, so the scene
+keeps a Pixel math step that reads inputs in the stack and does not move
+it to the Finish steps with the other steps on top.
+
+The step's `mode` is `rgb`, one expression (`rgb`) run for each channel
+with `t`, PixelMath's `$T`, as that channel beneath, or `split`, the
+expressions `red`, `green` and `blue`. Each keeps what was written in it
+(`pixel_math_expressions`, `Document::set_pixel_math_split`). A step with
+no `mode` and a channel's expression is split: the first build wrote such
+steps.
+
+**Result (2026-12-02).** The user chose to keep the result as computed
+by default, with a true rescale as the option when it leaves the range,
+over a roll-off for each pixel. The step's `result` is `computed` or
+`rescale` (`Document::set_pixel_math_rescale`). Seiza's step takes `fit`,
+the lowest and highest value of its result over the whole picture, and
+maps the range from the lower of that lowest and 0 to the higher of that
+highest and the picture's peak onto 0 to the peak (`PixelMath::rescale`).
+
+The range is measured, every pixel read (`math_range`): the picture up
+to the step, with the step unscaled, at full opacity and behind no mask,
+is rendered on the CPU into a sink that keeps the extremes. A scene keeps
+ranges by `Scene::range_key`, a hash of everything beneath the step, in a
+cache its bands share (`Bands::math_ranges`), which is empty again when
+the bands are read anew. `render_document` measures before it renders.
+PSF Studio measures from `follow_derived`, one step at a time, and draws
+the canvas again when a range arrives; until then the step is drawn as
+computed.
+
+The range is measured over the rectangle every input covers, the store's
+automatic crop (`math_range::measured_region`): outside it some input has
+no pixel, the CPU gives no number there and the GPU gives black, so the
+two would not agree, and the picture there is not a result of the
+expressions.
+
+In PSF Studio the render thread measures on the GPU (`RangeRequest`,
+`ProbeSlot::Fourth`): the picture up to the step is read back at full
+resolution in patches of 512 pixels, eight at a time, with the sampler
+the output stretches' patches use, and the extremes are kept as the
+patches return. That took 2 to 3 seconds on a 26-megapixel picture where
+the CPU took 8. The readback is half floats, so the range is right to
+about one part in a thousand, where the CPU's is exact. A request is for
+one scene version, whose inputs the picture's are; when the canvas moves
+to newer scenes the measuring starts again. A picture the GPU would draw
+otherwise than the CPU (`GpuScene::left_out`), or a readback that fails,
+is measured on the CPU on a thread of its own, as exports and the server
+always measure. The activity list shows the
+measurement and its progress.
+
+One shader runs every expression: `run_program` in Seiza's shaders reads
+a layer's program from the uniform data, so a new expression compiles
+nothing, and the GPU works every pixel at once. On the CPU the same
+program is run for each pixel, tiles in parallel. Timed on one thread
+over 26 million pixels, one channel: 0.44 s for `a * 2 - 0.3` and 1.3 s
+for a Foraxx blend factor and mix. So of the 8 seconds a measurement
+takes on such a picture, pixel math is a small part; the rest is the
+layers beneath, stretched and blended on the CPU.
+
+The user asked why the canvas did not read the full stretch of an input
+stretched with Layered. It could not: a mask's read was a band and a row
+of the stretch table, which holds a curve and no maps. A read now carries
+the place of a layered stretch as well (`row + 256 * (place + 1)` in the
+read's fourth float), and the shader runs it past the row as it does for
+a layer (`layered_at`). Layers, masks and steps that read one input the
+same way share one of the twelve places. That sharing first failed on
+real stacks: a stretch's maps hold samples that are not numbers where no
+frame covers the picture, so by the numbers' own comparison no read
+equalled another, and `LayeredMaps` now compares by bits.
+
+**The editor (2026-12-02).** The user asked for "a syntax highlighted
+pixel math editor with some autocomplete for functions" and templates
+"that look like other adjustment layers as canned examples".
+
+`math_editor.rs` in the app holds the text and the cursor
+(`MathEdit`), which the inspector draws (`Studio::math_field`) for a
+mask's expression and for each expression of a Pixel math step. Seiza
+reads any text, finished or not, into stretches (`pixel_math::spans`):
+numbers, names, functions, marks, and what the language has no word for.
+The editor decides what a name is, since only it knows the picture: a
+value named earlier in the text, the picture beneath a step, an input, or
+none of these, which is drawn as wrong. The offers for the name being
+typed are the picture beneath, the inputs and Seiza's
+`pixel_math::FUNCTION_HELP`, which a Seiza test holds to the functions the
+parser reads. An input is written as a person reads it where that is its
+role name in other capitals, and by its role name otherwise.
+
+The templates are `PIXEL_MATH_TEMPLATES` in the core crate, each with the
+inputs it names; `Document::pixel_math_templates` lists those a document
+can fill, and a test parses every one. The Exposure and Saturation
+templates are those adjustments' own arithmetic: Exposure multiplies by 2
+to the stops, and Saturation moves each channel away from `l`, the
+luminance beneath with the working space's weights, which the user asked
+for ("proper exposure and sat arithmetic"). A render test holds each to
+its adjustment.
+
+An expression can have several lines: Shift-Return starts one, and the
+parser ends a named part at the end of its line as at a semicolon
+(`tokens` marks a token that follows a line break). The field draws each
+character as its own element, so a press on one moves the cursor to
+before it (`MathEdit::place`), and a press past the end of a line moves
+the cursor to that line's end. A mouse move over a character with the
+left button down extends the selection to it. `MathEdit` stores the
+selection as an anchor and the cursor, and `MathEdit::go` makes every
+cursor move, with or without extending the selection.
+
+`MathEdit` keeps its own undo history: the text and cursor before each
+change, with letters typed one after another kept as one change. The
+window's Undo and Redo actions (`panes.rs`) go to the editor while an
+expression is being edited, because GPUI dispatches a bound key as an
+action before the field's key handler sees it. The document's history
+is not changed until Return applies the expression. Completions are not
+offered while text is selected.
+
+**Removing what is in use (2026-12-02).** The user asked that removing
+something other layers use "should warn you and ask for acknowledgement".
+`Studio::remove_act` and `remove_warning` do that for a computed mask
+that layers use and for a layer that other layers are clipped to: the
+first click only shows who uses it and what happens to them, with Remove
+anyway and Cancel.
+
+### A view with no stretch (2026-12-02)
+
+The user reported that stars-only inputs viewed before their stretch, with
+the view stretch at None, showed every star near 0.99. The stacks were not
+the cause: on the Teddy Bear red, green and blue stacks only 5 to 8 percent
+of the brightest stars have a flat, clipped top. The range's white is the
+brightness one sample in a thousand exceeds, the star peaks are 6 to 9
+times above it, and the curve of None, like any first stretch, rolls
+everything above the Knee off to white at the brightest sample.
+
+A view stretch of None is now `Stretch::Unstretched`: the band after its
+range's black, divided by its brightest sample, with no roll-off
+(`BandStretch::transfer_noting`). `layer_stages` makes it only for
+`PlannedStretch::Preview`; a Stretch step of None in the document is drawn
+as before, since changing it would change pictures.
+
+### The HDR range: mask, overlay and Compress highlights (2026-12-02)
+
+Three parts treat the range above SDR white as part of the picture.
+
+- **A mask by brightness** takes From and To up to `Document::peak()`:
+  1 for an SDR picture, and for an HDR one the extended sRGB value of its
+  headroom. The stored numbers are brightnesses of the picture, as
+  before, so an SDR document reads the same. The sliders, the
+  eyedropper, `set_range_mask` and the browser page all scale by the
+  peak; the page's answer carries it as `range_mask.peak`.
+- **In HDR range**, beside Clipping while HDR is on, draws the picture
+  gray and colors each pixel with a channel above 1, amber just above
+  white to magenta at the pane's peak. The present shader draws it
+  (`display.x` is 2), as it draws Clipping; the two are not shown
+  together. The control socket's name is `show_hdr_range`.
+- **Compress highlights** is an adjustment drawn by Seiza's roll-off with
+  a ceiling (`seiza_compose::roll_off::RollOff::ceiling`): everything
+  above the knee comes under **Compress to**, a brightness of the
+  picture from 0.25 to the peak of the most headroom, and each pixel
+  keeps its color. **Knee** is a share of that level, from 0 to 0.99.
+  It is for a bright range the Layered stretch's HDR controls do not
+  bring down, and a mask by brightness limits it further. Its settings
+  are `ceiling` and `knee` (`detail_steps.rs`).
+
+### Above white: clip or roll off (2026-12-02)
+
+A stretch ends under white, but the finished picture can still go past
+it: layers that add, an Exposure, a white balance. The render clips each
+channel at the picture's peak, which turns such a star core white.
+
+The user asked for the other behavior to be a choice, with the clip as
+the default. `Document::roll_off` is `None` for the clip, or the knee of a
+roll-off as a share of the peak (0.3 to 0.95, 0.8 when turned on). The
+inspector shows it as **Above white** under **HDR**, with a **Knee** slider
+when it is **Roll off**; the control socket's `set_roll_off { knee }` sets
+it, and `null` clips.
+
+`Scene::picture` appends Seiza's `FinishKind::RollOff`
+(`seiza_compose::roll_off`, theatrus/seiza#546) after the document's
+Finish steps, so the canvas and `render_document` draw the same thing. The
+pixel's brightest channel follows `start + room * (1 - exp(-(v - start) /
+room))`, which leaves the knee with slope 1 and never reaches the peak,
+and the other two channels are scaled by the same factor. Seiza sets the
+peak the step works up to, so in an HDR picture the roll-off approaches
+the top of the headroom.
+
+Only the finished picture has the step. A view of an input, of a layer or
+of the picture before a step does not, and neither does the scene the
+canvas samples for output stretches and Texture, which come before it.
+
+The web page for a Studio picture has no control for it and no edit
+command; a picture saved with the roll-off is rendered with it.
+
+### The second window
+
+**Second window** in the top bar, or **F11**, opens another window with
+the picture and nothing else, to put on a second display. A bar in that
+window chooses what it shows:
+
+- **Follow selection** shows the row selected in the main window, as the
+  main window's own panes do.
+- **Final picture** shows the final picture whatever is selected.
+- **Pin** keeps the window on what it shows now while the selection
+  changes.
+
+**Selected row only**, **Selected row and final picture**, and **Before,
+selected row and final picture** set the layout. **Fit**, **Fill** and
+**100%**, a drag, a scroll and a pinch set its own pan and zoom, and the
+main window's zoom keys work there. The tools stay in the main window:
+the second window does not paint, heal or crop.
+
+Both windows draw from one renderer (`psf_studio_render::CanvasId`), so a
+tile is loaded and uploaded once for both, and a frame of one canvas
+keeps the tiles the other asked for. Each canvas has its own targets and
+display transform.
+
+One render thread draws both canvases. On Windows it reads each canvas's
+SDR sRGB frame back and sends it to that window as a GPUI image. Each
+window has one pending frame, which the render thread replaces if GPUI
+has yet to take it.
+
+On macOS the render thread draws a canvas's frame into a
+texture of that canvas, the front, in one submission, and a present
+thread per window copies the front to the window's surface
+(`render/src/present.rs`). Taking a surface's next texture waits for its
+display's refresh, so only that window's present thread waits, and a
+60 Hz display does not slow a 120 Hz one. The render thread draws a
+canvas again once its last frame is presented, or a quarter of a second
+after it drew it when the window is covered and nothing is presented.
+
+wgpu refuses to configure a surface while another thread submits work.
+The render thread and the present threads therefore take turns
+(`GpuTurn`): a thread holds the turn while it submits, a present thread
+holds it while it configures its surface, and nobody holds it while
+waiting for a display.
+
+A surface whose window is covered has no texture. The present thread
+then tries the same front again every 100 ms, so the frame shows as soon
+as the window is uncovered.
+
+On macOS the control socket's `set_second_window` (`studio_set_second_window`)
+opens or closes it and sets what it shows; `capture` with `window`
+`"second"` copies its canvas.
 
 ### The top bar and the tool strip (2026-11-28)
 
@@ -3485,6 +3945,416 @@ Not built:
 - The adjustment math and the heal are still the spike's shader code,
   standing in for Seiza's. Seiza has no exposure, curves or saturation
   step for display samples yet.
+
+## One rule for where a step goes (2026-12-01)
+
+Asked for on 2026-12-01, from processing SNR G132 with a faint planetary
+nebula that BlurXTerminator, run after star removal, shrank as if it were
+a star. The fix wanted was a mask on the input's BlurXTerminator step, which
+inputs do not have. Looking at why turned up a set of related gaps:
+
+- An input's steps take no mask, and an input takes no adjustment.
+- A tool step (Sharpening, Noise reduction, Star removal) can be a layer's
+  or a group's own step, but not a step of the stack between layers, as an
+  adjustment can.
+- Dragging a group's tool onto a member, onto the group's row or into a gap
+  changes what it applies to in three different ways, and the marks do not
+  say which. Nothing but Undo puts it back where it was added.
+- A layer's or group's own adjustment and tool steps have no right-click
+  menu.
+
+### Inputs and Combine differ in when steps run, not in what they hold
+
+An input is linear data, one channel, as stacked. Most of its steps need
+the whole image or take long: tools, deconvolution, background extraction,
+color calibration. Preparing a picture runs them once and keeps the result
+in the store; only the stretch, and in some cases the background's
+strength, are drawn live. Combine is display values after each input's
+stretch, and the compositor draws the whole stack again on every frame,
+with each layer's steps, masks and blends.
+
+A mask is a blend between two images. The compositor makes that blend for
+a layer's steps on every draw; nothing blends an input's prepared result, so
+input steps have none. An adjustment works on display values, which an input
+has only after its stretch; a layer's own steps are the only place for one
+today. Neither is a rule of the model; each is a missing piece.
+
+### Inputs are layers that are not blended
+
+An input and a layer are the same kind of thing: a source with a chain of
+steps. An input's source is a stack; a layer's is an input's result, a
+file, a tool's result, or, for a group, what its members make. A layer adds
+what an input lacks: a color, a blend, an opacity and a place in the stack.
+An input has none of those, and its result is referenced by every layer
+that shows it, as a linked layer shows its source.
+
+Making stars is not special to inputs either. Star removal on an input
+makes a stars input; on a layer or a group it adds a “Stars it took out”
+layer above. Both are a step with two results, the image and the stars,
+built twice today. In the model below there is one kind of node, with a
+source, steps and an optional blend: inputs are the nodes without a blend
+that layers point at, and a step with two results adds a node beside its
+own, wherever it runs. The step rule follows from it, and the input-only and
+layer-only code paths become one. Decided 2026-12-01: normalize the model this
+way, and let any adjustment go anywhere; the tree keeps its sections
+(Inputs, Stars and lines, Layers, Finish), which read well, over the one
+model. What stays apart is when steps run: an
+input starts from linear samples, so its linear steps run when the picture
+is prepared, and a change to it reaches every layer that shows it.
+
+### The rule
+
+Steps are of two kinds, by what they work on:
+
+- **Linear steps** work on linear samples, before the stretch: tools,
+  deconvolution, background extraction, color calibration, continuum
+  subtraction. They run when the picture is prepared.
+- **Display steps** work on display values, after the stretch:
+  adjustments (Exposure, Curves, Saturation, Green reduction), Tone and
+  color, the color mixer and grading, the Tone curve, white balance,
+  unsharp mask. The canvas draws them live.
+
+A tool is a linear step on an input, and a display step anywhere in
+Combine: on a layer or a group it reads what that layer or group shows, as
+it does now, and its result is kept as a late tool's is.
+
+Every step can then sit in each of these places, with an optional mask:
+
+| Place | What it changes | Linear steps | Display steps |
+|---|---|---|---|
+| An input, before its stretch | The input, wherever it is shown | Yes (now) | No |
+| An input, after its stretch | The input, wherever it is shown | No | **New** |
+| A layer | That layer only | Tools (now) | Yes (now) |
+| A group | What its members make together | Tools (now) | Yes (now) |
+| The stack, between layers | Everything beneath it in its group | **New for tools** | Adjustments (now) |
+| The picture, Finish | The whole picture | Tools on top (now) | Yes (now) |
+
+Inputs come in groups too: a color group such as red, green and blue
+together, or the lines, which a group's star removal already runs on, and
+the stars a group's star removal took out (the RGB stars). Asked for on
+2026-12-01: these groups take the same layers a group of layers does,
+adjustments and tools among them, each with a mask: an adjustment or a tool
+in an input group changes what its members make together, before any layer
+shows them, as a group's step does among layers. A group's linear step
+runs when the picture is prepared, as a color group's tools do now; its
+display steps are drawn live.
+
+### Masks on an input's linear steps
+
+A linear step on an input takes the same masks as a layer's step: painted,
+by brightness, or shared. Preparing the picture runs the step as now, then
+mixes its result with the step's input through the mask:
+`result = mix(after, before, mask)`, so where the mask covers, the input
+keeps its pixels from before the step. A tool's kept result is the tool's
+output before the mask, so changing the mask prepares the picture again
+without running the tool. A mask by brightness reads the input's samples
+before the step, on the step's own range. The mask is part of the input's
+steps in the store's key, as a Background extraction's settings are.
+Stars inputs are inputs, so a stars set's tools take masks too.
+
+On the canvas, an input's step row offers the mask brush and the Range
+mask controls, as a layer's step does; the painted strokes are in document
+pixels, which an input's samples share since the stacks are registered to
+the reference. Until the picture is prepared again, the input's pane shows
+the result without the new mask, and its label says the mask is not
+applied yet.
+
+### Display steps on an input
+
+An input's display steps come after its stretch and apply wherever the
+input is shown: the canvas draws them as if each layer showing the input
+had them first among its own steps. They are Stretch-stage steps with the
+input's band, listed after its Stretch steps, so a document keeps one list
+per input in run order. Saturation and the other color steps read the
+layer's color, so on an input they are offered only where they make sense
+for one channel (Exposure, Curves, Tone curve, unsharp mask).
+
+### Tools between layers
+
+A tool step between layers runs on what the layers beneath it, in its
+group, make together, and its result replaces that, as an adjustment
+between layers changes it. Its result is kept as a late tool's is, named by
+the steps beneath it, so a change above it does not run it again and a
+change beneath it does. Seiza's compositor already has `LayerKind::Step` for
+a step in the stack; the scene builds its input from the stack beneath,
+as for a group's tool.
+
+### Moving steps
+
+Every drag shows where the step will go and what it will change:
+
+- A line in a gap: the step becomes a step of the stack there, changing
+  everything beneath it in that group.
+- A lit row: the step becomes that layer's or that group's own.
+- A note beside the pointer says it in words, such as “R stars only” or
+  “every layer beneath, in RGB stars”.
+- A drop that changes nothing, such as a group's own step dropped on its
+  group, is not marked.
+
+A step keeps its place in its new owner's list by where it is dropped, as an
+input's steps now do.
+
+### Choosing what a step applies to (built 2026-12-01)
+
+Asked for on 2026-12-01: "It should be easy to clip to a group, or single
+layer, or the whole stack, at each junction and change the association".
+A layer's own adjustment or tool, an adjustment layer, and a step layer
+such as Tone or a tool layer show **Applies to** in the inspector, with the
+places the step can go from where it is:
+
+- **<layer> only**: the own step of the layer it belongs to, or of the
+  layer beneath it in its group;
+- **All of <group>**: the own step of the group it is in, which changes
+  the group's members blended together;
+- **Beneath it in <group>**: a layer of that group, which changes the
+  members beneath it;
+- **Everything beneath**: a layer of the stack in no group, right above the
+  outermost group it was in.
+
+Every operation is offered all four (`can_be_own`): asked on 2026-12-01,
+"saturation can be dragged into a group in combine, but white balance
+doesn't nest like this - why?". A step that reads more than a pixel, such
+as white balance, Tone or an output stretch, is drawn over its layer or
+its group alone: the scene pushes it inside the group, before the group
+ends, as it wraps a layer with such a step in a group of its own. The step keeps its
+id, settings, mask and opacity; `Document::set_step_scope` makes each move
+from `detach_adjustment` and `attach_adjustment`.
+
+Asked for on 2026-12-01: "Let's fix how we configure adjustments and tools
+to be universal… We never had it on inputs and stars". A step of the
+inputs shows **Applies to** as well, with the same look and the same
+place in the inspector, and the step menu lists every choice but the one
+in use for any step (`studio/app/src/scope.rs`). A step's band holds the
+choice (`InputScope`, `input_scope.rs`):
+
+| Step | One input | Its group | Every input |
+|---|---|---|---|
+| Adjustment (Exposure, Curves…) after the stretch | Yes | Color group, or a group's stars (`rgb@stars`) | Yes, stars and lines too |
+| Tool, Deconvolution | Yes, stars too | Color group or a group's stars: a tool runs on the inputs combined | Yes: on each input alone, stars too |
+| Stretch, Background extraction, others | Their own choice: **Own settings** | No | No |
+
+Decided on 2026-12-01: the stars and lines a tool took out are inputs like
+any other, and differ only in where their samples come from. The stars a
+star removal took out of a color group's inputs are a group of their own,
+named by the group and `@stars`, so a step can apply to all of R, G and B
+stars. An adjustment for every input adds to each input's own adjustments,
+the stars' among them; it does not give way to an input's own one, as a
+shared stretch does.
+
+**Where things are (2026-12-01 refactor).** A new operation is one entry
+in `STEP_OPERATIONS` (`studio/step_defaults.rs`): its name, where a new
+step's settings come from, and what a render does for it; its controls and
+starting settings are asked by name, and tests fail when either is
+missing. What an input's name says, a stack or an input a tool made from
+one, is asked through the `InputName` trait (`studio/input_name.rs`); no
+code reads the `@stars` or `@line` suffix itself. What a step applies to
+is a `StepTarget`, the only such type outside the core crate. Preparing a
+store runs each kind of Linear step in a method of `Run`
+(`channels.rs`). The scene's tests, star planes and masks are
+`scene_tests.rs`, `scene_stars.rs` and `scene_masks.rs`; the inspector's
+step controls, inputs and step panel are `inspect_controls.rs`,
+`inspect_input.rs` and `inspect_step.rs`; the tree draws every step's row
+with `step_row`. A document still keeps a step in three places (a step of the
+inputs, a layer's own step, an adjustment layer), and that is kept on
+purpose. The place is what the step applies to: an adjustment layer's place
+in the stack is the layers beneath it, which no list of steps apart from
+the layers can say. One record does hold every step, a `StepRecord`. The
+one difference is that an adjustment layer keeps its step's switch,
+opacity and mask as the layer's own, so every part that treats layers
+alike (the eye, the masks section, clipping, the brush) treats it as a
+layer. Moving them onto the step would put a special case in each of
+those parts in place of the three that exist. The seam is closed in the
+document instead: `set_step_enabled`, `set_step_opacity` and
+`step_mask_mut` write to whichever keeps them, and `step_as_applied` reads
+the step with the ones in force, so no caller adapts one form to the
+other. The format is unchanged. The Linear fit
+is still PSF Guard's and belongs in Seiza.
+
+The control socket has `step_targets`, `set_step_target` and
+`set_stretch_place`, and `combined` on `set_step` and `add_step`; the MCP
+server has `studio_step_targets`, `studio_set_step_target` and
+`studio_set_stretch_place`.
+
+**Linear combine (2026-12-01).** A picture's inputs are usually stretched
+one by one and then combined. The other order, combining linear inputs and
+stretching the result, needed nothing new to draw: an input with no Stretch
+step that is on stays linear under an Output stretch. Two things make it a
+choice a person can make:
+
+- `Document::set_stretch_after_combining` moves the stretch between the
+  two places for a group of layers that shows a whole group of channel
+  stacks and nothing else (`stacks_combined_by`). After combining, each
+  input's Stretch steps are off and the group has an Output stretch of its
+  own; the other way round, the reverse. Steps are turned off, not
+  removed, so the choice goes back and forth. The group's inspector has
+  it as **Stretch**: **Each input** or **After combining**.
+- A **Linear fit** step (`flow_operations::LINEAR_FIT`, band a group of
+  stacks, no settings) brings each input of the group to the levels of the
+  group's middle input (`fit_reference`: green, or H-alpha). Preparing a
+  store runs it on the reference grid (`LinearStep::LinearFit`), and every
+  input of the group, the reference too, has a state after it.
+  `crate::linear_fit` finds the line by least squares through the means of
+  8 by 8 blocks, then again without the blocks far from it. Fitting the
+  pixels was tried first and dimmed the fitted channel on a real picture
+  (M 27): noise in the channel being fitted flattens a least-squares line.
+  The fit is PSF Guard's own until it has settled; it belongs in Seiza.
+
+Color calibration adjusts after the fit. It measures red, green and blue
+on the stacks, which have their stars, and its gain for a channel is what
+that channel's light becomes, as stacked. A Linear fit multiplied the
+channel's states from its step on by a gain of its own, so
+`RegisteredChannels::scale_channel` multiplies those states by
+calibration's gain over the fit's (`fitted_gains`): the fit's gain is
+taken back out and its offset, which levels the sky, stays. With both on,
+the colors are calibration's. The switch does not add a Linear fit; a
+person adds it from **Step**.
+
+**One way to add, scope and show a step (2026-12-01).** A document keeps a
+step in three forms: a step of the inputs with a band, a layer's own step,
+and an adjustment layer. `StepTarget` (`studio/step_target.rs`) covers all
+three: one input, a group of inputs, every input, one layer or group of
+layers, or the layers beneath. `Document::add_step` puts a new step where
+one of its kind goes; `step_targets` lists where a step can apply, with the
+labels a person reads, and `set_step_target` moves it. PSF Studio's menus,
+**Applies to**, a step dropped on a layer, and the control socket's
+`add_step` and `add_tool` call these, so none of them places a step by its
+own rule. The inspector shows a step with one function (`inspect_step`),
+whichever form holds it.
+
+An input takes every step a layer takes after its stretch
+(`addable_picture_steps`). The scene draws the canvas's own adjustments
+(Exposure, Curves, Saturation, Green reduction) as own adjustments of the
+entry, and every other one through `push_own_step_layer`, which a layer, a
+group of layers, a file layer and an input share: the entry and its steps
+are a group, and each step runs over what is in the group before it.
+
+An adjustment for a group of inputs changes each input on its own unless
+it is set to work on them combined (`StepRecord::combined`, **Works on** in
+the inspector; off for a new step, decided on 2026-12-01 after trying it
+always on). Set so, it is drawn once, on what the group's
+inputs make together, where a group of layers shows them all and nothing
+else (`Document::inputs_shown_together`): the scene pushes it at that
+group's end, before the group's own steps, and leaves it out of each
+member layer. A color step such as Saturation or
+White balance then works on the color image, as a group of layers' own
+step does and as a tool on a group of inputs does. Where no such group of
+layers is drawn (the layers are apart, another layer shares their group,
+or a pane shows one input alone) the adjustment is applied to each input
+on its own, as before. The step's inspector says which applies. The tree
+shows a shadow of such a step under the group of layers it is drawn on
+(`Document::combined_steps_on`, `combined_step_shadows` in the app's
+`tree.rs`): a dimmed row that selects the step under its first input, where
+its settings are. The shadow is the app's alone and is no `Row` of the
+tree.
+
+Linear tools run their passes through one helper (`run_passes` in
+`channels.rs`): one input, a group's inputs combined (`color_image`), and
+stars. The mix through a step's mask is `keep_covered` for all three, and
+a tool on a layer runs its passes through the same `tool_passes`. The
+three branches of `prepare` remain, because what each result is kept
+under, and whether a tool joins a chain in hand, differ by place.
+
+One table says which stacks go together (`STACK_GROUPS` in
+`studio/input_scope.rs`): red, green and blue, and the lines. Nothing else
+names an input to decide what it is grouped with: code asks
+`input_group_members`, `input_group_of` or `nesting_group`. An input a tool
+made from a stack is grouped as its stack is, whatever made it: `rgb@stars`
+is the stars of red, green and blue, and `lines@line` the lines with their
+continuum subtracted. A group of two members is a group; a tool that runs
+on a group's inputs combined repeats the last of two to fill a color
+image.
+
+A Star stretch is a step of the stars it stretches (2026-12-01): its band
+is one stars input, or a group of stars, whose stars it stretches over one
+range so each star keeps its color. Before, the step had no band and
+belonged by rule to the stars of red, green and blue; a document read with
+such a step gives it the band `rgb@stars`. `star_stretch_step` finds the
+step for some stars, an input's own before its group's, and
+`star_stretch_members` the stars a step stretches together. The plane of
+stretched stars reads those inputs and their stars, however many there
+are. **Applies to** on the step chooses one input's stars or the group's;
+it is never for every input.
+
+The tree nests a group's inputs as it nests a group's layers
+(`nesting_group`, `Row::InputGroup`): the group's row, then each input,
+indented. Each input lists every step that runs on it, in the order they
+run, the group's and every input's among them, so position always means
+run order. A shared step is marked with ⇉ in place of ↳ and says what it
+applies to; selecting it under any input selects the one step. An earlier
+build listed a group's steps once, above its inputs, which read as if
+they ran after each input's stretch. A group of one input in the picture
+is not drawn as a group. **Inputs follow their channel cards**, a setting
+of PSF Guard's color previews that Studio only keeps, is no row.
+
+**Add input from a file…** in the Inputs section adds a stack file to a
+picture opened from files (`Studio::add_input_file`): the document gets a
+Channel stack step and a stretch for the file's channel, and the picture
+is prepared again from its files with the new one last, so the reference
+stack stays the same. A one-shot-color stack, a channel the picture
+already has, and a picture whose stacks come from a server are refused
+with the reason.
+
+A tool or a deconvolution runs on stars as on a stack. Preparing a store
+keeps the stars a star removal took out of each channel as a track of
+their own from that step on (`RegisteredChannels::prepare`), and a
+`LinearStep` with `stars` set runs on those tracks: one set alone, or a
+group's combined into one color image. The result is a state of the stars
+channel, kept in the store as a stack's states are, so the canvas draws
+the stars after it; the stars' store key adds their own steps to what they
+were taken from (`channel_keys`). A step on stars placed before the star
+removal that takes them out has nothing to run on and is passed over; a
+new one goes after that removal (`new_tool_step_index`). A tool or a
+deconvolution for every input runs on each stack and on the stars of each,
+one at a time; PSF Guard's settings have no place for it, so it stays
+Studio's own.
+
+Not built: tools on a line with its continuum subtracted, which preparing
+a store makes after the Linear steps, from its input's last state. A tool
+on that input comes before the subtraction.
+
+A tool on a layer reads the layer at full strength, without the layer's
+mask, clipping, opacity or blend (`late_tools::tool_reads`), since they
+decide how the layer joins the picture after the tool. Before, painting the
+mask of a layer with a tool, such as an L layer with NoiseXTerminator, made
+the tool's result out of date at every stroke, and Studio ran the tool
+again after each pause. Results kept before this change are still found for
+a layer with no mask that is not clipped.
+
+A mask stroke on any layer beneath a tool on the picture, or beneath a
+tool layer, does change that tool's input, so automatic runs also wait
+while the mask brush or a gradient is in hand on a row with a mask, or the
+heal or protect tool is (`Studio::editing_by_hand`). The tools run once
+when the tool is put down or another row is selected. Reported on
+2026-12-01 from a server picture: painting an Exposure layer's mask ran
+the picture's tool after every pause.
+
+### The step menu
+
+A right click on any step's row (an input's, a layer's, a group's, the
+stack's, a Finish step) opens a menu with what the step can do where it is:
+turn it off or on, add, edit or remove its mask, move it to its layer, its
+group or the stack, duplicate it, and remove it. The menu lists only the
+places the rule allows for the step's kind.
+
+### What stays different
+
+A change to a linear step prepares the picture again, keeping the tools'
+results; a display step's change is drawn at once. The tree shows the two
+kinds apart under an input: the linear steps, the stretch, then the display
+steps.
+
+### PSF Guard's web page and the server
+
+The control schema carries the new places and masks, the server renders
+them with the shared preparation and scene, and the web page shows an
+input's display steps and step masks as it shows a layer's.
+
+### Order to build
+
+1. Masks on an input's linear steps, in preparation and on the canvas.
+2. The step menu and the drag marks and notes, over the places that exist.
+3. Tools between layers.
+4. Display steps on inputs.
 
 ## Stretches in Studio (2026-11-25)
 
@@ -4147,6 +5017,20 @@ follows and that file's modification time
 and size, stays in the name. So a server's copy of a store and of a
 document gives a result the same name.
 
+A tool on a layer of one channel, an input or the stars taken out of one,
+is named by that channel alone. In place of the store's whole key it holds
+the channel's key from the store's record (`channel_keys`, written by
+`prepare_store`): the channel's stack and its steps, with any channel a
+shared step reads, color calibration and the baked stretches; the stars'
+key stops at their star removal. Of the document, it holds the Linear steps
+that change that channel, whose background strength the canvas applies as
+it draws, and that channel's stretches, not the other inputs'. So a change
+to another input, or a Background extraction after the stars were taken
+out, keeps the result. A store with continuum subtraction records no
+channel keys, and a tool on any layer of it goes by the store's whole key.
+The name made from the whole key (`LateStep::identity_of_whole_store`) is
+read too, so a result made before keeps.
+
 A result under one of the three earlier names
 (`LateStep::identity_before_versions`, `LateStep::identity_with_paths`,
 `LateStep::earlier_identity`) is read only while the two versions are the
@@ -4251,7 +5135,13 @@ on this computer, then the backgrounds and stretches. **Stop** ends the
 tool in hand through the run's cancel signal. A picture opened from files
 or a server whose tools this computer cannot run opens with those tools
 still to run. Color calibration goes through `studio/app/src/calibrate.rs`
-and does not calibrate yet.
+when the store is prepared, with the Color calibration step's settings.
+Those settings are part of what a store was prepared with
+(`calibration_settings`: nothing for the default, so older stores stay
+current): a change marks red, green and blue as not run, and the server
+names the store for them (`planned_key`), so either prepares and
+calibrates the picture again. The step's inspector shows the controls of
+the shared schema (`color_calibration_controls`), as PSF Guard's page does.
 
 In the app:
 
@@ -4286,7 +5176,7 @@ setup, which has that shape. That fixed order is gone.
   on color” step is split into one tool step per tool, in its place and in
   the chain's order. The first keeps the old step's id. PSF Guard's color
   tools, which had no band, take the color group they run on.
-- **Order.** **Move earlier** and **Move later** on a tool, a
+- **Order.** **Move up** and **Move down** on a tool, a
   deconvolution or a background extraction move it past the step before or
   after it in the input's list. A step shared by every input, such as
   Background extraction, moves for every input. A new tool goes after the
@@ -4521,6 +5411,43 @@ picture.
   of them.
 
 #### A stretch of their own, and star reduction (2026-11-27)
+
+**Stars in the headroom (2026-12-01).** In an HDR picture the Star stretch
+has two more settings, `headroom_from` and `headroom_amount`
+(`star_hdr`). The star curve is Seiza's RGB star stretch, which is
+PixInsight's histogram transformation with its midtones at
+`1 / (1 + 3^amount)`. A star the curve draws brighter than Headroom from
+(0.1 to 0.95, the picture's Knee until set) takes more light: its light on
+the extended sRGB curve is multiplied by `2^(stops · s)`, with `stops`
+Headroom amount times the picture's headroom and `s` rising smoothly from 0
+at Headroom from to 1 a quarter of the brightness range above it
+(`star_curve`). The value and slope stay continuous at the start, and a
+value above the peak is held there. A first version continued the curve
+along Seiza's `HdrTail` to the peak at the brightest star; on M 27 that
+took almost no star above white, since one bright star set the scale and
+typical stars sit near 0.5 at a Star stretch of 5. Headroom amount is 0
+until set, so a picture made before keeps its stars at white. The plane of
+stretched stars carries both in its key (`DerivedKind::StretchedStars::hdr`)
+and its scale is the peak.
+
+**Headroom outside HDR (2026-12-02).** The user asked for the same
+vibrant star color in an SDR picture: "we also want to allow vibrant color
+in stars like blues by giving them headroom". The two settings now show
+under **Headroom** in any picture. An SDR picture has no headroom of its
+own, so its stars rise by Headroom amount times `DEFAULT_HEADROOM` (2
+stops), exactly as in an HDR picture, and the plane then brings them back
+under white (`DerivedKind::StretchedStars::under_white`): the brightest of
+a pixel's stretched channels follows `seiza_compose::roll_off::RollOff`
+from Headroom from, and the pixel's other channels are scaled by the same
+factor. The star curve alone draws a bright star's channels all near
+white. With the headroom each channel rises by its own brightness, so they
+are further apart above white, and the scaling keeps that difference. The
+plane's scale is 1 and nothing in it reaches white.
+
+This is done in the plane and not left to the picture's **Above white**
+roll-off, because a stars layer that blends with Screen is held to the
+picture's peak when it is blended. With Headroom amount above 0 the plane
+holds the stretched stars, so the curve is not drawn live.
 
 A stars input can have a stretch of its own: in the stars input's
 inspector, **Stretch on their own** copies its input's Stretch step for

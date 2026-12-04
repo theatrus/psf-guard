@@ -105,9 +105,12 @@ impl Server {
         serde_json::from_value(body["data"].clone()).context("reading the server's reply")
     }
 
-    /// A target's name and its current channel stacks, one per channel, in
-    /// the server's order. A channel with several current stacks is
-    /// refused: the caller must say which stack it means.
+    /// A target's name and its current channel stacks: every stack of
+    /// every channel. The first stack of each channel comes first, in the
+    /// server's order of the channels, and the further stacks of a channel
+    /// after them, as PSF Studio orders them for a new picture. Of several
+    /// stacks of a channel, the one with the most integrated exposure is
+    /// first, then the one with the most frames, then the first listed.
     pub async fn channel_stacks(
         &self,
         project_id: i32,
@@ -153,20 +156,39 @@ impl Server {
         let stacks = stacks
             .into_iter()
             .filter(|stack| !stack.wbpp || !own_roles.contains(&stack.role));
-        let mut one_each: Vec<StackColorSource> = Vec::new();
+        let preference = |stack: &StackColorSource| {
+            let exposure = stack
+                .total_exposure_seconds
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+                .map_or(0, |seconds| (seconds * 1000.0) as u64);
+            std::cmp::Reverse((exposure, stack.accepted_frames))
+        };
+        let mut by_role: Vec<Vec<StackColorSource>> = Vec::new();
         for stack in stacks {
-            if one_each.iter().any(|kept| kept.role == stack.role) {
-                bail!(
-                    "target {target_id} has more than one current {} stack; choosing between them is not built yet",
-                    stack.filter_name
-                );
+            match by_role
+                .iter_mut()
+                .find(|of_role| of_role[0].role == stack.role)
+            {
+                Some(of_role) => of_role.push(stack),
+                None => by_role.push(vec![stack]),
             }
-            one_each.push(stack);
+        }
+        for of_role in &mut by_role {
+            of_role.sort_by_key(preference);
+        }
+        let most = by_role.iter().map(Vec::len).max().unwrap_or(0);
+        let mut ordered: Vec<StackColorSource> = Vec::new();
+        for number in 0..most {
+            for of_role in &by_role {
+                if let Some(stack) = of_role.get(number) {
+                    ordered.push(stack.clone());
+                }
+            }
         }
         let name = target["target_name"]
             .as_str()
             .map_or_else(|| format!("Target {target_id}"), str::to_string);
-        Ok((name, one_each))
+        Ok((name, ordered))
     }
 
     /// Downloads a channel stack's FITS to `path`, a piece at a time.

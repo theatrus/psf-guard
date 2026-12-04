@@ -581,6 +581,8 @@ export interface StudioRangeMask {
   /** Null selects up to the brightest. */
   to: number | null;
   softness: number;
+  /** The brightest value From and To take: 1 for an SDR picture, above 1 for an HDR one. */
+  peak: number;
 }
 
 /** What a person can set on a row of a picture's tree on the web. */
@@ -2057,6 +2059,36 @@ export interface StackColorCalibration {
   neutralize_background: boolean;
   /** The star color rendered white: the Sun's, or a Gaia BP-RP color. */
   white_reference: 'solar' | { bp_rp: number };
+  /** The LRGB filters the channels were taken through. With a set, each
+   *  star's colors are predicted through the filters and the sensor. */
+  filters?: 'none' | 'chroma' | 'antlia' | 'astronomik' | 'baader' | 'chroma_sloan';
+  /** The camera's sensor, for the filters' calibration: `auto` finds it
+   *  from the camera the reference frame names. */
+  sensor?:
+    | 'auto'
+    | 'sony_imx571'
+    | 'sony_imx455'
+    | 'sony_imx585'
+    | 'sony_imx533'
+    | 'sony_imx571_color'
+    | 'sony_imx455_color'
+    | 'sony_imx585_color'
+    | 'sony_imx533_color'
+    | 'sony_imx294_color';
+  /** The narrowband filters the lines were taken through; unset, the LRGB
+   *  filters' maker's. */
+  narrowband_filters?:
+    | 'chroma_3nm'
+    | 'chroma_5nm'
+    | 'chroma_8nm'
+    | 'antlia_3nm_pro'
+    | 'antlia_4_5nm_edge'
+    | 'astronomik_maxfr_6nm'
+    | 'astronomik_maxfr_12nm'
+    | 'baader_ultra_3_5nm'
+    | 'baader_cmos_6_5nm';
+  /** Calibrate H-alpha, OIII and SII too, in PSF Studio. Off by default. */
+  narrowband?: boolean;
 }
 
 export type StackColorCalibrationSkipReason =
@@ -2091,6 +2123,17 @@ export type StackColorCalibrationOutcome =
       /** The channels had stretches of their own, applied one by one after
        *  calibration, which undoes most of the balance. */
       stretched_separately?: boolean;
+      /** `spectral` when the filters' and sensor's curves predicted the
+       *  stars' colors; absent when the stars' colors were fitted. */
+      model?: 'photometric' | 'spectral';
+      /** The gains were measured on the stacks as loaded, because a star
+       *  removal ran on the channels first. */
+      measured_before_star_removal?: boolean;
+      /** Why the chosen filters' curves were not used. */
+      without_curves?: string;
+      /** Measured stars whose fetched Gaia XP spectra predicted their
+       *  colors, rather than black bodies. */
+      stars_with_spectra?: number;
     }
   | { status: 'skipped'; reason: StackColorCalibrationSkipReason; detail: string };
 
@@ -2427,6 +2470,7 @@ export interface AstrometryCapabilities {
     transients: AstrometryResourceCapability;
     minor_bodies: AstrometryResourceCapability;
     gaia_photometry?: AstrometryResourceCapability;
+    gaia_spectra?: AstrometryResourceCapability;
   };
   features: {
     object_association: boolean;
@@ -2456,7 +2500,8 @@ export type CatalogInstallPreset =
   | 'solver_gaia'
   | 'blind_deep'
   | 'blind_deep_gaia20'
-  | 'gaia_photometry';
+  | 'gaia_photometry'
+  | 'gaia_spectra';
 
 export interface CatalogInstallProgress {
   running: boolean;

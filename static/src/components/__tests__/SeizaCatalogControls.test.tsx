@@ -99,7 +99,11 @@ describe('SeizaCatalogControls', () => {
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '50');
   });
 
-  function capabilities(gaia: Record<string, unknown>, ready: boolean) {
+  function capabilities(
+    gaia: Record<string, unknown>,
+    ready: boolean,
+    spectra?: Record<string, unknown>,
+  ) {
     return HttpResponse.json({
       success: true,
       data: {
@@ -113,6 +117,7 @@ describe('SeizaCatalogControls', () => {
           transients: { name: 'transients', status: 'available' },
           minor_bodies: { name: 'minor_bodies', status: 'available' },
           gaia_photometry: gaia,
+          ...(spectra ? { gaia_spectra: spectra } : {}),
         },
         features: {
           object_association: true,
@@ -184,6 +189,56 @@ describe('SeizaCatalogControls', () => {
     expect(await screen.findByText('✓ Color calibration')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Gaia colors' })).toHaveTextContent('Installed · 476 MiB');
     expect(screen.getByRole('button', { name: 'Update Gaia colors' })).toBeEnabled();
+  });
+
+  it('installs Gaia spectra on their own, beside Gaia colors', async () => {
+    let requestedPreset = '';
+    server.use(
+      http.get('/api/astrometry/capabilities', () =>
+        capabilities(
+          { name: 'gaia_photometry', status: 'available', size_bytes: 476 * 1024 * 1024 },
+          true,
+          { name: 'gaia_spectra', status: 'missing' },
+        )
+      ),
+      http.post('/api/astrometry/catalogs/install', async ({ request }) => {
+        requestedPreset = ((await request.json()) as { preset: string }).preset;
+        return HttpResponse.json({
+          success: true,
+          data: {
+            started: true,
+            progress: {
+              running: true, phase: 'downloading', message: 'Downloading stars-gaia-spectra.bin…',
+              preset: 'gaia_spectra', files_completed: 0, files_total: 1,
+              bytes_completed: 100, bytes_total: 716,
+            },
+          },
+          error: null,
+          status: 'ready',
+        });
+      })
+    );
+    const user = userEvent.setup();
+    render(<SeizaCatalogControls />, { wrapper: wrapper() });
+    const item = await screen.findByRole('region', { name: 'Gaia spectra' });
+    expect(item).toHaveTextContent('Not installed');
+    await user.click(screen.getByRole('button', { name: 'Install Gaia spectra' }));
+    expect(requestedPreset).toBe('gaia_spectra');
+    expect(await screen.findByText('Downloading stars-gaia-spectra.bin…')).toBeInTheDocument();
+    expect(item).toHaveTextContent('Installing…');
+    // Gaia colors are installed, and not the item being installed.
+    expect(screen.getByRole('region', { name: 'Gaia colors' })).toHaveTextContent('Installed · 476 MiB');
+  });
+
+  it('lists no Gaia spectra for a server that does not report them', async () => {
+    server.use(
+      http.get('/api/astrometry/capabilities', () =>
+        capabilities({ name: 'gaia_photometry', status: 'available' }, true)
+      )
+    );
+    render(<SeizaCatalogControls />, { wrapper: wrapper() });
+    expect(await screen.findByRole('region', { name: 'Gaia colors' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Gaia spectra' })).not.toBeInTheDocument();
   });
 
   it('sends a person looking for the noise model to Processing tools', async () => {

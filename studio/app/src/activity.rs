@@ -39,12 +39,13 @@ fn tiles(count: u32) -> String {
 /// histogram's sampling, the loupe and the preview. A tile two of them wait
 /// for is counted for each.
 fn tiles_loading(stats: &psf_studio_render::FrameStats) -> Vec<String> {
-    let [picture, histogram, loupe] = stats.tiles_loading_for_samplings;
+    let [picture, histogram, loupe, range] = stats.tiles_loading_for_samplings;
     let mut lines: Vec<String> = [
         (stats.tiles_loading_for_view, "for the canvas"),
         (picture, "to sample the picture"),
         (histogram, "for the histogram"),
         (loupe, "for the loupe"),
+        (range, "to measure a Pixel math layer"),
         (stats.tiles_loading_for_preview, "for a preview"),
     ]
     .into_iter()
@@ -142,7 +143,38 @@ fn sampling_failure_words(picture: Option<&str>, histogram: Option<&str>) -> Vec
     words
 }
 
+/// How long work is under way before the activity mark says so
+/// ([`Studio::busy_shown`]).
+const BUSY_SHOWN_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
 impl Studio {
+    /// A mark of what the window shows that changes with no one touching
+    /// it: the work under way and how far it has got, the lines about
+    /// saving and the server, what failed, and the canvas's readout. The
+    /// tick has the window drawn again when the mark changes. Anything a
+    /// person does asks for a redraw itself.
+    pub(super) fn shown_mark(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut mark = std::collections::hash_map::DefaultHasher::new();
+        self.busy_shown().hash(&mut mark);
+        // Progress to a thousandth, and the time shown in whole seconds.
+        if let Some((what, share, elapsed)) = self.run_progress() {
+            what.hash(&mut mark);
+            share.map(|share| (share * 1000.0) as i64).hash(&mut mark);
+            elapsed.as_secs().hash(&mut mark);
+        }
+        self.server_save_line().hash(&mut mark);
+        self.newer_revision_line().hash(&mut mark);
+        self.sampling_failures().len().hash(&mut mark);
+        // The canvas's readout counts frames as they are drawn, so it is
+        // watched only while its section is open to show it.
+        if self.toggled.contains("readout") {
+            self.readout().hash(&mut mark);
+        }
+        self.status_line().hash(&mut mark);
+        mark.finish()
+    }
+
     /// What Studio is still doing before the canvas shows the document as
     /// it is: empty when it is idle.
     pub(super) fn busy(&self) -> Vec<String> {
@@ -196,18 +228,21 @@ impl Studio {
         for task in &self.derive_tasks {
             busy.push(task.describe().to_string());
         }
+        if let Some(task) = &self.range_task {
+            let share = task.progress.load(std::sync::atomic::Ordering::Relaxed) / 10;
+            busy.push(format!(
+                "measuring a Pixel math layer over the whole picture to rescale it: {share}%"
+            ));
+        }
         // A plane a scene reads that no task has started yet.
-        let waiting = self.canvas.read(|shared| {
-            shared
-                .canvas
-                .scenes
-                .iter()
-                .flat_map(|scene| scene.missing_planes())
-                .filter(|key| self.derived.iter().all(|plane| plane.key != *key))
-                // A plane that failed is not worked out again.
-                .filter(|key| !self.derive_failed(key))
-                .count()
-        });
+        let waiting = self
+            .scene_planes()
+            .missing
+            .iter()
+            .filter(|key| self.derived.iter().all(|plane| plane.key != **key))
+            // A plane that failed is not worked out again.
+            .filter(|key| !self.derive_failed(key))
+            .count();
         if self.derive_tasks.is_empty() && waiting > 0 {
             busy.push(format!("{waiting} planes to work out"));
         }
@@ -330,8 +365,31 @@ impl Studio {
 
     /// The activity mark: lit while Studio is still working toward what
     /// the document asks for.
-    pub(super) fn activity_mark(&self) -> AnyElement {
+    /// The work under way that has lasted long enough to say so: the work
+    /// [`Self::busy`] lists, once some has been under way for a third of a
+    /// second. One frame drawn, as each move of the loupe asks for, is
+    /// over in a hundredth of a second, and a mark that came on for each
+    /// one flickered.
+    pub(super) fn busy_shown(&self) -> Vec<String> {
         let busy = self.busy();
+        if busy.is_empty() {
+            self.busy_since.set(None);
+            return busy;
+        }
+        let since = self.busy_since.get().unwrap_or_else(|| {
+            let now = std::time::Instant::now();
+            self.busy_since.set(Some(now));
+            now
+        });
+        if since.elapsed() >= BUSY_SHOWN_AFTER {
+            busy
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(super) fn activity_mark(&self) -> AnyElement {
+        let busy = self.busy_shown();
         let failures = self.sampling_failures();
         if busy.is_empty() && !failures.is_empty() {
             Self::bar_mark(
@@ -368,38 +426,129 @@ impl Studio {
 
     /// The save mark: where the server copy of the picture stands. `None`
     /// for a picture that is on no server.
-    pub(super) fn save_mark(&self) -> Option<AnyElement> {
+    pub(super) fn save_mark(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let line = self.server_save_line()?;
         let state = self.server_save.state.as_ref()?;
-        Some(match state {
-            SaveState::Saved => {
-                Self::bar_mark("save-state", icons::CLOUD_SAVED, QUIET, None, "Saved", line)
-            }
-            SaveState::Saving => Self::bar_mark(
-                "save-state",
-                icons::CLOUD_SAVING,
-                TEXT,
-                None,
-                "Saving",
-                line,
-            ),
-            SaveState::LocalOnly(_) => Self::bar_mark(
-                "save-state",
+        let (drawing, color, ground, name) = match state {
+            SaveState::Saved => (icons::CLOUD_SAVED, QUIET, None, "Saved"),
+            SaveState::Saving => (icons::CLOUD_SAVING, TEXT, None, "Saving"),
+            SaveState::LocalOnly(_) => (
                 icons::CLOUD_OFF,
                 TEXT,
                 Some(WARNING),
                 "Not saved to the server",
-                line,
             ),
-            SaveState::Conflict(_) => Self::bar_mark(
-                "save-state",
+            SaveState::Conflict(_) => (
                 icons::CLOUD_OFF,
                 TEXT,
                 Some(WARNING),
                 "Saved from another computer",
-                line,
             ),
-        })
+        };
+        // A conflict has its own buttons in the bar; the menu is for a
+        // picture that saves to its server.
+        if self.server_save.conflict() {
+            return Some(Self::bar_mark(
+                "save-state",
+                drawing,
+                color,
+                ground,
+                name,
+                line,
+            ));
+        }
+        Some(
+            div()
+                .id("save-state")
+                .flex_none()
+                .w(px(26.0))
+                .h(px(26.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_sm()
+                .cursor_pointer()
+                .role(gpui::Role::Button)
+                .aria_label(format!("{name}: {line}. Opens the save menu."))
+                .when_some(ground, |mark, ground| mark.bg(rgb(ground)))
+                .hover(|mark| mark.bg(rgb(CONTROL)))
+                .child(icon(drawing, color).size(px(16.0)))
+                .tooltip(tip(name, format!("{line}. Click for Save as a variant.")))
+                .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+                    this.save_menu = Some(event.position());
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The menu a click on the save mark opens, under the pointer: what
+    /// else can be done with the picture's copy on its server. A press
+    /// anywhere else, or Escape, closes it.
+    pub(super) fn save_menu_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let at = self.save_menu?;
+        let menu = div()
+            .id("save-menu")
+            .absolute()
+            .left(at.x)
+            .top(at.y + px(10.0))
+            .min_w(px(160.0))
+            .flex()
+            .flex_col()
+            .p_1()
+            .rounded_md()
+            .bg(rgb(PANE))
+            .border_1()
+            .border_color(rgb(CONTROL))
+            .shadow_lg()
+            .role(gpui::Role::Menu)
+            .aria_label("Save menu")
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id("server-variant")
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .whitespace_nowrap()
+                    .role(gpui::Role::MenuItem)
+                    .hover(|item| item.bg(rgb(super::panes::SELECTED)))
+                    .child("Save as a variant")
+                    .tooltip(tip(
+                        "Save as a variant",
+                        "Saves this picture as a new document in PSF Guard, on the same target, named as a variant of this one. The original document stays on the server as last saved. PSF Studio continues with the variant, and saves unsaved edits to the variant only.",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.save_menu = None;
+                        if let Err(why) = this.save_as_variant() {
+                            this.say(&why);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            );
+        Some(
+            // Over everything: a press anywhere but the menu closes it.
+            div()
+                .id("save-menu-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.save_menu = None;
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(menu)
+                .into_any_element(),
+        )
     }
 
     /// Notes that a picture has just opened: the canvas shows that it is
@@ -464,7 +613,7 @@ mod tests {
         assert!(tiles_loading(&FrameStats::default()).is_empty());
         let stats = FrameStats {
             tiles_loading_for_view: 1,
-            tiles_loading_for_samplings: [0, 7, 0],
+            tiles_loading_for_samplings: [0, 7, 0, 0],
             tiles_in_flight: 5,
             ..Default::default()
         };

@@ -62,7 +62,7 @@ use crate::server::state::AppState;
 pub(crate) use psf_studio_core::color::classify_filter;
 pub use psf_studio_core::color::{StackBackgroundExtraction, StackColorRole};
 
-const STACK_COLOR_CACHE_VERSION: u32 = 17;
+const STACK_COLOR_CACHE_VERSION: u32 = 18;
 const COLOR_INPUT_CACHE_VERSION: u32 = 4;
 /// Where a build's deconvolution and RC-Astro tools run, and how. 1: on each
 /// channel's own stack, before background extraction and registration, in
@@ -625,6 +625,29 @@ struct CachedColorInputs {
     resolved_deconvolutions: BTreeMap<StackColorRole, super::stretch::StackDeconvolutionResult>,
     #[serde(default)]
     resolved_rc_astro: BTreeMap<StackColorRole, StackColorRcAstroResult>,
+    /// Each channel's span, white less black, that normalized it: what
+    /// carries gains measured on a stack as loaded to the normalized
+    /// channel. Empty in a record from before PSF Guard kept it.
+    #[serde(default)]
+    normalized_spans: BTreeMap<StackColorRole, f32>,
+}
+
+impl CachedColorInputs {
+    /// Whether the record can calibrate its red, green and blue when a
+    /// star removal emptied any of them: it then needs their spans.
+    fn can_calibrate(&self) -> bool {
+        !stars_removed_from_rgb(&self.resolved_rc_astro)
+            || RGB_ROLES
+                .iter()
+                .all(|role| self.normalized_spans.contains_key(role))
+    }
+}
+
+/// Whether a star removal ran on red, green or blue before calibration.
+fn stars_removed_from_rgb(resolved: &BTreeMap<StackColorRole, StackColorRcAstroResult>) -> bool {
+    resolved
+        .iter()
+        .any(|(role, rc_astro)| RGB_ROLES.contains(role) && rc_astro.result.removed_stars())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2213,12 +2236,23 @@ fn plan_color_calibration(
             })
             .and_then(|analysis| analysis.solution)
     };
+    // An automatic sensor is the reference frame's camera's.
+    let settings = if settings.sensor == psf_studio_core::calibration::CalibrationSensor::Auto {
+        settings.for_camera(
+            reference_image_id
+                .and_then(|image_id| reference_camera(ctx, image_id))
+                .as_deref(),
+        )
+    } else {
+        settings
+    };
     let mut plan = color_calibration::plan(
         settings,
         reference_image_id,
         reference.and_then(|source| source.sky_orientation.as_ref()),
         solution.as_ref(),
         astrometry.gaia_photometry_signature(),
+        &astrometry.catalog_source(),
     );
     if mosaic && solution.is_none() && plan.basis.catalog.is_some() {
         plan.basis.mosaic_retry_fingerprint = Some(astrometry.solve_retry_fingerprint());
@@ -2233,6 +2267,38 @@ fn plan_color_calibration(
         skip.detail = format!("The mosaic canvas could not be plate solved: {error}");
     }
     plan
+}
+
+/// The camera a frame's FITS file names, read once per frame: the plan is
+/// made again each time a card checks whether it is out of date.
+pub(super) fn reference_camera(
+    ctx: &crate::server::database_context::DatabaseContext,
+    image_id: i32,
+) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    /// Each frame's camera, by database and frame.
+    type Cameras = HashMap<(String, i32), Option<String>>;
+    static CAMERAS: LazyLock<Mutex<Cameras>> = LazyLock::new(Default::default);
+    let key = (ctx.id.clone(), image_id);
+    if let Some(known) = CAMERAS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+    {
+        return known.clone();
+    }
+    let camera = crate::server::handlers::resolve_image_meta(ctx, image_id)
+        .ok()
+        .and_then(|(image, file, target)| {
+            crate::server::handlers::find_fits_file(ctx, &image, &target, &file).ok()
+        })
+        .and_then(|path| crate::image_analysis::FitsImage::extract_camera_model(&path));
+    CAMERAS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key, camera.clone());
+    camera
 }
 
 /// Everything a color job's pixels depend on: its cache identity.
@@ -2282,6 +2348,18 @@ fn color_job_id(identity: &ColorJobIdentity<'_>) -> Result<String, AppError> {
         hasher.update(b"channel-tools");
         hasher.update(COLOR_CHANNEL_TOOLS_VERSION.to_le_bytes());
         hasher.update(input_id.as_bytes());
+    }
+    // A build whose red, green or blue loses its stars before calibration
+    // measures its gains on the stacks as loaded, since this version.
+    if identity.color_calibration_basis.is_some()
+        && request.processing.as_ref().is_some_and(|processing| {
+            processing
+                .input_rc_astro
+                .iter()
+                .any(|(role, chain)| RGB_ROLES.contains(role) && chain.removes_stars())
+        })
+    {
+        hasher.update(b"calibrated-before-star-removal-v1");
     }
     if let Some(id) = identity.color_rc_astro_id {
         hasher.update(b"color-rc-astro");
@@ -3729,7 +3807,13 @@ fn compose_color(
             &job.input_rc_astro_ids,
         )
         .filter(|(manifest, _)| job.combination.is_none() || manifest.raw_linear)
+        // A record without the spans a calibration needs is prepared again.
+        .filter(|(manifest, _)| color_calibration.is_none() || manifest.can_calibrate())
     });
+    let mut normalized_spans = cached_inputs
+        .as_ref()
+        .map(|(manifest, _)| manifest.normalized_spans.clone())
+        .unwrap_or_default();
     let reused_inputs = cached_inputs.is_some();
     let (
         mut reference,
@@ -4100,12 +4184,7 @@ fn compose_color(
         let mut calibration: Option<StackColorCalibrationOutcome> = None;
         let mut deferred_stages: Option<Vec<super::stretch::StackStretchRequest>> = None;
         let mut rgb_stars = None;
-        let open_catalog = || {
-            state
-                .astrometry
-                .gaia_photometry_catalog()
-                .map(|(catalog, _)| catalog)
-        };
+        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry);
         let mut images = BTreeMap::new();
         images.insert(reference_role, reference_image);
         if reused_inputs {
@@ -4207,7 +4286,8 @@ fn compose_color(
                     let image = images.remove(&source.role).ok_or_else(|| {
                         format!("{} registered image is missing", source.role.label())
                     })?;
-                    let normalized = super::stretch::normalize_linear_image(&image)?.0;
+                    let (normalized, range) = super::stretch::normalize_linear_image(&image)?;
+                    normalized_spans.insert(source.role, range.white - range.black);
                     images.insert(source.role, normalized);
                     progress.advance(StackColorProgressPhase::NormalizingInputs, 1);
                 }
@@ -4223,6 +4303,7 @@ fn compose_color(
                         background_protection_fallbacks: background_protection_fallbacks.clone(),
                         resolved_deconvolutions: resolved_deconvolutions.clone(),
                         resolved_rc_astro: resolved_rc_astro.clone(),
+                        normalized_spans: normalized_spans.clone(),
                     };
                     store_cached_color_inputs(
                         stack_root,
@@ -4331,26 +4412,50 @@ fn compose_color(
                     shared_input_stages(processing, &composed_roles(job.kind, job.palette))
                 })
             };
-            // LRGB, and channels with stretches of their own, are
-            // calibrated now, before luminance joins or anything stretches.
+            // A star removal on red, green or blue left too few stars to
+            // measure: the gains are measured on the stacks as loaded.
+            let stars_removed = stars_removed_from_rgb(&resolved_rc_astro);
+            // LRGB, channels with stretches of their own, and channels a star
+            // removal emptied are calibrated now, before luminance joins or
+            // anything stretches.
             if let Some((plan, placement)) = ready
                 && (job.kind == StackColorKind::Lrgb
                     || deferred_stages.is_none()
+                    || stars_removed
                     || job.combination == Some(emission::CombinedColorRecipe::Emission))
             {
                 progress.begin(
                     StackColorProgressPhase::CalibratingColor,
-                    "Calibrating color against Gaia",
+                    if stars_removed {
+                        "Calibrating color against Gaia on the stacks before star removal"
+                    } else {
+                        "Calibrating color against Gaia"
+                    },
                     None,
                     None,
                 );
-                calibration = Some(calibrate_registered_channels(
-                    placement,
-                    &plan.settings,
-                    &mut images,
-                    clipped.as_ref(),
-                    &open_catalog,
-                ));
+                calibration = Some(if stars_removed {
+                    calibrate_before_star_removal(
+                        stack_root,
+                        &job.sources,
+                        reference_role,
+                        &registered_transforms,
+                        &normalized_spans,
+                        &gpu,
+                        placement,
+                        &plan.settings,
+                        &mut images,
+                        &open_catalog,
+                    )
+                } else {
+                    calibrate_registered_channels(
+                        placement,
+                        &plan.settings,
+                        &mut images,
+                        clipped.as_ref(),
+                        &open_catalog,
+                    )
+                });
             }
             // Calibrated channels stretched one by one keep little of the
             // balance; the card says so.
@@ -4882,7 +4987,7 @@ const RGB_ROLES: [StackColorRole; 3] = [
 ];
 
 /// The Gaia photometry catalog Seiza reads, or why it cannot.
-type OpenCatalog<'a> = &'a dyn Fn() -> Result<Arc<seiza::catalog::PhotometryCatalog>, String>;
+type OpenCatalog<'a> = &'a dyn Fn() -> Result<color_calibration::OpenedGaia, String>;
 
 /// Calibrate the registered R, G and B channels in place, on the grid every
 /// channel is registered to, before anything stretches them: for LRGB,
@@ -4935,7 +5040,7 @@ fn calibrate_registered_channels(
     let outcome = color_calibration::calibrate_channels(
         [&mut red, &mut green, &mut blue],
         &wcs,
-        &catalog,
+        catalog.catalogs(),
         settings,
         clipped,
     );
@@ -4943,6 +5048,135 @@ fn calibrate_registered_channels(
     images.insert(StackColorRole::Green, green);
     images.insert(StackColorRole::Blue, blue);
     outcome
+}
+
+/// Calibrate the registered, normalized R, G and B channels in `images`,
+/// which a star removal has emptied of stars, with gains measured on their
+/// stacks as loaded: each stack is read again, put on the reference's grid
+/// with its registration, and calibrated there. A gain on a stack as loaded
+/// times the channel's normalization span is its gain on the normalized
+/// channel, so the processed channels get the same balance. The sky is then
+/// levelled on the processed channels, when the settings ask.
+#[allow(clippy::too_many_arguments)]
+fn calibrate_before_star_removal(
+    stack_root: &FsPath,
+    sources: &[StackColorSource],
+    reference_role: StackColorRole,
+    registered_transforms: &BTreeMap<StackColorRole, seiza_stacking::SimilarityTransform>,
+    normalized_spans: &BTreeMap<StackColorRole, f32>,
+    gpu: &seiza_stacking::GpuOptions,
+    placement: &color_calibration::StarPlacement,
+    settings: &StackColorCalibration,
+    images: &mut BTreeMap<StackColorRole, LinearImage>,
+    open_catalog: OpenCatalog<'_>,
+) -> StackColorCalibrationOutcome {
+    use color_calibration::StackColorCalibrationSkipReason as Reason;
+    let failed = |detail: String| StackColorCalibrationOutcome::skipped(Reason::Failed, detail);
+    let Some((width, height)) = images
+        .get(&reference_role)
+        .map(|image| (image.width, image.height))
+    else {
+        return failed("the reference channel is missing".into());
+    };
+    let mut stacks = BTreeMap::new();
+    for role in RGB_ROLES {
+        let Some(source) = sources.iter().find(|source| source.role == role) else {
+            return failed(format!("{} is not an input", role.label()));
+        };
+        let frame = match load_source_frame(stack_root, source) {
+            Ok(frame) => frame,
+            Err(error) => return failed(error),
+        };
+        let image = if role == reference_role {
+            frame.image
+        } else {
+            let Some(transform) = registered_transforms.get(&role) else {
+                return failed(format!("{} was not registered", role.label()));
+            };
+            match resample_to_reference_with_gpu(&frame.image, width, height, *transform, gpu) {
+                Ok(image) => image,
+                Err(error) => {
+                    return failed(format!("{} could not be aligned: {error}", role.label()))
+                }
+            }
+        };
+        stacks.insert(role, image);
+    }
+    // Gains alone on the stacks: their skies are not the processed
+    // channels' skies.
+    let gains_only = StackColorCalibration {
+        neutralize_background: false,
+        ..*settings
+    };
+    let outcome =
+        calibrate_registered_channels(placement, &gains_only, &mut stacks, None, open_catalog);
+    let StackColorCalibrationOutcome::Calibrated(mut report) = outcome else {
+        return outcome;
+    };
+    let span = |role| normalized_spans.get(&role).copied().unwrap_or(f32::NAN);
+    let mut gains = [0.0f32; 3];
+    for (index, role) in RGB_ROLES.into_iter().enumerate() {
+        gains[index] = report.gains[index] * span(role);
+    }
+    let green = gains[1];
+    if !gains
+        .iter()
+        .all(|gain| gain.is_finite() && *gain > 0.0 && green > 0.0)
+    {
+        return failed(format!(
+            "the gains could not be carried to the processed channels: {gains:?}"
+        ));
+    }
+    let gains = gains.map(|gain| gain / green);
+    for (index, role) in RGB_ROLES.into_iter().enumerate() {
+        if let Some(image) = images.get_mut(&role) {
+            for sample in image.data.iter_mut().filter(|sample| sample.is_finite()) {
+                *sample *= gains[index];
+            }
+        }
+    }
+    let background = RGB_ROLES.map(|role| images.get(&role).map_or(0.0, sky_median));
+    let offsets = if settings.neutralize_background {
+        [
+            background[1] - background[0],
+            0.0,
+            background[1] - background[2],
+        ]
+    } else {
+        [0.0; 3]
+    };
+    for (index, role) in RGB_ROLES.into_iter().enumerate() {
+        if offsets[index] != 0.0
+            && let Some(image) = images.get_mut(&role)
+        {
+            for sample in image.data.iter_mut().filter(|sample| sample.is_finite()) {
+                *sample += offsets[index];
+            }
+        }
+    }
+    report.gains = gains;
+    report.offsets = offsets;
+    report.background = background;
+    report.measured_before_star_removal = true;
+    StackColorCalibrationOutcome::Calibrated(report)
+}
+
+/// The median of a mono channel's finite samples, from up to 200 000 of
+/// them evenly spaced.
+fn sky_median(image: &LinearImage) -> f32 {
+    let step = (image.data.len() / 200_000).max(1);
+    let mut samples: Vec<f32> = image
+        .data
+        .iter()
+        .step_by(step)
+        .copied()
+        .filter(|sample| sample.is_finite())
+        .collect();
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let middle = samples.len() / 2;
+    *samples.select_nth_unstable_by(middle, f32::total_cmp).1
 }
 
 /// A composition Seiza calibrated and stretched, or stretched alone.
@@ -5059,21 +5293,21 @@ fn calibrate_and_stretch_composition(
             )
         }
     };
-    let gaia = seiza_compose::GaiaColors::Catalog(&catalog);
+    let gaia = seiza_compose::GaiaColors::Catalog(&catalog.photometry);
     // The map is on the registered grid; the composition is its crop.
     let clipped = clipped.and_then(|clipped| match clipped.crop(crop) {
         Ok(clipped) => Some(clipped),
         Err(error) => {
-            tracing::warn!("Not rendering clipped pixels neutral: {error}");
+            tracing::warn!("Not coloring clipped pixels from their surroundings: {error}");
             None
         }
     });
+    let options = settings.options_for_rgb(&wcs, image.width, image.height, &catalog.spectra);
     let Some(stack) = stack else {
         let mut image = image;
-        let outcome =
-            seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &settings.options());
+        let outcome = seiza_compose::calibrate_color_image(&mut image, Some(&wcs), gaia, &options);
         if outcome.calibration().is_some() {
-            color_calibration::neutralize_clipped(&mut image, clipped.as_ref());
+            color_calibration::recolor_clipped(&mut image, clipped.as_ref());
         }
         return Ok(StretchedComposition {
             image,
@@ -5085,7 +5319,7 @@ fn calibrate_and_stretch_composition(
         image,
         Some(&wcs),
         gaia,
-        &settings.options(),
+        &options,
         &stack,
         clipped.as_ref(),
     )
@@ -6841,6 +7075,7 @@ mod tests {
             background_protection_fallbacks: BTreeMap::new(),
             resolved_deconvolutions: BTreeMap::new(),
             resolved_rc_astro: BTreeMap::new(),
+            normalized_spans: BTreeMap::new(),
         };
         write_json_atomic(&color_input_manifest_path(root, input_id), &cached).unwrap();
     }
@@ -7695,11 +7930,15 @@ mod tests {
         // 0.1.0), and when its star reduction began drawing stars smaller
         // (output 0.3.0), and when seiza-stacking began to read the Bayer
         // pattern N.I.N.A. writes in an XISF frame (output 0.67.0), and for
-        // the Seiza 0.59 release (seiza-background 0.5.0); each recomposes
+        // the Seiza 0.59 release (seiza-background 0.5.0), and when
+        // registration kept Lanczos-3's full kernel where it clamps (output
+        // 0.68.0, theatrus/seiza#540), and when a clipped core began to take
+        // the color of the light around it (color composition output 0.5.0,
+        // theatrus/seiza#546, and this cache's version 18); each recomposes
         // every color build.
         assert_eq!(
             id,
-            "598992c366acea1c4d5f4ad2bc072c613a1badf5cec1b1c4d15e099d938bc767"
+            "fb268b836bc75dab4f3726dec7962e96c3e5b2eb3f30392e4e8d942b65aac92a"
         );
     }
 
@@ -10025,7 +10264,12 @@ mod tests {
         let settings = StackColorCalibration::default();
         let key = |settings| {
             rgb_star_calibration_key(Some(&color_calibration::plan(
-                settings, None, None, None, None,
+                settings,
+                None,
+                None,
+                None,
+                None,
+                &super::super::color_calibration::tests::NO_SPECTRA,
             )))
             .unwrap()
         };
@@ -10061,6 +10305,8 @@ mod tests {
             reference_image_id: Some(41),
             solution_fingerprint: Some("solve".into()),
             compose_version: super::SEIZA_COMPOSE_OUTPUT_VERSION.into(),
+            sensor: None,
+            gaia_spectra: None,
             catalog: Some(crate::astrometry::AstrometryCatalogFileSignature {
                 name: "gaia_photometry".into(),
                 path: "/catalogs/stars-gaia-photometry.bin".into(),
@@ -10199,6 +10445,81 @@ mod tests {
         .is_none());
     }
 
+    /// Channels a star removal emptied are calibrated with gains measured
+    /// on their stacks as loaded, carried through each channel's
+    /// normalization span, and their sky is levelled on the channels
+    /// themselves.
+    #[test]
+    fn star_free_channels_calibrate_from_their_stacks_as_loaded() {
+        use super::super::color_calibration::tests::{catalog, field, orientation, wcs};
+        let placement = color_calibration::StarPlacement {
+            wcs: wcs(),
+            orientation: orientation(1200, 1000),
+        };
+        let (stacks, gaia) = field(&placement);
+        let root = tempfile::tempdir().unwrap();
+        let catalog = Arc::new(catalog(root.path(), &gaia));
+        let mut sources = Vec::new();
+        for (role, image) in RGB_ROLES.into_iter().zip(&stacks) {
+            let source = channel(
+                role,
+                role.label(),
+                &format!("stack-{}", role.label()),
+                false,
+            );
+            let path = super::super::fits_path(root.path(), &source.job_id, source.group_index);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            write_processed_image_fits_f32(&path, image, &[], &[]).unwrap();
+            sources.push(source);
+        }
+        // The processed channels: no stars left, each normalized by its own
+        // span, with skies of different levels.
+        let spans = [50.0f32, 100.0, 25.0];
+        let skies = [0.4f32, 0.2, 0.3];
+        let mut images: BTreeMap<_, _> = RGB_ROLES
+            .into_iter()
+            .zip(skies)
+            .map(|(role, sky)| (role, mono(1200, 1000, sky)))
+            .collect();
+        let normalized_spans: BTreeMap<_, _> = RGB_ROLES.into_iter().zip(spans).collect();
+        let transforms: BTreeMap<_, _> = RGB_ROLES
+            .into_iter()
+            .map(|role| (role, seiza_stacking::SimilarityTransform::IDENTITY))
+            .collect();
+        let outcome = calibrate_before_star_removal(
+            root.path(),
+            &sources,
+            StackColorRole::Green,
+            &transforms,
+            &normalized_spans,
+            &seiza_stacking::GpuOptions::cpu(),
+            &placement,
+            &StackColorCalibration::default(),
+            &mut images,
+            &|| {
+                Ok(super::super::color_calibration::tests::opened(
+                    catalog.clone(),
+                ))
+            },
+        );
+        let StackColorCalibrationOutcome::Calibrated(report) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(report.measured_before_star_removal);
+        // The stacks' gains are 1/0.6 and 1/1.4; each carries by its span
+        // over green's.
+        let red = (1.0 / 0.6) * spans[0] / spans[1];
+        let blue = (1.0 / 1.4) * spans[2] / spans[1];
+        assert!((report.gains[0] - red).abs() < 0.03 * red, "{report:?}");
+        assert_eq!(report.gains[1], 1.0);
+        assert!((report.gains[2] - blue).abs() < 0.03 * blue, "{report:?}");
+        // One gray sky.
+        let level = |role| images[&role].data[0];
+        let green = level(StackColorRole::Green);
+        assert!((level(StackColorRole::Red) - green).abs() < 1e-5);
+        assert!((level(StackColorRole::Blue) - green).abs() < 1e-5);
+    }
+
     #[test]
     fn a_calibration_that_cannot_run_leaves_the_channels_alone() {
         use super::super::color_calibration::{plan, StackColorCalibrationSkipReason};
@@ -10213,8 +10534,7 @@ mod tests {
                 (StackColorRole::Blue, mono(64, 48, 0.1)),
             ])
         };
-        let gone =
-            || -> Result<Arc<seiza::catalog::PhotometryCatalog>, String> { Err("gone".into()) };
+        let gone = || -> Result<color_calibration::OpenedGaia, String> { Err("gone".into()) };
         let reason = |outcome: StackColorCalibrationOutcome| match outcome {
             StackColorCalibrationOutcome::Skipped(skip) => skip.reason,
             calibrated => panic!("{calibrated:?}"),
@@ -10222,7 +10542,14 @@ mod tests {
         let settings = StackColorCalibration::default();
 
         // No solve or no catalog is known when the job is prepared.
-        let no_solve = plan(settings, Some(41), Some(&layout), None, catalog.clone());
+        let no_solve = plan(
+            settings,
+            Some(41),
+            Some(&layout),
+            None,
+            catalog.clone(),
+            &super::super::color_calibration::tests::NO_SPECTRA,
+        );
         assert_eq!(
             no_solve.placement.unwrap_err().reason,
             StackColorCalibrationSkipReason::NoPlateSolve
@@ -10235,6 +10562,7 @@ mod tests {
             Some(&layout),
             Some(&solution),
             catalog.clone(),
+            &super::super::color_calibration::tests::NO_SPECTRA,
         );
         let placement = ready.placement.as_ref().unwrap();
         let mut images = channels();
@@ -10258,8 +10586,9 @@ mod tests {
             Some(&mismatched),
             Some(&solution),
             catalog,
+            &super::super::color_calibration::tests::NO_SPECTRA,
         );
-        let unopened = || -> Result<Arc<seiza::catalog::PhotometryCatalog>, String> {
+        let unopened = || -> Result<color_calibration::OpenedGaia, String> {
             panic!("a stale layout opens no catalog")
         };
         assert_eq!(
@@ -10603,6 +10932,7 @@ mod tests {
             background_protection_fallbacks: BTreeMap::new(),
             resolved_deconvolutions: BTreeMap::new(),
             resolved_rc_astro: BTreeMap::new(),
+            normalized_spans: BTreeMap::new(),
         };
 
         let encoded = serde_json::to_vec(&cached).unwrap();

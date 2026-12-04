@@ -51,7 +51,10 @@
   },
   "color_calibration": {
     "enabled": true,
+    "filters": "none",
+    "narrowband": false,
     "neutralize_background": true,
+    "sensor": "auto",
     "white_reference": "solar"
   },
   "deconvolution": {

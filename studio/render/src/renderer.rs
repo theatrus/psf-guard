@@ -8,6 +8,7 @@
 //! from it.
 
 use crate::plan::{plan_frame, plan_sampling, ViewTiles, SAMPLING_TILES_HELD};
+use crate::present::{GpuTurn, Presented, Presenter};
 use crate::synth::{TileKey, TILE};
 use crate::tiles::{TileCache, TileProducer};
 use crate::{Pyramid, TileSource};
@@ -77,6 +78,11 @@ pub struct Frame<'a> {
     /// dim, a pixel with a channel at its pane's peak red, and a pixel with
     /// every channel at black blue.
     pub show_clipping: bool,
+    /// Whether the pixels brighter than SDR white are marked: the picture
+    /// is drawn gray and dim, and a pixel with a channel above white in a
+    /// color that goes from amber just above white to magenta at its
+    /// pane's peak. Clipping is drawn in its place when both are on.
+    pub show_hdr_range: bool,
     /// How far the picture is turned on the surface, in degrees clockwise
     /// about the view's center: a rotated crop's angle. The crop is then
     /// upright on the surface and the picture is turned under it. 0 draws
@@ -181,7 +187,7 @@ pub struct FrameStats {
     /// tiles, their coarser fallback and the ring past the view's edge.
     pub tiles_loading_for_view: u32,
     /// Tiles each sampling of the picture waits for, by [`ProbeSlot`].
-    pub tiles_loading_for_samplings: [u32; 3],
+    pub tiles_loading_for_samplings: [u32; 4],
     /// Tiles the preview waits for.
     pub tiles_loading_for_preview: u32,
     pub cache_tiles: u32,
@@ -291,26 +297,81 @@ struct LastFrame {
     overlay_strength: f32,
 }
 
+/// Which of the renderer's canvases a call is about: the main window's, or
+/// the second window's while one is open. Both draw the same document from
+/// the same tiles; each has its own view, panes, size and display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasId {
+    Main,
+    Second,
+}
+
+impl CanvasId {
+    fn index(self) -> usize {
+        match self {
+            Self::Main => 0,
+            Self::Second => 1,
+        }
+    }
+}
+
+/// What every canvas's present pass is made from.
+struct PresentParts {
+    adapter: wgpu::Adapter,
+    layout: wgpu::BindGroupLayout,
+    pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    sampler: wgpu::Sampler,
+}
+
+/// One canvas: what is drawn for one window. The compositor draws its
+/// panes into `targets`, the present pass draws them through the display
+/// transform into `front`, and the canvas's present thread copies `front`
+/// to the window's surface.
+struct Screen {
+    /// The surface's format, color space and size. A canvas with no
+    /// surface, whose frames are captured for the host to draw, has them
+    /// too.
+    config: wgpu::SurfaceConfiguration,
+    /// The surface and its thread, for a canvas that has a surface.
+    presenter: Option<Presenter>,
+    /// The compositor's textures, the size of the surface.
+    targets: GpuTargets,
+    pipeline: wgpu::RenderPipeline,
+    uniform: wgpu::Buffer,
+    /// The present uniform's display transform; each frame adds its panes.
+    base: PresentUniform,
+    /// The finished picture, the uniform and the display curves, for the
+    /// present pass. Made again with the targets.
+    inputs: wgpu::BindGroup,
+    /// The targets a turned picture is drawn into, while one is shown.
+    turned: Option<TurnedTargets>,
+    offers: String,
+    /// The frame as the display is given it, the size of the surface.
+    front: wgpu::Texture,
+    /// Changes when `front` is another texture.
+    front_generation: u64,
+    /// The tiles the canvas's last frame asked for, so a frame of the
+    /// other canvas keeps them.
+    tiles: ViewTiles,
+    /// Set to copy the next frame into `captured`.
+    capture_next: bool,
+    /// The last captured frame.
+    captured: Option<Captured>,
+}
+
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    surface: Option<wgpu::Surface<'static>>,
-    config: wgpu::SurfaceConfiguration,
     compositor: GpuCompositor,
-    /// The compositor's textures, the size of the surface.
-    targets: GpuTargets,
-    present_pipeline: wgpu::RenderPipeline,
-    present_layout: wgpu::BindGroupLayout,
-    present_uniform: wgpu::Buffer,
-    /// The present uniform's display transform; each frame adds its panes.
-    present_base: PresentUniform,
-    sampler: wgpu::Sampler,
-    /// The finished picture, the uniform and the display curves, for the
-    /// present pass. Made again with the targets.
-    present_inputs: wgpu::BindGroup,
-    /// The targets a turned picture is drawn into, while one is shown.
-    turned: Option<TurnedTargets>,
-    surface_offers: String,
+    present: PresentParts,
+    /// The canvases, by [`CanvasId`]. The main one is always there.
+    screens: [Option<Screen>; 2],
+    /// Called after a canvas's frame is presented.
+    presented: Presented,
+    /// Held while this thread submits work to the GPU, so no surface is
+    /// configured meanwhile: see [`GpuTurn`].
+    turn: GpuTurn,
     cache: TileCache,
     /// The most bytes of tiles kept on the GPU.
     cache_budget_bytes: u64,
@@ -328,15 +389,11 @@ pub struct Renderer {
     /// The most tiles uploaded in one frame. Each is 4 MB.
     pub uploads_per_frame: u32,
     last: LastFrame,
-    /// Set to copy the next frame into [`Self::captured`].
-    pub capture_next: bool,
-    /// The last captured frame.
-    pub captured: Option<Captured>,
     /// The samplings of the picture under way, one per [`ProbeSlot`].
-    probes: [Option<PictureProbe>; 3],
+    probes: [Option<PictureProbe>; 4],
     /// The tiles each sampling holds in the cache: those of the patches it
     /// reads next. The ones not loaded are asked for after the view's.
-    probe_held: [Vec<TileKey>; 3],
+    probe_held: [Vec<TileKey>; 4],
     /// A small picture of the whole document under way.
     preview: Option<PreviewRender>,
     /// The tiles the preview holds in the cache until it is drawn. The
@@ -355,6 +412,9 @@ pub enum ProbeSlot {
     First,
     Second,
     Third,
+    /// The picture up to a Pixel math step, read whole to measure the
+    /// step's result.
+    Fourth,
 }
 
 impl ProbeSlot {
@@ -363,6 +423,7 @@ impl ProbeSlot {
             Self::First => 0,
             Self::Second => 1,
             Self::Third => 2,
+            Self::Fourth => 3,
         }
     }
 }
@@ -630,39 +691,19 @@ fn read_preview(reading: &PreviewReading, width: u32, height: u32) -> Vec<f32> {
     rgb
 }
 
-impl Renderer {
-    pub async fn new(
-        instance: &wgpu::Instance,
+impl Screen {
+    /// A canvas presenting to `surface`, or captured when there is none.
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        compositor: &GpuCompositor,
+        parts: &PresentParts,
         surface: Option<wgpu::Surface<'static>>,
-        cache_budget_bytes: u64,
-        workers: usize,
-        source: Arc<dyn TileSource>,
-        output: Output,
-    ) -> Result<Self, String> {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: surface.as_ref(),
-                force_fallback_adapter: false,
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| format!("no GPU adapter: {error}"))?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("studio canvas"),
-                required_features: adapter.features() & wgpu::Features::FLOAT32_FILTERABLE,
-                // The adapter's own limits: the default caps a texture at
-                // 8192 pixels, which a window across two large displays
-                // passes.
-                required_limits: adapter.limits(),
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| format!("no GPU device: {error}"))?;
-
+        output: &Output,
+        (presented, turn): (Presented, GpuTurn),
+    ) -> Self {
         let (format, color_space, surface_offers) = if let Some(surface) = &surface {
-            let capabilities = surface.get_capabilities(&adapter);
+            let capabilities = surface.get_capabilities(&parts.adapter);
             // The present pass writes display-referred values.
             let format = output
                 .format
@@ -710,12 +751,264 @@ impl Renderer {
             color_space,
         };
         if let Some(surface) = &surface {
-            surface.configure(&device, &config);
+            surface.configure(device, &config);
         }
 
-        let compositor = GpuCompositor::new(&device, &queue, FINISHED_FORMAT);
         let targets = compositor.targets(config.width, config.height);
+        let present_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("present"),
+            layout: Some(&parts.pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &parts.shader,
+                entry_point: Some("present_vertex"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &parts.shader,
+                entry_point: Some("present_fragment"),
+                targets: &[Some(format.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        // An extended surface takes values above SDR white (EDR).
+        let extended = if matches!(
+            color_space,
+            wgpu::SurfaceColorSpace::ExtendedSrgb | wgpu::SurfaceColorSpace::ExtendedDisplayP3
+        ) {
+            1.0
+        } else {
+            0.0
+        };
+        let uniform = PresentUniform {
+            to_display: DisplayMapping::new(output.working, output.display),
+            display: [0.0, extended, 0.0, 1.0],
+            ..PresentUniform::zeroed()
+        };
+        let present_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("present"),
+            size: size_of::<PresentUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&present_uniform, 0, bytemuck::bytes_of(&uniform));
+        let inputs = present_bind_group(
+            device,
+            &parts.layout,
+            &present_uniform,
+            &parts.sampler,
+            targets.finished_view(),
+        );
 
+        let front = front_texture(device, &config);
+        let presenter = surface.map(|surface| {
+            Presenter::start(
+                device.clone(),
+                queue.clone(),
+                surface,
+                config.clone(),
+                (presented, turn),
+            )
+        });
+        Self {
+            config,
+            presenter,
+            targets,
+            pipeline: present_pipeline,
+            uniform: present_uniform,
+            base: uniform,
+            inputs,
+            turned: None,
+            offers: surface_offers,
+            front,
+            front_generation: 0,
+            tiles: ViewTiles::default(),
+            capture_next: false,
+            captured: None,
+        }
+    }
+
+    fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        compositor: &GpuCompositor,
+        parts: &PresentParts,
+        width: u32,
+        height: u32,
+    ) {
+        // No texture may be larger than the device allows.
+        let largest = device.limits().max_texture_dimension_2d;
+        let (width, height) = (width.clamp(1, largest), height.clamp(1, largest));
+        if (width, height) == self.size() {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
+        // The present thread sets its surface to the size of each front.
+        self.front = front_texture(device, &self.config);
+        self.front_generation += 1;
+        self.targets = compositor.targets(width, height);
+        self.inputs = present_bind_group(
+            device,
+            &parts.layout,
+            &self.uniform,
+            &parts.sampler,
+            self.targets.finished_view(),
+        );
+    }
+
+    /// The present pass: the finished picture through the display
+    /// transform, over the whole of `target`.
+    fn present(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        turned: bool,
+    ) {
+        // A turned picture is read from its cells.
+        let inputs = match &self.turned {
+            Some(cells) if turned => &cells.inputs,
+            _ => &self.inputs,
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("present"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, inputs, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Makes the targets a turned picture is drawn into, `size` across and
+    /// down, unless they are that size already.
+    fn turned_targets(
+        &mut self,
+        device: &wgpu::Device,
+        compositor: &GpuCompositor,
+        parts: &PresentParts,
+        size: (u32, u32),
+    ) {
+        if self
+            .turned
+            .as_ref()
+            .is_some_and(|turned| turned.size == size)
+        {
+            return;
+        }
+        let targets = compositor.targets(size.0, size.1);
+        let inputs = present_bind_group(
+            device,
+            &parts.layout,
+            &self.uniform,
+            &parts.sampler,
+            targets.finished_view(),
+        );
+        self.turned = Some(TurnedTargets {
+            targets,
+            inputs,
+            size,
+        });
+    }
+
+    /// A texture of the surface's size and format that can be drawn to.
+    fn surface_sized(&self, device: &wgpu::Device, label: &str) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: self.config.width,
+                height: self.config.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+    }
+}
+
+/// A canvas's front: a texture of the surface's size and format that the
+/// present pass draws to, the present thread reads and a capture copies.
+fn front_texture(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("front"),
+        size: wgpu::Extent3d {
+            width: config.width,
+            height: config.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: config.format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+impl Renderer {
+    /// A renderer of `source` whose main canvas presents to `surface`, or
+    /// is captured when there is none. `presented` is called after a
+    /// canvas's frame is presented, or could not be: a host's render
+    /// thread waits for it before it draws that canvas again.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn new(
+        instance: &wgpu::Instance,
+        surface: Option<wgpu::Surface<'static>>,
+        cache_budget_bytes: u64,
+        workers: usize,
+        source: Arc<dyn TileSource>,
+        output: Output,
+        presented: Presented,
+    ) -> Result<Self, String> {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: surface.as_ref(),
+                force_fallback_adapter: false,
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| format!("no GPU adapter: {error}"))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("studio canvas"),
+                required_features: adapter.features() & wgpu::Features::FLOAT32_FILTERABLE,
+                // The adapter's own limits: the default caps a texture at
+                // 8192 pixels, which a window across two large displays
+                // passes.
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await
+            .map_err(|error| format!("no GPU device: {error}"))?;
+
+        let compositor = GpuCompositor::new(&device, &queue, FINISHED_FORMAT);
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -726,7 +1019,7 @@ impl Renderer {
             },
             count: None,
         };
-        let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("present"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -752,34 +1045,10 @@ impl Renderer {
             label: Some("present"),
             source: wgpu::ShaderSource::Wgsl(present_source().into()),
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("present"),
-            bind_group_layouts: &[Some(&present_layout)],
+            bind_group_layouts: &[Some(&layout)],
             ..Default::default()
-        });
-        let present_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("present"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("present_vertex"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("present_fragment"),
-                targets: &[Some(format.into())],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
@@ -787,33 +1056,22 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        // An extended surface takes values above SDR white (EDR).
-        let extended = if matches!(
-            color_space,
-            wgpu::SurfaceColorSpace::ExtendedSrgb | wgpu::SurfaceColorSpace::ExtendedDisplayP3
-        ) {
-            1.0
-        } else {
-            0.0
+        let present = PresentParts {
+            adapter,
+            layout,
+            pipeline_layout,
+            shader,
+            sampler,
         };
-        let uniform = PresentUniform {
-            to_display: DisplayMapping::new(output.working, output.display),
-            display: [0.0, extended, 0.0, 1.0],
-            ..PresentUniform::zeroed()
-        };
-        let present_uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("present"),
-            size: size_of::<PresentUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        queue.write_buffer(&present_uniform, 0, bytemuck::bytes_of(&uniform));
-        let present_inputs = present_bind_group(
+        let turn = GpuTurn::default();
+        let main = Screen::new(
             &device,
-            &present_layout,
-            &present_uniform,
-            &sampler,
-            targets.finished_view(),
+            &queue,
+            &compositor,
+            &present,
+            surface,
+            &output,
+            (presented.clone(), turn.clone()),
         );
 
         let pyramid = source.pyramid();
@@ -837,18 +1095,11 @@ impl Renderer {
         Ok(Self {
             device,
             queue,
-            surface,
-            config,
             compositor,
-            targets,
-            present_pipeline,
-            present_layout,
-            present_uniform,
-            present_base: uniform,
-            sampler,
-            present_inputs,
-            turned: None,
-            surface_offers,
+            present,
+            screens: [Some(main), None],
+            presented,
+            turn,
             cache,
             cache_budget_bytes,
             producer: TileProducer::new(workers, source.clone(), float_tiles),
@@ -859,19 +1110,19 @@ impl Renderer {
             frame: 0,
             uploads_per_frame: 6,
             last: LastFrame::default(),
-            capture_next: false,
-            captured: None,
-            probes: [None, None, None],
+            probes: [None, None, None, None],
             preview: None,
             preview_held: Vec::new(),
             last_wanted: Vec::new(),
-            probe_held: [Vec::new(), Vec::new(), Vec::new()],
+            probe_held: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
     /// Draws another document from now on, such as a store that was
     /// prepared again. Every tile of the document before is dropped.
     pub fn replace_source(&mut self, source: Arc<dyn TileSource>) {
+        let turn = self.turn.clone();
+        let _held = turn.hold();
         // A sampling of the old document's picture is of no use now.
         self.stop_sampling(ProbeSlot::First);
         self.stop_sampling(ProbeSlot::Second);
@@ -895,18 +1146,93 @@ impl Renderer {
         self.last = LastFrame::default();
     }
 
+    /// The main canvas.
+    fn main(&self) -> &Screen {
+        self.screens[0].as_ref().expect("the main canvas")
+    }
+
+    fn screen_mut(&mut self, canvas: CanvasId) -> Option<&mut Screen> {
+        self.screens[canvas.index()].as_mut()
+    }
+
+    /// The main canvas's size in pixels.
     pub fn size(&self) -> (u32, u32) {
-        (self.config.width, self.config.height)
+        self.main().size()
     }
 
     pub fn adapter_summary(&self) -> String {
+        let config = &self.main().config;
         format!(
             "{:?} in {:?}, {}x{}",
-            self.config.format, self.config.color_space, self.config.width, self.config.height
+            config.format, config.color_space, config.width, config.height
         )
     }
 
-    /// The formats and color spaces the surface offered.
+    /// Opens the second canvas, on `surface` or captured when there is
+    /// none, in place of one already open.
+    pub fn open_second(&mut self, surface: Option<wgpu::Surface<'static>>, output: &Output) {
+        self.screens[1] = Some(Screen::new(
+            &self.device,
+            &self.queue,
+            &self.compositor,
+            &self.present,
+            surface,
+            output,
+            (self.presented.clone(), self.turn.clone()),
+        ));
+    }
+
+    /// Closes the second canvas. Its tiles are kept no longer than any
+    /// other tile no view asks for.
+    pub fn close_second(&mut self) {
+        self.screens[1] = None;
+    }
+
+    /// Whether `canvas` is open.
+    pub fn has(&self, canvas: CanvasId) -> bool {
+        self.screens[canvas.index()].is_some()
+    }
+
+    /// Whether a frame of `canvas` is still to be presented. A host draws
+    /// the canvas's next frame once it is not, so frames are drawn at the
+    /// display's pace.
+    pub fn presenting(&self, canvas: CanvasId) -> bool {
+        self.screens[canvas.index()]
+            .as_ref()
+            .and_then(|screen| screen.presenter.as_ref())
+            .is_some_and(Presenter::busy)
+    }
+
+    /// Why the last frame of `canvas` was not presented, or `None` when it
+    /// was: the surface has no texture while its window is covered.
+    pub fn present_error(&self, canvas: CanvasId) -> Option<String> {
+        self.screens[canvas.index()]
+            .as_ref()?
+            .presenter
+            .as_ref()?
+            .error()
+    }
+
+    /// Copies the next frame of `canvas` for [`Self::take_captured`], or
+    /// not.
+    pub fn capture_next(&mut self, canvas: CanvasId, capture: bool) {
+        if let Some(screen) = self.screen_mut(canvas) {
+            screen.capture_next = capture;
+        }
+    }
+
+    /// Whether the next frame of `canvas` is copied.
+    pub fn captures_next(&self, canvas: CanvasId) -> bool {
+        self.screens[canvas.index()]
+            .as_ref()
+            .is_some_and(|screen| screen.capture_next)
+    }
+
+    /// The last frame of `canvas` that was copied.
+    pub fn take_captured(&mut self, canvas: CanvasId) -> Option<Captured> {
+        self.screen_mut(canvas)?.captured.take()
+    }
+
     /// Holds the tiles as 32-bit floats from now on, where the GPU filters
     /// that format, or as half floats. The tiles are made again; returns
     /// whether the precision changed.
@@ -930,56 +1256,48 @@ impl Renderer {
     }
 
     pub fn surface_offers(&self) -> &str {
-        &self.surface_offers
+        &self.main().offers
     }
 
+    /// Sets the main canvas's size in pixels.
     pub fn resize(&mut self, width: u32, height: u32) {
-        // No texture may be larger than the device allows.
-        let largest = self.device.limits().max_texture_dimension_2d;
-        let (width, height) = (width.clamp(1, largest), height.clamp(1, largest));
-        if (width, height) == self.size() {
-            return;
-        }
-        self.config.width = width;
-        self.config.height = height;
-        if let Some(surface) = &self.surface {
-            surface.configure(&self.device, &self.config);
-        }
-        self.targets = self.compositor.targets(width, height);
-        self.present_inputs = present_bind_group(
-            &self.device,
-            &self.present_layout,
-            &self.present_uniform,
-            &self.sampler,
-            self.targets.finished_view(),
-        );
+        self.resize_canvas(CanvasId::Main, width, height);
     }
 
-    /// Draws one frame and presents it.
+    /// Sets the size of `canvas` in pixels.
+    pub fn resize_canvas(&mut self, canvas: CanvasId, width: u32, height: u32) {
+        if let Some(screen) = self.screens[canvas.index()].as_mut() {
+            screen.resize(&self.device, &self.compositor, &self.present, width, height);
+        }
+    }
+
+    /// Draws one frame of the main canvas and hands it to be presented.
     pub fn render(&mut self, frame: &Frame) -> Result<FrameStats, String> {
+        self.render_on(CanvasId::Main, frame)
+    }
+
+    /// Draws one frame of `canvas` and hands it to be presented.
+    pub fn render_on(&mut self, canvas: CanvasId, frame: &Frame) -> Result<FrameStats, String> {
+        let turn = self.turn.clone();
+        let _held = turn.hold();
+        // The canvas is taken out while it is drawn, so the draw has the
+        // renderer's tiles and compositor beside it.
+        let Some(mut screen) = self.screens[canvas.index()].take() else {
+            return Err("the canvas is not open".into());
+        };
+        let stats = self.draw(&mut screen, canvas, frame);
+        self.screens[canvas.index()] = Some(screen);
+        Ok(stats)
+    }
+
+    fn draw(&mut self, screen: &mut Screen, canvas: CanvasId, frame: &Frame) -> FrameStats {
         self.frame += 1;
         let mut stats = FrameStats::default();
         let _ = self.device.poll(wgpu::PollType::Poll);
-
-        let acquire_started = Instant::now();
-        let target = match &self.surface {
-            Some(surface) => match surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(texture)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Some(texture),
-                other => {
-                    surface.configure(&self.device, &self.config);
-                    if !self.capture_next {
-                        return Err(format!("the surface had no texture: {other:?}"));
-                    }
-                    None
-                }
-            },
-            None => None,
-        };
-        stats.acquire_ms = acquire_started.elapsed().as_secs_f32() * 1000.0;
+        stats.acquire_ms = screen.presenter.as_ref().map_or(0.0, Presenter::acquire_ms);
         let encode_started = Instant::now();
 
-        let surface = (self.config.width, self.config.height);
+        let surface = screen.size();
         // Every pane's viewport is the size of the first.
         let first_rect = frame
             .panes
@@ -1044,16 +1362,26 @@ impl Renderer {
         // The tiles a sampling of the picture or the preview waits for
         // come after the view's. The ring is loaded only into the room
         // the budget has left: see `plan.rs`.
+        // The other canvas's tiles are kept and loaded too, after this
+        // one's.
+        screen.tiles = ViewTiles {
+            fallback,
+            visible: by_distance,
+            ring,
+        };
+        let mut asked = screen.tiles.clone();
+        if let Some(other) = self.screens.iter().flatten().next() {
+            asked.fallback.extend_from_slice(&other.tiles.fallback);
+            asked.visible.extend_from_slice(&other.tiles.visible);
+            asked.ring.extend_from_slice(&other.tiles.ring);
+        }
         let plan = plan_frame(
-            &ViewTiles {
-                fallback,
-                visible: by_distance,
-                ring,
-            },
+            &asked,
             [
                 &self.probe_held[0],
                 &self.probe_held[1],
                 &self.probe_held[2],
+                &self.probe_held[3],
             ],
             &self.preview_held,
             self.cache.pinned(),
@@ -1096,17 +1424,22 @@ impl Renderer {
                 frame.panes.len(),
                 self.device.limits().max_texture_dimension_2d,
             );
-            self.turned_targets((side * frame.panes.len().max(1) as u32, side));
+            screen.turned_targets(
+                &self.device,
+                &self.compositor,
+                &self.present,
+                (side * frame.panes.len().max(1) as u32, side),
+            );
             (side, scale)
         });
         if cells.is_none() {
-            self.turned = None;
+            screen.turned = None;
         }
         for (index, pane) in frame.panes.iter().enumerate() {
             let rect = within_surface(pane.viewport, surface);
             let scissor = within_surface(pane.scissor, surface);
             let draws = tile_draws(&self.cache, &chosen);
-            let (targets, zoom, area) = match (cells, &self.turned) {
+            let (targets, zoom, area) = match (cells, &screen.turned) {
                 (Some((side, scale)), Some(turned)) => {
                     let cell = [index as u32 * side, 0, side, side];
                     (
@@ -1119,7 +1452,7 @@ impl Renderer {
                     )
                 }
                 _ => (
-                    &self.targets,
+                    &screen.targets,
                     view.zoom,
                     DrawArea {
                         viewport: rect,
@@ -1144,7 +1477,7 @@ impl Renderer {
         }
 
         // Each pane's values are clipped at its picture's peak.
-        let mut uniform = self.present_base;
+        let mut uniform = screen.base;
         let brightest = frame
             .panes
             .iter()
@@ -1189,45 +1522,50 @@ impl Renderer {
             uniform.frame = [1.0, OUTSIDE_FRAME, marks.line.max(1.0), count as f32];
             uniform.guides[..count].copy_from_slice(&marks.guides[..count]);
         }
-        uniform.display[0] = if frame.show_clipping { 1.0 } else { 0.0 };
+        // 1 marks clipping, 2 marks what is above SDR white.
+        uniform.display[0] = if frame.show_clipping {
+            1.0
+        } else if frame.show_hdr_range {
+            2.0
+        } else {
+            0.0
+        };
         uniform.display[2] = kept as f32;
         uniform.display[3] = brightest;
         self.queue
-            .write_buffer(&self.present_uniform, 0, bytemuck::bytes_of(&uniform));
+            .write_buffer(&screen.uniform, 0, bytemuck::bytes_of(&uniform));
 
-        // An 8-bit surface is captured as BGRA bytes, a half-float one as
-        // its RGBA halves; another format is not captured.
-        let pixel_bytes = match self.config.format {
+        // The present pass draws the frame into the canvas's front, as the
+        // display is given it. An 8-bit front is captured as BGRA bytes, a
+        // half-float one as its RGBA halves; another format is not
+        // captured. A canvas with no surface is captured every frame, for
+        // the host to draw.
+        let pixel_bytes = match screen.config.format {
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => Some(4),
             wgpu::TextureFormat::Rgba16Float => Some(8),
             _ => None,
         };
-        let capture_requested = std::mem::take(&mut self.capture_next);
-        let capture_texture = ((capture_requested || self.surface.is_none())
-            && pixel_bytes.is_some())
-        .then(|| self.surface_sized("capture", wgpu::TextureUsages::COPY_SRC));
+        let capture_requested = std::mem::take(&mut screen.capture_next);
+        let captures = (capture_requested || screen.presenter.is_none()) && pixel_bytes.is_some();
         let pixel_bytes = pixel_bytes.unwrap_or(4);
+        let (width, height) = screen.size();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        if let Some(target) = &target {
-            let view = target
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            self.present(&mut encoder, &view, turned);
-        }
-        let capture = capture_texture.map(|texture| {
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            self.present(&mut encoder, &view, turned);
-            let row_bytes = (self.config.width * pixel_bytes).next_multiple_of(256);
+        let front = screen
+            .front
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        screen.present(&mut encoder, &front, turned);
+        let capture = captures.then(|| {
+            let row_bytes = (width * pixel_bytes).next_multiple_of(256);
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("capture"),
-                size: row_bytes as u64 * self.config.height as u64,
+                size: row_bytes as u64 * height as u64,
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
             encoder.copy_texture_to_buffer(
-                texture.as_image_copy(),
+                screen.front.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &buffer,
                     layout: wgpu::TexelCopyBufferLayout {
@@ -1236,21 +1574,22 @@ impl Renderer {
                         rows_per_image: None,
                     },
                 },
-                texture.size(),
+                screen.front.size(),
             );
             (buffer, row_bytes as usize)
         });
+        // The front is whole after this one submission, so the present
+        // thread's copy of it never reads half a frame.
         self.queue.submit([encoder.finish()]);
-        if let Some(target) = target {
-            self.queue.present(target);
+        if let Some(presenter) = &screen.presenter {
+            presenter.show(&screen.front, screen.front_generation);
         }
         if let Some((buffer, row_bytes)) = capture {
             buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
             if let Ok(mapped) = buffer.slice(..).get_mapped_range() {
-                let width = self.config.width as usize;
-                let line = width * pixel_bytes as usize;
-                let mut bytes = Vec::with_capacity(line * self.config.height as usize);
+                let line = width as usize * pixel_bytes as usize;
+                let mut bytes = Vec::with_capacity(line * height as usize);
                 for row in mapped.chunks(row_bytes) {
                     bytes.extend_from_slice(&row[..line]);
                 }
@@ -1259,111 +1598,41 @@ impl Renderer {
                 } else {
                     CapturedPixels::Bgra8(bytes)
                 };
-                self.captured = Some(Captured {
-                    width: self.config.width,
-                    height: self.config.height,
+                screen.captured = Some(Captured {
+                    width,
+                    height,
                     pixels,
                 });
             }
         }
 
-        // The first pane's scene is copied only when it changed.
-        let first = frame.panes.first();
-        let kept = first.and_then(|pane| pane.version).is_some()
-            && first.map(|pane| pane.version) == Some(self.last.version);
-        let scene = if kept {
-            self.last.scene.take()
-        } else {
-            first.map(|pane| pane.scene.clone())
-        };
-        self.last = LastFrame {
-            scene,
-            version: first.and_then(|pane| pane.version),
-            view: Some(view),
-            tiles: chosen,
-            overlay: frame.overlay.to_vec(),
-            overlay_strength: frame.overlay_strength,
-        };
+        // The main canvas's first pane is kept for
+        // [`Self::offscreen_frame_ms`]; its scene is copied only when it
+        // changed.
+        if canvas == CanvasId::Main {
+            let first = frame.panes.first();
+            let kept = first.and_then(|pane| pane.version).is_some()
+                && first.map(|pane| pane.version) == Some(self.last.version);
+            let scene = if kept {
+                self.last.scene.take()
+            } else {
+                first.map(|pane| pane.scene.clone())
+            };
+            self.last = LastFrame {
+                scene,
+                version: first.and_then(|pane| pane.version),
+                view: Some(view),
+                tiles: chosen,
+                overlay: frame.overlay.to_vec(),
+                overlay_strength: frame.overlay_strength,
+            };
+        }
         self.cache.evict(self.frame, &plan);
         stats.encode_ms = encode_started.elapsed().as_secs_f32() * 1000.0;
         stats.tiles_in_flight = self.producer.in_flight() as u32;
         stats.cache_tiles = self.cache.len() as u32;
         stats.cache_bytes = self.cache.bytes();
-        Ok(stats)
-    }
-
-    /// The present pass: the finished picture through the display
-    /// transform, over the whole of `target`.
-    fn present(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
-        turned: bool,
-    ) {
-        // A turned picture is read from its cells.
-        let inputs = match &self.turned {
-            Some(cells) if turned => &cells.inputs,
-            _ => &self.present_inputs,
-        };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("present"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        pass.set_pipeline(&self.present_pipeline);
-        pass.set_bind_group(0, inputs, &[]);
-        pass.draw(0..3, 0..1);
-    }
-
-    /// Makes the targets a turned picture is drawn into, `size` across and
-    /// down, unless they are that size already.
-    fn turned_targets(&mut self, size: (u32, u32)) {
-        if self
-            .turned
-            .as_ref()
-            .is_some_and(|turned| turned.size == size)
-        {
-            return;
-        }
-        let targets = self.compositor.targets(size.0, size.1);
-        let inputs = present_bind_group(
-            &self.device,
-            &self.present_layout,
-            &self.present_uniform,
-            &self.sampler,
-            targets.finished_view(),
-        );
-        self.turned = Some(TurnedTargets {
-            targets,
-            inputs,
-            size,
-        });
-    }
-
-    /// A texture of the surface's size and format that can be drawn to.
-    fn surface_sized(&self, label: &str, also: wgpu::TextureUsages) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: self.config.width,
-                height: self.config.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.config.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | also,
-            view_formats: &[],
-        })
+        stats
     }
 
     /// Samples the picture `scene` draws, from square patches of `size`
@@ -1391,6 +1660,8 @@ impl Renderer {
         patches: &[[u32; 2]],
         size: u32,
     ) -> Sampled {
+        let turn = self.turn.clone();
+        let _held = turn.hold();
         let size = size.max(1);
         let at = slot.index();
         if self.probes[at]
@@ -1617,6 +1888,8 @@ impl Renderer {
         crop: Option<[f32; 4]>,
         long_side: u32,
     ) -> Previewed {
+        let turn = self.turn.clone();
+        let _held = turn.hold();
         let (document_width, document_height) = (
             f64::from(self.pyramid.width),
             f64::from(self.pyramid.height),
@@ -1783,12 +2056,18 @@ impl Renderer {
     /// batch, which is the GPU's cost with no display to wait for. 0 when
     /// no frame has been drawn.
     pub fn offscreen_frame_ms(&mut self, frames: u32) -> f32 {
+        let turn = self.turn.clone();
+        let _held = turn.hold();
         let (Some(scene), Some(view)) = (self.last.scene.take(), self.last.view) else {
             return 0.0;
         };
-        let texture = self.surface_sized("offscreen", wgpu::TextureUsages::empty());
+        let Some(screen) = self.screens[0].take() else {
+            return 0.0;
+        };
+        let texture = screen.surface_sized(&self.device, "offscreen");
         let target = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let whole = [0, 0, self.config.width, self.config.height];
+        let (width, height) = screen.size();
+        let whole = [0, 0, width, height];
         // Other programs use the GPU too. The fastest of several batches is
         // the one they disturbed least.
         let mut best = f32::INFINITY;
@@ -1800,7 +2079,7 @@ impl Renderer {
                 self.compositor.draw(
                     &scene,
                     None,
-                    &self.targets,
+                    &screen.targets,
                     GpuView {
                         center: view.center,
                         zoom: view.zoom,
@@ -1817,13 +2096,14 @@ impl Renderer {
                 let mut encoder = self
                     .device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                self.present(&mut encoder, &target, false);
+                screen.present(&mut encoder, &target, false);
                 self.queue.submit([encoder.finish()]);
             }
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
             best = best.min(started.elapsed().as_secs_f32() * 1000.0 / frames.max(1) as f32);
         }
         self.last.scene = Some(scene);
+        self.screens[0] = Some(screen);
         best
     }
 

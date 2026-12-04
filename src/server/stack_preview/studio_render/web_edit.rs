@@ -64,6 +64,9 @@ pub struct RangeMask {
     /// `None` selects up to the brightest.
     pub to: Option<f32>,
     pub softness: f32,
+    /// The brightest value From and To take: 1 for an SDR picture, and
+    /// the picture's peak above white for an HDR one.
+    pub peak: f32,
 }
 
 /// The picture's own settings.
@@ -229,28 +232,28 @@ fn step_edit(document: &Document, stage: StageKind, step: &StepRecord) -> RowEdi
     }
     // A step of an input is applied in full and everywhere: it has no
     // opacity and no mask.
-    if matches!(stage, StageKind::Combine | StageKind::Finish) {
+    if stage == StageKind::Combine {
         edit.opacity = Some(step.opacity);
-        edit.range_mask = range_mask(step.id, &step.mask);
+        edit.range_mask = range_mask(document, step.id, &step.mask);
         mask_note(&step.mask, &mut edit.in_studio);
     }
-    edit.removable = stage == StageKind::Finish && is_addable(operation);
     edit
 }
 
 fn is_addable(operation: &str) -> bool {
-    crate::studio::addable_picture_steps()
+    crate::studio::web_picture_steps()
         .iter()
         .any(|(name, _)| *name == operation)
 }
 
-fn range_mask(of: Uuid, mask: &Option<MaskRecord>) -> Option<RangeMask> {
+fn range_mask(document: &Document, of: Uuid, mask: &Option<MaskRecord>) -> Option<RangeMask> {
     match mask {
         Some(MaskRecord::Range { low, high, feather }) => Some(RangeMask {
             of,
             from: *low,
             to: (*high < RANGE_BRIGHTEST).then_some(*high),
             softness: *feather,
+            peak: document.peak(),
         }),
         _ => None,
     }
@@ -292,7 +295,7 @@ fn layer_edit(document: &Document, layer: &LayerRecord) -> RowEdit {
     };
     edit.layer = Some(layer.id);
     edit.opacity = Some(layer.opacity);
-    edit.range_mask = range_mask(layer.id, &layer.mask);
+    edit.range_mask = range_mask(document, layer.id, &layer.mask);
     mask_note(&layer.mask, &mut edit.in_studio);
     match &layer.source {
         LayerSource::Band { .. } => edit.in_studio.push(
@@ -374,9 +377,7 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     (None, edit, None)
                 }
                 Row::Combined => (None, RowEdit::default(), None),
-                Row::Finish(id)
-                | Row::InputStep { step: id, .. }
-                | Row::LayerStep { step: id, .. } => {
+                Row::InputStep { step: id, .. } | Row::LayerStep { step: id, .. } => {
                     let (stage, step) = document.step(*id)?;
                     // An input's step belongs to its stage; a layer's own
                     // step is applied where the layers combine.
@@ -408,7 +409,7 @@ pub(crate) fn rows_of(document: &Document, notes: &HashMap<Uuid, String>) -> Vec
                     },
                     None,
                 ),
-                Row::Input(_) => (
+                Row::Input(_) | Row::InputGroup { .. } => (
                     None,
                     RowEdit {
                         in_studio: vec![

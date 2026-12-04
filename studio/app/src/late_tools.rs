@@ -86,6 +86,19 @@ pub(super) struct Late {
     /// Each step whose result the canvas draws, with the result's identity.
     shown: HashMap<Uuid, String>,
     reading: Option<Reading>,
+    /// The late tool steps last listed, with the document, the store and
+    /// the store's key they were listed for. The window asks for them
+    /// several times each time it is drawn, and naming each step's result
+    /// writes the document out to hash it.
+    listed: std::cell::RefCell<Option<Listed>>,
+}
+
+/// What [`Late::listed`] keeps.
+struct Listed {
+    document: crate::studio_model::Document,
+    store: std::path::PathBuf,
+    key: String,
+    steps: Vec<LateStep>,
 }
 
 impl Late {
@@ -113,7 +126,29 @@ impl Studio {
     /// The document's late tool steps for the open store, named from the
     /// store's kept key, so the store's file is not opened at every call.
     fn late_steps(&self, store: &Path) -> Vec<LateStep> {
-        late_steps_with_key(&self.document, store, &self.late.store_key.of(store))
+        let key = self.late.store_key.of(store);
+        let mut listed = self.late.listed.borrow_mut();
+        if let Some(known) = &*listed
+            && known.store == store
+            && known.key == key
+            && known.document == self.document
+        {
+            return known.steps.clone();
+        }
+        let steps = late_steps_with_key(&self.document, store, &key);
+        *listed = Some(Listed {
+            document: self.document.clone(),
+            store: store.to_path_buf(),
+            key,
+            steps: steps.clone(),
+        });
+        steps
+    }
+
+    /// The open store's key, as kept: empty when the store cannot be
+    /// opened.
+    pub(super) fn late_store_key(&self, store: &Path) -> String {
+        self.late.store_key.of(store)
     }
 
     /// The late tool steps whose result is missing or out of date, which

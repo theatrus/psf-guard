@@ -731,7 +731,7 @@ The page has three parts:
 
 - **The tree**, on the left, lists the picture's rows in the order PSF
   Studio lists them, with PSF Studio's names. The final picture is on top,
-  then **Combined**, the layers, the masks, the stars and lines, and the
+  then the layers, the masks, the stars and lines, and the
   inputs. A row uses everything below it. An input's row shows the input
   after its steps. Click the arrow beside an input to list its steps, the
   last to run on top, and its **Stack** row at the bottom. Click the arrow
@@ -763,12 +763,15 @@ shows the same view.
 Nothing is saved until you click **Save**. PSF Guard asks before you leave
 the page with unsaved changes.
 
+To change the picture's recipe, click **Recipe** at the top of the page and
+choose one. A recipe replaces the layers that show inputs, and every
+group, with its layers. Adjustment layers stay.
+
 What you can change on the page:
 
 | Row | Controls |
 |---|---|
-| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR or Unsharp mask. |
-| **Combined** | **Recipe** and **Palette**. |
+| **Final picture** | **HDR**, **Headroom** and **Knee**. **Add step** adds a step on top of every layer: Exposure, Curves, Saturation, Green reduction, Output stretch, White balance, Tone and color, Tone curve, Color mixer, Color grading, Multiscale HDR, HDR to SDR, Unsharp mask or Compress highlights. |
 | A layer or a group | Shown or hidden, **Opacity** and **Blend**. |
 | A step | On or off, the step's settings, and **Opacity** for a step of a layer or of the picture. **Remove step** removes a step that **Add step** can add. |
 | A layer or a step with a mask by brightness | **From**, **To** and **Softness**. |
@@ -3030,6 +3033,120 @@ source-to-output transform and, for a composition, its edge crop
 that stack's grid (R for RGB, L for LRGB), so the stars land on all three
 channels.
 
+#### Filter and sensor curves
+
+Under **Color calibration**, **LRGB filters** chooses how Seiza predicts
+each star's colors:
+
+- **None** (the default) fits the stars' instrumental
+  colors against Gaia BP−RP, as above. It needs no curves, but a field whose
+  stars are all of similar color gives it little to fit.
+- A filter set predicts each star's colors through the filters' curves and
+  the sensor's quantum efficiency, so the stars only fix each channel's
+  overall scale. The sets are **Chroma LRGB**, **Antlia LRGB-V Pro**,
+  **Astronomik Deep-Sky RGB**, **Baader LRGB CMOS** and **Chroma Sloan**,
+  which takes i′ as red, r′ as green and g′ as blue.
+- **Sensor** is **From camera** by default: PSF Guard reads the
+  camera from the reference frame's FITS header (`INSTRUME`) and knows the
+  monochrome ZWO, QHY, Player One, ToupTek, Altair and Atik cameras with a
+  Sony IMX571, IMX455, IMX585 or IMX533. Choose the sensor, such as
+  **IMX571 mono** for an ASI2600MM, when the card says it is not known; until
+  then the stars' colors are fitted without curves. Each sensor's tooltip
+  names its cameras.
+- A one-shot-color stack has no **LRGB filters** choice. Its **Sensor** lists the
+  color sensors: the Sony IMX571, IMX455, IMX585, IMX533 and IMX294 of the
+  ZWO, QHY, Player One and ToupTek color cameras, found from the camera's
+  name by default. The sensor's own red, green and blue pixels are the
+  curves, behind a UV/IR-cut filter that passes 400 to 690 nm, as a
+  one-shot-color camera images through. A color camera PSF Guard does not
+  know is fitted without curves.
+
+Chroma publishes measured curves, for its 3, 5 and 8 nm narrowband filters
+too. Antlia, Astronomik and Baader publish charts, which Seiza digitized;
+their narrowband filters are modelled from the stated centre and width. Sony publishes its sensor curves only as
+graphs. Checked against Siril's SPCC database, the Antlia, IMX585 and IMX571
+curves agree within about 1 % in the gains they give. Astronomik's and
+Baader's current charts differ from the older curves Siril holds by 4 to 6 nm
+at some edges, which moves the gains by 7 to 12 %; the charts match the
+makers' stated passbands. The color sensors' curves are digitized from
+Player One's charts; the IMX571, IMX455, IMX533 and IMX294 curves predict
+star colors within 6 mmag of Siril's scans. Player One's current IMX585
+chart differs from the older one Siril scanned by up to 27 mmag.
+
+#### Star spectra
+
+A star is modelled as the black body whose BP−RP through Gaia's own
+passbands is the star's: it has the star's measured slope across the
+filters. On a field of 530 stars through Chroma RGB and an IMX571, this
+cuts the scatter of the stars about the fit by more than a third (red 0.039
+to 0.024 magnitudes, blue 0.034 to 0.022), compared with the black body at
+a main sequence star's temperature, which earlier releases used.
+
+Gaia also measured a low resolution spectrum (an XP spectrum) of 220 million
+stars. When Seiza's Gaia spectra catalog, `stars-gaia-spectra.bin`, is
+installed beside its other catalogs, a star with a spectrum there is
+predicted from its own spectrum, absorption bands included. The catalog
+holds the 6.9 million stars to G 13, 716 MB, sampled every 10 nm from
+400 to 800 nm; beyond that each star continues as its black body.
+
+To install it, open Settings → Storage & backups → Reference catalogs and
+click **Install** beside **Gaia spectra**, below Gaia colors. In PSF
+Studio, open Settings, Catalogs and models, and click **Install** in the
+**Gaia spectra** row. Both download Seiza's published copy, about 720 MB,
+into the catalogs folder; PSF Studio can also read the copy of a PSF Guard
+server on the same computer or download it from a server. On the command line, `seiza setup --gaia-spectra`
+installs it too. PSF Guard reads the catalog from its catalogs folder, the
+one its settings give, as it reads Gaia colors.
+
+To build the catalog yourself from GAVO's copy of Gaia DR3 (about 4 GB,
+resumable, about three hours):
+
+```bash
+seiza download-data gaia-spectra --output raw/gaia-xp
+seiza build-data gaia-spectra --input raw/gaia-xp --output stars-gaia-spectra.bin
+```
+
+Every calibration through curves then uses the catalog, in PSF Guard's
+previews and in PSF Studio. Installing or replacing it marks previews calibrated
+before as out of date. The card's calibration line says how many stars
+their spectra predicted, as `120 stars from their Gaia spectra`. Gaia's
+data are © ESA/Gaia/DPAC, under CC BY-SA 3.0 IGO.
+
+See Seiza's
+[spectral model](https://github.com/theatrus/seiza/blob/main/docs/design/color-calibration.md#spectral-model).
+
+#### Star removal before calibration
+
+Calibration measures stars, so a channel whose stars a StarXTerminator step
+removed cannot be measured. When a channel's RC-Astro steps remove the stars
+of R, G or B, PSF Guard measures the gains on the stacks as loaded, with
+their stars, put on the reference's grid, and applies them to the starless
+channels. The sky is then made one gray on the starless channels. The card's
+calibration line says `measured before star removal`. PSF Studio does the
+same: its Color calibration step measures the stacks as registered, wherever
+the step sits among the picture's steps.
+
+#### Narrowband lines
+
+In PSF Studio, select the Color calibration step from an H-alpha, OIII or
+SII input to calibrate the lines: it shows **Narrowband filters** there,
+in place of the LRGB filters the step shows from L, R, G or B. Choose the
+filters the lines were taken through: **Chroma 3 nm**, **Chroma 5 nm**,
+**Chroma 8 nm**, **Antlia 3 nm Pro**, **Antlia 4.5 nm Edge**,
+**Astronomik MaxFR 6 nm**, **Astronomik MaxFR 12 nm**, **Baader
+Ultra-Narrowband 3.5 nm** (its OIII is 4 nm) or **Baader CMOS 6.5 nm**. They
+may be another maker's than the LRGB filters. **None**, the default, leaves
+the lines as they are. A picture that turned on the earlier **Narrowband**
+switch keeps calibrating its lines through its LRGB filters' maker's set. The stars' continuum through each 3 nm filter sets the
+gains that make emission lines of equal flux come out equal, with H-alpha's
+gain 1, so the ratios of the lines are physical rather than the filters'
+widths and the sensor's efficiency at each line. A palette still maps the
+lines to colors as it likes. Few stars are bright enough through 3 nm
+filters, so a field needs many bright stars; when there are too few, the
+step says so and leaves the lines as they are. A picture without SII
+calibrates OIII against H-alpha alone. PSF Guard's narrowband color
+previews are not calibrated.
+
 Where calibration runs depends on the stretches:
 
 - **The composed channels share their stretch stages**, as they do by
@@ -3047,17 +3164,25 @@ Where calibration runs depends on the stretches:
 Bright star cores clip in the raw frames, at a different level in each
 channel once the stack scales them, so calibration's gains would tint them
 cyan or blue. Each stack therefore keeps where its frames clipped, in
-`group-N-clipped.fits` beside its FITS. After calibrating, Seiza renders those
-pixels neutral, from none where under 5% of a pixel's frames clipped to fully
-at half. A composition takes, at each pixel, the largest share any colour
-channel clipped, carried through that channel's registration; luminance does
-not count. A stack built before PSF Guard kept the map, a WBPP stack, or a
-sensor whose saturation level is unknown has no map, and its cores calibrate
-as before. A starless image, from StarXTerminator in the stack's or a channel's
-RC-Astro steps, is not rendered neutral: its clipped cores became nebula. A
-composition whose channels share their stretch is rendered neutral even when
-calibration cannot run, since Seiza does so before it stretches; elsewhere
-only a calibrated image is.
+`group-N-clipped.fits` beside its FITS. After calibrating, Seiza gives each
+of those pixels the color of the unclipped light around it: it looks
+outward in eight directions for the first pixel that did not clip, up to 48
+pixels away, and the clipped pixel takes the mean of those colors at its own
+brightest channel's level. A star's clipped core takes the color of the
+star's halo. A clipped pixel with nothing unclipped in reach is rendered
+neutral. The change is none where under 5% of a pixel's frames clipped and
+full at half. A composition takes, at each pixel, the largest share any
+color channel clipped, carried through that channel's registration;
+luminance does not count. A stack built before PSF Guard kept the map, a
+WBPP stack, or a sensor whose saturation level is unknown has no map, and
+its cores calibrate as before. A starless image, from StarXTerminator in the
+stack's or a channel's RC-Astro steps, is left as it is: its clipped cores
+became nebula. A composition whose channels share their stretch has its
+clipped cores colored even when calibration cannot run, since Seiza does so
+before it stretches; elsewhere only a calibrated image has.
+
+Before 0.15 those pixels were rendered neutral, so every star bright enough
+to clip was white in the middle.
 
 PSF Guard hands the shared stages to Seiza as per-channel stretches. Once
 Seiza has calibrated, it links them, so the balance survives. When

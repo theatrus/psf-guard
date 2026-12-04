@@ -1059,12 +1059,7 @@ pub(super) fn render_group_previews(
             &stack_path,
         );
         let plan = source.plan(color_calibration::StackColorCalibration::default());
-        let open_catalog = || {
-            state
-                .astrometry
-                .gaia_photometry_catalog()
-                .map(|(catalog, _)| catalog)
-        };
+        let open_catalog = || color_calibration::OpenedGaia::open(&state.astrometry);
         let (calibrated, outcome) =
             color_calibration::calibrate_stack(&plan, image, clipped, &open_catalog);
         let basis = source.basis();

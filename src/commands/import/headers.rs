@@ -227,7 +227,12 @@ pub fn read_frame_meta_named(path: &Path, declared: &Path) -> FrameMeta {
     meta.width = i64_of(&["NAXIS1"]).filter(|v| *v > 0);
     meta.height = i64_of(&["NAXIS2"]).filter(|v| *v > 0);
     meta.channels = i64_of(&["NAXIS3"]).filter(|v| *v > 0).or(Some(1));
-    meta.bayer_pattern = text(&["BAYERPAT"]).map(|value| value.to_ascii_uppercase());
+    // However the pattern is written ('RGGB', 'rg gb', RGGB without quotes),
+    // under BAYERPAT or COLORTYP, it is kept in one form.
+    meta.bayer_pattern = seiza_fits::BAYER_KEYWORDS
+        .iter()
+        .find_map(|keyword| seiza_fits::BayerPattern::parse(&text(&[keyword])?))
+        .map(|pattern| pattern.as_str().to_string());
     meta.bayer_x_offset = i64_of(&["XBAYROFF"]);
     meta.bayer_y_offset = i64_of(&["YBAYROFF"]);
     meta.ra_deg = coordinate(&["RA", "OBJCTRA", "OBJRA", "TELRA"], parse_ra_deg);
@@ -332,6 +337,26 @@ pub(super) mod tests {
         let mut contents = header;
         contents.extend(vec![0_u8; 2880]);
         std::fs::write(path, contents).unwrap();
+    }
+
+    #[test]
+    fn a_bayer_pattern_is_kept_in_one_form_however_it_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        for (cards, pattern) in [
+            (&["BAYERPAT= 'RGGB'"][..], Some("RGGB")),
+            (&["BAYERPAT= 'rg gb'"][..], Some("RGGB")),
+            (&["COLORTYP= 'BGGR'"][..], Some("BGGR")),
+            (&["BAYERPAT= 'none'", "COLORTYP= 'GRBG'"][..], Some("GRBG")),
+            (&["COLORTYP= 'MONO'"][..], None),
+        ] {
+            let path = dir.path().join("frame.fits");
+            write_fits(&path, cards);
+            assert_eq!(
+                read_frame_meta(&path).bayer_pattern.as_deref(),
+                pattern,
+                "{cards:?}"
+            );
+        }
     }
 
     #[test]

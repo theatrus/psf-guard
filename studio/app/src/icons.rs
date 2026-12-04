@@ -26,6 +26,11 @@ pub(super) const REDO: &str =
 pub(super) const PANES_ONE: &str =
     icon!(r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/>"#);
 
+/// One pane, filled: the final picture.
+pub(super) const PANES_FINAL: &str = icon!(
+    r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5" fill="black" fill-opacity="0.45"/>"#
+);
+
 /// Two panes, the right one filled: the final picture.
 pub(super) const PANES_WITH_FINAL: &str = icon!(
     r#"<rect x="10" y="4" width="7.5" height="12" fill="black" fill-opacity="0.45" stroke="none"/><rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 4v12"/>"#
@@ -40,6 +45,16 @@ pub(super) const PANES_BEFORE_AFTER: &str = icon!(
 /// side of the divider.
 pub(super) const PANES_WIPE: &str = icon!(
     r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M10 2v16"/><path d="M7.5 8.5 6 10l1.5 1.5M12.5 8.5 14 10l-1.5 1.5"/>"#
+);
+
+/// Two sheets, one over the other: what a picture is made of.
+pub(super) const PICTURE_SETUP: &str =
+    icon!(r#"<path d="M10 3.5 3 7.5l7 4 7-4z"/><path d="M3 12.5l7 4 7-4"/>"#);
+
+/// A level line with a filled bar that rises above it: what is brighter
+/// than white.
+pub(super) const HDR_RANGE: &str = icon!(
+    r#"<path d="M2.5 9.5h15"/><path d="M4 16.5v-4h3.5v4"/><rect x="10" y="3.5" width="5" height="6" fill="black"/><path d="M10 16.5v-13h5v13"/>"#
 );
 
 /// A histogram whose last bar is filled and reaches the top.
@@ -128,6 +143,59 @@ pub(super) const EYEDROPPER: &str = icon!(
 pub(super) const STRETCH: &str =
     icon!(r#"<path d="M3.5 3v13.5H17"/><path d="M3.5 16.5c6.5 0 5-11.5 13-12.5"/>"#);
 
+/// A folder: the start page, where pictures are opened.
+pub(super) const OPEN: &str = icon!(
+    r#"<path d="M2.5 15v-9.5a1 1 0 0 1 1-1h4l1.8 2h7.2a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/>"#
+);
+
+/// Two servers, one over the other, each with its light: PSF Guard.
+pub(super) const SERVER: &str = icon!(
+    r#"<rect x="3" y="3.5" width="14" height="5.5" rx="1.2"/><rect x="3" y="11" width="14" height="5.5" rx="1.2"/><path d="M6 6.25h0M6 13.75h0"/>"#
+);
+
+/// A pane with the whole picture inside it.
+pub(super) const ZOOM_FIT: &str = icon!(
+    r#"<rect x="2.5" y="3.5" width="15" height="13" rx="1.5"/><rect x="5.5" y="7" width="9" height="6" fill="black" fill-opacity="0.45"/>"#
+);
+
+/// A pane the picture runs past on both sides.
+pub(super) const ZOOM_FILL: &str = icon!(
+    r#"<rect x="1" y="6" width="18" height="8" fill="black" fill-opacity="0.45" stroke="none"/><rect x="4.5" y="3.5" width="11" height="13" rx="1.5"/><path d="M1 6v8M19 6v8"/>"#
+);
+
+/// 1:1, one pixel of the picture on one of the screen.
+pub(super) const ZOOM_ACTUAL: &str = icon!(
+    r#"<path d="M3.5 7.5 5.5 6v8.5"/><path d="M10 8.5h0M10 12.5h0"/><path d="M13.5 7.5 15.5 6v8.5"/>"#
+);
+
+/// Two windows, one over the other.
+pub(super) const SECOND_WINDOW: &str = icon!(
+    r#"<rect x="2.5" y="3" width="11" height="8.5" rx="1.2"/><rect x="6.5" y="8.5" width="11" height="8.5" rx="1.2" fill="black" fill-opacity="0.45"/>"#
+);
+
+/// A list with an arrow at one of its rows: the row selected in the main
+/// window. Only the second window, which macOS alone has, draws this and
+/// the two after it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const FOLLOW_SELECTION: &str =
+    icon!(r#"<path d="M3 5h7M3 10h7M3 15h7"/><path d="M13.5 7.5 16.5 10l-3 2.5"/>"#);
+
+/// A finished picture in its frame: hills and a sun.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const FINAL_PICTURE: &str = icon!(
+    r#"<rect x="2.5" y="4" width="15" height="12" rx="1.5"/><path d="M4.5 13.5 8 9.5l2.8 3 1.8-1.8 3 2.8"/><path d="M13.5 7.5h0"/>"#
+);
+
+/// A pin.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) const PIN: &str =
+    icon!(r#"<path d="M7.5 3h5l-.8 5 2.8 3h-9l2.8-3z"/><path d="M10 11v6"/>"#);
+
+/// A sun with its rays: brighter than white.
+pub(super) const HDR: &str = icon!(
+    r#"<circle cx="10" cy="10" r="3.2"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/>"#
+);
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -136,10 +204,13 @@ mod tests {
             super::UNDO,
             super::REDO,
             super::PANES_ONE,
+            super::PANES_FINAL,
             super::PANES_WITH_FINAL,
             super::PANES_BEFORE_AFTER,
             super::PANES_WIPE,
             super::CLIPPING,
+            super::HDR_RANGE,
+            super::PICTURE_SETUP,
             super::LOUPE,
             super::HELP,
             super::SETTINGS,
@@ -157,6 +228,16 @@ mod tests {
             super::CLOUD_OFF,
             super::ACTIVITY,
             super::EYE_OFF,
+            super::OPEN,
+            super::SERVER,
+            super::ZOOM_FIT,
+            super::ZOOM_FILL,
+            super::ZOOM_ACTUAL,
+            super::SECOND_WINDOW,
+            super::HDR,
+            super::FOLLOW_SELECTION,
+            super::FINAL_PICTURE,
+            super::PIN,
         ] {
             assert!(
                 icon.starts_with("<svg ") && icon.ends_with("</svg>"),

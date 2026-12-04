@@ -364,6 +364,22 @@ impl Studio {
         }
     }
 
+    /// The file layers whose file could not be read, each with the
+    /// layer's name and why.
+    pub(super) fn file_layer_failures(&self) -> Vec<(String, String)> {
+        self.document
+            .file_layers()
+            .filter_map(
+                |(layer, file)| match self.file_layers.failed.get(&layer.id) {
+                    Some((sha256, why)) if *sha256 == file.stamp.sha256 => {
+                        Some((layer.name.clone(), why.clone()))
+                    }
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
     /// Whether a file layer's file is being added, copied or read, or
     /// waits to be read.
     pub(super) fn file_layers_working(&self) -> bool {
@@ -536,11 +552,11 @@ impl Studio {
         match adding.then {
             Then::Nothing => self.say(&format!("Added {name} as a layer.")),
             Then::ForEditor { launch: false } => self.tell_export(&format!(
-                "{name} is written and its layer is added. Save the file in another app and the layer shows the edit."
+                "{name} is written and its layer is added. When you save the file in another app, the layer shows the edit."
             )),
             Then::ForEditor { launch: true } => match self.launch_editor(&adding.path) {
                 Ok(()) => self.tell_export(&format!(
-                    "Opened {name} in its default app. Save it there and its layer shows the edit."
+                    "Opened {name} in its default app. When you save the file there, its layer shows the edit."
                 )),
                 Err(reason) => self.tell_export(&format!(
                     "{name} is written and its layer is added, but {reason}"
@@ -782,7 +798,7 @@ impl Studio {
         }
         match self.launch_editor(&restoring.path) {
             Ok(()) => self.say(&format!(
-                "Opened {name} in its default app. Save the file there and its layer shows the edit."
+                "Opened {name} in its default app. When you save the file there, its layer shows the edit."
             )),
             Err(reason) => self.say(&format!("{name} is written, but {reason}")),
         }

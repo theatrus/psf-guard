@@ -12,8 +12,10 @@
 use crate::canvas::{Adjustment, ComputedMask, Layer, Mark, MaskBand, SceneParts};
 use crate::derived::{DerivedKey, DerivedKind};
 use crate::image_steps::Accepts;
+use crate::math_range::StepAt;
 use crate::output_stretch::needs_image;
 use crate::store_tiles::{BandState, BandStretch, Bands, Stretch};
+use crate::studio_model::InputName;
 use crate::studio_model::{
     band_layer, channel_label, document_from_color_setup, flow_operations, plan, BlendMode,
     ChannelPlan, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch,
@@ -23,7 +25,7 @@ use crate::{
     color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
 };
 use seiza_compose::picture::{
-    Blend, FinishKind, FinishStep, LayerHeal, MaskPart, Picture, Segment, SegmentBlend, Transfer,
+    Blend, FinishKind, FinishStep, LayerHeal, MaskPart, Picture, Segment, Transfer,
 };
 use seiza_stretch::StretchModel;
 use std::collections::HashMap;
@@ -75,6 +77,14 @@ pub struct Scene {
     pub heals: Vec<LayerHeal>,
     /// The masks computed from inputs that the layers refer to.
     pub computed: Vec<ComputedMask>,
+    /// The inputs each Pixel math step reads: the step, as it is among
+    /// `steps` or `finish` with reads that stand in for them, and the band
+    /// and stretch of each input it names, in the order of its reads. An
+    /// input the view does not have is `None`, and reads as 0.
+    pub math: Vec<(
+        Arc<seiza_compose::pixel_math::PixelMath>,
+        Vec<Option<MaskBand>>,
+    )>,
     pub masks: Vec<Vec<MaskPart>>,
     /// What the canvas cannot draw of the document, by name.
     pub omitted: Vec<String>,
@@ -87,6 +97,16 @@ pub struct Scene {
     pub headroom: f32,
     /// Where each stretch continues into the headroom, as its output.
     pub knee: f32,
+    /// The ranges measured for this scene's bands: see
+    /// [`crate::math_range`]. A Pixel math step that rescales its result
+    /// takes its range from here, and is drawn as computed until it is
+    /// measured.
+    pub ranges: crate::math_range::Ranges,
+    /// What each band is drawn from, for [`Self::range_key`].
+    pub states_key: u64,
+    /// The knee of the roll-off the finished picture ends with, as a share
+    /// of its peak. `None` leaves values above the peak to be clipped.
+    pub roll_off: Option<f32>,
     /// The planes worked out from the store, and their tile channels.
     pub planes: Arc<Vec<(crate::derived::DerivedKey, usize)>>,
     /// Planes worked out from the whole image that the layers read, such as
@@ -184,9 +204,13 @@ impl Scene {
             .zip(&self.layer_stretches)
             .map(|(row, stages)| {
                 let band = band_of_row(*row);
-                // A plane the store stretched is shown as it is.
+                // A plane the store stretched is shown as it is, and one
+                // worked out with a transfer of its own takes that.
                 let mut transfer = if *row >= DISPLAY_FLOOR {
-                    Transfer::identity()
+                    match stages.as_slice() {
+                        [Stretch::Fixed(fixed)] => fixed.clone(),
+                        _ => Transfer::identity(),
+                    }
                 } else {
                     self.stretch_of(*row, stages, nudges, &planes, missing)
                 };
@@ -243,6 +267,136 @@ impl Scene {
     /// The scene as the Seiza picture the canvas draws, with each band's
     /// stretch moved by `nudges`.
     pub fn picture(&self, nudges: &[f64]) -> Picture {
+        let mut picture = self.picture_unmeasured(nudges);
+        // Each Pixel math step that rescales takes its measured range.
+        let rescaling = Self::rescaling_steps(&picture);
+        if !rescaling.is_empty() {
+            let measured = self
+                .ranges
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            for at in rescaling {
+                let fit = measured
+                    .get(&self.range_key(at))
+                    .copied()
+                    .unwrap_or(crate::math_range::NOT_MEASURED);
+                let kind = match at {
+                    StepAt::Layer(index) => match &mut picture.layers[index].kind {
+                        seiza_compose::picture::LayerKind::Step(kind) => kind,
+                        _ => continue,
+                    },
+                    StepAt::Finish(index) => &mut picture.finish[index].kind,
+                };
+                if let FinishKind::PixelMath(step) = kind {
+                    *step = Arc::new(seiza_compose::pixel_math::PixelMath {
+                        fit: Some(fit),
+                        ..(**step).clone()
+                    });
+                }
+            }
+        }
+        // The roll-off is the picture's last step, after every Finish
+        // step, so it is not one of `finish`, whose steps are the
+        // document's. Seiza sets the peak it works up to.
+        if let Some(knee) = self.roll_off {
+            picture.finish.push(seiza_compose::picture::FinishStep {
+                kind: seiza_compose::picture::FinishKind::RollOff(
+                    seiza_compose::roll_off::RollOff {
+                        knee,
+                        peak: 1.0,
+                        ceiling: None,
+                    },
+                ),
+                opacity: 1.0,
+                mask: None,
+                range: None,
+            });
+        }
+        picture
+    }
+
+    /// Whether the scene has a Pixel math step that rescales its result,
+    /// so that [`Self::ranges_wanted`] is worth asking.
+    pub fn rescales(&self) -> bool {
+        self.steps
+            .iter()
+            .chain(self.finish.iter().map(|step| &step.kind))
+            .any(|kind| matches!(kind, FinishKind::PixelMath(step) if step.fit.is_some()))
+    }
+
+    /// The Pixel math steps of `picture` that rescale their result.
+    fn rescaling_steps(picture: &Picture) -> Vec<StepAt> {
+        let rescales =
+            |kind: &FinishKind| matches!(kind, FinishKind::PixelMath(step) if step.fit.is_some());
+        let layers = picture.layers.iter().enumerate().filter_map(|(at, layer)| {
+            matches!(&layer.kind, seiza_compose::picture::LayerKind::Step(kind) if rescales(kind))
+                .then_some(StepAt::Layer(at))
+        });
+        let finish = picture
+            .finish
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| rescales(&step.kind).then_some(StepAt::Finish(at)));
+        layers.chain(finish).collect()
+    }
+
+    /// What the range of the Pixel math step `at` is kept by: everything
+    /// the picture up to the step is drawn from.
+    pub fn range_key(&self, at: StepAt) -> u64 {
+        let (layers, finish) = match at {
+            StepAt::Layer(index) => (&self.layers[..(index + 1).min(self.layers.len())], &[][..]),
+            StepAt::Finish(index) => (
+                &self.layers[..],
+                &self.finish[..(index + 1).min(self.finish.len())],
+            ),
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(
+            &format!(
+                "{at:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{}",
+                layers,
+                finish,
+                self.steps,
+                self.layer_bands,
+                self.layer_stretches,
+                self.computed,
+                self.heals,
+                self.balance,
+                self.planes,
+                self.math,
+                self.headroom,
+                self.knee,
+                self.states_key,
+            ),
+            &mut hasher,
+        );
+        std::hash::Hasher::finish(&hasher)
+    }
+
+    /// The Pixel math steps whose range is not measured yet, each with the
+    /// picture to measure: the scene's up to the step, with the step's
+    /// result as computed ([`crate::math_range::unscaled_up_to`]).
+    pub fn ranges_wanted(&self) -> Vec<(u64, Picture)> {
+        let picture = self.picture_unmeasured(&[]);
+        let measured = self
+            .ranges
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone();
+        Self::rescaling_steps(&picture)
+            .into_iter()
+            .filter_map(|at| {
+                let key = self.range_key(at);
+                (!measured.contains_key(&key))
+                    .then(|| Some((key, crate::math_range::unscaled_up_to(&picture, at)?)))
+                    .flatten()
+            })
+            .collect()
+    }
+
+    /// The scene as a Seiza picture before the ranges and the roll-off.
+    fn picture_unmeasured(&self, nudges: &[f64]) -> Picture {
         Picture {
             headroom: self.headroom,
             ..crate::canvas::picture(
@@ -253,6 +407,7 @@ impl Scene {
                     heals: &self.heals,
                     finish: &self.finish,
                     steps: &self.steps,
+                    math: &self.math,
                 },
                 &self.transfers(nudges),
             )
@@ -502,7 +657,8 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 // holds an input after it.
                 || ((background
                     || crate::studio_model::is_tool_step(step)
-                    || operation == flow_operations::DECONVOLUTION)
+                    || operation == flow_operations::DECONVOLUTION
+                    || operation == flow_operations::LINEAR_FIT)
                     && bands.has_step_anywhere(step.id, background))
         }
         // Every stretch of an input is drawn, the layered ones included.
@@ -519,9 +675,19 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
         (StepKind::Operation { operation, .. }, StageKind::Stretch) => {
             operation == flow_operations::STRETCH
                 || (operation == flow_operations::STAR_STRETCH && bands.has_stars())
+                // An adjustment of one input, a group's inputs or every
+                // input, after each one's stretch: one of the canvas's
+                // adjustments, or a step that works on the whole image,
+                // drawn as a layer's own such step is.
+                || adjustment_kind(operation).is_some()
+                || (crate::studio_model::is_input_adjustment(StageKind::Stretch, step)
+                    && is_drawn(StageKind::Finish, step, bands))
         }
+        // A layer's or a group's own step: one of the canvas's
+        // adjustments, or a step that works on the whole image, such as
+        // White balance or Tone, drawn over the layer or the group alone.
         (StepKind::Operation { operation, .. }, StageKind::Combine) => {
-            adjustment_kind(operation).is_some()
+            adjustment_kind(operation).is_some() || is_drawn(StageKind::Finish, step, bands)
         }
         // A heal of one input, of one layer, or of the whole picture.
         (StepKind::Heal { .. }, StageKind::Linear) => step.band.is_some(),
@@ -541,6 +707,7 @@ pub fn is_drawn(stage: StageKind, step: &StepRecord, bands: &Bands) -> bool {
                 || multiscale_step::is_multiscale(operation)
                 || detail_steps::is_detail_step(operation)
                 || operation == tone_curve_step::OPERATION
+                || operation == crate::studio_model::step_operations::PIXEL_MATH
                 // The layered stretch needs the whole image.
                 || (operation == flow_operations::OUTPUT_STRETCH
                     && output_stretch::config_of(settings)
@@ -581,34 +748,7 @@ pub fn band_of_row(row: usize) -> Option<usize> {
 
 /// A stroke's path as the segments the canvas draws.
 pub fn segments(stroke: &Stroke) -> Vec<Segment> {
-    // A stroke with a strength raises the mask to it, or lowers the mask
-    // by it, once along its whole length. One without moves the mask all
-    // the way, its soft edge adding to what is beneath, as strokes made
-    // before strokes had a strength always did.
-    let (value, blend) = match (stroke.mode, stroke.opacity) {
-        (StrokeMode::Add, None) => (1.0, SegmentBlend::Toward),
-        (StrokeMode::Subtract, None) => (0.0, SegmentBlend::Toward),
-        (StrokeMode::Add, Some(opacity)) => (opacity.clamp(0.0, 1.0), SegmentBlend::Raise),
-        (StrokeMode::Subtract, Some(opacity)) => {
-            (1.0 - opacity.clamp(0.0, 1.0), SegmentBlend::Lower)
-        }
-    };
-    let segment = |from: [f32; 2], to: [f32; 2]| Segment {
-        from,
-        to,
-        radius: stroke.radius,
-        hardness: stroke.hardness,
-        value,
-        blend,
-    };
-    match stroke.points.as_slice() {
-        [] => Vec::new(),
-        [only] => vec![segment(*only, *only)],
-        points => points
-            .windows(2)
-            .map(|pair| segment(pair[0], pair[1]))
-            .collect(),
-    }
+    stroke.segments()
 }
 
 /// The tile channel of one channel of what a late tool step made, when the
@@ -697,11 +837,6 @@ pub fn awaited(document: &Document, omitted: &[String]) -> Vec<Awaited> {
         if let Some(step) = layer.source.adjustment_step()
             && crate::studio_model::is_tool_step(step)
         {
-            tool(step, None);
-        }
-    }
-    for step in &document.stage(StageKind::Finish).steps {
-        if crate::studio_model::is_tool_step(step) {
             tool(step, None);
         }
     }
@@ -897,6 +1032,29 @@ struct StepContext<'a> {
     chains: &'a mut output_stretch::ResolvedChains,
 }
 
+/// A Pixel math step's three expressions, with a read that stands in for
+/// each input they name: the scene gives each its band and stretch once
+/// the layers are laid out ([`Scene::math`]). `None` when an expression
+/// does not read.
+fn pixel_math_step(settings: &serde_json::Value) -> Option<seiza_compose::pixel_math::PixelMath> {
+    use seiza_compose::pixel_math::{Expression, PixelMath};
+    let mut channels = Vec::with_capacity(3);
+    for written in crate::studio_model::pixel_math_expressions(settings) {
+        channels.push(Expression::parse(&written).ok()?);
+    }
+    let channels: [Expression; 3] = channels.try_into().ok()?;
+    let mut step = PixelMath::new(channels, |_| {
+        Some(seiza_compose::picture::InputRead::new(0, Transfer::of([])))
+    })
+    .ok()?;
+    // A step that rescales is drawn as computed until its result is
+    // measured over the whole picture: the scene then gives it the range.
+    if crate::studio_model::pixel_math_rescales(settings) {
+        step.fit = Some(crate::math_range::NOT_MEASURED);
+    }
+    Some(step)
+}
+
 /// What the canvas draws for a Finish step, or `None`, with the reason in
 /// `omitted` when there is one. `stretches` holds the output stretches
 /// resolved for the picture; `before` are the steps drawn before this one.
@@ -962,6 +1120,19 @@ fn finish_kind(
             ..
         } if operation == tone_curve_step::OPERATION => {
             FinishKind::ToneCurve(tone_curve_step::from_settings(settings))
+        }
+        StepKind::Operation {
+            operation,
+            settings,
+            ..
+        } if operation == crate::studio_model::step_operations::PIXEL_MATH => {
+            match pixel_math_step(settings) {
+                Some(step) => FinishKind::PixelMath(Arc::new(step)),
+                None => {
+                    omitted.push("Pixel math (an expression does not read)".to_string());
+                    return None;
+                }
+            }
         }
         StepKind::Operation {
             operation,
@@ -1111,6 +1282,34 @@ fn push_step_layer(
     Pushed::Layer
 }
 
+/// Adds an own step that works on the whole image, such as Tone or white
+/// balance, over what was pushed before it in its group: the step of a
+/// layer, of a group of layers, or of an input wherever the input is shown.
+/// It applies at its own opacity, within its own mask. `sampled` is where
+/// the picture is first sampled, and whether this step reads samples.
+fn push_own_step_layer(
+    parts: &mut StackParts,
+    omitted: &mut Vec<String>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
+    stretches: &mut HashMap<Uuid, Result<seiza_stretch::StretchPlan, output_stretch::NotDrawn>>,
+    context: StepContext,
+    sampled: (&mut Option<usize>, bool),
+    step: &StepRecord,
+) -> Pushed {
+    let mut holder = LayerRecord::new(
+        step.kind.name(),
+        crate::studio_model::LayerSource::Adjust { step: step.clone() },
+    );
+    holder.opacity = step.opacity;
+    holder.mask = step.mask.clone();
+    let (sampled_at, reads) = sampled;
+    if sampled_at.is_none() && reads {
+        *sampled_at = Some(parts.steps.len());
+        parts.stacked.clear();
+    }
+    push_step_layer(parts, omitted, mask_for, stretches, context, &holder, step)
+}
+
 /// Adds the image a tool made, channel by channel over black in the
 /// working space: three channels in their primaries, or one in white.
 /// Stars are screened over what is beneath them.
@@ -1181,155 +1380,15 @@ fn push_channels(
     }
 }
 
-/// Whether the canvas draws a step's mask: none, a painted one or a range
-/// mask. A shared mask on a step is kept in the document, and the step is
-/// left out rather than drawn over the whole picture.
-fn draws_step_mask(mask: &Option<MaskRecord>) -> bool {
-    matches!(
-        mask,
-        None | Some(MaskRecord::Painted(_)) | Some(MaskRecord::Range { .. })
-    )
-}
-
-/// A record's range mask as Seiza draws it.
-fn range_of(mask: &Option<MaskRecord>) -> Option<seiza_compose::picture::RangeMask> {
-    match mask {
-        Some(MaskRecord::Range { low, high, feather }) => Some(seiza_compose::picture::RangeMask {
-            low: *low,
-            high: *high,
-            feather: *feather,
-        }),
-        Some(MaskRecord::Painted(_) | MaskRecord::Shared { .. }) | None => None,
-    }
-}
-
-/// The planes of the stars of red, green or blue stretched by the document's
-/// star stretch, and of them reduced by `reduction`, when the
-/// stars layer `channel` shows has them: worked out from the whole image,
-/// so a plane not done yet is asked for in `asked` and the stars are drawn
-/// as their input is stretched until then. `None` for any other channel,
-/// with the star stretch off, or for a store that stretched its stars.
-fn stretched_stars_planes(
-    document: &Document,
-    bands: &Bands,
-    channel: &str,
-    reduction: Option<f32>,
-    asked: &mut LayerPlanes,
-) -> Option<(usize, Option<(usize, f32)>)> {
-    let colors = ["red", "green", "blue"];
-    let pick = colors
-        .iter()
-        .position(|color| crate::studio_model::stars_channel(color) == channel)?;
-    let step = document
-        .stage(StageKind::Stretch)
-        .steps
-        .iter()
-        .find(|step| step.enabled && step.kind.name() == flow_operations::STAR_STRETCH)?;
-    let strength = amount(step).clamp(0.0, 8.0);
-    let starless: Vec<usize> = colors
-        .iter()
-        .map(|color| bands.band_of(color))
-        .collect::<Option<_>>()?;
-    let stars: Vec<usize> = colors
-        .iter()
-        .map(|color| bands.band_of(&crate::studio_model::stars_channel(color)))
-        .collect::<Option<_>>()?;
-    if stars.iter().any(|band| bands.is_display(*band)) {
-        return None;
-    }
-    // Each channel as its star removal left it: the Linear steps up to and
-    // including that one.
-    let states: Vec<BandState> = colors
-        .iter()
-        .zip(&starless)
-        .map(|(color, band)| {
-            let mut reached = Vec::new();
-            for listed in crate::studio_model::input_steps(document, color) {
-                let Some((stage, step)) = document.step(listed.id) else {
-                    continue;
-                };
-                if stage != StageKind::Linear || !step.enabled {
-                    continue;
-                }
-                let background = step.kind.name() == flow_operations::BACKGROUND;
-                reached.push((listed.id, background.then(|| amount(step))));
-                if step.kind.name() == flow_operations::STAR_REMOVAL {
-                    break;
-                }
-            }
-            bands.state_after(*band, &reached).0
-        })
-        .chain(stars.iter().map(|_| BandState::default()))
-        .collect();
-    let key = |reduced_milli: u32| DerivedKey {
-        kind: DerivedKind::StretchedStars {
-            pick,
-            amount_milli: (strength * 1000.0).round() as u32,
-            reduced_milli,
-        },
-        bands: starless.iter().chain(&stars).copied().collect(),
-        states: states.clone(),
-        range: (0.0, 1.0),
-    };
-    let mut find = |key: DerivedKey| {
-        let found = bands
-            .derived_planes()
-            .into_iter()
-            .find(|(known, _)| *known == key)
-            .map(|(_, plane)| plane);
-        asked.note(key, found.is_some());
-        found
-    };
-    let plane = find(key(0))?;
-    let reduced = reduction
-        .map(reduction_milli)
-        .filter(|milli| *milli > 0)
-        .and_then(|milli| {
-            reduced_plane(bands, key(milli), asked, |known| match known.kind {
-                DerivedKind::StretchedStars { reduced_milli, .. } if reduced_milli > 0 => {
-                    let mut same = known.clone();
-                    same.kind = key(milli).kind;
-                    (same == key(milli)).then_some(reduced_milli)
-                }
-                _ => None,
-            })
-        });
-    Some((plane, reduced))
-}
-
-/// A star reduction in thousandths.
-fn reduction_milli(amount: f32) -> u32 {
-    (amount.clamp(0.0, 1.0) * 1000.0).round() as u32
-}
-
-/// The planes worked out from the whole image that a scene's layers look
-/// for as the scene is built: the stars of a layer stretched or reduced.
-///
-/// A plane a layer looks for is listed here whether or not the finished
-/// scene draws that layer. A tool's result can take the place of the layer,
-/// or of the whole stack, after the layer has looked for its planes. If
-/// such a plane were asked for while it is missing and dropped as unread
-/// once it is done, Studio would work it out again without end.
-#[derive(Default)]
-struct LayerPlanes {
-    /// The planes the canvas has.
-    found: Vec<DerivedKey>,
-    /// The planes not done yet.
-    wanted: Vec<DerivedKey>,
-}
-
-impl LayerPlanes {
-    /// Lists the plane `key` a layer looked for, as found or as wanted.
-    fn note(&mut self, key: DerivedKey, found: bool) {
-        let list = if found {
-            &mut self.found
-        } else {
-            &mut self.wanted
-        };
-        if !list.contains(&key) {
-            list.push(key);
-        }
-    }
+/// The planes a stars layer under the Star stretch is drawn from: see
+/// [`stretched_stars_planes`].
+struct StarPlanes {
+    /// The stars, stretched, or before the curve when `live` has it.
+    plane: usize,
+    /// The stars reduced, and how far toward them the layer blends.
+    reduced: Option<(usize, f32)>,
+    /// The curve the canvas applies to `plane` as it draws.
+    live: Option<Transfer>,
 }
 
 /// The plane of stars reduced as `key` asks, drawn in full; until it is
@@ -1369,62 +1428,6 @@ fn clip_base(document: &Document, id: Uuid) -> Option<&LayerRecord> {
         .rev()
         .filter(|other| other.group == group)
         .find(|other| !other.clipped && !other.source.is_adjustment())
-}
-
-/// The parts of the mask that limits a layer, gradients first and then
-/// strokes: its painted mask, or the mask painted behind its shared mask.
-pub fn layer_strokes(layer: &LayerRecord) -> Vec<MaskPart> {
-    match (&layer.mask, &layer.painted_too) {
-        (Some(MaskRecord::Shared { .. }), Some(too)) => {
-            mask_strokes(&Some(MaskRecord::Painted(too.clone())))
-        }
-        _ => mask_strokes(&layer.mask),
-    }
-}
-
-fn mask_strokes(mask: &Option<MaskRecord>) -> Vec<MaskPart> {
-    match mask {
-        Some(MaskRecord::Painted(mask)) => mask
-            .gradients
-            .iter()
-            .map(|gradient| gradient.part())
-            .chain(
-                mask.drawn_strokes()
-                    .flat_map(|stroke| segments(&stroke))
-                    .map(MaskPart::from),
-            )
-            .collect(),
-        Some(MaskRecord::Range { .. } | MaskRecord::Shared { .. }) | None => Vec::new(),
-    }
-}
-
-/// The strokes that limit a step: its painted mask, or a heal's own stroke.
-pub fn step_strokes(step: &StepRecord) -> Vec<MaskPart> {
-    match &step.kind {
-        StepKind::Heal { stroke, .. } => segments(stroke).into_iter().map(Into::into).collect(),
-        StepKind::Operation { .. } => mask_strokes(&step.mask),
-    }
-}
-
-/// The strokes of a heal of one layer or of an input, each as strong as the
-/// step's opacity. Such a heal copies as much as its mask covers, so a
-/// stroke at half strength heals by half.
-fn heal_strokes(step: &StepRecord) -> Vec<MaskPart> {
-    let strength = step.opacity.clamp(0.0, 1.0);
-    step_strokes(step)
-        .into_iter()
-        .map(|part| part.with(part.value() * strength, part.blend()))
-        .collect()
-}
-
-/// What kind of mask a step has, in a word or two.
-fn mask_kind(mask: &Option<MaskRecord>) -> &'static str {
-    match mask {
-        Some(MaskRecord::Painted(_)) => "painted mask",
-        Some(MaskRecord::Range { .. }) => "range mask",
-        Some(MaskRecord::Shared { .. }) => "shared mask",
-        None => "mask",
-    }
 }
 
 /// A layer that shows nothing yet: what every entry of a scene starts from.
@@ -1469,7 +1472,60 @@ fn push_own_adjustments(
     owner: &LayerRecord,
     applied: &[Uuid],
 ) {
-    for step in owner.steps.iter().filter(|step| applied.contains(&step.id)) {
+    let steps: Vec<&StepRecord> = owner
+        .steps
+        .iter()
+        .filter(|step| applied.contains(&step.id))
+        .collect();
+    push_adjustment_steps(layers, omitted, mask_for, shared, &owner.name, &steps);
+}
+
+/// The adjustments of the input `channel` after its stretch that the view
+/// reaches, in order: they change the input wherever it is shown, before a
+/// layer's own steps. With `canvas`, the canvas's own adjustments, such as
+/// Exposure and Curves; without, the steps that work on the whole image,
+/// such as Tone and the Tone curve, which are drawn as a layer's own such
+/// steps are ([`push_own_step_layer`]).
+fn input_adjustments<'a>(
+    document: &'a Document,
+    up_to: UpTo,
+    channel: &str,
+    canvas: bool,
+) -> Vec<&'a StepRecord> {
+    let listed = crate::studio_model::input_steps(document, channel);
+    let last = match up_to {
+        UpTo::Step(last) => listed.iter().position(|step| step.id == last),
+        UpTo::StartOf(stage) if stage <= StageKind::Stretch => return Vec::new(),
+        _ => None,
+    };
+    listed
+        .iter()
+        .enumerate()
+        .take_while(|(at, _)| last.is_none_or(|last| *at <= last))
+        .filter_map(|(_, listed)| document.step(listed.id))
+        .filter(|(stage, step)| {
+            *stage == StageKind::Stretch
+                && step.enabled
+                && crate::studio_model::is_input_adjustment(*stage, step)
+                && !crate::studio_model::is_tool_step(step)
+                && matches!(&step.kind, StepKind::Operation { operation, .. }
+                    if adjustment_kind(operation).is_some() == canvas)
+        })
+        .map(|(_, step)| step)
+        .collect()
+}
+
+/// Pushes `steps`, adjustments of `owner`, as own adjustments of the layer
+/// pushed just before them.
+fn push_adjustment_steps(
+    layers: &mut Vec<Layer>,
+    omitted: &mut Vec<String>,
+    mask_for: &mut impl FnMut(Vec<MaskPart>) -> Option<usize>,
+    shared: &mut Vec<(usize, Uuid, bool, String)>,
+    owner: &str,
+    steps: &[&StepRecord],
+) {
+    for step in steps {
         let StepKind::Operation { operation, .. } = &step.kind else {
             continue;
         };
@@ -1484,7 +1540,7 @@ fn push_own_adjustments(
         if !draws_step_mask(&step.mask) && behind.is_none() {
             omitted.push(format!(
                 "{operation} of {} ({})",
-                owner.name,
+                owner,
                 mask_kind(&step.mask)
             ));
             continue;
@@ -1503,7 +1559,7 @@ fn push_own_adjustments(
                 layers.len() - 1,
                 mask,
                 inverted,
-                format!("{operation} of {}", owner.name),
+                format!("{operation} of {}", owner),
             ));
         }
     }
@@ -1569,6 +1625,10 @@ fn band_source(
     let stages = match &plan.stretch {
         // A channel nothing stretches yet is drawn with the view stretch,
         // and an output leaves it linear.
+        // A view stretch of None is the band in proportion, not a curve.
+        PlannedStretch::Preview if matches!(view_stretch, [StretchModel::Identity]) => {
+            vec![Stretch::Unstretched]
+        }
         PlannedStretch::Preview => view_stretch.iter().cloned().map(Stretch::from).collect(),
         PlannedStretch::Document(steps) => steps
             .iter()
@@ -1610,35 +1670,6 @@ fn band_source(
         stages,
         false,
     )
-}
-
-/// How much a band layer's stars are reduced, and the inputs reduced
-/// together with them: the layer's own amount with its own input, or else
-/// its group's with the stars of every layer in the group, so their colors
-/// keep. Only stars a tool took out of an input are reduced.
-fn star_reduction(document: &Document, layer: &LayerRecord) -> Option<(f32, Vec<String>)> {
-    let is_stars = |layer: &LayerRecord| match &layer.source {
-        LayerSource::Band { band } if band.ends_with("@stars") => Some(band.clone()),
-        _ => None,
-    };
-    let own = is_stars(layer)?;
-    if layer.star_reduction > 0.0 {
-        return Some((layer.star_reduction.min(1.0), vec![own]));
-    }
-    let group = document
-        .layers()
-        .iter()
-        .find(|group| Some(group.id) == layer.group)?;
-    if group.star_reduction <= 0.0 {
-        return None;
-    }
-    let inputs = document
-        .layers()
-        .iter()
-        .filter(|member| member.group == Some(group.id))
-        .filter_map(is_stars)
-        .collect();
-    Some((group.star_reduction.min(1.0), inputs))
 }
 
 /// Whether a layer's own tool can be mixed with the layer before it: the
@@ -1693,8 +1724,8 @@ fn stretch_source(
     plan: &ChannelPlan,
 ) -> (usize, ChannelPlan) {
     plan.channel
-        .strip_suffix("@stars")
-        .or_else(|| plan.channel.strip_suffix("@line"))
+        .stars_of()
+        .or_else(|| plan.channel.line_of())
         // Stars the store holds stretched for display are drawn as they
         // are, not through their input's stretch.
         .filter(|_| !bands.is_display(band))
@@ -1709,98 +1740,6 @@ fn stretch_source(
             ))
         })
         .unwrap_or_else(|| (band, plan.clone()))
-}
-
-/// Adds a heal of one layer to a scene.
-fn push_heal(
-    heals: &mut Vec<LayerHeal>,
-    layer: usize,
-    before_stretch: bool,
-    step: &StepRecord,
-    mask: Option<usize>,
-) {
-    let StepKind::Heal {
-        offset,
-        shift,
-        matched,
-        ..
-    } = &step.kind
-    else {
-        return;
-    };
-    // A heal with no stroke heals nothing.
-    if let Some(mask) = mask {
-        heals.push(LayerHeal {
-            layer,
-            before_transfer: before_stretch,
-            offset: *offset,
-            shift: shift.first().copied().unwrap_or(0.0),
-            matched: heal_match(matched),
-            mask,
-        });
-    }
-}
-
-/// What a heal adds along its stroke, as the compositor reads it.
-fn heal_match(
-    matched: &Option<crate::studio_model::HealSurface>,
-) -> Option<std::sync::Arc<seiza_compose::heal::HealMatch>> {
-    matched
-        .as_ref()
-        .map(|surface| std::sync::Arc::new(surface.to_match()))
-}
-
-/// The offset a heal of `stroke` copies from, with its whole source inside
-/// an image of `size`. A source outside the image has nothing to copy: the
-/// canvas would copy what is around the image, and an export would leave
-/// the pixels as they are.
-///
-/// `wanted` is the offset an Option-click set, moved inside the image when
-/// its source is not. Without one, the source is three radii away: to the
-/// right, or the first of left, below and above that fits.
-pub fn heal_offset_inside(stroke: &Stroke, wanted: Option<[i64; 2]>, size: (u32, u32)) -> [i64; 2] {
-    let reach = stroke.radius.max(0.0);
-    // For each axis, the offsets whose source stays inside the image.
-    let range = |axis: usize, limit: u32| -> Option<(i64, i64)> {
-        let (low, high) = stroke
-            .points
-            .iter()
-            .map(|point| point[axis])
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), value| {
-                (low.min(value), high.max(value))
-            });
-        if limit == 0 || !low.is_finite() || !high.is_finite() {
-            return None;
-        }
-        let least = (reach - low).ceil() as i64;
-        let most = (limit as f32 - reach - high).floor() as i64;
-        (least <= most).then_some((least, most))
-    };
-    let ranges = [range(0, size.0), range(1, size.1)];
-    let fits = |offset: [i64; 2]| {
-        ranges
-            .iter()
-            .zip(offset)
-            .all(|(range, value)| range.is_none_or(|(least, most)| (least..=most).contains(&value)))
-    };
-    let inside = |offset: [i64; 2]| -> [i64; 2] {
-        std::array::from_fn(|axis| match ranges[axis] {
-            Some((least, most)) => offset[axis].clamp(least, most),
-            // A stroke as wide as the image: the source is left as set.
-            None => offset[axis],
-        })
-    };
-    match wanted {
-        Some(offset) => inside(offset),
-        None => {
-            let away = (stroke.radius * 3.0) as i64;
-            let tries = [[away, 0], [-away, 0], [0, away], [0, -away]];
-            tries
-                .into_iter()
-                .find(|offset| fits(*offset))
-                .unwrap_or_else(|| inside(tries[0]))
-        }
-    }
 }
 
 /// What a pane's label names: the place the pane draws, which is the place
@@ -1822,14 +1761,7 @@ pub fn needs_picture(document: &Document) -> bool {
         .layers()
         .iter()
         .filter(|layer| layer.visible)
-        .filter_map(|layer| layer.source.adjustment_step())
-        .chain(
-            document
-                .stage(StageKind::Finish)
-                .steps
-                .iter()
-                .filter(|step| step.enabled),
-        );
+        .filter_map(|layer| layer.source.adjustment_step());
     shown.into_iter().any(|step| {
         let StepKind::Operation {
             operation,
@@ -1866,13 +1798,6 @@ pub fn view_reads_picture(document: &Document, view: &View) -> bool {
         .iter()
         .filter(|layer| layer.visible && in_stack(layer))
         .filter_map(|layer| layer.source.adjustment_step())
-        .chain(
-            document
-                .stage(StageKind::Finish)
-                .steps
-                .iter()
-                .filter(|step| step.enabled && planned.finish.contains(&step.id)),
-        )
         .any(|step| {
             has_texture(step)
                 || output_stretch_config(step)
@@ -1897,9 +1822,11 @@ impl Scene {
         std::hash::Hash::hash(&(source_generation, bands_generation), &mut hasher);
         std::hash::Hash::hash(
             &format!(
-                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+                self.math,
                 self.headroom,
                 self.knee,
+                self.roll_off,
                 self.layers,
                 self.steps,
                 self.layer_bands,
@@ -2015,6 +1942,8 @@ pub fn sampled_scene(
         scene.layers.truncate(cut);
         scene.heals.retain(|heal| heal.layer < cut);
     }
+    // The steps that read these samples come before the roll-off.
+    scene.roll_off = None;
     (scene, states)
 }
 
@@ -2072,34 +2001,8 @@ fn scene_sampled_at(
     } else {
         planned.stack.clone()
     };
-    // The Finish stage's steps the canvas draws: those after its last tool
-    // step whose result the canvas has, which holds the ones before.
-    let finish_steps = &document.stage(StageKind::Finish).steps;
-    let mut baked_finish: Option<usize> = None;
-    for (at, step) in finish_steps.iter().enumerate() {
-        if !crate::studio_model::is_tool_step(step) || !planned.finish.contains(&step.id) {
-            continue;
-        }
-        if tool_plane(bands, step.id, 0, false).is_some() {
-            baked_finish = Some(at);
-        } else {
-            omitted.push(not_run(step, None));
-        }
-    }
-    let drawn_finish: Vec<&StepRecord> = finish_steps
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| baked_finish.is_none_or(|baked| *at > baked))
-        .map(|(_, step)| step)
-        .filter(|step| {
-            !crate::studio_model::is_tool_step(step)
-                && planned.finish.contains(&step.id)
-                && is_drawn(StageKind::Finish, step, bands)
-        })
-        .collect();
     // The output stretches drawn, resolved in the order the picture is
-    // made, each from what the ones before it left: those of adjustment
-    // layers, beneath the Finish stage, first.
+    // made, each from what the ones before it left.
     let stretch_steps: Vec<&StepRecord> = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -2108,7 +2011,6 @@ fn scene_sampled_at(
                 .and_then(|layer| layer.source.adjustment_step()),
             _ => None,
         })
-        .chain(drawn_finish.iter().copied())
         .filter(|step| {
             is_drawn(StageKind::Finish, step, bands) && output_stretch_config(step).is_some()
         })
@@ -2179,6 +2081,33 @@ fn scene_sampled_at(
     // step on top that reads the samples: the steps from there up are left
     // out of the samples.
     let mut sampled_at: Option<usize> = None;
+    // The groups of layers this view draws that show a whole group of
+    // inputs together, with that group's band: its adjustments set to
+    // work on the inputs combined are drawn once on such a group, as the
+    // group's own, and not on each input.
+    let together: HashMap<Uuid, String> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            StackEntry::GroupEnd { group } => {
+                Some((*group, document.inputs_shown_together(*group)?))
+            }
+            _ => None,
+        })
+        .collect();
+    // The adjustments of the group of inputs `band` that the view reaches:
+    // the canvas's own, or the steps that work on the whole image.
+    let of_input_group = |band: &str, canvas: bool| -> Vec<&StepRecord> {
+        let first = crate::studio_model::input_group_members(band)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|member| document.channels().contains(member));
+        first.map_or(Vec::new(), |first| {
+            input_adjustments(document, view.up_to, &first, canvas)
+                .into_iter()
+                .filter(|step| step.combined && step.band.as_deref() == Some(band))
+                .collect()
+        })
+    };
     for entry in entries {
         let name = |layer: Option<&LayerRecord>| {
             layer.map_or("a layer".to_string(), |layer| layer.name.clone())
@@ -2212,6 +2141,50 @@ fn scene_sampled_at(
                     shared_wanted.push((layers.len(), *mask, *inverted, name(found)));
                 }
                 let hidden_base = base.is_some_and(|base| !base.visible);
+                // The group's own steps that work on the whole image, such
+                // as white balance or Tone: each runs over what the
+                // members make together, inside the group, at its own
+                // opacity and within its own mask.
+                let own_step_layers: Vec<&StepRecord> = found.map_or(Vec::new(), |group| {
+                    group
+                        .steps
+                        .iter()
+                        .filter(|step| {
+                            planned.own_steps.contains(&step.id)
+                                && matches!(step.kind, StepKind::Operation { .. })
+                                && !crate::studio_model::is_tool_step(step)
+                                && is_step_layer(step)
+                        })
+                        .collect()
+                });
+                // The adjustments of the group of inputs these layers show
+                // come first, as an input's come before its layer's.
+                let shown_together = together.get(&group);
+                let inputs_step_layers =
+                    shown_together.map_or(Vec::new(), |band| of_input_group(band, false));
+                for step in inputs_step_layers.into_iter().chain(own_step_layers) {
+                    let reads = reads_samples(step);
+                    push_own_step_layer(
+                        &mut StackParts {
+                            layers: &mut layers,
+                            layer_bands: &mut layer_bands,
+                            layer_stretches: &mut layer_stretches,
+                            heals: &mut heals,
+                            steps: &mut steps,
+                            stacked: &mut stacked,
+                        },
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut stretches,
+                        StepContext {
+                            bands,
+                            picture_samples,
+                            chains,
+                        },
+                        (&mut sampled_at, reads),
+                        step,
+                    );
+                }
                 layers.push(Layer {
                     mark: Mark::GroupEnd,
                     clip,
@@ -2228,6 +2201,16 @@ fn scene_sampled_at(
                 });
                 if let Some(group) = found {
                     masked.push((layers.len() - 1, group));
+                }
+                if let (Some(group), Some(band)) = (found, shown_together) {
+                    push_adjustment_steps(
+                        &mut layers,
+                        &mut omitted,
+                        &mut mask_for,
+                        &mut shared_wanted,
+                        &group.name,
+                        &of_input_group(band, true),
+                    );
                 }
                 if let Some(group) = found {
                     push_own_adjustments(
@@ -2307,6 +2290,38 @@ fn scene_sampled_at(
                             }),
                             matched: heal_match(matched),
                         });
+                    }
+                }
+                // Its own steps that work on the whole image run over the
+                // layer alone, as a group's do over the group.
+                if !stars {
+                    for step in made.steps.iter().filter(|step| {
+                        planned.own_steps.contains(&step.id)
+                            && matches!(step.kind, StepKind::Operation { .. })
+                            && !crate::studio_model::is_tool_step(step)
+                            && is_step_layer(step)
+                    }) {
+                        let reads = reads_samples(step);
+                        push_own_step_layer(
+                            &mut StackParts {
+                                layers: &mut layers,
+                                layer_bands: &mut layer_bands,
+                                layer_stretches: &mut layer_stretches,
+                                heals: &mut heals,
+                                steps: &mut steps,
+                                stacked: &mut stacked,
+                            },
+                            &mut omitted,
+                            &mut mask_for,
+                            &mut stretches,
+                            StepContext {
+                                bands,
+                                picture_samples,
+                                chains,
+                            },
+                            (&mut sampled_at, reads),
+                            step,
+                        );
                     }
                 }
                 layers.push(Layer {
@@ -2428,8 +2443,8 @@ fn scene_sampled_at(
         let (state, plane, blended, own_stages, display) =
             band_source(document, bands, band, channel, view_stretch, &mut omitted);
         states[band] = state;
-        // The stars of red, green and blue under the star stretch are drawn
-        // from the planes of them stretched, worked out from the whole
+        // Stars under a Star stretch are drawn from the planes of them
+        // stretched, worked out from the whole
         // image at the amount set, or from them reduced.
         // A pane of the stars alone draws them so too, once the view has
         // reached the Star stretch step, so the step shows in its own pane.
@@ -2538,9 +2553,20 @@ fn scene_sampled_at(
         } else {
             stretched_as
         };
-        // Stretched stars are display samples already.
+        // Stretched stars are display samples already, or linear stars
+        // that their row's own transfer stretches as the canvas draws.
         let (plane, blended, stretched_as, stages) = match stretched {
-            Some((stars, reduced)) => (stars, reduced, DISPLAY_ROW, Vec::new()),
+            Some(StarPlanes {
+                plane: stars,
+                reduced,
+                live,
+            }) => (
+                stars,
+                reduced,
+                DISPLAY_ROW,
+                live.map(|transfer| vec![Stretch::Fixed(transfer)])
+                    .unwrap_or_default(),
+            ),
             None => (plane, blended, stretched_as, stages),
         };
         // A layer's own tool step whose result the canvas has: the layer is
@@ -2604,14 +2630,78 @@ fn scene_sampled_at(
         } else {
             Vec::new()
         };
+        // The input's adjustments after its stretch, as far as the view
+        // reaches.
+        //
+        // An adjustment of the input's group that works on the inputs
+        // combined is left out here when the layer's group shows that
+        // whole group of inputs: it is drawn once on the group ([`Document::inputs_shown_together`]).
+        let on_group = layer
+            .and_then(|layer| layer.group)
+            .and_then(|group| together.get(&group));
+        let drawn_here = |step: &&StepRecord| {
+            !step.combined || on_group.is_none() || step.band.as_ref() != on_group
+        };
+        let mut input_adjusted = input_adjustments(document, view.up_to, &channel.channel, true);
+        input_adjusted.retain(drawn_here);
+        // And its steps that work on the whole image, which run over the
+        // input alone, in a group of their own.
+        let mut input_step_layers =
+            input_adjustments(document, view.up_to, &channel.channel, false);
+        input_step_layers.retain(drawn_here);
+        let input_label = crate::studio_model::channel_label(&channel.channel);
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
+            let wrapped = !input_step_layers.is_empty();
+            if wrapped {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+            }
             layers.push(shown);
             layer_bands.push(stretched_as);
             layer_stretches.push(stages.clone());
             for step in input_heals {
                 let mask = mask_for(heal_strokes(step));
                 push_heal(&mut heals, layers.len() - 1, true, step, mask);
+            }
+            push_adjustment_steps(
+                &mut layers,
+                &mut omitted,
+                &mut mask_for,
+                &mut shared_wanted,
+                &input_label,
+                &input_adjusted,
+            );
+            for step in &input_step_layers {
+                let reads = reads_samples(step);
+                push_own_step_layer(
+                    &mut StackParts {
+                        layers: &mut layers,
+                        layer_bands: &mut layer_bands,
+                        layer_stretches: &mut layer_stretches,
+                        heals: &mut heals,
+                        steps: &mut steps,
+                        stacked: &mut stacked,
+                    },
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut stretches,
+                    StepContext {
+                        bands,
+                        picture_samples,
+                        chains,
+                    },
+                    (&mut sampled_at, reads),
+                    step,
+                );
+            }
+            if wrapped {
+                layers.push(Layer {
+                    mark: Mark::GroupEnd,
+                    ..plain_layer()
+                });
             }
             continue;
         };
@@ -2671,7 +2761,48 @@ fn scene_sampled_at(
         };
         // The layer before the tool and the tool's result, when mixed.
         let mut mixed_at: Option<[usize; 2]> = None;
+        // The layer's own steps that work on the whole image, such as Tone
+        // and color: the compositor runs a step over what is blended
+        // beneath it, so the layer and those steps are a group of their
+        // own, which takes the layer's opacity, blend and mask.
+        //
+        // The input's own such steps come first: they change the input
+        // wherever it is shown, before any layer's steps.
+        let own_step_layers: Vec<&StepRecord> = if mixed.is_none() && !gray {
+            input_step_layers
+                .iter()
+                .copied()
+                .chain(layer.steps.iter().filter(|step| {
+                    after_baked.contains(&step.id)
+                        && matches!(step.kind, StepKind::Operation { .. })
+                        && !crate::studio_model::is_tool_step(step)
+                        && is_step_layer(step)
+                }))
+                .collect()
+        } else {
+            // A tool mixed with the layer before it is a group already.
+            if mixed.is_some() {
+                for step in &input_step_layers {
+                    omitted.push(format!(
+                        "{} of {input_label} (on {}, where a tool is mixed in)",
+                        step.kind.name(),
+                        layer.name
+                    ));
+                }
+            }
+            Vec::new()
+        };
+        let wrapped = !own_step_layers.is_empty();
         match mixed {
+            None if wrapped => {
+                layers.push(Layer {
+                    mark: Mark::GroupBegin,
+                    ..plain_layer()
+                });
+                layers.push(Layer { color, ..shown });
+                layer_bands.push(stretched_as);
+                layer_stretches.push(stages.clone());
+            }
             None => {
                 layers.push(Layer {
                     color,
@@ -2714,6 +2845,14 @@ fn scene_sampled_at(
                     let mask = mask_for(heal_strokes(step));
                     push_heal(&mut heals, before_at, false, step, mask);
                 }
+                push_adjustment_steps(
+                    &mut layers,
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut shared_wanted,
+                    &input_label,
+                    &input_adjusted,
+                );
                 push_own_adjustments(
                     &mut layers,
                     &mut omitted,
@@ -2755,14 +2894,17 @@ fn scene_sampled_at(
             }
         }
         let shown_at = layers.len() - 1;
-        masked.push((shown_at, layer));
-        // Clipped to a layer behind a shared mask, it is behind that mask
-        // too.
-        if let Some(base) = base
-            && !gray
-            && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
-        {
-            shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
+        // A wrapped layer's mask is its group's, pushed after its steps.
+        if !wrapped {
+            masked.push((shown_at, layer));
+            // Clipped to a layer behind a shared mask, it is behind that
+            // mask too.
+            if let Some(base) = base
+                && !gray
+                && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+            {
+                shared_wanted.push((shown_at, *mask, *inverted, layer.name.clone()));
+            }
         }
         for step in input_heals {
             let mask = mask_for(heal_strokes(step));
@@ -2787,6 +2929,18 @@ fn scene_sampled_at(
                 None => push_heal(&mut heals, shown_at, false, step, mask),
             }
         }
+        // The input's adjustments come first; in a mixed tool's group they
+        // went with the layer before the tool.
+        if mixed_at.is_none() {
+            push_adjustment_steps(
+                &mut layers,
+                &mut omitted,
+                &mut mask_for,
+                &mut shared_wanted,
+                &input_label,
+                &input_adjusted,
+            );
+        }
         push_own_adjustments(
             &mut layers,
             &mut omitted,
@@ -2795,6 +2949,48 @@ fn scene_sampled_at(
             layer,
             &after_baked,
         );
+        if wrapped {
+            // Each step at its own opacity, within its own mask, over the
+            // layer alone.
+            for step in &own_step_layers {
+                let reads = reads_samples(step);
+                push_own_step_layer(
+                    &mut StackParts {
+                        layers: &mut layers,
+                        layer_bands: &mut layer_bands,
+                        layer_stretches: &mut layer_stretches,
+                        heals: &mut heals,
+                        steps: &mut steps,
+                        stacked: &mut stacked,
+                    },
+                    &mut omitted,
+                    &mut mask_for,
+                    &mut stretches,
+                    StepContext {
+                        bands,
+                        picture_samples,
+                        chains,
+                    },
+                    (&mut sampled_at, reads),
+                    step,
+                );
+            }
+            layers.push(Layer {
+                mark: Mark::GroupEnd,
+                opacity,
+                blend,
+                mask,
+                clip: clip_mask,
+                ..plain_layer()
+            });
+            let end_at = layers.len() - 1;
+            masked.push((end_at, layer));
+            if let Some(base) = base
+                && let Some(MaskRecord::Shared { mask, inverted }) = &base.mask
+            {
+                shared_wanted.push((end_at, *mask, *inverted, layer.name.clone()));
+            }
+        }
         // The stars the layer's star removal took out go back right after
         // it, screened over the stack in the layer's color.
         let stars = baked.and_then(|(at, step)| {
@@ -2821,69 +3017,6 @@ fn scene_sampled_at(
         }
     }
 
-    // A Finish tool step whose result the canvas has: the picture after it
-    // is that result, which holds every layer and Finish step before it,
-    // with the stars a star removal took out screened back over it.
-    if let Some(at) = baked_finish {
-        let step = &finish_steps[at];
-        layers.clear();
-        layer_bands.clear();
-        layer_stretches.clear();
-        heals.clear();
-        masked.clear();
-        shared_wanted.clear();
-        steps.clear();
-        sampled_at = None;
-        push_tool_image(
-            &mut layers,
-            &mut layer_bands,
-            &mut layer_stretches,
-            bands,
-            step.id,
-            false,
-        );
-        if crate::late_tools::stars_shown(step) {
-            push_tool_image(
-                &mut layers,
-                &mut layer_bands,
-                &mut layer_stretches,
-                bands,
-                step.id,
-                true,
-            );
-        }
-    }
-    let mut finish = Vec::new();
-    for step in drawn_finish {
-        let Some(kind) = finish_kind(
-            step,
-            &mut stretches,
-            StepContext {
-                bands,
-                picture_samples,
-                chains,
-            },
-            &finish,
-            &mut omitted,
-        ) else {
-            continue;
-        };
-        if !draws_step_mask(&step.mask) {
-            omitted.push(format!("{} ({})", step.kind.name(), mask_kind(&step.mask)));
-            continue;
-        }
-        let mask = mask_for(step_strokes(step));
-        // A heal with no stroke heals nothing.
-        if matches!(kind, FinishKind::Heal { .. }) && mask.is_none() {
-            continue;
-        }
-        finish.push(FinishStep {
-            kind,
-            opacity: step.opacity.clamp(0.0, 1.0),
-            mask,
-            range: range_of(&step.mask),
-        });
-    }
     // The shared masks the entries are behind: the entry's place in
     // `layers`, the mask, whether it is inverted, and a name to report.
     // The layers of a group whose layers pass through blend straight onto
@@ -2985,69 +3118,78 @@ fn scene_sampled_at(
     // Each input of a mask is read with the stretch the view gives it,
     // from a row of the stretch tables: a layer's row when a layer shows
     // the input with that stretch, or a row of its own.
+    // An input by name as a mask or a Pixel math step reads it: its band,
+    // and a row of the stretch tables with the stretch the view gives it.
+    macro_rules! read_band {
+        ($input:expr) => {
+            'band: {
+                let Some((plan, band)) = planned
+                    .inputs
+                    .iter()
+                    .find(|plan| plan.channel == *$input)
+                    .zip(bands.band_of($input))
+                else {
+                    break 'band None;
+                };
+                let (state, plane, blended, own_stages, display) =
+                    band_source(document, bands, band, plan, view_stretch, &mut omitted);
+                states[band] = state;
+                // The stars a tool took out of an input are stretched as that
+                // input is, so the two go back together.
+                let (stretched_as, like) = stretch_source(bands, &planned.inputs, band, plan);
+                let stages = if stretched_as == band {
+                    own_stages
+                } else {
+                    let (like_state, _, _, stages, _) = band_source(
+                        document,
+                        bands,
+                        stretched_as,
+                        &like,
+                        view_stretch,
+                        &mut omitted,
+                    );
+                    states[stretched_as] = like_state;
+                    stages
+                };
+                // A plane the store stretched has a table row of its own, which
+                // leaves its samples as they are.
+                let stretched_as = if display {
+                    display_row_of(band)
+                } else {
+                    stretched_as
+                };
+                let known =
+                    layer_bands
+                        .iter()
+                        .zip(&layer_stretches)
+                        .position(|(row_band, row_stages)| {
+                            *row_band == stretched_as && *row_stages == stages
+                        });
+                let row = match known {
+                    Some(row) => row,
+                    None => {
+                        layer_bands.push(stretched_as);
+                        layer_stretches.push(stages.clone());
+                        layer_bands.len() - 1
+                    }
+                };
+                Some(MaskBand {
+                    band: plane,
+                    blended,
+                    stretch_row: row,
+                })
+            }
+        };
+    }
     let mut computed: Vec<ComputedMask> = Vec::new();
     for (at, id, inverted, name) in wanted {
         let shared = document.mask(id);
         let inputs = shared.map_or(&[][..], |shared| shared.inputs.as_slice());
-        let mut read = [None; 2];
+        let mut read = [None; crate::canvas::MAX_MASK_INPUTS];
         let mut found = 0;
         for (slot, input) in read.iter_mut().zip(inputs) {
-            let Some((plan, band)) = planned
-                .inputs
-                .iter()
-                .find(|plan| plan.channel == *input)
-                .zip(bands.band_of(input))
-            else {
-                continue;
-            };
-            let (state, plane, blended, own_stages, display) =
-                band_source(document, bands, band, plan, view_stretch, &mut omitted);
-            states[band] = state;
-            // The stars a tool took out of an input are stretched as that
-            // input is, so the two go back together.
-            let (stretched_as, like) = stretch_source(bands, &planned.inputs, band, plan);
-            let stages = if stretched_as == band {
-                own_stages
-            } else {
-                let (like_state, _, _, stages, _) = band_source(
-                    document,
-                    bands,
-                    stretched_as,
-                    &like,
-                    view_stretch,
-                    &mut omitted,
-                );
-                states[stretched_as] = like_state;
-                stages
-            };
-            // A plane the store stretched has a table row of its own, which
-            // leaves its samples as they are.
-            let stretched_as = if display {
-                display_row_of(band)
-            } else {
-                stretched_as
-            };
-            let known =
-                layer_bands
-                    .iter()
-                    .zip(&layer_stretches)
-                    .position(|(row_band, row_stages)| {
-                        *row_band == stretched_as && *row_stages == stages
-                    });
-            let row = match known {
-                Some(row) => row,
-                None => {
-                    layer_bands.push(stretched_as);
-                    layer_stretches.push(stages.clone());
-                    layer_bands.len() - 1
-                }
-            };
-            *slot = Some(MaskBand {
-                band: plane,
-                blended,
-                stretch_row: row,
-            });
-            found += 1;
+            *slot = read_band!(input);
+            found += usize::from(slot.is_some());
         }
         // The touch-ups: strokes that add to the mask, and strokes that
         // take away from it, each as a mask of its own.
@@ -3071,7 +3213,35 @@ fn scene_sampled_at(
             omitted.push(format!("{name} (its mask)"));
             continue;
         };
-        if found != inputs.len() || inputs.is_empty() || inputs.len() > 2 {
+        // A mask written as pixel math is read again here. One that does
+        // not read, or that names inputs in another order than the mask
+        // lists them, is not drawn.
+        //
+        // The inputs chosen for a mask with no pixel math are multiplied.
+        // The product of one or two inputs is drawn as it has always
+        // been. The product of more is drawn as the pixel math that
+        // gives the same mask, shape included.
+        let product =
+            (shared.expression.is_none() && inputs.len() > 2).then(|| shared.pixel_math());
+        let expression = match shared.expression.as_deref().or(product.as_deref()) {
+            None => Ok(None),
+            Some(source) => seiza_compose::pixel_math::Expression::parse(source)
+                .ok()
+                .filter(|expression| expression.inputs() == inputs)
+                .map(|expression| Some(std::sync::Arc::new(expression)))
+                .ok_or(()),
+        };
+        let most = match &expression {
+            Ok(Some(_)) => crate::canvas::MAX_MASK_INPUTS,
+            _ => 2,
+        };
+        let constant = matches!(&expression, Ok(Some(_))) && inputs.is_empty();
+        let Ok(expression) = expression else {
+            layers[at].opacity = 0.0;
+            omitted.push(format!("{name} (its pixel math)"));
+            continue;
+        };
+        if found != inputs.len() || (inputs.is_empty() && !constant) || inputs.len() > most {
             layers[at].opacity = 0.0;
             omitted.push(format!("{name} (its mask)"));
             continue;
@@ -3089,6 +3259,7 @@ fn scene_sampled_at(
         layers[at].computed = Some(computed.len());
         computed.push(ComputedMask {
             bands: read,
+            expression,
             power_of_inverse: match shared.shape {
                 MaskShape::PowerOfInverse => true,
                 MaskShape::Value => false,
@@ -3103,6 +3274,23 @@ fn scene_sampled_at(
     // The steps on top of the stack are drawn as Finish steps, which the
     // GPU draws with the pixels around each one: a heal, or Tone's local
     // contrast.
+    // Each Pixel math step's inputs, by the names its expressions write.
+    let mut math = Vec::new();
+    for kind in steps.iter() {
+        let FinishKind::PixelMath(step) = kind else {
+            continue;
+        };
+        let reads: Vec<Option<MaskBand>> = step.names.iter().map(|name| read_band!(name)).collect();
+        if reads.iter().any(Option::is_none) {
+            omitted.push("an input of Pixel math (not in this picture)".to_string());
+        }
+        math.push((step.clone(), reads));
+    }
+    // A Pixel math step that reads inputs stays in the stack, where the
+    // canvas has the inputs' tiles at hand; a Finish step has only the
+    // picture.
+    let reads_inputs =
+        |kind: &FinishKind| matches!(kind, FinishKind::PixelMath(step) if !step.reads.is_empty());
     let mut on_top = Vec::new();
     // Of the steps drawn as Finish steps, how many lie beneath the place
     // the picture is sampled.
@@ -3111,6 +3299,7 @@ fn scene_sampled_at(
         && let Mark::Step(index) = last.mark
         && last.computed.is_none()
         && last.clip.is_none()
+        && !reads_inputs(&steps[index])
     {
         on_top.push(FinishStep {
             kind: steps[index].clone(),
@@ -3125,10 +3314,9 @@ fn scene_sampled_at(
     }
     on_top.reverse();
     // Steps of the stack drawn as Finish steps are part of the combined
-    // picture; the Finish stage's own come after them. The samples of the
-    // combined picture leave out those from where it is sampled up.
+    // picture. The samples of the combined picture leave out those from
+    // where it is sampled up.
     let stacked_finish = sampled_finish;
-    on_top.append(&mut finish);
     let finish = on_top;
     // The narrowband balance, once resolved for these stretches.
     let balance = balance_source(document, bands, &layer_bands, &layer_stretches, &states)
@@ -3155,11 +3343,27 @@ fn scene_sampled_at(
         balance,
         heals,
         masks,
+        math,
         omitted,
         stretches: Arc::default(),
         version,
         headroom: document.headroom.unwrap_or(0.0),
         knee: document.hdr_knee.unwrap_or(tone_step::DEFAULT_HDR_KNEE),
+        // Only the finished picture ends with the roll-off: a view of an
+        // input, of a layer or of the picture before a step shows what
+        // that place holds.
+        ranges: bands.math_ranges.clone(),
+        states_key: {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&format!("{states:?}"), &mut hasher);
+            std::hash::Hasher::finish(&hasher)
+        },
+        roll_off: document.roll_off.filter(|_| {
+            let finished = Place::Final.view();
+            view.subject == finished.subject
+                && view.up_to == finished.up_to
+                && view.own_until.is_none()
+        }),
         planes: Arc::new(bands.derived_planes()),
         wanted_planes: layer_planes.wanted,
         found_planes: layer_planes.found,
@@ -3168,1517 +3372,13 @@ fn scene_sampled_at(
     (scene, states, sampled_at)
 }
 
+#[path = "scene_masks.rs"]
+mod masks;
+#[path = "scene_stars.rs"]
+mod stars;
+pub use masks::*;
+use stars::*;
+
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn a_ghs_stretch_s_hdr_sliders_show_what_is_drawn_before_they_are_set() {
-        use super::{ghs_hdr_value, new_stretch, GHS_HEADROOM_START, GHS_HEADROOM_STRENGTH};
-        let mut model = new_stretch("ghs");
-        // A new stretch has no HDR settings of its own, so a document from
-        // before they existed and a new one are drawn alike.
-        assert!(model.get(GHS_HEADROOM_START).is_none());
-        assert!(model.get(GHS_HEADROOM_STRENGTH).is_none());
-        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 1.0);
-        // The start shown is the brightness where the curve reaches the
-        // picture's knee.
-        let start = ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75);
-        let curve = seiza_stretch::StretchConfig {
-            model: serde_json::from_value(model.clone()).unwrap(),
-            color_strategy: Default::default(),
-            max_analysis_samples: 1,
-        }
-        .resolve_explicit(1)
-        .unwrap()
-        .curves()[0];
-        assert!((curve.map(start as f32) - 0.75).abs() < 1e-4, "{start}");
-        // With no stretch factor the curve is linear.
-        model["stretch_factor"] = 0.0.into();
-        assert!((ghs_hdr_value(&model, GHS_HEADROOM_START, 0.6) - 0.6).abs() < 1e-9);
-        // Once set, the sliders show the settings.
-        model[GHS_HEADROOM_START] = 0.4.into();
-        model[GHS_HEADROOM_STRENGTH] = 0.5.into();
-        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_START, 0.75), 0.4);
-        assert_eq!(ghs_hdr_value(&model, GHS_HEADROOM_STRENGTH, 0.75), 0.5);
-    }
-
-    #[test]
-    fn a_sky_floor_takes_the_sky_to_black_and_keeps_white() {
-        use seiza_stretch::{StretchAnalysis, StretchConfig};
-        assert!(super::sky_floor_stage(0.0).is_none());
-        let model = super::sky_floor_stage(0.1).unwrap();
-        let samples: Vec<f32> = (0..1000).map(|at| at as f32 / 999.0).collect();
-        let analysis = StretchAnalysis::analyze(&samples, 1, samples.len()).unwrap();
-        let plan = StretchConfig {
-            model,
-            color_strategy: Default::default(),
-            max_analysis_samples: samples.len(),
-        }
-        .resolve(&analysis)
-        .unwrap();
-        let curve = plan.curves()[0];
-        assert_eq!(curve.map(0.05), 0.0);
-        assert_eq!(curve.map(0.1), 0.0);
-        assert!((curve.map(0.55) - 0.5).abs() < 1e-5);
-        assert!((curve.map(1.0) - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_groups_stars_are_reduced_together_unless_a_layer_has_its_own_amount() {
-        use super::{flow_document, star_reduction};
-        use crate::studio_model::{LayerRecord, LayerSource};
-        let mut document = flow_document(&["red".into(), "green".into()]);
-        let mut group = LayerRecord::new("RGB stars", LayerSource::Group);
-        let band = |name: &str, band: &str| {
-            let mut layer = LayerRecord::new(
-                name,
-                LayerSource::Band {
-                    band: band.to_string(),
-                },
-            );
-            layer.group = Some(group.id);
-            layer
-        };
-        let red = band("R stars", "red@stars");
-        let green = band("G stars", "green@stars");
-        let nebula = band("Red", "red");
-        group.star_reduction = 0.75;
-        // The group goes in first: a layer whose group is not in the stack
-        // is a member of none.
-        for (at, layer) in [group, nebula.clone(), red.clone(), green.clone()]
-            .into_iter()
-            .enumerate()
-        {
-            document.insert_layer(at, layer).expect("a layer");
-        }
-        let stars = vec!["red@stars".to_string(), "green@stars".to_string()];
-        // The group's amount, with every stars input of the group.
-        assert_eq!(star_reduction(&document, &red), Some((0.75, stars.clone())));
-        assert_eq!(star_reduction(&document, &green), Some((0.75, stars)));
-        // Only stars a tool took out of an input are reduced.
-        assert_eq!(star_reduction(&document, &nebula), None);
-        // A layer's own amount is used alone, with its own input.
-        let own = LayerRecord {
-            star_reduction: 0.25,
-            ..red
-        };
-        assert_eq!(
-            star_reduction(&document, &own),
-            Some((0.25, vec!["red@stars".to_string()]))
-        );
-    }
-
-    #[test]
-    fn range_masks_are_drawn_on_layers_and_on_picture_steps() {
-        use super::{flow_document, scene, Bands};
-        use crate::studio_model::{LayerSource, MaskRecord, Place, StepKind, StepRecord};
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        let range = MaskRecord::Range {
-            low: 0.2,
-            high: 0.7,
-            feather: 0.05,
-        };
-        let band = document
-            .layers()
-            .iter()
-            .find(|layer| matches!(layer.source, LayerSource::Band { .. }))
-            .map(|layer| layer.id)
-            .unwrap();
-        document.layer_mut(band).unwrap().mask = Some(range.clone());
-        let tone = StepRecord::new(StepKind::Operation {
-            operation: crate::tone_step::OPERATION.to_string(),
-            accepts: crate::image_steps::Accepts::Display,
-            settings: crate::tone_step::new_settings(),
-        });
-        let tone_layer = document.add_picture_step(tone);
-        document.layer_mut(tone_layer).unwrap().mask = Some(range);
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        );
-        let expected = seiza_compose::picture::RangeMask {
-            low: 0.2,
-            high: 0.7,
-            feather: 0.05,
-        };
-        assert!(
-            drawn.omitted.iter().all(|words| !words.contains("range")),
-            "{:?}",
-            drawn.omitted
-        );
-        assert!(drawn
-            .layers
-            .iter()
-            .any(|layer| layer.range == Some(expected)));
-        assert_eq!(drawn.finish.len(), 1);
-        assert_eq!(drawn.finish[0].range, Some(expected));
-    }
-
-    #[test]
-    fn a_picture_step_on_top_is_a_finish_step_and_beneath_a_layer_one() {
-        use super::{flow_document, scene, Bands};
-        use crate::canvas::Mark;
-        use crate::studio_model::{Place, StepKind, StepRecord, Stroke, StrokeMode};
-        use seiza_compose::picture::FinishKind;
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        // Only the input layers, with nothing on the picture.
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let draw = |document: &crate::studio_model::Document| {
-            scene(
-                document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                &mut crate::output_stretch::ResolvedChains::default(),
-                &[],
-            )
-            .0
-        };
-        let tone = StepRecord::new(StepKind::Operation {
-            operation: crate::tone_step::OPERATION.to_string(),
-            accepts: crate::image_steps::Accepts::Display,
-            settings: crate::tone_step::new_settings(),
-        });
-        let tone_layer = document.add_picture_step(tone);
-        let on_top = draw(&document);
-        assert!(
-            matches!(on_top.finish[..], [ref step] if matches!(step.kind, FinishKind::Tone(_)))
-        );
-        assert!(!on_top
-            .layers
-            .iter()
-            .any(|layer| matches!(layer.mark, Mark::Step(_))));
-
-        // Under a Curves layer, the Tone changes only the layers beneath it.
-        let curves = document.add_picture_step(super::operation(
-            "Curves",
-            crate::image_steps::Accepts::Display,
-        ));
-        let beneath = draw(&document);
-        assert!(beneath.finish.is_empty());
-        let marked: Vec<_> = beneath
-            .layers
-            .iter()
-            .filter_map(|layer| match layer.mark {
-                Mark::Step(index) => Some(&beneath.steps[index]),
-                _ => None,
-            })
-            .collect();
-        assert!(matches!(marked[..], [FinishKind::Tone(_)]));
-
-        // A heal on top is a Finish step; beneath another layer it is a step
-        // layer, which Seiza draws in stages.
-        let heal = StepRecord::new(StepKind::Heal {
-            matched: None,
-            stroke: Stroke {
-                points: vec![[10.0, 10.0]],
-                radius: 4.0,
-                hardness: 0.5,
-                mode: StrokeMode::Add,
-                opacity: None,
-            },
-            offset: [8, 0],
-            shift: vec![0.0; 3],
-        });
-        let heal_layer = document.add_picture_step(heal);
-        let healed = draw(&document);
-        assert!(
-            matches!(healed.finish[..], [ref step] if matches!(step.kind, FinishKind::Heal { .. }))
-        );
-        let at = document
-            .layers()
-            .iter()
-            .position(|layer| layer.id == curves)
-            .unwrap();
-        document.place_layer(heal_layer, at, None);
-        let under = draw(&document);
-        assert!(under.finish.is_empty());
-        assert!(
-            !under.omitted.iter().any(|words| words.contains("heal")),
-            "{:?}",
-            under.omitted
-        );
-        assert!(under.layers.iter().any(|layer| matches!(
-            layer.mark,
-            Mark::Step(index) if matches!(under.steps[index], FinishKind::Heal { .. })
-        )));
-        // With a mask of its layer, it is limited by that mask too: Seiza
-        // works out a staged step's whole cover.
-        document.layer_mut(heal_layer).unwrap().mask = Some(
-            crate::studio_model::MaskRecord::Painted(crate::studio_model::PaintedMask {
-                strokes: vec![Stroke {
-                    points: vec![[12.0, 12.0]],
-                    radius: 6.0,
-                    hardness: 0.5,
-                    mode: StrokeMode::Add,
-                    opacity: None,
-                }],
-                ..Default::default()
-            }),
-        );
-        let masked = draw(&document);
-        assert!(masked.omitted.iter().all(|words| !words.contains("heal")));
-        assert!(masked.layers.iter().any(|layer| matches!(
-            layer.mark,
-            Mark::Step(index) if matches!(masked.steps[index], FinishKind::Heal { .. })
-        ) && layer.clip.is_some()));
-        // The hidden layer's step is drawn nowhere.
-        document.layer_mut(tone_layer).unwrap().visible = false;
-        let hidden = draw(&document);
-        assert!(!hidden
-            .steps
-            .iter()
-            .any(|kind| matches!(kind, FinishKind::Tone(_))));
-    }
-
-    /// A tool's image that covers the stack leaves nothing behind that
-    /// pointed at the layers it replaced: an own adjustment behind a shared
-    /// mask on a layer beneath it gets no mask on the tool's image.
-    #[test]
-    fn a_tool_image_over_the_stack_drops_the_shared_masks_beneath_it() {
-        use super::{flow_document, operation, scene, Bands};
-        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-        use crate::studio_model::{tool_step, LayerSource, MaskRecord, Place, SharedMask};
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
-        // The last band layer, so its entry sits past the tool image's three.
-        let band = document
-            .layers()
-            .iter()
-            .rev()
-            .find(|layer| matches!(layer.source, LayerSource::Band { .. }))
-            .map(|layer| layer.id)
-            .unwrap();
-        let mut curves = operation("Curves", crate::image_steps::Accepts::Display);
-        curves.mask = Some(MaskRecord::Shared {
-            mask,
-            inverted: false,
-        });
-        document.insert_layer_step(band, curves).unwrap();
-        let removal = tool_step(serde_json::json!({ "provider": "sxt" }));
-        let removal_id = removal.id;
-        document.add_picture_step(removal);
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let planes: Vec<std::sync::Arc<DerivedPlane>> = [false, true]
-            .into_iter()
-            .flat_map(|stars| (0..3).map(move |channel| (stars, channel)))
-            .map(|(stars, channel)| {
-                std::sync::Arc::new(DerivedPlane::of_samples(
-                    DerivedKey {
-                        kind: DerivedKind::Tool {
-                            step: removal_id,
-                            channel,
-                            stars,
-                        },
-                        bands: Vec::new(),
-                        states: Vec::new(),
-                        range: (0.0, 1.0),
-                    },
-                    16,
-                    16,
-                    vec![0.5; 256],
-                    1,
-                ))
-            })
-            .collect();
-        let bands = bands.with_derived(&planes);
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        );
-        assert!(
-            drawn.layers.iter().all(|layer| layer.computed.is_none()),
-            "a layer of the tool's image took a shared mask from beneath it"
-        );
-    }
-
-    /// Steps at the top of the stack are drawn as Finish steps, but they are
-    /// still part of the combined picture an output stretch is resolved from.
-    #[test]
-    fn the_combined_picture_keeps_steps_moved_off_the_top_of_the_stack() {
-        use super::{flow_document, scene, Bands};
-        use crate::studio_model::Place;
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        document.add_picture_step(crate::studio_model::StepRecord::new(
-            crate::studio_model::StepKind::Operation {
-                operation: crate::tone_step::OPERATION.to_string(),
-                accepts: crate::image_steps::Accepts::Display,
-                settings: crate::tone_step::new_settings(),
-            },
-        ));
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        );
-        assert!(
-            !drawn.finish.is_empty(),
-            "the Tone step is drawn as a Finish step"
-        );
-        assert_eq!(drawn.combined(&[]).finish.len(), drawn.finish.len());
-    }
-
-    /// A document of H-alpha and OIII with nothing on the picture, and its
-    /// bands.
-    fn bare_document() -> (crate::studio_model::Document, super::Bands) {
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = super::flow_document(&inputs);
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        let mut bands = super::Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        (document, bands)
-    }
-
-    fn picture_step(
-        operation: &str,
-        settings: serde_json::Value,
-    ) -> crate::studio_model::StepRecord {
-        crate::studio_model::StepRecord::new(crate::studio_model::StepKind::Operation {
-            operation: operation.to_string(),
-            accepts: crate::image_steps::Accepts::Display,
-            settings,
-        })
-    }
-
-    /// The output stretches on top are resolved from samples of the picture
-    /// beneath the first of them, not from samples they are already in; a
-    /// Tone step above them is left out of the samples as well.
-    #[test]
-    fn the_picture_is_sampled_beneath_the_first_stretch_on_top() {
-        use super::{new_stretch, sampled_scene, scene};
-        use crate::canvas::Mark;
-        use crate::studio_model::{flow_operations, MaskRecord, Place, SharedMask};
-        use seiza_compose::picture::FinishKind;
-        let (mut document, bands) = bare_document();
-        let tone = || {
-            picture_step(
-                crate::tone_step::OPERATION,
-                crate::tone_step::new_settings(),
-            )
-        };
-        let stretch = |kind: &str| {
-            picture_step(
-                flow_operations::OUTPUT_STRETCH,
-                serde_json::json!({ "model": new_stretch(kind), "color_strategy": "linked" }),
-            )
-        };
-        // Tone, then GHS and an automatic stretch, then Tone again.
-        document.add_picture_step(tone());
-        document.add_picture_step(stretch("ghs"));
-        document.add_picture_step(stretch("auto-mtf"));
-        let top = document.add_picture_step(tone());
-        let draw = |document: &crate::studio_model::Document| {
-            scene(
-                document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                &mut Default::default(),
-                &[],
-            )
-            .0
-        };
-        let sampled = |document: &crate::studio_model::Document| {
-            sampled_scene(document, &bands, 0, &mut Default::default(), &[]).0
-        };
-        let kinds = |steps: &[seiza_compose::picture::FinishStep]| -> Vec<&'static str> {
-            steps
-                .iter()
-                .map(|step| match step.kind {
-                    FinishKind::Tone(_) => "tone",
-                    FinishKind::Stretch(_) => "stretch",
-                    _ => "other",
-                })
-                .collect()
-        };
-        // The automatic stretch waits for samples; the rest are drawn.
-        let drawn = draw(&document);
-        assert_eq!(kinds(&drawn.finish), ["tone", "stretch", "tone"]);
-        // The samples hold the first Tone alone: the stretches and the Tone
-        // above them are left out.
-        assert_eq!(kinds(&drawn.combined(&[]).finish), ["tone"]);
-        assert_eq!(kinds(&sampled(&document).combined(&[]).finish), ["tone"]);
-
-        // Behind a shared mask, the top Tone is drawn in the stack, and so
-        // are the steps beneath it. The sampled scene ends at the first
-        // stretch.
-        let mask = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
-        document.layer_mut(top).unwrap().mask = Some(MaskRecord::Shared {
-            mask,
-            inverted: false,
-        });
-        let marked = |scene: &super::Scene| -> Vec<&'static str> {
-            scene
-                .layers
-                .iter()
-                .filter_map(|layer| match layer.mark {
-                    Mark::Step(index) => Some(match scene.steps[index] {
-                        FinishKind::Tone(_) => "tone",
-                        FinishKind::Stretch(_) => "stretch",
-                        _ => "other",
-                    }),
-                    _ => None,
-                })
-                .collect()
-        };
-        let drawn = draw(&document);
-        assert_eq!(marked(&drawn), ["tone", "stretch", "tone"]);
-        assert_eq!(marked(&sampled(&document)), ["tone"]);
-    }
-
-    /// The id of the sampled picture follows the bands' samples, the
-    /// narrowband balance and the planes worked out from the whole image.
-    #[test]
-    fn the_picture_id_follows_samples_balance_and_planes() {
-        let mut scene = super::Scene::default();
-        let id = |scene: &super::Scene, bands_generation: u64| {
-            scene.picture_id(1, bands_generation, &[], None)
-        };
-        let first = id(&scene, 0);
-        assert_ne!(first, id(&scene, 1));
-        scene.balance = vec![(1, 0.1, 0.25)];
-        let balanced = id(&scene, 0);
-        assert_ne!(first, balanced);
-        scene.planes = std::sync::Arc::new(vec![(
-            crate::derived::DerivedKey {
-                kind: crate::derived::DerivedKind::File {
-                    layer: uuid::Uuid::nil(),
-                    channel: 0,
-                },
-                bands: Vec::new(),
-                states: Vec::new(),
-                range: (0.0, 1.0),
-            },
-            4,
-        )]);
-        assert_ne!(balanced, id(&scene, 0));
-    }
-
-    /// A layer whose shared mask cannot be drawn is left out with its
-    /// mask's touch-ups: they are not uploaded.
-    #[test]
-    fn touch_ups_of_a_mask_left_out_are_not_uploaded() {
-        use super::scene;
-        use crate::studio_model::{MaskRecord, Place, SharedMask, Stroke, StrokeMode};
-        let (mut document, bands) = bare_document();
-        // A mask of an input the bands do not have.
-        let mut shared = SharedMask::new(vec!["sii".to_string()]);
-        shared.touch_ups = vec![
-            Stroke {
-                points: vec![[4.0, 4.0], [20.0, 9.0]],
-                radius: 3.0,
-                hardness: 0.5,
-                mode: StrokeMode::Add,
-                opacity: None,
-            },
-            Stroke {
-                points: vec![[8.0, 8.0]],
-                radius: 3.0,
-                hardness: 0.5,
-                mode: StrokeMode::Subtract,
-                opacity: None,
-            },
-        ];
-        let mask = document.add_mask(shared);
-        let layer = document.layers()[0].id;
-        document.layer_mut(layer).unwrap().mask = Some(MaskRecord::Shared {
-            mask,
-            inverted: false,
-        });
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut Default::default(),
-            &[],
-        );
-        assert!(drawn
-            .omitted
-            .iter()
-            .any(|words| words.ends_with("(its mask)")));
-        assert!(drawn.masks.is_empty(), "{} masks", drawn.masks.len());
-    }
-
-    /// With no stretch on top, Texture measures the picture beneath its
-    /// Tone step, which the samples leave out.
-    #[test]
-    fn texture_measures_the_picture_beneath_its_tone_step() {
-        use super::scene;
-        use crate::studio_model::Place;
-        let (mut document, bands) = bare_document();
-        document.add_picture_step(picture_step(
-            crate::tone_step::OPERATION,
-            crate::tone_step::new_settings(),
-        ));
-        let mut texture = crate::tone_step::new_settings();
-        texture["texture"] = serde_json::json!(0.5);
-        document.add_picture_step(picture_step(crate::tone_step::OPERATION, texture));
-        assert!(super::needs_picture(&document));
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut Default::default(),
-            &[],
-        );
-        assert_eq!(drawn.finish.len(), 2);
-        assert_eq!(drawn.combined(&[]).finish.len(), 1);
-    }
-
-    #[test]
-    fn a_heal_copies_from_inside_the_image() {
-        use super::heal_offset_inside;
-        use crate::studio_model::{Stroke, StrokeMode};
-        let stroke = |x: f32, y: f32| Stroke {
-            points: vec![[x, y]],
-            radius: 5.0,
-            hardness: 0.6,
-            mode: StrokeMode::Add,
-            opacity: None,
-        };
-        let size = (100, 60);
-        // Room to the right: three radii there.
-        assert_eq!(heal_offset_inside(&stroke(20.0, 30.0), None, size), [15, 0]);
-        // At the right edge, to the left.
-        assert_eq!(
-            heal_offset_inside(&stroke(90.0, 30.0), None, size),
-            [-15, 0]
-        );
-        // A source set outside the image is moved to its edge.
-        assert_eq!(
-            heal_offset_inside(&stroke(50.0, 30.0), Some([80, -40]), size),
-            [45, -25]
-        );
-        // One inside is left as it is.
-        assert_eq!(
-            heal_offset_inside(&stroke(50.0, 30.0), Some([-20, 10]), size),
-            [-20, 10]
-        );
-        // With no image yet, nothing is moved.
-        assert_eq!(
-            heal_offset_inside(&stroke(50.0, 30.0), Some([500, 0]), (0, 0)),
-            [500, 0]
-        );
-    }
-
-    #[test]
-    fn a_stars_layer_heals_its_stars_inside_its_group() {
-        use super::{flow_document, scene, Bands};
-        use crate::canvas::Mark;
-        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-        use crate::studio_model::{
-            stars_layer, tool_step, Place, StepKind, StepRecord, Stroke, StrokeMode,
-        };
-        use seiza_compose::picture::FinishKind;
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let removal = tool_step(serde_json::json!({ "provider": "sxt" }));
-        let removal_id = removal.id;
-        document.add_picture_step(removal);
-        let stars = document.layers().last().unwrap().id;
-        let heal = StepRecord::new(StepKind::Heal {
-            matched: None,
-            stroke: Stroke {
-                points: vec![[10.0, 10.0]],
-                radius: 4.0,
-                hardness: 0.6,
-                mode: StrokeMode::Add,
-                opacity: None,
-            },
-            offset: [12, 0],
-            shift: Vec::new(),
-        });
-        document.insert_layer_step(stars, heal).unwrap();
-        assert_eq!(
-            document.layers().last().unwrap().name,
-            stars_layer(removal_id).name
-        );
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        // The tool's result and its stars, as a run leaves them.
-        let planes: Vec<std::sync::Arc<DerivedPlane>> = [false, true]
-            .into_iter()
-            .flat_map(|stars| (0..3).map(move |channel| (stars, channel)))
-            .map(|(stars, channel)| {
-                std::sync::Arc::new(DerivedPlane::of_samples(
-                    DerivedKey {
-                        kind: DerivedKind::Tool {
-                            step: removal_id,
-                            channel,
-                            stars,
-                        },
-                        bands: Vec::new(),
-                        states: Vec::new(),
-                        range: (0.0, 1.0),
-                    },
-                    16,
-                    16,
-                    vec![0.5; 256],
-                    1,
-                ))
-            })
-            .collect();
-        let bands = bands.with_derived(&planes);
-        let (drawn, _) = scene(
-            &document,
-            &bands,
-            &Place::Final.view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        );
-        let marks: Vec<Mark> = drawn.layers.iter().map(|layer| layer.mark).collect();
-        let heal_at = marks
-            .iter()
-            .position(|mark| matches!(mark, Mark::Step(index) if matches!(drawn.steps[*index], FinishKind::Heal { .. })))
-            .unwrap_or_else(|| panic!("no heal among {marks:?}; left out {:?}", drawn.omitted));
-        // Between the stars group's start and its end.
-        assert!(matches!(
-            marks[..heal_at]
-                .iter()
-                .rev()
-                .find(|mark| !matches!(mark, Mark::Layer)),
-            Some(Mark::GroupBegin)
-        ));
-        assert!(matches!(
-            marks[heal_at + 1..]
-                .iter()
-                .find(|mark| !matches!(mark, Mark::Layer)),
-            Some(Mark::GroupEnd)
-        ));
-    }
-
-    #[test]
-    fn a_stretch_beneath_other_layers_is_resolved_from_what_is_beneath_it() {
-        use super::{beneath_other_layers, flow_document, new_stretch, scene, Bands};
-        use crate::canvas::Mark;
-        use crate::studio_model::{Place, StepKind, StepRecord};
-        use seiza_compose::picture::FinishKind;
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        let stretch = StepRecord::new(StepKind::Operation {
-            operation: crate::studio_model::flow_operations::OUTPUT_STRETCH.to_string(),
-            accepts: crate::image_steps::Accepts::Display,
-            settings: serde_json::json!({ "model": new_stretch("auto-mtf"), "color_strategy": "linked" }),
-        });
-        let stretch_id = stretch.id;
-        document.add_picture_step(stretch);
-        // On top, it is resolved from samples of the picture.
-        assert!(beneath_other_layers(&document).is_empty());
-        // With a layer above it, from samples of what is beneath it.
-        let top = document.layers()[0].clone();
-        let mut above = top.clone();
-        above.id = uuid::Uuid::new_v4();
-        let count = document.layers().len();
-        document.insert_layer(count, above).unwrap();
-        assert!(beneath_other_layers(&document).contains(&stretch_id));
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let draw = |chains: &mut crate::output_stretch::ResolvedChains| {
-            scene(
-                &document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                chains,
-                &[],
-            )
-            .0
-        };
-        let waiting = draw(&mut Default::default());
-        assert!(waiting
-            .omitted
-            .iter()
-            .any(|words| words.ends_with(super::SAMPLING_BENEATH)));
-        let mut chains = crate::output_stretch::ResolvedChains::default();
-        let samples: Vec<f32> = (0..3000).map(|at| (at % 97) as f32 / 400.0).collect();
-        chains
-            .beneath
-            .insert(stretch_id, (7, std::sync::Arc::new(samples)));
-        let drawn = draw(&mut chains);
-        assert!(
-            drawn.layers.iter().any(|entry| matches!(
-                entry.mark,
-                Mark::Step(index) if matches!(drawn.steps[index], FinishKind::Stretch(_))
-            )),
-            "{:?}",
-            drawn.omitted
-        );
-    }
-
-    #[test]
-    fn groups_pass_through_clip_and_keep_painted_masks_behind_shared_ones() {
-        use super::{flow_document, scene, Bands};
-        use crate::canvas::Mark;
-        use crate::studio_model::{MaskRecord, PaintedMask, Place, SharedMask, Stroke, StrokeMode};
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let adjustments: Vec<_> = document
-            .layers()
-            .iter()
-            .filter(|layer| layer.source.is_adjustment())
-            .map(|layer| layer.id)
-            .collect();
-        for id in adjustments {
-            document.remove_layer(id);
-        }
-        let ids: Vec<_> = document.layers().iter().map(|layer| layer.id).collect();
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let draw = |document: &crate::studio_model::Document| {
-            scene(
-                document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                &mut Default::default(),
-                &[],
-            )
-            .0
-        };
-        let marks = |drawn: &super::Scene| -> Vec<Mark> {
-            drawn.layers.iter().map(|layer| layer.mark).collect()
-        };
-        // The top layer in a group at half opacity.
-        let group = document.group_layer(ids[1]).unwrap();
-        document.layer_mut(group).unwrap().opacity = 0.5;
-        let grouped = draw(&document);
-        assert!(marks(&grouped).contains(&Mark::GroupBegin));
-        // Passing through, the group is not drawn; its layer takes its
-        // opacity.
-        document.layer_mut(group).unwrap().pass_through = true;
-        let passed = draw(&document);
-        assert!(!marks(&passed).contains(&Mark::GroupBegin));
-        let top = passed.layers.last().unwrap();
-        assert!((top.opacity - 0.5 * document.layers()[1].opacity).abs() < 1e-6);
-        // Clipped, the group shows within the mask of the layer beneath.
-        document.layer_mut(group).unwrap().pass_through = false;
-        let stroke = Stroke {
-            points: vec![[5.0, 5.0]],
-            radius: 3.0,
-            hardness: 0.5,
-            mode: StrokeMode::Add,
-            opacity: None,
-        };
-        document.layer_mut(ids[0]).unwrap().mask = Some(MaskRecord::Painted(PaintedMask {
-            strokes: vec![stroke.clone()],
-            ..Default::default()
-        }));
-        document.layer_mut(group).unwrap().clipped = true;
-        let clipped = draw(&document);
-        let end = clipped
-            .layers
-            .iter()
-            .find(|layer| layer.mark == Mark::GroupEnd)
-            .unwrap();
-        assert!(end.clip.is_some());
-        // A painted mask stays when a shared mask is chosen, and limits the
-        // layer as well.
-        let shared = document.add_mask(SharedMask::new(vec!["ha".to_string()]));
-        assert!(document.set_layer_shared_mask(ids[0], Some((shared, false))));
-        let layer = &document.layers()[0];
-        assert!(matches!(layer.mask, Some(MaskRecord::Shared { .. })));
-        assert!(layer.painted_too.is_some());
-        let behind = draw(&document);
-        assert!(behind.layers.first().unwrap().mask.is_some());
-        assert!(document.set_layer_shared_mask(ids[0], None));
-        assert!(matches!(
-            document.layers()[0].mask,
-            Some(MaskRecord::Painted(_))
-        ));
-    }
-
-    #[test]
-    fn a_pane_label_names_what_the_pane_draws() {
-        use super::pane_caption;
-        use crate::studio_model::Place;
-        let stacked = Place::Input {
-            channel: "oiii".into(),
-            after: None,
-        };
-        let tools = Place::Input {
-            channel: "oiii".into(),
-            after: Some(uuid::Uuid::new_v4()),
-        };
-        // The scene for the tools step is still being built: the label
-        // names the stacked view on screen, and the tools step as next.
-        assert_eq!(
-            pane_caption(&tools, Some(stacked.clone())),
-            (stacked.clone(), Some(tools.clone()))
-        );
-        assert_eq!(
-            pane_caption(&tools, Some(tools.clone())),
-            (tools.clone(), None)
-        );
-        assert_eq!(pane_caption(&tools, None), (tools, None));
-    }
-
-    #[test]
-    fn a_pane_label_lists_tools_to_run_apart_from_what_is_not_drawn() {
-        let omitted = vec![
-            format!("Noise reduction{}", super::NOT_RUN),
-            "edited file (reading)".to_string(),
-            format!("Sharpening on Ha{}", super::NOT_RUN),
-        ];
-        assert_eq!(
-            super::left_out_lines(&omitted, 2),
-            [
-                "To run: Noise reduction, Sharpening on Ha",
-                "Not drawn: edited file (reading)",
-                "2 parts only in exports",
-            ]
-        );
-        assert_eq!(super::left_out_lines(&[], 1), ["1 part only in exports"]);
-        assert!(super::left_out_lines(&[], 0).is_empty());
-    }
-
-    #[test]
-    fn stars_with_a_stretch_of_their_own_are_drawn_with_it() {
-        use super::{flow_document, new_stretch, scene, Bands};
-        use crate::studio_model::{LayerSource, Place, StageKind, StepRecord};
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        // The stars a tool took out of Ha, on a layer of their own.
-        let mut stars = document
-            .layers()
-            .iter()
-            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
-            .cloned()
-            .expect("Ha's layer");
-        stars.id = uuid::Uuid::new_v4();
-        stars.name = "Ha stars".to_string();
-        stars.source = LayerSource::Band {
-            band: "ha@stars".to_string(),
-        };
-        document.insert_layer(0, stars).expect("a layer");
-        let mut bands = Bands::default();
-        bands.names = vec!["ha".to_string(), "oiii".to_string(), "ha@stars".to_string()];
-        bands.tile_band = vec![0, 1, 2];
-        bands.steps = vec![Vec::new(), Vec::new(), Vec::new()];
-        let stretches = |document: &crate::studio_model::Document| {
-            let (drawn, _) = scene(
-                document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                &mut crate::output_stretch::ResolvedChains::default(),
-                &[],
-            );
-            format!("{:?}", drawn.layer_stretches)
-        };
-        let following = stretches(&document);
-        assert!(!following.contains("Asinh"), "{following}");
-        // A Stretch step of the stars alone, a copy of Ha's set to another
-        // kind, as "Stretch on their own" adds.
-        let at = document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .rposition(|step| step.band.as_deref() == Some("ha"))
-            .expect("Ha's stretch");
-        let like = &document.stage(StageKind::Stretch).steps[at];
-        let mut settings = match &like.kind {
-            crate::studio_model::StepKind::Operation { settings, .. } => settings.clone(),
-            _ => serde_json::json!({}),
-        };
-        if !settings.is_object() {
-            settings = serde_json::json!({ "color_strategy": "linked" });
-        }
-        settings["model"] = new_stretch("asinh");
-        let mut own = StepRecord::new(like.kind.clone());
-        own.band = Some("ha@stars".to_string());
-        let id = own.id;
-        document
-            .insert_step(StageKind::Stretch, at + 1, own)
-            .expect("a step");
-        document.set_step_settings(id, settings);
-        let own = stretches(&document);
-        assert!(own.contains("Asinh"), "{own}");
-    }
-
-    #[test]
-    fn a_layers_own_tool_with_an_opacity_is_mixed_with_the_layer_before_it() {
-        use super::{flow_document, scene, Bands};
-        use crate::canvas::Mark;
-        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-        use crate::studio_model::{LayerSource, Place, StepKind, StepRecord};
-        use seiza_compose::picture::Blend;
-        let inputs = ["ha".to_string(), "oiii".to_string()];
-        let mut document = flow_document(&inputs);
-        let layer = document
-            .layers()
-            .iter()
-            .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
-            .map(|layer| layer.id)
-            .expect("Ha's layer");
-        let tool = StepRecord::new(StepKind::Operation {
-            operation: crate::studio_model::flow_operations::NOISE_REDUCTION.to_string(),
-            accepts: crate::image_steps::Accepts::Display,
-            settings: serde_json::json!({ "provider": "nxt", "parameters": {} }),
-        });
-        let tool_id = tool.id;
-        document.insert_layer_step(layer, tool).expect("a step");
-        let mut bands = Bands::default();
-        bands.names = inputs.to_vec();
-        bands.tile_band = vec![0, 1];
-        bands.steps = vec![Vec::new(), Vec::new()];
-        let result = std::sync::Arc::new(DerivedPlane::of_samples(
-            DerivedKey {
-                kind: DerivedKind::Tool {
-                    step: tool_id,
-                    channel: 0,
-                    stars: false,
-                },
-                bands: Vec::new(),
-                states: Vec::new(),
-                range: (0.0, 1.0),
-            },
-            16,
-            16,
-            vec![0.5; 256],
-            1,
-        ));
-        let bands = bands.with_derived(&[result]);
-        let draw = |document: &crate::studio_model::Document| {
-            scene(
-                document,
-                &bands,
-                &Place::Final.view(),
-                0,
-                None,
-                &mut crate::output_stretch::ResolvedChains::default(),
-                &[],
-            )
-            .0
-        };
-        // In full, the tool's result is the layer.
-        let full = draw(&document);
-        let groups = |drawn: &super::Scene| {
-            drawn
-                .layers
-                .iter()
-                .filter(|layer| layer.mark == Mark::GroupBegin)
-                .count()
-        };
-        let before = groups(&full);
-        // At 40%, the result is over the layer as it was, in a group that
-        // has the layer's opacity and blend.
-        assert!(document.set_step_opacity(tool_id, 0.4));
-        let mixed = draw(&document);
-        assert_eq!(mixed.omitted, full.omitted);
-        assert_eq!(groups(&mixed), before + 1);
-        assert_eq!(mixed.layers.len(), full.layers.len() + 3);
-        let over = mixed
-            .layers
-            .iter()
-            .position(|layer| layer.mark == Mark::Layer && (layer.opacity - 0.4).abs() < 1e-6)
-            .expect("the tool's result at its opacity");
-        assert_eq!(mixed.layers[over].blend, Blend::Normal);
-        assert_eq!(mixed.layers[over + 1].mark, Mark::GroupEnd);
-        assert_eq!(mixed.layers[over - 1].mark, Mark::Layer);
-        assert_eq!(mixed.layers[over - 2].mark, Mark::GroupBegin);
-        // One stretch row more: the layer before the tool has its own.
-        assert_eq!(mixed.layer_bands.len(), full.layer_bands.len() + 1);
-        // A heal of the layer after the tool heals both members of the
-        // group, the layer before the tool and the tool's result.
-        let heal = StepRecord::new(StepKind::Heal {
-            matched: None,
-            stroke: crate::studio_model::Stroke {
-                points: vec![[10.0, 10.0]],
-                radius: 4.0,
-                hardness: 0.6,
-                mode: crate::studio_model::StrokeMode::Add,
-                opacity: None,
-            },
-            offset: [12, 0],
-            shift: Vec::new(),
-        });
-        let heal_id = heal.id;
-        document.insert_layer_step(layer, heal).expect("a step");
-        let healed = draw(&document);
-        assert_eq!(healed.omitted, full.omitted);
-        let mut healed_layers: Vec<usize> = healed.heals.iter().map(|heal| heal.layer).collect();
-        healed_layers.sort_unstable();
-        assert_eq!(healed_layers, [over - 1, over]);
-        assert!(healed.heals.iter().all(|heal| heal.matched.is_none()));
-        // What the heal adds along its stroke reaches the compositor, with
-        // its new source.
-        let surface =
-            crate::studio_model::HealSurface::from(&seiza_compose::heal::HealMatch::level([
-                0.25, 0.0, 0.0,
-            ]));
-        assert!(document.set_heal(heal_id, [-9, 3], Some(surface)));
-        let matched = draw(&document);
-        assert_eq!(matched.heals.len(), 2);
-        for heal in &matched.heals {
-            assert_eq!(heal.offset, [-9, 3]);
-            assert!((heal.added(10, 10) - 0.25).abs() < 1e-6);
-        }
-        assert!(!document.set_heal(tool_id, [0, 0], None));
-    }
-
-    #[test]
-    fn a_stroke_s_strength_decides_how_its_segments_change_the_mask() {
-        use super::segments;
-        use crate::studio_model::{Stroke, StrokeMode};
-        use seiza_compose::picture::SegmentBlend;
-        let stroke = |mode, opacity| Stroke {
-            points: vec![[10.0, 10.0], [30.0, 10.0], [50.0, 20.0]],
-            radius: 6.0,
-            hardness: 0.5,
-            mode,
-            opacity,
-        };
-        // A stroke made before strokes had a strength, and a heal's: all
-        // the way, its soft edge adding to what is beneath.
-        let old = segments(&stroke(StrokeMode::Add, None));
-        assert_eq!(old.len(), 2);
-        assert!(old
-            .iter()
-            .all(|s| s.value == 1.0 && s.blend == SegmentBlend::Toward));
-        let erased = segments(&stroke(StrokeMode::Subtract, None));
-        assert!(erased
-            .iter()
-            .all(|s| s.value == 0.0 && s.blend == SegmentBlend::Toward));
-        // Painted at 40%: raised to 0.4 once along the stroke.
-        let painted = segments(&stroke(StrokeMode::Add, Some(0.4)));
-        assert!(painted
-            .iter()
-            .all(|s| s.value == 0.4 && s.blend == SegmentBlend::Raise));
-        // Erased at 40%: lowered to 0.6 at most.
-        let lowered = segments(&stroke(StrokeMode::Subtract, Some(0.4)));
-        assert!(lowered
-            .iter()
-            .all(|s| (s.value - 0.6).abs() < 1e-6 && s.blend == SegmentBlend::Lower));
-    }
-
-    #[test]
-    fn a_view_of_the_stars_alone_applies_the_star_stretch_once_it_reaches_it() {
-        use super::{flow_document, reaches_star_stretch};
-        use crate::studio_model::{
-            flow_operations, input_steps, StageKind, StepKind, StepRecord, UpTo,
-        };
-        let mut document = flow_document(&["red".to_string(), "red@stars".to_string()]);
-        let star_stretch = StepRecord::new(StepKind::Operation {
-            operation: flow_operations::STAR_STRETCH.to_string(),
-            accepts: crate::image_steps::Accepts::Either,
-            settings: crate::studio_model::starting_settings(flow_operations::STAR_STRETCH),
-        });
-        let id = star_stretch.id;
-        document
-            .insert_step(StageKind::Stretch, usize::MAX, star_stretch)
-            .expect("a step");
-        let steps = input_steps(&document, "red@stars");
-        let at = steps.iter().position(|step| step.id == id).expect("listed");
-        assert!(at > 0, "a step before the star stretch");
-        // Up to the step before it, the stars keep their input's stretch.
-        assert!(!reaches_star_stretch(
-            &document,
-            UpTo::Step(steps[at - 1].id),
-            "red@stars"
-        ));
-        assert!(reaches_star_stretch(&document, UpTo::Step(id), "red@stars"));
-        assert!(reaches_star_stretch(&document, UpTo::Final, "red@stars"));
-        assert!(reaches_star_stretch(
-            &document,
-            UpTo::EndOf(StageKind::Stretch),
-            "red@stars"
-        ));
-        assert!(!reaches_star_stretch(
-            &document,
-            UpTo::StartOf(StageKind::Stretch),
-            "red@stars"
-        ));
-    }
-
-    #[test]
-    fn a_new_deconvolution_has_every_setting_within_its_slider() {
-        let settings = super::new_deconvolution();
-        for (key, _, low, high) in super::DECONVOLUTION_SETTINGS {
-            let value = settings[key].as_f64().expect(key);
-            assert!((low..=high).contains(&value), "{key} {value}");
-        }
-        assert!(settings["iterations"].is_u64());
-        // A step that leaves settings out shows the values a slider's
-        // first move writes, which are the ones the step then runs with.
-        let partial = serde_json::json!({ "amount": 0.6 });
-        let filled = crate::studio_model::filled_settings(
-            crate::studio_model::flow_operations::DECONVOLUTION,
-            &partial,
-        );
-        for (key, _, low, _) in super::DECONVOLUTION_SETTINGS {
-            assert_eq!(
-                Some(super::deconvolution_value(&partial, key, low)),
-                filled[key].as_f64(),
-                "{key}"
-            );
-        }
-        assert_eq!(super::deconvolution_value(&partial, "amount", 0.0), 0.6);
-    }
-
-    /// A new Stretch step is Layered, HDR, with a value written for every
-    /// setting its sliders show. A stretch added to an input that has one
-    /// is a generalized hyperbolic stretch, which the canvas draws from
-    /// what the first stretch left; so is a new Output stretch.
-    #[test]
-    fn a_new_stretch_step_is_layered_hdr_with_every_setting_written() {
-        use super::{flow_document, new_stretch};
-        use crate::studio_model::{flow_operations, StageKind, StepKind};
-        let settings_of = |step: &super::StepRecord| match &step.kind {
-            StepKind::Operation { settings, .. } => settings.clone(),
-            _ => panic!("a stretch is an operation"),
-        };
-        // A new picture's inputs each start with the stretch.
-        let mut document = flow_document(&["ha".to_string(), "oiii".to_string()]);
-        let stretches: Vec<_> = document
-            .stage(StageKind::Stretch)
-            .steps
-            .iter()
-            .filter(|step| step.kind.name() == flow_operations::STRETCH)
-            .map(settings_of)
-            .collect();
-        assert!(stretches.len() >= 2, "{}", stretches.len());
-        for settings in &stretches {
-            assert_eq!(settings["model"], new_stretch("layered-hdr"));
-        }
-        // The first stretch of an input with none.
-        let first = settings_of(&super::stretch_step(&document, Some("file")));
-        let model = &first["model"];
-        assert_eq!(model["type"], "layered-hdr");
-        assert_eq!(first["color_strategy"], "linked");
-        let label = |kind: &str| {
-            super::STRETCHES
-                .iter()
-                .find(|(name, _)| *name == kind)
-                .map(|(_, label)| *label)
-        };
-        assert_eq!(label("layered-hdr"), Some("Layered, HDR"));
-        let sliders = super::stretch_settings("layered-hdr");
-        assert_eq!(sliders.len(), 8);
-        for (key, label, low, high) in sliders {
-            let value = model[*key].as_f64().unwrap_or(f64::NAN);
-            assert!((*low..=*high).contains(&value), "{label}: {value}");
-        }
-        assert_eq!(model["target_background"], 0.15);
-        assert_eq!(model["aggressiveness"], 0.5);
-        assert_eq!(model["knee"], 0.75);
-        assert_eq!(model["core_compression"], 0.7);
-        assert_eq!(model["core_threshold"], 100.0);
-        assert_eq!(model["core_scale"], 12.0);
-        // A stretch after another of the same input, and an output stretch.
-        let later = super::stretch_step(&document, Some("ha"));
-        assert_eq!(later.band.as_deref(), Some("ha"));
-        assert_eq!(settings_of(&later)["model"], new_stretch("ghs"));
-        document
-            .insert_step(StageKind::Stretch, usize::MAX, later)
-            .expect("a step");
-        assert_eq!(
-            settings_of(&super::output_stretch_step())["model"],
-            new_stretch("ghs")
-        );
-    }
-
-    /// The amount a slider shows for a step that stores none is the amount
-    /// the canvas draws the step with, and a new step is written with it.
-    #[test]
-    fn a_slider_shows_the_amount_a_step_is_drawn_with() {
-        use crate::studio_model::{flow_operations, starting_settings, step_amount};
-        for name in [
-            "Exposure",
-            "Curves",
-            "Saturation",
-            super::GREEN_REDUCTION,
-            flow_operations::STAR_STRETCH,
-        ] {
-            let (low, high) = super::amount_range(name).expect(name);
-            for stored in [serde_json::Value::Null, serde_json::json!({})] {
-                let shown = super::amount_in(name, &stored);
-                assert_eq!(
-                    Some(shown),
-                    step_amount(name, &stored).map(|amount| amount as f32),
-                    "{name}"
-                );
-                assert_eq!(shown, super::amount_in(name, &starting_settings(name)));
-                assert!((low..=high).contains(&shown), "{name} {shown}");
-            }
-            let set = serde_json::json!({ "amount": 0.25 });
-            assert_eq!(super::amount_in(name, &set), 0.25);
-        }
-        // A Background extraction's amount is its strength, in full unless
-        // the step says otherwise.
-        let background = starting_settings(flow_operations::BACKGROUND);
-        assert_eq!(
-            super::amount_in(flow_operations::BACKGROUND, &background),
-            1.0
-        );
-        let mut bare = background.clone();
-        bare.as_object_mut().unwrap().remove("strength");
-        assert_eq!(super::amount_in(flow_operations::BACKGROUND, &bare), 1.0);
-        // A step with no amount has none to show.
-        assert_eq!(super::amount_in(crate::tone_step::OPERATION, &bare), 0.0);
-    }
-
-    #[test]
-    fn a_heal_of_a_layer_is_as_strong_as_its_opacity() {
-        use super::{heal_strokes, step_strokes};
-        use crate::studio_model::{StepKind, StepRecord, Stroke, StrokeMode};
-        let mut heal = StepRecord::new(StepKind::Heal {
-            matched: None,
-            stroke: Stroke {
-                points: vec![[10.0, 10.0], [20.0, 12.0]],
-                radius: 4.0,
-                hardness: 0.6,
-                mode: StrokeMode::Add,
-                opacity: None,
-            },
-            offset: [12, 0],
-            shift: Vec::new(),
-        });
-        // In full, the stroke covers as it is painted.
-        assert!(heal_strokes(&heal)
-            .iter()
-            .all(|stroke| stroke.value() == 1.0));
-        heal.opacity = 0.25;
-        let strokes = heal_strokes(&heal);
-        assert_eq!(strokes.len(), step_strokes(&heal).len());
-        assert!(strokes.iter().all(|stroke| stroke.value() == 0.25));
-    }
-
-    /// A document with one band layer and a file layer on top, the bands
-    /// with the file's three planes when `read`, and the file layer's id.
-    fn with_file_layer(read: bool) -> (crate::studio_model::Document, super::Bands, uuid::Uuid) {
-        use crate::derived::{DerivedKey, DerivedKind, DerivedPlane};
-        use crate::studio_model::{FileStamp, LayerFile};
-        let (mut document, bands) = bare_document();
-        let layer = document.add_file_layer(
-            "Retouched",
-            LayerFile {
-                name: "Iris.edit.tif".to_string(),
-                stamp: FileStamp {
-                    bytes: 1,
-                    modified_nanos: 1,
-                    sha256: "ab".repeat(32),
-                },
-                follows: None,
-                origin: None,
-            },
-        );
-        if !read {
-            return (document, bands, layer);
-        }
-        let planes: Vec<std::sync::Arc<DerivedPlane>> = (0..3)
-            .map(|channel| {
-                std::sync::Arc::new(DerivedPlane::of_samples(
-                    DerivedKey {
-                        kind: DerivedKind::File { layer, channel },
-                        bands: Vec::new(),
-                        states: Vec::new(),
-                        range: (0.0, 1.0),
-                    },
-                    16,
-                    16,
-                    vec![0.5; 256],
-                    1,
-                ))
-            })
-            .collect();
-        (document, bands.with_derived(&planes), layer)
-    }
-
-    fn final_scene(document: &crate::studio_model::Document, bands: &super::Bands) -> super::Scene {
-        super::scene(
-            document,
-            bands,
-            &crate::studio_model::Place::Final.view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        )
-        .0
-    }
-
-    #[test]
-    fn a_file_layer_is_drawn_as_a_group_of_its_channels_over_the_layers_beneath() {
-        use crate::canvas::Mark;
-        use crate::studio_model::{BlendMode, Stroke, StrokeMode};
-        use seiza_compose::picture::Blend;
-        let (mut document, bands, layer) = with_file_layer(true);
-        let before = final_scene(&document, &bands).layers.len();
-        document.remove_layer(layer);
-        let beneath = final_scene(&document, &bands).layers.len();
-        // A group of red, green and blue, each in its primary, over what
-        // is beneath: begin, three channels, end.
-        assert_eq!(before, beneath + 5);
-        let (mut document, bands, layer) = with_file_layer(true);
-        let drawn = final_scene(&document, &bands);
-        let group = &drawn.layers[beneath..];
-        assert_eq!(group[0].mark, Mark::GroupBegin);
-        assert_eq!(group[4].mark, Mark::GroupEnd);
-        let colors: Vec<[f32; 3]> = group[1..4].iter().map(|channel| channel.color).collect();
-        assert_eq!(colors, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
-        assert!(group[1..4].iter().all(|channel| channel.working));
-        let blends: Vec<Blend> = group[1..4].iter().map(|channel| channel.blend).collect();
-        assert_eq!(blends, [Blend::Normal, Blend::Add, Blend::Add]);
-        assert_eq!((group[4].opacity, group[4].blend), (1.0, Blend::Normal));
-        assert_eq!(group[4].mask, None);
-        assert!(
-            drawn
-                .omitted
-                .iter()
-                .all(|left| !left.starts_with("Retouched")),
-            "{:?}",
-            drawn.omitted
-        );
-        // The layer's opacity, blend and painted mask are the group's.
-        {
-            let record = document.layer_mut(layer).unwrap();
-            record.opacity = 0.4;
-            record.blend = BlendMode::Screen;
-        }
-        document
-            .paint_layer_mask(
-                layer,
-                Stroke {
-                    points: vec![[4.0, 4.0], [9.0, 6.0]],
-                    radius: 3.0,
-                    hardness: 0.5,
-                    mode: StrokeMode::Add,
-                    opacity: None,
-                },
-            )
-            .unwrap();
-        let drawn = final_scene(&document, &bands);
-        let end = drawn.layers.last().unwrap();
-        assert_eq!((end.opacity, end.blend), (0.4, Blend::Screen));
-        assert!(end.mask.is_some());
-        // Hidden, it is not drawn at all.
-        document.layer_mut(layer).unwrap().visible = false;
-        assert_eq!(final_scene(&document, &bands).layers.len(), beneath);
-    }
-
-    #[test]
-    fn a_file_layer_whose_file_is_not_read_is_left_out_by_name() {
-        let (document, bands, layer) = with_file_layer(false);
-        let drawn = final_scene(&document, &bands);
-        let file = "Retouched (Iris.edit.tif)".to_string();
-        assert!(drawn.omitted.contains(&file), "{:?}", drawn.omitted);
-        // The layers beneath are drawn as they are without it.
-        let mut without = document.clone();
-        without.remove_layer(layer);
-        assert_eq!(
-            drawn.layers.len(),
-            final_scene(&without, &bands).layers.len()
-        );
-        // One input alone is its own picture: the file layer is not in it.
-        let channel = super::scene(
-            &document,
-            &bands,
-            &crate::studio_model::Place::Input {
-                channel: "ha".to_string(),
-                after: None,
-            }
-            .view(),
-            0,
-            None,
-            &mut crate::output_stretch::ResolvedChains::default(),
-            &[],
-        )
-        .0;
-        assert!(!channel.omitted.contains(&file), "{:?}", channel.omitted);
-        assert_eq!(channel.layers.len(), 1);
-    }
-}
+#[path = "scene_tests.rs"]
+mod tests;

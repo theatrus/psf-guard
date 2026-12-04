@@ -17,6 +17,7 @@
 //! has no step of its own of the same kind.
 
 use super::flow::flow_operations as op;
+use super::InputName;
 use super::{Document, LayerSource, StageKind, StepKind, StepRecord};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -39,7 +40,7 @@ pub enum Subject {
     /// above them runs on.
     MembersUpTo(Uuid),
     /// One of the document's shared masks, drawn in gray: white where a
-    /// layer behind it shows.
+    /// layer that uses the mask shows.
     Mask(Uuid),
     /// The mask that limits this layer or group, drawn in gray: white
     /// where the layer applies in full. For a clipped layer it is the
@@ -172,9 +173,6 @@ pub struct ViewPlan {
     /// The drawn layers' own edits that the view applies: those that are
     /// on, up to the view's limit for a layer that has one.
     pub own_steps: Vec<Uuid>,
-    /// The Finish steps the view applies, in order. They act on the
-    /// combined image, so a channel view applies none.
-    pub finish: Vec<Uuid>,
     /// What the view shows, in a sentence a person reads above the canvas.
     pub description: String,
 }
@@ -279,8 +277,8 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         let own = stretches_of(channel);
         let stretches = if own.is_empty() {
             let stretched_as = channel
-                .strip_suffix("@stars")
-                .or_else(|| channel.strip_suffix("@line"))
+                .stars_of()
+                .or_else(|| channel.line_of())
                 .unwrap_or(channel);
             stretches_of(stretched_as)
         } else {
@@ -484,17 +482,6 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
                 .map(|step| step.id)
         })
         .collect();
-    // The Finish steps act on the whole combined image.
-    let finish: Vec<Uuid> = if view.subject == Subject::Combined {
-        steps
-            .iter()
-            .filter(|(stage, step)| *stage == StageKind::Finish && step.enabled)
-            .map(|(_, step)| step.id)
-            .collect()
-    } else {
-        Vec::new()
-    };
-
     let layer_name = |id: &Uuid| {
         place(id).map_or_else(
             || "a layer that is gone".to_string(),
@@ -558,7 +545,6 @@ pub fn plan(document: &Document, view: &View) -> ViewPlan {
         stack,
         gray,
         own_steps,
-        finish,
         description: format!("{what}, {reached}, drawn with {stretch}."),
     }
 }

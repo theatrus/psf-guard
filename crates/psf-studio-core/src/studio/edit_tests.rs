@@ -306,6 +306,139 @@ fn a_picture_step_is_added_with_its_starting_settings_and_removed() {
     assert!(of_input.contains("PSF Studio"), "{of_input}");
 }
 
+/// A mask is written as pixel math: the expression of the mask as it was
+/// reads the same inputs, and another expression changes what it reads. An
+/// expression that does not read, or names no input of the picture, is
+/// refused with the reason.
+#[test]
+fn a_mask_is_written_as_pixel_math() {
+    let mut document = document(&["ha", "oiii", "sii", "red"]);
+    let names =
+        |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    let id = document.add_mask(SharedMask::new(names(&["ha", "oiii"])));
+    let as_it_was = document.mask(id).unwrap().pixel_math();
+    assert_eq!(as_it_was, "p = Ha * OIII;\np ^ ~p");
+    document.set_mask_expression(id, &as_it_was).unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.inputs, names(&["ha", "oiii"]));
+    assert_eq!(mask.pixel_math(), as_it_was);
+    assert_eq!(mask.name, "Ha × OIII signal");
+
+    document
+        .set_mask_expression(id, " max(SII, OIII) * ~red ")
+        .unwrap();
+    let mask = document.mask(id).unwrap();
+    assert_eq!(mask.inputs, names(&["sii", "oiii", "red"]));
+    assert_eq!(mask.expression.as_deref(), Some("max(SII, OIII) * ~red"));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.mask(id), document.mask(id));
+    // Red is written by its role name, since its label is R.
+    let red = document.add_mask(SharedMask::new(names(&["red"])));
+    assert_eq!(document.mask(red).unwrap().pixel_math(), "red ^ ~red");
+
+    let unread = document.set_mask_expression(id, "ha +").unwrap_err();
+    assert_eq!(unread, "At character 5: A value is expected at the end.");
+    let unknown = document.set_mask_expression(id, "ha * nii").unwrap_err();
+    assert!(
+        unknown.starts_with("There is no input `nii`. The inputs are ha, oiii"),
+        "{unknown}"
+    );
+    // A refused expression leaves the mask as it was.
+    assert_eq!(
+        document.mask(id).unwrap().inputs,
+        names(&["sii", "oiii", "red"])
+    );
+}
+
+/// Every pixel math template reads, names only the inputs it lists, and
+/// is offered only to a document that has them.
+#[test]
+fn pixel_math_templates_read_and_are_offered_for_the_inputs_a_document_has() {
+    use seiza_compose::pixel_math::{Expression, BENEATH, LUMINANCE, THIS_CHANNEL};
+    for template in PIXEL_MATH_TEMPLATES {
+        let expressions: Vec<&str> = match template.expressions {
+            TemplateExpressions::Rgb(expression) => vec![expression],
+            TemplateExpressions::Split(expressions) => expressions.to_vec(),
+        };
+        let mut named: Vec<String> = Vec::new();
+        for source in expressions {
+            let expression = Expression::parse(source)
+                .unwrap_or_else(|error| panic!("{}: {error}", template.name));
+            for name in expression.inputs() {
+                if !BENEATH.contains(&name.as_str())
+                    && name != THIS_CHANNEL
+                    && name != LUMINANCE
+                    && !named.contains(name)
+                {
+                    named.push(name.clone());
+                }
+            }
+        }
+        named.sort();
+        let mut needs: Vec<String> = template.needs.iter().map(|name| name.to_string()).collect();
+        needs.sort();
+        assert_eq!(named, needs, "{}", template.name);
+    }
+    let mut broadband = document(&["red", "green", "blue"]);
+    let names = |document: &Document| -> Vec<&str> {
+        document
+            .pixel_math_templates()
+            .iter()
+            .map(|template| template.name)
+            .collect()
+    };
+    assert!(names(&broadband).contains(&"Saturation"));
+    assert!(!names(&broadband).contains(&"Foraxx, SHO"));
+    let mut narrowband = document(&["ha", "oiii", "sii"]);
+    assert!(names(&narrowband).contains(&"Foraxx, SHO"));
+
+    let add = |document: &mut Document| {
+        let step = StepRecord::new(StepKind::Operation {
+            operation: step_operations::PIXEL_MATH.to_string(),
+            accepts: crate::image_steps::Accepts::Display,
+            settings: starting_settings(step_operations::PIXEL_MATH),
+        });
+        let id = step.id;
+        document.add_picture_step(step);
+        id
+    };
+    let id = add(&mut narrowband);
+    narrowband
+        .use_pixel_math_template(id, "Foraxx, SHO")
+        .unwrap();
+    let settings = settings_of(&narrowband, id);
+    assert!(pixel_math_is_split(&settings));
+    assert_eq!(settings["blue"], "OIII");
+    narrowband.use_pixel_math_template(id, "Invert").unwrap();
+    let settings = settings_of(&narrowband, id);
+    assert!(!pixel_math_is_split(&settings));
+    assert_eq!(pixel_math_expressions(&settings), ["~t", "~t", "~t"]);
+    // The split expressions are kept for a return to them.
+    assert_eq!(settings["blue"], "OIII");
+    let id = add(&mut broadband);
+    let refused = broadband
+        .use_pixel_math_template(id, "Foraxx, HOO")
+        .unwrap_err();
+    assert!(refused.starts_with("There is no input `ha`."), "{refused}");
+    assert!(broadband.use_pixel_math_template(id, "Nothing").is_err());
+}
+
+/// A picture clips above white unless it is told to roll off, and the
+/// choice is saved only when it is a roll-off.
+#[test]
+fn a_picture_clips_above_white_unless_it_rolls_off() {
+    let mut document = document(&["ha", "oiii", "sii"]);
+    assert_eq!(document.roll_off, None);
+    assert!(!document.to_json().contains("roll_off"));
+    document.set_roll_off(Some(0.1));
+    assert_eq!(document.roll_off, Some(ROLL_OFF_KNEE.2));
+    document.set_roll_off(Some(0.8));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.roll_off, Some(0.8));
+    document.set_roll_off(Some(f32::NAN));
+    assert_eq!(document.roll_off, None);
+}
+
 #[test]
 fn hdr_its_headroom_and_its_knee() {
     let document = document(&["ha", "oiii", "sii"]);
@@ -448,6 +581,50 @@ fn a_mask_by_brightness_takes_its_numbers() {
             feather: 0.1,
         })
     );
+    // In an HDR picture From and To go up to the picture's peak, so the
+    // mask can select only what is brighter than white. To at the peak
+    // is the brightest.
+    let mut hdr = document.clone();
+    hdr.headroom = Some(2.0);
+    let peak = hdr.peak();
+    assert!(peak > 1.5, "{peak}");
+    let above = edited(
+        &hdr,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: Some(1.0),
+            to: Some(1.2),
+            softness: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        above.layers().last().unwrap().mask,
+        Some(MaskRecord::Range {
+            low: 1.0,
+            high: 1.2,
+            feather: 0.1,
+        })
+    );
+    let top = edited(
+        &hdr,
+        EditCommand::SetRangeMask {
+            of: layer,
+            from: Some(99.0),
+            to: Some(f64::from(peak)),
+            softness: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        top.layers().last().unwrap().mask,
+        Some(MaskRecord::Range {
+            low: peak,
+            high: RANGE_BRIGHTEST,
+            feather: 0.1,
+        })
+    );
+    assert_eq!(document.peak(), 1.0);
 }
 
 #[test]
