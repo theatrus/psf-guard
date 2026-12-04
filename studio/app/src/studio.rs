@@ -256,6 +256,11 @@ enum SliderId {
     /// The feather of a radial gradient of the selected row's mask, by the
     /// gradient's place in the mask.
     GradientFeather(usize),
+    /// The strength of a gradient of the selected row's mask, by the
+    /// gradient's place in the mask.
+    GradientStrength(usize),
+    /// The strength the Gradient tool draws its next gradient with.
+    NewGradientStrength,
 }
 
 #[derive(Clone, Copy)]
@@ -1811,6 +1816,8 @@ pub struct Studio {
     gradient_radial: bool,
     /// Whether the Gradient tool's gradients take away from the mask.
     gradient_removes: bool,
+    /// How strongly the next gradient drawn applies, from 0.01 to 1.
+    gradient_strength: f32,
     /// Whether the canvas shows the final picture while a mask is selected,
     /// in place of the mask itself.
     mask_shows_picture: bool,
@@ -2401,6 +2408,7 @@ impl Studio {
             gradient_from: None,
             gradient_radial: false,
             gradient_removes: false,
+            gradient_strength: 1.0,
             mask_shows_picture: false,
             wipe: 0.5,
             split: Split::WithPicture,

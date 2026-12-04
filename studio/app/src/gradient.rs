@@ -63,6 +63,7 @@ impl Studio {
         if self.gradient_removes {
             gradient.mode = StrokeMode::Subtract;
         }
+        gradient.opacity = self.gradient_strength;
         Some(gradient)
     }
 
@@ -128,6 +129,12 @@ impl Studio {
         let _ = self.document.set_mask_gradient(target, index, gradient);
     }
 
+    /// Sets the strength of the gradient at `index` from a slider's
+    /// position.
+    pub(super) fn set_gradient_strength(&mut self, index: usize, position: f32) {
+        self.change_gradient(index, |gradient| gradient.opacity = strength_at(position));
+    }
+
     /// Sets the feather of the radial gradient at `index` from a slider's
     /// position.
     pub(super) fn set_gradient_feather(&mut self, index: usize, position: f32) {
@@ -180,11 +187,18 @@ impl Studio {
                 )),
                 GradientShape::Linear { .. } => None,
             };
+            let strength = self.labelled_slider(
+                format!("Strength {:.0}%", strength_of(gradient) * 100.0),
+                SliderId::GradientStrength(index),
+                strength_of(gradient),
+                cx,
+            );
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .child(buttons)
+                .child(strength)
                 .children(feather)
         });
         Some(
@@ -205,7 +219,7 @@ impl Studio {
                     |this| this.pick_tool(Tool::Gradient),
                 ))
                 .children(Self::help(
-                    "A gradient limits where this row applies, as a painted stroke does, and is drawn beneath the strokes: paint or erase over a gradient to refine it. A linear gradient applies the row in full past its end line and not at all before its start line. A radial gradient applies it inside an ellipse; Feather is how much of the ellipse the fall to its edge takes. Invert exchanges where a gradient applies and where it does not.",
+                    "A gradient limits where this row applies, as a painted stroke does, and is drawn beneath the strokes: paint or erase over a gradient to refine it. A linear gradient applies the row in full past its end line and not at all before its start line. A radial gradient applies it inside an ellipse; Feather is how much of the ellipse the fall to its edge takes. Strength is how strongly a gradient applies where it is full: at 40%, a gradient that adds raises the mask to 40% there, and one that subtracts lowers it to 60%. Invert exchanges where a gradient applies and where it does not.",
                 )),
         )
     }
@@ -257,6 +271,22 @@ fn describe(gradient: &MaskGradient) -> String {
         StrokeMode::Add => format!("{shape}, adds"),
         StrokeMode::Subtract => format!("{shape}, subtracts"),
     }
+}
+
+/// A gradient's strength as its slider shows it: 1 for a strength that is
+/// not a number, as the mask draws it.
+fn strength_of(gradient: &MaskGradient) -> f32 {
+    if gradient.opacity.is_finite() {
+        gradient.opacity.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// The strength a slider's position gives, in whole percent, down to 1%:
+/// at none, a gradient would change nothing.
+pub(super) fn strength_at(position: f32) -> f32 {
+    ((position.clamp(0.0, 1.0) * 100.0).round() / 100.0).max(0.01)
 }
 
 /// A gradient's guides in document pixels, as thin segments: a linear
@@ -348,5 +378,18 @@ mod tests {
         assert_eq!(inverted(outside), radial);
         assert_eq!(describe(&radial), "Radial, 8 × 4 px, inside, adds");
         assert_eq!(describe(&linear), "Linear, 10 px long, adds");
+    }
+
+    #[test]
+    fn a_strength_is_whole_percent_and_never_none() {
+        assert_eq!(strength_at(0.0), 0.01);
+        assert_eq!(strength_at(0.404), 0.4);
+        assert_eq!(strength_at(2.0), 1.0);
+        let mut gradient = MaskGradient::linear([0.0, 0.0], [10.0, 0.0]);
+        assert_eq!(strength_of(&gradient), 1.0);
+        gradient.opacity = 0.4;
+        assert_eq!(strength_of(&gradient), 0.4);
+        gradient.opacity = f32::NAN;
+        assert_eq!(strength_of(&gradient), 1.0);
     }
 }

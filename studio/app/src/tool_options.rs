@@ -279,6 +279,20 @@ impl Studio {
                         |this| this.gradient_removes = true,
                     )),
             ),
+            self.bar_slider(
+                "tool-gradient-strength",
+                "Strength",
+                format!("Strength {:.0}%", self.gradient_strength * 100.0),
+                88.0,
+                SliderId::NewGradientStrength,
+                self.gradient_strength,
+                if removes {
+                    "How far the next gradient lowers the mask where it is full: at 100% to none, at 40% to 60% at most. Each gradient's own Strength is in the inspector."
+                } else {
+                    "The level the next gradient raises the mask to where it is full: at 40%, what is behind the mask applies at 40% there. Each gradient's own Strength is in the inspector."
+                },
+                cx,
+            ),
         ]
     }
 

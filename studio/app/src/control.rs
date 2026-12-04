@@ -853,8 +853,8 @@ impl Studio {
             // A gradient of the selected row's mask, as the Gradient tool
             // draws it: `shape` ("linear" or "radial"), `from` and `to` in
             // document pixels (a linear gradient's start and end, or a
-            // radial one's centre and a corner of its box), and
-            // `subtract`.
+            // radial one's centre and a corner of its box), `subtract`, and
+            // `strength` (1 when not given).
             "gradient" => {
                 let point = |key: &str| -> Option<[f64; 2]> {
                     Some([params[key].get(0)?.as_f64()?, params[key].get(1)?.as_f64()?])
@@ -867,6 +867,11 @@ impl Studio {
                 }
                 self.gradient_radial = params["shape"].as_str() == Some("radial");
                 self.gradient_removes = params["subtract"].as_bool().unwrap_or(false);
+                // How strongly the gradient applies where it is full, 0.01
+                // to 1; full when not given.
+                self.gradient_strength = params["strength"]
+                    .as_f64()
+                    .map_or(1.0, |strength| super::gradient::strength_at(strength as f32));
                 self.add_drawn_gradient(from, to);
                 self.refresh_canvas();
                 match self.stroke_refused.clone() {

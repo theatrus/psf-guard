@@ -455,6 +455,11 @@
     press at the centre and drag out to set the width and height.
     **Feather** in the inspector sets how much of the ellipse the fade
     takes.
+  - **Strength** sets how strongly a gradient applies where it is full. At
+    40%, a gradient that adds raises the mask to 40% there, so the row
+    applies at 40%; a gradient that subtracts lowers the mask to 60%. Set
+    it in the bar above the canvas before you draw, or change each
+    gradient's own **Strength** in the inspector afterwards.
   - **Subtract** takes a gradient away from the mask. **Invert** exchanges
     where a gradient applies and where it does not, and **Remove** deletes
     it. Gradients are drawn beneath the mask's brush strokes, so you can
