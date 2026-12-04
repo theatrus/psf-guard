@@ -416,6 +416,8 @@ export default function WbppRunDialog({ request, defaultOptions, onClose }: Prop
                 `; ${progress.kept_out_frames} calibration frame(s) excluded by grades or manual choices`}
               {(progress.uncalibrated_lights ?? 0) > 0 &&
                 `; ${progress.uncalibrated_lights} light(s) excluded because they cannot be calibrated (same rules as stacks)`}
+              {(progress.lights_without_flats ?? 0) > 0 &&
+                `; ${progress.lights_without_flats} light(s) have no flats, so WBPP calibrates them without flats`}
               .
             </p>
           )}

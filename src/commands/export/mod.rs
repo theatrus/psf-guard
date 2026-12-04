@@ -55,7 +55,10 @@ pub struct ExportItem {
 #[derive(Debug, Default)]
 pub struct ExportPlan {
     pub items: Vec<ExportItem>,
-    /// (image id, basename) rows whose file was not found in any image dir.
+    /// Files the export needs but could not find: (image id, basename) for
+    /// a light, (0, recorded path) for a calibration frame the library
+    /// matched whose file is missing, unreadable or not the frame its row
+    /// describes.
     pub missing: Vec<(i32, String)>,
     /// Rows without a FileName in their metadata.
     pub unresolvable: usize,
@@ -66,6 +69,11 @@ pub struct ExportPlan {
     /// stacks leave them out ([`ExportOptions::exclude_uncalibrated`]):
     /// image id, file name and why.
     pub uncalibrated: Vec<(i32, String, String)>,
+    /// Lights exported with no flats: image id, file name and why ("No
+    /// matching flat", [`crate::calibration::FLAT_FILES_NOT_FOUND`]). Only
+    /// lights of a sensor the library holds flats for, or whose matched
+    /// flats are gone.
+    pub without_flats: Vec<(i32, String, String)>,
     /// The calibration settings that chose the frames and differ from PSF
     /// Guard's defaults, in words, with who set them: "Use darks: off (for
     /// Askar 120 · ZWO ASI2600MM Pro)". Empty when every light was matched
@@ -124,6 +132,62 @@ impl ExportPlan {
         Some(note)
     }
 
+    /// The calibration files [`Self::missing`] lists, by recorded path.
+    pub fn missing_calibration(&self) -> impl Iterator<Item = &str> {
+        self.missing
+            .iter()
+            .filter(|(id, _)| *id == 0)
+            .map(|(_, path)| path.as_str())
+    }
+
+    /// One light exported with no flats, and why, for a summary that
+    /// counts them: "acc_0001.fits: Flat files not found".
+    pub fn without_flats_example(&self) -> Option<String> {
+        self.without_flats
+            .first()
+            .map(|(_, name, reason)| format!("{name}: {reason}"))
+    }
+
+    /// The lights exported with no flats, one per line with why, and the
+    /// calibration files the library matched but that could not be found,
+    /// for an export that carries a note beside its frames. `None` when
+    /// every light has flats and every matched file was found.
+    pub fn missing_calibration_note(&self) -> Option<String> {
+        let files: Vec<&str> = self.missing_calibration().collect();
+        if self.without_flats.is_empty() && files.is_empty() {
+            return None;
+        }
+        let mut note = String::new();
+        if !self.without_flats.is_empty() {
+            note.push_str(&format!(
+                "{} light(s) in this export have no flats, so a stacker calibrates them \
+                 without flats. To leave such lights out instead, turn on Settings > \
+                 Calibration > Stacks and exports > Leave out lights that can't be \
+                 calibrated.\n\n",
+                self.without_flats.len()
+            ));
+            for (id, name, reason) in &self.without_flats {
+                note.push_str(&format!("{name} (image {id}): {reason}\n"));
+            }
+        }
+        if !files.is_empty() {
+            if !note.is_empty() {
+                note.push('\n');
+            }
+            note.push_str(&format!(
+                "{} calibration file(s) matched these lights but could not be found, could \
+                 not be read, or no longer match their catalog entry, so they are not in \
+                 this export. Check that the calibration folders are still where PSF Guard \
+                 recorded them:\n\n",
+                files.len()
+            ));
+            for path in files {
+                note.push_str(&format!("{path}\n"));
+            }
+        }
+        Some(note)
+    }
+
     /// One light left out because it cannot be calibrated, and why, for a
     /// summary that counts them: "acc_0001.fits: No matching flat".
     pub fn uncalibrated_example(&self) -> Option<String> {
@@ -154,6 +218,11 @@ impl ExportPlan {
 
 /// The note a zip export carries when it left lights out.
 pub const UNCALIBRATED_NOTE: &str = "LEFT-OUT-UNCALIBRATED.txt";
+
+/// The note a zip export carries when lights go out with no flats or
+/// matched calibration files were not found
+/// ([`ExportPlan::missing_calibration_note`]).
+pub const MISSING_CALIBRATION_NOTE: &str = "MISSING-CALIBRATION.txt";
 
 /// The note a zip export carries when some lights' flats are from across a
 /// measured change ([`ExportPlan::flat_note`]).
@@ -406,6 +475,12 @@ pub struct ExportSummary {
     /// One of them and why: "acc_0001.fits: No matching flat".
     #[serde(default)]
     pub uncalibrated_example: Option<String>,
+    /// Lights exported with no flats ([`ExportPlan::without_flats`]).
+    #[serde(default)]
+    pub without_flats: usize,
+    /// One of them and why: "acc_0001.fits: Flat files not found".
+    #[serde(default)]
+    pub without_flats_example: Option<String>,
     /// Lights whose flats are from across a measured change, so WBPP may
     /// not calibrate them as a PSF Guard stack would
     /// ([`ExportPlan::flat_warnings`]).
@@ -494,6 +569,9 @@ pub fn plan_export_in(
     // The library read once, and each calibration file checked once.
     let mut matcher = crate::calibration::LightMatcher::load(conn, false)?;
     let mut notes = SettingsNotes::default();
+    // Calibration files matched but not found, once each however many
+    // lights they serve.
+    let mut missing_calibration = std::collections::BTreeSet::new();
 
     for (image, _project_name, target_name) in rows {
         if options.project_id.is_some_and(|id| image.project_id != id)
@@ -529,6 +607,7 @@ pub fn plan_export_in(
                 options.exclude_uncalibrated,
             )
             .context("matching export calibration frames")?;
+            missing_calibration.extend(calibration.missing);
             // A light a stack would leave out stays out of the export too,
             // so WBPP never mixes it with properly calibrated frames.
             if options.exclude_uncalibrated
@@ -537,6 +616,10 @@ pub fn plan_export_in(
                 plan.uncalibrated
                     .push((image.id, basename.clone(), reason.clone()));
                 continue;
+            }
+            if let Some(reason) = calibration.without_flats {
+                plan.without_flats
+                    .push((image.id, basename.clone(), reason));
             }
             notes.note(&calibration.rules, options.exclude_uncalibrated);
             if let Some(set) = &calibration.dark_set {
@@ -648,6 +731,11 @@ pub fn plan_export_in(
         }
     }
     plan.flat_changes = flat_changes.into_iter().collect();
+    plan.missing.extend(
+        missing_calibration
+            .into_iter()
+            .map(|path| (0, path.to_string_lossy().into_owned())),
+    );
 
     let mut seen = HashSet::new();
     for (kind, frame, mut relative_dest) in calibration_items {
@@ -851,6 +939,8 @@ pub fn execute_plan_until(
         missing: plan.missing.len(),
         uncalibrated: plan.uncalibrated.len(),
         uncalibrated_example: plan.uncalibrated_example(),
+        without_flats: plan.without_flats.len(),
+        without_flats_example: plan.without_flats_example(),
         flat_warnings: plan.flat_warnings().len(),
         flat_warning_example: plan.flat_warning_example(),
         ..Default::default()
@@ -2472,6 +2562,160 @@ mod tests {
                 script.contains("acc_Ha_0001.fits: No matching flat"),
                 "{script}"
             );
+        }
+
+        /// With **Leave out lights that can't be calibrated** off, a light
+        /// with no matching flat still goes, and every export says so: the
+        /// plan, the summary, the note beside a download and the WBPP runner.
+        /// A library with no flats for the sensor says nothing.
+        #[test]
+        fn an_export_that_keeps_a_light_without_flats_says_so() {
+            let _settings = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let library = light_without_a_flat();
+
+            let plan = library.plan(false);
+            assert!(
+                destinations(&plan).contains(&"lights/M42_Trapezium/Ha/acc_Ha_0001.fits".into()),
+                "{plan:?}"
+            );
+            assert_eq!(plan.without_flats.len(), 1, "{plan:?}");
+            let (id, name, reason) = &plan.without_flats[0];
+            assert_eq!((*id, name.as_str()), (1, "acc_Ha_0001.fits"));
+            assert!(reason.starts_with("No matching flat"), "{reason}");
+            let dest = tempfile::tempdir().unwrap();
+            let summary =
+                execute_plan_with(&plan, dest.path(), Placement::Copy, false, &mut |_, _| {});
+            assert_eq!(summary.without_flats, 1);
+            let example = summary.without_flats_example.unwrap();
+            assert!(
+                example.starts_with("acc_Ha_0001.fits: No matching flat"),
+                "{example}"
+            );
+            let note = plan.missing_calibration_note().unwrap();
+            assert!(
+                note.starts_with("1 light(s) in this export have no flats"),
+                "{note}"
+            );
+            assert!(
+                note.contains("acc_Ha_0001.fits (image 1): No matching flat"),
+                "{note}"
+            );
+            let script = wbpp::shell_script(&plan, &wbpp::WbppScriptSpec::default());
+            assert!(
+                script.contains("# WARNING: 1 light has no flats, so WBPP calibrates it without"),
+                "{script}"
+            );
+
+            // Left out instead when the setting asks, and listed only there.
+            let plan = library.plan(true);
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+            assert_eq!(plan.uncalibrated.len(), 1, "{plan:?}");
+
+            // No flats for this sensor at all: nothing to report.
+            let bare = Library::new(&[LIGHT_AT]);
+            let plan = bare.plan(false);
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+            assert_eq!(plan.missing_calibration_note(), None);
+        }
+
+        /// A matched flat whose file is gone (moved, or a storage mount that
+        /// changed) is reported missing on disk by its recorded path. When
+        /// every matched flat is gone, the light has no flats: it is listed as
+        /// such when kept, and left out like a light with no matching flat
+        /// when **Leave out lights that can't be calibrated** is on. When only
+        /// the nearest night's flats are gone, the light takes another night's
+        /// and the missing files are still reported.
+        #[test]
+        fn flats_whose_files_are_gone_are_reported_and_count_as_no_flat() {
+            let _settings = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+            let angle = "ROTATANG=                100.0";
+            let mut library = Library::new(&[LIGHT_AT, angle]);
+            library.frames("near", "FLAT", "2026-09-10T20", 2, &[angle]);
+            library.frames("far", "FLAT", "2026-09-08T20", 2, &[angle]);
+            let plan = library.plan(false);
+            assert_eq!(
+                names_below(&plan, "flats/"),
+                numbered("near", 2),
+                "{plan:?}"
+            );
+            assert!(plan.missing.is_empty(), "{plan:?}");
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+
+            let gone = |stem: &str| -> Vec<String> {
+                for index in 0..2 {
+                    let path = library.dir.path().join(format!("{stem}-{index}.fits"));
+                    std::fs::remove_file(&path).unwrap();
+                }
+                numbered(stem, 2)
+            };
+            // By file name: the catalog records the folder as the import
+            // resolved it, which may differ from the temporary path's spelling.
+            let missing_calibration = |plan: &ExportPlan| {
+                plan.missing_calibration()
+                    .map(|path| path.rsplit('/').next().unwrap().to_string())
+                    .collect::<Vec<_>>()
+            };
+
+            // The nearest night's flats are gone: another night's go, and the
+            // missing files are reported.
+            let near = gone("near");
+            let plan = library.plan(false);
+            assert_eq!(names_below(&plan, "flats/"), numbered("far", 2), "{plan:?}");
+            assert_eq!(missing_calibration(&plan), near);
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+
+            // Every matched flat is gone.
+            let far = gone("far");
+            let mut every = [near, far].concat();
+            every.sort();
+            let plan = library.plan(false);
+            assert!(names_below(&plan, "flats/").is_empty(), "{plan:?}");
+            assert!(
+                destinations(&plan).contains(&"lights/M42_Trapezium/Ha/acc_Ha_0001.fits".into()),
+                "{plan:?}"
+            );
+            assert_eq!(missing_calibration(&plan), every);
+            assert_eq!(
+                plan.without_flats,
+                vec![(
+                    1,
+                    "acc_Ha_0001.fits".to_string(),
+                    crate::calibration::FLAT_FILES_NOT_FOUND.to_string()
+                )]
+            );
+            let dest = tempfile::tempdir().unwrap();
+            let summary =
+                execute_plan_with(&plan, dest.path(), Placement::Copy, false, &mut |_, _| {});
+            assert_eq!((summary.missing, summary.without_flats), (4, 1));
+            let note = plan.missing_calibration_note().unwrap();
+            assert!(
+                note.contains("acc_Ha_0001.fits (image 1): Flat files not found"),
+                "{note}"
+            );
+            assert!(
+                note.contains("4 calibration file(s) matched these lights but could not be found"),
+                "{note}"
+            );
+            assert!(note.contains("/far-0.fits\n"), "{note}");
+            let script = wbpp::shell_script(&plan, &wbpp::WbppScriptSpec::default());
+            assert!(
+                script.contains("# WARNING: 4 matched calibration files could not be found or"),
+                "{script}"
+            );
+
+            // With the setting on, the light is left out as having no flat.
+            let plan = library.plan(true);
+            assert!(plan.items.is_empty(), "{plan:?}");
+            assert_eq!(
+                plan.uncalibrated,
+                vec![(
+                    1,
+                    "acc_Ha_0001.fits".to_string(),
+                    crate::calibration::FLAT_FILES_NOT_FOUND.to_string()
+                )]
+            );
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+            assert_eq!(missing_calibration(&plan), every);
         }
 
         /// The AstroBin acquisition counts only the lights a stack would

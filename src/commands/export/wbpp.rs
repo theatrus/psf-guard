@@ -618,7 +618,9 @@ fn comment_text(comment: &str, text: &str) -> String {
 
 /// How PSF Guard chose the calibration frames: the settings in force where
 /// they differ from the defaults, the rigs that do without darks, the lights
-/// left out as stacks leave them out, and stale files WBPP would sweep up.
+/// left out as stacks leave them out, the lights with no flats, matched
+/// calibration files that were not found, and stale files WBPP would sweep
+/// up.
 fn calibration_note(comment: &str, plan: &ExportPlan, spec: &WbppScriptSpec) -> String {
     let text = |value: &str| comment_text(comment, value);
     let mut note = format!(
@@ -650,6 +652,35 @@ fn calibration_note(comment: &str, plan: &ExportPlan, spec: &WbppScriptSpec) -> 
             if count == 1 { "was" } else { "were" },
             text(name),
             text(reason),
+        ));
+    }
+    if let Some((_, name, reason)) = plan.without_flats.first() {
+        let count = plan.without_flats.len();
+        note.push_str(&format!(
+            "{comment}\n\
+             {comment}WARNING: {count} light{} {} no flats, so WBPP calibrates {} without\n\
+             {comment}flats. To leave such lights out, turn on Settings > Calibration >\n\
+             {comment}Stacks and exports > Leave out lights that can't be calibrated.\n\
+             {comment}For example:\n\
+             {comment}  {}: {}\n",
+            if count == 1 { "" } else { "s" },
+            if count == 1 { "has" } else { "have" },
+            if count == 1 { "it" } else { "them" },
+            text(name),
+            text(reason),
+        ));
+    }
+    if let Some(first) = plan.missing_calibration().next() {
+        let count = plan.missing_calibration().count();
+        note.push_str(&format!(
+            "{comment}\n\
+             {comment}WARNING: {count} matched calibration file{} could not be found or\n\
+             {comment}read, so {} not in this export. Check that the calibration\n\
+             {comment}folders are still where PSF Guard recorded them. For example:\n\
+             {comment}  {}\n",
+            if count == 1 { "" } else { "s" },
+            if count == 1 { "it is" } else { "they are" },
+            text(first),
         ));
     }
     note.push_str(&flat_group_note(comment, plan));

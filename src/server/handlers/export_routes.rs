@@ -115,10 +115,23 @@ pub async fn export_archive_route(
             }
         }
         // A download has no summary to read, so the lights left out because
-        // they can't be calibrated are listed in a note beside the frames.
+        // they can't be calibrated, and the lights that go out with no flats,
+        // are listed in notes beside the frames.
         if let Some(note) = plan.uncalibrated_note() {
             let entry = ZipEntryBuilder::new(
                 crate::commands::export::UNCALIBRATED_NOTE
+                    .to_string()
+                    .into(),
+                Compression::Stored,
+            );
+            if let Err(e) = zip.write_entry_whole(entry, note.as_bytes()).await {
+                tracing::warn!("📦 export db={}: zip write failed: {}", db_id, e);
+                return;
+            }
+        }
+        if let Some(note) = plan.missing_calibration_note() {
+            let entry = ZipEntryBuilder::new(
+                crate::commands::export::MISSING_CALIBRATION_NOTE
                     .to_string()
                     .into(),
                 Compression::Stored,
@@ -309,7 +322,7 @@ pub async fn export_local_route(
     .map_err(|e| AppError::InternalError(format!("export: {e}")))?;
 
     tracing::info!(
-        "📤 Local export db={}: planned={} copied={} linked={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} errors={}{}",
+        "📤 Local export db={}: planned={} copied={} linked={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={}{}",
         ctx.id,
         summary.planned,
         summary.copied,
@@ -319,6 +332,7 @@ pub async fn export_local_route(
         summary.skipped_existing,
         summary.missing,
         summary.uncalibrated,
+            summary.without_flats,
         summary.errors,
         if dry_run { " (dry-run)" } else { "" }
     );
@@ -479,7 +493,7 @@ pub(crate) fn run_server_export(
             }
         }
         tracing::info!(
-            "📤 Server export db={}: planned={} reflinked={} copied={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} errors={} -> {}",
+            "📤 Server export db={}: planned={} reflinked={} copied={} symlinked={} referenced={} skipped={} missing={} uncalibrated={} without_flats={} errors={} -> {}",
             job_ctx.id,
             summary.planned,
             summary.reflinked,
@@ -489,6 +503,7 @@ pub(crate) fn run_server_export(
             summary.skipped_existing,
             summary.missing,
             summary.uncalibrated,
+            summary.without_flats,
             summary.errors,
             dest.display(),
         );

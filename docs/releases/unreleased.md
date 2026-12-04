@@ -6,6 +6,17 @@
 
 ## Changes
 
+- Exports now report lights that go out without flats. Before, an export
+  that could not find a light's flats, for example after the calibration
+  folders moved or a Docker volume was mounted at a new path, placed the
+  light without flats and reported no problem. Now the export summary, the
+  CLI, the WBPP runner, the run dialog and a `MISSING-CALIBRATION.txt` note
+  in a download list each light without flats and why: **No matching flat**
+  or **Flat files not found**. Calibration files that could not be found
+  count as missing on disk, with their paths. With **Leave out lights that
+  can't be calibrated** on, a light whose flat files are all missing is
+  left out, as a light with no matching flat is.
+
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
