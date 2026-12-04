@@ -1260,6 +1260,10 @@ impl Studio {
                 self.set_crop_custom(1, Self::crop_custom_at(position));
             }
             SliderId::GradientFeather(index) => self.set_gradient_feather(index, position),
+            SliderId::GradientStrength(index) => self.set_gradient_strength(index, position),
+            SliderId::NewGradientStrength => {
+                self.gradient_strength = super::gradient::strength_at(position);
+            }
             SliderId::MaskBlur => {
                 // From none to 64 document pixels. A row with no painted
                 // mask yet keeps the blur for its first stroke.
