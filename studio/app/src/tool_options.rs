@@ -322,6 +322,7 @@ impl Studio {
             )
             .into_any_element()],
             Tool::Crop => self.crop_settings(cx),
+            Tool::Highlight => self.highlight_settings(cx),
             Tool::Pan | Tool::Protect => {
                 vec![Self::note(tool.what()).into_any_element()]
             }

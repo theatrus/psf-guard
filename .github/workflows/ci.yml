@@ -371,11 +371,13 @@ jobs:
         7z x "-o$nsisOut" $setup.FullName | Out-Null
         if ($LASTEXITCODE) { throw 'Could not extract the NSIS installer.' }
         .\scripts\expand-windows-msi.ps1 -Package $msi.FullName -Destination $msiOut
-        $expected = (Get-FileHash studio/target/windows-bundle/psf-studio.exe).Hash
-        foreach ($folder in $nsisOut, $msiOut) {
-          $studio = Get-ChildItem $folder -Recurse -Filter psf-studio.exe | Select-Object -First 1
-          if (!$studio -or (Get-FileHash -LiteralPath $studio.FullName).Hash -ne $expected) {
-            throw "Expected the staged PSF Studio executable in $folder."
+        foreach ($name in 'psf-studio.exe', 'psf-studio-mcp.exe') {
+          $expected = (Get-FileHash "studio/target/windows-bundle/$name").Hash
+          foreach ($folder in $nsisOut, $msiOut) {
+            $found = Get-ChildItem $folder -Recurse -Filter $name | Select-Object -First 1
+            if (!$found -or (Get-FileHash -LiteralPath $found.FullName).Hash -ne $expected) {
+              throw "Expected the staged $name in $folder."
+            }
           }
         }
 

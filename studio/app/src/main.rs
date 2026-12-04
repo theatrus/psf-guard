@@ -63,7 +63,6 @@ fn main() {
         match argument.as_str() {
             "--bench" => options.bench_output = arguments.next().map(Into::into),
             "--no-vsync" => options.vsync = false,
-            #[cfg(target_os = "macos")]
             "--no-control" => options.control = false,
             "--open" => options.open = arguments.next().map(Into::into),
             // The generated example in place of a picture, to try Studio

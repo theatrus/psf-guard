@@ -226,13 +226,14 @@ fn layout_icon(split: Split) -> &'static str {
 }
 
 /// Every tool, in the strip's order.
-const TOOLS: [Tool; 6] = [
+const TOOLS: [Tool; 7] = [
     Tool::Pan,
     Tool::Brush,
     Tool::Gradient,
     Tool::Heal,
     Tool::Crop,
     Tool::Protect,
+    Tool::Highlight,
 ];
 
 impl Tool {
@@ -245,6 +246,7 @@ impl Tool {
             Tool::Crop => "Crop",
             Tool::Protect => "Protect",
             Tool::Gradient => "Mask gradient",
+            Tool::Highlight => "Highlight",
         }
     }
 
@@ -256,6 +258,7 @@ impl Tool {
             Tool::Crop => icons::TOOL_CROP,
             Tool::Protect => icons::TOOL_PROTECT,
             Tool::Gradient => icons::TOOL_GRADIENT,
+            Tool::Highlight => icons::TOOL_HIGHLIGHT,
         }
     }
 
@@ -274,6 +277,9 @@ impl Tool {
             }
             Tool::Gradient => {
                 "Drag to add a gradient to the selected row's mask, which limits where the row applies. For a linear gradient, press where the row starts to apply and drag to where it applies in full. For a radial gradient, press at the centre and drag out to set its width and height. Shape and Gradient are in the bar above the canvas."
+            }
+            Tool::Highlight => {
+                "Press at the centre of the part to point at and drag out to set its width and height. An assistant connected to Studio reads your highlights. A highlight changes nothing in the picture and is not saved. Press G."
             }
             Tool::Protect => {
                 "Press at a region's centre and drag out to set its width and height. The selected Background extraction step leaves the region out when it measures the sky."
@@ -843,7 +849,8 @@ mod tests {
                 "Mask gradient",
                 "Heal",
                 "Crop",
-                "Protect"
+                "Protect",
+                "Highlight"
             ]
         );
         for tool in TOOLS {

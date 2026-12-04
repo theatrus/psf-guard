@@ -6,6 +6,11 @@
 
 ## Changes
 
+- PSF Studio on Windows can be driven by an assistant too. Studio listens on
+  its local control socket there, and both Windows installers include the
+  MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
+  installed in, with your assistant.
+
 - PSF Studio for macOS includes the MCP server. Connect an assistant to a
   running picture using the executable inside the installed app.
 
@@ -171,7 +176,7 @@
 
   | Key | Result |
   |---|---|
-  | **V**, **R**, **Q**, **K**, **M** | Picks the Pan, Crop, Heal, Mask brush or Gradient tool |
+  | **V**, **R**, **Q**, **K**, **M**, **G** | Picks the Pan, Crop, Heal, Mask brush, Gradient or Highlight tool |
   | **Space**, held | Pans with any tool in hand; the tool comes back when you let go |
   | **J** | Shows or hides clipping |
   | **Shift-J** | With HDR on, shows or hides which pixels are brighter than SDR white |
@@ -445,6 +450,17 @@
     **Amount** is how much detail is added, **Radius** the size of the
     detail in pixels, **Threshold** the difference left unsharpened so sky
     noise is not sharpened, and **Masking** limits the step to edges.
+
+- PSF Studio has a **Highlight** tool for pointing at part of the picture
+  when you work with an assistant connected through `psf-studio-mcp`. Press
+  **G**, or choose Highlight in the tool strip, then press at the centre of
+  the part and drag out. Each pane outlines every highlight in yellow
+  with its number, and the
+  assistant reads where they are (`studio_highlights`), so "this" or "here"
+  means the part you drew. The assistant can draw highlights too, to point
+  something out to you. **Remove last** and **Remove all** are in the bar
+  above the canvas. A highlight changes nothing in the picture and is not
+  saved with it; opening another picture removes it.
 
 - PSF Studio has a **Mask gradient** tool. It adds a linear or a radial
   gradient to the mask of the selected layer, layer's adjustment or Finish

@@ -100,6 +100,12 @@ pub(super) const TOOL_PROTECT: &str = icon!(
     r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.25" stroke-dasharray="2.6 2.4"/><path d="M10 10h0" stroke-width="2.6"/>"#
 );
 
+/// An ellipse with a pointer's tip inside it: the tool that highlights part
+/// of the picture.
+pub(super) const TOOL_HIGHLIGHT: &str = icon!(
+    r#"<ellipse cx="10" cy="10" rx="7.25" ry="5.75"/><path d="M8.2 7.6l4.4 2.2-2 .6-.7 2z"/>"#
+);
+
 /// A square shaded by lines that thin out to one side: the tool that
 /// draws a gradient of a mask.
 pub(super) const TOOL_GRADIENT: &str = icon!(
@@ -220,6 +226,7 @@ mod tests {
             super::TOOL_CROP,
             super::TOOL_PROTECT,
             super::TOOL_GRADIENT,
+            super::TOOL_HIGHLIGHT,
             super::STRETCH,
             super::EYEDROPPER,
             super::EYE,

@@ -271,7 +271,6 @@ impl Studio {
     /// plate solve of a file whose header has no plate solution, are made
     /// before this returns: the control socket's way, which has no file
     /// prompt to wait for.
-    #[cfg(target_os = "macos")]
     pub(super) fn background_reference_from(
         &mut self,
         step: Uuid,

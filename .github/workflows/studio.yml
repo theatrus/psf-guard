@@ -37,6 +37,6 @@ jobs:
     - name: Check Studio formatting
       run: cargo fmt --all -- --check
     - name: Lint Studio
-      run: cargo clippy --locked -p psf-studio -p psf-studio-render --all-targets -- -D warnings
+      run: cargo clippy --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp --all-targets -- -D warnings
     - name: Test Studio
-      run: cargo test --locked -p psf-studio -p psf-studio-render
+      run: cargo test --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp
