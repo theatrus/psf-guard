@@ -56,6 +56,25 @@ impl Studio {
         }
     }
 
+    /// A heading over the choices of a menu that follow it. `id` tells it
+    /// from the menu's other rows.
+    pub(super) fn pick_heading(
+        label: impl Into<SharedString>,
+        id: impl Into<gpui::ElementId>,
+    ) -> Pick {
+        let label = label.into();
+        Pick {
+            label: label.clone(),
+            on: false,
+            element: div()
+                .id(id)
+                .pt_1()
+                .text_xs()
+                .text_color(rgb(QUIET))
+                .child(label),
+        }
+    }
+
     /// A menu's choice that opens a panel of the system, such as the one
     /// that asks for a file: its action is given the context a panel needs.
     pub(super) fn pick_that_asks(

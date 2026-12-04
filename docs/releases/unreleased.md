@@ -1627,3 +1627,5 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio lists the adjustments to add in groups: Tone, Color, HDR and
+  More. The web page's list of steps to add is in the same order.
