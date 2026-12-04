@@ -506,6 +506,11 @@ pub enum Commands {
         #[arg(long)]
         include_pending: bool,
 
+        /// Leave calibration frames out and export the lights alone, for
+        /// calibrating with your own masters.
+        #[arg(long)]
+        no_calibration: bool,
+
         /// Filter by project name (substring match).
         #[arg(short, long)]
         project: Option<String>,

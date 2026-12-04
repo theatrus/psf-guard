@@ -3090,6 +3090,7 @@ export const apiClient = {
       project_id?: number;
       target_id?: number;
       include_pending?: boolean;
+      exclude_calibration?: boolean;
       layout?: ExportLayout;
       /** `reference` downloads only the WBPP runner scripts, which name the frames where they are. */
       placement?: import('./types').ExportPlacement;
@@ -3103,6 +3104,7 @@ export const apiClient = {
     if (params.project_id !== undefined) query.set('project_id', String(params.project_id));
     if (params.target_id !== undefined) query.set('target_id', String(params.target_id));
     if (params.include_pending) query.set('include_pending', 'true');
+    if (params.exclude_calibration) query.set('exclude_calibration', 'true');
     if (params.layout && params.layout !== 'standard') query.set('layout', params.layout);
     if (params.layout === 'wbpp' && params.wbpp) {
       query.set('wbpp_quality', params.wbpp.quality);
@@ -3132,6 +3134,7 @@ export const apiClient = {
       project_id?: number;
       target_id?: number;
       include_pending?: boolean;
+      exclude_calibration?: boolean;
       filter_name?: string;
       layout?: ExportLayout;
       link?: boolean;
@@ -3161,6 +3164,7 @@ export const apiClient = {
       project_id?: number;
       target_id?: number;
       include_pending?: boolean;
+      exclude_calibration?: boolean;
       filter_name?: string;
       layout?: ExportLayout;
       subdirectory?: string;
