@@ -9,7 +9,7 @@
 
 use crate::store_tiles::StoreTiles;
 use psf_studio_render::synth::{TileKey, TILE};
-use psf_studio_render::{Pyramid, TileSource};
+use psf_studio_render::{Pyramid, TileSamples, TileSource};
 pub use psf_studio_scene::derived::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,6 +47,48 @@ impl TileSource for DerivedSource {
             derived.tile(key, &mut out[at..at + plane]);
         }
         out
+    }
+
+    /// The store's bands by the store they are in, and each plane by where
+    /// it is kept: a plane is not changed once it is worked out.
+    fn band_ids(&self) -> Vec<u64> {
+        let store = Arc::as_ptr(&self.store);
+        (0..self.store.bands())
+            .map(|band| psf_studio_scene::store_tiles::store_band_id(store, band))
+            .chain(
+                self.planes
+                    .iter()
+                    .map(|plane| Arc::as_ptr(plane) as usize as u64),
+            )
+            .collect()
+    }
+
+    /// Planes alone are read from memory, with no read of the store.
+    fn tile_from(&self, key: TileKey, from: usize, float: bool) -> TileSamples {
+        let first = self.store.bands();
+        let plane = TILE as usize * TILE as usize;
+        let values = if from >= first {
+            let planes = self.planes.get(from - first..).unwrap_or_default();
+            let mut out = vec![0.0; plane * planes.len()];
+            for (derived, layer) in planes.iter().zip(out.chunks_exact_mut(plane)) {
+                derived.tile(key, layer);
+            }
+            out
+        } else {
+            let mut all = self.tile_float(key);
+            all.drain(..plane * from);
+            all
+        };
+        if float {
+            TileSamples::Float(values)
+        } else {
+            TileSamples::Half(
+                values
+                    .into_iter()
+                    .map(|value| half::f16::from_f32(value).to_bits())
+                    .collect(),
+            )
+        }
     }
 }
 

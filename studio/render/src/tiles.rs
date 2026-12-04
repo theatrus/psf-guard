@@ -139,8 +139,32 @@ fn worker(
 
 pub struct GpuTile {
     pub bind_group: wgpu::BindGroup,
-    _texture: wgpu::Texture,
+    texture: wgpu::Texture,
     last_used: u64,
+}
+
+/// The samples as the bytes a cache of half floats, or of floats when
+/// `float`, uploads: a tile read at the other precision is converted.
+fn upload_bytes(samples: &TileSamples, float: bool) -> std::borrow::Cow<'_, [u8]> {
+    use std::borrow::Cow;
+    match (samples, float) {
+        (TileSamples::Float(values), true) => Cow::Borrowed(bytemuck::cast_slice(values)),
+        (TileSamples::Half(bits), false) => Cow::Borrowed(bytemuck::cast_slice(bits)),
+        (TileSamples::Half(bits), true) => {
+            let widened: Vec<f32> = bits
+                .iter()
+                .map(|bits| half::f16::from_bits(*bits).to_f32())
+                .collect();
+            Cow::Owned(bytemuck::cast_slice::<f32, u8>(&widened).to_vec())
+        }
+        (TileSamples::Float(values), false) => {
+            let narrowed: Vec<u16> = values
+                .iter()
+                .map(|value| half::f16::from_f32(*value).to_bits())
+                .collect();
+            Cow::Owned(bytemuck::cast_slice::<u16, u8>(&narrowed).to_vec())
+        }
+    }
 }
 
 /// Tiles held on the GPU, within a byte budget. The tile least recently drawn
@@ -217,37 +241,31 @@ impl TileCache {
         samples: &TileSamples,
         frame: u64,
     ) {
-        // The samples at the precision this cache holds: a tile read at
-        // the other one is converted.
-        let converted;
-        let bytes: &[u8] = match (samples, self.float) {
-            (TileSamples::Float(values), true) => bytemuck::cast_slice(values),
-            (TileSamples::Half(bits), false) => bytemuck::cast_slice(bits),
-            (TileSamples::Half(bits), true) => {
-                let widened: Vec<f32> = bits
-                    .iter()
-                    .map(|bits| half::f16::from_bits(*bits).to_f32())
-                    .collect();
-                converted = bytemuck::cast_slice::<f32, u8>(&widened).to_vec();
-                &converted
-            }
-            (TileSamples::Float(values), false) => {
-                let narrowed: Vec<u16> = values
-                    .iter()
-                    .map(|value| half::f16::from_f32(*value).to_bits())
-                    .collect();
-                converted = bytemuck::cast_slice::<u16, u8>(&narrowed).to_vec();
-                &converted
-            }
-        };
-        let size = wgpu::Extent3d {
-            width: TILE,
-            height: TILE,
-            depth_or_array_layers: self.bands as u32,
-        };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("tile"),
+        let bytes = upload_bytes(samples, self.float);
+        let texture = self.new_texture(device);
+        let size = texture.size();
+        queue.write_texture(
+            texture.as_image_copy(),
+            &bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(TILE * self.sample_bytes()),
+                rows_per_image: Some(TILE),
+            },
             size,
+        );
+        self.keep(device, layout, key, texture, frame);
+    }
+
+    /// A texture for one tile of this cache, with nothing in it.
+    fn new_texture(&self, device: &wgpu::Device) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("tile"),
+            size: wgpu::Extent3d {
+                width: TILE,
+                height: TILE,
+                depth_or_array_layers: self.bands as u32,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -256,19 +274,23 @@ impl TileCache {
             } else {
                 wgpu::TextureFormat::R16Float
             },
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            // Copied from when another source keeps some of its bands.
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-        });
-        queue.write_texture(
-            texture.as_image_copy(),
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(TILE * self.sample_bytes()),
-                rows_per_image: Some(TILE),
-            },
-            size,
-        );
+        })
+    }
+
+    /// Holds `texture` as the tile `key`.
+    fn keep(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        key: TileKey,
+        texture: wgpu::Texture,
+        last_used: u64,
+    ) {
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
@@ -285,10 +307,78 @@ impl TileCache {
             key,
             GpuTile {
                 bind_group,
-                _texture: texture,
-                last_used: frame,
+                texture,
+                last_used,
             },
         );
+    }
+
+    /// Holds the tile `key` of another source that shares this cache's
+    /// first `kept` bands with `before`, the tile as the cache of the
+    /// source before held it: those layers are copied on the GPU, by
+    /// `encoder`, and `rest` are the layers after them. The tile is as
+    /// recently used as it was.
+    #[allow(clippy::too_many_arguments)]
+    pub fn carry(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        encoder: &mut wgpu::CommandEncoder,
+        key: TileKey,
+        before: &GpuTile,
+        kept: u32,
+        rest: &TileSamples,
+    ) {
+        let texture = self.new_texture(device);
+        let bands = self.bands as u32;
+        let kept = kept.min(bands);
+        encoder.copy_texture_to_texture(
+            before.texture.as_image_copy(),
+            texture.as_image_copy(),
+            wgpu::Extent3d {
+                width: TILE,
+                height: TILE,
+                depth_or_array_layers: kept,
+            },
+        );
+        if kept < bands {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: kept,
+                    },
+                    ..texture.as_image_copy()
+                },
+                &upload_bytes(rest, self.float),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(TILE * self.sample_bytes()),
+                    rows_per_image: Some(TILE),
+                },
+                wgpu::Extent3d {
+                    width: TILE,
+                    height: TILE,
+                    depth_or_array_layers: bands - kept,
+                },
+            );
+        }
+        self.keep(device, layout, key, texture, before.last_used);
+    }
+
+    /// Every tile held, taken out of the cache, and the tiles never dropped.
+    pub fn take_all(&mut self) -> (HashMap<TileKey, GpuTile>, HashSet<TileKey>) {
+        (
+            std::mem::take(&mut self.tiles),
+            std::mem::take(&mut self.pinned),
+        )
+    }
+
+    /// Whether the tiles are 32-bit floats on the GPU.
+    pub fn is_float(&self) -> bool {
+        self.float
     }
 
     /// The tiles that are never dropped.
