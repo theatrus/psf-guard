@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds PSF Studio.app from the release build: the psf-studio program, its
-# icon (see generate-icons.sh), and an Info.plist that makes the app the
+# Builds PSF Studio.app from the release build: the editor, its local MCP server,
+# its icon (see generate-icons.sh), and an Info.plist that makes the app the
 # handler of psf-studio:// links. The app needs no other program: it reads
 # stacks, prepares pictures and runs the processing tools itself.
 #
@@ -15,12 +15,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-"${CARGO_TARGET_DIR:-$here/target}/release"}
 app="$out/PSF Studio.app"
 
-(cd "$here" && cargo build --release -p psf-studio)
+(cd "$here" && cargo build --release -p psf-studio -p psf-studio-mcp)
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$here/icons/icon.icns" "$app/Contents/Resources/psf-studio.icns"
 target="${CARGO_TARGET_DIR:-$here/target}"
-cp "$target/release/psf-studio" "$app/Contents/MacOS/psf-studio"
+cp "$target/release/psf-studio" "$target/release/psf-studio-mcp" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,24 +44,29 @@ PLIST
 # The app must run on a Mac with nothing else installed, so Studio may link
 # only the system's own libraries. Homebrew's would load on this computer
 # and fail on another one.
-outside=$(otool -L "$app/Contents/MacOS/psf-studio" | tail -n +2 |
-    awk '{print $1}' | grep -v -e '^/System/' -e '^/usr/lib/' || true)
-if [ -n "$outside" ]; then
-    echo "PSF Studio links libraries macOS does not include:" >&2
-    echo "$outside" >&2
-    exit 1
-fi
+for program in psf-studio psf-studio-mcp; do
+    outside=$(otool -L "$app/Contents/MacOS/$program" | tail -n +2 |
+        awk '{print $1}' | grep -v -e '^/System/' -e '^/usr/lib/' || true)
+    if [ -n "$outside" ]; then
+        echo "$program links libraries macOS does not include:" >&2
+        echo "$outside" >&2
+        exit 1
+    fi
+done
 version=${PSF_STUDIO_VERSION:-0.0.0}
 sed -i '' "s/__VERSION__/$version/g" "$app/Contents/Info.plist"
 identity=${PSF_STUDIO_SIGN_IDENTITY:-}
 if [ -n "$identity" ]; then
+    helper="$app/Contents/MacOS/psf-studio-mcp"
     if [ "$identity" = "-" ]; then
+        codesign --force --sign - "$helper" >&2
         codesign --force --sign - "$app" >&2
     else
+        codesign --force --options runtime --timestamp --sign "$identity" "$helper" >&2
         codesign --force --options runtime --timestamp \
             --entitlements "$here/Entitlements.plist" \
             --sign "$identity" "$app" >&2
     fi
-    codesign --verify --strict --verbose=1 "$app" >&2
+    codesign --verify --deep --strict --verbose=1 "$app" >&2
 fi
 echo "$app"

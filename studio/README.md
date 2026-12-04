@@ -639,21 +639,21 @@ stretch, start as **Generalized hyperbolic**.
 
 ## Drive Studio from an assistant on macOS
 
-Each running Studio window listens on a control socket of its own,
-`$TMPDIR/psf-studio/<pid>.sock`, which only your user can open. Start it with
-`--no-control` to leave the socket off. `psf-studio-mcp` is a Model Context
-Protocol server that drives windows through these sockets, so an assistant
-such as Claude Code can see what Studio shows. Build both programs:
+Install PSF Studio 0.15, open the picture, and leave its window open.
+The macOS app includes the local MCP server. Register it with your assistant
+using the path for the app you installed. For example, in Codex:
 
 ```bash
-cargo build --release -p psf-studio -p psf-studio-mcp
+codex mcp add psf-studio -- "/Applications/PSF Studio.app/Contents/MacOS/psf-studio-mcp"
 ```
 
-Then register the server with Claude Code, from this directory:
-
-```bash
-claude mcp add psf-studio -- "$PWD/target/release/psf-studio-mcp"
-```
+If you installed Studio with PSF Guard, use
+`/Applications/PSF Guard.app/Contents/Helpers/PSF Studio.app/Contents/MacOS/psf-studio-mcp`.
+In another MCP client, choose stdio and use the executable's full path as the
+command, with no arguments. Open a new conversation and ask the assistant to
+list the open pictures with `studio_list`. Each window has a local control
+socket accessible only to your account. Start Studio with `--no-control` to
+turn off assistant access for that window.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
