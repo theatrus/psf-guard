@@ -2782,6 +2782,8 @@ export interface WbppRunProgress {
   kept_out_frames?: number;
   /** Lights left out because they can't be calibrated, as stacks leave them out. */
   uncalibrated_lights?: number;
+  /** Lights in the run with no flats, which WBPP calibrates without flats. */
+  lights_without_flats?: number;
   /** Calibration settings that differ from the defaults, with who set them. */
   calibration_settings?: string[];
   /** Measured flat changes the lights' flats were chosen around, with their windows. */
@@ -3366,6 +3368,10 @@ export interface ExportSummary {
   uncalibrated?: number;
   /** One of them and why: "acc_0001.fits: No matching flat". */
   uncalibrated_example?: string | null;
+  /** Lights exported with no flats, when Leave out lights that can't be calibrated is off or the flat check is advisory. */
+  without_flats?: number;
+  /** One of them and why: "acc_0001.fits: Flat files not found". */
+  without_flats_example?: string | null;
   /** Lights whose flats are from across a measured change, which WBPP may not calibrate as a stack would. */
   flat_warnings?: number;
   /** One of them and why. */

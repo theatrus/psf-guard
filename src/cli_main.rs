@@ -385,7 +385,11 @@ pub fn main() -> Result<()> {
                 summary.bytes as f64 / (1024.0 * 1024.0 * 1024.0),
             );
             for (id, basename) in plan.missing.iter().take(10) {
-                eprintln!("  ⚠️ missing on disk: image {} ({})", id, basename);
+                if *id == 0 {
+                    eprintln!("  ⚠️ calibration frame missing on disk: {basename}");
+                } else {
+                    eprintln!("  ⚠️ missing on disk: image {} ({})", id, basename);
+                }
             }
             if plan.missing.len() > 10 {
                 eprintln!("  … and {} more missing", plan.missing.len() - 10);
@@ -402,6 +406,14 @@ pub fn main() -> Result<()> {
                     "  ⚠️ left out {} light(s) that can't be calibrated, as stacks leave them \
                      out, e.g. image {id} ({basename}): {reason}",
                     plan.uncalibrated.len()
+                );
+            }
+            if let Some((id, basename, reason)) = plan.without_flats.first() {
+                eprintln!(
+                    "  ⚠️ exported {} light(s) with no flats, e.g. image {id} ({basename}): \
+                     {reason}. To leave such lights out, turn on Settings > Calibration > Stacks \
+                     and exports > Leave out lights that can't be calibrated.",
+                    plan.without_flats.len()
                 );
             }
             if let Some(example) = plan.flat_warning_example() {
