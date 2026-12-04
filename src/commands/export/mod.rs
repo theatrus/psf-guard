@@ -88,6 +88,9 @@ pub struct ExportPlan {
     /// Lights whose flats were chosen around a measured change: image id,
     /// file name and how.
     pub flat_choices: Vec<(i32, String, crate::calibration::FlatChoice)>,
+    /// The export leaves calibration frames out
+    /// ([`ExportOptions::exclude_calibration`]).
+    pub calibration_excluded: bool,
 }
 
 impl ExportPlan {
@@ -443,6 +446,10 @@ pub struct ExportOptions {
     /// export, in either layout, passes
     /// [`crate::calibration::exclude_uncalibrated_enabled`].
     pub exclude_uncalibrated: bool,
+    /// Export the lights alone, for someone who calibrates with their own
+    /// masters. Lights are still matched, so the same lights are left out
+    /// and each keeps the folder it would have with calibration frames.
+    pub exclude_calibration: bool,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -731,11 +738,23 @@ pub fn plan_export_in(
         }
     }
     plan.flat_changes = flat_changes.into_iter().collect();
-    plan.missing.extend(
-        missing_calibration
-            .into_iter()
-            .map(|path| (0, path.to_string_lossy().into_owned())),
-    );
+
+    // Lights alone: nothing describes calibration frames that are not there,
+    // and every light goes without flats by choice.
+    if options.exclude_calibration {
+        calibration_items.clear();
+        plan.calibration_excluded = true;
+        plan.kept_out.clear();
+        plan.flat_changes.clear();
+        plan.flat_choices.clear();
+        plan.without_flats.clear();
+    } else {
+        plan.missing.extend(
+            missing_calibration
+                .into_iter()
+                .map(|path| (0, path.to_string_lossy().into_owned())),
+        );
+    }
 
     let mut seen = HashSet::new();
     for (kind, frame, mut relative_dest) in calibration_items {
@@ -784,7 +803,9 @@ pub fn plan_export_in(
     // Deterministic order: by destination path.
     plan.items
         .sort_by(|a, b| a.relative_dest.cmp(&b.relative_dest));
-    (plan.calibration_settings, plan.without_darks) = notes.finish();
+    if !options.exclude_calibration {
+        (plan.calibration_settings, plan.without_darks) = notes.finish();
+    }
     Ok(plan)
 }
 
@@ -1713,6 +1734,57 @@ mod tests {
             .iter()
             .filter(|item| item.kind == FrameKind::Bias)
             .all(|item| item.relative_dest.starts_with("BIAS")));
+    }
+
+    #[test]
+    fn excluding_calibration_exports_the_lights_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = seed(dir.path());
+        let light_path = dir.path().join("acc_Ha_0001.fits");
+        write_test_fits(&light_path, "LIGHT");
+        let mut calibration = Vec::new();
+        for index in 0..2 {
+            let path = dir.path().join(format!("bias-{index}.fits"));
+            write_test_fits(&path, "BIAS");
+            calibration.push(crate::commands::import::headers::read_frame_meta(&path));
+        }
+        {
+            let tx = conn.transaction().unwrap();
+            crate::calibration::import_calibration_frames(&tx, &calibration, Some("p")).unwrap();
+            tx.commit().unwrap();
+        }
+
+        let dirs = vec![dir.path().to_string_lossy().into_owned()];
+        let with = plan_export(&conn, &dirs, &ExportOptions::default()).unwrap();
+        let without = plan_export(
+            &conn,
+            &dirs,
+            &ExportOptions {
+                exclude_calibration: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(without.calibration_excluded);
+        assert!(without
+            .items
+            .iter()
+            .all(|item| item.kind == FrameKind::Light));
+        // The lights land exactly where they would beside calibration frames.
+        let lights = |plan: &ExportPlan| {
+            plan.items
+                .iter()
+                .filter(|item| item.kind == FrameKind::Light)
+                .map(|item| item.relative_dest.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lights(&without), lights(&with));
+        assert!(!lights(&without).is_empty());
+
+        let dest = tempfile::tempdir().unwrap();
+        let summary = execute_plan(&without, dest.path(), false, false);
+        assert_eq!(summary.copied, lights(&without).len());
+        assert!(!dest.path().join("BIAS").exists());
     }
 
     #[test]
@@ -2716,6 +2788,21 @@ mod tests {
             );
             assert!(plan.without_flats.is_empty(), "{plan:?}");
             assert_eq!(missing_calibration(&plan), every);
+
+            // An export of the lights alone has no flats to miss.
+            let plan = plan_export(
+                &library.conn,
+                &[library.dir.path().to_string_lossy().into_owned()],
+                &ExportOptions {
+                    layout: ExportLayout::Wbpp,
+                    exclude_calibration: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(plan.missing.is_empty(), "{plan:?}");
+            assert!(plan.without_flats.is_empty(), "{plan:?}");
+            assert_eq!(plan.missing_calibration_note(), None);
         }
 
         /// The AstroBin acquisition counts only the lights a stack would

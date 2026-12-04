@@ -623,15 +623,22 @@ fn comment_text(comment: &str, text: &str) -> String {
 /// up.
 fn calibration_note(comment: &str, plan: &ExportPlan, spec: &WbppScriptSpec) -> String {
     let text = |value: &str| comment_text(comment, value);
-    let mut note = format!(
-        "{comment}\n\
-         {comment}The calibration frames are the ones a PSF Guard stack would take for\n\
-         {comment}each light, "
-    );
-    if plan.calibration_settings.is_empty() {
-        note.push_str("matched by PSF Guard's default limits.\n");
+    let mut note = format!("{comment}\n");
+    if plan.calibration_excluded {
+        note.push_str(&format!(
+            "{comment}This export has no calibration frames: add your own masters in WBPP\n\
+             {comment}before you run it.\n"
+        ));
+    } else if plan.calibration_settings.is_empty() {
+        note.push_str(&format!(
+            "{comment}The calibration frames are the ones a PSF Guard stack would take for\n\
+             {comment}each light, matched by PSF Guard's default limits.\n"
+        ));
     } else {
-        note.push_str("matched by these settings, which differ from the defaults:\n");
+        note.push_str(&format!(
+            "{comment}The calibration frames are the ones a PSF Guard stack would take for\n\
+             {comment}each light, matched by these settings, which differ from the defaults:\n"
+        ));
         for line in &plan.calibration_settings {
             note.push_str(&format!("{comment}  {}\n", text(line)));
         }
@@ -1610,6 +1617,20 @@ mod tests {
             "{js}"
         );
         assert!(!js.contains("#ifeq"), "{js}");
+    }
+
+    #[test]
+    fn a_runner_without_calibration_frames_says_so() {
+        let mut plan = plan_with(&["lights"]);
+        plan.calibration_excluded = true;
+        let shell = shell_script(&plan, &WbppScriptSpec::default());
+        for line in [
+            "# This export has no calibration frames: add your own masters in WBPP",
+            "# before you run it.",
+        ] {
+            assert!(shell.contains(line), "{line}\n{shell}");
+        }
+        assert!(!shell.contains("The calibration frames are"), "{shell}");
     }
 
     /// The runners say what chose the calibration frames: the settings that

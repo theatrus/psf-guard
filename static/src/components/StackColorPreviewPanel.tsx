@@ -687,7 +687,9 @@ export default function StackColorPreviewPanel({
         });
       }
       if (operation.dbId !== dbId || operation.projectId !== projectId) return;
-      if (job.state === 'preparing') {
+      // Preparing can fail before the server answers the request, and then
+      // the answer is already the failed composition.
+      if (job.state === 'preparing' || job.state === 'failed') {
         preparingCards.current.set(job.job_id, {
           card: operation.cardKey,
           processing: operation.operationKey.endsWith(':processing'),

@@ -110,6 +110,7 @@ export default function ExportDialog({
   // Ungraded lights are what a fresh night mostly is, and the stack previews
   // include them, so an export does too unless told otherwise.
   const [includePending, setIncludePending] = useState(true);
+  const [includeCalibration, setIncludeCalibration] = useState(true);
   const placements =
     request.kind === 'local'
       ? LOCAL_PLACEMENTS
@@ -137,6 +138,7 @@ export default function ExportDialog({
   const choice = (): ExportChoice => ({
     layout,
     include_pending: includePending,
+    ...(includeCalibration ? {} : { exclude_calibration: true }),
     placement: effectivePlacement,
     ...(layout === 'wbpp' ? { wbpp } : {}),
     ...(effectivePlacement === 'reference' && localRoot.trim()
@@ -180,9 +182,10 @@ export default function ExportDialog({
       }
     >
       <p className="export-dialog-scope">
-        {includePending ? 'Accepted and ungraded' : 'Accepted'} lights and their calibration
-        frames; rejects excluded. Each night&apos;s flats keep their own folder beside the lights
-        they calibrate.
+        {includePending ? 'Accepted and ungraded' : 'Accepted'} lights
+        {includeCalibration
+          ? ' and their calibration frames; rejects excluded. Each night\u2019s flats keep their own folder beside the lights they calibrate.'
+          : '; rejects excluded. No calibration frames.'}
       </p>
       <label className="export-dialog-option">
         <input
@@ -193,6 +196,20 @@ export default function ExportDialog({
         <span>
           <strong>Include ungraded lights</strong>
           <small>Frames the grader has not judged yet, as the stack previews do.</small>
+        </span>
+      </label>
+      <label className="export-dialog-option">
+        <input
+          type="checkbox"
+          checked={includeCalibration}
+          onChange={(event) => setIncludeCalibration(event.target.checked)}
+        />
+        <span>
+          <strong>Include calibration frames</strong>
+          <small>
+            Flats, darks, dark flats and bias frames that match the lights. Turn this off to
+            export the lights alone and calibrate them with your own masters.
+          </small>
         </span>
       </label>
       <fieldset className="export-layout-options">
