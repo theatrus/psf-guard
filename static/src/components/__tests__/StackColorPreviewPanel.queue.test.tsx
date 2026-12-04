@@ -39,7 +39,7 @@ const preparing = job({
   progress: { completed_units: 0, total_units: 0, active_phase: null, current_role: null, current_stage: null, stage_count: null, phases: [] },
 });
 
-function mount(slot: () => Response) {
+function mount(slot: () => Response, started: StackColorJob = preparing) {
   server.use(
     http.get('/api/stack-activity', () => ok({ active: [] })),
     http.get('/api/db/test/projects/1/stack-previews/color', () => ok({
@@ -50,7 +50,7 @@ function mount(slot: () => Response) {
       }],
       jobs: [],
     })),
-    http.post('/api/db/test/projects/1/stack-previews/color', () => ok(preparing, 202)),
+    http.post('/api/db/test/projects/1/stack-previews/color', () => ok(started, 202)),
     http.get('/api/db/test/projects/1/stack-previews/color/slot', slot),
     http.get('/api/db/test/projects/1/stack-previews/color/real', () => ok(job({ job_id: 'real' }))),
   );
@@ -100,6 +100,22 @@ describe('a color composition being prepared', () => {
     stage = 'failed';
     // The card has no preview yet, so the reason shows once, in its place.
     const message = 'RC-Astro on the color channels cannot run: rc-astro is not installed on this server or on a connected worker';
+    expect(await screen.findByText(message, {}, { timeout: 3000 }))
+      .toHaveClass('stack-preview-placeholder', 'error');
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    await waitFor(() => expect(screen.getByRole('button', { name: /RGB color preview/ })).toBeEnabled());
+  });
+
+  it('shows why when the server answers the request with the failure', async () => {
+    // Preparing can fail before the server answers the request that
+    // started it, so the first answer is already the failed composition.
+    const message = 'RC-Astro on the color channels cannot run: rc-astro is not installed on this server or on a connected worker';
+    const failed = {
+      ...preparing, state: 'failed' as const, phase: 'Could not be prepared', preparing: undefined,
+      error: message,
+    };
+    mount(() => ok(failed), failed);
+    await userEvent.click(await screen.findByRole('button', { name: 'Build RGB color preview' }));
     expect(await screen.findByText(message, {}, { timeout: 3000 }))
       .toHaveClass('stack-preview-placeholder', 'error');
     expect(screen.getAllByText(message)).toHaveLength(1);
