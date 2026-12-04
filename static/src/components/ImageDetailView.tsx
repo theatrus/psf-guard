@@ -38,6 +38,7 @@ import ImageViewerFrame from './viewer/ImageViewerFrame';
 import { ViewerShortcuts, ViewerZoomSection } from './viewer/ViewerControls';
 import { useViewerReadout } from './viewer/useViewerReadout';
 import { useViewerZoomHotkeys } from './viewer/useViewerZoomHotkeys';
+import { bitmapWindow, windowedLayer } from './viewer/visibleArea';
 
 interface ImageDetailViewProps {
   dbId: string;
@@ -161,6 +162,17 @@ export default function ImageDetailView({
   // Sky, satellite and quality overlays are drawn on the light's own pixel
   // grid; a registered copy has been resampled onto another one.
   const geometryMatches = selectedCopy?.kind !== 'registered';
+  // A frame whose rig hides overscan is drawn in its optical area: the
+  // light's own file, not a copy, which may be on another grid.
+  const frameArea = image?.id === imageId && !copy ? image.frame_size : undefined;
+  const frameAreaRef = useRef(frameArea);
+  frameAreaRef.current = frameArea;
+  const visibleWindow = displayedBitmapDimensions
+    ? bitmapWindow(frameArea, displayedBitmapDimensions)
+    : null;
+  const visibleWindowKey = visibleWindow
+    ? `${visibleWindow.x},${visibleWindow.y},${visibleWindow.width},${visibleWindow.height}`
+    : 'whole';
 
   // State machine to prevent feedback loops
   const imageStateRef = useRef<'large' | 'switching-to-original' | 'original'>('large');
@@ -188,11 +200,27 @@ export default function ImageDetailView({
   });
 
   // Check if image has overflow (is larger than container)
-  const hasOverflow = zoom.zoomState.scale > 1 || 
-    (zoom.containerRef.current && zoom.imageRef.current && 
+  const hasOverflow = zoom.zoomState.scale > 1 ||
+    (zoom.containerRef.current && zoom.imageRef.current &&
      zoom.imageRef.current.naturalWidth && zoom.imageRef.current.naturalHeight &&
-     (zoom.imageRef.current.naturalWidth * zoom.zoomState.scale > zoom.containerRef.current.clientWidth ||
-      zoom.imageRef.current.naturalHeight * zoom.zoomState.scale > zoom.containerRef.current.clientHeight));
+     ((visibleWindow?.width ?? zoom.imageRef.current.naturalWidth) * zoom.zoomState.scale > zoom.containerRef.current.clientWidth ||
+      (visibleWindow?.height ?? zoom.imageRef.current.naturalHeight) * zoom.zoomState.scale > zoom.containerRef.current.clientHeight));
+
+  // The drawn area changed under a loaded bitmap (the frame's size arrived
+  // after it, or the copy changed): calibrate the zoom to it again.
+  useEffect(() => {
+    if (!displayedBitmapDimensions) return;
+    const shown = visibleWindow ?? displayedBitmapDimensions;
+    zoom.setImageDimensions(shown.width, shown.height, useOriginalImage);
+    zoom.applyBitmapDimensions(
+      shown.width,
+      shown.height,
+      viewModeRef.current === 'user' ? 'preserve' : 'fit'
+    );
+    // Only a change of the drawn area recalibrates; a new bitmap reports
+    // itself when it loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleWindowKey]);
 
   // Preload adjacent images for smooth navigation
   const nextImageIds = adjacentImageIds ? 
@@ -346,6 +374,7 @@ export default function ImageDetailView({
     container: zoom.containerRef,
     view: zoom.zoomState,
     bitmap: showPsf ? null : displayedBitmapDimensions,
+    origin: showPsf ? null : visibleWindow,
     grid: image?.id === imageId ? headerDimensions(image.metadata) : null,
     windowPath: apiClient.getImageWindowPath(dbId, imageId, copy),
     solution: geometryMatches ? astrometry?.solution : null,
@@ -509,19 +538,23 @@ export default function ImageDetailView({
     if (!width || !height) return;
 
     setDisplayedBitmapDimensions({ width, height });
+    // The zoom fits and pans the part of the bitmap that is drawn: the
+    // optical area when the frame's rig hides overscan.
+    const drawn = bitmapWindow(frameAreaRef.current, { width, height });
+    const shown = drawn ?? { width, height };
 
     // Give the phone's image area this frame's shape before the fit below
     // measures it; the state keeps the next render in step.
-    const aspect = width / height;
+    const aspect = shown.width / shown.height;
     detailImageRef.current?.style.setProperty('--detail-frame-aspect', String(aspect));
     setBitmapAspect({ imageId, aspect });
 
-    zoom.setImageDimensions(width, height, useOriginalImage);
+    zoom.setImageDimensions(shown.width, shown.height, useOriginalImage);
 
     const switching = imageStateRef.current === 'switching-to-original';
     zoom.applyBitmapDimensions(
-      width,
-      height,
+      shown.width,
+      shown.height,
       switching || viewModeRef.current === 'user' ? 'preserve' : 'fit'
     );
     if (switching) {
@@ -715,9 +748,10 @@ export default function ImageDetailView({
               }
               alt={`${image.target_name} - ${image.filter_name || 'No filter'}`}
               style={{
-                transform: `translate(${zoom.zoomState.offsetX}px, ${zoom.zoomState.offsetY}px) scale(${zoom.zoomState.scale})`,
+                ...(showPsf
+                  ? windowedLayer(zoom.zoomState, null, null)
+                  : windowedLayer(zoom.zoomState, displayedBitmapDimensions, visibleWindow)),
                 cursor: readout.active ? 'crosshair' : zoom.zoomState.scale > 1 ? 'grab' : 'default',
-                transformOrigin: '0 0',
               }}
               onError={
                 showPsf
@@ -765,8 +799,7 @@ export default function ImageDetailView({
                   style={{
                     width: `${displayedBitmapDimensions.width}px`,
                     height: `${displayedBitmapDimensions.height}px`,
-                    transform: `translate(${zoom.zoomState.offsetX}px, ${zoom.zoomState.offsetY}px) scale(${zoom.zoomState.scale})`,
-                    transformOrigin: '0 0',
+                    ...windowedLayer(zoom.zoomState, displayedBitmapDimensions, visibleWindow),
                   }}
                 />
               )}
@@ -784,8 +817,7 @@ export default function ImageDetailView({
                   style={{
                     width: `${displayedBitmapDimensions.width}px`,
                     height: `${displayedBitmapDimensions.height}px`,
-                    transform: `translate(${zoom.zoomState.offsetX}px, ${zoom.zoomState.offsetY}px) scale(${zoom.zoomState.scale})`,
-                    transformOrigin: '0 0',
+                    ...windowedLayer(zoom.zoomState, displayedBitmapDimensions, visibleWindow),
                   }}
                 />
               )}
@@ -801,8 +833,7 @@ export default function ImageDetailView({
                   style={{
                     width: `${displayedBitmapDimensions.width}px`,
                     height: `${displayedBitmapDimensions.height}px`,
-                    transform: `translate(${zoom.zoomState.offsetX}px, ${zoom.zoomState.offsetY}px) scale(${zoom.zoomState.scale})`,
-                    transformOrigin: '0 0',
+                    ...windowedLayer(zoom.zoomState, displayedBitmapDimensions, visibleWindow),
                   }}
                 />
               )}

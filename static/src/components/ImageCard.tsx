@@ -88,8 +88,36 @@ export interface ImageCardProps {
 function previewShape(image: Image): CSSProperties | undefined {
   const size = image.frame_size;
   if (!size || size.width <= 0 || size.height <= 0) return undefined;
-  const ratio = Math.min(2.5, Math.max(0.6, size.width / size.height));
-  return { aspectRatio: String(ratio) };
+  const visible = cardVisibleArea(image);
+  const shown = visible ?? size;
+  const ratio = Math.min(2.5, Math.max(0.6, shown.width / shown.height));
+  return visible ? { aspectRatio: String(ratio), overflow: 'hidden' } : { aspectRatio: String(ratio) };
+}
+
+/** The part of the frame a card draws when its rig hides overscan: the
+ *  optical area, when the card can take its shape. */
+function cardVisibleArea(image: Image) {
+  const size = image.frame_size;
+  const visible = size?.visible;
+  if (!size || !visible || visible.width <= 0 || visible.height <= 0) return null;
+  const ratio = visible.width / visible.height;
+  return ratio >= 0.6 && ratio <= 2.5 ? visible : null;
+}
+
+/** The thumbnail placed so only the optical area shows in the card. */
+function croppedPreview(image: Image): CSSProperties | undefined {
+  const size = image.frame_size;
+  const visible = cardVisibleArea(image);
+  if (!size || !visible) return undefined;
+  return {
+    position: 'absolute',
+    left: `${(-visible.x / visible.width) * 100}%`,
+    top: `${(-visible.y / visible.height) * 100}%`,
+    width: `${(size.width / visible.width) * 100}%`,
+    height: `${(size.height / visible.height) * 100}%`,
+    maxWidth: 'none',
+    objectFit: 'fill',
+  };
 }
 
 export default function ImageCard({
@@ -207,6 +235,7 @@ export default function ImageCard({
             descriptor={{ imageId: image.id, kind: 'preview', size: 'screen', color }}
             alt={`${image.target_name} - ${image.filter_name || 'No filter'}`}
             loading="lazy"
+            imgStyle={croppedPreview(image)}
           />
         ) : (
           <div className="image-preview-deferred" aria-hidden="true" />

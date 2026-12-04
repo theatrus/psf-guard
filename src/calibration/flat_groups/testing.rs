@@ -21,7 +21,7 @@ pub(crate) fn measure_as(conn: &Connection, dust: impl Fn(&ResponseRow, &Respons
         store::upsert_response(
             conn,
             &ResponseRow {
-                response_key: plan.response_key(),
+                response_key: super::job::response_key(&plan),
                 session_key: plan.session_key.clone(),
                 rig_uuid: plan.rig_uuid.clone(),
                 family_key: plan.family_key.clone(),
