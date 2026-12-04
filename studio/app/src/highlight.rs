@@ -4,10 +4,11 @@
 //!
 //! A highlight is a note about the picture, not part of it: it is kept for
 //! the window, not in the document, changes no pixel, and is not undone or
-//! saved. Every pane outlines each highlight in yellow over a dark line,
-//! with its number, whichever tool is in hand. The window draws the
-//! outlines over the canvas, so they stand out on a picture of any color
-//! and are not part of what the canvas itself draws.
+//! saved. Opening another picture removes every highlight. Every pane
+//! outlines each highlight in yellow over a dark line, with its number,
+//! whichever tool is in hand. The window draws the outlines over the canvas,
+//! so they stand out on a picture of any color and are not part of what the
+//! canvas itself draws.
 //! With the Highlight tool, press at a highlight's centre and drag out to
 //! set its width and height.
 

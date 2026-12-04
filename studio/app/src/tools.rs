@@ -1949,6 +1949,10 @@ impl Studio {
         // one: an export, the editor's file, and a run asked for next.
         if opened != self.picture_id() {
             self.forget_picture_work();
+            // Highlights point at the picture before.
+            self.highlights.clear();
+            self.highlight_from = None;
+            self.highlight_edge = None;
         }
         self.document = document;
         self.document_is_saved();

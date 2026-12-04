@@ -455,7 +455,7 @@
   means the part you drew. The assistant can draw highlights too, to point
   something out to you. **Remove last** and **Remove all** are in the bar
   above the canvas. A highlight changes nothing in the picture and is not
-  saved with it.
+  saved with it; opening another picture removes it.
 
 - PSF Studio has a **Mask gradient** tool. It adds a linear or a radial
   gradient to the mask of the selected layer, layer's adjustment or Finish
