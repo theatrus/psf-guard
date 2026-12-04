@@ -418,16 +418,17 @@ jobs:
         extract="$RUNNER_TEMP/nsis-contents"
         rm -rf "$extract"
         7z x -o"$extract" "$installer" > /dev/null
-        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe; do
+        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
           inner=$(find "$extract" -name "$name" -print -quit)
           test -n "$inner" || { echo "FAIL: $name not found inside the installer"; exit 1; }
 
           # The build inputs can differ from the signed copies. Report their
           # sizes and hashes for diagnosis, then verify the packaged file.
           build_output="target/release/$name"
-          if [ "$name" = "psf-studio.exe" ]; then
-            build_output="studio/target/windows-bundle/psf-studio.exe"
-          fi
+          case "$name" in
+            psf-studio.exe|psf-studio-mcp.exe)
+              build_output="studio/target/windows-bundle/$name" ;;
+          esac
           build_hash=$(sha256sum "$build_output" | tr -d '\\' | cut -d' ' -f1)
           inner_hash=$(sha256sum "$inner" | tr -d '\\' | cut -d' ' -f1)
           build_size=$(stat -c %s "$build_output")
@@ -449,7 +450,7 @@ jobs:
         msi_extract="$RUNNER_TEMP/msi-contents"
         MSYS2_ARG_CONV_EXCL='*' pwsh -NoProfile -File scripts/expand-windows-msi.ps1 \
           -Package "$(cygpath -w "$msi")" -Destination "$(cygpath -w "$msi_extract")"
-        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe; do
+        for name in psf-guard.exe psf-guard-cli.exe psf-studio.exe psf-studio-mcp.exe; do
           inner=$(find "$msi_extract" -iname "$name" -print -quit)
           echo "--- (from MSI) $name"
           verify "$inner"
@@ -462,7 +463,7 @@ jobs:
           echo "      pre-Authenticode bytes and updates would break."
           exit 1
         fi
-        echo "OK: the installers, Guard, CLI and Studio signatures verify; .sig is current"
+        echo "OK: the installers, Guard, CLI, Studio and Studio MCP signatures verify; .sig is current"
 
     # The keychain is unlocked again here because the CLI build before this
     # step can take most of an hour on a slow runner. The timeout fails a

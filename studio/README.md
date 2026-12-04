@@ -639,7 +639,7 @@ where the sky lands. With the picture's HDR off, the stretch rolls off to
 SDR white. A stretch you add after a band's first one, and a new Output
 stretch, start as **Generalized hyperbolic**.
 
-## Drive Studio from an assistant on macOS
+## Drive Studio from an assistant
 
 Install PSF Studio 0.15, open the picture, and leave its window open.
 The macOS app includes the local MCP server. Register it with your assistant
@@ -658,16 +658,9 @@ socket accessible only to your account. Start Studio with `--no-control` to
 turn off assistant access for that window.
 
 On Windows, Studio listens on the same control socket, in your account's
-temporary folder. The Windows installers do not include the MCP server yet.
-Build it from this folder and register the built `psf-studio-mcp.exe` the
-same way:
-
-```bash
-cargo build --release -p psf-studio-mcp
-```
-
-Set `PSF_STUDIO_BIN` to the installed `psf-studio.exe` if the assistant
-should open Studio windows itself with `studio_open`.
+temporary folder, and both PSF Guard installers include the MCP server.
+Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
+folder PSF Guard is installed in, beside `psf-studio.exe`.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or

@@ -8,7 +8,8 @@
   },
   "bundle": {
     "resources": {
-      "studio/target/windows-bundle/psf-studio.exe": "psf-studio.exe"
+      "studio/target/windows-bundle/psf-studio.exe": "psf-studio.exe",
+      "studio/target/windows-bundle/psf-studio-mcp.exe": "psf-studio-mcp.exe"
     },
     "windows": {
       "nsis": {
