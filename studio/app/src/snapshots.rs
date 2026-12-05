@@ -111,6 +111,22 @@ impl Snapshots {
         format!("Snapshot {}", last + 1)
     }
 
+    /// Whether any snapshot's document, or any edit in its history,
+    /// contains `text`, such as a kept file's SHA-256: a file a snapshot
+    /// shows is kept while the snapshot is.
+    pub(super) fn mentions(&self, text: &str) -> bool {
+        use std::io::Read;
+        self.list.iter().any(|snapshot| {
+            let mut history = Vec::new();
+            flate2::read::GzDecoder::new(snapshot.history.as_slice())
+                .read_to_end(&mut history)
+                .is_ok()
+                && history
+                    .windows(text.len().max(1))
+                    .any(|part| part == text.as_bytes())
+        })
+    }
+
     /// Whether a snapshot holds exactly `history`.
     fn holds(&self, history: &[u8]) -> bool {
         self.list.iter().any(|snapshot| snapshot.history == history)
@@ -254,7 +270,7 @@ fn now() -> u64 {
 /// The file a document's snapshots are kept in: beside the document, named
 /// after it.
 pub(super) fn snapshots_file(document: &std::path::Path) -> std::path::PathBuf {
-    document.with_extension("snapshots.json")
+    psf_studio_core::workspace::snapshots_path(document)
 }
 
 impl Studio {
@@ -550,6 +566,20 @@ mod tests {
         assert_eq!(snapshots.changes(), 5);
         assert!(snapshots.holds(&edited.to_file()));
         assert!(!snapshots.holds(&history(&["a"]).to_file()));
+    }
+
+    /// A file a snapshot's history shows is found in it, so its copy is
+    /// kept while the snapshot is.
+    #[test]
+    fn a_snapshot_mentions_what_its_history_holds() {
+        let mut snapshots = Snapshots::default();
+        assert!(!snapshots.mentions("abc123"));
+        let id = snapshots.take(None, &history(&["a file abc123", "none"]), 1, false);
+        assert!(snapshots.mentions("abc123"));
+        assert!(snapshots.mentions("none"));
+        assert!(!snapshots.mentions("def456"));
+        snapshots.delete(id);
+        assert!(!snapshots.mentions("abc123"));
     }
 
     /// Past the most a picture keeps, the oldest Studio took itself goes

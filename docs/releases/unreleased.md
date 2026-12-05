@@ -1631,5 +1631,7 @@
   left pane, keeps the picture and its whole history, with the edits you
   have undone. Click a snapshot to go back to it; Studio keeps what is open
   as a snapshot first, so nothing is lost. Snapshots are kept beside the
-  picture and go with it to a PSF Guard server. An assistant can list, take,
-  restore, rename and delete them through the MCP server.
+  picture, go with it to a PSF Guard server and are part of a workspace
+  file. A workspace file that holds snapshots cannot be imported by an
+  earlier PSF Studio; one without snapshots still can. An assistant can
+  list, take, restore, rename and delete them through the MCP server.

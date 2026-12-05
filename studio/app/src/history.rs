@@ -375,12 +375,12 @@ impl Studio {
         self.history_kept = self.history.changes();
     }
 
-    /// Whether the document as it is now, or as an edit to undo or redo
-    /// has it, contains `text`, such as a kept file's SHA-256. An edit not
-    /// recorded yet is recorded first.
+    /// Whether the document as it is now, as an edit to undo or redo has
+    /// it, or as a snapshot holds it, contains `text`, such as a kept
+    /// file's SHA-256. An edit not recorded yet is recorded first.
     pub(super) fn history_mentions(&mut self, text: &str) -> bool {
         self.note_edit();
-        self.history.mentions(text)
+        self.history.mentions(text) || self.snapshots.mentions(text)
     }
 
     /// Whether Redo, or else Undo, has an edit to act on.

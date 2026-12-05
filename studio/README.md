@@ -466,11 +466,14 @@ more replaces the oldest that Studio took itself.
 
 Snapshots are kept beside the picture in `<picture>.snapshots.json`. A
 picture saved to a PSF Guard server takes its snapshots with it at the next
-save. A workspace file does not contain them.
+save, and a workspace file contains them. A workspace file with snapshots
+cannot be imported by a PSF Studio from before snapshots; one without them
+can.
 
 ## Move a picture to another computer
 
-A workspace file contains a whole picture: its document, its history, the
+A workspace file contains a whole picture: its document, its history, its
+snapshots, the
 files its file layers show and the channel stacks it was made from. It
 needs no PSF Guard server.
 
