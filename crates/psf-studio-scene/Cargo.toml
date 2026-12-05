@@ -27,7 +27,7 @@ avif = ["seiza-image-io/avif"]
 [dependencies]
 psf-studio-core = { path = "../psf-studio-core" }
 # Seiza's compositor, without its GPU unless the `gpu` feature asks for it.
-seiza-compose = { version = "0.5.0", default-features = false }
+seiza-compose = { version = "0.6.0", default-features = false }
 # The stretches a picture is drawn with are resolved and evaluated by Seiza.
 seiza-stretch = "0.7.0"
 # A tool's result is read and written as FITS by Seiza.

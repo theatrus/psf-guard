@@ -105,8 +105,9 @@ pub(super) fn plan(
                 source.image_id
             ));
         }
-        let mut frame =
-            crate::image_io::open_linear_frame(&source.path).map_err(|e| e.to_string())?;
+        // Trimmed as the lights will be, so the masters fit.
+        let mut frame = crate::calibration::overscan::open_calibration_frame(&source.path)
+            .map_err(|e| e.to_string())?;
         let session = masters.assignments[index];
         let calibration = &masters.sessions[session];
         // Never seed the canvas with raw photometry when its lights will be
@@ -238,6 +239,7 @@ mod tests {
             mosaic_panels: vec![1, 2, 3, 4],
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
+            overscan: None,
             frames,
         }
     }

@@ -23,6 +23,14 @@
   lights keep the folders they would have with calibration frames. The CLI
   has the same option as `psf-guard export --no-calibration`.
 
+- PSF Guard can calibrate frames that include overscan. In **Settings ›
+  Processing › Calibration › Rigs**, enter a rig's optical area and
+  overscan regions under **Overscan**. Masters and stacks then keep only
+  the optical area and subtract the overscan level, measured once per
+  frame or per row or column. Frames with `TRIMSEC` and `BIASSEC` headers
+  are trimmed without a setting. **Hide overscan in the viewer** draws only
+  the optical area in Grid, Detail and Comparison. (#1170)
+
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
