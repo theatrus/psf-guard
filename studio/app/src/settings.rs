@@ -1433,6 +1433,7 @@ impl Studio {
                                 |this| this.show_settings(false),
                             )),
                     )
+                    .children(self.update_settings_block(cx))
                     .child(
                         block()
                             .child(
@@ -1450,7 +1451,8 @@ impl Studio {
                     .child(
                         block()
                             .child(Self::heading("About PSF Studio"))
-                            .child(Self::note(build_words())),
+                            .child(Self::note(build_words()))
+                            .child(self.update_check_field(cx)),
                     )
                     .child(
                         block()
