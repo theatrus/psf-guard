@@ -10,8 +10,8 @@
 use crate::plan::{plan_frame, plan_sampling, ViewTiles, SAMPLING_TILES_HELD};
 use crate::present::{GpuTurn, Presented, Presenter};
 use crate::synth::{TileKey, TILE};
-use crate::tiles::{TileCache, TileProducer};
-use crate::{Pyramid, TileSource};
+use crate::tiles::{GpuTile, TileCache, TileProducer};
+use crate::{Pyramid, TileSamples, TileSource};
 use bytemuck::{Pod, Zeroable};
 use seiza_compose::gpu::{
     DisplayMapping, DrawArea, GpuCompositor, GpuScene, GpuTargets, GpuView, TileDraw,
@@ -93,6 +93,12 @@ pub struct Frame<'a> {
     /// edge, its handles and its guides are drawn over the picture. They
     /// are only on the surface: no picture sampled or previewed has them.
     pub marks: Option<FrameMarks<'a>>,
+    /// Whether everything above is as it was for the canvas's last frame.
+    /// The main canvas then keeps that frame, without drawing it again,
+    /// unless a tile came in for it or the frame is to be captured: a
+    /// sampling of the picture that is under way needs the render thread
+    /// to come round, not the canvas drawn each time it does.
+    pub still: bool,
 }
 
 /// What is drawn over the picture while a person sets the crop.
@@ -192,6 +198,9 @@ pub struct FrameStats {
     pub tiles_loading_for_preview: u32,
     pub cache_tiles: u32,
     pub cache_bytes: u64,
+    /// Whether the canvas kept its last frame, and nothing was drawn or
+    /// presented: see [`Frame::still`].
+    pub kept: bool,
 }
 
 /// What the canvas presents to: the surface's format and color space, and
@@ -354,6 +363,9 @@ struct Screen {
     /// The tiles the canvas's last frame asked for, so a frame of the
     /// other canvas keeps them.
     tiles: ViewTiles,
+    /// The `front_generation` of the front the last frame was drawn into,
+    /// or `u64::MAX` before any frame: a new front has nothing to keep.
+    drawn_front: u64,
     /// Set to copy the next frame into `captured`.
     capture_next: bool,
     /// The last captured frame.
@@ -831,6 +843,7 @@ impl Screen {
             front,
             front_generation: 0,
             tiles: ViewTiles::default(),
+            drawn_front: u64::MAX,
             capture_next: false,
             captured: None,
         }
@@ -1123,7 +1136,12 @@ impl Renderer {
     }
 
     /// Draws another document from now on, such as a store that was
-    /// prepared again. Every tile of the document before is dropped.
+    /// prepared again. Every tile of the document before is dropped,
+    /// unless the two share their first bands
+    /// ([`TileSource::band_ids`]), as a store does with itself once a
+    /// plane worked out from it is added: the tiles held then stay, with
+    /// those bands' layers copied on the GPU and only the bands after them
+    /// read from the new source.
     pub fn replace_source(&mut self, source: Arc<dyn TileSource>) {
         let turn = self.turn.clone();
         let _held = turn.hold();
@@ -1133,6 +1151,20 @@ impl Renderer {
         self.stop_sampling(ProbeSlot::Third);
         let pyramid = source.pyramid();
         let bands = source.bands().max(1);
+        let shared = self
+            .source
+            .band_ids()
+            .iter()
+            .zip(source.band_ids())
+            .take_while(|(before, now)| **before == *now)
+            .count();
+        if shared > 0 && pyramid == self.pyramid && self.cache.is_float() == self.float_tiles {
+            self.carry_tiles(source.as_ref(), shared);
+            self.producer = TileProducer::new(self.workers, source.clone(), self.float_tiles);
+            self.source = source;
+            self.last = LastFrame::default();
+            return;
+        }
         let mut cache = TileCache::new(self.cache_budget_bytes, bands, self.float_tiles);
         load_coarsest(
             &mut cache,
@@ -1148,6 +1180,65 @@ impl Renderer {
         self.source = source;
         self.pyramid = pyramid;
         self.last = LastFrame::default();
+    }
+
+    /// Moves every tile held to a cache of `source`'s tiles, whose first
+    /// `shared` bands are the bands the tiles hold now. The layers after
+    /// them are read on a few threads, a batch of tiles at a time, and
+    /// each batch's old textures are let go before the next is made, so
+    /// the GPU never holds two caches.
+    fn carry_tiles(&mut self, source: &dyn TileSource, shared: usize) {
+        /// The tiles carried in one batch.
+        const BATCH: usize = 8;
+        let bands = source.bands().max(1);
+        let (tiles, pinned) = self.cache.take_all();
+        let mut cache = TileCache::new(self.cache_budget_bytes, bands, self.float_tiles);
+        let float = self.float_tiles;
+        let mut tiles: Vec<(TileKey, GpuTile)> = tiles.into_iter().collect();
+        while !tiles.is_empty() {
+            let batch: Vec<(TileKey, GpuTile)> =
+                tiles.drain(tiles.len().saturating_sub(BATCH)..).collect();
+            // A source with nothing after the shared bands is not read.
+            let rest: Vec<TileSamples> = if shared >= bands {
+                batch
+                    .iter()
+                    .map(|_| TileSamples::Half(Vec::new()))
+                    .collect()
+            } else {
+                std::thread::scope(|scope| {
+                    let reads: Vec<_> = batch
+                        .iter()
+                        .map(|(key, _)| scope.spawn(move || source.tile_from(*key, shared, float)))
+                        .collect();
+                    reads
+                        .into_iter()
+                        .map(|read| read.join().expect("reading a tile's bands"))
+                        .collect()
+                })
+            };
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            for ((key, before), rest) in batch.iter().zip(&rest) {
+                cache.carry(
+                    &self.device,
+                    &self.queue,
+                    self.compositor.tile_layout(),
+                    &mut encoder,
+                    *key,
+                    before,
+                    shared as u32,
+                    rest,
+                );
+            }
+            self.queue.submit([encoder.finish()]);
+            drop(batch);
+            let _ = self.device.poll(wgpu::PollType::Poll);
+        }
+        for key in pinned {
+            cache.pin(key);
+        }
+        self.cache = cache;
     }
 
     /// The main canvas.
@@ -1419,6 +1510,27 @@ impl Renderer {
             }
         }
         stats.tiles_drawn = chosen.len() as u32;
+
+        // A frame that would be the last one again is not drawn. Its tiles
+        // were asked for and touched above, as a drawn frame's are.
+        if frame.still
+            && canvas == CanvasId::Main
+            && screen.presenter.is_some()
+            && !screen.capture_next
+            && screen.drawn_front == screen.front_generation
+            && stats.tiles_uploaded == 0
+            && stats.tiles_coarse == 0
+            && stats.tiles_blank == 0
+        {
+            self.cache.evict(self.frame, &plan);
+            stats.kept = true;
+            stats.encode_ms = encode_started.elapsed().as_secs_f32() * 1000.0;
+            stats.tiles_in_flight = self.producer.in_flight() as u32;
+            stats.cache_tiles = self.cache.len() as u32;
+            stats.cache_bytes = self.cache.bytes();
+            return stats;
+        }
+        screen.drawn_front = screen.front_generation;
 
         // A turned picture's panes are drawn upright, each into its own
         // cell, and the present pass turns them.

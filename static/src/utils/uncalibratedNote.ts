@@ -15,6 +15,20 @@ export function uncalibratedNote(
 }
 
 /**
+ * What an export says about the lights it placed with no flats, which a
+ * stacker calibrates without flats: how many, and one with its reason.
+ * `null` when every light has flats.
+ */
+export function withoutFlatsNote(
+  summary: Pick<ExportSummary, 'without_flats' | 'without_flats_example'>
+): string | null {
+  const count = summary.without_flats ?? 0;
+  if (count === 0) return null;
+  const example = summary.without_flats_example ? ` (${summary.without_flats_example})` : '';
+  return `${count} light${count === 1 ? '' : 's'} exported without flats${example}`;
+}
+
+/**
  * What an export says about the lights whose flats are from across a
  * measured change, which WBPP may not calibrate as a PSF Guard stack would:
  * how many, and one with why. `null` when there are none.

@@ -429,6 +429,58 @@ Raw flats, darks and bias still match the lights' gain and offset. Turning
 it on changes the matching settings a rig's stacks are keyed by, so they
 build again.
 
+## Overscan
+
+Some cameras, such as QHY sensors with overscan turned on in N.I.N.A., write
+frames larger than their optical area. The extra columns or rows receive no
+light. Their level follows the bias of the frame they were read with, so
+subtracting it removes bias drift between frames that a master bias cannot.
+
+To use overscan:
+
+1. Open **Settings › Processing › Calibration › Rigs** and open the rig.
+2. Under **Overscan**, enter the **Optical area**: the pixels to keep, as a
+   FITS section counted from 1, such as `[25:9600,1:6388]`.
+3. Enter the **Overscan regions**, one section per line, up to four. Leave
+   this empty to trim frames without subtracting a level.
+4. Choose the **Overscan level**: **One median per frame**, as PixInsight's
+   ImageCalibration measures it, or a median per row or per column, as
+   astropy's `subtract_overscan` can, for bias that drifts across the
+   readout. A row or column with no overscan pixels uses the frame median.
+5. Click **Save overscan**.
+
+The setting applies to every frame from the rig's camera at the rig's frame
+size and binning, whatever telescope the frame names. Bias frames and darks
+taken without a telescope are trimmed the same way as the lights. A frame of
+another size, such as one taken with overscan off, is read whole.
+
+When a rig has no overscan setting, PSF Guard reads a frame's `TRIMSEC` (or
+`DATASEC`) and `BIASSEC` headers, if it has them, and uses one median per
+frame. Sections that do not fit the frame, or an overscan region over the
+optical area, are ignored and logged.
+
+What changes:
+
+- **Masters and stacks.** PSF Guard trims and levels each raw bias, dark,
+  flat and light as it reads it, before calibration. Masters are built from
+  trimmed frames and keyed by the setting, so changing it builds new
+  masters and new stacks the next time a stack runs. Existing masters and
+  stacks stay until then.
+- **Frame grades and flat groups.** Calibration frames are graded and
+  flats are measured on the optical area, with no level subtracted, so
+  their measurements match the masters. A new setting measures the flats
+  again for flat groups. A calibration frame's grade measurements made
+  before the setting are kept.
+- **The viewer.** With **Hide overscan in the viewer** on, Grid, Detail
+  and Comparison draw only the optical area of the rig's raw frames.
+  Overlays, zoom and the pointer readout stay on the frame's own pixel
+  grid. A calibrated or registered copy is drawn as it is.
+- **What stays.** Quality scans, star detection and plate solving read the
+  whole file, so star positions and solves keep the file's coordinates.
+  Raw files are never changed. A master from other software is used as it
+  is, so it must already be trimmed to the same optical area. A PixInsight
+  WBPP run uses its own calibration settings.
+
 ## Files that move
 
 Capture software drops calibration frames where it likes; a filer or a hand
@@ -2004,6 +2056,24 @@ set to **Check only** or **Off** lets them go. Each export says how many it
 left out, with one and its reason: the export's summary, the CLI's output, a
 `LEFT-OUT-UNCALIBRATED.txt` note listing every one in a download, and the WBPP
 runner scripts.
+
+Before placing a calibration frame, the export checks that its file is still
+where the library recorded it, or can be found by name in the image folders,
+and that the file is the frame its catalog entry describes. A frame that fails
+the check stays out of the export and counts as missing on disk: the summary,
+the CLI's output, the WBPP runner and a download's `MISSING-CALIBRATION.txt`
+note list it by the path the library recorded. If a light's nearest flats fail
+the check, the light takes the next nearest night's flats. If all its matched
+flats fail, the light has no flats, with the reason **Flat files not found**.
+With **Leave out lights that can't be calibrated** on, PSF Guard leaves that
+light out, as it does a light with no matching flat.
+
+With the setting off, an export keeps lights that have no flats, and WBPP
+calibrates them without flats. Each export lists them, with one and its reason
+(**No matching flat** or **Flat files not found**): in the summary, the CLI's
+output, the run dialog, the WBPP runner and the `MISSING-CALIBRATION.txt`
+note. A light is listed only when the library holds flats for its camera, so
+a library without flats does not report every light.
 
 The runner scripts also list the settings that differ from the defaults and
 the rigs that export no darks. An export into a folder that already holds

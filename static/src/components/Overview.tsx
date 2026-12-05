@@ -79,7 +79,7 @@ import DeletedProjects from './DeletedProjects';
 import { useAccess } from '../auth/access';
 import PreviewImage from './PreviewImage';
 import { useColorPreview } from '../hooks/useColorPreview';
-import { flatWarningNote, uncalibratedNote } from '../utils/uncalibratedNote';
+import { flatWarningNote, uncalibratedNote, withoutFlatsNote } from '../utils/uncalibratedNote';
 import { useNavigateNow } from '../hooks/useNavigateNow';
 import './projectCard.css';
 import './Overview.css';
@@ -329,6 +329,7 @@ function LibraryPage() {
           `${summary.skipped_existing > 0 ? `, ${summary.skipped_existing} already present` : ''}` +
           `${summary.missing > 0 ? `, ${summary.missing} missing on disk` : ''}` +
           `${uncalibratedNote(summary) ? `, ${uncalibratedNote(summary)}` : ''}` +
+          `${withoutFlatsNote(summary) ? `, ${withoutFlatsNote(summary)}` : ''}` +
           `${flatWarningNote(summary) ? `, ${flatWarningNote(summary)}` : ''}` +
           `${summary.errors > 0 ? `, ${summary.errors} ERRORS` : ''}\n\n${dest}`
       );

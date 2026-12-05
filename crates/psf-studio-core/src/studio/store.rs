@@ -70,6 +70,16 @@ impl SampleFormat {
         }
     }
 
+    /// The sample `bytes` starts with.
+    fn decode_one(self, bytes: &[u8]) -> f32 {
+        match self {
+            SampleFormat::F32 => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            SampleFormat::F16 => {
+                half::f16::from_bits(u16::from_le_bytes([bytes[0], bytes[1]])).to_f32()
+            }
+        }
+    }
+
     fn decode(self, bytes: &[u8], out: &mut [f32]) {
         match self {
             SampleFormat::F32 => {
@@ -399,6 +409,68 @@ impl RegionReader for StoreLevel {
                         ((y - region.y) * region.width + (columns.start - region.x)) * channels;
                     let count = columns.len() * channels;
                     out[to..to + count].copy_from_slice(&row[from..from + count]);
+                }
+                x0 += header.tile;
+            }
+            y0 += header.tile;
+        }
+        Ok(out)
+    }
+}
+
+impl StoreLevel {
+    /// The samples of `region` in `planes` alone: row-major, with each
+    /// pixel's samples in the order of `planes`. A read of a few channels
+    /// of a store with many decodes and copies only those, where
+    /// [`RegionReader::read`] takes every channel of every pixel.
+    pub fn read_planes(&self, region: Region, planes: &[usize]) -> Result<Vec<f32>, StudioError> {
+        let header = &self.store.header;
+        let channels = header.shape.channels;
+        region.check(self.shape())?;
+        if let Some(plane) = planes.iter().find(|plane| **plane >= channels) {
+            return Err(StudioError::Step {
+                step: "Reading the store".to_string(),
+                reason: format!("it has {channels} channels and no channel {plane}"),
+            });
+        }
+        if planes.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sample = header.sample.bytes();
+        let mut out = vec![0f32; region.width * region.height * planes.len()];
+        let mut bytes = Vec::new();
+
+        let (_, mut y0) = header.tile_of(region.y);
+        while y0 < region.bottom() {
+            let tile_height = header.tile.min(self.record.height - y0);
+            let rows = region.y.max(y0)..region.bottom().min(y0 + tile_height);
+            let (_, mut x0) = header.tile_of(region.x);
+            while x0 < region.right() {
+                let tile_width = header.tile.min(self.record.width - x0);
+                let columns = region.x.max(x0)..region.right().min(x0 + tile_width);
+                // The rows of this tile that the region touches, at the
+                // tile's full width.
+                let row_bytes = tile_width * channels * sample;
+                bytes.resize(row_bytes * rows.len(), 0);
+                let offset = header.tile_offset(&self.record, x0, y0)
+                    + ((rows.start - y0) * row_bytes) as u64;
+                read_at(&self.store.file, &mut bytes, offset)
+                    .map_err(file_error(&self.store.path))?;
+                for (index, y) in rows.clone().enumerate() {
+                    let row = &bytes[index * row_bytes..(index + 1) * row_bytes];
+                    let to =
+                        ((y - region.y) * region.width + (columns.start - region.x)) * planes.len();
+                    let pixels = out[to..to + columns.len() * planes.len()]
+                        .chunks_exact_mut(planes.len())
+                        .zip(
+                            row[(columns.start - x0) * channels * sample..]
+                                .chunks_exact(channels * sample),
+                        );
+                    for (pixel, stored) in pixels {
+                        for (value, plane) in pixel.iter_mut().zip(planes) {
+                            *value = header.sample.decode_one(&stored[plane * sample..]);
+                        }
+                    }
                 }
                 x0 += header.tile;
             }
