@@ -1474,6 +1474,19 @@ pub(super) fn prepare_whole(
                 digest.update(reason.as_bytes());
             }
         }
+        // The lights' overscan, read once here so the job carries it to a
+        // remote worker and a settings save cannot change a queued job. A
+        // channel without overscan keeps its identity and its cached stack.
+        let overscan = frames
+            .first()
+            .and_then(|frame| crate::calibration::overscan::geometry_for_path(&frame.path));
+        if let Some(overscan) = &overscan {
+            let key = crate::calibration::overscan::cache_key(Some(overscan));
+            for digest in [&mut hasher, &mut group_hasher] {
+                digest.update(b"\0overscan\0");
+                digest.update(key.as_bytes());
+            }
+        }
         identities.push(GroupIdentity {
             key: StackChannelKey {
                 target_id,
@@ -1539,6 +1552,7 @@ pub(super) fn prepare_whole(
         });
         prepared_groups.push(PreparedGroup {
             flat_star_masking,
+            overscan,
             mosaic: request.mosaic,
             mosaic_panels: mosaic
                 .as_ref()

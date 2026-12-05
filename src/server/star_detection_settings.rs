@@ -1177,6 +1177,7 @@ mod tests {
         let rig = |uuid: &str, name: &str| crate::calibration::RigListing {
             rig_uuid: uuid.into(),
             name: name.into(),
+            camera: Some("ASI2600MM Pro".into()),
             width: Some(6248),
             height: Some(4176),
             binning_x: Some(1),

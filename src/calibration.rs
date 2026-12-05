@@ -19,6 +19,7 @@ pub mod browse;
 pub mod flat_groups;
 mod health;
 pub mod night;
+pub mod overscan;
 pub mod project_scope;
 mod quality;
 pub mod rules;
@@ -2176,7 +2177,7 @@ pub(crate) struct LightMatcher {
     snapshot: LibrarySnapshot,
     flats: Vec<CalibrationFrame>,
     /// Loaded only for a stack that leaves out lights the library cannot
-    /// calibrate properly; a caller with its own passes them to `gap_in`.
+    /// calibrate properly; an export judges against its own.
     nights: Option<Nights>,
     /// Whether the file at a path is the frame of a row, by row and path.
     checked: HashMap<(i64, PathBuf), bool>,
@@ -2229,19 +2230,9 @@ impl LightMatcher {
     /// [`calibration_gap`] from what the matcher loaded: `None` when it
     /// loaded no gaps.
     fn gap(&self, light: &FrameMeta, selected: &CalibrationSelection) -> Result<Option<String>> {
-        match &self.nights {
-            Some(nights) => self.gap_in(light, selected, nights),
-            None => Ok(None),
-        }
-    }
-
-    /// [`calibration_gap`] against the caller's `nights`.
-    fn gap_in(
-        &self,
-        light: &FrameMeta,
-        selected: &CalibrationSelection,
-        nights: &Nights,
-    ) -> Result<Option<String>> {
+        let Some(nights) = &self.nights else {
+            return Ok(None);
+        };
         Ok(
             calibration_gaps(light, selected, nights, || Ok(self.flats.as_slice()))?
                 .into_iter()
@@ -2261,17 +2252,20 @@ impl LightMatcher {
         selected
     }
 
+    /// [`remap_missing_sources`] with each file checked once: the paths of
+    /// the frames it dropped because their file is missing, unreadable or
+    /// not the frame its row describes.
     fn verify(
         &mut self,
         selected: &mut CalibrationSelection,
         directory_tree: Option<&crate::directory_tree::DirectoryTree>,
-    ) {
+    ) -> Vec<PathBuf> {
         let checked = &mut self.checked;
         remap_missing_sources_with(selected, directory_tree, &mut |frame, path| {
             *checked
                 .entry((frame.id, path.to_path_buf()))
                 .or_insert_with(|| calibration_file_matches(frame, path))
-        });
+        })
     }
 }
 
@@ -4011,7 +4005,7 @@ fn estimate_flat_pedestal(
     light_paths: &[PathBuf],
     hint: Option<f64>,
 ) -> Option<f32> {
-    let flat = crate::image_io::open_linear_frame(flat_path).ok()?;
+    let flat = overscan::open_calibration_frame(flat_path).ok()?;
     // CFA data interleaves photosite responses that differ per channel;
     // the single-line model only holds for mono frames.
     if flat.bayer.is_some() || flat.image.channels != 1 {
@@ -4020,7 +4014,9 @@ fn estimate_flat_pedestal(
     }
     let mut estimates = Vec::new();
     for path in seiza_calibration::library::pedestal_sample_lights(light_paths) {
-        let Ok(light) = crate::image_io::open_linear_frame(&path) else {
+        // The flat master is trimmed when its readout has overscan; so is
+        // the light.
+        let Ok(light) = overscan::open_calibration_frame(&path) else {
             continue;
         };
         if light.bayer.is_some()
@@ -5479,6 +5475,8 @@ fn adopt_external_master(
             frame.kind,
             CalibrationKind::Dark | CalibrationKind::DarkFlat
         ),
+        // Another program's master is used as it is.
+        None,
     );
     let master_uuid = stable_uuid(&format!("{}:{source_hash}", kind.as_str()));
     let path = root.join(format!("{}-{source_hash}.fits", kind.as_str()));
@@ -5769,12 +5767,19 @@ fn build_master_once(
             matches!(kind, CalibrationKind::Dark | CalibrationKind::DarkFlat)
         }
     };
+    // Every input comes from one rig, so the first one's geometry is the
+    // set's. A raw input of another size is left as it is by Seiza.
+    let overscan = frames
+        .iter()
+        .find(|frame| frame.source_path.is_file())
+        .and_then(|frame| overscan::geometry_for_path(&frame.source_path));
     let source_hash = source_set_hash(
         frames,
         bias_dependency,
         dark_dependency,
         flat_star_masking,
         dark_level_screening,
+        overscan.as_ref(),
     );
     let master_uuid = stable_uuid(&format!("{}:{source_hash}", kind.as_str()));
     let path = root.join(format!("{}-{source_hash}.fits", kind.as_str()));
@@ -5931,6 +5936,7 @@ fn build_master_once(
         flat_star_masking: flat_star_masking.then(seiza_stacking::FlatStarMaskingOptions::default),
         dark_level_screening: dark_level_screening
             .then(seiza_stacking::DarkLevelScreening::default),
+        overscan: overscan.clone(),
         cancel,
         progress,
         ..Default::default()
@@ -6558,8 +6564,19 @@ fn flat_set_stability(
             skipped: skipped.iter().any(|(path, _)| path == &frame.source_path),
         })
         .collect();
-    let result =
-        seiza_stacking::measure_flat_stability(&inputs, master, bayer, calibration, Some(65_535.0));
+    // Each flat is trimmed and levelled as the master's inputs were.
+    let overscan = frames
+        .iter()
+        .find(|frame| frame.source_path.is_file())
+        .and_then(|frame| overscan::geometry_for_path(&frame.source_path));
+    let result = seiza_stacking::measure_flat_stability_with_overscan(
+        &inputs,
+        master,
+        bayer,
+        calibration,
+        Some(65_535.0),
+        overscan.as_ref(),
+    );
     for (index, error) in &result.errors {
         tracing::warn!(
             "flat-set check could not use {}: {error}",
@@ -6753,6 +6770,9 @@ fn record_master_unless_changed(
 pub struct RigListing {
     pub rig_uuid: String,
     pub name: String,
+    /// The camera its frames name, which an overscan setting is stored
+    /// with.
+    pub camera: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub binning_x: Option<i64>,
@@ -6768,7 +6788,8 @@ pub fn rig_listing(conn: &Connection) -> Result<Vec<RigListing>> {
         return Ok(Vec::new());
     }
     let mut statement = conn.prepare(
-        "SELECT r.rig_uuid, r.name, r.width, r.height, r.binning_x, r.binning_y, COUNT(f.id)
+        "SELECT r.rig_uuid, r.name, r.width, r.height, r.binning_x, r.binning_y, COUNT(f.id),
+                r.camera
          FROM psf_guard_rig r
          LEFT JOIN psf_guard_calibration_frame f ON f.rig_uuid = r.rig_uuid
          GROUP BY r.rig_uuid
@@ -6784,6 +6805,7 @@ pub fn rig_listing(conn: &Connection) -> Result<Vec<RigListing>> {
                 binning_x: row.get(4)?,
                 binning_y: row.get(5)?,
                 frames: row.get::<_, i64>(6)? as usize,
+                camera: row.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -7018,6 +7040,7 @@ fn source_set_hash(
     dark_dependency: Option<&BuiltMaster>,
     flat_star_masking: bool,
     dark_level_screening: bool,
+    overscan: Option<&overscan::Overscan>,
 ) -> String {
     let mut values = frames
         .iter()
@@ -7039,6 +7062,12 @@ fn source_set_hash(
     // screen (as every dark master was before the screen existed).
     if dark_level_screening {
         values.push("dark-level-screening=v1".into());
+    }
+    // A master from trimmed inputs is another master, and a new geometry
+    // makes another one again. None adds nothing, so masters built before
+    // overscan keep their keys.
+    if overscan.is_some() {
+        values.push(overscan::cache_key(overscan));
     }
     hex_digest(&format!(
         "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
@@ -7099,6 +7128,21 @@ fn selection_hash_with(
         && let Some(rules) = selection.rules.matching_digest()
     {
         values.push(format!("calibration-rules={rules}"));
+    }
+    // A rig's overscan setting trims every frame of its readout, so a new
+    // setting is another calibration from the same frames. Read from the
+    // frames' recorded camera, size and binning, not their files.
+    if let Some(setting) = [
+        &selection.bias,
+        &selection.dark,
+        &selection.dark_flat,
+        &selection.flat,
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(overscan::rig_setting_for_frame)
+    {
+        values.push(overscan::cache_key(Some(&setting.geometry())));
     }
     // A flat carried across a measured change is another flat from the same
     // frames. Which frames a change leaves a light already shows in the
@@ -7302,6 +7346,11 @@ pub fn configure(settings: Option<&crate::db_registry::CalibrationSettings>) {
         None => RuleBook::default(),
     };
     rules::set_rule_book(book);
+    overscan::configure(
+        settings
+            .map(|settings| settings.overscan.clone())
+            .unwrap_or_default(),
+    );
     configure_flat_star_masking(
         settings
             .and_then(|settings| settings.flat_star_masking)
@@ -7573,10 +7622,21 @@ pub struct ExportCalibration {
     /// two lights' different sets from being integrated as one.
     pub dark_set: Option<DarkSet>,
     /// Why the light cannot be calibrated properly, as a stack would judge
-    /// it ([`calibration_gap`]): only a gap whose check flags it. An export
-    /// that leaves out what stacks leave out skips the light. Judged only
-    /// when asked.
+    /// it ([`calibration_gap`]): only a gap whose check flags it. Matched
+    /// flats none of whose files is on disk count as no flat
+    /// ([`FLAT_FILES_NOT_FOUND`]). An export that leaves out what stacks
+    /// leave out skips the light. Judged only when asked.
     pub gap: Option<String>,
+    /// Why the light goes out with no flats, when the library holds flats
+    /// for its sensor or matched some whose files are gone: the reason
+    /// [`calibration_gap`] gives for no matching flat, or
+    /// [`FLAT_FILES_NOT_FOUND`]. Set whatever the flat check's setting, so an
+    /// export that keeps the light can still say so.
+    pub without_flats: Option<String>,
+    /// Calibration frames the library matched to this light but whose file
+    /// is missing, unreadable or not the frame its row describes, by the
+    /// path the catalog records. They stay out of the export.
+    pub missing: Vec<PathBuf>,
     /// The rules the light was matched with: its rig's, the server's or the
     /// defaults.
     pub rules: Arc<Rules>,
@@ -7672,6 +7732,10 @@ pub fn export_destinations(
     )
 }
 
+/// Why a light has no flats when the library matched flats for it but none
+/// of their files could be found or read.
+pub const FLAT_FILES_NOT_FOUND: &str = "Flat files not found";
+
 /// [`export_destinations`] with the library read once for many lights.
 pub(crate) fn export_destinations_with(
     matcher: &mut LightMatcher,
@@ -7685,12 +7749,30 @@ pub(crate) fn export_destinations_with(
     use crate::commands::export::{session_component, ExportLayout};
     let mut selected = matcher.snapshot.select(light);
     // Judged as a stack judges it, before missing files are followed.
-    let gap = if judge_gap {
-        matcher.gap_in(light, &selected, nights)?
+    let gaps = calibration_gaps(light, &selected, nights, || Ok(matcher.flats.as_slice()))?;
+    let matched_flats = selected.flat.len();
+    let missing = matcher.verify(&mut selected, directory_tree);
+    // Flats whose files are all gone leave the light with no flats, as no
+    // match does, so they count as the same gap.
+    let flat_files_not_found = matched_flats > 0 && selected.flat.is_empty();
+    let gap = if !judge_gap {
+        None
+    } else if flat_files_not_found && selected.rules.mode(Check::NoFlat) == CheckMode::Flag {
+        Some(FLAT_FILES_NOT_FOUND.to_string())
+    } else {
+        gaps.iter()
+            .find(|gap| gap.mode == CheckMode::Flag)
+            .map(|gap| gap.reason.clone())
+    };
+    let without_flats = if flat_files_not_found {
+        Some(FLAT_FILES_NOT_FOUND.to_string())
+    } else if selected.flat.is_empty() {
+        gaps.into_iter()
+            .find(|gap| gap.check == Check::NoFlat)
+            .map(|gap| gap.reason)
     } else {
         None
     };
-    matcher.verify(&mut selected, directory_tree);
     // Only the frames a master would build from: the coherent set nearest
     // the light per kind, the same reduction a stack makes. Everything the
     // library matched would pool every session's flats into one folder, and
@@ -7839,6 +7921,8 @@ pub(crate) fn export_destinations_with(
         kept_out,
         dark_set,
         gap,
+        without_flats,
+        missing,
         rules: Arc::clone(&selected.rules),
         flat_set,
         flat_choice,
@@ -7888,23 +7972,30 @@ pub(crate) fn remap_missing_sources(
     selection: &mut CalibrationSelection,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
 ) -> usize {
-    remap_missing_sources_with(selection, directory_tree, &mut calibration_file_matches)
+    remap_missing_sources_with(selection, directory_tree, &mut calibration_file_matches).len()
 }
 
-/// [`remap_missing_sources`], asking `matches` whether a file is a frame.
+/// [`remap_missing_sources`], asking `matches` whether a file is a frame:
+/// the recorded paths of the frames it dropped.
 fn remap_missing_sources_with(
     selection: &mut CalibrationSelection,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
     matches: &mut dyn FnMut(&CalibrationFrame, &Path) -> bool,
-) -> usize {
-    verify_sources(&mut selection.bias, directory_tree, matches)
-        + verify_sources(&mut selection.dark, directory_tree, matches)
-        + verify_sources(&mut selection.dark_flat, directory_tree, matches)
-        + verify_sources(&mut selection.flat, directory_tree, matches)
+) -> Vec<PathBuf> {
+    let mut missing = verify_sources(&mut selection.bias, directory_tree, matches);
+    missing.extend(verify_sources(&mut selection.dark, directory_tree, matches));
+    missing.extend(verify_sources(
+        &mut selection.dark_flat,
+        directory_tree,
+        matches,
+    ));
+    missing.extend(verify_sources(&mut selection.flat, directory_tree, matches));
+    missing
 }
 
-/// Check each selected frame's file, following a file that moved, and hand
-/// back the frames whose file is there — one frame per file.
+/// Check each selected frame's file, following a file that moved, and keep
+/// the frames whose file is there — one frame per file. Returns the recorded
+/// paths of the frames dropped because no file matched.
 ///
 /// A file that moved (the nightly filer takes calibration frames out of the
 /// drop zone) can be in the catalog twice: the row from before the move,
@@ -7918,8 +8009,8 @@ fn verify_sources(
     frames: &mut Vec<CalibrationFrame>,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
     matches: &mut dyn FnMut(&CalibrationFrame, &Path) -> bool,
-) -> usize {
-    let mut missing = 0;
+) -> Vec<PathBuf> {
+    let mut missing = Vec::new();
     // (index in the caller's order, resolved frame, found at its own path)
     let mut resolved: Vec<(usize, CalibrationFrame, bool)> = Vec::new();
     for (index, mut frame) in std::mem::take(frames).into_iter().enumerate() {
@@ -7929,15 +8020,15 @@ fn verify_sources(
             continue;
         }
         let Some(filename) = frame.source_path.file_name().and_then(|name| name.to_str()) else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         let Some(tree) = directory_tree else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         let Some(paths) = tree.find_file(filename) else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         if let Some(path) = paths.iter().find(|path| matches(&frame, path)) {
@@ -7945,7 +8036,7 @@ fn verify_sources(
             frame.source_verified = true;
             resolved.push((index, frame, false));
         } else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
         }
     }
 
@@ -10884,7 +10975,7 @@ pub(crate) mod tests {
         let real = row(74, "real", filed.join(name));
         let mut frames = vec![stale, real];
         let missing = verify_sources(&mut frames, Some(&tree), &mut calibration_file_matches);
-        assert_eq!(missing, 0);
+        assert!(missing.is_empty(), "{missing:?}");
         assert_eq!(frames.len(), 1, "one file, one input");
         assert_eq!(
             frames[0].frame_uuid, "real",
@@ -10898,9 +10989,8 @@ pub(crate) mod tests {
             "stale",
             temp.path().join("_Incoming").join("BIAS").join(name),
         )];
-        assert_eq!(
-            verify_sources(&mut only_stale, Some(&tree), &mut calibration_file_matches),
-            0
+        assert!(
+            verify_sources(&mut only_stale, Some(&tree), &mut calibration_file_matches).is_empty()
         );
         assert_eq!(only_stale.len(), 1);
         assert_eq!(only_stale[0].source_path, filed.join(name));
@@ -13557,6 +13647,85 @@ pub(crate) mod tests {
         assert_eq!(forgotten.frames_removed, 1);
         assert_eq!(forgotten.masters_removed, 4);
         assert_eq!(library_summary(&conn).unwrap().master_count, 0);
+    }
+
+    #[test]
+    fn a_rig_overscan_setting_builds_trimmed_masters_under_new_keys() {
+        let _settings = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let temp = tempfile::tempdir().unwrap();
+        let mut calibration_meta = Vec::new();
+        for (kind, stem, value) in [("BIAS", "bias", 100), ("FLAT", "flat", 1_000)] {
+            for index in 0..2 {
+                let path = temp.path().join(format!("{stem}-{index}.fits"));
+                write_test_fits(&path, kind, value + index);
+                calibration_meta.push(crate::commands::import::headers::read_frame_meta(&path));
+            }
+        }
+        let light_path = temp.path().join("light.fits");
+        write_test_fits(&light_path, "LIGHT", 1_100);
+        let mut conn = Connection::open_in_memory().unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            import_calibration_frames(&tx, &calibration_meta, Some("profile")).unwrap();
+            tx.commit().unwrap();
+        }
+        let cache = temp.path().join("cache");
+        let build = || {
+            resolve_or_build_masters(
+                &conn,
+                &cache,
+                std::slice::from_ref(&light_path),
+                None,
+                None,
+                CalibrationMode::Auto,
+            )
+            .unwrap()
+            .1
+        };
+        let master_width = |name: &str| {
+            let path = [
+                cache.join(name),
+                cache.join("calibration-masters").join(name),
+            ]
+            .into_iter()
+            .find(|path| path.is_file())
+            .unwrap();
+            crate::image_io::open_linear_frame(&path)
+                .unwrap()
+                .image
+                .width
+        };
+        let whole = build();
+        assert_eq!(master_width(whole.bias_master.as_deref().unwrap()), 4);
+
+        // The camera reads one overscan column; keep the other three.
+        overscan::set_test_settings(Some(BTreeMap::from([(
+            "rig".to_string(),
+            overscan::RigOverscan {
+                name: None,
+                camera: Some("Camera".into()),
+                width: 4,
+                height: 4,
+                binning_x: 1,
+                binning_y: 1,
+                image: overscan::SensorRegion {
+                    x: 1,
+                    y: 0,
+                    width: 3,
+                    height: 4,
+                },
+                bias: Vec::new(),
+                level: overscan::OverscanLevel::Frame,
+                hide_in_viewer: false,
+            },
+        )])));
+        let trimmed = build();
+        overscan::set_test_settings(None);
+        assert_ne!(trimmed.fingerprint, whole.fingerprint);
+        assert_ne!(trimmed.bias_master, whole.bias_master);
+        assert_ne!(trimmed.flat_master, whole.flat_master);
+        assert_eq!(master_width(trimmed.bias_master.as_deref().unwrap()), 3);
+        assert_eq!(master_width(trimmed.flat_master.as_deref().unwrap()), 3);
     }
 
     #[test]

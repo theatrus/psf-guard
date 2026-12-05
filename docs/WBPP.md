@@ -49,7 +49,9 @@ follow their setting. With **Leave out lights that can't be calibrated** on,
 the lights a stack would leave out stay out of the export or run, as they do
 out of every export. The
 runner scripts list the settings that differ from the defaults, the rigs that
-export no darks, and the lights left out; the run dialog shows the same. A run
+export no darks, and the lights left out. They also warn about lights that have
+no flats and about matched calibration files that could not be found; the run
+dialog shows the same. A run
 always plans afresh into a new folder. An export into a folder that already
 holds an earlier one keeps the earlier frames, which WBPP would scan along with
 the new ones, so the runner warns about them.

@@ -833,7 +833,7 @@ pub(crate) fn build_view_with_frames(
     // Sessions the pass could not measure, or has not reached.
     let library = crate::calibration::LibrarySnapshot::load(conn)?;
     for plan in job::plan_flat_sessions(library.frames(), &nights) {
-        let key = plan.response_key();
+        let key = crate::calibration::flat_groups::job::response_key(&plan);
         let measured = book.session_by_response(&key).is_some();
         if measured {
             continue;

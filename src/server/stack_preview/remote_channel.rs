@@ -875,6 +875,7 @@ pub(crate) mod testing {
             mosaic_panels: Vec::new(),
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
+            overscan: None,
             frames,
         })
     }
@@ -922,6 +923,7 @@ pub(crate) mod testing {
             mosaic_panels: vec![1, 2, 3, 4],
             calibration: crate::calibration::CalibrationMode::Off,
             flat_star_masking: false,
+            overscan: None,
             frames: super::super::mosaic::synthetic_panels(directory),
         })
     }

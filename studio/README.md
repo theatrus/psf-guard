@@ -442,9 +442,38 @@ For a picture on a PSF Guard server, Studio saves each layer's file to the
 project with the picture, and another computer downloads it when it opens
 the picture.
 
+## Keep a snapshot
+
+A snapshot keeps the picture and its whole history as they are at one
+moment. Undo and Redo follow one line of edits: when you go back and make a
+new edit, the edits that were ahead are dropped. A snapshot keeps them.
+
+1. In the left pane, scroll to **Snapshots**, above **History**.
+2. Click **Take snapshot**. Studio names it **Snapshot 1**, **Snapshot 2**
+   and so on. You can take one wherever **History** stands, also after
+   going back: the snapshot then holds the edits you undid as well.
+3. To go back to a snapshot, click it. The picture and **History** become
+   what they were when you took it, so you can still undo and redo from
+   there.
+
+Before Studio goes back to a snapshot, it keeps what is open as a snapshot
+of its own, named **Before “…”**, unless a snapshot already holds exactly
+that. Nothing is lost by going back.
+
+To delete a snapshot, click its **×** and then **Delete**. A deleted
+snapshot cannot be brought back. A picture keeps up to 100 snapshots; one
+more replaces the oldest that Studio took itself.
+
+Snapshots are kept beside the picture in `<picture>.snapshots.json`. A
+picture saved to a PSF Guard server takes its snapshots with it at the next
+save, and a workspace file contains them. A workspace file with snapshots
+cannot be imported by a PSF Studio from before snapshots; one without them
+can.
+
 ## Move a picture to another computer
 
-A workspace file contains a whole picture: its document, its history, the
+A workspace file contains a whole picture: its document, its history, its
+snapshots, the
 files its file layers show and the channel stacks it was made from. It
 needs no PSF Guard server.
 
@@ -660,7 +689,8 @@ turn off assistant access for that window.
 On Windows, Studio listens on the same control socket, in your account's
 temporary folder, and both PSF Guard installers include the MCP server.
 Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
-folder PSF Guard is installed in, beside `psf-studio.exe`.
+folder PSF Guard is installed in, beside `psf-studio.exe`. When your assistant
+opens a picture with `studio_open`, the Windows canvas uses sRGB.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
@@ -681,7 +711,10 @@ what a canvas pane shows, such as a mask in gray). `studio_highlights`
 lists the parts of the picture a person drew with the Highlight tool, each
 as a rectangle in picture pixels that `studio_sample` takes;
 `studio_highlight` draws one for the person to see, and
-`studio_clear_highlights` removes one or all. `studio_settings`
+`studio_clear_highlights` removes one or all. `studio_snapshots` lists
+the picture's snapshots; `studio_take_snapshot`, `studio_restore_snapshot`,
+`studio_rename_snapshot` and `studio_delete_snapshot` take one, go back to
+one, name one and delete one. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a

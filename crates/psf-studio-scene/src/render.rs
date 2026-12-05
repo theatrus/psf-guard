@@ -516,6 +516,8 @@ impl Work<'_> {
         progress: Option<&(dyn Fn(f32) + Sync)>,
     ) -> Result<LinearImage, String> {
         let source = StoreSource::of(self.store.clone()).with_planes(self.planes.clone());
+        #[cfg(all(test, feature = "gpu"))]
+        crate::gpu_parity_tests::draw_twin(picture, &source, region);
         let stop = self.stop;
         let stopped = move || stop.is_some_and(CancelSignal::is_cancelled);
         render_image(

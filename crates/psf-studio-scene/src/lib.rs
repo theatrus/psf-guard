@@ -39,6 +39,8 @@ pub mod detail_steps;
 pub mod export;
 /// A layer's image file as planes of the picture's frame.
 pub mod file_layers;
+#[cfg(all(test, feature = "gpu"))]
+mod gpu_parity_tests;
 /// Processing tools on a layer or on the picture: what each runs on, the
 /// image it takes and the result it leaves beside the store.
 pub mod late_tools;
