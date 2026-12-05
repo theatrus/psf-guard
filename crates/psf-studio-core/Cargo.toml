@@ -73,6 +73,10 @@ flate2 = { version = "1", optional = true }
 rayon = { version = "1", optional = true }
 seiza-xisf = "0.14.0"
 tempfile = "3"
+# Reading the release notice (`release_notice`).
+semver = "1"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 
 # Ending a tool's whole process group on Stop.
 [target.'cfg(unix)'.dependencies]

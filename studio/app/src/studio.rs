@@ -2003,6 +2003,8 @@ pub struct Studio {
     problems_open: bool,
     /// The canvas's settings, as chosen: they apply from the next start.
     canvas_settings: canvas_settings::CanvasSettings,
+    /// Whether a newer PSF Studio is out.
+    update_check: update_notice::UpdateCheck,
     /// Whether the loupe was on before the eyedropper was armed, to put it
     /// back when the pick ends.
     loupe_before_pick: Option<bool>,
@@ -2334,6 +2336,7 @@ impl Studio {
                 this.follow_store_opening();
                 this.follow_start();
                 this.follow_settings();
+                this.follow_update_check();
                 this.follow_late();
                 this.follow_auto_run();
                 // Every change is kept: the document is saved as soon as it
@@ -2511,6 +2514,7 @@ impl Studio {
             opening: false,
             problems_open: false,
             canvas_settings: canvas_settings::CanvasSettings::load(),
+            update_check: update_notice::UpdateCheck::default(),
             loupe_before_pick: None,
             view_stretch_button: Rc::default(),
             parity_report,
@@ -3490,6 +3494,8 @@ mod tools;
 mod top_bar;
 #[path = "tree.rs"]
 mod tree;
+#[path = "update_notice.rs"]
+mod update_notice;
 #[path = "widgets.rs"]
 mod widgets;
 #[cfg(not(target_os = "macos"))]

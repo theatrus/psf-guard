@@ -149,9 +149,23 @@ copy that came with it.
 
 Each release also has PSF Studio on its own, `PSF.Studio_<version>_aarch64.dmg`,
 for a Mac whose PSF Guard runs on a server. It is the same app, notarized
-and stapled by itself. It does not update itself yet: install the newer
+and stapled by itself. It does not update itself: install the newer
 image from the release. `scripts/package-studio-macos.sh` builds the image
 from the app `scripts/package-macos.sh` built.
+
+PSF Studio reads `notice.json` too, from the same two places and in the
+same order, through the parser it shares with the server
+(`crates/psf-studio-core/src/release_notice.rs`). Studio has PSF Guard's
+version number, so a newer release is a newer Studio. Studio reads the
+notice once a day, on a thread of its own, and keeps the result in
+`update-notice.json` in its settings folder, which every Studio window on
+the computer reads. When the notice is newer than the running Studio, the
+top bar shows **Update available** and Settings shows the release and how
+to install it: through PSF Guard's update for the Studio inside the desktop
+app, or from the release page for Studio on its own. A failed read is tried
+again after an hour. `PSF_STUDIO_UPDATE_NOTICE=off` turns the check off for
+one run, as `PSF_GUARD_UPDATE_NOTICE=off` does for the server. See
+[Update PSF Studio](../studio/README.md#update-psf-studio).
 
 Tauri does not sign `updater.json` itself. The manifest carries one signature
 for each platform payload. The app checks that signature with the public key

@@ -276,17 +276,17 @@ fn connect(
 }
 
 #[cfg(target_os = "macos")]
-fn open_in_browser(url: &str) {
+pub(super) fn open_in_browser(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
 #[cfg(target_os = "linux")]
-fn open_in_browser(url: &str) {
+pub(super) fn open_in_browser(url: &str) {
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
 
 #[cfg(windows)]
-fn open_in_browser(url: &str) {
+pub(super) fn open_in_browser(url: &str) {
     use std::ptr::null;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
 

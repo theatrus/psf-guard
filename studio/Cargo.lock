@@ -4506,6 +4506,7 @@ name = "psf-studio-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "dirs 7.0.0",
  "flate2",
  "half",
@@ -4523,6 +4524,7 @@ dependencies = [
  "seiza-stacking",
  "seiza-stretch",
  "seiza-xisf",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -4531,6 +4533,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "zip",
 ]
