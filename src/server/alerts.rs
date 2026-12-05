@@ -318,17 +318,22 @@ impl CatalogWork for Alerts {
             tracing::warn!(db = %database_id, %error, "Alerts memory was not saved");
         }
         for alert in alerts {
-            for delivery in deliver::send_all(&settings, &alert) {
-                if !delivery.sent {
-                    tracing::warn!(
-                        db = %database_id,
-                        destination = %delivery.destination,
-                        error = %delivery.error.as_deref().unwrap_or("not sent"),
-                        "Alert was not delivered"
-                    );
-                }
+            let deliveries = deliver::send_all(&settings, &alert);
+            for delivery in deliveries.iter().filter(|delivery| !delivery.sent) {
+                tracing::warn!(
+                    db = %database_id,
+                    destination = %delivery.destination,
+                    error = %delivery.error.as_deref().unwrap_or("not sent"),
+                    "Alert was not delivered"
+                );
             }
-            tracing::info!(db = %database_id, title = %alert.title, "🔔 Alert sent");
+            let sent = deliveries.iter().filter(|delivery| delivery.sent).count();
+            tracing::info!(
+                db = %database_id,
+                title = %alert.title,
+                "🔔 Alert sent to {sent} of {} destinations",
+                deliveries.len()
+            );
         }
     }
 
@@ -649,7 +654,7 @@ fn rejected_reason(reject_reason: Option<&str>) -> String {
     reject_reason
         .map(short_reason)
         .filter(|reason| !reason.is_empty())
-        .unwrap_or_else(|| "rejected".to_owned())
+        .unwrap_or_else(|| "Rejected".to_owned())
 }
 
 /// The newest frames of one filter that are all bad.
@@ -700,9 +705,9 @@ fn bad_reason(regrade_reason: Option<&str>, category: Option<&IssueCategory>) ->
         return Some(short_reason(reason));
     }
     match category? {
-        IssueCategory::LikelyClouds => Some("likely clouds".to_owned()),
-        IssueCategory::PossibleObstruction => Some("possible obstruction".to_owned()),
-        IssueCategory::NoStarsDetected => Some("no stars detected".to_owned()),
+        IssueCategory::LikelyClouds => Some("Likely clouds".to_owned()),
+        IssueCategory::PossibleObstruction => Some("Possible obstruction".to_owned()),
+        IssueCategory::NoStarsDetected => Some("No stars detected".to_owned()),
         _ => None,
     }
 }
@@ -736,10 +741,11 @@ fn bad_frames_alert(
     streak: &Streak,
     now: i64,
 ) -> Alert {
+    // Reasons keep their own capitals: Target Scheduler writes "HFR".
     let reason = if streak.reason.is_empty() {
         String::new()
     } else {
-        format!(", mostly {}", streak.reason.to_lowercase())
+        format!(" Main reason: {}.", streak.reason)
     };
     let minutes_ago = ((now - streak.newest) / 60).max(0);
     let when = if minutes_ago < 2 {
@@ -751,7 +757,7 @@ fn bad_frames_alert(
         event: "frames_turning_bad",
         title: format!("{target_name}: {filter} frames are failing"),
         message: format!(
-            "The last {} {filter} frames of {target_name} ({project_name}) failed screening{reason}. \
+            "The last {} {filter} frames of {target_name} ({project_name}) failed screening.{reason} \
              The newest was captured {when}.",
             streak.count
         ),

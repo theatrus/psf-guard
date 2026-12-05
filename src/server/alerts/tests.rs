@@ -114,11 +114,11 @@ fn frame(captured: i64, reason: Option<&str>) -> Frame {
 #[test]
 fn a_streak_is_the_run_of_bad_frames_at_the_head() {
     let frames = [
-        frame(500, Some("likely clouds")),
+        frame(500, Some("Likely clouds")),
         frame(400, Some("Max HFR")),
-        frame(300, Some("likely clouds")),
+        frame(300, Some("Likely clouds")),
         frame(200, None),
-        frame(100, Some("likely clouds")),
+        frame(100, Some("Likely clouds")),
     ];
     assert_eq!(
         bad_streak(&frames, 3),
@@ -126,7 +126,7 @@ fn a_streak_is_the_run_of_bad_frames_at_the_head() {
             count: 3,
             newest: 500,
             oldest: 300,
-            reason: "likely clouds".into(),
+            reason: "Likely clouds".into(),
         })
     );
     assert_eq!(bad_streak(&frames, 4), None);
@@ -145,8 +145,8 @@ fn reasons_read_in_a_few_words() {
         "Astrometry: Off target"
     );
     assert_eq!(rejected_reason(Some("Star Count")), "Star Count");
-    assert_eq!(rejected_reason(Some(" ")), "rejected");
-    assert_eq!(rejected_reason(None), "rejected");
+    assert_eq!(rejected_reason(Some(" ")), "Rejected");
+    assert_eq!(rejected_reason(None), "Rejected");
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn a_frame_is_bad_as_the_recommended_and_clouded_selections_pick_it() {
     );
     assert_eq!(
         bad_reason(None, Some(&IssueCategory::LikelyClouds)).as_deref(),
-        Some("likely clouds")
+        Some("Likely clouds")
     );
     assert_eq!(
         bad_reason(
@@ -291,7 +291,7 @@ fn bad_frames_alert_once_per_streak() {
     assert_eq!(alert.title, "M31: Ha frames are failing");
     assert_eq!(
         alert.message,
-        "The last 3 Ha frames of M31 (Autumn) failed screening, mostly star count. \
+        "The last 3 Ha frames of M31 (Autumn) failed screening. Main reason: Star Count. \
          The newest was captured 30 minutes ago."
     );
     assert_eq!(alert.database, "Observatory");

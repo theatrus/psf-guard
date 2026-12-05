@@ -54,7 +54,7 @@ A webhook receives:
 {
   "event": "frames_turning_bad",
   "title": "M31: Ha frames are failing",
-  "message": "The last 3 Ha frames of M31 (Autumn) failed screening, mostly likely clouds. The newest was captured 4 minutes ago.",
+  "message": "The last 3 Ha frames of M31 (Autumn) failed screening. Main reason: Likely clouds. The newest was captured 4 minutes ago.",
   "database": "Observatory",
   "target": "M31",
   "filter": "Ha",
