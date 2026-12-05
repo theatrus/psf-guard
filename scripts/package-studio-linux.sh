@@ -43,8 +43,7 @@ if command -v appimagetool >/dev/null; then
     cp -R "$stage/bin" "$stage/share" "$appdir/usr/"
     cp "$stage/share/applications/psf-studio.desktop" "$appdir/"
     cp studio/icons/128x128@2x.png "$appdir/psf-studio.png"
-    printf '#!/bin/sh\nhere=$(dirname "$(readlink -f "$0")")\nexec "$here/usr/bin/psf-studio" "$@"\n' > "$appdir/AppRun"
-    chmod +x "$appdir/AppRun"
+    install -m755 studio/packaging/linux/AppRun "$appdir/AppRun"
     ARCH="$arch" appimagetool --no-appstream "$appdir" "$out/PSF-Studio-$version-linux-$arch.AppImage" >&2
 fi
 echo "$out/$name.tar.gz"
