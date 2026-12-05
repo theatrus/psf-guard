@@ -94,13 +94,16 @@ export default function AlertSettings() {
   const settings = draft ?? saved;
   const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   const edit = (change: (current: Settings) => Settings) => setDraft(change(settings));
-  const editDestination = (id: string, change: Partial<AlertDestination>) =>
+  const editDestination = (id: string, change: Partial<AlertDestination>) => {
+    // A test result describes the destination as it was tested.
+    setTests((all) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id)));
     edit((current) => ({
       ...current,
       destinations: current.destinations.map((destination) =>
         destination.id === id ? { ...destination, ...change } : destination
       ),
     }));
+  };
   const anyAlert = settings.frames_turning_bad.on || settings.goal_reached.on;
   const anyDestination = settings.destinations.some((destination) => destination.on);
   const address = settings.server_address?.trim() || null;

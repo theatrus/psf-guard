@@ -495,3 +495,28 @@ fn memory_survives_a_restart() {
     assert_eq!(Memory::load(&path), memory);
     assert!(!partial_path(&path).exists());
 }
+
+#[test]
+fn an_alert_no_destination_took_is_tried_again() {
+    let catalog = catalog();
+    let now = 1_800_000_000;
+    let mut memory = Memory::default();
+    for id in 1..=3 {
+        catalog.add_frame(id, now - 60 * i64::from(4 - id), true);
+    }
+    let before = memory.clone();
+    let alerts = catalog.check(&mut memory, now);
+    assert_eq!(alerts.len(), 1);
+    memory.forget(&alerts[0].key, &before);
+    assert_eq!(memory.bad, before.bad);
+    assert_eq!(catalog.check(&mut memory, now + 300).len(), 1, "sent again");
+
+    // A goal forgotten is announced again.
+    let mut goals = Memory {
+        goals_checked_at: Some(now),
+        complete: [2].into_iter().collect(),
+        ..Memory::default()
+    };
+    goals.forget(&AlertKey::Goal(2), &Memory::default());
+    assert!(goals.complete.is_empty());
+}

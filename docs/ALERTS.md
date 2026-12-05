@@ -91,6 +91,9 @@ all fail, as many as **Bad frames in a row**, and the newest was captured in
 the last two hours. Importing an old night therefore sends nothing. The
 message gives the reason most of the frames share.
 
+When no destination accepts a message, PSF Guard tries again at the next
+five-minute check.
+
 A night of cloud sends one message, not one per frame. The same target and
 filter send again when:
 

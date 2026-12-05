@@ -887,8 +887,10 @@ impl AppState {
     /// its catalog's upkeep: query indexes, readout modes and pairing.
     pub fn add_database(self: &Arc<Self>, ctx: Arc<DatabaseContext>) {
         let path = ctx.database_path.clone();
-        self.databases.write().unwrap().insert(ctx.id.clone(), ctx);
+        let id = ctx.id.clone();
+        self.databases.write().unwrap().insert(id.clone(), ctx);
         crate::server::catalog_upkeep::start(self, &path);
+        crate::server::alerts::note_database(self, &id);
     }
 
     /// Link every context of the catalog at `path` to this server, so a

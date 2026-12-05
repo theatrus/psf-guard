@@ -40,7 +40,8 @@ them.
 - **The quality analysis of a database finishes** (`quality_scans`,
   `AnalysisDone`). New measurements can turn frames bad, so the job checks
   again.
-- **Every five minutes** while an alert is on. N.I.N.A. writes frames
+- **Every five minutes** while an alert is on, and as soon as a database is
+  added to a running server. N.I.N.A. writes frames
   straight into a Target Scheduler database that PSF Guard opens, and
   nothing tells PSF Guard. The look reads a cheap summary of the catalog
   (frame count, newest id and capture time, the sum of grades, and the
@@ -121,6 +122,11 @@ know the address a phone reaches it at, so it never guesses one.
 `alerts::configure` reads the block at startup and after each save, as the
 scoring defaults do. Saving refuses an address that is not `http` or
 `https`, and a Discord or Slack address that is not `https`.
+
+An alert that no destination accepted is taken out of the memory again, and
+the next look checks even if the catalog did not change, so the alert is
+tried every five minutes until a destination takes it, the frames are no
+longer fresh, or the goal memory starts over.
 
 What the job remembers (the targets seen complete, and the last bad-frames
 alert of each target and filter) is kept in `alerts-state.json` in the

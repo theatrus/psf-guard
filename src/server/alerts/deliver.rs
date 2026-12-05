@@ -171,6 +171,7 @@ mod tests {
 
     fn alert() -> Alert {
         Alert {
+            key: super::super::AlertKey::Test,
             event: "frames_turning_bad",
             title: "M31: Ha frames are failing".into(),
             message: "The last 3 Ha frames failed screening.".into(),

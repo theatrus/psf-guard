@@ -92,6 +92,7 @@ pub async fn send_test_alert(
     .map_err(AppError::BadRequest)?;
     let destination = &checked.destinations[0];
     let alert = Alert {
+        key: super::AlertKey::Test,
         event: "test",
         title: "PSF Guard test message".into(),
         message: format!(

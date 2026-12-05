@@ -288,10 +288,12 @@ impl CatalogWork for Alerts {
             job.queue().look_at = None;
             return;
         }
-        job.queue().look_at = Some(Instant::now() + LOOK_EVERY);
         let Some(ctx) = state.get_database(database_id) else {
+            // The database was removed: stop looking at it.
+            job.queue().look_at = None;
             return;
         };
+        job.queue().look_at = Some(Instant::now() + LOOK_EVERY);
         if !state.wait_for_interactive_work_unless(
             Duration::from_secs(2),
             || stop.requested(),
@@ -304,7 +306,8 @@ impl CatalogWork for Alerts {
             return;
         }
         let memory_path = ctx.cache_dir_path.join(MEMORY_FILE);
-        let mut memory = Memory::load(&memory_path);
+        let before = Memory::load(&memory_path);
+        let mut memory = before.clone();
         let now = unix_now();
         let alerts = match check_catalog(&ctx, &settings, &mut memory, now) {
             Ok(alerts) => alerts,
@@ -313,12 +316,9 @@ impl CatalogWork for Alerts {
                 return;
             }
         };
-        job.queue().seen = mark;
-        if let Err(error) = memory.save(&memory_path) {
-            tracing::warn!(db = %database_id, %error, "Alerts memory was not saved");
-        }
-        for alert in alerts {
-            let deliveries = deliver::send_all(&settings, &alert);
+        let mut undelivered = false;
+        for alert in &alerts {
+            let deliveries = deliver::send_all(&settings, alert);
             for delivery in deliveries.iter().filter(|delivery| !delivery.sent) {
                 tracing::warn!(
                     db = %database_id,
@@ -328,12 +328,23 @@ impl CatalogWork for Alerts {
                 );
             }
             let sent = deliveries.iter().filter(|delivery| delivery.sent).count();
-            tracing::info!(
-                db = %database_id,
-                title = %alert.title,
-                "🔔 Alert sent to {sent} of {} destinations",
-                deliveries.len()
-            );
+            if sent == 0 {
+                // No destination took it: forget it was sent, so the next
+                // look tries again.
+                memory.forget(&alert.key, &before);
+                undelivered = true;
+            } else {
+                tracing::info!(
+                    db = %database_id,
+                    title = %alert.title,
+                    "🔔 Alert sent to {sent} of {} destinations",
+                    deliveries.len()
+                );
+            }
+        }
+        job.queue().seen = if undelivered { None } else { mark };
+        if let Err(error) = memory.save(&memory_path) {
+            tracing::warn!(db = %database_id, %error, "Alerts memory was not saved");
         }
     }
 
@@ -381,23 +392,45 @@ pub fn note_change(state: &Arc<AppState>, database_id: &str) {
 /// Start the regular look of every database while an alert is on. At
 /// server start and after the settings are saved.
 pub fn note_start(state: &Arc<AppState>) {
+    for ctx in state.all_databases() {
+        note_database(state, &ctx.id);
+    }
+}
+
+/// Start the regular look of one database while an alert is on: one the
+/// server serves from now on.
+pub fn note_database(state: &Arc<AppState>, database_id: &str) {
     if !current().any_on() {
         return;
     }
-    for ctx in state.all_databases() {
-        state.catalog_jobs.alerts.request(state, &ctx.id, |queue| {
+    state
+        .catalog_jobs
+        .alerts
+        .request(state, database_id, |queue| {
             queue.look_at.get_or_insert_with(Instant::now);
         });
-    }
 }
 
 // ----------------------------------------------------------------------
 // The checks
 // ----------------------------------------------------------------------
 
+/// What an alert's memory entry is, so an alert no destination took can be
+/// forgotten.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AlertKey {
+    /// A target and filter's bad frames: `target:filter`.
+    BadFrames(String),
+    /// A target's goal.
+    Goal(i32),
+    Test,
+}
+
 /// One message to send.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Alert {
+    #[serde(skip)]
+    pub(crate) key: AlertKey,
     /// `frames_turning_bad`, `goal_reached` or `test`.
     pub event: &'static str,
     pub title: String,
@@ -474,6 +507,24 @@ struct BadAlert {
 }
 
 impl Memory {
+    /// Put `key`'s entry back as it was `before` this check.
+    fn forget(&mut self, key: &AlertKey, before: &Memory) {
+        match key {
+            AlertKey::BadFrames(key) => match before.bad.get(key) {
+                Some(last) => {
+                    self.bad.insert(key.clone(), last.clone());
+                }
+                None => {
+                    self.bad.remove(key);
+                }
+            },
+            AlertKey::Goal(target_id) => {
+                self.complete.remove(target_id);
+            }
+            AlertKey::Test => {}
+        }
+    }
+
     fn load(path: &Path) -> Self {
         std::fs::read(path)
             .ok()
@@ -622,7 +673,7 @@ fn check_frames(
                 continue;
             }
             memory.bad.insert(
-                key,
+                key.clone(),
                 BadAlert {
                     sent_at: now,
                     newest_capture: streak.newest,
@@ -630,6 +681,7 @@ fn check_frames(
             );
             let (project_name, target_name) = names.get(&target_id).cloned().unwrap_or_default();
             alerts.push(bad_frames_alert(
+                key,
                 ctx,
                 settings,
                 (project_id, &project_name),
@@ -733,6 +785,7 @@ fn link(
 }
 
 fn bad_frames_alert(
+    key: String,
     ctx: &DatabaseContext,
     settings: &AlertSettings,
     (project_id, project_name): (i32, &str),
@@ -754,6 +807,7 @@ fn bad_frames_alert(
         format!("{minutes_ago} minutes ago")
     };
     Alert {
+        key: AlertKey::BadFrames(key),
         event: "frames_turning_bad",
         title: format!("{target_name}: {filter} frames are failing"),
         message: format!(
@@ -898,6 +952,7 @@ fn goal_alert(
         .collect::<Vec<_>>()
         .join(", ");
     Alert {
+        key: AlertKey::Goal(target.target_id),
         event: "goal_reached",
         title: format!("{}: goal reached", target.target_name),
         message: format!(
