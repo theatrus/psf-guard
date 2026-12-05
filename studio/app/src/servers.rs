@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The service name for Studio's saved tokens.
+#[cfg(any(target_os = "macos", windows))]
 const KEYCHAIN_SERVICE: &str = "PSF Studio";
 /// How long a request for JSON may take before Studio gives up on it.
 const REQUEST_SECONDS: u64 = 30;
