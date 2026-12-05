@@ -2177,7 +2177,7 @@ pub(crate) struct LightMatcher {
     snapshot: LibrarySnapshot,
     flats: Vec<CalibrationFrame>,
     /// Loaded only for a stack that leaves out lights the library cannot
-    /// calibrate properly; a caller with its own passes them to `gap_in`.
+    /// calibrate properly; an export judges against its own.
     nights: Option<Nights>,
     /// Whether the file at a path is the frame of a row, by row and path.
     checked: HashMap<(i64, PathBuf), bool>,
@@ -2230,19 +2230,9 @@ impl LightMatcher {
     /// [`calibration_gap`] from what the matcher loaded: `None` when it
     /// loaded no gaps.
     fn gap(&self, light: &FrameMeta, selected: &CalibrationSelection) -> Result<Option<String>> {
-        match &self.nights {
-            Some(nights) => self.gap_in(light, selected, nights),
-            None => Ok(None),
-        }
-    }
-
-    /// [`calibration_gap`] against the caller's `nights`.
-    fn gap_in(
-        &self,
-        light: &FrameMeta,
-        selected: &CalibrationSelection,
-        nights: &Nights,
-    ) -> Result<Option<String>> {
+        let Some(nights) = &self.nights else {
+            return Ok(None);
+        };
         Ok(
             calibration_gaps(light, selected, nights, || Ok(self.flats.as_slice()))?
                 .into_iter()
@@ -2262,17 +2252,20 @@ impl LightMatcher {
         selected
     }
 
+    /// [`remap_missing_sources`] with each file checked once: the paths of
+    /// the frames it dropped because their file is missing, unreadable or
+    /// not the frame its row describes.
     fn verify(
         &mut self,
         selected: &mut CalibrationSelection,
         directory_tree: Option<&crate::directory_tree::DirectoryTree>,
-    ) {
+    ) -> Vec<PathBuf> {
         let checked = &mut self.checked;
         remap_missing_sources_with(selected, directory_tree, &mut |frame, path| {
             *checked
                 .entry((frame.id, path.to_path_buf()))
                 .or_insert_with(|| calibration_file_matches(frame, path))
-        });
+        })
     }
 }
 
@@ -7629,10 +7622,21 @@ pub struct ExportCalibration {
     /// two lights' different sets from being integrated as one.
     pub dark_set: Option<DarkSet>,
     /// Why the light cannot be calibrated properly, as a stack would judge
-    /// it ([`calibration_gap`]): only a gap whose check flags it. An export
-    /// that leaves out what stacks leave out skips the light. Judged only
-    /// when asked.
+    /// it ([`calibration_gap`]): only a gap whose check flags it. Matched
+    /// flats none of whose files is on disk count as no flat
+    /// ([`FLAT_FILES_NOT_FOUND`]). An export that leaves out what stacks
+    /// leave out skips the light. Judged only when asked.
     pub gap: Option<String>,
+    /// Why the light goes out with no flats, when the library holds flats
+    /// for its sensor or matched some whose files are gone: the reason
+    /// [`calibration_gap`] gives for no matching flat, or
+    /// [`FLAT_FILES_NOT_FOUND`]. Set whatever the flat check's setting, so an
+    /// export that keeps the light can still say so.
+    pub without_flats: Option<String>,
+    /// Calibration frames the library matched to this light but whose file
+    /// is missing, unreadable or not the frame its row describes, by the
+    /// path the catalog records. They stay out of the export.
+    pub missing: Vec<PathBuf>,
     /// The rules the light was matched with: its rig's, the server's or the
     /// defaults.
     pub rules: Arc<Rules>,
@@ -7728,6 +7732,10 @@ pub fn export_destinations(
     )
 }
 
+/// Why a light has no flats when the library matched flats for it but none
+/// of their files could be found or read.
+pub const FLAT_FILES_NOT_FOUND: &str = "Flat files not found";
+
 /// [`export_destinations`] with the library read once for many lights.
 pub(crate) fn export_destinations_with(
     matcher: &mut LightMatcher,
@@ -7741,12 +7749,30 @@ pub(crate) fn export_destinations_with(
     use crate::commands::export::{session_component, ExportLayout};
     let mut selected = matcher.snapshot.select(light);
     // Judged as a stack judges it, before missing files are followed.
-    let gap = if judge_gap {
-        matcher.gap_in(light, &selected, nights)?
+    let gaps = calibration_gaps(light, &selected, nights, || Ok(matcher.flats.as_slice()))?;
+    let matched_flats = selected.flat.len();
+    let missing = matcher.verify(&mut selected, directory_tree);
+    // Flats whose files are all gone leave the light with no flats, as no
+    // match does, so they count as the same gap.
+    let flat_files_not_found = matched_flats > 0 && selected.flat.is_empty();
+    let gap = if !judge_gap {
+        None
+    } else if flat_files_not_found && selected.rules.mode(Check::NoFlat) == CheckMode::Flag {
+        Some(FLAT_FILES_NOT_FOUND.to_string())
+    } else {
+        gaps.iter()
+            .find(|gap| gap.mode == CheckMode::Flag)
+            .map(|gap| gap.reason.clone())
+    };
+    let without_flats = if flat_files_not_found {
+        Some(FLAT_FILES_NOT_FOUND.to_string())
+    } else if selected.flat.is_empty() {
+        gaps.into_iter()
+            .find(|gap| gap.check == Check::NoFlat)
+            .map(|gap| gap.reason)
     } else {
         None
     };
-    matcher.verify(&mut selected, directory_tree);
     // Only the frames a master would build from: the coherent set nearest
     // the light per kind, the same reduction a stack makes. Everything the
     // library matched would pool every session's flats into one folder, and
@@ -7895,6 +7921,8 @@ pub(crate) fn export_destinations_with(
         kept_out,
         dark_set,
         gap,
+        without_flats,
+        missing,
         rules: Arc::clone(&selected.rules),
         flat_set,
         flat_choice,
@@ -7944,23 +7972,30 @@ pub(crate) fn remap_missing_sources(
     selection: &mut CalibrationSelection,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
 ) -> usize {
-    remap_missing_sources_with(selection, directory_tree, &mut calibration_file_matches)
+    remap_missing_sources_with(selection, directory_tree, &mut calibration_file_matches).len()
 }
 
-/// [`remap_missing_sources`], asking `matches` whether a file is a frame.
+/// [`remap_missing_sources`], asking `matches` whether a file is a frame:
+/// the recorded paths of the frames it dropped.
 fn remap_missing_sources_with(
     selection: &mut CalibrationSelection,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
     matches: &mut dyn FnMut(&CalibrationFrame, &Path) -> bool,
-) -> usize {
-    verify_sources(&mut selection.bias, directory_tree, matches)
-        + verify_sources(&mut selection.dark, directory_tree, matches)
-        + verify_sources(&mut selection.dark_flat, directory_tree, matches)
-        + verify_sources(&mut selection.flat, directory_tree, matches)
+) -> Vec<PathBuf> {
+    let mut missing = verify_sources(&mut selection.bias, directory_tree, matches);
+    missing.extend(verify_sources(&mut selection.dark, directory_tree, matches));
+    missing.extend(verify_sources(
+        &mut selection.dark_flat,
+        directory_tree,
+        matches,
+    ));
+    missing.extend(verify_sources(&mut selection.flat, directory_tree, matches));
+    missing
 }
 
-/// Check each selected frame's file, following a file that moved, and hand
-/// back the frames whose file is there — one frame per file.
+/// Check each selected frame's file, following a file that moved, and keep
+/// the frames whose file is there — one frame per file. Returns the recorded
+/// paths of the frames dropped because no file matched.
 ///
 /// A file that moved (the nightly filer takes calibration frames out of the
 /// drop zone) can be in the catalog twice: the row from before the move,
@@ -7974,8 +8009,8 @@ fn verify_sources(
     frames: &mut Vec<CalibrationFrame>,
     directory_tree: Option<&crate::directory_tree::DirectoryTree>,
     matches: &mut dyn FnMut(&CalibrationFrame, &Path) -> bool,
-) -> usize {
-    let mut missing = 0;
+) -> Vec<PathBuf> {
+    let mut missing = Vec::new();
     // (index in the caller's order, resolved frame, found at its own path)
     let mut resolved: Vec<(usize, CalibrationFrame, bool)> = Vec::new();
     for (index, mut frame) in std::mem::take(frames).into_iter().enumerate() {
@@ -7985,15 +8020,15 @@ fn verify_sources(
             continue;
         }
         let Some(filename) = frame.source_path.file_name().and_then(|name| name.to_str()) else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         let Some(tree) = directory_tree else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         let Some(paths) = tree.find_file(filename) else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
             continue;
         };
         if let Some(path) = paths.iter().find(|path| matches(&frame, path)) {
@@ -8001,7 +8036,7 @@ fn verify_sources(
             frame.source_verified = true;
             resolved.push((index, frame, false));
         } else {
-            missing += 1;
+            missing.push(frame.source_path.clone());
         }
     }
 
@@ -10940,7 +10975,7 @@ pub(crate) mod tests {
         let real = row(74, "real", filed.join(name));
         let mut frames = vec![stale, real];
         let missing = verify_sources(&mut frames, Some(&tree), &mut calibration_file_matches);
-        assert_eq!(missing, 0);
+        assert!(missing.is_empty(), "{missing:?}");
         assert_eq!(frames.len(), 1, "one file, one input");
         assert_eq!(
             frames[0].frame_uuid, "real",
@@ -10954,9 +10989,8 @@ pub(crate) mod tests {
             "stale",
             temp.path().join("_Incoming").join("BIAS").join(name),
         )];
-        assert_eq!(
-            verify_sources(&mut only_stale, Some(&tree), &mut calibration_file_matches),
-            0
+        assert!(
+            verify_sources(&mut only_stale, Some(&tree), &mut calibration_file_matches).is_empty()
         );
         assert_eq!(only_stale.len(), 1);
         assert_eq!(only_stale[0].source_path, filed.join(name));

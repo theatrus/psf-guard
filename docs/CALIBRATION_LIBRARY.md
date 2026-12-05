@@ -2057,6 +2057,24 @@ left out, with one and its reason: the export's summary, the CLI's output, a
 `LEFT-OUT-UNCALIBRATED.txt` note listing every one in a download, and the WBPP
 runner scripts.
 
+Before placing a calibration frame, the export checks that its file is still
+where the library recorded it, or can be found by name in the image folders,
+and that the file is the frame its catalog entry describes. A frame that fails
+the check stays out of the export and counts as missing on disk: the summary,
+the CLI's output, the WBPP runner and a download's `MISSING-CALIBRATION.txt`
+note list it by the path the library recorded. If a light's nearest flats fail
+the check, the light takes the next nearest night's flats. If all its matched
+flats fail, the light has no flats, with the reason **Flat files not found**.
+With **Leave out lights that can't be calibrated** on, PSF Guard leaves that
+light out, as it does a light with no matching flat.
+
+With the setting off, an export keeps lights that have no flats, and WBPP
+calibrates them without flats. Each export lists them, with one and its reason
+(**No matching flat** or **Flat files not found**): in the summary, the CLI's
+output, the run dialog, the WBPP runner and the `MISSING-CALIBRATION.txt`
+note. A light is listed only when the library holds flats for its camera, so
+a library without flats does not report every light.
+
 The runner scripts also list the settings that differ from the defaults and
 the rigs that export no darks. An export into a folder that already holds
 an earlier one keeps the earlier files, and WBPP scans each frame folder whole,

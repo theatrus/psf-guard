@@ -6,6 +6,17 @@
 
 ## Changes
 
+- Exports now report lights that go out without flats. Before, an export
+  that could not find a light's flats, for example after the calibration
+  folders moved or a Docker volume was mounted at a new path, placed the
+  light without flats and reported no problem. Now the export summary, the
+  CLI, the WBPP runner, the run dialog and a `MISSING-CALIBRATION.txt` note
+  in a download list each light without flats and why: **No matching flat**
+  or **Flat files not found**. Calibration files that could not be found
+  count as missing on disk, with their paths. With **Leave out lights that
+  can't be calibrated** on, a light whose flat files are all missing is
+  left out, as a light with no matching flat is.
+
 - The export dialog has **Include calibration frames**. Turn it off to
   export the lights without flats, darks, dark flats or bias frames, for
   example when you calibrate with masters you built in PixInsight. The
@@ -1620,3 +1631,7 @@
   the default, stars are stretched as before. Above 0, the stars are
   worked out again from the whole image when you change the Star stretch,
   which takes a few seconds.
+- A color preview always shows why its processing could not start. Before,
+  when the server refused a step quickly, for example RC-Astro on a server
+  without it, **Apply processing stack** sometimes did nothing and showed
+  no reason.
