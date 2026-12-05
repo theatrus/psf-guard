@@ -329,10 +329,11 @@ pub fn set_distances(
     }
 }
 
-/// Read one frame through [`crate::image_io`] and measure it. Seiza's own
-/// threads run in the pool of the calling thread.
+/// Read one frame through [`crate::image_io`], trimmed to its optical area
+/// when its readout has overscan, and measure it. Seiza's own threads run
+/// in the pool of the calling thread.
 pub fn measure_frame(frame: &PendingFrame) -> FrameMeasurement {
-    let opened = match crate::image_io::open_linear_frame(&frame.source_path) {
+    let opened = match super::overscan::open_trimmed_frame(&frame.source_path) {
         Ok(opened) => opened,
         Err(error) => return FrameMeasurement::Unreadable(error.to_string()),
     };

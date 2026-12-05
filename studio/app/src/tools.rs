@@ -1970,6 +1970,7 @@ impl Studio {
         self.show_source(source, bands, None);
         // The edits of earlier sessions, kept beside the document.
         self.restore_history();
+        self.restore_snapshots();
         self.fit_new_picture();
         // A picture that starts with its stars apart, as one of red, green
         // and blue with narrowband lines does, has them separated as it

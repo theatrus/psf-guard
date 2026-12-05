@@ -12,10 +12,11 @@
 #![recursion_limit = "256"]
 
 use serde_json::{json, Value};
+use std::fs::{DirBuilder, File};
 use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 // Windows has Unix sockets too; the standard library does not open them yet.
@@ -24,6 +25,12 @@ use uds_windows::UnixStream;
 
 /// The MCP protocol version this server speaks.
 const PROTOCOL: &str = "2025-06-18";
+
+const DEFAULT_OUTPUT: &str = if cfg!(windows) {
+    "srgb8"
+} else {
+    "p3-extended"
+};
 
 fn main() {
     let mut server = Server::default();
@@ -88,7 +95,15 @@ fn tools() -> Value {
                 "store": { "type": "string", "description": "The .pgtiles store." },
                 "document": { "type": "string", "description": "The document JSON. Leave out for the document beside the store." },
                 "copy": { "type": "boolean", "description": "Open a copy of the document (default true)." },
-                "output": { "type": "string", "description": "srgb8, p3-8, p3-float or p3-extended (default p3-extended)." }
+                "output": {
+                    "type": "string",
+                    "default": DEFAULT_OUTPUT,
+                    "description": if cfg!(windows) {
+                        "Windows supports srgb8."
+                    } else {
+                        "srgb8, p3-8, p3-float or p3-extended."
+                    }
+                }
             }), &["store"]),
         },
         {
@@ -144,6 +159,31 @@ fn tools() -> Value {
             "name": "studio_redo",
             "description": "Makes the last edit undone again, as Redo (Shift+Cmd+Z) does.",
             "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_snapshots",
+            "description": "Lists the picture's snapshots, oldest first. A snapshot holds the document and its whole history as they were when it was taken: the edits done, and the edits undone that Redo makes again, which a new edit would drop. Each has its `id`, `name`, `age`, how many edits it holds as `edits_done` and `edits_undone`, whether Studio took it itself (`automatic`), and whether the picture is at it now (`current`).",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_take_snapshot",
+            "description": "Takes a snapshot of the document and its history as they are now, wherever Undo has gone back to. `name` names it; without one it is \"Snapshot 1\", \"Snapshot 2\" and so on. Take one before trying something, so the picture can go back to here whatever is edited or undone after. Answers as studio_snapshots does, with the new snapshot's id as `taken`.",
+            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" } }), &[]),
+        },
+        {
+            "name": "studio_restore_snapshot",
+            "description": "Goes back to the snapshot `snapshot` (an id from studio_snapshots): the document and the history become what they were when it was taken. What is open now is kept first, as a snapshot Studio takes itself, unless a snapshot already holds exactly that. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" } }), &["snapshot"]),
+        },
+        {
+            "name": "studio_rename_snapshot",
+            "description": "Names the snapshot `snapshot` (an id from studio_snapshots) `name`. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" }, "name": { "type": "string" } }), &["snapshot", "name"]),
+        },
+        {
+            "name": "studio_delete_snapshot",
+            "description": "Deletes the snapshot `snapshot` (an id from studio_snapshots). It cannot be brought back. The document and its history stay as they are. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" } }), &["snapshot"]),
         },
         {
             "name": "studio_add_tool",
@@ -569,6 +609,27 @@ impl Server {
             }
             "studio_undo" => forward(self.instance(arguments)?, "undo", json!({})),
             "studio_redo" => forward(self.instance(arguments)?, "redo", json!({})),
+            "studio_snapshots" => forward(self.instance(arguments)?, "snapshots", json!({})),
+            "studio_take_snapshot" => forward(
+                self.instance(arguments)?,
+                "take_snapshot",
+                json!({ "name": arguments["name"] }),
+            ),
+            "studio_restore_snapshot" => forward(
+                self.instance(arguments)?,
+                "restore_snapshot",
+                json!({ "snapshot": arguments["snapshot"] }),
+            ),
+            "studio_rename_snapshot" => forward(
+                self.instance(arguments)?,
+                "rename_snapshot",
+                json!({ "snapshot": arguments["snapshot"], "name": arguments["name"] }),
+            ),
+            "studio_delete_snapshot" => forward(
+                self.instance(arguments)?,
+                "delete_snapshot",
+                json!({ "snapshot": arguments["snapshot"] }),
+            ),
             "studio_add_tool" => forward(
                 self.instance(arguments)?,
                 "add_tool",
@@ -873,6 +934,7 @@ impl Server {
         if !store.is_file() {
             return Err(format!("no store at {}", store.display()));
         }
+        let output = open_output(arguments)?;
         let document = arguments["document"]
             .as_str()
             .map(PathBuf::from)
@@ -889,13 +951,7 @@ impl Server {
             document
         };
         let program = studio_program()?;
-        let log = control_dir().join(format!(
-            "studio-{}.log",
-            document
-                .file_stem()
-                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
-        ));
-        let log = std::fs::File::create(&log).map_err(|error| error.to_string())?;
+        let log = open_log(&control_dir(), &document)?;
         let mut command = Command::new(&program);
         command
             .arg("--open")
@@ -903,7 +959,7 @@ impl Server {
             .arg("--document")
             .arg(&document)
             .arg("--output")
-            .arg(arguments["output"].as_str().unwrap_or("p3-extended"))
+            .arg(output)
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|error| error.to_string())?)
             .stderr(log);
@@ -970,6 +1026,35 @@ fn with_image(answer: Value) -> Result<Vec<Value>, String> {
 /// Sends a request and gives its answer as the call's text.
 fn forward(pid: u32, method: &str, params: Value) -> Result<Vec<Value>, String> {
     request(pid, method, params).map(|answer| vec![pretty(&answer)])
+}
+
+fn open_output(arguments: &Value) -> Result<&str, String> {
+    let output = arguments["output"].as_str().unwrap_or(DEFAULT_OUTPUT);
+    if cfg!(windows) && !matches!(output, "" | "srgb8") {
+        return Err("The Windows canvas uses sRGB. Set output to srgb8 or leave it out.".into());
+    }
+    Ok(output)
+}
+
+/// Studio may never have run, so create the control directory before opening
+/// the log for the child. Its Windows permissions come from the parent folder.
+fn open_log(dir: &Path, document: &Path) -> Result<File, String> {
+    let mut builder = DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir).map_err(|error| {
+        format!(
+            "could not create control directory {}: {error}",
+            dir.display()
+        )
+    })?;
+    let stem = document.file_stem().unwrap_or_default().to_string_lossy();
+    let log = dir.join(format!("studio-{stem}.log"));
+    File::create(&log).map_err(|error| format!("could not create log {}: {error}", log.display()))
 }
 
 /// Where the Studio windows' sockets are.
@@ -1130,6 +1215,62 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| !text.is_empty()));
             assert_eq!(tool["inputSchema"]["type"], "object");
+        }
+    }
+
+    #[test]
+    fn open_log_creates_the_control_directory_on_first_launch() {
+        let temp = tempfile::tempdir().unwrap();
+        let control = temp.path().join("local/psf-studio");
+        assert!(!control.exists());
+
+        let mut log = open_log(&control, Path::new("M44 copy.json")).unwrap();
+        writeln!(log, "Studio started").unwrap();
+        drop(log);
+        assert_eq!(
+            std::fs::read_to_string(control.join("studio-M44 copy.log")).unwrap(),
+            "Studio started\n"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(control.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+
+        assert!(open_log(&control, Path::new("M45 copy.json")).is_ok());
+    }
+
+    #[test]
+    fn studio_open_uses_the_platform_output_default_and_honors_srgb() {
+        let expected = if cfg!(windows) {
+            "srgb8"
+        } else {
+            "p3-extended"
+        };
+        assert_eq!(open_output(&json!({})).unwrap(), expected);
+        assert_eq!(open_output(&json!({"output": "srgb8"})).unwrap(), "srgb8");
+        let tools = tools();
+        let open = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "studio_open")
+            .unwrap();
+        assert_eq!(
+            open["inputSchema"]["properties"]["output"]["default"],
+            expected
+        );
+    }
+
+    #[test]
+    fn studio_open_validates_extended_output_on_windows() {
+        for mode in ["p3-8", "p3-float", "p3-extended"] {
+            let arguments = json!({"output": mode});
+            if cfg!(windows) {
+                assert!(open_output(&arguments).is_err());
+            } else {
+                assert_eq!(open_output(&arguments).unwrap(), mode);
+            }
         }
     }
 

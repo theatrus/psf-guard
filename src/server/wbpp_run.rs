@@ -83,6 +83,10 @@ pub struct WbppRunProgress {
     /// leave them out when the calibration setting asks.
     #[serde(default)]
     pub uncalibrated_lights: usize,
+    /// Lights in the run with no flats, which WBPP calibrates without
+    /// flats ([`crate::commands::export::ExportPlan::without_flats`]).
+    #[serde(default)]
+    pub lights_without_flats: usize,
     /// The calibration settings that chose the frames and differ from the
     /// defaults, in words with who set them; empty when the defaults did.
     #[serde(default)]
@@ -1278,6 +1282,7 @@ struct PlanSummary {
     missing: usize,
     kept_out: usize,
     uncalibrated: usize,
+    without_flats: usize,
     calibration_settings: Vec<String>,
     flat_changes: Vec<String>,
     flat_warnings: usize,
@@ -1344,6 +1349,7 @@ async fn run(
             missing: plan.missing.len(),
             kept_out: plan.kept_out.len(),
             uncalibrated: plan.uncalibrated.len(),
+            without_flats: plan.without_flats.len(),
             calibration_settings: plan.calibration_settings.clone(),
             flat_changes: plan.flat_changes.clone(),
             flat_warnings: plan.flat_warnings().len(),
@@ -1360,6 +1366,7 @@ async fn run(
         progress.missing_files = plan_summary.missing;
         progress.kept_out_frames = plan_summary.kept_out;
         progress.uncalibrated_lights = plan_summary.uncalibrated;
+        progress.lights_without_flats = plan_summary.without_flats;
         progress.calibration_settings = plan_summary.calibration_settings;
         progress.flat_changes = plan_summary.flat_changes;
         progress.flat_warnings = plan_summary.flat_warnings;

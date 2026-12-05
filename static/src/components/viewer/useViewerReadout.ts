@@ -7,8 +7,14 @@ import { pixelAt, skyAt, useImagePointer, type Size, type ZoomView } from './ima
 interface ViewerReadoutInput {
   container: React.RefObject<HTMLElement | null>;
   view: ZoomView;
-  /** The bitmap on screen, as the zoom is calibrated against it. */
+  /** The bitmap on screen. */
   bitmap: Size | null;
+  /**
+   * Where the drawn part of the bitmap starts, in its pixels, when only
+   * part of it is drawn (a frame's optical area). The zoom is calibrated
+   * against that part.
+   */
+  origin?: { x: number; y: number } | null;
   /** The image's own grid when it is known before the file is read. */
   grid?: Size | null;
   /** The window route of the file behind the image; null when it has none. */
@@ -27,6 +33,7 @@ export function useViewerReadout({
   container,
   view,
   bitmap,
+  origin,
   grid,
   windowPath,
   solution,
@@ -38,8 +45,11 @@ export function useViewerReadout({
   const active = options.value || options.sky;
   const fileGrid = usePixelGrid(active ? windowPath : null);
   const imageGrid = fileGrid ?? grid ?? bitmap;
-  const pixel = active && pointer.position && bitmap && imageGrid
-    ? pixelAt(pointer.position, bitmap, imageGrid)
+  const position = pointer.position && origin
+    ? { x: pointer.position.x + origin.x, y: pointer.position.y + origin.y }
+    : pointer.position;
+  const pixel = active && position && bitmap && imageGrid
+    ? pixelAt(position, bitmap, imageGrid)
     : null;
   const probe = usePixelProbe(options.value ? windowPath : null, pixel);
   const sky = options.sky && pixel && imageGrid ? skyAt(solution, pixel, imageGrid) : null;

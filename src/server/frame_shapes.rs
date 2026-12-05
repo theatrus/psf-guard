@@ -29,10 +29,43 @@ const RETRY_AFTER: Duration = Duration::from_secs(600);
 const CANDIDATES_PER_SETUP: usize = 3;
 
 /// A frame's size in pixels, as its header's `NAXIS1` and `NAXIS2`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct FrameSize {
     pub width: u32,
     pub height: u32,
+    /// The part of the frame the viewer draws, in the frame's pixels, when
+    /// its rig hides the overscan; absent to draw the whole frame. Filled
+    /// for each response from the settings in force ([`Self::for_viewer`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<crate::calibration::overscan::SensorRegion>,
+    /// The camera and binning the header records, which pick the rig's
+    /// overscan setting.
+    #[serde(skip)]
+    camera: Option<String>,
+    #[serde(skip)]
+    binning: (i64, i64),
+}
+
+impl FrameSize {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            ..Self::default()
+        }
+    }
+
+    /// This size with [`Self::visible`] set from the overscan settings in
+    /// force.
+    pub fn for_viewer(mut self) -> Self {
+        self.visible = crate::calibration::overscan::viewer_area(
+            self.camera.as_deref(),
+            self.width,
+            self.height,
+            self.binning,
+        );
+        self
+    }
 }
 
 /// What sets a frame's size: the profile's camera, its binning and its ROI.
@@ -58,7 +91,7 @@ impl SetupKey {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Entry {
     Known(FrameSize),
     /// A read is under way.
@@ -76,7 +109,7 @@ pub struct FrameShapes {
 impl FrameShapes {
     fn known(&self, key: &SetupKey) -> Option<FrameSize> {
         match self.entries.get(key) {
-            Some(Entry::Known(size)) => Some(*size),
+            Some(Entry::Known(size)) => Some(size.clone()),
             _ => None,
         }
     }
@@ -116,17 +149,30 @@ pub fn read_frame_size(path: &Path) -> Option<FrameSize> {
     let headers = seiza_image_io::read_header(path)
         .map(|header| header.cards)
         .ok()?;
-    let axis = |key: &str| -> Option<u32> {
+    let card = |key: &str| {
         headers
             .iter()
-            .find(|(name, _)| name == key)
-            .and_then(|(_, value)| value.as_i64())
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value)
+    };
+    let axis = |key: &str| -> Option<u32> {
+        card(key)
+            .and_then(|value| value.as_i64())
             .and_then(|value| u32::try_from(value).ok())
             .filter(|value| *value > 0)
     };
+    let binning = |keys: [&str; 2]| keys.iter().find_map(|key| card(key)?.as_f64());
+    let binning_x = binning(["XBINNING", "CCDXBIN"]).map_or(1, |value| value as i64);
+    let binning_y = binning(["YBINNING", "CCDYBIN"]).map_or(binning_x, |value| value as i64);
     Some(FrameSize {
         width: axis("NAXIS1")?,
         height: axis("NAXIS2")?,
+        visible: None,
+        camera: card("INSTRUME")
+            .and_then(|value| value.as_str())
+            .map(|camera| camera.trim().to_string())
+            .filter(|camera| !camera.is_empty()),
+        binning: (binning_x, binning_y),
     })
 }
 
@@ -232,11 +278,8 @@ mod tests {
         shapes.settle(key.clone(), None, start);
         assert!(!shapes.claim(&key, start + Duration::from_secs(5)));
         assert!(shapes.claim(&key, start + RETRY_AFTER));
-        let size = FrameSize {
-            width: 4144,
-            height: 2822,
-        };
-        shapes.settle(key.clone(), Some(size), start);
+        let size = FrameSize::new(4144, 2822);
+        shapes.settle(key.clone(), Some(size.clone()), start);
         assert_eq!(shapes.known(&key), Some(size));
         assert!(!shapes.claim(&key, start + RETRY_AFTER * 2));
     }
@@ -259,6 +302,56 @@ mod tests {
         bytes.resize(2880, b' ');
         bytes.resize(2880 * 2, 0);
         std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn a_frame_whose_rig_hides_overscan_shows_its_optical_area() {
+        use crate::calibration::overscan::{self, OverscanLevel, RigOverscan, SensorRegion};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("light.fits");
+        seiza_stacking::write_processed_image_fits_f32(
+            &path,
+            &seiza_stacking::LinearImage::new(12, 8, 1, vec![0.0; 96]).unwrap(),
+            &[
+                (
+                    "INSTRUME".to_string(),
+                    seiza_fits::HeaderValue::String("QHY600M".into()),
+                ),
+                ("XBINNING".to_string(), seiza_fits::HeaderValue::Integer(1)),
+            ],
+            &[],
+        )
+        .unwrap();
+        let size = read_frame_size(&path).unwrap();
+        assert_eq!((size.width, size.height), (12, 8));
+        assert_eq!(size.clone().for_viewer().visible, None);
+        let optical = SensorRegion {
+            x: 2,
+            y: 0,
+            width: 10,
+            height: 8,
+        };
+        overscan::set_test_settings(Some(std::collections::BTreeMap::from([(
+            "rig".to_string(),
+            RigOverscan {
+                name: None,
+                camera: Some("QHY600M".into()),
+                width: 12,
+                height: 8,
+                binning_x: 1,
+                binning_y: 1,
+                image: optical,
+                bias: Vec::new(),
+                level: OverscanLevel::Frame,
+                hide_in_viewer: true,
+            },
+        )])));
+        let shown = size.for_viewer();
+        overscan::set_test_settings(None);
+        assert_eq!(shown.visible, Some(optical));
+        let json = serde_json::to_value(&shown).unwrap();
+        assert_eq!(json["visible"]["x"], 2);
+        assert!(json.get("camera").is_none());
     }
 
     #[tokio::test]
@@ -289,8 +382,8 @@ mod tests {
         assert_eq!(
             sizes.get(&key),
             Some(&FrameSize {
-                width: 4,
-                height: 3
+                binning: (1, 1),
+                ..FrameSize::new(4, 3)
             })
         );
         // The second list reads nothing.
@@ -298,8 +391,8 @@ mod tests {
         assert_eq!(
             again.get(&key),
             Some(&FrameSize {
-                width: 4,
-                height: 3
+                binning: (1, 1),
+                ..FrameSize::new(4, 3)
             })
         );
         assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);

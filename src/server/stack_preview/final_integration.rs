@@ -43,6 +43,9 @@ pub(super) fn integrate(
     let mut options = batch_options(cancel, replay_weights(method.weighting, &admitted)?, gpu);
     options.mosaic_panels = replay_panels(group, method.normalization, &admitted)?;
     let gpu = options.gpu;
+    // Trimmed as the live pass trimmed them, or the recorded mappings would
+    // place them wrong.
+    let overscan = group.overscan.as_ref();
     let load = |index: usize| {
         let (source_index, record) = admitted[index];
         let source = &group.frames[source_index];
@@ -52,8 +55,11 @@ pub(super) fn integrate(
                 source.image_id
             )));
         }
-        let frame = crate::image_io::open_linear_frame(&source.path)
+        let mut frame = crate::image_io::open_linear_frame(&source.path)
             .map_err(|error| seiza_stacking::Error::Stack(error.to_string()))?;
+        if let Some(overscan) = overscan {
+            frame.apply_overscan(overscan)?;
+        }
         let mapping = record.decision.registered_mapping.as_ref().ok_or_else(|| {
             seiza_stacking::Error::Stack("An admitted frame has no registered mapping".into())
         })?;
@@ -537,6 +543,7 @@ mod tests {
                 mosaic: false,
                 mosaic_panels: Vec::new(),
                 flat_star_masking: false,
+                overscan: None,
                 index: 0,
                 calibration: crate::calibration::CalibrationMode::Off,
                 frames,
