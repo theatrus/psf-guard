@@ -135,11 +135,34 @@ written to a partial file and renamed. If the file is lost, the next check
 records the goals again without sending, and may repeat one bad-frames
 alert for frames still failing.
 
+## Chatstronomy
+
+A `chatstronomy` destination posts through the Chatstronomy Hub, which
+already posts each N.I.N.A. rig's updates in Discord. PSF Guard pairs with
+the Hub as a `psf_guard` device: `POST /api/settings/alerts/pair` sends the
+one-time code to the Hub's `/v1/devices/pair` with an installation UUID, and
+stores the returned credential in the destination's `pairing` in the
+registry. The pairing is never sent to the browser: `GET` lists only the
+paired destination ids, and `PUT` keeps the stored pairing for a destination
+with the same id, kind and Hub address, ignoring any the browser sends.
+Pairing needs the destination saved first, so the stored pairing always
+belongs to a stored destination.
+
+Each alert goes to the Hub's `/v1/devices/alerts` with the credential, the
+installation ID and the N.I.N.A. profile of the rig: the newest bad frame's
+`acquiredimage.profileId`, or the project's `profileId` for a goal. The Hub
+posts in the channels of the owner's telescope paired from that profile, in
+the servers PSF Guard is attached to, and otherwise in PSF Guard's own
+channels. The alert's ID is a UUID v5 of its content, so an unchanged alert
+sent again posts once. A bad-frames alert carries the newest frame's cached
+screen preview as a JPEG of at most 512 KiB; the job never renders one. The
+Hub's side is described in Chatstronomy's `docs/DEVICE_PROTOCOL.md`.
+
 ## Access
 
 Only an editor reads or changes the alerts settings, because a destination's
 URL or token lets anyone who holds it post to that channel: `requires_write`
-treats every method on `/settings/alerts` as a write. A viewer does not see
+treats every method on `/settings/alerts`, including `/pair`, as a write. A viewer does not see
 the page. The server sends messages only to the destinations an editor
 entered, and the **Send test** result shows only whether the destination
 accepted the message and its HTTP status, never the body of the reply.

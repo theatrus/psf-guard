@@ -10,6 +10,8 @@ import type {
 import UnsavedMark from './UnsavedMark';
 import './AlertSettings.css';
 
+const HUB = 'https://hub.chatstronomy.com';
+
 const KINDS: { kind: AlertDestinationKind; label: string; placeholder: string; help: string }[] = [
   {
     kind: 'ntfy',
@@ -34,6 +36,12 @@ const KINDS: { kind: AlertDestinationKind; label: string; placeholder: string; h
     label: 'Webhook',
     placeholder: 'https://example.net/psf-guard',
     help: 'PSF Guard posts JSON with the event, title, message, database, target, filter, link and time.',
+  },
+  {
+    kind: 'chatstronomy',
+    label: 'Chatstronomy',
+    placeholder: HUB,
+    help: 'The Chatstronomy Hub posts each alert in the Discord channels of the telescope that took the frames. Alerts about other rigs go to the channels you pick for PSF Guard on the Hub.',
   },
 ];
 
@@ -63,6 +71,8 @@ export default function AlertSettings() {
   // Null shows the server's settings; an edit keeps the form until Save.
   const [draft, setDraft] = useState<Settings | null>(null);
   const [tests, setTests] = useState<Record<string, string>>({});
+  const [codes, setCodes] = useState<Record<string, string>>({});
+  const [pairings, setPairings] = useState<Record<string, string>>({});
 
   const save = useMutation({
     mutationFn: (settings: Settings) => apiClient.updateAlertSettings(settings),
@@ -81,6 +91,19 @@ export default function AlertSettings() {
       setTests((all) => ({ ...all, [destination.id]: `Not sent: ${(error as Error).message}` })),
   });
 
+  const pair = useMutation({
+    mutationFn: ({ id, code }: { id: string; code: string }) =>
+      apiClient.pairAlertDestination(id, code.trim()),
+    onMutate: ({ id }) => setPairings((all) => ({ ...all, [id]: 'Pairing…' })),
+    onSuccess: (updated, { id }) => {
+      queryClient.setQueryData(['alert-settings'], updated);
+      setCodes((all) => ({ ...all, [id]: '' }));
+      setPairings((all) => ({ ...all, [id]: 'Paired. Send test to check where alerts appear.' }));
+    },
+    onError: (error, { id }) =>
+      setPairings((all) => ({ ...all, [id]: `Not paired: ${(error as Error).message}` })),
+  });
+
   if (loaded.isLoading) return null;
   if (loaded.isError) {
     return (
@@ -90,7 +113,7 @@ export default function AlertSettings() {
       </div>
     );
   }
-  const { settings: saved, can_save, min_bad_frames, max_bad_frames } = loaded.data!;
+  const { settings: saved, can_save, min_bad_frames, max_bad_frames, paired } = loaded.data!;
   const settings = draft ?? saved;
   const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   const edit = (change: (current: Settings) => Settings) => setDraft(change(settings));
@@ -210,6 +233,15 @@ export default function AlertSettings() {
         {settings.destinations.map((destination) => {
           const kind = kindOf(destination.kind);
           const result = tests[destination.id];
+          const hub = destination.kind === 'chatstronomy';
+          // A pairing belongs to the saved destination and its Hub address.
+          const savedOne = saved.destinations.find((entry) => entry.id === destination.id);
+          const savedAsShown =
+            savedOne !== undefined &&
+            savedOne.kind === destination.kind &&
+            savedOne.url.trim() === destination.url.trim();
+          const isPaired = hub && savedAsShown && paired.includes(destination.id);
+          const code = codes[destination.id] ?? '';
           return (
             <section
               key={destination.id}
@@ -241,11 +273,14 @@ export default function AlertSettings() {
                   <span>Service</span>
                   <select
                     value={destination.kind}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const next = event.target.value as AlertDestinationKind;
                       editDestination(destination.id, {
-                        kind: event.target.value as AlertDestinationKind,
-                      })
-                    }
+                        kind: next,
+                        // Most people use the public Hub.
+                        ...(next === 'chatstronomy' && !destination.url.trim() ? { url: HUB } : {}),
+                      });
+                    }}
                   >
                     {KINDS.map((entry) => (
                       <option key={entry.kind} value={entry.kind}>
@@ -266,6 +301,49 @@ export default function AlertSettings() {
                     onChange={(event) => editDestination(destination.id, { url: event.target.value })}
                   />
                 </label>
+                {hub && (
+                  <div className="alert-field alert-field-wide alert-pairing">
+                    <span className="alert-pairing-state" role="status">
+                      {isPaired ? 'Paired with the Hub.' : 'Not paired.'}
+                    </span>
+                    <label className="alert-field">
+                      <span>
+                        Pairing code
+                        <small>
+                          {savedAsShown
+                            ? 'On the Hub, open Observatory devices, add PSF Guard, attach it to the servers where your telescopes post, and choose Pair PSF Guard. A code works once, for one hour.'
+                            : 'Save the destination, then pair it with a code from the Hub.'}
+                        </small>
+                      </span>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={code}
+                        placeholder="csdp_…"
+                        disabled={!savedAsShown}
+                        onChange={(event) =>
+                          setCodes((all) => ({ ...all, [destination.id]: event.target.value }))
+                        }
+                      />
+                    </label>
+                    <div className="settings-actions">
+                      <button
+                        type="button"
+                        className="header-button"
+                        disabled={!savedAsShown || !code.trim() || pair.isPending}
+                        onClick={() => pair.mutate({ id: destination.id, code })}
+                      >
+                        {isPaired ? 'Pair again' : 'Pair'}
+                      </button>
+                      {pairings[destination.id] && (
+                        <span className="alert-test-result" role="status">
+                          {pairings[destination.id]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {takesToken(destination.kind) && (
                   <label className="alert-field alert-field-wide">
                     <span>
@@ -290,7 +368,7 @@ export default function AlertSettings() {
                 <button
                   type="button"
                   className="header-button"
-                  disabled={!destination.url.trim() || test.isPending}
+                  disabled={!destination.url.trim() || test.isPending || (hub && !isPaired)}
                   onClick={() => test.mutate({ destination, address })}
                 >
                   Send test

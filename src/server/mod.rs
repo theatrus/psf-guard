@@ -970,6 +970,10 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             axum::routing::post(alerts::routes::send_test_alert),
         )
         .route(
+            "/settings/alerts/pair",
+            axum::routing::post(alerts::routes::pair_alert_destination),
+        )
+        .route(
             "/settings/export",
             get(export_settings::get_export_settings).put(export_settings::update_export_settings),
         )

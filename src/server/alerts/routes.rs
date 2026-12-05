@@ -1,6 +1,8 @@
-//! `/api/settings/alerts`: read and save the alerts settings, and send a
-//! test message. Only an editor may use them, even to read: a destination's
-//! address or token lets whoever holds it post to that channel.
+//! `/api/settings/alerts`: read and save the alerts settings, send a test
+//! message, and pair a Chatstronomy destination. Only an editor may use them,
+//! even to read: a destination's address or token lets whoever holds it post
+//! to that channel. A Chatstronomy pairing's credential never leaves the
+//! server.
 
 use std::sync::Arc;
 
@@ -21,32 +23,46 @@ pub struct AlertSettingsResponse {
     pub can_save: bool,
     pub min_bad_frames: u32,
     pub max_bad_frames: u32,
+    /// The ids of the Chatstronomy destinations paired with their Hub.
+    pub paired: Vec<String>,
 }
 
-fn response(settings: AlertSettings, can_save: bool) -> AlertSettingsResponse {
+pub(super) fn response(mut settings: AlertSettings, can_save: bool) -> AlertSettingsResponse {
+    let mut paired = Vec::new();
+    for destination in &mut settings.destinations {
+        if destination.pairing.take().is_some() {
+            paired.push(destination.id.clone());
+        }
+    }
     AlertSettingsResponse {
         settings,
         can_save,
         min_bad_frames: MIN_BAD_FRAMES,
         max_bad_frames: MAX_BAD_FRAMES,
+        paired,
     }
+}
+
+/// The saved alerts settings, pairings included.
+fn stored(state: &AppState) -> Result<AlertSettings, AppError> {
+    let path = require_registry_path(state)?;
+    Ok(DbRegistry::load_or_init(&path)
+        .map_err(|error| AppError::InternalError(error.to_string()))?
+        .alerts
+        .unwrap_or_default())
 }
 
 /// `GET /api/settings/alerts`
 pub async fn get_alert_settings(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ApiResponse<AlertSettingsResponse>>, AppError> {
-    let Ok(path) = require_registry_path(&state) else {
+    if require_registry_path(&state).is_err() {
         return Ok(Json(ApiResponse::success(response(
             super::current(),
             false,
         ))));
-    };
-    let stored = DbRegistry::load_or_init(&path)
-        .map_err(|error| AppError::InternalError(error.to_string()))?
-        .alerts
-        .unwrap_or_default();
-    Ok(Json(ApiResponse::success(response(stored, true))))
+    }
+    Ok(Json(ApiResponse::success(response(stored(&state)?, true))))
 }
 
 /// `PUT /api/settings/alerts`: save the settings. Each database's regular
@@ -55,8 +71,11 @@ pub async fn update_alert_settings(
     State(state): State<Arc<AppState>>,
     Json(request): Json<AlertSettings>,
 ) -> Result<Json<ApiResponse<AlertSettingsResponse>>, AppError> {
-    let settings = request.checked().map_err(AppError::BadRequest)?;
+    let mut settings = request.checked().map_err(AppError::BadRequest)?;
     let saved = update_registry(&state, |registry| {
+        // The browser never holds a pairing: keep each one the registry has
+        // for the same destination and Hub.
+        settings.keep_pairings(registry.alerts.as_ref());
         // Absent means every alert off: store nothing for that, so the
         // registry stays clean for older builds.
         registry.alerts = (settings != AlertSettings::default()).then(|| settings.clone());
@@ -71,6 +90,67 @@ pub async fn update_alert_settings(
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PairAlertRequest {
+    /// A saved Chatstronomy destination.
+    pub destination_id: String,
+    /// The one-time code from the Hub, `csdp_…`.
+    pub code: String,
+}
+
+/// `POST /api/settings/alerts/pair`: pair a saved Chatstronomy destination
+/// with its Hub, and keep the credential the Hub returns.
+pub async fn pair_alert_destination(
+    State(state): State<Arc<AppState>>,
+    Json(request): Json<PairAlertRequest>,
+) -> Result<Json<ApiResponse<AlertSettingsResponse>>, AppError> {
+    let saved = stored(&state)?;
+    let Some(destination) = saved
+        .destinations
+        .iter()
+        .find(|destination| destination.id == request.destination_id)
+        .filter(|destination| destination.kind == super::DestinationKind::Chatstronomy)
+        .cloned()
+    else {
+        return Err(AppError::BadRequest(
+            "Save the Chatstronomy destination, then pair it.".into(),
+        ));
+    };
+    // A PSF Guard keeps its installation ID when it pairs again.
+    let installation_id = destination
+        .pairing
+        .as_ref()
+        .map(|pairing| pairing.installation_id)
+        .unwrap_or_else(uuid::Uuid::new_v4);
+    let pairing = super::chatstronomy::pair(
+        &deliver::client(),
+        &destination,
+        &request.code,
+        installation_id,
+    )
+    .await
+    .map_err(|error| AppError::BadRequest(format!("{}: {error}", destination.name)))?;
+    let saved = update_registry(&state, |registry| {
+        let mut settings = registry.alerts.clone().unwrap_or_default();
+        let Some(entry) = settings.destinations.iter_mut().find(|entry| {
+            entry.id == destination.id
+                && entry.kind == destination.kind
+                && entry.url == destination.url
+        }) else {
+            return Err(AppError::Conflict(
+                "The destination changed while it was being paired. Pair it again.".into(),
+            ));
+        };
+        entry.pairing = Some(pairing);
+        registry.alerts = Some(settings.clone());
+        super::configure(registry.alerts.as_ref());
+        Ok(settings)
+    })
+    .await?;
+    tracing::info!(destination = %destination.name, "🔗 Alerts destination paired with its Chatstronomy Hub");
+    Ok(Json(ApiResponse::success(response(saved, true))))
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TestAlertRequest {
     /// The destination as the form shows it, saved or not.
     pub destination: Destination,
@@ -81,18 +161,24 @@ pub struct TestAlertRequest {
 /// `POST /api/settings/alerts/test`: send a test message to one
 /// destination, and say whether it accepted it.
 pub async fn send_test_alert(
+    State(state): State<Arc<AppState>>,
     Json(request): Json<TestAlertRequest>,
 ) -> Result<Json<ApiResponse<deliver::Delivery>>, AppError> {
-    let checked = AlertSettings {
+    let mut checked = AlertSettings {
         destinations: vec![request.destination],
         server_address: request.server_address,
         ..AlertSettings::default()
     }
     .checked()
     .map_err(AppError::BadRequest)?;
+    // A Chatstronomy test uses the saved pairing for the same Hub.
+    let saved = stored(&state).ok().or_else(|| Some(super::current()));
+    checked.keep_pairings(saved.as_ref());
     let destination = &checked.destinations[0];
     let alert = Alert {
         key: super::AlertKey::Test,
+        profile_id: None,
+        preview: None,
         event: "test",
         title: "PSF Guard test message".into(),
         message: format!(

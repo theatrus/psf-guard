@@ -12,6 +12,7 @@
 //! and writes only its own memory of what it sent, in the database's cache
 //! folder.
 
+mod chatstronomy;
 mod deliver;
 pub mod routes;
 
@@ -90,6 +91,11 @@ pub struct Destination {
     pub token: Option<String>,
     #[serde(default = "on")]
     pub on: bool,
+    /// A Chatstronomy destination's pairing with the Hub. Kept in the
+    /// registry; never sent to the browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub pairing: Option<chatstronomy::Pairing>,
 }
 
 fn on() -> bool {
@@ -103,6 +109,8 @@ pub enum DestinationKind {
     Discord,
     Slack,
     Webhook,
+    /// The Chatstronomy Hub, which posts in a telescope's Discord channels.
+    Chatstronomy,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -134,6 +142,30 @@ pub struct GoalReached {
 }
 
 impl AlertSettings {
+    /// Drop any pairing these settings carry, and keep each one `stored`
+    /// has for the same destination, kind and Hub address. A destination
+    /// moved to another Hub must pair again.
+    pub(crate) fn keep_pairings(&mut self, stored: Option<&AlertSettings>) {
+        for destination in &mut self.destinations {
+            destination.pairing = stored
+                .into_iter()
+                .flat_map(|stored| &stored.destinations)
+                .find(|old| {
+                    old.id == destination.id
+                        && old.kind == destination.kind
+                        && old.url == destination.url
+                })
+                .and_then(|old| old.pairing.clone());
+        }
+    }
+
+    /// Whether a destination of `kind` is on.
+    fn sends_to(&self, kind: DestinationKind) -> bool {
+        self.destinations
+            .iter()
+            .any(|destination| destination.on && destination.kind == kind)
+    }
+
     /// Whether any alert can be sent: an alert is on and a destination is.
     pub fn any_on(&self) -> bool {
         (self.frames_turning_bad.on || self.goal_reached.on)
@@ -163,7 +195,7 @@ impl AlertSettings {
                 .token
                 .take()
                 .map(|token| token.trim().to_owned())
-                .filter(|token| !token.is_empty());
+                .filter(|token| !token.is_empty() && destination.kind.takes_token());
             if destination.name.is_empty() {
                 destination.name = destination.kind.label().to_owned();
             }
@@ -188,7 +220,15 @@ impl DestinationKind {
             Self::Discord => "Discord",
             Self::Slack => "Slack",
             Self::Webhook => "Webhook",
+            Self::Chatstronomy => "Chatstronomy",
         }
+    }
+
+    /// Whether an access token entered for this kind is sent. Discord and
+    /// Slack webhook addresses are their own secret; Chatstronomy uses its
+    /// pairing.
+    fn takes_token(self) -> bool {
+        matches!(self, Self::Ntfy | Self::Webhook)
     }
 }
 
@@ -204,6 +244,13 @@ impl Destination {
                 "a {} webhook address starts with https://",
                 self.kind.label()
             ));
+        }
+        // A Hub on this computer, for trying one out, may use http://.
+        if self.kind == DestinationKind::Chatstronomy
+            && url.scheme() != "https"
+            && !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        {
+            return Err("a Chatstronomy Hub address starts with https://".into());
         }
         Ok(url)
     }
@@ -431,6 +478,13 @@ pub(crate) enum AlertKey {
 pub struct Alert {
     #[serde(skip)]
     pub(crate) key: AlertKey,
+    /// The N.I.N.A. profile of the rig the alert is about: Chatstronomy
+    /// posts in the channels of the telescope paired from it.
+    #[serde(skip)]
+    pub(crate) profile_id: Option<String>,
+    /// A cached preview of the newest bad frame, for Chatstronomy.
+    #[serde(skip)]
+    pub(crate) preview: Option<PathBuf>,
     /// `frames_turning_bad`, `goal_reached` or `test`.
     pub event: &'static str,
     pub title: String,
@@ -648,7 +702,11 @@ fn check_frames(
             frames
                 .entry((image.target_id, image.filter_name.clone()))
                 .or_default()
-                .push(Frame { captured, reason });
+                .push(Frame {
+                    captured,
+                    reason,
+                    image_id: image.id,
+                });
         }
         for ((target_id, filter), mut frames) in frames {
             frames.sort_by_key(|frame| std::cmp::Reverse(frame.captured));
@@ -680,7 +738,7 @@ fn check_frames(
                 },
             );
             let (project_name, target_name) = names.get(&target_id).cloned().unwrap_or_default();
-            alerts.push(bad_frames_alert(
+            let mut alert = bad_frames_alert(
                 ctx,
                 settings,
                 (project_id, &project_name),
@@ -688,7 +746,16 @@ fn check_frames(
                 &filter,
                 &streak,
                 now,
-            ));
+            );
+            let newest = images
+                .iter()
+                .map(|(image, _, _)| image)
+                .find(|image| image.id == streak.newest_image_id);
+            alert.profile_id = newest.and_then(|image| image.profile_id.clone());
+            if settings.sends_to(DestinationKind::Chatstronomy) {
+                alert.preview = newest.and_then(|image| chatstronomy::cached_preview(ctx, image));
+            }
+            alerts.push(alert);
         }
     }
     Ok(alerts)
@@ -698,6 +765,7 @@ struct Frame {
     captured: i64,
     /// Why the frame is bad; `None` when it passes.
     reason: Option<String>,
+    image_id: i32,
 }
 
 /// A rejected frame's reason, as Target Scheduler or a person wrote it.
@@ -713,6 +781,7 @@ fn rejected_reason(reject_reason: Option<&str>) -> String {
 struct Streak {
     count: usize,
     newest: i64,
+    newest_image_id: i32,
     oldest: i64,
     /// The reason most of the frames share.
     reason: String,
@@ -742,6 +811,7 @@ fn bad_streak(newest_first: &[Frame], needed: usize) -> Option<Streak> {
     Some(Streak {
         count: run.len(),
         newest: run.first()?.captured,
+        newest_image_id: run.first()?.image_id,
         oldest: run.last()?.captured,
         reason,
     })
@@ -811,6 +881,8 @@ fn bad_frames_alert(
     };
     Alert {
         key: AlertKey::BadFrames(bad_frames_key(target_id, filter)),
+        profile_id: None,
+        preview: None,
         event: "frames_turning_bad",
         title: format!("{target_name}: {filter} frames are failing"),
         message: format!(
@@ -838,6 +910,8 @@ struct TargetGoal {
     target_name: String,
     project_id: i32,
     project_name: String,
+    /// The project's N.I.N.A. profile.
+    profile_id: Option<String>,
     /// (filter, desired, accepted) of each plan that asks for frames.
     plans: Vec<(String, i32, i32)>,
 }
@@ -867,7 +941,7 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
     };
     let mut statement = conn.prepare(&format!(
         "SELECT t.Id, t.name, p.Id, p.name, COALESCE(et.filtername, ''), ep.desired,
-                COALESCE(ep.accepted, 0)
+                COALESCE(ep.accepted, 0), p.profileId
          FROM exposureplan ep
          JOIN target t ON ep.targetid = t.Id
          JOIN project p ON t.projectId = p.Id
@@ -884,11 +958,21 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
             row.get::<_, String>(4)?,
             row.get::<_, i32>(5)?,
             row.get::<_, i32>(6)?,
+            row.get::<_, Option<String>>(7)?,
         ))
     })?;
     let mut targets: Vec<TargetGoal> = Vec::new();
     for row in rows {
-        let (target_id, target_name, project_id, project_name, filter, desired, accepted) = row?;
+        let (
+            target_id,
+            target_name,
+            project_id,
+            project_name,
+            filter,
+            desired,
+            accepted,
+            profile_id,
+        ) = row?;
         match targets.last_mut() {
             Some(target) if target.target_id == target_id => {
                 target.plans.push((filter, desired, accepted));
@@ -898,6 +982,7 @@ fn target_goals(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<TargetGoal>
                 target_name,
                 project_id,
                 project_name,
+                profile_id,
                 plans: vec![(filter, desired, accepted)],
             }),
         }
@@ -956,6 +1041,8 @@ fn goal_alert(
         .join(", ");
     Alert {
         key: AlertKey::Goal(target.target_id),
+        profile_id: target.profile_id.clone(),
+        preview: None,
         event: "goal_reached",
         title: format!("{}: goal reached", target.target_name),
         message: format!(

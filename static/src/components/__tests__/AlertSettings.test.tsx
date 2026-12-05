@@ -24,11 +24,12 @@ const off: Settings = {
 };
 
 const ok = <T,>(data: T) => ({ success: true, data, error: null });
-const loaded = (settings: Settings, can_save = true): AlertSettingsResponse => ({
+const loaded = (settings: Settings, can_save = true, paired: string[] = []): AlertSettingsResponse => ({
   settings,
   can_save,
   min_bad_frames: 2,
   max_bad_frames: 20,
+  paired,
 });
 
 describe('AlertSettings', () => {
@@ -109,6 +110,65 @@ describe('AlertSettings', () => {
       await within(destination).findByText('Not sent: Discord answered 404 Not Found.')
     ).toBeInTheDocument();
     expect(tested).toEqual({ destination: settings.destinations[0], server_address: null });
+  });
+
+  it('pairs a saved Chatstronomy destination with a code from the Hub', async () => {
+    const hub: Settings = {
+      ...off,
+      frames_turning_bad: { on: true, frames: 3 },
+      destinations: [
+        { id: 'h1', name: 'Observatory Discord', kind: 'chatstronomy', url: 'https://hub.chatstronomy.com', on: true },
+      ],
+    };
+    let paired: unknown = null;
+    server.use(
+      http.get('/api/settings/alerts', () => HttpResponse.json(ok(loaded(hub)))),
+      http.post('/api/settings/alerts/pair', async ({ request }) => {
+        paired = await request.json();
+        return HttpResponse.json(ok(loaded(hub, true, ['h1'])));
+      })
+    );
+    render(<AlertSettings />, { wrapper: wrapper() });
+
+    const destination = await screen.findByRole('region', { name: 'Observatory Discord destination' });
+    expect(within(destination).getByText('Not paired.')).toBeInTheDocument();
+    // The Hub posts with its pairing, so a test waits for one, and the Hub
+    // takes no access token.
+    expect(within(destination).getByRole('button', { name: 'Send test' })).toBeDisabled();
+    expect(within(destination).queryByLabelText(/Access token/)).not.toBeInTheDocument();
+    const pairButton = within(destination).getByRole('button', { name: 'Pair' });
+    expect(pairButton).toBeDisabled();
+    fireEvent.change(within(destination).getByRole('textbox', { name: /Pairing code/ }), {
+      target: { value: ' csdp_abc ' },
+    });
+    fireEvent.click(pairButton);
+
+    expect(await within(destination).findByText('Paired with the Hub.')).toBeInTheDocument();
+    expect(paired).toEqual({ destination_id: 'h1', code: 'csdp_abc' });
+    expect(within(destination).getByRole('button', { name: 'Send test' })).toBeEnabled();
+    expect(within(destination).getByRole('button', { name: 'Pair again' })).toBeDisabled();
+  });
+
+  it('asks to save a new Chatstronomy destination before pairing it', async () => {
+    server.use(http.get('/api/settings/alerts', () => HttpResponse.json(ok(loaded(off)))));
+    render(<AlertSettings />, { wrapper: wrapper() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add destination' }));
+    fireEvent.change(
+      within(screen.getByRole('region', { name: 'ntfy destination' })).getByRole('combobox', {
+        name: 'Service',
+      }),
+      { target: { value: 'chatstronomy' } }
+    );
+    const destination = screen.getByRole('region', { name: 'Chatstronomy destination' });
+    // The public Hub fills an empty address.
+    expect(within(destination).getByRole('textbox', { name: /Address/ })).toHaveValue(
+      'https://hub.chatstronomy.com'
+    );
+    expect(
+      within(destination).getByText('Save the destination, then pair it with a code from the Hub.')
+    ).toBeInTheDocument();
+    expect(within(destination).getByRole('textbox', { name: /Pairing code/ })).toBeDisabled();
   });
 
   it('explains a server that cannot save', async () => {

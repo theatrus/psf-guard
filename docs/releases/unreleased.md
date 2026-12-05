@@ -10,4 +10,6 @@
   a webhook when the newest frames of a target all fail screening, or when a
   target reaches its goal. Turn them on under **Settings → Exports &
   integrations → Alerts**, and click **Send test** to check a destination.
+  Pair a **Chatstronomy** destination with the Chatstronomy Hub, and each
+  alert posts in the Discord channels of the telescope that took the frames.
   See [Night alerts](../ALERTS.md).

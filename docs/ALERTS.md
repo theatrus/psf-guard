@@ -41,12 +41,14 @@ without sending to it. **Remove** deletes it when you save.
 | **Discord** | A channel webhook. In Discord, open the channel's settings, then **Integrations → Webhooks**. | None: the address is the secret. |
 | **Slack** | An incoming webhook of a Slack app in your workspace. | None: the address is the secret. |
 | **Webhook** | Any address that accepts a JSON `POST`, for your own automation. | Optional, sent as `Authorization: Bearer`. |
+| **Chatstronomy** | The Chatstronomy Hub, `https://hub.chatstronomy.com`. It posts each alert in the Discord channels of the telescope that took the frames. | None: pair the destination with a code from the Hub. See [Post alerts with Chatstronomy](#post-alerts-with-chatstronomy). |
 
 Anyone who knows an ntfy topic's name can read its messages. Choose a topic
 name that is hard to guess, or use a topic that requires a token.
 
-A local ntfy server may use `http://`. Discord and Slack addresses start with
-`https://`.
+A local ntfy server may use `http://`. Discord, Slack and Chatstronomy
+addresses start with `https://`. A Chatstronomy Hub on the same computer may
+use `http://localhost`.
 
 A webhook receives:
 
@@ -65,6 +67,50 @@ A webhook receives:
 
 `event` is `frames_turning_bad`, `goal_reached` or `test`. `target`, `filter`
 and `link` are left out when they do not apply.
+
+## Post alerts with Chatstronomy
+
+[Chatstronomy](https://github.com/theatrus/chatstronomy) posts N.I.N.A.
+updates in Discord. When your rigs are paired with the Chatstronomy Hub,
+PSF Guard's alerts appear in the same channels as each rig's other updates.
+
+Before you start, sign in to the Hub and pair your rigs from N.I.N.A., as
+Chatstronomy's guide describes.
+
+1. On the Hub, open **Observatory devices**. Under **PSF Guard**, enter a
+   name and click **Add PSF Guard**.
+2. Attach PSF Guard to the servers where your telescopes post: choose a
+   server and click **Attach to server**.
+3. In PSF Guard, open **Settings → Exports & integrations → Alerts**. Click
+   **Add destination**, choose **Chatstronomy** as the **Service**, and
+   click **Save**. The **Address** is the public Hub unless you run your own.
+4. On the Hub, click **Pair PSF Guard…** and copy the pairing code. A code
+   works once, for one hour.
+5. In PSF Guard, paste the code into **Pairing code** and click **Pair**.
+   The destination shows **Paired with the Hub**.
+6. Click **Send test**. The test message appears in PSF Guard's own
+   channels, or, when PSF Guard has none, in every telescope channel an alert
+   could reach.
+
+Where an alert appears:
+
+- An alert about frames or a target goes to the telescope paired from the
+  same N.I.N.A. profile as the rig that took the frames, and posts in that
+  telescope's channels in the servers PSF Guard is attached to.
+- When no paired telescope matches, for example for a catalog built from
+  FITS folders, the alert posts in the channels you pick for PSF Guard under
+  **Discord delivery** on the Hub. With no channel picked, the Hub has
+  nowhere to post it, and **Send test** explains that.
+
+A bad-frames alert includes a picture of the newest bad frame when PSF Guard
+has already made its preview. PSF Guard does not render a preview for an
+alert.
+
+The Hub keeps the pairing until you click **Reset PSF Guard access** or
+delete PSF Guard on the Hub. PSF Guard keeps the credential in its registry
+and never shows it in the browser. To pair again, get a new code and click
+**Pair again**. Changing the destination's **Address** removes its pairing
+when you save.
 
 ## When PSF Guard sends a message
 
@@ -121,6 +167,11 @@ announce every target completed meanwhile.
   are on, and that you saved.
 - **Not sent: Discord answered 404 Not Found.** The webhook was deleted.
   Create a new one and paste its address.
+- **Not sent: the Hub no longer accepts this pairing.** PSF Guard's access
+  was reset on the Hub. Get a new code there and click **Pair again**.
+- **Not sent: the Hub found no channel for this alert.** Attach PSF Guard
+  to the server where the telescope posts, or pick a channel for PSF Guard
+  under **Discord delivery** on the Hub.
 - **The server cannot save alerts settings.** The Alerts page shows this for
   a server started without a registry file. Start it with one
   (`--registry`), as the desktop app does.

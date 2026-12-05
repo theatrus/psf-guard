@@ -57,3 +57,7 @@
   font-size: 0.85rem;
   color: var(--color-text-secondary);
 }
+
+.alert-settings .alert-pairing-state {
+  font-size: 0.88rem;
+}

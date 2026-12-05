@@ -1,7 +1,7 @@
 /** Settings › Alerts: where night alerts go and which are on
  *  (`src/server/alerts.rs`). */
 
-export type AlertDestinationKind = 'ntfy' | 'discord' | 'slack' | 'webhook';
+export type AlertDestinationKind = 'ntfy' | 'discord' | 'slack' | 'webhook' | 'chatstronomy';
 
 export interface AlertDestination {
   id: string;
@@ -27,6 +27,9 @@ export interface AlertSettingsResponse {
   can_save: boolean;
   min_bad_frames: number;
   max_bad_frames: number;
+  /** The ids of the Chatstronomy destinations paired with their Hub. The
+   *  credential itself stays on the server. */
+  paired: string[];
 }
 
 /** What happened when a test message went to one destination. */

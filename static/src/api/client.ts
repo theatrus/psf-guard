@@ -1893,6 +1893,20 @@ export const apiClient = {
     return data.data;
   },
 
+  /** Pair a saved Chatstronomy destination with a one-time code from its Hub. */
+  pairAlertDestination: async (
+    destinationId: string,
+    code: string
+  ): Promise<AlertSettingsResponse> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<AlertSettingsResponse>>(
+      '/settings/alerts/pair',
+      { destination_id: destinationId, code }
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to pair the destination');
+    return data.data;
+  },
+
   /** Settings › Backups: the schedule, the run under way, the archives. */
   getBackups: async (): Promise<BackupsOverview> => {
     const apiInstance = await getApi();

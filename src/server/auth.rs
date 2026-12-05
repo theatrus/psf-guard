@@ -1565,6 +1565,7 @@ mod tests {
         // channel: reading the alerts settings is an editor's too.
         assert!(requires_write(&Method::GET, "/settings/alerts", true));
         assert!(requires_write(&Method::POST, "/settings/alerts/test", true));
+        assert!(requires_write(&Method::POST, "/settings/alerts/pair", true));
         assert!(!requires_write(&Method::GET, "/settings/export", true));
         // Deleting a project, or allowing a deleted one back, is an
         // editor's, even for an account that may run calculations.

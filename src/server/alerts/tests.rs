@@ -8,6 +8,7 @@ fn destination(kind: DestinationKind, url: &str) -> Destination {
         url: format!(" {url} "),
         token: Some("  ".into()),
         on: true,
+        pairing: None,
     }
 }
 
@@ -108,6 +109,7 @@ fn frame(captured: i64, reason: Option<&str>) -> Frame {
     Frame {
         captured,
         reason: reason.map(str::to_owned),
+        image_id: captured as i32,
     }
 }
 
@@ -125,6 +127,7 @@ fn a_streak_is_the_run_of_bad_frames_at_the_head() {
         Some(Streak {
             count: 3,
             newest: 500,
+            newest_image_id: 500,
             oldest: 300,
             reason: "Likely clouds".into(),
         })
@@ -288,6 +291,8 @@ fn bad_frames_alert_once_per_streak() {
     assert_eq!(alerts.len(), 1);
     let alert = &alerts[0];
     assert_eq!(alert.event, "frames_turning_bad");
+    // Chatstronomy routes it to the rig that captured the newest frame.
+    assert_eq!(alert.profile_id.as_deref(), Some("p"));
     assert_eq!(alert.title, "M31: Ha frames are failing");
     assert_eq!(
         alert.message,
@@ -346,6 +351,7 @@ fn goal(target_id: i32, plans: &[(i32, i32)]) -> TargetGoal {
         target_name: format!("T{target_id}"),
         project_id: 1,
         project_name: "Autumn".into(),
+        profile_id: Some("p".into()),
         plans: plans
             .iter()
             .map(|(desired, accepted)| ("Ha".to_owned(), *desired, *accepted))
@@ -467,6 +473,7 @@ fn goals_are_read_from_the_exposure_plans() {
             target_name: "M31".into(),
             project_id: 1,
             project_name: "Autumn".into(),
+            profile_id: Some("p".into()),
             plans: vec![("Ha".into(), 20, 20)],
         }]
     );

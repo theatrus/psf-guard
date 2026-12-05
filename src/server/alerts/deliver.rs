@@ -1,11 +1,11 @@
-//! Sending an alert to its destinations: ntfy, Discord, Slack, or a webhook
-//! of a person's own.
+//! Sending an alert to its destinations: ntfy, Discord, Slack, a webhook of
+//! a person's own, or the Chatstronomy Hub.
 
 use std::time::Duration;
 
 use serde::Serialize;
 
-use super::{Alert, AlertSettings, Destination, DestinationKind};
+use super::{chatstronomy, Alert, AlertSettings, Destination, DestinationKind};
 
 /// How long one destination may take to accept a message.
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -25,7 +25,7 @@ pub struct Delivery {
     pub error: Option<String>,
 }
 
-fn client() -> reqwest::Client {
+pub(super) fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(TIMEOUT)
         .user_agent(concat!("psf-guard/", env!("CARGO_PKG_VERSION")))
@@ -40,10 +40,19 @@ pub(super) fn send_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery>
         return Vec::new();
     };
     let client = client();
+    // Only the Hub takes a picture; make it once, on this runner thread.
+    let jpeg = if settings.sends_to(DestinationKind::Chatstronomy) {
+        alert
+            .preview
+            .as_deref()
+            .and_then(chatstronomy::preview_jpeg)
+    } else {
+        None
+    };
     runtime.block_on(async {
         let mut deliveries = Vec::new();
         for destination in settings.destinations.iter().filter(|d| d.on) {
-            deliveries.push(send(&client, destination, alert).await);
+            deliveries.push(send(&client, destination, alert, jpeg.as_deref()).await);
         }
         deliveries
     })
@@ -52,10 +61,15 @@ pub(super) fn send_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery>
 /// Send `alert` to `destination`, whether or not it is on: the Send test
 /// button's message.
 pub async fn send_one(destination: &Destination, alert: &Alert) -> Delivery {
-    send(&client(), destination, alert).await
+    send(&client(), destination, alert, None).await
 }
 
-async fn send(client: &reqwest::Client, destination: &Destination, alert: &Alert) -> Delivery {
+async fn send(
+    client: &reqwest::Client,
+    destination: &Destination,
+    alert: &Alert,
+    jpeg: Option<&[u8]>,
+) -> Delivery {
     let failed = |error: String| Delivery {
         destination: destination.name.clone(),
         sent: false,
@@ -66,6 +80,9 @@ async fn send(client: &reqwest::Client, destination: &Destination, alert: &Alert
         Ok(url) => url,
         Err(error) => return failed(error),
     };
+    if destination.kind == DestinationKind::Chatstronomy {
+        return chatstronomy::send(client, destination, url, alert, jpeg).await;
+    }
     let request = request(client, destination, url, alert);
     match request.send().await {
         Ok(response) => {
@@ -78,13 +95,19 @@ async fn send(client: &reqwest::Client, destination: &Destination, alert: &Alert
                     .then(|| format!("{} answered {status}", destination.kind.label())),
             }
         }
-        Err(error) => failed(if error.is_timeout() {
-            format!("no answer within {} seconds", TIMEOUT.as_secs())
-        } else if error.is_connect() {
-            "could not connect".to_owned()
-        } else {
-            "the request failed".to_owned()
-        }),
+        Err(error) => failed(request_error(&error)),
+    }
+}
+
+/// Why a request got no answer, in a few words. Never the address, which
+/// may be a destination's secret.
+pub(super) fn request_error(error: &reqwest::Error) -> String {
+    if error.is_timeout() {
+        format!("no answer within {} seconds", TIMEOUT.as_secs())
+    } else if error.is_connect() {
+        "could not connect".to_owned()
+    } else {
+        "the request failed".to_owned()
     }
 }
 
@@ -123,6 +146,10 @@ fn request(
             "text": format!("*{}*\n{}{}", alert.title, alert.message, link_line(alert)),
         })),
         DestinationKind::Webhook => bearer(client.post(url).json(alert)),
+        // `send` posts to the Hub with the destination's pairing.
+        DestinationKind::Chatstronomy => {
+            client.post(url).json(&chatstronomy::hub_alert(alert, None))
+        }
     }
 }
 
@@ -172,6 +199,8 @@ mod tests {
     fn alert() -> Alert {
         Alert {
             key: super::super::AlertKey::Test,
+            profile_id: None,
+            preview: None,
             event: "frames_turning_bad",
             title: "M31: Ha frames are failing".into(),
             message: "The last 3 Ha frames failed screening.".into(),
@@ -191,6 +220,7 @@ mod tests {
             url: url.into(),
             token: Some("tk_secret".into()),
             on: true,
+            pairing: None,
         }
     }
 

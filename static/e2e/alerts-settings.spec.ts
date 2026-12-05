@@ -65,6 +65,43 @@ test('an editor turns on alerts, tests a destination and saves', async ({ page }
   ).toHaveValue(DESTINATION);
 });
 
+test('a Chatstronomy destination is saved, then paired with a code from the Hub', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // The page's own route stands in for the Hub, so nothing leaves this machine.
+  let paired: { destination_id: string; code: string } | null = null;
+  await page.route('**/api/settings/alerts/pair', async (route) => {
+    paired = route.request().postDataJSON();
+    const current = await (await page.request.get('/api/settings/alerts')).json();
+    await route.fulfill({
+      json: { ...current, data: { ...current.data, paired: [paired!.destination_id] } },
+    });
+  });
+  await page.goto('/');
+  await openSettings(page);
+  await selectSettingsSection(page, 'alerts');
+  await page.getByRole('button', { name: 'Add destination' }).click();
+  await page
+    .getByRole('region', { name: 'ntfy destination' })
+    .getByRole('combobox', { name: 'Service' })
+    .selectOption('chatstronomy');
+  const hub = page.getByRole('region', { name: 'Chatstronomy destination' });
+  await expect(hub.getByRole('textbox', { name: /^Address/ })).toHaveValue('https://hub.chatstronomy.com');
+  await expect(hub.getByText('Not paired.')).toBeVisible();
+  // A pairing belongs to a saved destination.
+  await expect(hub.getByRole('textbox', { name: /^Pairing code/ })).toBeDisabled();
+  await expect(hub.getByRole('button', { name: 'Send test' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await hub.getByRole('textbox', { name: /^Pairing code/ }).fill('csdp_e2e');
+  await hub.getByRole('button', { name: 'Pair', exact: true }).click();
+  await expect(hub.getByText('Paired with the Hub.')).toBeVisible();
+  await expect(hub.getByText('Paired. Send test to check where alerts appear.')).toBeVisible();
+  await expect(hub.getByRole('button', { name: 'Pair again' })).toBeVisible();
+  await expect(hub.getByRole('button', { name: 'Send test' })).toBeEnabled();
+  expect(paired!.code).toBe('csdp_e2e');
+});
+
 test('a refused address explains which destination and why', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
