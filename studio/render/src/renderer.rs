@@ -1021,7 +1021,11 @@ impl Renderer {
             .await
             .map_err(|error| format!("no GPU device: {error}"))?;
 
-        let compositor = GpuCompositor::new(&device, &queue, FINISHED_FORMAT);
+        let mut compositor = GpuCompositor::new(&device, &queue, FINISHED_FORMAT);
+        // The canvas redraws as a person edits, so what is smooth is worked
+        // out at a part of the drawn size: smoothed masks, and the wide
+        // windows of Tone and multiscale steps.
+        compositor.draw_coarsely(true);
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

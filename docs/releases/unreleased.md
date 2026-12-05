@@ -1653,3 +1653,10 @@
   seconds, down from 1.4. The stars of red, green and blue now appear
   together instead of one color after another, and the picture no longer
   goes soft while its tiles load again after a Star stretch change.
+- PSF Studio redraws faster a picture with smoothed masks, or with a Tone
+  and color step that uses Highlights, Shadows, Texture, Clarity or Dehaze,
+  a Multiscale HDR step or an HDR to SDR step. On a picture with two
+  smoothed masks, a frame at 1:1 went from 39 ms to 23 ms; one of those
+  steps now adds about 4 ms to a frame where it added 12. The canvas works
+  these out at a half or a quarter of its resolution where they are smooth
+  enough, so it can differ slightly from an export, which is unchanged.
