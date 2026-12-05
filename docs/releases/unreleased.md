@@ -1665,3 +1665,9 @@
 - PSF Studio's export dialog opens in the folder you last exported to.
   Before, exporting a picture opened in the picture's own folder inside
   Studio's data. The first time, it opens in your Pictures folder.
+- PSF Studio names a snapshot as you take it: type a name after **Take
+  snapshot**, or press Return to keep its number. **Rename** beside each
+  snapshot changes its name later.
+- The PSF Guard and PSF Studio disk images for macOS open on a window that
+  shows how to install: the app beside the Applications folder, with an
+  arrow and a line that says to drag one onto the other.

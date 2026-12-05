@@ -453,8 +453,9 @@ moment. Undo and Redo follow one line of edits: when you go back and make a
 new edit, the edits that were ahead are dropped. A snapshot keeps them.
 
 1. In the left pane, scroll to **Snapshots**, above **History**.
-2. Click **Take snapshot**. Studio names it **Snapshot 1**, **Snapshot 2**
-   and so on. You can take one wherever **History** stands, also after
+2. Click **Take snapshot**, type a name and press Return. Press Return
+   with nothing typed, or Esc, to keep the name Studio gives it:
+   **Snapshot 1**, **Snapshot 2** and so on. You can take one wherever **History** stands, also after
    going back: the snapshot then holds the edits you undid as well.
 3. To go back to a snapshot, click it. The picture and **History** become
    what they were when you took it, so you can still undo and redo from
@@ -464,7 +465,8 @@ Before Studio goes back to a snapshot, it keeps what is open as a snapshot
 of its own, named **Before “…”**, unless a snapshot already holds exactly
 that. Nothing is lost by going back.
 
-To delete a snapshot, click its **×** and then **Delete**. A deleted
+To rename a snapshot, click its **Rename**, change the name and press
+Return. To delete a snapshot, click its **×** and then **Delete**. A deleted
 snapshot cannot be brought back. A picture keeps up to 100 snapshots; one
 more replaces the oldest that Studio took itself.
 

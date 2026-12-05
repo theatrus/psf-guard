@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds PSF Studio's own disk image, `PSF Studio_<version>_aarch64.dmg`,
 # for a Mac whose PSF Guard runs on a server, or that has none: the same
-# PSF Studio.app that ships inside PSF Guard.app, with a link to
-# Applications.
+# PSF Studio.app that ships inside PSF Guard.app, beside a link to
+# Applications on a background that says to drag it there.
 #
 # Run scripts/package-macos.sh first: it builds and signs PSF Studio.app at
 # target/release/studio-bundle/PSF Studio.app, which this script reuses so
@@ -39,15 +39,6 @@ esac
 out="$PWD/target/release/studio-dmg"
 mkdir -p "$out"
 image="$out/PSF Studio_${version}_${arch}.dmg"
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-# ditto keeps the app's signature and its stapled ticket.
-ditto "$app" "$stage/PSF Studio.app"
-ln -s /Applications "$stage/Applications"
-rm -f "$image"
-hdiutil create -volname "PSF Studio" -srcfolder "$stage" -format UDZO -quiet "$image"
-if [ "$identity" != "-" ]; then
-    codesign --force --timestamp --sign "$identity" "$image" >&2
-fi
-hdiutil verify -quiet "$image"
-echo "$image"
+# The app beside a link to Applications, on a background that says to drag
+# one onto the other: scripts/macos-dmg/.
+bash scripts/macos-dmg/build-dmg.sh "$app" "$image" studio "$identity"
