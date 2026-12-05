@@ -146,6 +146,31 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance }), &[]),
         },
         {
+            "name": "studio_snapshots",
+            "description": "Lists the picture's snapshots, oldest first. A snapshot holds the document and its whole history as they were when it was taken: the edits done, and the edits undone that Redo makes again, which a new edit would drop. Each has its `id`, `name`, `age`, how many edits it holds as `edits_done` and `edits_undone`, whether Studio took it itself (`automatic`), and whether the picture is at it now (`current`).",
+            "inputSchema": object(json!({ "instance": instance }), &[]),
+        },
+        {
+            "name": "studio_take_snapshot",
+            "description": "Takes a snapshot of the document and its history as they are now, wherever Undo has gone back to. `name` names it; without one it is \"Snapshot 1\", \"Snapshot 2\" and so on. Take one before trying something, so the picture can go back to here whatever is edited or undone after. Answers as studio_snapshots does, with the new snapshot's id as `taken`.",
+            "inputSchema": object(json!({ "instance": instance, "name": { "type": "string" } }), &[]),
+        },
+        {
+            "name": "studio_restore_snapshot",
+            "description": "Goes back to the snapshot `snapshot` (an id from studio_snapshots): the document and the history become what they were when it was taken. What is open now is kept first, as a snapshot Studio takes itself, unless a snapshot already holds exactly that. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" } }), &["snapshot"]),
+        },
+        {
+            "name": "studio_rename_snapshot",
+            "description": "Names the snapshot `snapshot` (an id from studio_snapshots) `name`. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" }, "name": { "type": "string" } }), &["snapshot", "name"]),
+        },
+        {
+            "name": "studio_delete_snapshot",
+            "description": "Deletes the snapshot `snapshot` (an id from studio_snapshots). It cannot be brought back. The document and its history stay as they are. Answers as studio_snapshots does.",
+            "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" } }), &["snapshot"]),
+        },
+        {
             "name": "studio_add_tool",
             "description": "Adds a processing tool as a step of its own: `band` is an input, such as \"luminance\", or a color group, \"rgb\" or \"lines\"; `provider` is a tool key from studio-tools, such as \"bxt\", \"sharpen-model\", \"nxt\", \"noise-model\" or \"sxt\"; `parameters` its settings. It goes after the band's tools of an earlier kind, else before Background extraction. Returns the step's id. It takes effect when the tools run again (studio_run_tools).",
             "inputSchema": object(json!({
@@ -569,6 +594,27 @@ impl Server {
             }
             "studio_undo" => forward(self.instance(arguments)?, "undo", json!({})),
             "studio_redo" => forward(self.instance(arguments)?, "redo", json!({})),
+            "studio_snapshots" => forward(self.instance(arguments)?, "snapshots", json!({})),
+            "studio_take_snapshot" => forward(
+                self.instance(arguments)?,
+                "take_snapshot",
+                json!({ "name": arguments["name"] }),
+            ),
+            "studio_restore_snapshot" => forward(
+                self.instance(arguments)?,
+                "restore_snapshot",
+                json!({ "snapshot": arguments["snapshot"] }),
+            ),
+            "studio_rename_snapshot" => forward(
+                self.instance(arguments)?,
+                "rename_snapshot",
+                json!({ "snapshot": arguments["snapshot"], "name": arguments["name"] }),
+            ),
+            "studio_delete_snapshot" => forward(
+                self.instance(arguments)?,
+                "delete_snapshot",
+                json!({ "snapshot": arguments["snapshot"] }),
+            ),
             "studio_add_tool" => forward(
                 self.instance(arguments)?,
                 "add_tool",

@@ -1627,3 +1627,9 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio has snapshots. **Take snapshot**, under **Snapshots** in the
+  left pane, keeps the picture and its whole history, with the edits you
+  have undone. Click a snapshot to go back to it; Studio keeps what is open
+  as a snapshot first, so nothing is lost. Snapshots are kept beside the
+  picture and go with it to a PSF Guard server. An assistant can list, take,
+  restore, rename and delete them through the MCP server.
