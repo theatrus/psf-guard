@@ -69,11 +69,37 @@ the image in SDR sRGB. HDR export is available.
 
 ### Linux
 
-PSF Studio runs on Linux with X11 or Wayland and a Vulkan driver for your
-GPU. The canvas shows the picture in SDR sRGB, as on Windows; HDR export is
-available.
+PSF Studio runs on 64-bit Intel and AMD Linux with glibc 2.35 or later
+(Ubuntu 22.04, Debian 12, Fedora 36 and later). It needs X11 or Wayland and
+a Vulkan driver for your GPU. The canvas shows the picture in SDR sRGB, as
+on Windows; HDR export is available.
 
-Install the libraries GPUI's windows are built against. On Fedora:
+Each release has two downloads for Linux:
+
+- **`psf-studio-<version>-linux-x86_64.tar.gz`** installs Studio for your
+  account. Unpack it and run its `install.sh`:
+
+  ```bash
+  tar -xzf psf-studio-*-linux-x86_64.tar.gz
+  sh psf-studio-*-linux-x86_64/install.sh
+  ```
+
+  `install.sh` puts `psf-studio` and `psf-studio-mcp` in `~/.local/bin`,
+  adds **PSF Studio** to your applications menu, and registers it for the
+  `psf-studio://` links that **Open in PSF Studio** in PSF Guard uses. To
+  install for everyone, run it as root with `PREFIX=/usr/local`.
+- **`PSF-Studio-<version>-linux-x86_64.AppImage`** runs without installing.
+  Make it executable and start it. It needs FUSE, which most desktop
+  distributions include. The AppImage does not add **PSF Studio** to the
+  applications menu or register `psf-studio://` links; use the archive for
+  those, or an AppImage manager that adds AppImages to the menu.
+
+Server tokens are kept in `tokens.json` in Studio's settings folder, which
+only your account can read.
+
+#### Build from source
+
+Install the libraries Studio's windows are built against. On Fedora:
 
 ```bash
 sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libX11-devel libxcb-devel vulkan-loader-devel fontconfig-devel freetype-devel
@@ -85,28 +111,14 @@ On Debian or Ubuntu:
 sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev
 ```
 
-Then build the archive from the repository root, unpack it and install it:
+Then build the archive from the repository root:
 
 ```bash
 bash scripts/package-studio-linux.sh
-tar -xzf target/release/studio-linux/psf-studio-*-linux-*.tar.gz -C /tmp
-sh /tmp/psf-studio-*-linux-*/install.sh
 ```
 
-`install.sh` puts `psf-studio` and `psf-studio-mcp` in `~/.local/bin`, adds
-**PSF Studio** to your applications menu, and registers it for the
-`psf-studio://` links that **Open in PSF Studio** in PSF Guard uses. To
-install for everyone, run it as root with `PREFIX=/usr/local`. Server
-tokens are kept in `tokens.json` in Studio's settings folder, which only
-your account can read.
-
-When `appimagetool` is on your `PATH`, the script also builds
-`PSF-Studio-<version>-linux-<arch>.AppImage` in the same folder. The
-AppImage runs without installing: make it executable and start it. It needs
-FUSE, which most desktop distributions include. The AppImage does not add
-**PSF Studio** to the applications menu or register `psf-studio://` links;
-use `install.sh` for those, or an AppImage manager that adds AppImages to
-the menu.
+The script writes the archive to `target/release/studio-linux`. When
+`appimagetool` is on your `PATH`, it also writes the AppImage there.
 
 ### Use a second display
 

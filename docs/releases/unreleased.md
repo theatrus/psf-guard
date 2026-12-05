@@ -6,8 +6,8 @@
 
 ## Changes
 - PSF Studio runs on Linux, with X11 or Wayland and a Vulkan GPU driver.
-  `scripts/package-studio-linux.sh` builds an archive whose `install.sh`
-  adds Studio to the applications menu and registers it for **Open in PSF
-  Studio** links, and an AppImage that runs without installing. Start the
-  AppImage with `--mcp` to run its MCP server. See the PSF Studio guide's
-  Linux section.
+  The release has two downloads. The `.tar.gz` archive's `install.sh` adds
+  Studio to the applications menu and registers it for **Open in PSF
+  Studio** links. The AppImage runs without installing. Start the AppImage
+  with `--mcp` to run its MCP server. See the PSF Studio guide's Linux
+  section.
