@@ -10,52 +10,62 @@
 
 // The document model, shared with PSF Guard through `psf-studio-core`, so
 // the two programs read and write the same documents and stores.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_core::{image_steps, studio as studio_model};
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod bench;
 /// What the canvas draws, and the Seiza picture it becomes.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::canvas;
 /// The Color mixer and Color grading steps' settings.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::color_steps;
 /// Planes worked out from the whole image while a person edits.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod derived;
 /// The histogram of the finished picture.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod histogram;
 /// The White balance and Unsharp mask steps' settings.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::detail_steps;
 /// The Multiscale HDR and HDR to SDR steps' settings.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::multiscale_step;
 /// The output stretches of the combined picture.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::output_stretch;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod store_tiles;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod studio;
 /// The Tone curve step's settings, and what its editor does to them.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::tone_curve_step;
 /// The Tone and color step's settings.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use psf_studio_scene::tone_step;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn main() {
     let mut arguments = std::env::args().skip(1).peekable();
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if arguments
         .peek()
         .is_some_and(|argument| argument == "--open-link")
     {
         open_windows_link(arguments.skip(1));
+        return;
+    }
+    // A Linux desktop starts Studio with the link alone, as its .desktop
+    // file's `%u`.
+    #[cfg(target_os = "linux")]
+    if arguments
+        .peek()
+        .is_some_and(|argument| argument.starts_with("psf-studio://"))
+    {
+        open_windows_link(arguments);
         return;
     }
     let mut options = studio::Options::default();
@@ -113,13 +123,13 @@ fn main() {
 }
 
 /// The protocol handler accepts exactly one link. It never reads Studio's CLI flags.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn protocol_link(mut args: impl Iterator<Item = String>) -> Option<String> {
     let link = args.next()?;
     (link.starts_with("psf-studio://") && args.next().is_none()).then_some(link)
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn open_windows_link(args: impl Iterator<Item = String>) {
     let Some(link) = protocol_link(args) else {
         eprintln!("Expected one psf-studio:// link after --open-link.");
@@ -129,10 +139,11 @@ fn open_windows_link(args: impl Iterator<Item = String>) {
     studio::run(studio::Options::default());
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::protocol_link;
 
+    #[cfg(windows)]
     #[test]
     fn windows_executable_embeds_the_icon_used_by_gpui() {
         use windows_sys::Win32::{
@@ -159,8 +170,8 @@ mod tests {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn main() {
-    eprintln!("PSF Studio runs on macOS and Windows.");
+    eprintln!("PSF Studio runs on macOS, Windows and Linux.");
     std::process::exit(1);
 }

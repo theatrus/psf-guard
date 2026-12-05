@@ -1,0 +1,17 @@
+#!/bin/sh
+# Starts PSF Studio from its AppImage. `--mcp` as the first argument starts
+# the MCP server instead.
+here=$(dirname "$(readlink -f "$0")")
+if [ "$1" = "--mcp" ]; then
+    shift
+    # The AppImage's files are only mounted while the program it started is
+    # running. A Studio window started from this mount would lose its files
+    # when the MCP server exits, so the server starts each window from the
+    # AppImage itself, which mounts it again.
+    if [ -n "$APPIMAGE" ] && [ -z "$PSF_STUDIO_BIN" ]; then
+        PSF_STUDIO_BIN=$APPIMAGE
+        export PSF_STUDIO_BIN
+    fi
+    exec "$here/usr/bin/psf-studio-mcp" "$@"
+fi
+exec "$here/usr/bin/psf-studio" "$@"

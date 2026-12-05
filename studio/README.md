@@ -67,6 +67,59 @@ Use Ctrl+Z to undo and Ctrl+Y to redo. Drag to pan, or scroll the mouse
 wheel to zoom. Hold Ctrl to zoom with a trackpad. The Windows canvas displays
 the image in SDR sRGB. HDR export is available.
 
+### Linux
+
+PSF Studio runs on 64-bit Intel and AMD Linux with glibc 2.35 or later
+(Ubuntu 22.04, Debian 12, Fedora 36 and later). It needs X11 or Wayland and
+a Vulkan driver for your GPU. The canvas shows the picture in SDR sRGB, as
+on Windows; HDR export is available.
+
+Each release has two downloads for Linux:
+
+- **`psf-studio-<version>-linux-x86_64.tar.gz`** installs Studio for your
+  account. Unpack it and run its `install.sh`:
+
+  ```bash
+  tar -xzf psf-studio-*-linux-x86_64.tar.gz
+  sh psf-studio-*-linux-x86_64/install.sh
+  ```
+
+  `install.sh` puts `psf-studio` and `psf-studio-mcp` in `~/.local/bin`,
+  adds **PSF Studio** to your applications menu, and registers it for the
+  `psf-studio://` links that **Open in PSF Studio** in PSF Guard uses. To
+  install for everyone, run it as root with `PREFIX=/usr/local`.
+- **`PSF-Studio-<version>-linux-x86_64.AppImage`** runs without installing.
+  Make it executable and start it. It needs FUSE, which most desktop
+  distributions include. The AppImage does not add **PSF Studio** to the
+  applications menu or register `psf-studio://` links; use the archive for
+  those, or an AppImage manager that adds AppImages to the menu.
+
+Server tokens are kept in `tokens.json` in Studio's settings folder, which
+only your account can read.
+
+#### Build from source
+
+Install the libraries Studio's windows are built against. On Fedora:
+
+```bash
+sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libX11-devel libxcb-devel vulkan-loader-devel fontconfig-devel freetype-devel
+```
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+```
+
+Then build the archive from the repository root:
+
+```bash
+bash scripts/package-studio-linux.sh
+```
+
+The script writes the archive to `target/release/studio-linux`. When
+`appimagetool` is on your `PATH`, it also writes the AppImage there.
+
 ### Use a second display
 
 On macOS or Windows, open a picture and click **Second window** in the top bar
@@ -697,6 +750,11 @@ temporary folder, and both PSF Guard installers include the MCP server.
 Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
 folder PSF Guard is installed in, beside `psf-studio.exe`. When your assistant
 opens a picture with `studio_open`, the Windows canvas uses sRGB.
+
+On Linux, register `~/.local/bin/psf-studio-mcp` after running `install.sh`.
+With the AppImage, register the AppImage's full path with the argument
+`--mcp`. The MCP server then opens each picture from the AppImage. The Linux
+canvas uses sRGB, as on Windows.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or
