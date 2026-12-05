@@ -43,7 +43,9 @@ jobs:
 
   linux:
     name: Test PSF Studio on Linux
-    runs-on: ubuntu-24.04
+    # The release builds PSF Studio for Linux on Ubuntu 22.04, so its programs
+    # run on systems with glibc 2.35 or later. Test on the same release.
+    runs-on: ubuntu-22.04
     defaults:
       run:
         working-directory: studio
@@ -73,12 +75,19 @@ jobs:
         echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     - name: Build the Linux archive and AppImage
       working-directory: .
-      # The runner has no FUSE, so appimagetool unpacks itself and runs.
+      # The runner has no FUSE, so appimagetool, and the check of the
+      # AppImage's MCP server, unpack the AppImage and run it from there.
       env:
         APPIMAGE_EXTRACT_AND_RUN: 1
       run: |
         bash scripts/package-studio-linux.sh
-        test -x target/release/studio-linux/PSF-Studio-*-linux-x86_64.AppImage
+        appimage=$(find target/release/studio-linux -maxdepth 1 -name "PSF-Studio-*.AppImage" -print -quit)
+        test -x "$appimage"
+        "$appimage" --mcp <<'MCP' | jq -es 'any(.[]; .id == 2 and any(.result.tools[]; .name == "studio_list"))'
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci-check","version":"1"}}}
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
+        MCP
     - name: Upload the Linux archive and AppImage
       uses: actions/upload-artifact@v7
       with:
