@@ -3375,6 +3375,8 @@ mod editor;
 mod exact_resolve;
 #[path = "export.rs"]
 mod export;
+#[path = "export_folder.rs"]
+mod export_folder;
 #[path = "eyedropper.rs"]
 mod eyedropper;
 #[path = "file_layers.rs"]

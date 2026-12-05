@@ -92,11 +92,9 @@ impl Studio {
             self.tell_export(&reason);
             return;
         }
-        let store = self.store_path().map(Path::to_path_buf);
-        let directory = store
-            .as_deref()
-            .and_then(Path::parent)
-            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        // The folder a person last exported to, not the picture's own in
+        // Studio's data folder.
+        let directory = super::export_folder::folder(super::export_folder::Export::Picture);
         let format = self.export_format();
         let name = if place == Place::Final {
             format!("{}.{format}", self.document.name)
@@ -119,6 +117,7 @@ impl Studio {
                 return;
             };
             let path = with_format(path, format);
+            super::export_folder::remember(&path);
             let _ = this.update(cx, |this, cx| {
                 if let Err(reason) = this.start_export_of(path, None, place) {
                     this.tell_export(&reason);

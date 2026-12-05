@@ -313,21 +313,20 @@ impl Studio {
             self.say(&reason);
             return;
         }
-        let Some(store) = self.store_path().map(Path::to_path_buf) else {
+        if self.store_path().is_none() {
             self.say("Open a picture first: a workspace is a picture as one file.");
             return;
-        };
-        // Beside a person's files, not in Studio's own folder.
-        let directory = dirs::document_dir()
-            .or_else(dirs::home_dir)
-            .or_else(|| store.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| PathBuf::from("."));
+        }
+        // The folder a person last exported to, or beside their files:
+        // not in Studio's own folder.
+        let directory = super::export_folder::folder(super::export_folder::Export::Workspace);
         let name = workspace_name(&self.document.name);
         let picked = cx.prompt_for_new_path(&directory, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picked.await else {
                 return;
             };
+            super::export_folder::remember(&path);
             let _ = this.update(cx, |this, cx| {
                 if let Err(reason) = this.export_workspace(path) {
                     this.say(&reason);

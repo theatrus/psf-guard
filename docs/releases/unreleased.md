@@ -1627,3 +1627,6 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio's export dialog opens in the folder you last exported to.
+  Before, exporting a picture opened in the picture's own folder inside
+  Studio's data. The first time, it opens in your Pictures folder.
