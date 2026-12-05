@@ -1644,3 +1644,6 @@
   file. A workspace file that holds snapshots cannot be imported by an
   earlier PSF Studio; one without snapshots still can. An assistant can
   list, take, restore, rename and delete them through the MCP server.
+- PSF Studio no longer rebuilds the picture twice a second while a mask
+  is selected. Before, selecting a mask after viewing the picture kept
+  Studio and the GPU working until you selected another row.
