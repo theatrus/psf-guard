@@ -10,6 +10,12 @@ import type {
   BackupSettings,
   BackupsOverview,
 } from './backupTypes';
+import type {
+  AlertDelivery,
+  AlertDestination,
+  AlertSettings,
+  AlertSettingsResponse,
+} from './alertTypes';
 import { getServerUrl } from '../utils/tauri';
 import type { NightMarkEdit, NightMarks, NightMarkScope, NightOverride, NightOverridesNight, NightPlans, NightPlansRequest, TsChanges } from './nightPlanTypes';
 import type { OverlaySolution } from '@seiza/astro-overlay';
@@ -1852,6 +1858,38 @@ export const apiClient = {
     const apiInstance = await getApi();
     const { data } = await apiInstance.put<ApiResponse<ExportSettings>>('/settings/export', update);
     if (!data.data) throw new Error(data.error || 'Failed to update export settings');
+    return data.data;
+  },
+
+  /** Settings › Alerts. Only an editor may read them. */
+  getAlertSettings: async (): Promise<AlertSettingsResponse> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<AlertSettingsResponse>>('/settings/alerts');
+    if (!data.data) throw new Error(data.error || 'Failed to get alerts settings');
+    return data.data;
+  },
+
+  updateAlertSettings: async (settings: AlertSettings): Promise<AlertSettingsResponse> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<AlertSettingsResponse>>(
+      '/settings/alerts',
+      settings
+    );
+    if (!data.data) throw new Error(data.error || 'Failed to save alerts settings');
+    return data.data;
+  },
+
+  /** Send a test message to one destination, saved or not. */
+  sendTestAlert: async (
+    destination: AlertDestination,
+    serverAddress: string | null
+  ): Promise<AlertDelivery> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.post<ApiResponse<AlertDelivery>>('/settings/alerts/test', {
+      destination,
+      server_address: serverAddress,
+    });
+    if (!data.data) throw new Error(data.error || 'Failed to send the test message');
     return data.data;
   },
 

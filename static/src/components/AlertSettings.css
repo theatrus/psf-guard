@@ -1,0 +1,59 @@
+/* Settings › Alerts. The theme draws the fields (index.css); this sets
+   their size and arranges each destination's fields in a grid. */
+.alert-settings .alert-destination {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--color-border-secondary);
+}
+
+.alert-settings .alert-destination:first-of-type {
+  padding-top: 0.25rem;
+}
+
+.alert-settings .alert-destination-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.6rem 0.9rem;
+}
+
+.alert-settings .alert-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.alert-settings .alert-field > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.alert-settings .alert-field small {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.alert-settings .alert-field-wide {
+  grid-column: 1 / -1;
+}
+
+.alert-settings .alert-field input,
+.alert-settings .alert-field select,
+.alert-settings .alert-frames input {
+  box-sizing: border-box;
+  min-height: 2.1rem;
+  padding: 0.35rem 0.55rem;
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.alert-settings .alert-frames input {
+  width: 5rem;
+}
+
+.alert-settings .alert-test-result {
+  align-self: center;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
