@@ -1662,3 +1662,6 @@
   enough, so it can differ slightly from an export, which is unchanged.
 - PSF Studio lists the adjustments to add in groups: Tone, Color, HDR and
   More. The web page's list of steps to add is in the same order.
+- PSF Studio's export dialog opens in the folder you last exported to.
+  Before, exporting a picture opened in the picture's own folder inside
+  Studio's data. The first time, it opens in your Pictures folder.

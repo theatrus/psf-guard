@@ -392,6 +392,10 @@ exported from Studio is in the working space.
 2. Choose a name and a format. Studio renders the document from its store
    at full resolution and writes the file.
 
+The save dialog opens in the folder you last exported to, for a picture and
+for a workspace file alike. The first time, it opens in your Pictures
+folder for a picture and in your Documents folder for a workspace.
+
 To share a picture, choose **JPEG**. A picture that is not HDR is written
 as an 8-bit JPEG. A PNG or a JPEG is written in Display P3 with its color
 profile; to use sRGB or Rec. 2020, open **Settings** and choose it under
