@@ -191,6 +191,16 @@ pub fn computer_name() -> String {
         .unwrap_or_else(|| "a Windows PC".into())
 }
 
+#[cfg(target_os = "linux")]
+pub fn computer_name() -> String {
+    std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "a Linux computer".into())
+}
+
 /// This computer's name, read once and sent with each save.
 pub fn this_computer() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -208,6 +218,10 @@ pub fn kept_token(address: &str) -> Option<String> {
     #[cfg(windows)]
     {
         windows_credentials::read(address)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_tokens::read(address)
     }
 }
 
@@ -228,6 +242,11 @@ pub fn keep_token(address: &str, token: &str) -> Result<(), String> {
             format!("Could not save the token in Windows Credential Manager: {error}")
         })
     }
+    #[cfg(target_os = "linux")]
+    {
+        linux_tokens::write(address, token)
+            .map_err(|error| format!("The token could not be kept: {error}"))
+    }
 }
 
 /// Removes a server token from the OS credential store, if present.
@@ -238,6 +257,63 @@ pub fn forget_token(address: &str) {
     }
     #[cfg(windows)]
     windows_credentials::delete(address);
+    #[cfg(target_os = "linux")]
+    linux_tokens::delete(address);
+}
+
+/// Server tokens on Linux, in `tokens.json` in Studio's settings folder,
+/// which only this user can read: there is no credential store every
+/// Linux desktop has.
+#[cfg(target_os = "linux")]
+mod linux_tokens {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    fn path() -> std::path::PathBuf {
+        super::settings_folder().join("tokens.json")
+    }
+
+    fn all() -> BTreeMap<String, String> {
+        std::fs::read_to_string(path())
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(tokens: &BTreeMap<String, String>) -> std::io::Result<()> {
+        let path = path();
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let partial = path.with_extension("json.partial");
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&partial)?;
+        file.write_all(serde_json::to_string_pretty(tokens)?.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&partial, &path)
+    }
+
+    pub fn read(address: &str) -> Option<String> {
+        all().remove(address)
+    }
+
+    pub fn write(address: &str, token: &str) -> std::io::Result<()> {
+        let mut tokens = all();
+        tokens.insert(address.to_string(), token.to_string());
+        save(&tokens)
+    }
+
+    pub fn delete(address: &str) {
+        let mut tokens = all();
+        if tokens.remove(address).is_some() {
+            let _ = save(&tokens);
+        }
+    }
 }
 
 #[cfg(windows)]

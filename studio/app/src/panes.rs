@@ -1986,7 +1986,7 @@ impl Render for Studio {
 
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let bitmap = super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
         // A typed value being placed takes one try for each drawing.
         if self.follow_slider_search() {
