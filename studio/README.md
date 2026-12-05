@@ -67,6 +67,39 @@ Use Ctrl+Z to undo and Ctrl+Y to redo. Drag to pan, or scroll the mouse
 wheel to zoom. Hold Ctrl to zoom with a trackpad. The Windows canvas displays
 the image in SDR sRGB. HDR export is available.
 
+### Linux
+
+PSF Studio runs on Linux with X11 or Wayland and a Vulkan driver for your
+GPU. The canvas shows the picture in SDR sRGB, as on Windows; HDR export is
+available.
+
+Install the libraries GPUI's windows are built against. On Fedora:
+
+```bash
+sudo dnf install libxkbcommon-devel libxkbcommon-x11-devel wayland-devel libX11-devel libxcb-devel vulkan-loader-devel fontconfig-devel freetype-devel
+```
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+```
+
+Then build the archive from the repository root, unpack it and install it:
+
+```bash
+bash scripts/package-studio-linux.sh
+tar -xzf target/release/studio-linux/psf-studio-*-linux-*.tar.gz -C /tmp
+sh /tmp/psf-studio-*-linux-*/install.sh
+```
+
+`install.sh` puts `psf-studio` and `psf-studio-mcp` in `~/.local/bin`, adds
+**PSF Studio** to your applications menu, and registers it for the
+`psf-studio://` links that **Open in PSF Studio** in PSF Guard uses. To
+install for everyone, run it as root with `PREFIX=/usr/local`. Server
+tokens are kept in `tokens.json` in Studio's settings folder, which only
+your account can read.
+
 ### Use a second display
 
 On macOS or Windows, open a picture and click **Second window** in the top bar

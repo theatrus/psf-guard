@@ -40,3 +40,30 @@ jobs:
       run: cargo clippy --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp --all-targets -- -D warnings
     - name: Test Studio
       run: cargo test --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp
+
+  linux:
+    name: Test PSF Studio on Linux
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install the libraries GPUI's Linux windows build against
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev
+    - name: Install the Studio toolchain
+      run: rustup show active-toolchain
+    - name: Lint Studio
+      run: cargo clippy --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp --all-targets -- -D warnings
+    - name: Test Studio
+      run: cargo test --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp
+    - name: Build the Linux archive
+      working-directory: .
+      run: bash scripts/package-studio-linux.sh
+    - name: Upload the Linux archive
+      uses: actions/upload-artifact@v7
+      with:
+        name: psf-studio-linux-x86_64
+        path: target/release/studio-linux/*.tar.gz
