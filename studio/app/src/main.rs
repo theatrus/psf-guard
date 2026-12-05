@@ -58,6 +58,16 @@ fn main() {
         open_windows_link(arguments.skip(1));
         return;
     }
+    // A Linux desktop starts Studio with the link alone, as its .desktop
+    // file's `%u`.
+    #[cfg(target_os = "linux")]
+    if arguments
+        .peek()
+        .is_some_and(|argument| argument.starts_with("psf-studio://"))
+    {
+        open_windows_link(arguments);
+        return;
+    }
     let mut options = studio::Options::default();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
