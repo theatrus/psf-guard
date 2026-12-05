@@ -285,6 +285,31 @@ impl History {
         true
     }
 
+    /// The history a file holds, with the document it leads to: what a
+    /// snapshot goes back to. `None` for a file that is not a history.
+    pub(super) fn of_file(file: &[u8]) -> Option<Self> {
+        use std::io::Read;
+        let mut text = Vec::new();
+        flate2::read::GzDecoder::new(file)
+            .read_to_end(&mut text)
+            .ok()?;
+        let kept = serde_json::from_slice::<Kept>(&text).ok()?;
+        let mut history = Self::default();
+        history.reset(kept.current);
+        history.restore_file(file).then_some(history)
+    }
+
+    /// The document as it is now.
+    pub(super) fn current(&self) -> &str {
+        &self.current
+    }
+
+    /// Counts this history as one change after `before`, which it takes
+    /// the place of, so its file is written again.
+    pub(super) fn follow(&mut self, before: &Self) {
+        self.changes = before.changes + 1;
+    }
+
     pub(super) fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -350,12 +375,12 @@ impl Studio {
         self.history_kept = self.history.changes();
     }
 
-    /// Whether the document as it is now, or as an edit to undo or redo
-    /// has it, contains `text`, such as a kept file's SHA-256. An edit not
-    /// recorded yet is recorded first.
+    /// Whether the document as it is now, as an edit to undo or redo has
+    /// it, or as a snapshot holds it, contains `text`, such as a kept
+    /// file's SHA-256. An edit not recorded yet is recorded first.
     pub(super) fn history_mentions(&mut self, text: &str) -> bool {
         self.note_edit();
-        self.history.mentions(text)
+        self.history.mentions(text) || self.snapshots.mentions(text)
     }
 
     /// Whether Redo, or else Undo, has an edit to act on.
@@ -432,6 +457,12 @@ impl Studio {
             return;
         };
         self.restore(&text);
+    }
+
+    /// Makes the document what `text` holds, as going back to a snapshot
+    /// does once the history is the snapshot's.
+    pub(super) fn restore_document(&mut self, text: &str) {
+        self.restore(text);
     }
 
     fn restore(&mut self, text: &str) {

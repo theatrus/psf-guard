@@ -69,6 +69,8 @@ pub fn quit_after_saving(cx: &mut gpui::App) {
 }
 /// The role of a revision's file that holds the picture's history.
 const HISTORY_ROLE: &str = "history";
+/// The role of the picture's snapshots among a revision's files.
+const SNAPSHOTS_ROLE: &str = "snapshots";
 /// How long to wait before trying an unreachable server again.
 const RETRY: Duration = Duration::from_secs(30);
 /// How often a save also sends a new preview for the document list. The
@@ -500,26 +502,41 @@ fn send(
     };
     let mut files = Vec::new();
     // The picture's history goes with it, so Undo and the History panel
-    // reach back through the same edits on another computer.
-    let history = super::history::history_file(document_path);
-    if let Ok(bytes) = std::fs::read(&history) {
+    // reach back through the same edits on another computer, and so do
+    // its snapshots.
+    let beside = [
+        (
+            super::history::history_file(document_path),
+            HISTORY_ROLE,
+            "history.gz",
+        ),
+        (
+            super::snapshots::snapshots_file(document_path),
+            SNAPSHOTS_ROLE,
+            "snapshots.json",
+        ),
+    ];
+    for (path, role, name) in beside {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
         use sha2::{Digest, Sha256};
         let sha: String = Sha256::digest(&bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
         // Sent from a copy, so the file being written again meanwhile
-        // does not send bytes that are not the ones named. A history that
+        // does not send bytes that are not the ones named. A file that
         // cannot be sent does not hold up the picture's save.
-        let sending = history.with_extension("gz.sending");
+        let sending = path.with_extension("sending");
         let sent = std::fs::write(&sending, &bytes).is_ok()
             && client.upload_file(&link.database, &sha, &sending).is_ok();
         let _ = std::fs::remove_file(&sending);
         if sent {
             files.push(FileUse {
-                role: HISTORY_ROLE.to_string(),
+                role: role.to_string(),
                 sha256: sha,
-                name: Some("history.gz".to_string()),
+                name: Some(name.to_string()),
             });
         }
     }
@@ -696,6 +713,12 @@ pub fn localize(
         let local = super::history::history_file(document_path);
         // A history that cannot be fetched costs Undo its reach, not the
         // picture.
+        let _ = client.download_file(database, &file.sha256, &local);
+    }
+    // The snapshots saved with this revision replace those here, the same
+    // way. A revision saved without any leaves this computer's.
+    if let Some(file) = uses.iter().find(|file| file.role == SNAPSHOTS_ROLE) {
+        let local = super::snapshots::snapshots_file(document_path);
         let _ = client.download_file(database, &file.sha256, &local);
     }
     // A revision saved before file layers kept an edited picture at the

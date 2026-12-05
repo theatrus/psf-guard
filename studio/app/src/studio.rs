@@ -1995,6 +1995,12 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
+    /// The picture's snapshots, and how many of their changes their file
+    /// holds.
+    snapshots: snapshots::Snapshots,
+    snapshots_kept: u64,
+    /// The snapshot whose × was clicked, which asks before it deletes.
+    snapshot_deleting: Option<uuid::Uuid>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2305,6 +2311,7 @@ impl Studio {
                 // differs from the file.
                 this.save_document();
                 this.keep_history();
+                this.keep_snapshots();
                 #[cfg(target_os = "macos")]
                 {
                     // SAFETY: the view is alive and this runs on the main thread.
@@ -2481,6 +2488,9 @@ impl Studio {
             tools,
             history: history::History::default(),
             history_kept: 0,
+            snapshots: snapshots::Snapshots::default(),
+            snapshots_kept: 0,
+            snapshot_deleting: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,
@@ -2517,6 +2527,7 @@ impl Studio {
         // Undo goes back no further than the document as it opened.
         studio.history.reset(studio.document.to_json());
         studio.restore_history();
+        studio.restore_snapshots();
         window.focus(&studio.focus, cx);
         studio.refresh_canvas();
         if let Some((store, document_path)) = deferred {
@@ -3431,6 +3442,8 @@ mod setup;
 mod shortcuts;
 #[path = "sliders.rs"]
 mod sliders;
+#[path = "snapshots.rs"]
+mod snapshots;
 #[path = "start.rs"]
 mod start;
 #[path = "target_open.rs"]
