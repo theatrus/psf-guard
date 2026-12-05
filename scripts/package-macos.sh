@@ -44,3 +44,13 @@ json.dump({"bundle": {"macOS": {"files": {"Helpers/PSF Studio.app": studio}}}},
 PY
 
 bash scripts/build-macos.sh tauri build --config "$config" "$@"
+
+# Tauri's own disk image is made again from the app it built: the app beside
+# a link to Applications, on a background that says to drag it there
+# (scripts/macos-dmg/). Same name, same place, so the release workflow
+# notarizes it as before.
+app=$(find target/release/bundle/macos -maxdepth 1 -name "*.app" -print -quit)
+dmg=$(find target/release/bundle/dmg -maxdepth 1 -name "*.dmg" -print -quit)
+if [ -n "$app" ] && [ -n "$dmg" ]; then
+    bash scripts/macos-dmg/build-dmg.sh "$app" "$dmg" guard "$identity" >/dev/null
+fi

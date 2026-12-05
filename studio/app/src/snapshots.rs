@@ -369,6 +369,113 @@ impl Studio {
         renamed
     }
 
+    /// Starts naming the snapshot `id` in its row: a field that holds
+    /// `typed`, which Return saves and Esc leaves as it was.
+    fn start_snapshot_rename(
+        &mut self,
+        id: Uuid,
+        typed: String,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let focus = self
+            .snapshot_rename_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
+        self.snapshot_deleting = None;
+        self.snapshot_renaming = Some((id, typed));
+        focus.focus(window, cx);
+    }
+
+    /// Saves the name typed for the snapshot being named. An empty name
+    /// keeps the one it has.
+    fn finish_snapshot_rename(&mut self) {
+        if let Some((id, typed)) = self.snapshot_renaming.take() {
+            let name: String = typed
+                .chars()
+                .filter(|letter| !letter.is_control())
+                .collect();
+            if !name.trim().is_empty() {
+                self.rename_snapshot(id, &name);
+            }
+        }
+    }
+
+    /// The field a snapshot is named in: what is typed, the name it keeps
+    /// when nothing is, and how to finish.
+    fn snapshot_name_field(
+        &self,
+        typed: &str,
+        kept: &str,
+        cx: &mut gpui::Context<Self>,
+    ) -> gpui::Div {
+        use super::panes::{CONTROL, QUIET, SELECTED, TEXT};
+        use gpui::{div, prelude::*, px, rgb};
+        let focus = self
+            .snapshot_rename_focus
+            .clone()
+            .unwrap_or_else(|| cx.focus_handle());
+        // The field takes the keyboard while it is open.
+        let caret = "▏";
+        let shown = if typed.is_empty() {
+            div().text_color(rgb(QUIET)).child(format!("{caret}{kept}"))
+        } else {
+            div().text_color(rgb(TEXT)).child(format!("{typed}{caret}"))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_0p5()
+            .child(
+                div()
+                    .id("snapshot-name-field")
+                    .track_focus(&focus)
+                    .min_w(px(120.0))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(rgb(CONTROL))
+                    .border_1()
+                    .border_color(rgb(SELECTED))
+                    .text_xs()
+                    .cursor_text()
+                    .child(shown)
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                        let keystroke = &event.keystroke;
+                        let Some((_, field)) = this.snapshot_renaming.as_mut() else {
+                            return;
+                        };
+                        if keystroke.modifiers.secondary(cx) && keystroke.key == "v" {
+                            if let Some(text) =
+                                cx.read_from_clipboard().and_then(|item| item.text())
+                            {
+                                field.push_str(text.trim());
+                            }
+                        } else if keystroke.key == "backspace" {
+                            if keystroke.modifiers.alt || keystroke.modifiers.secondary(cx) {
+                                field.clear();
+                            } else {
+                                field.pop();
+                            }
+                        } else if keystroke.key == "enter" {
+                            this.finish_snapshot_rename();
+                        } else if keystroke.key == "escape" {
+                            this.snapshot_renaming = None;
+                        } else if !keystroke.modifiers.secondary(cx)
+                            && !keystroke.modifiers.control
+                            && let Some(letters) = &keystroke.key_char
+                        {
+                            field.push_str(letters);
+                        } else {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            )
+            .child(Self::note("Return to save, Esc to keep"))
+    }
+
     /// The snapshots as the control socket lists them, oldest first.
     pub(super) fn control_snapshots(&self) -> serde_json::Value {
         let now = now();
@@ -405,6 +512,13 @@ impl Studio {
             .map(|(index, snapshot)| {
                 let id = snapshot.id;
                 let asking = self.snapshot_deleting == Some(id);
+                if let Some((_, typed)) = self
+                    .snapshot_renaming
+                    .as_ref()
+                    .filter(|(renaming, _)| *renaming == id)
+                {
+                    return self.snapshot_name_field(typed, &snapshot.name, cx);
+                }
                 let holds = match snapshot.undone {
                     0 => format!("{} edits", snapshot.done),
                     undone => format!("{} edits, {undone} undone", snapshot.done),
@@ -441,6 +555,20 @@ impl Studio {
                                 cx.notify();
                             })),
                     )
+                    .child(
+                        Self::button("Rename", ("snapshot-rename", index), false)
+                            .text_color(rgb(QUIET))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let name = this
+                                    .snapshots
+                                    .get(id)
+                                    .map(|snapshot| snapshot.name.clone())
+                                    .unwrap_or_default();
+                                this.start_snapshot_rename(id, name, window, cx);
+                                cx.stop_propagation();
+                                cx.notify();
+                            })),
+                    )
                     .child(if asking {
                         Self::act(
                             "Delete",
@@ -464,19 +592,21 @@ impl Studio {
             .flex_col()
             .gap_0p5()
             .child(
-                div().flex().child(Self::act(
-                    "Take snapshot",
-                    "snapshot-take",
-                    false,
-                    cx,
-                    |this| {
-                        this.take_snapshot(None);
-                    },
-                )),
+                div().flex().child(
+                    Self::button("Take snapshot", "snapshot-take", false).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.finish_snapshot_rename();
+                            let id = this.take_snapshot(None);
+                            // Named at once, or left with its number.
+                            this.start_snapshot_rename(id, String::new(), window, cx);
+                            cx.notify();
+                        },
+                    )),
+                ),
             )
             .children(rows)
             .children(Self::help(
-                "A snapshot keeps the picture and its whole History, with the edits you have undone. Click one to go back to it; what is open is kept as a snapshot first. × deletes a snapshot.",
+                "A snapshot keeps the picture and its whole History, with the edits you have undone. Type a name as you take one, or click Rename later. Click a snapshot to go back to it; what is open is kept as a snapshot first. × deletes a snapshot.",
             ))
     }
 }

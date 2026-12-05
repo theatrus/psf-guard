@@ -2025,6 +2025,9 @@ pub struct Studio {
     snapshots_kept: u64,
     /// The snapshot whose × was clicked, which asks before it deletes.
     snapshot_deleting: Option<uuid::Uuid>,
+    /// The snapshot being named in its row, and what is typed so far.
+    snapshot_renaming: Option<(uuid::Uuid, String)>,
+    snapshot_rename_focus: Option<gpui::FocusHandle>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2518,6 +2521,8 @@ impl Studio {
             snapshots: snapshots::Snapshots::default(),
             snapshots_kept: 0,
             snapshot_deleting: None,
+            snapshot_renaming: None,
+            snapshot_rename_focus: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,
