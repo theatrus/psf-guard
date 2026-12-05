@@ -175,7 +175,10 @@ pub async fn get_images(
     )
     .await;
     for (image, setup) in response.iter_mut().zip(&setups) {
-        image.frame_size = sizes.get(setup).copied();
+        image.frame_size = sizes
+            .get(setup)
+            .cloned()
+            .map(crate::server::frame_shapes::FrameSize::for_viewer);
     }
 
     Ok(Json(ApiResponse::success(response)))
@@ -257,6 +260,18 @@ pub async fn get_image(
     let filesystem_path_string = resolved_fits_path
         .as_ref()
         .map(|path| path.to_string_lossy().to_string());
+    // The detail view draws the optical area of a frame whose rig hides
+    // overscan; one header read tells which.
+    let frame_size = match resolved_fits_path.clone() {
+        Some(path) => tokio::task::spawn_blocking(move || {
+            crate::server::frame_shapes::read_frame_size(&path)
+                .map(crate::server::frame_shapes::FrameSize::for_viewer)
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
 
     // Statistics are keyed by both scheduler identity and the resolved source
     // fingerprint. A same-ID remote path update or a copy that resumes after a
@@ -378,7 +393,7 @@ pub async fn get_image(
         filesystem_path: filesystem_path_string,
         copies,
         // The detail draws the frame itself; only the grid needs the hint.
-        frame_size: None,
+        frame_size,
     };
 
     Ok(Json(ApiResponse::success(response)))

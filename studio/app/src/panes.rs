@@ -597,6 +597,12 @@ impl Studio {
             return;
         };
         let id = samples.request.id;
+        // The canvas keeps its last sampling after the scenes stop asking
+        // for one, as when a mask is shown. Taken in then, it would be
+        // dropped again by the scenes it had built, at every tick.
+        if self.picture_wanted != Some(id) {
+            return;
+        }
         let report = if self.picture_wanted == Some(id)
             && samples.request.source_generation == self.source_generation
         {

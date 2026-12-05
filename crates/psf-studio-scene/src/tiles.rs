@@ -93,6 +93,32 @@ pub trait TileSource: Send + Sync {
             .map(|bits| half::f16::from_bits(*bits).to_f32())
             .collect()
     }
+
+    /// A number for each band that tells its samples from any other
+    /// band's: two bands with the same number, of two sources that are
+    /// both alive, hold the same samples in every tile. A canvas given a
+    /// new source keeps the layers of the leading bands the new source
+    /// shares with the one before, and reads only the rest. With none,
+    /// the default, every band is taken to be new.
+    fn band_ids(&self) -> Vec<u64> {
+        Vec::new()
+    }
+
+    /// The layers of one tile from band `from` on, as [`TileSamples::read`]
+    /// gives the whole tile: for a canvas that has the bands before.
+    fn tile_from(&self, key: TileKey, from: usize, float: bool) -> TileSamples {
+        let skipped = TILE as usize * TILE as usize * from;
+        match TileSamples::read(self, key, float) {
+            TileSamples::Half(mut bits) => {
+                bits.drain(..skipped.min(bits.len()));
+                TileSamples::Half(bits)
+            }
+            TileSamples::Float(mut values) => {
+                values.drain(..skipped.min(values.len()));
+                TileSamples::Float(values)
+            }
+        }
+    }
 }
 
 /// One tile's samples, at the precision the canvas holds its tiles in.
@@ -105,11 +131,70 @@ pub enum TileSamples {
 
 impl TileSamples {
     /// The tile `key` of `source`, as floats when `float`.
-    pub fn read(source: &dyn TileSource, key: TileKey, float: bool) -> Self {
+    pub fn read<S: TileSource + ?Sized>(source: &S, key: TileKey, float: bool) -> Self {
         if float {
             Self::Float(source.tile_float(key))
         } else {
             Self::Half(source.tile(key))
         }
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+
+    /// A source of three bands, each tile's layer filled with its band's
+    /// number.
+    struct Numbered;
+
+    impl TileSource for Numbered {
+        fn pyramid(&self) -> Pyramid {
+            Pyramid::for_size(TILE, TILE)
+        }
+
+        fn bands(&self) -> usize {
+            3
+        }
+
+        fn tile(&self, _: TileKey) -> Vec<u16> {
+            let plane = TILE as usize * TILE as usize;
+            (0..3 * plane)
+                .map(|at| half::f16::from_f32((at / plane) as f32).to_bits())
+                .collect()
+        }
+    }
+
+    /// A tile's later bands are the end of the whole tile, at either
+    /// precision, and a source that names no bands shares none.
+    #[test]
+    fn a_tile_s_later_bands_are_the_end_of_the_tile() {
+        let key = TileKey {
+            level: 0,
+            x: 0,
+            y: 0,
+        };
+        let plane = TILE as usize * TILE as usize;
+        match Numbered.tile_from(key, 1, false) {
+            TileSamples::Half(bits) => {
+                assert_eq!(bits.len(), 2 * plane);
+                assert_eq!(bits[0], half::f16::from_f32(1.0).to_bits());
+                assert_eq!(bits[2 * plane - 1], half::f16::from_f32(2.0).to_bits());
+            }
+            TileSamples::Float(_) => panic!("half floats were asked for"),
+        }
+        match Numbered.tile_from(key, 2, true) {
+            TileSamples::Float(values) => {
+                assert_eq!(values.len(), plane);
+                assert!(values.iter().all(|value| *value == 2.0));
+            }
+            TileSamples::Half(_) => panic!("floats were asked for"),
+        }
+        // Past the last band there is nothing.
+        match Numbered.tile_from(key, 5, true) {
+            TileSamples::Float(values) => assert!(values.is_empty()),
+            TileSamples::Half(_) => panic!("floats were asked for"),
+        }
+        assert!(Numbered.band_ids().is_empty());
     }
 }

@@ -2321,6 +2321,13 @@ impl Studio {
             .child(Self::heading("Inputs"))
             .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
+            // The snapshots first: there are few, and the history under
+            // them is as long as the session.
+            .child(
+                self.section("snapshots", "Snapshots", true, cx, |this, cx| {
+                    this.snapshot_rows(cx)
+                }),
+            )
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
             }));

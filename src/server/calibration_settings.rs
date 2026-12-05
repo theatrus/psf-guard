@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::calibration::overscan::{OverscanLevel, RigOverscan, SensorRegion};
 use crate::calibration::rules::{self, FieldSpec, RuleValues, SettingKey};
 use crate::calibration::{DarkChoice, ExternalMasterPolicy};
 use crate::db_registry::{CalibrationSettings, DbRegistry, RigCalibrationSettings};
@@ -86,6 +87,71 @@ pub struct RigSettingsView {
     pub frames: usize,
     /// Its own values; a key not listed inherits.
     pub rules: RuleValues,
+    /// The camera its frames name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+    /// Its raw frame size and binning, which an overscan setting must fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensor: Option<RigSensor>,
+    /// Its overscan setting, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overscan: Option<OverscanView>,
+}
+
+/// A rig's raw frame size and binning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct RigSensor {
+    pub width: usize,
+    pub height: usize,
+    pub binning_x: i64,
+    pub binning_y: i64,
+}
+
+/// A rig's overscan setting as the panel edits it: regions as one-based FITS
+/// sections, `[x1:x2,y1:y2]`, the form `TRIMSEC` and `BIASSEC` take.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverscanView {
+    /// The optical area kept for calibration and stacking.
+    pub image: String,
+    /// Regions whose level is subtracted; empty trims only.
+    #[serde(default)]
+    pub bias: Vec<String>,
+    #[serde(default)]
+    pub level: OverscanLevel,
+    #[serde(default)]
+    pub hide_in_viewer: bool,
+}
+
+impl From<&RigOverscan> for OverscanView {
+    fn from(setting: &RigOverscan) -> Self {
+        Self {
+            image: setting.image.fits_section(),
+            bias: setting
+                .bias
+                .iter()
+                .map(|region| region.fits_section())
+                .collect(),
+            level: setting.level,
+            hide_in_viewer: setting.hide_in_viewer,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRigOverscanRequest {
+    /// The rig's name as the panel showed it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The optical area, as a FITS section.
+    pub image: String,
+    /// Overscan regions, as FITS sections; empty trims only.
+    #[serde(default)]
+    pub bias: Vec<String>,
+    #[serde(default)]
+    pub level: OverscanLevel,
+    #[serde(default)]
+    pub hide_in_viewer: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -355,6 +421,9 @@ fn merge_rig_views(
                     database_ids: Vec::new(),
                     frames: 0,
                     rules: RuleValues::new(),
+                    camera: rig.camera.clone(),
+                    sensor: rig_sensor(&rig),
+                    overscan: None,
                 });
             view.frames += rig.frames;
             if !view.database_ids.contains(&database_id) {
@@ -378,18 +447,65 @@ fn merge_rig_views(
                 database_ids: Vec::new(),
                 frames: 0,
                 rules: RuleValues::new(),
+                camera: None,
+                sensor: None,
+                overscan: None,
             });
         view.rules = readable_values(&rig.rules);
     }
+    for (uuid, setting) in settings
+        .map(|settings| &settings.overscan)
+        .into_iter()
+        .flatten()
+    {
+        let view = views
+            .entry(uuid.clone())
+            .or_insert_with(|| RigSettingsView {
+                rig_uuid: uuid.clone(),
+                name: setting.name.clone().unwrap_or_else(|| "Unnamed rig".into()),
+                detail: Some(format!(
+                    "{}×{} · bin {}×{}",
+                    setting.width, setting.height, setting.binning_x, setting.binning_y
+                )),
+                databases: Vec::new(),
+                database_ids: Vec::new(),
+                frames: 0,
+                rules: RuleValues::new(),
+                camera: setting.camera.clone(),
+                sensor: Some(RigSensor {
+                    width: setting.width,
+                    height: setting.height,
+                    binning_x: setting.binning_x,
+                    binning_y: setting.binning_y,
+                }),
+                overscan: None,
+            });
+        view.overscan = Some(OverscanView::from(setting));
+    }
     let mut views: Vec<RigSettingsView> = views.into_values().collect();
+    let plain = |view: &RigSettingsView| view.rules.is_empty() && view.overscan.is_none();
     views.sort_by(|left, right| {
-        left.rules
-            .is_empty()
-            .cmp(&right.rules.is_empty())
+        plain(left)
+            .cmp(&plain(right))
             .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
             .then_with(|| left.rig_uuid.cmp(&right.rig_uuid))
     });
     views
+}
+
+/// A rig's raw frame size and binning, when its frames recorded a size.
+fn rig_sensor(rig: &crate::calibration::RigListing) -> Option<RigSensor> {
+    let (width, height) = rig
+        .width
+        .zip(rig.height)
+        .filter(|(width, height)| *width > 0 && *height > 0)?;
+    let binning_x = rig.binning_x.unwrap_or(1);
+    Some(RigSensor {
+        width: width as usize,
+        height: height as usize,
+        binning_x,
+        binning_y: rig.binning_y.unwrap_or(binning_x),
+    })
 }
 
 pub(crate) fn rig_detail(rig: &crate::calibration::RigListing) -> Option<String> {
@@ -575,6 +691,123 @@ pub async fn delete_rig_calibration_settings(
     Ok(respond(&state, calibration).await)
 }
 
+/// Read a rig's overscan request into the setting it stores, for a rig of
+/// `sensor`. The message explains a section that cannot be read or does not
+/// fit.
+fn overscan_setting(
+    request: &UpdateRigOverscanRequest,
+    name: Option<String>,
+    camera: Option<String>,
+    sensor: RigSensor,
+) -> Result<RigOverscan, AppError> {
+    let region = |what: &str, text: &str| -> Result<SensorRegion, AppError> {
+        SensorRegion::from_fits_section(text).map_err(|_| {
+            AppError::BadRequest(format!(
+                "The {what} `{}` is not a FITS section. Write it as [x1:x2,y1:y2], \
+                 counting from 1.",
+                text.trim()
+            ))
+        })
+    };
+    let setting = RigOverscan {
+        name,
+        camera,
+        width: sensor.width,
+        height: sensor.height,
+        binning_x: sensor.binning_x,
+        binning_y: sensor.binning_y,
+        image: region("optical area", &request.image)?,
+        bias: request
+            .bias
+            .iter()
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| region("overscan region", text))
+            .collect::<Result<_, _>>()?,
+        level: request.level,
+        hide_in_viewer: request.hide_in_viewer,
+    };
+    crate::calibration::overscan::validate(&setting).map_err(AppError::BadRequest)?;
+    Ok(setting)
+}
+
+/// PUT /api/settings/calibration/rigs/{rig_uuid}/overscan: trim the rig's
+/// frames to an optical area and subtract the level of its overscan.
+pub async fn update_rig_overscan(
+    State(state): State<Arc<AppState>>,
+    Path(rig_uuid): Path<String>,
+    Json(request): Json<UpdateRigOverscanRequest>,
+) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
+    let key = rig_key(&rig_uuid)?;
+    let saved = load_settings(&state)?;
+    let listed = catalog_rigs(&state)
+        .await
+        .into_iter()
+        .flat_map(|(_, _, rigs)| rigs)
+        .find(|rig| rig.rig_uuid == key);
+    let stored = saved
+        .as_ref()
+        .and_then(|settings| settings.overscan.get(&key))
+        .cloned();
+    // The size and camera come from the catalog, or from the setting saved
+    // before when no open catalog holds the rig any more.
+    let (camera, sensor) = match (&listed, &stored) {
+        (Some(rig), _) => (rig.camera.clone(), rig_sensor(rig)),
+        (None, Some(stored)) => (
+            stored.camera.clone(),
+            Some(RigSensor {
+                width: stored.width,
+                height: stored.height,
+                binning_x: stored.binning_x,
+                binning_y: stored.binning_y,
+            }),
+        ),
+        (None, None) => {
+            return Err(AppError::NotFoundMessage(
+                "No open catalog records this rig.".into(),
+            ))
+        }
+    };
+    let Some(sensor) = sensor else {
+        return Err(AppError::BadRequest(
+            "This rig's frames record no size, so overscan cannot be set for it.".into(),
+        ));
+    };
+    let name = request
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.chars().take(MAX_RIG_NAME).collect::<String>())
+        .or_else(|| listed.as_ref().map(|rig| rig.name.clone()));
+    let setting = overscan_setting(&request, name, camera, sensor)?;
+    let calibration = save_and_apply(&state, |settings| {
+        if !settings.overscan.contains_key(&key) && settings.overscan.len() >= MAX_RIGS {
+            return Err(AppError::BadRequest(format!(
+                "At most {MAX_RIGS} rigs can have an overscan setting."
+            )));
+        }
+        settings.overscan.insert(key.clone(), setting.clone());
+        Ok(())
+    })
+    .await?;
+    Ok(respond(&state, calibration).await)
+}
+
+/// DELETE /api/settings/calibration/rigs/{rig_uuid}/overscan: calibrate the
+/// rig's frames whole again.
+pub async fn delete_rig_overscan(
+    State(state): State<Arc<AppState>>,
+    Path(rig_uuid): Path<String>,
+) -> Result<Json<ApiResponse<CalibrationSettingsResponse>>, AppError> {
+    let key = rig_key(&rig_uuid)?;
+    let calibration = save_and_apply(&state, |settings| {
+        settings.overscan.remove(&key);
+        Ok(())
+    })
+    .await?;
+    Ok(respond(&state, calibration).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,11 +946,107 @@ mod tests {
         assert!(request.is_err(), "unknown keys are refused");
     }
 
+    fn overscan_request(image: &str, bias: &[&str]) -> UpdateRigOverscanRequest {
+        serde_json::from_value(json!({
+            "image": image,
+            "bias": bias,
+            "level": "row",
+            "hide_in_viewer": true,
+        }))
+        .unwrap()
+    }
+
+    const QHY600: RigSensor = RigSensor {
+        width: 9600,
+        height: 6422,
+        binning_x: 1,
+        binning_y: 1,
+    };
+
+    #[test]
+    fn an_overscan_request_reads_fits_sections_and_checks_them_against_the_rig() {
+        let setting = overscan_setting(
+            &overscan_request("[25:9600,1:6388]", &["[1:20,1:6388]", "  "]),
+            Some("RASA".into()),
+            Some("QHY600M".into()),
+            QHY600,
+        )
+        .unwrap();
+        assert_eq!(
+            setting.image,
+            SensorRegion {
+                x: 24,
+                y: 0,
+                width: 9576,
+                height: 6388
+            }
+        );
+        assert_eq!(setting.bias.len(), 1);
+        assert_eq!(setting.level, OverscanLevel::Row);
+        assert!(setting.hide_in_viewer);
+        assert_eq!((setting.width, setting.height), (9600, 6422));
+        // The view sends back what was entered.
+        let view = OverscanView::from(&setting);
+        assert_eq!(view.image, "[25:9600,1:6388]");
+        assert_eq!(view.bias, vec!["[1:20,1:6388]".to_string()]);
+
+        let unreadable =
+            overscan_setting(&overscan_request("25:9600", &[]), None, None, QHY600).unwrap_err();
+        assert!(
+            matches!(&unreadable, AppError::BadRequest(message) if message.contains("is not a FITS section"))
+        );
+        let outside = overscan_setting(
+            &overscan_request("[1:9700,1:6388]", &[]),
+            None,
+            None,
+            QHY600,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&outside, AppError::BadRequest(message) if message.contains("does not fit a 9600x6422 sensor"))
+        );
+        let overlapping = overscan_setting(
+            &overscan_request("[1:9600,1:6388]", &["[1:20,1:6388]"]),
+            None,
+            None,
+            QHY600,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&overlapping, AppError::BadRequest(message) if message.contains("overlaps the optical area"))
+        );
+    }
+
+    #[test]
+    fn a_rig_with_overscan_is_listed_with_its_setting_and_sensor() {
+        let setting = overscan_setting(
+            &overscan_request("[25:9600,1:6388]", &["[1:20,1:6388]"]),
+            Some("RASA · QHY600M".into()),
+            Some("QHY600M".into()),
+            QHY600,
+        )
+        .unwrap();
+        let settings = CalibrationSettings {
+            overscan: BTreeMap::from([("u9".to_string(), setting)]),
+            ..Default::default()
+        };
+        let views = merge_rig_views(Vec::new(), Some(&settings));
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].name, "RASA · QHY600M");
+        assert_eq!(views[0].sensor, Some(QHY600));
+        assert_eq!(views[0].camera.as_deref(), Some("QHY600M"));
+        assert_eq!(
+            views[0].overscan.as_ref().unwrap().image,
+            "[25:9600,1:6388]"
+        );
+    }
+
     #[test]
     fn a_rig_names_every_catalog_that_records_it_by_name_and_id() {
         let rig = |uuid: &str, frames| crate::calibration::RigListing {
             rig_uuid: uuid.into(),
             name: "C925".into(),
+            camera: Some("ASI2600MM Pro".into()),
             width: Some(6248),
             height: Some(4176),
             binning_x: Some(1),

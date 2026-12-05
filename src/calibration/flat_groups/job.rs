@@ -288,9 +288,40 @@ pub fn pedestals(conn: &Connection) -> Result<PedestalTable> {
     Ok(out)
 }
 
+/// The key a session's response is stored under: Seiza's, from its flats,
+/// joined with the rig's overscan setting when one trims them. A new
+/// setting is a new key, so the flats are measured again on the optical
+/// area rather than a plane of the whole frame standing in. Without a
+/// setting the key is Seiza's as it always was.
+pub fn response_key(plan: &FlatSessionPlan) -> String {
+    let key = plan.response_key();
+    match plan
+        .frames
+        .first()
+        .and_then(crate::calibration::overscan::rig_setting_for_frame)
+    {
+        Some(setting) => {
+            use sha2::Digest;
+            let digest = sha2::Sha256::digest(
+                format!(
+                    "{key}\u{1f}{}",
+                    crate::calibration::overscan::cache_key(Some(&setting.geometry()))
+                )
+                .as_bytes(),
+            );
+            digest[..16]
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect()
+        }
+        None => key,
+    }
+}
+
 /// Read and bin one frame for a response.
 pub fn read_binned(path: &Path) -> Result<(Plane, usize)> {
-    let frame = crate::image_io::open_linear_frame(path)
+    // Trimmed to the optical area, so a change map fits the masters.
+    let frame = crate::calibration::overscan::open_trimmed_frame(path)
         .with_context(|| format!("reading {}", path.display()))?;
     let image = &frame.image;
     let cfa = frame.bayer.is_some() && image.channels == 1;
@@ -449,7 +480,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
             // retry ladder meanwhile; it is not read on every pass.
             let mut todo: Vec<(&FlatSessionPlan, String)> = Vec::new();
             for plan in &plans {
-                let key = plan.response_key();
+                let key = response_key(plan);
                 match known.get(&key) {
                     Some(row) if response_is_current(pass.dir, plan, row) => {
                         if row.unread.iter().any(|flat| flat.kind.retries()) {
@@ -460,7 +491,7 @@ pub fn run(pass: Pass<'_>) -> Result<PassOutcome> {
                 }
             }
             for plan in &plans {
-                let key = plan.response_key();
+                let key = response_key(plan);
                 // A dark-flat or bias that arrived since: the pedestal comes
                 // off anew, and the comparisons made without it are made
                 // again. The session's dust was measured with the pedestal
@@ -824,7 +855,7 @@ fn measure_session(
     let pedestal = pedestal_table.for_session(plan);
     let binned: Vec<Plane> = planes.into_iter().map(|(plane, _)| plane).collect();
     let response = pass.in_pool(|| metric::build_response(&binned, bin));
-    let row = plan.measured_row(
+    let mut row = plan.measured_row(
         pedestal,
         ResponseRead {
             read: binned.len(),
@@ -833,6 +864,7 @@ fn measure_session(
             unread,
         },
     );
+    row.response_key = key.to_string();
     if let Some(response) = &response {
         write_plane(pass.dir, key, &response.plane)?;
         // A new plane, as when flats that were away came back: its dust
@@ -1178,5 +1210,65 @@ mod session_dust_tests {
         assert!(dust.frames.is_empty());
         assert_eq!(dust.map.frames, 6);
         assert_eq!(dust.map.features, alone.map.features);
+    }
+}
+
+#[cfg(test)]
+mod response_key_tests {
+    use super::*;
+    use crate::calibration::overscan::{self, OverscanLevel, RigOverscan, SensorRegion};
+
+    fn plan() -> FlatSessionPlan {
+        FlatSessionPlan {
+            session_key: "session".into(),
+            family_key: "family".into(),
+            rig_uuid: "rig".into(),
+            night: "2026-12-04".into(),
+            filter: Some("L".into()),
+            rotation: None,
+            frames: (0..3)
+                .map(|index| seiza_calibration::library::CalibrationFrame {
+                    frame_uuid: format!("flat-{index}"),
+                    source_fingerprint: format!("print-{index}"),
+                    camera: Some("QHY600M".into()),
+                    width: Some(12),
+                    height: Some(8),
+                    binning_x: Some(1),
+                    binning_y: Some(1),
+                    ..Default::default()
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_rig_overscan_setting_gives_the_flats_a_response_of_their_own() {
+        let plan = plan();
+        overscan::set_test_settings(Some(Default::default()));
+        assert_eq!(response_key(&plan), plan.response_key());
+        overscan::set_test_settings(Some(std::collections::BTreeMap::from([(
+            "rig".to_string(),
+            RigOverscan {
+                name: None,
+                camera: Some("QHY600M".into()),
+                width: 12,
+                height: 8,
+                binning_x: 1,
+                binning_y: 1,
+                image: SensorRegion {
+                    x: 2,
+                    y: 0,
+                    width: 10,
+                    height: 8,
+                },
+                bias: Vec::new(),
+                level: OverscanLevel::Frame,
+                hide_in_viewer: false,
+            },
+        )])));
+        let trimmed = response_key(&plan);
+        overscan::set_test_settings(None);
+        assert_ne!(trimmed, plan.response_key());
+        assert_eq!(trimmed.len(), plan.response_key().len());
     }
 }

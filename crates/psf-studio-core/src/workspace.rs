@@ -13,6 +13,7 @@
 //! |---|---|---|
 //! | `document.json` | `document` | The document. |
 //! | `history.gz` | `history` | The document's history, when there is one. |
+//! | `snapshots.json` | `snapshots` | The picture's snapshots, when it has any. |
 //! | `server.json` | `server-link` | The picture's link to a server, when it has one. |
 //! | `files/<sha256>.<ext>` | `layer-file` | A file a file layer shows. |
 //! | `sources/sources.json` | `sources-list` | The list of the stacks. |
@@ -44,8 +45,12 @@ use std::path::{Component, Path, PathBuf};
 pub const EXTENSION: &str = "psfstudio";
 /// The format's name, as the manifest gives it.
 pub const FORMAT: &str = "psf-studio-workspace";
-/// The newest format version this build reads and the one it writes.
-pub const VERSION: u32 = 1;
+/// The newest format version this build reads. It writes this one for a
+/// workspace that holds snapshots, and [`VERSION_BEFORE_SNAPSHOTS`] for one
+/// that holds none, which a build from before snapshots still reads.
+pub const VERSION: u32 = 2;
+/// The format version without snapshots.
+pub const VERSION_BEFORE_SNAPSHOTS: u32 = 1;
 /// The manifest's entry.
 pub const MANIFEST: &str = "manifest.json";
 /// The file an import writes in the new picture's sources folder, which says
@@ -55,6 +60,7 @@ pub const IMPORTED_FILE: &str = "imported.json";
 
 const DOCUMENT: &str = "document.json";
 const HISTORY: &str = "history.gz";
+const SNAPSHOTS: &str = "snapshots.json";
 const SERVER_LINK: &str = "server.json";
 const FILES: &str = "files";
 const SOURCES: &str = "sources";
@@ -67,6 +73,8 @@ pub enum EntryKind {
     Document,
     /// The document's history.
     History,
+    /// The picture's snapshots.
+    Snapshots,
     /// The picture's link to its document on a PSF Guard server.
     ServerLink,
     /// A file a file layer shows.
@@ -79,6 +87,10 @@ pub enum EntryKind {
     ClippingMap,
     /// Another record of the sources folder, such as a plate solve.
     SourceRecord,
+    /// A kind a newer build writes and this one does not know. Its
+    /// manifest is still read, so the version it gives can be reported.
+    #[serde(other)]
+    Other,
 }
 
 /// One entry, as the manifest lists it.
@@ -156,6 +168,11 @@ pub fn history_path(document: &Path) -> PathBuf {
     document.with_extension("history.gz")
 }
 
+/// The snapshots beside a document: `Iris.json` has `Iris.snapshots.json`.
+pub fn snapshots_path(document: &Path) -> PathBuf {
+    document.with_extension("snapshots.json")
+}
+
 /// The link to a server beside a document: `Iris.json` has
 /// `Iris.server.json`.
 pub fn server_link_path(document: &Path) -> PathBuf {
@@ -202,6 +219,14 @@ pub fn picture_items(document: &Path, store: &Path) -> Result<(String, Vec<Item>
             kind: EntryKind::History,
             path: HISTORY.to_string(),
             content: Content::File(history),
+        });
+    }
+    let snapshots = snapshots_path(document);
+    if snapshots.is_file() {
+        items.push(Item {
+            kind: EntryKind::Snapshots,
+            path: SNAPSHOTS.to_string(),
+            content: Content::File(snapshots),
         });
     }
     let link = server_link_path(document);
@@ -427,9 +452,18 @@ fn write_to(temporary: &Path, name: &str, items: &[Item], watch: &Watch) -> Resu
             sha256: hex(hashing.hasher.finalize()),
         });
     }
+    // A workspace with no snapshots is one an older build reads.
+    let version = if entries
+        .iter()
+        .any(|entry| entry.kind == EntryKind::Snapshots)
+    {
+        VERSION
+    } else {
+        VERSION_BEFORE_SNAPSHOTS
+    };
     let manifest = Manifest {
         format: FORMAT.to_string(),
-        version: VERSION,
+        version,
         name: name.to_string(),
         entries,
     };
@@ -552,7 +586,7 @@ fn file_name(text: &str) -> String {
 }
 
 /// Imports the workspace at `from` as a new picture in the folder
-/// `pictures`: its document, history, link, layer files and sources
+/// `pictures`: its document, history, snapshots, link, layer files and sources
 /// folder. Nothing of a picture already there is written over.
 ///
 /// Every entry is copied to a temporary folder in `pictures` first and
@@ -689,6 +723,7 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
             "sources",
             "files",
             "history.gz",
+            "snapshots.json",
             "server.json",
         ]
         .iter()
@@ -712,6 +747,7 @@ fn place(staging: &Path, pictures: &Path, manifest: Manifest) -> Result<Imported
     )?;
     rename(staging.join(FILES), layer_files_folder(&document_path))?;
     rename(staging.join(HISTORY), history_path(&document_path))?;
+    rename(staging.join(SNAPSHOTS), snapshots_path(&document_path))?;
     rename(staging.join(SERVER_LINK), server_link_path(&document_path))?;
     // The picture came from a workspace: its stacks are in its own folder,
     // as a server's are, and no server sent them.
@@ -760,6 +796,7 @@ mod tests {
             .unwrap();
         std::fs::write(&document_path, document.to_json()).unwrap();
         std::fs::write(history_path(&document_path), b"history").unwrap();
+        std::fs::write(snapshots_path(&document_path), b"snapshots").unwrap();
         std::fs::write(server_link_path(&document_path), b"{\"server\":\"x\"}").unwrap();
         let sources = crate::tools::host::sources_folder(&store);
         std::fs::create_dir_all(&sources).unwrap();
@@ -828,6 +865,7 @@ mod tests {
             [
                 EntryKind::Document,
                 EntryKind::History,
+                EntryKind::Snapshots,
                 EntryKind::ServerLink,
                 EntryKind::LayerFile,
                 EntryKind::SourcesList,
@@ -836,6 +874,8 @@ mod tests {
             ]
         );
         assert_eq!(read_manifest(&workspace).unwrap(), manifest);
+        // A workspace that holds snapshots is of the version that has them.
+        assert_eq!(manifest.version, VERSION);
         // No temporary file is left beside the workspace.
         let beside: Vec<_> = std::fs::read_dir(here.path())
             .unwrap()
@@ -863,6 +903,10 @@ mod tests {
         assert_eq!(
             std::fs::read(history_path(&imported.document)).unwrap(),
             b"history"
+        );
+        assert_eq!(
+            std::fs::read(snapshots_path(&imported.document)).unwrap(),
+            b"snapshots"
         );
         assert!(server_link_path(&imported.document).is_file());
         // The stack is in the sources folder itself, with no list of paths.
@@ -1060,6 +1104,34 @@ mod tests {
             &newer,
         );
         let error = import_picture(&workspace, &pictures, &Watch::none()).unwrap_err();
+        assert!(format!("{error:#}").contains("newer version"), "{error:#}");
+    }
+
+    /// A picture with no snapshots is written as the version from before
+    /// them, which an older build still reads; and an entry of a kind this
+    /// build does not know leaves the manifest readable, so a workspace
+    /// from a newer build is refused for its version.
+    #[test]
+    fn a_workspace_without_snapshots_is_one_an_older_build_reads() {
+        let here = tempfile::tempdir().unwrap();
+        let (document, store) = picture(here.path());
+        std::fs::remove_file(snapshots_path(&document)).unwrap();
+        let workspace = here.path().join(format!("Iris.{EXTENSION}"));
+        let manifest = export_picture(&document, &store, &workspace, &Watch::none()).unwrap();
+        assert_eq!(manifest.version, VERSION_BEFORE_SNAPSHOTS);
+        assert!(manifest
+            .entries
+            .iter()
+            .all(|entry| entry.kind != EntryKind::Snapshots));
+        let pictures = here.path().join("imported");
+        let imported = import_picture(&workspace, &pictures, &Watch::none()).unwrap();
+        assert!(!snapshots_path(&imported.document).exists());
+
+        let newer = format!(
+            r#"{{"format":"{FORMAT}","version":{},"name":"x","entries":[{{"path":"new.bin","kind":"a-kind-of-later","bytes":0,"sha256":""}}]}}"#,
+            VERSION + 1
+        );
+        let error = parse_manifest(newer.as_bytes(), &workspace).unwrap_err();
         assert!(format!("{error:#}").contains("newer version"), "{error:#}");
     }
 

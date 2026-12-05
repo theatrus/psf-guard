@@ -951,6 +951,11 @@ pub fn api_router(state: Arc<AppState>) -> Router {
                 .delete(calibration_settings::delete_rig_calibration_settings),
         )
         .route(
+            "/settings/calibration/rigs/{rig_uuid}/overscan",
+            put(calibration_settings::update_rig_overscan)
+                .delete(calibration_settings::delete_rig_overscan),
+        )
+        .route(
             "/settings/processing",
             get(processing_settings::get).put(processing_settings::update),
         )

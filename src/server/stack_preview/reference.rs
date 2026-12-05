@@ -68,7 +68,8 @@ fn write_cached(stack_root: &Path, source_fingerprint: &str, score: Option<Score
 /// the frame could not be read or scoring failed outright, which may pass;
 /// `Ok(None)` when Seiza read it and found nothing to score, which will not.
 fn score_frame(path: &Path) -> Result<Option<Score>, ()> {
-    let frame = crate::image_io::open_linear_frame(path).map_err(|error| {
+    // Scored on the optical area the stack keeps.
+    let frame = crate::calibration::overscan::open_calibration_frame(path).map_err(|error| {
         tracing::debug!(
             "Reference scoring could not read {}: {error}",
             path.display()

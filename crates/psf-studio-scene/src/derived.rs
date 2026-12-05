@@ -285,7 +285,6 @@ pub fn work_out(
         .ok_or_else(|| "the store has no levels".to_string())?;
     let shape = level.shape();
     let (width, height) = (shape.width, shape.height);
-    let channels = store.bands();
     if let DerivedKind::StretchedStars {
         pick,
         amount_milli,
@@ -335,6 +334,10 @@ pub fn work_out(
     } else {
         Vec::new()
     };
+    // The store's channels the bands are in, which a strip reads alone.
+    let (planes, reads) = planes_read(reads);
+    let reads = reads.as_slice();
+    let channels = planes.len();
     let strip = 256.min(height.max(1));
     let mut y = 0;
     while y < height {
@@ -343,7 +346,7 @@ pub fn work_out(
         }
         let rows = strip.min(height - y);
         let samples = level
-            .read(Region::new(0, y, width, rows))
+            .read_planes(Region::new(0, y, width, rows), &planes)
             .map_err(|error| error.to_string())?;
         let band = |read: &BandRead, pixel: usize| -> f32 {
             let at = pixel * channels;
@@ -565,6 +568,34 @@ pub fn star_curve(
     (map, peak)
 }
 
+/// The store's channels that `reads` take, each once, and `reads` again
+/// with each channel as its place among those: what a read of those
+/// channels alone ([`crate::studio_model::StoreLevel::read_planes`]) is
+/// read with.
+fn planes_read(reads: &[BandRead]) -> (Vec<usize>, Vec<BandRead>) {
+    let mut planes: Vec<usize> = Vec::new();
+    let mut place = |plane: usize| {
+        planes
+            .iter()
+            .position(|known| *known == plane)
+            .unwrap_or_else(|| {
+                planes.push(plane);
+                planes.len() - 1
+            })
+    };
+    let placed = reads
+        .iter()
+        .map(|read| BandRead {
+            plane: place(read.plane),
+            corrected: read
+                .corrected
+                .map(|(corrected, amount)| (place(corrected), amount)),
+            ..*read
+        })
+        .collect();
+    (planes, placed)
+}
+
 /// What a pass over the store is handed for each pixel: the pixel's place,
 /// the inputs with their stars, and their stars.
 type EachPixel<'a> = dyn FnMut(usize, &[f32], &[f32]) + 'a;
@@ -588,8 +619,7 @@ fn stretched_stars(
     if reads.is_empty() || !reads.len().is_multiple_of(2) {
         return Err("stretched stars read each input and then the stars of each".to_string());
     }
-    let (starless, stars) = reads.split_at(reads.len() / 2);
-    if pick >= stars.len() {
+    if pick >= reads.len() / 2 {
         return Err("no such input of stars".to_string());
     }
     let level = store
@@ -597,7 +627,11 @@ fn stretched_stars(
         .ok_or_else(|| "the store has no levels".to_string())?;
     let shape = level.shape();
     let (width, height) = (shape.width, shape.height);
-    let channels = store.bands();
+    // The store's channels the inputs and their stars are in, each once: a
+    // store holds many more, and a pass reads these alone.
+    let (planes, reads) = planes_read(reads);
+    let (starless, stars) = reads.split_at(reads.len() / 2);
+    let channels = planes.len();
     let strip = 256.min(height.max(1));
     // Each pass reads the store in strips and hands each pixel's inputs
     // with their stars, and their stars, to `each`.
@@ -610,7 +644,7 @@ fn stretched_stars(
             }
             let rows = strip.min(height - y);
             let samples = level
-                .read(Region::new(0, y, width, rows))
+                .read_planes(Region::new(0, y, width, rows), &planes)
                 .map_err(|error| error.to_string())?;
             let value = |read: &BandRead, pixel: usize| -> f32 {
                 let at = pixel * channels;
@@ -633,26 +667,7 @@ fn stretched_stars(
         Ok(())
     };
     let timing_start = std::time::Instant::now();
-    // The range of the inputs with their stars.
-    let (mut floor, mut peak) = (f32::INFINITY, f32::NEG_INFINITY);
-    pass(
-        &mut |_, with, _| {
-            if with.iter().all(|value| value.is_finite()) {
-                for value in with {
-                    floor = floor.min(*value);
-                    peak = peak.max(*value);
-                }
-            }
-        },
-        0,
-    )?;
-    if !peak.is_finite() {
-        return Err("the inputs of the stars have no samples".to_string());
-    }
-    // As Seiza's RGB star stretch: a range of at least 1.
-    let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
     let (curve, top) = star_curve(amount_milli, preserve_milli, hdr);
-    let stretch = |star: f32| curve(f64::from(star) / scale);
     // In an SDR picture the stars that the headroom took above white come
     // back under it: the brightest of a pixel's channels along a roll-off
     // from where the stars left the curve, and the others scaled with it.
@@ -668,8 +683,42 @@ fn stretched_stars(
         Some(roll_off) => roll_off.curve(brightest),
         None => brightest,
     };
-    let mut values = vec![f32::NAN; width * height];
     let reduced = reduced_milli > 0;
+    // The first pass keeps what the curve is run on and takes the range of
+    // the inputs with their stars, which the curve's scale comes from: the
+    // store is read once for both. `own` is the picked channel's stars and
+    // `lead` the brightest of the stars' channels, at each pixel.
+    let leads = keep_color || roll_off.is_some() || reduced;
+    let mut own = vec![f32::NAN; width * height];
+    let mut lead = if leads {
+        vec![f32::NAN; width * height]
+    } else {
+        Vec::new()
+    };
+    let (mut floor, mut peak) = (f32::INFINITY, f32::NEG_INFINITY);
+    pass(
+        &mut |at, with, star| {
+            if with.iter().any(|value| !value.is_finite()) {
+                return;
+            }
+            for value in with {
+                floor = floor.min(*value);
+                peak = peak.max(*value);
+            }
+            own[at] = star[pick];
+            if leads {
+                lead[at] = star.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            }
+        },
+        0,
+    )?;
+    if !peak.is_finite() {
+        return Err("the inputs of the stars have no samples".to_string());
+    }
+    // As Seiza's RGB star stretch: a range of at least 1.
+    let scale = (f64::from(peak) - f64::from(floor.min(0.0))).max(1.0);
+    let stretch = |star: f32| curve(f64::from(star) / scale);
+    let mut values = vec![f32::NAN; width * height];
     let mut brightest = if reduced {
         vec![f32::NAN; width * height]
     } else {
@@ -678,18 +727,14 @@ fn stretched_stars(
     if keep_color {
         // The brightest channel of the stars at each pixel, and the picked
         // channel: what the curve is run on, and what takes its gain.
-        let mut lead = vec![f32::NAN; width * height];
-        let mut own = vec![0.0_f32; width * height];
-        pass(
-            &mut |at, with, star| {
-                if with.iter().any(|value| !value.is_finite()) {
-                    return;
-                }
-                lead[at] = star.iter().copied().fold(0.0_f32, f32::max);
-                own[at] = star[pick].max(0.0);
-            },
-            1,
-        )?;
+        for (lead, own) in lead.iter_mut().zip(&mut own) {
+            if lead.is_finite() {
+                *lead = lead.max(0.0);
+                *own = own.max(0.0);
+            } else {
+                *own = 0.0;
+            }
+        }
         // The stars, found where Seiza's star stretch at its starting
         // amount draws them, so the same stars are found at any setting.
         let found_on: Vec<f32> = lead
@@ -747,30 +792,30 @@ fn stretched_stars(
             }
         }
     } else {
-        pass(
-            &mut |at, with, star| {
-                if with.iter().any(|value| !value.is_finite()) {
-                    return;
-                }
-                let own = stretch(star[pick]);
-                if roll_off.is_none() && !reduced {
-                    values[at] = own;
-                    return;
-                }
-                let lead = star.iter().map(|star| stretch(*star)).fold(0.0, f32::max);
-                let stretched = under(lead);
-                values[at] = if lead > 0.0 {
-                    own * (stretched / lead)
-                } else {
-                    own
-                };
-                if reduced {
-                    brightest[at] = stretched;
-                }
-            },
-            1,
-        )?;
+        for at in 0..width * height {
+            if !own[at].is_finite() {
+                continue;
+            }
+            let picked = stretch(own[at]);
+            if !leads {
+                values[at] = picked;
+                continue;
+            }
+            // The curve never falls, so the brightest channel's stars are
+            // the brightest after it too.
+            let lead = stretch(lead[at]).max(0.0);
+            let stretched = under(lead);
+            values[at] = if lead > 0.0 {
+                picked * (stretched / lead)
+            } else {
+                picked
+            };
+            if reduced {
+                brightest[at] = stretched;
+            }
+        }
     }
+    drop((own, lead));
     let timing_passes = timing_start.elapsed();
     if reduced {
         values = reduce_stars(&values, &brightest, width, height, reduced_milli);
