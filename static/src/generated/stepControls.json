@@ -110,18 +110,18 @@
   "picture_steps": [
     "Exposure",
     "Curves",
-    "Saturation",
-    "Green reduction",
+    "Tone curve",
+    "Tone and color",
     "Output stretch",
     "White balance",
-    "Tone and color",
-    "Tone curve",
+    "Saturation",
     "Color mixer",
     "Color grading",
+    "Green reduction",
+    "Compress highlights",
     "Multiscale HDR",
     "HDR to SDR",
-    "Unsharp mask",
-    "Compress highlights"
+    "Unsharp mask"
   ],
   "range_brightest": 1000000.0,
   "range_mask": [

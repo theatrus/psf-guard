@@ -1660,3 +1660,5 @@
   steps now adds about 4 ms to a frame where it added 12. The canvas works
   these out at a half or a quarter of its resolution where they are smooth
   enough, so it can differ slightly from an export, which is unchanged.
+- PSF Studio lists the adjustments to add in groups: Tone, Color, HDR and
+  More. The web page's list of steps to add is in the same order.

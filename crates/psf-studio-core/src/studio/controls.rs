@@ -380,21 +380,56 @@ pub const PICTURE_STEPS: [(&str, Accepts); 13] = [
     (own::SATURATION, Accepts::Display),
 ];
 
+/// The steps a person can add to the picture without a canvas tool, as the
+/// menus list them: in groups by what they change, each with its heading,
+/// and in each group the step reached for most often first.
+pub const PICTURE_STEP_GROUPS: [(&str, &[&str]); 4] = [
+    (
+        "Tone",
+        &[
+            own::EXPOSURE,
+            own::CURVES,
+            own::TONE_CURVE,
+            own::TONE,
+            op::OUTPUT_STRETCH,
+        ],
+    ),
+    (
+        "Color",
+        &[
+            own::WHITE_BALANCE,
+            own::SATURATION,
+            own::COLOR_MIXER,
+            own::COLOR_GRADING,
+            op::GREEN_REDUCTION,
+        ],
+    ),
+    (
+        "HDR",
+        &[
+            own::COMPRESS_HIGHLIGHTS,
+            own::MULTISCALE_HDR,
+            own::HDR_TO_SDR,
+        ],
+    ),
+    ("More", &[own::UNSHARP_MASK, own::PIXEL_MATH]),
+];
+
 /// The steps a person can add to the picture without a canvas tool, in the
-/// order PSF Studio's menu lists them: the adjustments, then the steps of
-/// the whole picture that are not plain adjustments. Each with the samples
-/// it works on.
+/// order PSF Studio's menu lists them ([`PICTURE_STEP_GROUPS`]). Each with
+/// the samples it works on.
 pub fn addable_picture_steps() -> Vec<(&'static str, Accepts)> {
-    let mut steps: Vec<(&str, Accepts)> = ADJUSTMENT_NAMES
+    PICTURE_STEP_GROUPS
         .iter()
-        .map(|name| (*name, Accepts::Display))
-        .collect();
-    for (name, accepts) in PICTURE_STEPS {
-        if !ADJUSTMENT_NAMES.contains(&name) {
-            steps.push((name, accepts));
-        }
-    }
-    steps
+        .flat_map(|(_, names)| names.iter())
+        .map(|name| {
+            let accepts = PICTURE_STEPS
+                .iter()
+                .find(|(known, _)| known == name)
+                .map_or(Accepts::Display, |(_, accepts)| *accepts);
+            (*name, accepts)
+        })
+        .collect()
 }
 
 /// The steps PSF Guard's web page adds to a picture and removes from one:
@@ -2201,8 +2236,8 @@ mod tests {
         assert_eq!(steps[0], "Exposure");
         assert_eq!(steps[4], "Output stretch");
         assert_eq!(steps[5], "White balance");
-        assert_eq!(steps[12], "Unsharp mask");
-        assert_eq!(steps[13], "Compress highlights");
+        assert_eq!(steps[10], "Compress highlights");
+        assert_eq!(steps[13], "Unsharp mask");
         let compress = &schema["steps"]["Compress highlights"]["controls"];
         assert_eq!(compress[0]["label"], "Compress to");
         assert_eq!(compress[1]["label"], "Knee");
@@ -2222,5 +2257,35 @@ mod tests {
         assert_eq!(threshold["by_ratio"], true);
         assert_eq!(threshold["unit"], "σ");
         assert_eq!(threshold["shown_when"][2]["when"], "control_above");
+    }
+
+    /// The menus list every step a person can add once, in a group.
+    #[test]
+    fn every_step_to_add_is_in_one_group() {
+        let grouped: Vec<&str> = PICTURE_STEP_GROUPS
+            .iter()
+            .flat_map(|(_, names)| names.iter().copied())
+            .collect();
+        for name in ADJUSTMENT_NAMES
+            .iter()
+            .chain(PICTURE_STEPS.iter().map(|(name, _)| name))
+        {
+            assert_eq!(
+                grouped.iter().filter(|known| *known == name).count(),
+                1,
+                "{name}"
+            );
+        }
+        let mut known: Vec<&str> = ADJUSTMENT_NAMES.to_vec();
+        known.extend(PICTURE_STEPS.iter().map(|(name, _)| *name));
+        assert!(grouped.iter().all(|name| known.contains(name)));
+        let listed: Vec<&str> = addable_picture_steps()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(listed, grouped);
+        assert!(PICTURE_STEP_GROUPS
+            .iter()
+            .all(|(heading, names)| !heading.is_empty() && !names.is_empty()));
     }
 }
