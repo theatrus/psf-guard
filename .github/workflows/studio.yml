@@ -59,11 +59,30 @@ jobs:
       run: cargo clippy --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp --all-targets -- -D warnings
     - name: Test Studio
       run: cargo test --locked -p psf-studio -p psf-studio-render -p psf-studio-mcp
-    - name: Build the Linux archive
+    - name: Install appimagetool
       working-directory: .
-      run: bash scripts/package-studio-linux.sh
-    - name: Upload the Linux archive
+      env:
+        APPIMAGETOOL_VERSION: 1.9.1
+        APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+      run: |
+        mkdir -p "$RUNNER_TEMP/bin"
+        curl -fsSL -o "$RUNNER_TEMP/bin/appimagetool" \
+          "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-x86_64.AppImage"
+        echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/bin/appimagetool" | sha256sum -c -
+        chmod +x "$RUNNER_TEMP/bin/appimagetool"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: Build the Linux archive and AppImage
+      working-directory: .
+      # The runner has no FUSE, so appimagetool unpacks itself and runs.
+      env:
+        APPIMAGE_EXTRACT_AND_RUN: 1
+      run: |
+        bash scripts/package-studio-linux.sh
+        test -x target/release/studio-linux/PSF-Studio-*-linux-x86_64.AppImage
+    - name: Upload the Linux archive and AppImage
       uses: actions/upload-artifact@v7
       with:
         name: psf-studio-linux-x86_64
-        path: target/release/studio-linux/*.tar.gz
+        path: |
+          target/release/studio-linux/*.tar.gz
+          target/release/studio-linux/*.AppImage

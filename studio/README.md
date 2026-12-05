@@ -100,6 +100,14 @@ install for everyone, run it as root with `PREFIX=/usr/local`. Server
 tokens are kept in `tokens.json` in Studio's settings folder, which only
 your account can read.
 
+When `appimagetool` is on your `PATH`, the script also builds
+`PSF-Studio-<version>-linux-<arch>.AppImage` in the same folder. The
+AppImage runs without installing: make it executable and start it. It needs
+FUSE, which most desktop distributions include. The AppImage does not add
+**PSF Studio** to the applications menu or register `psf-studio://` links;
+use `install.sh` for those, or an AppImage manager that adds AppImages to
+the menu.
+
 ### Use a second display
 
 On macOS or Windows, open a picture and click **Second window** in the top bar
@@ -730,6 +738,11 @@ temporary folder, and both PSF Guard installers include the MCP server.
 Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
 folder PSF Guard is installed in, beside `psf-studio.exe`. When your assistant
 opens a picture with `studio_open`, the Windows canvas uses sRGB.
+
+On Linux, register `~/.local/bin/psf-studio-mcp` after running `install.sh`.
+With the AppImage, register the AppImage's full path with the argument
+`--mcp`. The MCP server then opens each picture from the AppImage. The Linux
+canvas uses sRGB, as on Windows.
 
 `studio_crop` drives the Crop tool: it takes the tool in hand, sets the
 ratio, the guides, the angle and the frame, drags a handle, commits or

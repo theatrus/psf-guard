@@ -26,11 +26,11 @@ use uds_windows::UnixStream;
 /// The MCP protocol version this server speaks.
 const PROTOCOL: &str = "2025-06-18";
 
-const DEFAULT_OUTPUT: &str = if cfg!(windows) {
-    "srgb8"
-} else {
-    "p3-extended"
-};
+/// Only the macOS canvas draws wide gamut. Windows and Linux show the
+/// picture in sRGB.
+const SRGB_ONLY: bool = !cfg!(target_os = "macos");
+
+const DEFAULT_OUTPUT: &str = if SRGB_ONLY { "srgb8" } else { "p3-extended" };
 
 fn main() {
     let mut server = Server::default();
@@ -98,8 +98,8 @@ fn tools() -> Value {
                 "output": {
                     "type": "string",
                     "default": DEFAULT_OUTPUT,
-                    "description": if cfg!(windows) {
-                        "Windows supports srgb8."
+                    "description": if SRGB_ONLY {
+                        "Only srgb8 on Windows and Linux."
                     } else {
                         "srgb8, p3-8, p3-float or p3-extended."
                     }
@@ -1030,8 +1030,11 @@ fn forward(pid: u32, method: &str, params: Value) -> Result<Vec<Value>, String> 
 
 fn open_output(arguments: &Value) -> Result<&str, String> {
     let output = arguments["output"].as_str().unwrap_or(DEFAULT_OUTPUT);
-    if cfg!(windows) && !matches!(output, "" | "srgb8") {
-        return Err("The Windows canvas uses sRGB. Set output to srgb8 or leave it out.".into());
+    if SRGB_ONLY && !matches!(output, "" | "srgb8") {
+        return Err(
+            "The canvas uses sRGB on Windows and Linux. Set output to srgb8 or leave it out."
+                .into(),
+        );
     }
     Ok(output)
 }
@@ -1242,11 +1245,7 @@ mod tests {
 
     #[test]
     fn studio_open_uses_the_platform_output_default_and_honors_srgb() {
-        let expected = if cfg!(windows) {
-            "srgb8"
-        } else {
-            "p3-extended"
-        };
+        let expected = if SRGB_ONLY { "srgb8" } else { "p3-extended" };
         assert_eq!(open_output(&json!({})).unwrap(), expected);
         assert_eq!(open_output(&json!({"output": "srgb8"})).unwrap(), "srgb8");
         let tools = tools();
@@ -1263,10 +1262,10 @@ mod tests {
     }
 
     #[test]
-    fn studio_open_validates_extended_output_on_windows() {
+    fn studio_open_refuses_extended_output_where_the_canvas_is_srgb() {
         for mode in ["p3-8", "p3-float", "p3-extended"] {
             let arguments = json!({"output": mode});
-            if cfg!(windows) {
+            if SRGB_ONLY {
                 assert!(open_output(&arguments).is_err());
             } else {
                 assert_eq!(open_output(&arguments).unwrap(), mode);
