@@ -29,6 +29,7 @@ pub struct CatalogJobRegistry {
     pub(crate) calibration_scope: CatalogJobs<crate::server::calibration_scope::ScopeWork>,
     pub(crate) flat_group_use: CatalogJobs<crate::server::flat_group_use::FlatGroupUse>,
     pub(crate) arrivals: CatalogJobs<crate::server::quality_arrival::Arrivals>,
+    pub(crate) alerts: CatalogJobs<crate::server::alerts::Alerts>,
     pub(crate) catalog_upkeep: CatalogJobs<crate::server::catalog_upkeep::CatalogUpkeep>,
     pub(crate) backups: CatalogJobs<crate::server::backup_job::Backups>,
     pub(crate) ts_sync: CatalogJobs<crate::server::ts_sync::TsSyncWork>,

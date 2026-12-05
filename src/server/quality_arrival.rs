@@ -83,8 +83,10 @@ impl CatalogWork for Arrivals {
 }
 
 /// Frames arrived in a database. Cheap: the scan is queued later, if the
-/// database asks for it.
+/// database asks for it, and the alerts check once arrivals settle, if an
+/// alert is on.
 pub fn note_arrival(state: &Arc<AppState>, database_id: &str) {
+    crate::server::alerts::note_change(state, database_id);
     // One job per database id.
     state
         .catalog_jobs

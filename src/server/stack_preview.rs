@@ -48,6 +48,7 @@ pub use activity::{
 #[cfg(test)]
 use activity::{name_scheduled, reapplies_not_started, without_started};
 pub(crate) use activity::{stack_activity, RefreshPlanning};
+pub(crate) use build_set::score_with_defaults;
 #[cfg(test)]
 use build_set::{
     exclusion_reason, fallback_quality, prefer_target_filter_scores, prepare_job, start_prepared,

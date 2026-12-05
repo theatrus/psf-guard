@@ -52,6 +52,7 @@ quick-xml = "0.42"
 # Scan rules: exclude and include patterns for import walks.
 globset = "0.4"
 semver = "1"
+url = "2"
 byteorder = "1.5"
 seiza = "0.62.0"
 seiza-download = "0.13.0"
