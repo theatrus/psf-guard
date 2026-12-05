@@ -1885,6 +1885,7 @@ impl Studio {
                     ))
                 },
             )
+            .children(self.update_button(cx))
             .when(self.has_picture(), |bar| bar.child(self.problems_mark(cx)))
             .child(self.settings_button(cx))
             .child(Self::help_button(cx))

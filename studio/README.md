@@ -129,6 +129,31 @@ what it shows. The second window has its own view layout, pan, and zoom.
 Click **Second window** again or close the picture window to return to one
 window.
 
+## Update PSF Studio
+
+Studio checks once a day for a newer release. When one is out, the top bar
+shows **Update available**. Click it to open Settings, which shows the new
+version, the first sentence of its release notes, and how to install it:
+
+- **PSF Studio from the PSF Guard desktop app** (macOS, or Windows) updates
+  with PSF Guard. Click **Install update** when PSF Guard offers the update.
+- **PSF Studio on its own** does not update itself. Click **Open the release
+  page** and download the new version: the disk image on macOS, or the
+  archive or the AppImage on Linux. After unpacking the archive, run its
+  `install.sh` again.
+
+Click **Hide until the next release** in Settings to remove the top bar's
+button for this release. Settings still shows the release. A release marked as
+required shows **Update required**, and you cannot hide it.
+
+Studio reads the release notice that PSF Guard publishes, from
+`updates.psf-guard.com` and then from the latest GitHub release. The request
+includes Studio's version number and nothing about your pictures. To stop
+the check, set **Check for new versions** to **Off** under **About PSF
+Studio** in Settings. Set `PSF_STUDIO_UPDATE_NOTICE=off` to turn the check
+off for one run of Studio. Several Studio windows on one computer share the
+result, kept in `update-notice.json` in Studio's settings folder.
+
 ## Open a picture
 
 Open a picture in any of five ways:

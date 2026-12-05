@@ -51,6 +51,7 @@ pub mod linear_fit;
 pub mod noise_model;
 pub mod osc;
 pub mod prepare;
+pub mod release_notice;
 #[cfg(feature = "downloads")]
 pub mod run_download;
 pub mod studio;
