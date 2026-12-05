@@ -5,3 +5,9 @@
 > Then reset this file. See [the release guide](../RELEASING.md).
 
 ## Changes
+
+- **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
+  a webhook when the newest frames of a target all fail screening, or when a
+  target reaches its goal. Turn them on under **Settings → Exports &
+  integrations → Alerts**, and click **Send test** to check a destination.
+  See [Night alerts](../ALERTS.md).

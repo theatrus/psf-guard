@@ -16,6 +16,7 @@ Use this index for detailed behavior and engineering records.
 - [Workers: RC-Astro on another computer](REMOTE_WORKERS.md)
 - [Statistical grading](STATISTICAL_GRADING.md)
 - [Backups](BACKUPS.md)
+- [Night alerts](ALERTS.md)
 
 ## Quality and sky analysis
 
@@ -39,6 +40,7 @@ work. Historical checklists record delivery; they do not track current work.
 - [AstroCollab and Starfront interoperability (proposed)](design/collaboration.md)
 - [Reject archive safety model](design/reject-archive.md)
 - [Reject removal](design/reject-removal.md)
+- [Night alerts](design/night-alerts.md)
 - [Project removal](design/project-removal.md)
 - [Calibrated subs](design/calibrated-subs.md)
 - [Color previews and channel processing](design/color-channel-processing.md)
