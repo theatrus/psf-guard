@@ -693,9 +693,11 @@ impl Studio {
         self.note_edit();
         self.file_layers.superseded_checked = self.history.changes();
         let kept = self.document.kept_files();
-        let history = &self.history;
+        let (history, snapshots) = (&self.history, &self.snapshots);
         self.file_layers.superseded.retain(|file| {
-            if copy_is_needed(file, &kept, |sha256| history.mentions(sha256)) {
+            // A snapshot goes back to its layers too.
+            let shown = |sha256: &str| history.mentions(sha256) || snapshots.mentions(sha256);
+            if copy_is_needed(file, &kept, shown) {
                 return true;
             }
             let _ = std::fs::remove_file(folder.join(file.stored_name()));

@@ -942,8 +942,9 @@ fn extract_source_crop(
     prepared: &PreparedSearch,
     gpu: &seiza_stacking::GpuOptions,
 ) -> Result<seiza_stacking::LinearImage, String> {
-    let mut frame =
-        crate::image_io::open_linear_frame(&source.path).map_err(|error| error.to_string())?;
+    // Trimmed as the stack's lights were, so the masters fit.
+    let mut frame = crate::calibration::overscan::open_calibration_frame(&source.path)
+        .map_err(|error| error.to_string())?;
     masters
         .apply(&mut frame.image, frame.exposure_seconds, frame.bayer)
         .map_err(|error| error.to_string())?;

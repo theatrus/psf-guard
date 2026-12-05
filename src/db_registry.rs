@@ -1059,6 +1059,12 @@ pub struct CalibrationSettings {
     /// the global one, which beats the default.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rigs: BTreeMap<String, RigCalibrationSettings>,
+    /// Each rig's overscan geometry, by rig UUID. Kept apart from
+    /// [`Self::rigs`] because it is not a tunable check that inherits: it
+    /// describes the camera's readout, and applies to every frame from that
+    /// camera at that size and binning (see [`crate::calibration::overscan`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overscan: BTreeMap<String, crate::calibration::overscan::RigOverscan>,
 }
 
 /// How the quality scan detects stars, by rig: see [`crate::star_detection`].
@@ -1877,6 +1883,31 @@ mod tests {
                             "grade_flat_illumination",
                             serde_json::json!({"suspect": 0.05, "poor": 0.1}),
                         )]),
+                    },
+                )]),
+                overscan: BTreeMap::from([(
+                    "5a1e0000-0000-5000-8000-000000000002".to_string(),
+                    crate::calibration::overscan::RigOverscan {
+                        name: Some("RASA · QHY600M".into()),
+                        camera: Some("QHY600M".into()),
+                        width: 9600,
+                        height: 6422,
+                        binning_x: 1,
+                        binning_y: 1,
+                        image: crate::calibration::overscan::SensorRegion {
+                            x: 24,
+                            y: 0,
+                            width: 9576,
+                            height: 6388,
+                        },
+                        bias: vec![crate::calibration::overscan::SensorRegion {
+                            x: 0,
+                            y: 0,
+                            width: 20,
+                            height: 6388,
+                        }],
+                        level: crate::calibration::overscan::OverscanLevel::Row,
+                        hide_in_viewer: true,
                     },
                 )]),
             }),

@@ -337,3 +337,35 @@ fn a_store_keeps_its_channels_names() {
     };
     assert!(TileStore::create(&path, image(3).as_ref(), &short).is_err());
 }
+
+/// A read of some channels gives the samples a read of every channel has
+/// in those, in the order asked for, from either sample format.
+#[test]
+fn a_read_of_chosen_channels_matches_the_read_of_them_all() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = image(3);
+    for format in [SampleFormat::F32, SampleFormat::F16] {
+        let path = folder.path().join(format!("{format:?}.pgtiles"));
+        let store = TileStore::create(&path, source.as_ref(), &options(format)).unwrap();
+        let level = store.level(0).unwrap();
+        for region in regions() {
+            let all = level.read(region).unwrap();
+            for planes in [vec![2], vec![0, 2], vec![2, 0, 1], vec![1, 1]] {
+                let expected: Vec<f32> = all
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .flat_map(|pixel| planes.iter().map(|plane| pixel[*plane]))
+                    .collect();
+                assert_eq!(
+                    level.read_planes(region, &planes).unwrap(),
+                    expected,
+                    "{region:?} {planes:?}"
+                );
+            }
+            assert_eq!(level.read_planes(region, &[]).unwrap(), Vec::<f32>::new());
+        }
+        // A channel the store does not have is refused.
+        assert!(level.read_planes(regions()[0], &[3]).is_err());
+    }
+}

@@ -165,8 +165,16 @@ pub(super) fn integrate_channel(
     let weighting = method.weighting;
     let session_cosmetics = SessionCosmetics::for_plan(plan, group.calibration);
     let cosmetic = session_cosmetics.whole_group();
-    let reference_frame = crate::image_io::open_linear_frame(&group.frames[0].path)
+    // A group's lights come from one readout. Seiza trims each raw light
+    // as it reads it.
+    let overscan = group.overscan.clone();
+    let mut reference_frame = crate::image_io::open_linear_frame(&group.frames[0].path)
         .map_err(|error| error.to_string())?;
+    if let Some(overscan) = &overscan {
+        reference_frame
+            .apply_overscan(overscan)
+            .map_err(|error| error.to_string())?;
+    }
     let reference_is_bayer = reference_frame.bayer.is_some();
     let output_channels = if reference_is_bayer {
         3_u64
@@ -235,7 +243,10 @@ pub(super) fn integrate_channel(
             let stacker = mosaic::plan(
                 group,
                 plan,
-                method.stack_options(cosmetic, gpu),
+                seiza_stacking::StackOptions {
+                    overscan: overscan.clone(),
+                    ..method.stack_options(cosmetic, gpu)
+                },
                 &outputs.mosaic_scratch,
                 limit,
                 cancel,
@@ -319,6 +330,7 @@ pub(super) fn integrate_channel(
                 // filter is the remaining defense; when any session has a
                 // dark, the dark does the job with real measurements.
                 let mut options = method.stack_options(cosmetic, gpu);
+                options.overscan = overscan.clone();
                 // The reference is judged against its session's masters
                 // under that session's gate, its rig's tolerances.
                 options.match_tolerances = plan.sessions[plan.assignments[0]].match_tolerances;

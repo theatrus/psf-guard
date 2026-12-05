@@ -4,6 +4,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import { apiClient } from '../api/client';
 import { GradingStatus, type Image, type PreviewDescriptor } from '../api/types';
 import { useImageZoom } from '../hooks/useImageZoom';
+import { bitmapWindow, windowedLayer } from './viewer/visibleArea';
 import { useAsyncImage } from '../hooks/useAsyncImage';
 import { ensurePreviewReady } from '../hooks/previewPoll';
 import { useColorPreview } from '../hooks/useColorPreview';
@@ -50,6 +51,16 @@ export default function ImageComparisonView({
   
   // Track image loading
   const [leftImageLoaded, setLeftImageLoaded] = useState(false);
+  // Each pane's loaded bitmap, so a frame whose rig hides overscan is drawn
+  // in its optical area.
+  const [leftBitmap, setLeftBitmap] = useState<{ width: number; height: number } | null>(null);
+  const [rightBitmap, setRightBitmap] = useState<{ width: number; height: number } | null>(null);
+  const setLoadedLeftBitmap = (width: number, height: number) =>
+    setLeftBitmap((current) =>
+      current?.width === width && current.height === height ? current : { width, height });
+  const setLoadedRightBitmap = (width: number, height: number) =>
+    setRightBitmap((current) =>
+      current?.width === width && current.height === height ? current : { width, height });
   const [rightImageLoaded, setRightImageLoaded] = useState(false);
   const [loadedLeftSrc, setLoadedLeftSrc] = useState<string | null>(null);
   const [loadedRightSrc, setLoadedRightSrc] = useState<string | null>(null);
@@ -229,7 +240,9 @@ export default function ImageComparisonView({
                    leftImage?.metadata?.ImageSize?.[1];
     
     if (width && height && typeof width === 'number' && typeof height === 'number') {
-      leftZoom.setImageDimensions(width, height, true);
+      // The zoom is calibrated against the drawn part of the frame.
+      const visible = leftImage?.frame_size?.visible;
+      leftZoom.setImageDimensions(visible?.width ?? width, visible?.height ?? height, true);
     }
   }, [leftImage, leftZoom]);
   
@@ -291,7 +304,9 @@ export default function ImageComparisonView({
                    rightImage?.metadata?.ImageSize?.[1];
     
     if (width && height && typeof width === 'number' && typeof height === 'number') {
-      rightZoom.setImageDimensions(width, height, true);
+      // The zoom is calibrated against the drawn part of the frame.
+      const visible = rightImage?.frame_size?.visible;
+      rightZoom.setImageDimensions(visible?.width ?? width, visible?.height ?? height, true);
     }
   }, [rightImage, rightZoom]);
   
@@ -593,8 +608,15 @@ export default function ImageComparisonView({
                       setLoadedLeftSrc(asyncLeft.src);
 
                       const img = e.currentTarget;
-                      const newWidth = img.naturalWidth;
-                      const newHeight = img.naturalHeight;
+                      setLoadedLeftBitmap(img.naturalWidth, img.naturalHeight);
+                      // The zoom fits and pans the drawn part: the optical area
+                      // when the frame's rig hides overscan.
+                      const drawn = bitmapWindow(leftImage.frame_size, {
+                        width: img.naturalWidth,
+                        height: img.naturalHeight,
+                      });
+                      const newWidth = drawn?.width ?? img.naturalWidth;
+                      const newHeight = drawn?.height ?? img.naturalHeight;
                       const oldWidth = leftDimensionsRef.current.width;
                       const oldHeight = leftDimensionsRef.current.height;
 
@@ -630,7 +652,11 @@ export default function ImageComparisonView({
                       leftDimensionsRef.current = { width: newWidth, height: newHeight };
                     }}
                     style={{
-                      transform: `translate(${leftZoom.zoomState.offsetX}px, ${leftZoom.zoomState.offsetY}px) scale(${leftZoom.zoomState.scale})`,
+                      ...windowedLayer(
+                        leftZoom.zoomState,
+                        leftBitmap,
+                        leftBitmap ? bitmapWindow(leftImage.frame_size, leftBitmap) : null
+                      ),
                       cursor: leftZoom.zoomState.scale > 1 ? 'grab' : 'default',
                     }}
                     draggable={false}
@@ -759,8 +785,15 @@ export default function ImageComparisonView({
                             setLoadedRightSrc(asyncRight.src);
 
                             const img = e.currentTarget;
-                            const newWidth = img.naturalWidth;
-                            const newHeight = img.naturalHeight;
+                            setLoadedRightBitmap(img.naturalWidth, img.naturalHeight);
+                            // The zoom fits and pans the drawn part: the optical area
+                            // when the frame's rig hides overscan.
+                            const drawn = bitmapWindow(rightImage.frame_size, {
+                              width: img.naturalWidth,
+                              height: img.naturalHeight,
+                            });
+                            const newWidth = drawn?.width ?? img.naturalWidth;
+                            const newHeight = drawn?.height ?? img.naturalHeight;
                             const oldWidth = rightDimensionsRef.current.width;
                             const oldHeight = rightDimensionsRef.current.height;
 
@@ -796,7 +829,11 @@ export default function ImageComparisonView({
                             rightDimensionsRef.current = { width: newWidth, height: newHeight };
                           }}
                           style={{
-                            transform: `translate(${rightZoom.zoomState.offsetX}px, ${rightZoom.zoomState.offsetY}px) scale(${rightZoom.zoomState.scale})`,
+                            ...windowedLayer(
+                              rightZoom.zoomState,
+                              rightBitmap,
+                              rightBitmap ? bitmapWindow(rightImage.frame_size, rightBitmap) : null
+                            ),
                             cursor: rightZoom.zoomState.scale > 1 ? 'grab' : 'default',
                           }}
                           draggable={false}

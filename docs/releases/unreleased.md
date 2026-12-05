@@ -23,10 +23,19 @@
   lights keep the folders they would have with calibration frames. The CLI
   has the same option as `psf-guard export --no-calibration`.
 
+- PSF Guard can calibrate frames that include overscan. In **Settings ›
+  Processing › Calibration › Rigs**, enter a rig's optical area and
+  overscan regions under **Overscan**. Masters and stacks then keep only
+  the optical area and subtract the overscan level, measured once per
+  frame or per row or column. Frames with `TRIMSEC` and `BIASSEC` headers
+  are trimmed without a setting. **Hide overscan in the viewer** draws only
+  the optical area in Grid, Detail and Comparison. (#1170)
+
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
-  installed in, with your assistant.
+  installed in, with your assistant. Your assistant can open a picture in
+  Windows Studio even before you have started Studio yourself.
 
 - PSF Studio for macOS includes the MCP server. Connect an assistant to a
   running picture using the executable inside the installed app.
@@ -1627,6 +1636,32 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio has snapshots. **Take snapshot**, under **Snapshots** in the
+  left pane, keeps the picture and its whole history, with the edits you
+  have undone. Click a snapshot to go back to it; Studio keeps what is open
+  as a snapshot first, so nothing is lost. Snapshots are kept beside the
+  picture, go with it to a PSF Guard server and are part of a workspace
+  file. A workspace file that holds snapshots cannot be imported by an
+  earlier PSF Studio; one without snapshots still can. An assistant can
+  list, take, restore, rename and delete them through the MCP server.
+- PSF Studio no longer rebuilds the picture twice a second while a mask
+  is selected. Before, selecting a mask after viewing the picture kept
+  Studio and the GPU working until you selected another row.
+- PSF Studio settles faster after an edit. On a 26-megapixel picture with
+  42 stored channels, a change of a Star stretch's Amount settled in about
+  2.6 seconds, down from 9, and a change of an input's stretch in 0.65
+  seconds, down from 1.4. The stars of red, green and blue now appear
+  together instead of one color after another, and the picture no longer
+  goes soft while its tiles load again after a Star stretch change.
+- PSF Studio redraws faster a picture with smoothed masks, or with a Tone
+  and color step that uses Highlights, Shadows, Texture, Clarity or Dehaze,
+  a Multiscale HDR step or an HDR to SDR step. On a picture with two
+  smoothed masks, a frame at 1:1 went from 39 ms to 23 ms; one of those
+  steps now adds about 4 ms to a frame where it added 12. The canvas works
+  these out at a half or a quarter of its resolution where they are smooth
+  enough, so it can differ slightly from an export, which is unchanged.
+- PSF Studio lists the adjustments to add in groups: Tone, Color, HDR and
+  More. The web page's list of steps to add is in the same order.
 - PSF Studio's export dialog opens in the folder you last exported to.
   Before, exporting a picture opened in the picture's own folder inside
   Studio's data. The first time, it opens in your Pictures folder.

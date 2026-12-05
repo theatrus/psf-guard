@@ -1930,12 +1930,21 @@ impl Studio {
             }));
         };
         let label = channel_label(&channel);
-        let mut adjustments: Vec<super::widgets::Pick> = input_adjustments()
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                let (name, channel) = (*name, channel.clone());
-                Self::pick(
+        // In the groups the layers' menu lists them in.
+        let mut adjustments: Vec<super::widgets::Pick> = Vec::new();
+        let mut index = 0usize;
+        for (group, (heading, names)) in crate::studio_model::PICTURE_STEP_GROUPS.iter().enumerate()
+        {
+            adjustments.push(Self::pick_heading(
+                *heading,
+                (
+                    SharedString::from(format!("{key}-add-adjustment-group")),
+                    group,
+                ),
+            ));
+            for name in names.iter().copied() {
+                let channel = channel.clone();
+                adjustments.push(Self::pick(
                     name,
                     (SharedString::from(format!("{key}-add-adjustment")), index),
                     false,
@@ -1943,9 +1952,10 @@ impl Studio {
                     move |this| {
                         this.add_input_adjustment(&channel, name);
                     },
-                )
-            })
-            .collect();
+                ));
+                index += 1;
+            }
+        }
         // An input of a color group, or the stars of one, can take one for
         // the whole group, which each of its inputs lists.
         if let Some((group, members)) = crate::studio_model::input_group_of(&channel) {
@@ -1956,6 +1966,13 @@ impl Studio {
                 .map(|member| channel_label(member))
                 .collect::<Vec<_>>()
                 .join(", ");
+            adjustments.push(Self::pick_heading(
+                format!("On all of {together}"),
+                (
+                    SharedString::from(format!("{key}-add-group-heading")),
+                    0usize,
+                ),
+            ));
             for (index, name) in input_adjustments().iter().enumerate() {
                 let (name, channel, group) = (*name, channel.clone(), group.clone());
                 adjustments.push(Self::pick(
@@ -2304,6 +2321,13 @@ impl Studio {
             .child(Self::heading("Inputs"))
             .child(self.input_add_row(TreeSection::Inputs, cx))
             .children(self.input_rows(&rows, TreeSection::Inputs, cx))
+            // The snapshots first: there are few, and the history under
+            // them is as long as the session.
+            .child(
+                self.section("snapshots", "Snapshots", true, cx, |this, cx| {
+                    this.snapshot_rows(cx)
+                }),
+            )
             .child(self.section("history", "History", true, cx, |this, cx| {
                 this.history_rows(cx)
             }));

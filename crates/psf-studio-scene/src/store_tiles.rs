@@ -1429,6 +1429,15 @@ impl StoreTiles {
     }
 }
 
+/// The number that tells band `band` of the store at `store` from any
+/// other band alive: see [`TileSource::band_ids`]. A store is held in an
+/// `Arc`, so where it is tells it from every other store alive. The band
+/// goes in the bits an address leaves unused, so the number is never a
+/// plane's, which is its own address.
+pub fn store_band_id(store: *const StoreTiles, band: usize) -> u64 {
+    (store as usize as u64) ^ ((band as u64 + 1) << 48)
+}
+
 impl TileSource for StoreTiles {
     fn pyramid(&self) -> Pyramid {
         self.pyramid
@@ -1436,6 +1445,12 @@ impl TileSource for StoreTiles {
 
     fn bands(&self) -> usize {
         self.bands
+    }
+
+    fn band_ids(&self) -> Vec<u64> {
+        (0..self.bands)
+            .map(|band| store_band_id(self, band))
+            .collect()
     }
 
     fn tile(&self, key: TileKey) -> Vec<u16> {

@@ -642,6 +642,37 @@ impl Studio {
                     .map(|()| json!({ "started": true })),
                 None => Err("`path` (a workspace file) is needed".to_string()),
             },
+            // The picture's snapshots: each the document and its whole
+            // history as they were when it was taken.
+            "snapshots" => Ok(self.control_snapshots()),
+            "take_snapshot" => {
+                let id = self.take_snapshot(params["name"].as_str().map(str::to_string));
+                let mut listed = self.control_snapshots();
+                listed["taken"] = json!(id.to_string());
+                Ok(listed)
+            }
+            "restore_snapshot" => uuid_param(params, "snapshot").and_then(|id| {
+                self.go_to_snapshot(id)?;
+                Ok(self.control_snapshots())
+            }),
+            "delete_snapshot" => uuid_param(params, "snapshot").and_then(|id| {
+                if self.delete_snapshot(id) {
+                    Ok(self.control_snapshots())
+                } else {
+                    Err("no snapshot has that id".to_string())
+                }
+            }),
+            "rename_snapshot" => match (uuid_param(params, "snapshot"), params["name"].as_str()) {
+                (Ok(id), Some(name)) => {
+                    if self.rename_snapshot(id, name) {
+                        Ok(self.control_snapshots())
+                    } else {
+                        Err("no snapshot has that id, or the name is empty".to_string())
+                    }
+                }
+                (Err(error), _) => Err(error),
+                (_, None) => Err("`name` is needed".to_string()),
+            },
             "undo" | "redo" => {
                 if method == "undo" {
                     self.undo();

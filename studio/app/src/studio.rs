@@ -942,6 +942,9 @@ fn render_thread(
     let mut stretched_for = None;
     let mut stretches_version = 0u64;
     let mut animate = true;
+    // Whether the main canvas has a reason of its own to be drawn again:
+    // tiles on their way, or a preview. A sampling under way is not one.
+    let mut redraw = true;
     // The sampling of the combined picture last delivered, and the scene
     // of the one under way, packed for the GPU.
     let mut sampled: Option<u64> = None;
@@ -971,6 +974,8 @@ fn render_thread(
     let mut main_drawn = Instant::now();
     let mut second_drawn = Instant::now();
     loop {
+        // Whether the window changed what the main canvas draws.
+        let mut main_changed = false;
         let (input_at, draw_main, draw_second, second_change) = {
             let mut shared = lock.lock().expect("canvas state");
             // A canvas is drawn again once its last frame is presented, so
@@ -1001,6 +1006,7 @@ fn render_thread(
                 }
             };
             if draw_main {
+                main_changed = shared.dirty;
                 shared.dirty = false;
                 main_drawn = Instant::now();
             }
@@ -1159,6 +1165,7 @@ fn render_thread(
                 show_hdr_range: second.show_hdr_range,
                 turn: second.turn as f32,
                 marks: None,
+                still: false,
             };
             // A capture the control socket asked of this canvas.
             let capture = second.control_capture.take();
@@ -1198,7 +1205,8 @@ fn render_thread(
         // The scenes are packed again when a slider or the scenes change.
         let version = canvas.scenes.first().map_or(0, |scene| scene.version);
         let stretch_inputs = (canvas.sliders, version);
-        if stretched_for != Some(stretch_inputs) {
+        let repacked = stretched_for != Some(stretch_inputs);
+        if repacked {
             let packing = Instant::now();
             gpu_scenes = canvas.gpu_scenes();
             lock.lock().expect("canvas state").gpu_left_out = canvas
@@ -1247,6 +1255,7 @@ fn render_thread(
                 guides: guides.as_slice(),
                 line: *line,
             }),
+            still: !main_changed && !redraw && !repacked && bench.is_none(),
         };
         let capture = canvas.capture.take();
         let mut captures = capture.is_some() && options.capture_prefix.is_some();
@@ -1343,6 +1352,7 @@ fn render_thread(
                         .as_ref()
                         .is_some_and(|request| final_sampled != Some(request.id));
                 animate |= preview_pending || sampling_waits;
+                redraw = true;
                 let pause = covered_pause(preview_pending);
                 if preview_pending {
                     std::thread::sleep(pause);
@@ -1364,6 +1374,17 @@ fn render_thread(
             || stats.tiles_loading_for_preview > 0
             || stats.tiles_loading_for_samplings != [0; 4]
             || preview_pending;
+        redraw = animate;
+        // A kept frame is no frame for the pace the window shows, and the
+        // thread comes round again as soon as a sampling's patches are
+        // read back, so it waits a moment for the GPU.
+        let interval = if stats.kept {
+            last_frame = None;
+            std::thread::sleep(Duration::from_millis(1));
+            None
+        } else {
+            interval
+        };
         // A sampling no document asks for any more is stopped.
         if canvas.probe.is_none() && probe_scene.take().is_some() {
             renderer.stop_sampling(ProbeSlot::First);
@@ -1846,6 +1867,9 @@ pub struct Studio {
     /// more.
     derived: Vec<Arc<crate::derived::DerivedPlane>>,
     derive_tasks: Vec<crate::derived::DeriveTask>,
+    /// Whether a plane came in, or was dropped, that the canvas does not
+    /// draw from yet: the planes are shown together once every task ends.
+    derived_unshown: bool,
     /// The measuring of a Pixel math step's result over the whole picture
     /// that is under way: set once it is done.
     range_task: Option<Arc<RangeTask>>,
@@ -1995,6 +2019,12 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
+    /// The picture's snapshots, and how many of their changes their file
+    /// holds.
+    snapshots: snapshots::Snapshots,
+    snapshots_kept: u64,
+    /// The snapshot whose × was clicked, which asks before it deletes.
+    snapshot_deleting: Option<uuid::Uuid>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2283,8 +2313,10 @@ impl Studio {
                 this.follow_tools();
                 this.follow_stack_facts();
                 this.follow_links();
-                this.follow_picture();
+                // The scenes first: they say which sampling is wanted, and
+                // the picture's samples are taken in only for that one.
                 this.follow_scenes();
+                this.follow_picture();
                 this.follow_exact_resolve();
                 this.follow_export();
                 this.follow_file_layers();
@@ -2305,6 +2337,7 @@ impl Studio {
                 // differs from the file.
                 this.save_document();
                 this.keep_history();
+                this.keep_snapshots();
                 #[cfg(target_os = "macos")]
                 {
                     // SAFETY: the view is alive and this runs on the main thread.
@@ -2417,6 +2450,7 @@ impl Studio {
             analysed: Vec::new(),
             derived: Vec::new(),
             derive_tasks: Vec::new(),
+            derived_unshown: false,
             range_task: None,
             range_not_on_gpu: None,
             whole_samples: None,
@@ -2481,6 +2515,9 @@ impl Studio {
             tools,
             history: history::History::default(),
             history_kept: 0,
+            snapshots: snapshots::Snapshots::default(),
+            snapshots_kept: 0,
+            snapshot_deleting: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,
@@ -2517,6 +2554,7 @@ impl Studio {
         // Undo goes back no further than the document as it opened.
         studio.history.reset(studio.document.to_json());
         studio.restore_history();
+        studio.restore_snapshots();
         window.focus(&studio.focus, cx);
         studio.refresh_canvas();
         if let Some((store, document_path)) = deferred {
@@ -3433,6 +3471,8 @@ mod setup;
 mod shortcuts;
 #[path = "sliders.rs"]
 mod sliders;
+#[path = "snapshots.rs"]
+mod snapshots;
 #[path = "start.rs"]
 mod start;
 #[path = "target_open.rs"]

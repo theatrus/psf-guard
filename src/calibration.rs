@@ -19,6 +19,7 @@ pub mod browse;
 pub mod flat_groups;
 mod health;
 pub mod night;
+pub mod overscan;
 pub mod project_scope;
 mod quality;
 pub mod rules;
@@ -4004,7 +4005,7 @@ fn estimate_flat_pedestal(
     light_paths: &[PathBuf],
     hint: Option<f64>,
 ) -> Option<f32> {
-    let flat = crate::image_io::open_linear_frame(flat_path).ok()?;
+    let flat = overscan::open_calibration_frame(flat_path).ok()?;
     // CFA data interleaves photosite responses that differ per channel;
     // the single-line model only holds for mono frames.
     if flat.bayer.is_some() || flat.image.channels != 1 {
@@ -4013,7 +4014,9 @@ fn estimate_flat_pedestal(
     }
     let mut estimates = Vec::new();
     for path in seiza_calibration::library::pedestal_sample_lights(light_paths) {
-        let Ok(light) = crate::image_io::open_linear_frame(&path) else {
+        // The flat master is trimmed when its readout has overscan; so is
+        // the light.
+        let Ok(light) = overscan::open_calibration_frame(&path) else {
             continue;
         };
         if light.bayer.is_some()
@@ -5472,6 +5475,8 @@ fn adopt_external_master(
             frame.kind,
             CalibrationKind::Dark | CalibrationKind::DarkFlat
         ),
+        // Another program's master is used as it is.
+        None,
     );
     let master_uuid = stable_uuid(&format!("{}:{source_hash}", kind.as_str()));
     let path = root.join(format!("{}-{source_hash}.fits", kind.as_str()));
@@ -5762,12 +5767,19 @@ fn build_master_once(
             matches!(kind, CalibrationKind::Dark | CalibrationKind::DarkFlat)
         }
     };
+    // Every input comes from one rig, so the first one's geometry is the
+    // set's. A raw input of another size is left as it is by Seiza.
+    let overscan = frames
+        .iter()
+        .find(|frame| frame.source_path.is_file())
+        .and_then(|frame| overscan::geometry_for_path(&frame.source_path));
     let source_hash = source_set_hash(
         frames,
         bias_dependency,
         dark_dependency,
         flat_star_masking,
         dark_level_screening,
+        overscan.as_ref(),
     );
     let master_uuid = stable_uuid(&format!("{}:{source_hash}", kind.as_str()));
     let path = root.join(format!("{}-{source_hash}.fits", kind.as_str()));
@@ -5924,6 +5936,7 @@ fn build_master_once(
         flat_star_masking: flat_star_masking.then(seiza_stacking::FlatStarMaskingOptions::default),
         dark_level_screening: dark_level_screening
             .then(seiza_stacking::DarkLevelScreening::default),
+        overscan: overscan.clone(),
         cancel,
         progress,
         ..Default::default()
@@ -6551,8 +6564,19 @@ fn flat_set_stability(
             skipped: skipped.iter().any(|(path, _)| path == &frame.source_path),
         })
         .collect();
-    let result =
-        seiza_stacking::measure_flat_stability(&inputs, master, bayer, calibration, Some(65_535.0));
+    // Each flat is trimmed and levelled as the master's inputs were.
+    let overscan = frames
+        .iter()
+        .find(|frame| frame.source_path.is_file())
+        .and_then(|frame| overscan::geometry_for_path(&frame.source_path));
+    let result = seiza_stacking::measure_flat_stability_with_overscan(
+        &inputs,
+        master,
+        bayer,
+        calibration,
+        Some(65_535.0),
+        overscan.as_ref(),
+    );
     for (index, error) in &result.errors {
         tracing::warn!(
             "flat-set check could not use {}: {error}",
@@ -6746,6 +6770,9 @@ fn record_master_unless_changed(
 pub struct RigListing {
     pub rig_uuid: String,
     pub name: String,
+    /// The camera its frames name, which an overscan setting is stored
+    /// with.
+    pub camera: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
     pub binning_x: Option<i64>,
@@ -6761,7 +6788,8 @@ pub fn rig_listing(conn: &Connection) -> Result<Vec<RigListing>> {
         return Ok(Vec::new());
     }
     let mut statement = conn.prepare(
-        "SELECT r.rig_uuid, r.name, r.width, r.height, r.binning_x, r.binning_y, COUNT(f.id)
+        "SELECT r.rig_uuid, r.name, r.width, r.height, r.binning_x, r.binning_y, COUNT(f.id),
+                r.camera
          FROM psf_guard_rig r
          LEFT JOIN psf_guard_calibration_frame f ON f.rig_uuid = r.rig_uuid
          GROUP BY r.rig_uuid
@@ -6777,6 +6805,7 @@ pub fn rig_listing(conn: &Connection) -> Result<Vec<RigListing>> {
                 binning_x: row.get(4)?,
                 binning_y: row.get(5)?,
                 frames: row.get::<_, i64>(6)? as usize,
+                camera: row.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -7011,6 +7040,7 @@ fn source_set_hash(
     dark_dependency: Option<&BuiltMaster>,
     flat_star_masking: bool,
     dark_level_screening: bool,
+    overscan: Option<&overscan::Overscan>,
 ) -> String {
     let mut values = frames
         .iter()
@@ -7032,6 +7062,12 @@ fn source_set_hash(
     // screen (as every dark master was before the screen existed).
     if dark_level_screening {
         values.push("dark-level-screening=v1".into());
+    }
+    // A master from trimmed inputs is another master, and a new geometry
+    // makes another one again. None adds nothing, so masters built before
+    // overscan keep their keys.
+    if overscan.is_some() {
+        values.push(overscan::cache_key(overscan));
     }
     hex_digest(&format!(
         "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
@@ -7092,6 +7128,21 @@ fn selection_hash_with(
         && let Some(rules) = selection.rules.matching_digest()
     {
         values.push(format!("calibration-rules={rules}"));
+    }
+    // A rig's overscan setting trims every frame of its readout, so a new
+    // setting is another calibration from the same frames. Read from the
+    // frames' recorded camera, size and binning, not their files.
+    if let Some(setting) = [
+        &selection.bias,
+        &selection.dark,
+        &selection.dark_flat,
+        &selection.flat,
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(overscan::rig_setting_for_frame)
+    {
+        values.push(overscan::cache_key(Some(&setting.geometry())));
     }
     // A flat carried across a measured change is another flat from the same
     // frames. Which frames a change leaves a light already shows in the
@@ -7295,6 +7346,11 @@ pub fn configure(settings: Option<&crate::db_registry::CalibrationSettings>) {
         None => RuleBook::default(),
     };
     rules::set_rule_book(book);
+    overscan::configure(
+        settings
+            .map(|settings| settings.overscan.clone())
+            .unwrap_or_default(),
+    );
     configure_flat_star_masking(
         settings
             .and_then(|settings| settings.flat_star_masking)
@@ -13591,6 +13647,85 @@ pub(crate) mod tests {
         assert_eq!(forgotten.frames_removed, 1);
         assert_eq!(forgotten.masters_removed, 4);
         assert_eq!(library_summary(&conn).unwrap().master_count, 0);
+    }
+
+    #[test]
+    fn a_rig_overscan_setting_builds_trimmed_masters_under_new_keys() {
+        let _settings = POLICY_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let temp = tempfile::tempdir().unwrap();
+        let mut calibration_meta = Vec::new();
+        for (kind, stem, value) in [("BIAS", "bias", 100), ("FLAT", "flat", 1_000)] {
+            for index in 0..2 {
+                let path = temp.path().join(format!("{stem}-{index}.fits"));
+                write_test_fits(&path, kind, value + index);
+                calibration_meta.push(crate::commands::import::headers::read_frame_meta(&path));
+            }
+        }
+        let light_path = temp.path().join("light.fits");
+        write_test_fits(&light_path, "LIGHT", 1_100);
+        let mut conn = Connection::open_in_memory().unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            import_calibration_frames(&tx, &calibration_meta, Some("profile")).unwrap();
+            tx.commit().unwrap();
+        }
+        let cache = temp.path().join("cache");
+        let build = || {
+            resolve_or_build_masters(
+                &conn,
+                &cache,
+                std::slice::from_ref(&light_path),
+                None,
+                None,
+                CalibrationMode::Auto,
+            )
+            .unwrap()
+            .1
+        };
+        let master_width = |name: &str| {
+            let path = [
+                cache.join(name),
+                cache.join("calibration-masters").join(name),
+            ]
+            .into_iter()
+            .find(|path| path.is_file())
+            .unwrap();
+            crate::image_io::open_linear_frame(&path)
+                .unwrap()
+                .image
+                .width
+        };
+        let whole = build();
+        assert_eq!(master_width(whole.bias_master.as_deref().unwrap()), 4);
+
+        // The camera reads one overscan column; keep the other three.
+        overscan::set_test_settings(Some(BTreeMap::from([(
+            "rig".to_string(),
+            overscan::RigOverscan {
+                name: None,
+                camera: Some("Camera".into()),
+                width: 4,
+                height: 4,
+                binning_x: 1,
+                binning_y: 1,
+                image: overscan::SensorRegion {
+                    x: 1,
+                    y: 0,
+                    width: 3,
+                    height: 4,
+                },
+                bias: Vec::new(),
+                level: overscan::OverscanLevel::Frame,
+                hide_in_viewer: false,
+            },
+        )])));
+        let trimmed = build();
+        overscan::set_test_settings(None);
+        assert_ne!(trimmed.fingerprint, whole.fingerprint);
+        assert_ne!(trimmed.bias_master, whole.bias_master);
+        assert_ne!(trimmed.flat_master, whole.flat_master);
+        assert_eq!(master_width(trimmed.bias_master.as_deref().unwrap()), 3);
+        assert_eq!(master_width(trimmed.flat_master.as_deref().unwrap()), 3);
     }
 
     #[test]

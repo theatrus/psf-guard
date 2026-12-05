@@ -126,41 +126,46 @@ impl Studio {
         );
     }
 
-    /// The layers list's menu that adds an adjustment layer: exposure,
-    /// curves, saturation and green reduction, an output stretch, Tone and
-    /// color, a tone curve, a color mixer, a color grading, Multiscale HDR
-    /// or HDR to SDR. It goes right above the
-    /// selected layer, or on top of every layer when no layer is selected.
+    /// The layers list's menu that adds an adjustment layer, in groups by
+    /// what the step changes: tone, color, the range of an HDR picture, and
+    /// the rest. It goes right above the selected layer, or on top of every
+    /// layer when no layer is selected.
     pub(super) fn add_adjustment_picks(cx: &mut Context<Self>) -> Vec<super::widgets::Pick> {
-        let mut picks: Vec<_> = ADJUSTMENTS
-            .iter()
-            .enumerate()
-            .map(|(index, (name, _))| {
-                let name = *name;
-                Self::pick(name, ("add-adjustment", index), false, cx, move |this| {
-                    this.add_adjustment_above(this.layer_in_hand(), name)
-                })
-            })
-            .collect();
-        // The steps of the whole picture that are not plain adjustments.
-        let listed: Vec<&str> = ADJUSTMENTS.iter().map(|(name, _)| *name).collect();
-        for (index, (name, accepts)) in FINISH_STEPS.iter().enumerate() {
-            let (name, accepts) = (*name, *accepts);
-            if listed.contains(&name) {
-                continue;
-            }
-            picks.push(Self::pick(
-                name,
-                ("add-adjustment-step", index),
-                false,
-                cx,
-                move |this| {
-                    // Every step starts with the core crate's settings for
-                    // its operation.
-                    let step = operation(name, accepts);
-                    this.add_step_layer(step);
-                },
+        let mut picks = Vec::new();
+        let mut index = 0usize;
+        for (group, (heading, names)) in crate::studio_model::PICTURE_STEP_GROUPS.iter().enumerate()
+        {
+            picks.push(Self::pick_heading(
+                *heading,
+                ("add-adjustment-group", group),
             ));
+            for name in names.iter().copied() {
+                index += 1;
+                // One of the canvas's own adjustments, or a step of the
+                // whole picture, which starts with the core crate's
+                // settings for its operation.
+                if ADJUSTMENTS.iter().any(|(known, _)| *known == name) {
+                    picks.push(Self::pick(
+                        name,
+                        ("add-adjustment", index),
+                        false,
+                        cx,
+                        move |this| this.add_adjustment_above(this.layer_in_hand(), name),
+                    ));
+                    continue;
+                }
+                let accepts = FINISH_STEPS
+                    .iter()
+                    .find(|(known, _)| *known == name)
+                    .map_or(Accepts::Display, |(_, accepts)| *accepts);
+                picks.push(Self::pick(
+                    name,
+                    ("add-adjustment", index),
+                    false,
+                    cx,
+                    move |this| this.add_step_layer(operation(name, accepts)),
+                ));
+            }
         }
         picks
     }
