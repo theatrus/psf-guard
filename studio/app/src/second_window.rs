@@ -15,7 +15,7 @@
 use super::icons;
 use super::panes::{BACKGROUND, CONTROL, PANE, QUIET, TEXT};
 use super::top_bar::{icon_button, Look};
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 use super::windows_canvas;
 use super::{CanvasHandle, CanvasState, SecondCanvasTarget, Studio};
 use crate::studio_model::{panes, Place, Split};
@@ -277,7 +277,7 @@ pub(super) struct SecondWindow {
     /// Keeps the `NSView` that wgpu draws into alive.
     #[cfg(target_os = "macos")]
     _ns_view: Retained<AnyObject>,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     canvas_image: Option<std::sync::Arc<gpui::RenderImage>>,
     handle: gpui::AnyWindowHandle,
     focus: FocusHandle,
@@ -328,7 +328,7 @@ impl SecondWindow {
             Ok(surface) => canvas.set_second(id, Some(SecondCanvasTarget::Surface(surface))),
             Err(error) => eprintln!("the second window has no surface: {error}"),
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         {
             let frames = windows_canvas::frames(window, cx, |view| &mut view.canvas_image);
             canvas.set_second(id, Some(SecondCanvasTarget::Image(frames)));
@@ -350,7 +350,7 @@ impl SecondWindow {
             native_view,
             #[cfg(target_os = "macos")]
             _ns_view: ns_view,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             canvas_image: None,
             handle,
             focus,
@@ -650,7 +650,7 @@ impl Render for SecondWindow {
         let handle = self.canvas.clone();
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let bitmap = windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
         div()
             .size_full()

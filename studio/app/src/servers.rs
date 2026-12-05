@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The service name for Studio's saved tokens.
+#[cfg(any(target_os = "macos", windows))]
 const KEYCHAIN_SERVICE: &str = "PSF Studio";
 /// How long a request for JSON may take before Studio gives up on it.
 const REQUEST_SECONDS: u64 = 30;
@@ -191,6 +192,18 @@ pub fn computer_name() -> String {
         .unwrap_or_else(|| "a Windows PC".into())
 }
 
+#[cfg(target_os = "linux")]
+pub fn computer_name() -> String {
+    // The kernel's name for the computer, which every Linux system has;
+    // not every distribution writes /etc/hostname.
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .or_else(|_| std::fs::read_to_string("/etc/hostname"))
+        .ok()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "a Linux computer".into())
+}
+
 /// This computer's name, read once and sent with each save.
 pub fn this_computer() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -208,6 +221,10 @@ pub fn kept_token(address: &str) -> Option<String> {
     #[cfg(windows)]
     {
         windows_credentials::read(address)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_tokens::read(address)
     }
 }
 
@@ -228,6 +245,11 @@ pub fn keep_token(address: &str, token: &str) -> Result<(), String> {
             format!("Could not save the token in Windows Credential Manager: {error}")
         })
     }
+    #[cfg(target_os = "linux")]
+    {
+        linux_tokens::write(address, token)
+            .map_err(|error| format!("The token could not be kept: {error}"))
+    }
 }
 
 /// Removes a server token from the OS credential store, if present.
@@ -238,6 +260,105 @@ pub fn forget_token(address: &str) {
     }
     #[cfg(windows)]
     windows_credentials::delete(address);
+    #[cfg(target_os = "linux")]
+    linux_tokens::delete(address);
+}
+
+/// Server tokens on Linux, in `tokens.json` in Studio's settings folder,
+/// which only this user can read: there is no credential store every
+/// Linux desktop has.
+#[cfg(target_os = "linux")]
+mod linux_tokens {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
+
+    fn path() -> PathBuf {
+        super::settings_folder().join("tokens.json")
+    }
+
+    fn all(path: &Path) -> BTreeMap<String, String> {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(path: &Path, tokens: &BTreeMap<String, String>) -> std::io::Result<()> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        // One partial file for each process, so two Studios saving at once
+        // each write a whole file.
+        let partial = path.with_extension(format!("json.{}.partial", std::process::id()));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&partial)?;
+        file.write_all(serde_json::to_string_pretty(tokens)?.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&partial, path)
+    }
+
+    fn read_in(path: &Path, address: &str) -> Option<String> {
+        all(path).remove(address)
+    }
+
+    fn write_in(path: &Path, address: &str, token: &str) -> std::io::Result<()> {
+        let mut tokens = all(path);
+        tokens.insert(address.to_string(), token.to_string());
+        save(path, &tokens)
+    }
+
+    fn delete_in(path: &Path, address: &str) {
+        let mut tokens = all(path);
+        if tokens.remove(address).is_some() {
+            let _ = save(path, &tokens);
+        }
+    }
+
+    pub fn read(address: &str) -> Option<String> {
+        read_in(&path(), address)
+    }
+
+    pub fn write(address: &str, token: &str) -> std::io::Result<()> {
+        write_in(&path(), address, token)
+    }
+
+    pub fn delete(address: &str) {
+        delete_in(&path(), address)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+
+        #[test]
+        fn tokens_are_kept_for_this_user_alone_and_forgotten() {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("settings/tokens.json");
+            assert_eq!(read_in(&path, "http://a"), None);
+            write_in(&path, "http://a", "one").unwrap();
+            write_in(&path, "http://b", "two").unwrap();
+            assert_eq!(read_in(&path, "http://a").as_deref(), Some("one"));
+            assert_eq!(read_in(&path, "http://b").as_deref(), Some("two"));
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+            delete_in(&path, "http://a");
+            assert_eq!(read_in(&path, "http://a"), None);
+            assert_eq!(read_in(&path, "http://b").as_deref(), Some("two"));
+            // No partial file is left behind.
+            let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            assert_eq!(names, ["tokens.json"]);
+        }
+    }
 }
 
 #[cfg(windows)]

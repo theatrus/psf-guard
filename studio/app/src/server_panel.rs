@@ -280,6 +280,11 @@ fn open_in_browser(url: &str) {
     let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
+#[cfg(target_os = "linux")]
+fn open_in_browser(url: &str) {
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 #[cfg(windows)]
 fn open_in_browser(url: &str) {
     use std::ptr::null;

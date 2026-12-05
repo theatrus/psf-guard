@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PSF Studio
+GenericName=Astrophotography editor
+Comment=Make a finished picture from your stacks
+Exec=psf-studio %u
+Icon=psf-studio
+Terminal=false
+Categories=Graphics;Photography;Science;Astronomy;
+MimeType=x-scheme-handler/psf-studio;
+StartupWMClass=psf-studio

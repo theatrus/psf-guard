@@ -802,7 +802,7 @@ struct Shared {
 enum SecondCanvasTarget {
     #[cfg(target_os = "macos")]
     Surface(wgpu::Surface<'static>),
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     Image(windows_canvas::FrameSender),
 }
 
@@ -929,7 +929,7 @@ fn render_thread(
     handle: CanvasHandle,
     mut renderer: Renderer,
     options: Options,
-    #[cfg(windows)] main_frames: windows_canvas::FrameSender,
+    #[cfg(not(target_os = "macos"))] main_frames: windows_canvas::FrameSender,
 ) {
     let (lock, wake) = &*handle.0;
     let mut canvas = CanvasState::new();
@@ -968,7 +968,7 @@ fn render_thread(
     let mut second_packed_for = None;
     let mut second_version = 0u64;
     let mut second_animating = false;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let mut second_frames = None;
     // When each canvas was last drawn.
     let mut main_drawn = Instant::now();
@@ -1103,7 +1103,7 @@ fn render_thread(
                         SecondCanvasTarget::Surface(surface) => {
                             renderer.open_second(Some(surface), &output);
                         }
-                        #[cfg(windows)]
+                        #[cfg(not(target_os = "macos"))]
                         SecondCanvasTarget::Image(frames) => {
                             renderer.open_second(None, &output);
                             second_frames = Some(frames);
@@ -1113,7 +1113,7 @@ fn render_thread(
                 },
                 SecondCanvasChange::Close => {
                     renderer.close_second();
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "macos"))]
                     {
                         second_frames = None;
                     }
@@ -1177,7 +1177,7 @@ fn render_thread(
             if let (Some(id), Some(captured)) = (capture, copied.as_ref()) {
                 lock.lock().expect("canvas state").control_captured = Some((id, captured.clone()));
             }
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             if let Some(frames) = &second_frames {
                 windows_canvas::publish(frames, copied);
             }
@@ -1324,7 +1324,7 @@ fn render_thread(
                 eprintln!("could not write {path}: {error}");
             }
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         windows_canvas::publish(&main_frames, rendered);
 
         if std::mem::take(&mut canvas.measure_gpu) {
@@ -1697,7 +1697,7 @@ pub struct Studio {
     #[cfg(target_os = "macos")]
     /// Keeps the `NSView` that wgpu draws into alive.
     _ns_view: Retained<AnyObject>,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     canvas_image: Option<Arc<gpui::RenderImage>>,
     canvas: CanvasHandle,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -2121,9 +2121,9 @@ impl Studio {
         }
         .map(Some)
         .map_err(|error| error.to_string());
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let surface = Ok(None);
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let main_frames = windows_canvas::frames(window, cx, |studio| &mut studio.canvas_image);
         let workers = std::thread::available_parallelism()
             .map(|count| count.get().saturating_sub(4).max(2))
@@ -2224,7 +2224,7 @@ impl Studio {
                             handle,
                             renderer,
                             options,
-                            #[cfg(windows)]
+                            #[cfg(not(target_os = "macos"))]
                             main_frames,
                         )
                     })
@@ -2378,7 +2378,7 @@ impl Studio {
             native_view,
             #[cfg(target_os = "macos")]
             _ns_view: ns_view,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             canvas_image: None,
             canvas,
             canvas_bounds: Rc::default(),
@@ -3266,9 +3266,9 @@ fn attached_displays() -> Vec<DisplayRange> {
 fn output(options: &Options) -> Result<Output, String> {
     use psf_studio_render::WorkingSpace;
     use wgpu::{SurfaceColorSpace, TextureFormat};
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if !matches!(options.output.as_str(), "" | "srgb8") {
-        return Err("The Windows canvas uses sRGB. Use --output srgb8.".into());
+        return Err("This canvas uses sRGB. Use --output srgb8.".into());
     }
     // With no surface asked for, the displays decide.
     #[cfg(target_os = "macos")]
@@ -3322,7 +3322,7 @@ fn push(values: &mut VecDeque<f32>, value: f32) {
     values.push_back(value);
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 pub fn queue_link(link: String) {
     open::keep_links(vec![link]);
 }
@@ -3340,7 +3340,7 @@ pub fn run(options: Options) {
             KeyBinding::new("cmd-shift-z", Redo, None),
             KeyBinding::new("cmd-q", Quit, None),
         ]);
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         cx.bind_keys([
             KeyBinding::new("ctrl-z", Undo, None),
             KeyBinding::new("ctrl-y", Redo, None),
@@ -3366,7 +3366,7 @@ pub fn run(options: Options) {
         ]);
         // The canvas is 1920 x 1080 points: a 4K surface on a 2x display.
         let dimensions = size(px(1920.0 + PANEL_WIDTH + STEPS_WIDTH), px(1080.0 + 48.0));
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let dimensions = cx.primary_display().map_or(dimensions, |display| {
             let available = display.bounds().size;
             size(
@@ -3492,7 +3492,7 @@ mod top_bar;
 mod tree;
 #[path = "widgets.rs"]
 mod widgets;
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 #[path = "windows_canvas.rs"]
 mod windows_canvas;
 #[path = "workspace.rs"]
