@@ -5,7 +5,3 @@
 > Then reset this file. See [the release guide](../RELEASING.md).
 
 ## Changes
-- PSF Studio checks once a day for a newer release. When one is out, the
-  top bar shows **Update available**, which opens Settings with the new
-  version and how to install it. You can hide the button until the next
-  release, or turn the check off under **About PSF Studio** in Settings.

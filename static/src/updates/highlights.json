@@ -7,6 +7,10 @@
       {
         "title": "PSF Studio for Linux",
         "body": "Each release now has PSF Studio for 64-bit Linux. Install the archive to add Studio to your applications menu and open targets from PSF Guard with Open in PSF Studio, or run the AppImage without installing. Studio needs X11 or Wayland and a Vulkan driver."
+      },
+      {
+        "title": "PSF Studio shows new releases",
+        "body": "PSF Studio checks once a day for a newer release. When one is out, the top bar shows Update available, which opens Settings with the new version and how to install it. You can hide the button until the next release, or turn the check off under About PSF Studio in Settings."
       }
     ]
   },
