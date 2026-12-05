@@ -18,7 +18,10 @@ install -Dm644 "$here/share/icons/hicolor/scalable/apps/psf-studio.svg" \
     "$prefix/share/icons/hicolor/scalable/apps/psf-studio.svg"
 # Links from PSF Guard's "Open in PSF Studio" go to this Studio.
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$prefix/share/applications" || true
-command -v xdg-mime >/dev/null && xdg-mime default psf-studio.desktop x-scheme-handler/psf-studio || true
+if command -v xdg-mime >/dev/null; then
+    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}"
+    xdg-mime default psf-studio.desktop x-scheme-handler/psf-studio || true
+fi
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$prefix/share/icons/hicolor" || true
 echo "PSF Studio is installed in $prefix/bin. Start it from your applications menu."
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "Add $prefix/bin to PATH to run psf-studio from a terminal." ;; esac
