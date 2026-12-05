@@ -2,10 +2,10 @@
 //! that a newer release is ready. See `docs/UPDATES.md`.
 //!
 //! Each release publishes the notice on PSF Guard's update site and attaches
-//! it to the GitHub release. A reader fetches both, keeps each that passes
-//! [`validate`], and uses the newer with [`newest`]. Fetching is the
-//! caller's: the PSF Guard server uses its async client, and PSF Studio a
-//! blocking one on a thread of its own.
+//! it to the GitHub release. A program fetches both, keeps each that passes
+//! [`validate`], and uses the newer with [`newest`]. Each program fetches
+//! the files itself: the PSF Guard server with its async HTTP client, and
+//! PSF Studio with a blocking client on a thread of its own.
 
 use serde::{Deserialize, Serialize};
 
