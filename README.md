@@ -21,27 +21,30 @@ Scheduler plans and reviewed grades.
 · **[Repository guides](docs/README.md)**
 · **[Report an issue](https://github.com/theatrus/psf-guard/issues)**
 
-> This README describes PSF Guard 0.12. Read the
-> [0.12 changes and upgrade notes](docs/releases/v0.12.0.md), including the
-> Target Scheduler deprecation, and check the
-> [published releases](https://github.com/theatrus/psf-guard/releases) for the
-> version you install.
+> This README describes PSF Guard 0.15. Read the
+> [0.15 release notes](docs/releases/v0.15.0.md), including the upgrade notes,
+> and check the [published releases](https://github.com/theatrus/psf-guard/releases)
+> for the version you install.
 
-## New in 0.14
+## New in 0.15
 
-Follow Target Scheduler rigs in **Rigs › Live** with PSF Guard Sync, review
-plans that need activation in the Library, and check seasonal visibility in
-Framing. Install offline sky maps from Settings and choose the Seiza noise
-model for stack processing. **The Director acquisition plugin remains early
-beta; Live with Sync does not require it.**
+**PSF Studio** edits your stacks into a finished picture on a Mac or a
+Windows PC. Open a target from **Stacks** in PSF Guard, or open FITS or XISF
+stacks from disk. Choose a recipe, then adjust each channel, the nebula and
+the stars in their own layers, with masks, HDR and processing tools. Take a
+**snapshot** to keep the picture and its whole history before you try
+something else. The Mac and Windows installers include Studio, and a
+standalone Studio disk image is available for a Mac whose PSF Guard runs on a
+server. See the [PSF Studio guide](https://psf.studio/guide.html).
 
-Read the [0.14 release notes](docs/releases/v0.14.0.md), including the planning
-backup and worker upgrade requirements, before updating.
+PSF Guard 0.15 also calibrates **overscan**, splits color-camera stacks into
+channels, exports lights without calibration frames, and says which lights
+have no matching flat.
 
-![Live table with Sync contacts, project links and stale reports](docs/screenshots/rigs-live-014.jpg)
+Read the [0.15 release notes](docs/releases/v0.15.0.md), including the worker
+upgrade note, before updating.
 
-The captured rigs are offline or have never reported. Stale activity and
-forecasts remain labeled; this is not an active-exposure example.
+![PSF Studio with the layers of a narrowband picture and the Adjustment menu](docs/screenshots/studio-015.jpg)
 
 ## 🧭 Choose a workflow
 
@@ -54,6 +57,7 @@ forecasts remain labeled; this is not an active-exposure example.
 | **Planning a target or mosaic** | [Set framing and exposure goals](#planning) for one or more rigs, then preview activation. |
 | **Checking calibration** | [Review frames and masters](#calibration), compare flat groups, and inspect the calibration each light uses. |
 | **Processing a stack** | [Stack and process channels](#stack-processing), combine color, or send the project to WBPP. |
+| **Finishing a picture** | Open the stacks in [PSF Studio](https://psf.studio/guide.html) to arrange layers, mask, stretch and export. |
 | **From scripts or an agent** | Use the [CLI](#cli-reference), [REST API](#rest-api), or [MCP server](#agents). |
 
 ## ✨ What PSF Guard does
@@ -177,8 +181,8 @@ also offers a custom destination path. See
 For new Target Scheduler databases, choose **Settings → Databases & rigs → New / import → Import
 from Target Scheduler** to import the database and set up sync.
 
-Your current direct Target Scheduler connection keeps working in 0.14,
-including saving grades and plans. Direct access is deprecated, and 0.14 does
+Your current direct Target Scheduler connection keeps working in 0.15,
+including saving grades and plans. Direct access is deprecated, and 0.15 does
 not automatically replace it. For a new setup, import the database into a
 PSF Guard catalog and keep the source connected, or use PSF Guard Sync.
 Separate catalogs let us add features and support new Target Scheduler versions.
