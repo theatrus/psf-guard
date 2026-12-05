@@ -143,6 +143,7 @@ fn open_windows_link(args: impl Iterator<Item = String>) {
 mod tests {
     use super::protocol_link;
 
+    #[cfg(windows)]
     #[test]
     fn windows_executable_embeds_the_icon_used_by_gpui() {
         use windows_sys::Win32::{
