@@ -659,7 +659,7 @@ fn check_frames(
             if now - streak.newest > FRESH {
                 continue;
             }
-            let key = format!("{target_id}:{filter}");
+            let key = bad_frames_key(target_id, &filter);
             let repeat = memory.bad.get(&key).is_some_and(|last| {
                 // A streak that began at or before the last alert's newest
                 // frame had no passing frame since: it is the same streak.
@@ -681,7 +681,6 @@ fn check_frames(
             );
             let (project_name, target_name) = names.get(&target_id).cloned().unwrap_or_default();
             alerts.push(bad_frames_alert(
-                key,
                 ctx,
                 settings,
                 (project_id, &project_name),
@@ -784,8 +783,12 @@ fn link(
     Some(format!("{address}/#/{page}?db={db}&{query}"))
 }
 
+/// A target and filter's entry in the memory of bad-frames alerts.
+fn bad_frames_key(target_id: i32, filter: &str) -> String {
+    format!("{target_id}:{filter}")
+}
+
 fn bad_frames_alert(
-    key: String,
     ctx: &DatabaseContext,
     settings: &AlertSettings,
     (project_id, project_name): (i32, &str),
@@ -807,7 +810,7 @@ fn bad_frames_alert(
         format!("{minutes_ago} minutes ago")
     };
     Alert {
-        key: AlertKey::BadFrames(key),
+        key: AlertKey::BadFrames(bad_frames_key(target_id, filter)),
         event: "frames_turning_bad",
         title: format!("{target_name}: {filter} frames are failing"),
         message: format!(
