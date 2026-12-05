@@ -144,9 +144,9 @@ pub(super) struct PictureId {
 /// programs a run started are ended at once.
 const QUIT_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// How many tasks work out planes from the whole image at once: each reads
-/// the whole store.
-const DERIVE_SLOTS: usize = 2;
+/// How many tasks work out planes from the whole image at once: the stars
+/// of red, green and blue together. Each reads the whole store.
+const DERIVE_SLOTS: usize = 3;
 
 /// The processing tools of the app.
 pub(super) struct Tools {
@@ -1382,6 +1382,7 @@ impl Studio {
             }
             return;
         };
+        self.derived_unshown |= finished;
         let listed = self.scene_planes();
         let missing = listed.missing.clone();
         // Scenes being built may read planes the scenes drawn now do not,
@@ -1435,9 +1436,14 @@ impl Studio {
             for at in plan.drop_planes.iter().rev() {
                 self.derived.remove(*at);
             }
-            finished = true;
+            self.derived_unshown = true;
         }
-        if finished {
+        // The planes are shown together, once no task is under way and none
+        // is about to start: each showing loads every tile again, and the
+        // stars of red, green and blue shown one after another would draw
+        // the stars in one color, then two, then three.
+        if self.derived_unshown && self.derive_tasks.is_empty() && plan.start.is_empty() {
+            self.derived_unshown = false;
             self.show_derived();
         }
         for key in plan.start {
@@ -3058,7 +3064,7 @@ mod tests {
             settled: false,
             ..state
         };
-        let tasks = [&running_300, &done_100];
+        let tasks = [&running_300, &done_100, &done_200];
         let full = DerivedState {
             tasks: &tasks,
             ..building
@@ -3078,9 +3084,9 @@ mod tests {
             settled: true,
         };
         assert_eq!(plan_derived(&kept), DerivedPlan::default());
-        // Both slots hold tasks no scene waits for: they stop, and keep
+        // Every slot holds a task no scene waits for: they stop, and keep
         // their slots until they end, so nothing starts yet.
-        let tasks = [&done_100, &running_300];
+        let tasks = [&done_100, &done_200, &running_300];
         let both_stop = DerivedState {
             planes: &[],
             tasks: &tasks,
@@ -3094,18 +3100,18 @@ mod tests {
             plan_derived(&both_stop),
             DerivedPlan {
                 drop_planes: Vec::new(),
-                stop_tasks: vec![0, 1],
+                stop_tasks: vec![0, 1, 2],
                 start: Vec::new(),
             }
         );
         let winding_down = DerivedState {
             tasks: &[],
-            stopping: 2,
+            stopping: DERIVE_SLOTS,
             ..both_stop
         };
         assert!(plan_derived(&winding_down).start.is_empty());
         let one_ended = DerivedState {
-            stopping: 1,
+            stopping: DERIVE_SLOTS - 1,
             ..winding_down
         };
         assert_eq!(plan_derived(&one_ended).start, vec![wanted_400.clone()]);

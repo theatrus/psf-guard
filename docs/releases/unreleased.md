@@ -1647,3 +1647,9 @@
 - PSF Studio no longer rebuilds the picture twice a second while a mask
   is selected. Before, selecting a mask after viewing the picture kept
   Studio and the GPU working until you selected another row.
+- PSF Studio settles faster after an edit. On a 26-megapixel picture with
+  42 stored channels, a change of a Star stretch's Amount settled in about
+  2.6 seconds, down from 9, and a change of an input's stretch in 0.65
+  seconds, down from 1.4. The stars of red, green and blue now appear
+  together instead of one color after another, and the picture no longer
+  goes soft while its tiles load again after a Star stretch change.
