@@ -207,7 +207,21 @@ test('stages one copy of each installer and keeps MSI and signed updater files',
     {
       os: 'ubuntu-22.04', cli: 'psf-guard-cli', asset: 'psf-guard-linux-x64',
       inputs: ['deb/PSF Guard_1.2.3_amd64.deb', 'appimage/PSF Guard_1.2.3_amd64.AppImage', 'appimage/PSF Guard_1.2.3_amd64.AppImage.sig'],
-      outputs: ['PSF Guard_1.2.3_amd64.deb', 'PSF-Guard-1.2.3-linux-x86_64.AppImage', 'PSF-Guard-1.2.3-linux-x86_64.AppImage.sig'],
+      // PSF Studio's archive and AppImage, beside the folder the archive
+      // was made from.
+      others: [
+        'studio-linux/psf-studio-1.2.3-linux-x86_64.tar.gz',
+        'studio-linux/PSF-Studio-1.2.3-linux-x86_64.AppImage',
+        'studio-linux/psf-studio-1.2.3-linux-x86_64/bin/psf-studio',
+        'studio-linux/PSF_Studio.AppDir/AppRun',
+      ],
+      outputs: [
+        'PSF Guard_1.2.3_amd64.deb',
+        'PSF-Guard-1.2.3-linux-x86_64.AppImage',
+        'PSF-Guard-1.2.3-linux-x86_64.AppImage.sig',
+        'psf-studio-1.2.3-linux-x86_64.tar.gz',
+        'PSF-Studio-1.2.3-linux-x86_64.AppImage',
+      ],
     },
     {
       os: 'windows-latest', cli: 'psf-guard-cli.exe', asset: 'psf-guard-windows-x64.exe',
