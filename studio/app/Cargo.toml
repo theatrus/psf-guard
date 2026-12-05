@@ -48,6 +48,10 @@ objc2 = "0.6"
 # Server tokens are kept in the macOS Keychain.
 security-framework = "3"
 
+# GPUI's Linux windows, on X11 and on Wayland.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
+
 # Windows and Linux draw the canvas as an image in GPUI's window.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 async-channel = "2"
