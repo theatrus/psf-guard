@@ -331,7 +331,10 @@ async fn studio_lists_the_server_s_catalog_files_only_when_signed_in() {
     for file in files {
         assert!(file["key"].is_string() && file["bytes"].is_u64(), "{file}");
         assert!(
-            matches!(file["kind"].as_str(), Some("catalog" | "noise_model")),
+            matches!(
+                file["kind"].as_str(),
+                Some("catalog" | "noise_model" | "sharpen_model")
+            ),
             "{file}"
         );
     }

@@ -1,5 +1,53 @@
 [
   {
+    "version": "0.15.0",
+    "deprecations": [],
+    "upgradeNotes": [
+      {
+        "title": "Update stack workers",
+        "body": "Install 0.15 on each stack worker when you update the server. Older workers can still run processing tools. PSF Guard rebuilds older stacks and color previews when next needed."
+      },
+      {
+        "title": "Update Sync before deleting templates",
+        "body": "Update the N.I.N.A. Sync plugin so Pull planning removes templates you deleted in Rig setup."
+      },
+      {
+        "title": "New stretches start at Layered, HDR",
+        "body": "New stretch steps use Layered, HDR. Existing stretches and saved processing setups keep their settings."
+      }
+    ],
+    "highlights": [
+      {
+        "title": "Edit a target in PSF Studio",
+        "body": "Open a target from Stacks or open local stack files on Mac or Windows. Choose a recipe and adjust channels, nebula and stars in their own layers."
+      },
+      {
+        "title": "Keep a named snapshot",
+        "body": "Choose Take snapshot above History before trying a different edit. Click its name to restore the picture and its undo and redo history."
+      },
+      {
+        "title": "Review a picture in your browser",
+        "body": "Choose Open in PSF Guard beside a saved Studio document to inspect layers. Editors can adjust steps and save a new revision to the project."
+      },
+      {
+        "title": "Split a color-camera stack",
+        "body": "Choose Split into on the stack card to make RGB or emission-line channels. Combine a dual-band nebula with broadband RGB stars."
+      },
+      {
+        "title": "Calibrate overscan",
+        "body": "Set the optical area and overscan regions for a rig. PSF Guard subtracts the measured overscan and trims masters and stacks to the optical area."
+      },
+      {
+        "title": "Check missing flats or export lights alone",
+        "body": "Exports and WBPP runs identify lights without flats. If you calibrate elsewhere, turn off Include calibration frames to export only lights."
+      },
+      {
+        "title": "Choose a sharpening tool",
+        "body": "Open Settings › Processing › Processing tools to check which tools are ready on the server or workers. The optional Seiza sharpen model needs no RC-Astro license."
+      }
+    ]
+  },
+  {
     "version": "0.14.2",
     "deprecations": [],
     "upgradeNotes": [],

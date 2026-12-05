@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.15.0~dev
+Version:        0.15.0
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,8 +105,9 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
-* Sat Nov 21 2026 Yann Ramin <github@theatr.us> - 0.15.0~dev-1
-- Interim development version on main; released builds come from release/* branches
+* Fri Dec 04 2026 Yann Ramin <github@theatr.us> - 0.15.0-1
+- Open project stacks in PSF Studio and edit saved pictures in the browser
+- Split color stacks into channels, calibrate overscan and export lights without calibration frames
 
 * Sat Nov 21 2026 Yann Ramin <github@theatr.us> - 0.14.2-1
 - Download ONNX Runtime from PSF Guard's copy while Microsoft's is offline
