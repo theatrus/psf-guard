@@ -6,16 +6,36 @@
 
 ## Changes
 
+- Exports now report lights that go out without flats. Before, an export
+  that could not find a light's flats, for example after the calibration
+  folders moved or a Docker volume was mounted at a new path, placed the
+  light without flats and reported no problem. Now the export summary, the
+  CLI, the WBPP runner, the run dialog and a `MISSING-CALIBRATION.txt` note
+  in a download list each light without flats and why: **No matching flat**
+  or **Flat files not found**. Calibration files that could not be found
+  count as missing on disk, with their paths. With **Leave out lights that
+  can't be calibrated** on, a light whose flat files are all missing is
+  left out, as a light with no matching flat is.
+
 - The export dialog has **Include calibration frames**. Turn it off to
   export the lights without flats, darks, dark flats or bias frames, for
   example when you calibrate with masters you built in PixInsight. The
   lights keep the folders they would have with calibration frames. The CLI
   has the same option as `psf-guard export --no-calibration`.
 
+- PSF Guard can calibrate frames that include overscan. In **Settings ›
+  Processing › Calibration › Rigs**, enter a rig's optical area and
+  overscan regions under **Overscan**. Masters and stacks then keep only
+  the optical area and subtract the overscan level, measured once per
+  frame or per row or column. Frames with `TRIMSEC` and `BIASSEC` headers
+  are trimmed without a setting. **Hide overscan in the viewer** draws only
+  the optical area in Grid, Detail and Comparison. (#1170)
+
 - PSF Studio on Windows can be driven by an assistant too. Studio listens on
   its local control socket there, and both Windows installers include the
   MCP server: register `psf-studio-mcp.exe`, in the folder PSF Guard is
-  installed in, with your assistant.
+  installed in, with your assistant. Your assistant can open a picture in
+  Windows Studio even before you have started Studio yourself.
 
 - PSF Studio for macOS includes the MCP server. Connect an assistant to a
   running picture using the executable inside the installed app.
@@ -1616,6 +1636,14 @@
   when the server refused a step quickly, for example RC-Astro on a server
   without it, **Apply processing stack** sometimes did nothing and showed
   no reason.
+- PSF Studio has snapshots. **Take snapshot**, under **Snapshots** in the
+  left pane, keeps the picture and its whole history, with the edits you
+  have undone. Click a snapshot to go back to it; Studio keeps what is open
+  as a snapshot first, so nothing is lost. Snapshots are kept beside the
+  picture, go with it to a PSF Guard server and are part of a workspace
+  file. A workspace file that holds snapshots cannot be imported by an
+  earlier PSF Studio; one without snapshots still can. An assistant can
+  list, take, restore, rename and delete them through the MCP server.
 - PSF Studio no longer rebuilds the picture twice a second while a mask
   is selected. Before, selecting a mask after viewing the picture kept
   Studio and the GPU working until you selected another row.

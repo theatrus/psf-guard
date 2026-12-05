@@ -73,7 +73,7 @@ describe('ImageCard text', () => {
 });
 
 describe('ImageCard preview shape', () => {
-  const preview = (frame_size?: { width: number; height: number }) =>
+  const preview = (frame_size?: Image['frame_size']) =>
     card({ image: { ...image, frame_size } }).container.querySelector<HTMLElement>('.image-preview')!;
 
   it('takes the frame\'s own shape, so a square or 4:3 sensor fills its card', () => {
@@ -83,6 +83,16 @@ describe('ImageCard preview shape', () => {
 
   it('keeps the 3:2 from the stylesheet until the size is known', () => {
     expect(preview().style.aspectRatio).toBe('');
+  });
+
+  it('takes the optical area\'s shape when the frame\'s rig hides overscan', () => {
+    const shaped = preview({
+      width: 9600,
+      height: 6422,
+      visible: { x: 24, y: 0, width: 9576, height: 6388 },
+    });
+    expect(shaped.style.aspectRatio).toBe(`${9576 / 6388} / 1`);
+    expect(shaped.style.overflow).toBe('hidden');
   });
 
   it('holds an odd ROI between a portrait 3:5 and a 5:2 strip', () => {

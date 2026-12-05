@@ -25,6 +25,7 @@ import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesRep
   FlatHistoryState,
   SchedulerFlatHistoryPage,
   CalibrationSettings,
+  RigOverscan,
   CalibrationRuleValue,
   CalibrationRuleValues,
   StackAutomationSettings,
@@ -1523,6 +1524,30 @@ export const apiClient = {
       update
     );
     if (!data.data) throw new Error(data.error || "Failed to save the rig's calibration settings");
+    return data.data;
+  },
+
+  /** Trim the rig's frames to an optical area and subtract its overscan level. */
+  updateRigOverscan: async (
+    rigUuid: string,
+    update: RigOverscan & { name?: string }
+  ): Promise<CalibrationSettings> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<CalibrationSettings>>(
+      `/settings/calibration/rigs/${encodeURIComponent(rigUuid)}/overscan`,
+      update
+    );
+    if (!data.data) throw new Error(data.error || "Failed to save the rig's overscan");
+    return data.data;
+  },
+
+  /** Calibrate and draw the rig's frames whole again. */
+  deleteRigOverscan: async (rigUuid: string): Promise<CalibrationSettings> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.delete<ApiResponse<CalibrationSettings>>(
+      `/settings/calibration/rigs/${encodeURIComponent(rigUuid)}/overscan`
+    );
+    if (!data.data) throw new Error(data.error || "Failed to remove the rig's overscan");
     return data.data;
   },
 

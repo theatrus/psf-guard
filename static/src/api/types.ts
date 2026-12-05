@@ -125,7 +125,15 @@ export interface Image {
   copies?: ImageCopy[];
   /** The frame's size in pixels, read once per camera setup, to shape its
    *  thumbnail. Absent until the server has read it. */
-  frame_size?: { width: number; height: number };
+  /**
+   * The frame's size in pixels, and the part of it the viewer draws when
+   * its rig hides overscan (`visible`, in the frame's pixels).
+   */
+  frame_size?: {
+    width: number;
+    height: number;
+    visible?: { x: number; y: number; width: number; height: number };
+  };
 }
 
 /** A calibrated or registered copy of a light that other software wrote. */
@@ -2620,6 +2628,34 @@ export interface CalibrationRigSettings {
   frames: number;
   /** Its own values; a key not listed inherits. */
   rules: CalibrationRuleValues;
+  /** The camera its frames name. */
+  camera?: string;
+  /** Its raw frame size and binning; absent when its frames record no size. */
+  sensor?: RigSensor;
+  /** Its overscan setting, when it has one. */
+  overscan?: RigOverscan;
+}
+
+/** A rig's raw frame size, overscan included, and binning. */
+export interface RigSensor {
+  width: number;
+  height: number;
+  binning_x: number;
+  binning_y: number;
+}
+
+/** How the overscan level is measured: one median per frame, row or column. */
+export type OverscanLevel = 'frame' | 'row' | 'column';
+
+/** A rig's overscan setting. Regions are one-based FITS sections, `[x1:x2,y1:y2]`. */
+export interface RigOverscan {
+  /** The optical area kept for calibration and stacking. */
+  image: string;
+  /** Regions whose level is subtracted; empty trims only. */
+  bias: string[];
+  level: OverscanLevel;
+  /** The viewer draws only the optical area. */
+  hide_in_viewer: boolean;
 }
 
 /** How much of the processor work may take, as fractions of logical cores. */
@@ -2782,6 +2818,8 @@ export interface WbppRunProgress {
   kept_out_frames?: number;
   /** Lights left out because they can't be calibrated, as stacks leave them out. */
   uncalibrated_lights?: number;
+  /** Lights in the run with no flats, which WBPP calibrates without flats. */
+  lights_without_flats?: number;
   /** Calibration settings that differ from the defaults, with who set them. */
   calibration_settings?: string[];
   /** Measured flat changes the lights' flats were chosen around, with their windows. */
@@ -3366,6 +3404,10 @@ export interface ExportSummary {
   uncalibrated?: number;
   /** One of them and why: "acc_0001.fits: No matching flat". */
   uncalibrated_example?: string | null;
+  /** Lights exported with no flats, when Leave out lights that can't be calibrated is off or the flat check is advisory. */
+  without_flats?: number;
+  /** One of them and why: "acc_0001.fits: Flat files not found". */
+  without_flats_example?: string | null;
   /** Lights whose flats are from across a measured change, which WBPP may not calibrate as a stack would. */
   flat_warnings?: number;
   /** One of them and why. */

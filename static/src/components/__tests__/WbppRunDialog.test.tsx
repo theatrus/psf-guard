@@ -161,6 +161,7 @@ describe('WbppRunDialog while another project runs', () => {
           progress: {
             ...running,
             uncalibrated_lights: 2,
+            lights_without_flats: 3,
             calibration_settings: ['Use darks: off (for Askar 120 · ASI2600MM Pro)'],
           },
         })
@@ -176,6 +177,9 @@ describe('WbppRunDialog while another project runs', () => {
     );
     expect(
       await screen.findByText(/2 light\(s\) excluded because they cannot be calibrated \(same rules as stacks\)/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/3 light\(s\) have no flats, so WBPP calibrates them without flats/)
     ).toBeInTheDocument();
     expect(
       screen.getByText('Calibration frames matched with: Use darks: off (for Askar 120 · ASI2600MM Pro).')

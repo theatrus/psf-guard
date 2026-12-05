@@ -1886,6 +1886,10 @@ struct PreparedGroup {
     calibration: crate::calibration::CalibrationMode,
     /// Captured with the cache key, so a settings save cannot change a queued job.
     flat_star_masking: bool,
+    /// The lights' overscan geometry, captured with the cache key: every
+    /// raw light is trimmed to its optical area and levelled as it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overscan: Option<seiza_stacking::Overscan>,
     frames: Vec<PreparedFrame>,
 }
 
