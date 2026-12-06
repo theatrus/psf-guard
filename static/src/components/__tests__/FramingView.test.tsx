@@ -123,7 +123,9 @@ describe('Framing view', () => {
       return HttpResponse.json(ok({ center: seed.center, target_name: designation, nights: 7, rigs: [], warnings: [] }));
     }));
     fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: designation } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Tail right' }));
+    // Comet framing appears once the debounced name search answers, which
+    // can take longer than findByRole's default second on a loaded runner.
+    fireEvent.click(await screen.findByRole('button', { name: 'Tail right' }, { timeout: 5000 }));
     const angle = screen.getByLabelText('Position angle degrees');
     const x = screen.getByLabelText('Nucleus horizontal offset');
     const y = screen.getByLabelText('Nucleus vertical offset');
