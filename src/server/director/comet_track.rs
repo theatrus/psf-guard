@@ -12,7 +12,7 @@
 //! to about 18 arcseconds away for a comet half an astronomical unit off,
 //! well inside what slew and center corrects.
 
-use psf_guard_director_core::program::{Target, TrackPoint, MAS_PER_DEGREE};
+use psf_guard_director_core::program::{Target, TrackPoint, MAS_PER_DEGREE, MAX_TRACK_POINTS};
 use psf_guard_director_core::windows::Interval;
 use rusqlite::{Connection, OptionalExtension};
 use seiza::minor_bodies::{MinorBody, MinorBodyCatalog};
@@ -93,15 +93,34 @@ impl CometOrbits {
         target: &mut Target,
         comet: &str,
         span: Interval,
+        offset_mas: [i32; 2],
     ) -> Result<(), String> {
         let body = self.body(comet)?;
+        // Keep the live cadence for short tracks. Longer multi-night previews
+        // spread the point budget over all nights, including the last endpoint.
+        let step = TRACK_STEP_MS.max(
+            span.end_ms
+                .saturating_sub(span.start_ms)
+                .div_ceil((MAX_TRACK_POINTS - 1) as u64),
+        );
         let mut times: Vec<u64> = (span.start_ms..span.end_ms)
-            .step_by(TRACK_STEP_MS as usize)
+            .step_by(step as usize)
             .collect();
         times.push(span.end_ms.max(span.start_ms + 1));
         let point = |at_ms: u64| -> Result<TrackPoint, String> {
             let (ra, dec, _, _) = crate::comet::position_at(body, at_ms as f64 / 1000.0)
                 .ok_or_else(|| format!("The orbit of {comet} could not be propagated."))?;
+            // The track is the camera aim. Apply the saved panel offset at
+            // every sample, so planning, centering and capture use one path.
+            let center = psf_guard_director_core::framing::TangentPlane::at(
+                psf_guard_director_core::visibility::IcrsPosition {
+                    ra_degrees: ra.rem_euclid(360.0),
+                    dec_degrees: dec,
+                },
+            )
+            .map_err(|_| format!("Invalid position for {comet}."))?
+            .deproject(offset_mas.map(|v| f64::from(v) / f64::from(MAS_PER_DEGREE)));
+            let (ra, dec) = (center.ra_degrees, center.dec_degrees);
             Ok(TrackPoint {
                 at_ms,
                 icrs_ra_mas: (ra.rem_euclid(360.0) * f64::from(MAS_PER_DEGREE)).round() as u32
@@ -226,7 +245,7 @@ mod tests {
         };
         let mut target = fixed();
         lemmon()
-            .follow(&mut target, "C/2025 A6 (Lemmon)", span)
+            .follow(&mut target, "C/2025 A6 (Lemmon)", span, [0, 0])
             .unwrap();
         let track = target.track.as_deref().unwrap();
         assert_eq!(track.first().unwrap().at_ms, span.start_ms);
@@ -244,6 +263,53 @@ mod tests {
             (first.icrs_ra_mas, first.icrs_dec_mas),
             (last.icrs_ra_mas, last.icrs_dec_mas)
         );
+    }
+
+    #[test]
+    fn a_month_of_preview_follows_the_comet_through_the_last_night() {
+        let span = Interval {
+            start_ms: 1_760_230_000_000,
+            end_ms: 1_760_230_000_000 + 31 * 86_400_000,
+        };
+        let mut target = fixed();
+        let orbits = lemmon();
+        let name = "C/2025 A6 (Lemmon)";
+        orbits.follow(&mut target, name, span, [0, 0]).unwrap();
+        let track = target.track.as_ref().unwrap();
+        assert!(track.len() <= MAX_TRACK_POINTS);
+        assert_eq!(track.last().unwrap().at_ms, span.end_ms);
+        let last = orbits.position_at(name, span.end_ms).unwrap();
+        assert!((target.position_at(span.end_ms).ra_degrees - last.ra_degrees).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_sample_preserves_the_off_center_panel_on_the_moving_sky() {
+        let span = Interval {
+            start_ms: 1_760_230_000_000,
+            end_ms: 1_760_230_000_000 + 86_400_000,
+        };
+        let mut nucleus = fixed();
+        let mut panel = fixed();
+        let orbits = lemmon();
+        orbits
+            .follow(&mut nucleus, "C/2025 A6 (Lemmon)", span, [0, 0])
+            .unwrap();
+        orbits
+            .follow(
+                &mut panel,
+                "C/2025 A6 (Lemmon)",
+                span,
+                [1_800_000, -900_000],
+            )
+            .unwrap();
+        for sample in nucleus.track.as_ref().unwrap() {
+            let origin = nucleus.position_at(sample.at_ms);
+            let offset = psf_guard_director_core::framing::TangentPlane::at(origin)
+                .unwrap()
+                .project(panel.position_at(sample.at_ms))
+                .unwrap();
+            assert!((offset[0] - 0.5).abs() < 1e-6 && (offset[1] + 0.25).abs() < 1e-6);
+        }
     }
 
     #[test]
@@ -294,6 +360,7 @@ mod tests {
                     start_ms: 0,
                     end_ms: 1,
                 },
+                [0, 0],
             )
             .unwrap_err();
         assert!(error.contains("Settings › Seiza catalogs"), "{error}");

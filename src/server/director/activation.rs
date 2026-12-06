@@ -873,6 +873,7 @@ async fn execute_guarded(
                     &Inputs {
                         project: &project,
                         framing: &framing,
+                        comet: comet.as_deref(),
                         plan: &plan,
                         panels: &rig_panels,
                         position_angle_degrees: layout.position_angle_degrees,
@@ -1767,6 +1768,7 @@ impl CommitPending for rusqlite::Transaction<'_> {
 struct Inputs<'a> {
     project: &'a NamedIdentity,
     framing: &'a FramingDraft,
+    comet: Option<&'a str>,
     plan: &'a PlanDraft,
     /// This rig's panels, from its own framing or the shared one, each with
     /// the camera angle to shoot it at.
@@ -3050,7 +3052,33 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
             targets: targets
                 .into_iter()
                 .map(|(panel_id, guid, _)| {
+                    let comet = if let Some(name) = inputs.comet {
+                        let panel = inputs
+                            .panels
+                            .iter()
+                            .find(|p| p.footprint.id == panel_id)
+                            .ok_or(Error::Invalid)?;
+                        let offset = psf_guard_director_core::framing::TangentPlane::at(
+                            inputs.framing.center,
+                        )
+                        .map_err(|_| Error::Invalid)?
+                        .project(panel.footprint.center)
+                        .ok_or(Error::Invalid)?;
+                        if offset
+                            .iter()
+                            .any(|d| !d.is_finite() || d.abs() * 3_600_000.0 > f64::from(i32::MAX))
+                        {
+                            return Err(Error::Invalid.into());
+                        }
+                        Some(psf_guard_director_meta::activation::CometFraming {
+                            name: name.to_owned(),
+                            offset_mas: offset.map(|d| (d * 3_600_000.0).round() as i32),
+                        })
+                    } else {
+                        None
+                    };
                     Ok(ActivatedTarget {
+                        comet,
                         panel_id,
                         target_guid: Uuid::parse_str(&guid).map_err(|_| bad_guid(&guid))?,
                     })

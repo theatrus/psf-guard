@@ -343,8 +343,8 @@ impl Gathered {
     /// `span`, with each goal allowed the whole span; the rig's geometry adds
     /// the real windows. The pull and the night plans' Director preview both
     /// build it here.
-    pub(super) fn program(&self, rig: Uuid, span: Interval, id: String) -> Program {
-        Program {
+    pub(super) fn program(&self, rig: Uuid, span: Interval, id: String) -> Result<Program, String> {
+        Ok(Program {
             observing_preferences: self.observing_preferences.clone(),
             schema_version: PROGRAM_VERSION,
             assignment: Assignment {
@@ -372,19 +372,17 @@ impl Gathered {
                 .iter()
                 .cloned()
                 .map(|mut target| {
-                    if let Some(comet) = self.built.comets.get(&target.id)
-                        && let Err(error) = self.orbits.follow(&mut target, comet, span)
-                    {
-                        // The build checked the orbit; a program still goes
-                        // out, pointing at the comet's last fixed position.
-                        tracing::warn!(%error, comet, "Comet track could not be computed");
+                    if let Some(comet) = self.built.comets.get(&target.id) {
+                        // Never substitute a stale panel center for a failed orbit.
+                        self.orbits
+                            .follow(&mut target, &comet.name, span, comet.offset_mas)?;
                     }
-                    target
+                    Ok(target)
                 })
-                .collect(),
+                .collect::<Result<Vec<_>, String>>()?,
             recipes: self.built.recipes.clone(),
             bindings: self.built.bindings.clone(),
-        }
+        })
     }
 }
 
@@ -409,8 +407,8 @@ impl Gathered {
         id: String,
         nights: &[(&[NightOverride], Interval)],
         now: u64,
-    ) -> Result<Program, Error> {
-        let mut program = self.program(rig, span, id);
+    ) -> Result<Program, PullError> {
+        let mut program = self.program(rig, span, id).map_err(PullError::NotReady)?;
         for (entries, night) in nights {
             let mut narrowing = self.narrowing(entries, *night)?;
             if !(night.start_ms <= now && now < night.end_ms) {
@@ -1042,7 +1040,7 @@ struct Built {
     goals: Vec<Goal>,
     targets: Vec<Target>,
     /// The comet each moving target follows, by target id.
-    comets: BTreeMap<String, String>,
+    comets: BTreeMap<String, psf_guard_director_meta::activation::CometFraming>,
     recipes: Vec<Recipe>,
     calibration_recipes: Vec<Recipe>,
     bindings: Vec<Binding>,
@@ -1183,15 +1181,23 @@ fn build(
             };
             // A comet target follows the comet: its track is filled in for
             // the program's span. One the catalog cannot place is left out.
-            let comet = match orbits.comet_of(connection, &activated.target_guid.to_string()) {
-                Ok(comet) => comet,
-                Err(error) => {
-                    built.omitted.push(format!(
-                        "{}: target {} cannot be checked for a comet ({error})",
-                        project.name, activated.target_guid
-                    ));
-                    continue;
-                }
+            let framing = entry
+                .targets
+                .iter()
+                .find(|t| t.target_guid == activated.target_guid)
+                .and_then(|t| t.comet.as_ref());
+            let comet = match framing {
+                Some(c) => Some(c.name.clone()),
+                None => match orbits.comet_of(connection, &activated.target_guid.to_string()) {
+                    Ok(comet) => comet,
+                    Err(error) => {
+                        built.omitted.push(format!(
+                            "{}: target {} cannot be checked for a comet ({error})",
+                            project.name, activated.target_guid
+                        ));
+                        continue;
+                    }
+                },
             };
             if let Some(comet) = &comet
                 && let Err(error) = orbits.arcseconds_per_hour(comet, now_ms())
@@ -1318,7 +1324,13 @@ fn build(
             if !targets_seen.contains_key(&target_id) {
                 targets_seen.insert(target_id.clone(), ());
                 if let Some(comet) = comet {
-                    built.comets.insert(target_id.clone(), comet);
+                    built.comets.insert(
+                        target_id.clone(),
+                        psf_guard_director_meta::activation::CometFraming {
+                            name: comet,
+                            offset_mas: framing.map_or([0, 0], |f| f.offset_mas),
+                        },
+                    );
                 }
                 built.targets.push(Target {
                     id: target_id.clone(),

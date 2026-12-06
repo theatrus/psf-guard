@@ -298,3 +298,8 @@
 .framing-turn .framing-input { max-width: 120px; }
 .framing-issues { margin: 0; padding-left: 18px; font-size: 13px; color: var(--color-error-light); }
 .framing-rig-ask { margin: 0; padding: 6px 9px; font-size: 13px; color: var(--color-text-primary); background: var(--color-bg-secondary); border-left: 3px solid var(--color-border-tertiary); border-radius: 4px; }
+
+.framing-controls .comet-framing { display: grid; gap: 8px; margin: 10px 0; min-width: 0; }
+.framing-controls .comet-framing > .director-actions { display: flex; flex-wrap: wrap; margin: 0; }
+.framing-controls .comet-framing > .framing-grid { margin-top: 0; }
+.framing-controls .comet-framing > small { color: var(--color-text-secondary); }

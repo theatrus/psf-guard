@@ -1889,8 +1889,20 @@ A plan named for a comet is a comet plan:
   Activation refuses a rig whose mode is Target Scheduler, because Target
   Scheduler points at a fixed position. To shoot the comet with that rig,
   choose **Director** under **Mode** in Rig setup and pair the plugin.
-- **Program.** Each program pull gives the comet's target a track: its
-  position every 15 minutes over the program's 24 hours. The plugin points at
+- **Framing.** Choose a field of view. In **Comet framing**, choose
+  **Left**, **Up**, **Right** or **Down** to aim the estimated tail toward
+  that edge. This places the nucleus a quarter of the frame toward the
+  opposite edge. The estimate points away from the Sun at planning time.
+  A dust tail can curve, and the saved camera angle stays fixed.
+- **Manual adjustments.** Set the nucleus offsets as percentages of frame
+  width and height. For example, horizontal −20 and vertical 10 place the
+  nucleus left of center and slightly above it. **Center nucleus** resets
+  both offsets and keeps the camera angle. Set **Camera angle** in degrees
+  east of north or use the rotation handle. Without a rotator, turn the
+  camera by hand. For a mosaic, move its panels on the map. Save and
+  activate the plan to send the new framing to the rig.
+- **Program.** Each program pull gives the camera a track with the saved
+  panel offset from the comet every 15 minutes for 24 hours. The plugin points at
   the track's position when it slews. Between slews the mount tracks the
   stars, so the comet drifts across the frame; the comet stack lines it up
   again. When the comet has moved 3 arcminutes from where the plugin last
@@ -2432,7 +2444,8 @@ from the panel rows, in ICRS milliarcseconds, with a position angle only when
 the rig reported a rotator. A comet's target also has a `track`: points with
 `at_ms`, `icrs_ra_mas` and `icrs_dec_mas` every 15 minutes across the
 program, and its fixed position is the comet's position at the middle of the
-program. A target the catalog marks as a comet that the minor-body catalog
+program. Each point includes the panel offset relative to the moving nucleus.
+A target the catalog marks as a comet that the minor-body catalog
 cannot place is left out and listed in `omitted`. Programs without a comet
 are unchanged; a plugin that predates tracks refuses a program with one. `recipes` bind each contribution's template to a
 filter the plugin reported, by exact name or by bandpass, with gain, offset,

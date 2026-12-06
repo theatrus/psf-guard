@@ -60,6 +60,9 @@ pub(super) struct SearchHit {
     pub name: String,
     pub common_name: String,
     pub kind: &'static str,
+    /// Estimated anti-solar tail direction, east of north at the nucleus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tail_pa_degrees: Option<f64>,
     pub ra_degrees: f64,
     pub dec_degrees: f64,
     pub matched: String,
@@ -113,6 +116,7 @@ fn hit_from(matched: ObjectNameMatch) -> SearchHit {
         name: object.name,
         common_name: object.common_name,
         kind: object.kind.as_str(),
+        tail_pa_degrees: None,
         ra_degrees: object.ra,
         dec_degrees: object.dec,
         matched: matched.matched_name,
@@ -176,15 +180,21 @@ pub(super) fn add_comets(
     now_seconds: f64,
     limit: usize,
 ) {
+    let sun = psf_guard_director_core::ephemeris::sun_position((now_seconds * 1000.0) as u64);
     let comets: Vec<SearchHit> =
         crate::server::comets::find_comets(catalog, query, now_seconds, limit.div_ceil(2))
             .into_iter()
             .filter_map(|found| {
+                let (ra, dec) = (found.ra_degrees?, found.dec_degrees?);
                 Some(SearchHit {
                     common_name: String::new(),
                     kind: "comet",
-                    ra_degrees: found.ra_degrees?,
-                    dec_degrees: found.dec_degrees?,
+                    tail_pa_degrees: sun.map(|s| {
+                        (super::sky_objects::bearing(ra, dec, s.ra_degrees, s.dec_degrees) + 180.0)
+                            .rem_euclid(360.0)
+                    }),
+                    ra_degrees: ra,
+                    dec_degrees: dec,
                     matched: found.name.clone(),
                     name: found.name,
                     source: COMET_SOURCE,
@@ -433,6 +443,9 @@ mod tests {
         add_comets(&mut hits, &comets(), "lemmon", now, 8);
         let names: Vec<&str> = hits.items.iter().map(|hit| hit.name.as_str()).collect();
         assert_eq!(names, ["C/2025 A6 (Lemmon)", "349P/Lemmon"]);
+        assert!(hits.items.iter().all(|hit| hit
+            .tail_pa_degrees
+            .is_some_and(|angle| (0.0..360.0).contains(&angle))));
         assert!(hits
             .items
             .iter()
