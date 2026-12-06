@@ -3,7 +3,7 @@
 
 use crate::derived::{BandRead, DerivedKey, DerivedKind, DerivedPlane};
 use crate::image_steps::Region;
-use crate::studio_model::InputName;
+use crate::studio_model::{numbered, InputName};
 use crate::studio_model::{RegionReader, StoreLevel, StudioError, TileStore};
 use crate::tiles::{Pyramid, TileKey, TileSource, TILE};
 use seiza_compose::picture::{CoreStage, LayeredStage, Transfer, TransferStage};
@@ -775,9 +775,11 @@ pub struct Bands {
     scales: Vec<f32>,
     /// Per tile channel: the value a canvas sample of 1 stands for.
     plane_scales: Vec<f32>,
-    /// The bands whose stretches are resolved together: red, green and
-    /// blue once color calibration has balanced them. Empty otherwise.
-    linked: Vec<usize>,
+    /// The groups of bands whose stretches are resolved together: the red,
+    /// green and blue of each set of stacks once color calibration has
+    /// balanced them, such as `red`, `green` and `blue` and the comet's
+    /// `red.2`, `green.2` and `blue.2`. Empty otherwise.
+    linked: Vec<Vec<usize>>,
     /// The bands the store holds already stretched for display, such as
     /// stars after the star stretch. They are drawn as they are.
     display: Vec<usize>,
@@ -874,13 +876,25 @@ impl Bands {
         let record = &record["calibration"];
         self.calibration = match record["status"].as_str() {
             Some("done") => {
-                let rgb: Vec<usize> = ["red", "green", "blue"]
+                // Every set's red, green and blue: a set made on a comet
+                // takes the first set's gains.
+                let mut numbers: Vec<u32> = self
+                    .names
                     .iter()
-                    .filter_map(|name| self.band_of(name))
+                    .filter(|name| name.is_stack() && name.role() == "red")
+                    .map(|name| name.role_and_number().1)
                     .collect();
-                if rgb.len() == 3 {
-                    self.linked = rgb;
-                }
+                numbers.sort_unstable();
+                numbers.dedup();
+                self.linked = numbers
+                    .into_iter()
+                    .filter_map(|number| {
+                        ["red", "green", "blue"]
+                            .iter()
+                            .map(|role| self.band_of(&numbered(role, number)))
+                            .collect::<Option<Vec<usize>>>()
+                    })
+                    .collect();
                 let rgb = format!(
                     "Calibrated on {} Gaia stars{}",
                     record["stars"].as_u64().unwrap_or(0),
@@ -918,6 +932,16 @@ impl Bands {
     /// Whether red, green and blue were calibrated and share one stretch.
     pub fn is_calibrated(&self) -> bool {
         !self.linked.is_empty()
+    }
+
+    /// The bands resolved together with `band`, itself among them, or
+    /// `band` alone when it is linked to none.
+    fn linked_with(&self, band: usize) -> Vec<usize> {
+        self.linked
+            .iter()
+            .find(|group| group.contains(&band))
+            .cloned()
+            .unwrap_or_else(|| vec![band])
     }
 
     // No caller asks whether a document has no bands.
@@ -1128,11 +1152,7 @@ impl Bands {
     /// as its first stretch reads them, as stacked: where the stretch
     /// range's black is 0 and its white is 1.
     pub fn range_reach(&self, band: usize) -> Option<RangeReach> {
-        let together = if self.linked.contains(&band) {
-            self.linked.clone()
-        } else {
-            vec![band]
-        };
+        let together = self.linked_with(band);
         let mut finite: Vec<f32> = together
             .iter()
             .filter_map(|band| self.samples.get(*band)?.first()?.as_deref())
@@ -1192,81 +1212,86 @@ impl Bands {
                 }
             })
             .collect();
-        let together: Vec<f32> = self
-            .linked
-            .iter()
-            .flat_map(|band| samples[*band].iter().copied())
-            .collect();
         let state_of = |band: usize| states.get(band).copied().unwrap_or_default();
-        // Red, green and blue together: their luminance, in the range they
-        // share, for a layered stretch.
-        let linked = match self.linked.as_slice() {
-            [red, green, blue] if !together.is_empty() => {
-                let shared = BandStretch::analyse(&together)?;
-                let luminance = |channels: [&[f32]; 3]| -> Vec<f32> {
-                    let count = channels.iter().map(|plane| plane.len()).min().unwrap_or(0);
-                    (0..count)
-                        .map(|at| {
-                            seiza_stretch::rgb_luminance(
-                                channels[0][at],
-                                channels[1][at],
-                                channels[2][at],
-                            )
-                        })
-                        .collect()
-                };
-                let sampled = luminance([&samples[*red], &samples[*green], &samples[*blue]]);
-                let finite: Vec<f32> = sampled.iter().copied().filter(|v| v.is_finite()).collect();
-                let unit = shared
-                    .domain
-                    .apply(&finite, 1)
-                    .map_err(|error| error.to_string())?;
-                let analysis = StretchAnalysis::analyze(&unit, 1, ANALYSIS_SAMPLES)
-                    .map_err(|error| error.to_string())?;
-                let quarters: Option<Vec<Vec<f32>>> = [*red, *green, *blue]
-                    .iter()
-                    .map(|band| self.quarter_in(*band, states))
-                    .collect();
-                let quarter = quarters.and_then(|planes| {
-                    let physical = luminance([&planes[0], &planes[1], &planes[2]]);
-                    let unit = shared.domain.apply(&physical, 1).ok()?;
-                    let (width, height) = self.quarter_size;
-                    Some(Arc::new((unit, width, height)))
-                });
-                Some(Arc::new(LinkedLuminance {
-                    bands: vec![*red, *green, *blue],
-                    states: vec![state_of(*red), state_of(*green), state_of(*blue)],
-                    analysis,
-                    quarter,
-                }))
+        // Each linked group's samples together, the one analysis they share,
+        // and their luminance in the range they share, for a layered
+        // stretch.
+        let mut groups: Vec<(&[usize], Vec<f32>, Option<Arc<LinkedLuminance>>)> = Vec::new();
+        for group in &self.linked {
+            let together: Vec<f32> = group
+                .iter()
+                .flat_map(|band| samples[*band].iter().copied())
+                .collect();
+            if together.is_empty() {
+                continue;
             }
-            _ => None,
-        };
+            let shared = BandStretch::analyse(&together)?;
+            let luminance = match group.as_slice() {
+                [red, green, blue] => {
+                    let luminance = |channels: [&[f32]; 3]| -> Vec<f32> {
+                        let count = channels.iter().map(|plane| plane.len()).min().unwrap_or(0);
+                        (0..count)
+                            .map(|at| {
+                                seiza_stretch::rgb_luminance(
+                                    channels[0][at],
+                                    channels[1][at],
+                                    channels[2][at],
+                                )
+                            })
+                            .collect()
+                    };
+                    let sampled = luminance([&samples[*red], &samples[*green], &samples[*blue]]);
+                    let finite: Vec<f32> =
+                        sampled.iter().copied().filter(|v| v.is_finite()).collect();
+                    let unit = shared
+                        .domain
+                        .apply(&finite, 1)
+                        .map_err(|error| error.to_string())?;
+                    let analysis = StretchAnalysis::analyze(&unit, 1, ANALYSIS_SAMPLES)
+                        .map_err(|error| error.to_string())?;
+                    let quarters: Option<Vec<Vec<f32>>> = [*red, *green, *blue]
+                        .iter()
+                        .map(|band| self.quarter_in(*band, states))
+                        .collect();
+                    let quarter = quarters.and_then(|planes| {
+                        let physical = luminance([&planes[0], &planes[1], &planes[2]]);
+                        let unit = shared.domain.apply(&physical, 1).ok()?;
+                        let (width, height) = self.quarter_size;
+                        Some(Arc::new((unit, width, height)))
+                    });
+                    Some(Arc::new(LinkedLuminance {
+                        bands: vec![*red, *green, *blue],
+                        states: vec![state_of(*red), state_of(*green), state_of(*blue)],
+                        analysis,
+                        quarter,
+                    }))
+                }
+                _ => None,
+            };
+            groups.push((group, together, luminance));
+        }
         samples
             .iter()
             .enumerate()
             .map(|(band, own)| {
-                let mut stretch = if self.linked.contains(&band) {
-                    BandStretch::analyse(&together)
-                } else {
-                    BandStretch::analyse(own)
-                }?;
+                let group = groups.iter().find(|(group, _, _)| group.contains(&band));
+                let mut stretch = match group {
+                    Some((_, together, luminance)) => {
+                        let mut stretch = BandStretch::analyse(together)?;
+                        stretch.linked = luminance.clone();
+                        stretch
+                    }
+                    None => BandStretch::analyse(own)?,
+                };
                 stretch.display = self.display.contains(&band);
                 stretch.band = band;
                 stretch.state = state_of(band);
-                if self.linked.contains(&band) {
-                    stretch.linked = linked.clone();
-                }
                 if let Some(quarter) = self.quarter_in(band, states) {
                     let (width, height) = self.quarter_size;
                     stretch.set_quarter(&quarter, width, height);
                 }
-                let together = if self.linked.contains(&band) {
-                    self.linked.as_slice()
-                } else {
-                    std::slice::from_ref(&band)
-                };
-                stretch.brightest = together
+                stretch.brightest = self
+                    .linked_with(band)
                     .iter()
                     .filter_map(|band| self.scales.get(*band).copied())
                     .reduce(f32::max);
@@ -2038,6 +2063,48 @@ mod tests {
             band,
             [unit(1.5), unit(3.0), unit(10.0), unit(40.0), unit(100.0)],
         )
+    }
+
+    /// Once color calibration has balanced them, every set's red, green and
+    /// blue share one stretch range: a comet set's channels too, which
+    /// take the first set's gains. Each channel on its own range would be
+    /// pulled toward its own sky, which tints the comet and its sky.
+    #[test]
+    fn every_calibrated_set_s_channels_share_one_range() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = folder.path().join("picture.pgtiles");
+        std::fs::write(
+            psf_studio_core::prepare::prepared_record_path(&store),
+            serde_json::json!({
+                "calibration": { "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40 }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let names = [
+            "red", "green", "blue", "red.2", "green.2", "blue.2", "red@stars", "ha",
+        ];
+        // The comet set's red is brighter than its green and blue, as an
+        // uncalibrated red sky would be.
+        let level = [100.0, 100.0, 100.0, 150.0, 100.0, 90.0, 0.0, 50.0];
+        let samples: Vec<Vec<f32>> = level
+            .iter()
+            .map(|level| (0..4_000).map(|at| level + (at % 50) as f32).collect())
+            .collect();
+        let mut bands = Bands::of_samples(samples);
+        bands.names = names.map(str::to_string).to_vec();
+        bands.read_calibration(&store);
+        assert_eq!(bands.linked, [vec![0, 1, 2], vec![3, 4, 5]]);
+        assert!(bands.is_calibrated());
+
+        let stretches = bands.stretches(&[]).unwrap();
+        let range = |band: usize| stretches[band].domain.input_range();
+        assert_eq!(range(3), range(4));
+        assert_eq!(range(4), range(5));
+        assert_ne!(range(0), range(3));
+        // A band in no set keeps its own range.
+        assert_ne!(range(7), range(0));
+        assert_eq!(bands.linked_with(7), [7]);
     }
 
     /// In an HDR picture a steep first stretch keeps a comet's head apart

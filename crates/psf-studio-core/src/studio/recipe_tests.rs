@@ -603,13 +603,21 @@ fn a_comet_s_stretches_reach_its_head() {
                 StepKind::Heal { .. } => None,
             })
     };
+    // One curve for every channel of the comet: to the brightest head of
+    // them all, from their average sky, so the colors keep their balance.
     let red = model(&picture, "red.2").unwrap();
     assert_eq!(red["type"], "ghs");
     assert_eq!(red["white"], 143.0);
-    assert!((red["symmetry_point"].as_f64().unwrap() - 0.5 / 143.0).abs() < 1e-9);
+    let sky = (0.5 + 0.4 + 0.4) / 3.0;
+    assert!((red["symmetry_point"].as_f64().unwrap() - sky / 143.0).abs() < 1e-9);
     assert!(red["protect_highlights"].as_f64().unwrap() >= red["symmetry_point"].as_f64().unwrap());
-    assert_eq!(model(&picture, "green.2").unwrap()["white"], 120.0);
-    assert_eq!(model(&picture, "blue.2"), model(&before, "blue.2"));
+    assert_eq!(model(&picture, "green.2"), Some(red.clone()));
+    assert_eq!(model(&picture, "blue.2"), Some(red));
+    // An input with nothing measured keeps its stretch.
+    let mut partial = before.clone();
+    let red_only = std::collections::BTreeMap::from([("red.2".to_string(), (143.0, 0.5))]);
+    assert!(partial.stretch_comet_heads(&red_only));
+    assert_eq!(model(&partial, "green.2"), model(&before, "green.2"));
     // The stars' stretches are left as they were.
     assert_eq!(model(&picture, "red"), model(&before, "red"));
     // A picture with no comet has nothing to reach.

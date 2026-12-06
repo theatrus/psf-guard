@@ -655,23 +655,40 @@ pub fn comet_head_stretch(brightest: f64, sky: f64) -> Option<serde_json::Value>
 }
 
 impl Document {
-    /// Gives each input of the comet set the stretch
-    /// [`comet_head_stretch`] makes from `reach`: each input's brightest
-    /// sample and sky in its stretch range, by input. The input's first
+    /// Gives every input of the comet set one stretch,
+    /// [`comet_head_stretch`]'s, from `reach`: each input's brightest
+    /// sample and sky in its stretch range, by input. The stretch reaches
+    /// the brightest of them all, from their average sky. One curve for
+    /// every channel keeps the colors color calibration gave them; a white
+    /// point at each channel's own brightest would tint the comet and its
+    /// sky with the channel whose head is faintest. The input's first
     /// Stretch step takes it, or a new one when it has none. Returns whether
     /// anything changed.
     pub fn stretch_comet_heads(&mut self, reach: &BTreeMap<String, (f64, f64)>) -> bool {
         let Some(comet) = self.comet_inputs(&self.channels()) else {
             return false;
         };
+        let reached: Vec<(f64, f64)> = comet
+            .values()
+            .filter_map(|input| reach.get(input).copied())
+            .collect();
+        if reached.is_empty() {
+            return false;
+        }
+        let brightest = reached
+            .iter()
+            .map(|(brightest, _)| *brightest)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let sky = reached.iter().map(|(_, sky)| sky).sum::<f64>() / reached.len() as f64;
+        let Some(settings) = comet_head_stretch(brightest, sky) else {
+            return false;
+        };
         let mut changed = false;
         for input in comet.values() {
-            let Some(settings) = reach
-                .get(input)
-                .and_then(|(brightest, sky)| comet_head_stretch(*brightest, *sky))
-            else {
+            if !reach.contains_key(input) {
                 continue;
-            };
+            }
+            let settings = settings.clone();
             let first = self
                 .stage(StageKind::Stretch)
                 .steps

@@ -22,8 +22,16 @@
   [Follow a comet](../DIRECTOR.md#follow-a-comet). PSF Studio opens a
   comet target's comet stacks beside its star stacks and starts with the
   **Comet over its stars** recipe: the comet without its stars, under the
-  star stacks' stars. See
+  star stacks' stars. The comet's stretch reaches its brightest head, so the
+  coma keeps its gradient to the nucleus. The comet takes the colors that
+  color calibration measured on the star stacks, so its sky is neutral. The
+  stars are masked along the trails the comet left in the star stacks. See
   [Process a comet](../../studio/README.md#process-a-comet).
+- **PSF Studio: bright detail above a stretch's white point.** In an HDR
+  picture, star cores and other detail brighter than a stretch's white point
+  keep their gradient. Before, a steep stretch drew all of it at the
+  brightest value. In SDR, the **White point** of a GHS, Linear or Asinh
+  first stretch can go above 1, up to the input's brightest sample.
 - **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
   a webhook when the newest frames of a target all fail screening, when a
   target reaches its goal, or when a night's frames have been stacked, for

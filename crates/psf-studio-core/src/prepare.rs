@@ -93,6 +93,31 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
+/// Applies the gains of a calibration measured on another set of stacks to
+/// `prepared`, and returns the same calibration, so the set's sky is
+/// levelled as that set's was.
+fn apply_calibration(prepared: &mut RegisteredChannels, calibration: &Calibration) -> Calibration {
+    const RGB: [StackColorRole; 3] = [
+        StackColorRole::Red,
+        StackColorRole::Green,
+        StackColorRole::Blue,
+    ];
+    let lines = match calibration {
+        Calibration::NotAsked | Calibration::Skipped { .. } => return calibration.clone(),
+        Calibration::Done { gains, lines, .. } => {
+            for (role, gain) in RGB.into_iter().zip(gains) {
+                prepared.scale_channel(role, *gain);
+            }
+            lines.as_ref()
+        }
+        Calibration::Lines(lines) => Some(lines),
+    };
+    for (role, gain) in lines.map(|lines| lines.gains.as_slice()).unwrap_or_default() {
+        prepared.scale_channel(*role, *gain);
+    }
+    calibration.clone()
+}
+
 /// What the report says of a narrowband calibration.
 fn line_words(lines: &LineCalibration) -> String {
     let gains: Vec<String> = lines
@@ -214,6 +239,12 @@ where
         } else {
             Vec::new()
         };
+        // The stars of a set made on a comet are trails, which color
+        // calibration cannot measure. Its stacks were taken through the
+        // first set's filters, so it takes the first set's gains, and its
+        // sky is levelled as the first set's is.
+        let first_gains =
+            |prepared: &mut RegisteredChannels| apply_calibration(prepared, &calibration);
         let more = prepare_set(
             &set.stacks,
             grid,
@@ -221,7 +252,7 @@ where
             &document.for_stack_set(set.number, &set.own),
             tools,
             folder,
-            calibrate,
+            if comet { &first_gains } else { calibrate },
             report,
             progress,
             stopped,
@@ -957,8 +988,10 @@ fn channel_keys(
     let mut keys = serde_json::Map::new();
     for channel in programs.keys().filter(|channel| !channel.is_stars()) {
         let mut read = reads(channel, None);
-        if neutral_sky && (channel == "red" || channel == "blue") {
-            read.extend(reads("green", None));
+        // Red and blue are levelled to the sky of green in their own set.
+        let (role, number) = channel.role_and_number();
+        if neutral_sky && (role == "red" || role == "blue") {
+            read.extend(reads(&numbered("green", number), None));
         }
         let numbered_stack = channel.role_and_number().1 > 1;
         let with_first_set = |read: &mut BTreeMap<String, Vec<serde_json::Value>>| {
@@ -4066,6 +4099,135 @@ mod tests {
         .err()
         .expect("two stacks of one channel are refused");
         assert!(error.to_string().contains("two stacks"), "{error}");
+    }
+
+    /// A 192 x 128 stack of `filter` made on a comet at `nucleus`: the sky
+    /// and stars of [`write_sky`] times `scale`, with the coma added.
+    fn write_comet_stack(folder: &Path, file: &str, filter: &str, scale: f32) -> PathBuf {
+        let (width, height) = (192, 128);
+        let nucleus = (96.0, 64.0);
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f64, (at / width) as f64);
+                let coma = (-((x - nucleus.0).powi(2) + (y - nucleus.1).powi(2)) / 32.0).exp();
+                scale * (sky(x, y) + 0.8 * coma as f32)
+            })
+            .collect();
+        let comet = crate::stacked_comet::StackedComet::of(nucleus, []).moving(
+            crate::stacked_comet::CometMotion {
+                pixels_per_hour: (0.0, 0.0),
+                julian_date: 2_460_960.0,
+            },
+        );
+        let mut cards = vec![WriteHeaderCard::new(
+            "FILTER",
+            HeaderValue::String(filter.into()),
+        )];
+        cards.extend(
+            comet
+                .cards()
+                .into_iter()
+                .map(|(key, value)| WriteHeaderCard::new(&key, value)),
+        );
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &cards,
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// The stars of a set made on a comet are trails, so its colors cannot
+    /// be calibrated on them. The set takes the gains measured on the
+    /// first set's stacks, taken through the same filters, and its sky is
+    /// levelled as the first set's is. Without them the comet set keeps the
+    /// colors it was stacked with: here a red half as bright as green.
+    #[test]
+    fn a_comet_set_takes_the_first_set_s_color_gains() {
+        use StackColorRole::{Blue, Green, Red};
+        let folder = tempfile::tempdir().unwrap();
+        let mut stacks = Vec::new();
+        for role in [Red, Green, Blue] {
+            let file = write_sky(
+                folder.path(),
+                &format!("{role:?}.xisf"),
+                role.label(),
+                SimilarityTransform::IDENTITY,
+            );
+            stacks.push(StackFile::new(role, &file).unwrap().stack());
+        }
+        // Red was recorded at half its light, which the gain of 2 that
+        // calibration measures on the first set puts right.
+        for (role, scale) in [(Red, 0.5), (Green, 1.0), (Blue, 1.0)] {
+            let file =
+                write_comet_stack(folder.path(), &format!("{role:?}-comet.xisf"), role.label(), scale);
+            stacks.push(StackFile::new(role, &file).unwrap().stack());
+        }
+        let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+        let document = picture_document("Lemmon", &roles, Some(2), None).unwrap();
+        let measured = std::cell::Cell::new(0);
+        let calibrate = |channels: &mut RegisteredChannels| {
+            measured.set(measured.get() + 1);
+            if measured.get() > 1 {
+                return Calibration::Skipped {
+                    why: "the stars are trails".into(),
+                };
+            }
+            channels.scale_channel(Red, 2.0);
+            Calibration::Done {
+                neutral_sky: true,
+                gains: [2.0, 1.0, 1.0],
+                stars: 24,
+                with_spectra: 0,
+                lines: None,
+            }
+        };
+        let output = folder.path().join("picture.pgtiles");
+        prepare(&stacks, &document, &output, &calibrate).unwrap();
+        assert_eq!(measured.get(), 1, "the comet set is not measured");
+
+        let store = TileStore::open(&output).unwrap();
+        let plane = |name: &str| {
+            store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {:?}", store.channel_names()))
+        };
+        let level = store.level(0).unwrap();
+        let shape = crate::studio::RegionReader::shape(&level);
+        let whole = crate::image_steps::Region {
+            x: 0,
+            y: 0,
+            width: shape.width,
+            height: shape.height,
+        };
+        let read = |name: &str| level.read_planes(whole, &[plane(name)]).unwrap();
+        let (red, green) = (read("red.2"), read("green.2"));
+        // The coma's peak over the sky, which levelling leaves alone.
+        let rise = |samples: &[f32]| {
+            let mut sorted: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+            sorted.sort_by(f32::total_cmp);
+            sorted[sorted.len() - 1] - sorted[sorted.len() / 2]
+        };
+        let ratio = rise(&red) / rise(&green);
+        assert!((ratio - 1.0).abs() < 0.05, "red over green {ratio}");
+        // And the sky of red is green's.
+        let median = |samples: &[f32]| {
+            let mut sorted: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+            sorted.sort_by(f32::total_cmp);
+            sorted[sorted.len() / 2]
+        };
+        assert!(
+            (median(&red) - median(&green)).abs() < 0.01 * median(&green),
+            "red sky {}, green sky {}",
+            median(&red),
+            median(&green)
+        );
     }
 
     /// The store's key changes with what color calibration did and with the
