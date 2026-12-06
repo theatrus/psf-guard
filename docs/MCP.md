@@ -141,7 +141,16 @@ read, below `/api`, as you.
 | `save_plan`, `save_framing` | Save the whole plan or framing object, changed, at the revision you read | yes |
 | `take_plan_from_target_scheduler` | Take a plan's values from what a rig's Target Scheduler database holds | yes |
 | `check_feasibility` | When the target is observable from each rig's site over the coming nights | yes |
-| `get_night_plans` | Each rig's nights: dark and clear hours by marks and forecast, the Moon, the work that fits, and with `schedule`, what each rig's runtime would shoot when. Kept current by the server | |
+| `get_night_plans` | Each rig's nights: dark and clear hours by marks and forecast, the Moon, the work that fits, and with `schedule`, what each rig's runtime would shoot when. `explain` lists one night's candidates and scores; `override_draft` and `ts_draft` plan with unsaved changes; `refresh` computes the plans again. Kept current by the server | |
+| `get_night_marks` | A site's or a rig's marks over a range of nights: available, unavailable or limited to some hours, with notes and the `revision` a change needs | |
+| `save_night_marks`, `clear_night_marks` | Mark up to 62 nights, or return nights to the default, at the revision you read | yes |
+| `get_night_overrides` | A Director rig's overrides for one night, or the nights in a range that have overrides | |
+| `save_night_overrides`, `clear_night_overrides` | Pin, exclude, hold or order what a Director rig shoots on one night, or remove the night's overrides, at the revision you read | yes |
+| `save_target_scheduler_changes` | Change a Target Scheduler rig's project priority and state and which targets are active; each row carries the values you read | yes |
+| `get_site_forecast` | A site's forecast settings, stored hours, whether night plans use it now, and when the next refresh is due | |
+| `refresh_site_forecast` | Request a site's forecast from its provider now | yes |
+| `get_live` | What **Rigs › Live** shows: each rig's connection, what it reports doing, its plugins' last contacts and problems, and tonight's clear hours and schedule | |
+| `get_plugin_history` | The Sync and Director plugins' recent actions on one rig's database, newest first | |
 | `preview_activation` | Exactly what activating a plan would write to each rig, with a `preview_digest` | yes |
 | `apply_activation` | Write that preview to the rigs; refuses if anything changed since | yes, plus management |
 | `push_activation` | Send an activated plan to remote rigs | yes, plus management |
@@ -186,6 +195,32 @@ Scheduler database would get and returns a `preview_digest`;
 `apply_activation` writes it only if nothing changed since that preview, and
 `push_activation` sends it to rigs on other machines. Both need write access
 and a server started with `--allow-database-management`, as the app does.
+
+## Plan and follow a night
+
+Read each rig's nights with `get_night_plans`; with `schedule` set, each
+night lists what the rig's runtime would shoot and when. `get_live` shows
+what each rig reports doing now, with tonight's clear hours and schedule.
+The times in `get_live` are when the server received each report, so check
+`connectivity` before treating a report as current.
+
+To change a night:
+
+- **Mark nights.** Read `get_night_marks` for the site or the rig, then call
+  `save_night_marks` with the `revision` it returned. A mark is
+  `available`, `unavailable`, or `limited` to the hours in `windows`.
+  `clear_night_marks` returns nights to the default.
+- **Override a Director rig's night.** Read `get_night_overrides` for the
+  night, then plan the changed list with `get_night_plans` and
+  `override_draft` to see what the rig would shoot. `save_night_overrides`
+  replaces the night's whole list.
+- **Change a Target Scheduler rig's projects and targets.** Read
+  `ts_projects` from `get_night_plans`, plan the changes with `ts_draft`,
+  then call `save_target_scheduler_changes`. Each row carries the values
+  you read; a row that changed since is refused.
+
+Every save refuses a stale revision. Read again, apply your change to what
+you read, and save again.
 
 ## Looking into a stack
 

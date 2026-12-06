@@ -400,6 +400,30 @@ pub struct NightPlansArgs {
     /// gives each night's hours only.
     #[serde(default)]
     pub schedule: bool,
+    /// A scheduled night (`YYYY-MM-DD`) whose blocks list every candidate
+    /// and its scores: why the runtime chose what it did. Needs
+    /// `schedule`.
+    pub explain: Option<String>,
+    /// Plan as this runtime would: `auto` (the rig's own, the default),
+    /// `target_scheduler` or `director`.
+    pub runtime: Option<String>,
+    /// `estimate` (the default) or `target_scheduler_preview`, which plans
+    /// a Target Scheduler rig's nights as Target Scheduler itself would.
+    pub fidelity: Option<String>,
+    /// Compute the plans afresh instead of answering from the view the
+    /// server keeps.
+    #[serde(default)]
+    pub refresh: bool,
+    /// Plan one Director rig's night with an unsaved list of overrides, to
+    /// see what it would shoot before `save_night_overrides`: `{"rig",
+    /// "date", "entries"}`, the entries as that tool takes them. Nothing is
+    /// saved.
+    pub override_draft: Option<Value>,
+    /// Plan a Target Scheduler rig with unsaved project and target changes,
+    /// to see what it would shoot before `save_target_scheduler_changes`:
+    /// `{"rig", "changes": {"projects", "targets"}}`, as that tool takes
+    /// them without `was` and `was_active`. Nothing is saved.
+    pub ts_draft: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -634,6 +658,7 @@ macro_rules! attempt {
 mod backups;
 mod calibration;
 mod comets;
+mod nights;
 
 #[tool_router]
 impl PsfGuardMcp {
@@ -643,7 +668,11 @@ impl PsfGuardMcp {
 
     /// Every tool: these, the calibration tools and the backup tools.
     fn all_tools() -> rmcp::handler::server::router::tool::ToolRouter<Self> {
-        Self::tool_router() + Self::calibration_tools() + Self::backup_tools() + Self::comet_tools()
+        Self::tool_router()
+            + Self::calibration_tools()
+            + Self::backup_tools()
+            + Self::comet_tools()
+            + Self::night_tools()
     }
 
     fn database(&self, name: &str) -> Result<DbContext, CallToolResult> {
@@ -1649,7 +1678,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Night plans for each rig and night: dusk, dawn and dark hours, the dark hours clear by the site's and rig's marks and cloud and dew forecast (`available_dark_hours`; `availability` lists the marks), the Moon, how much of the work left fits, and with schedule set, what each rig's runtime (Target Scheduler or Director) would shoot when. A Director rig's nights list their overrides. The server keeps these views current: `computed_at_ms` says when this one was computed, and `refreshing` that a newer one is being computed. Changes nothing."
+        description = "Night plans for each rig and night: dusk, dawn and dark hours, the dark hours clear by the site's and rig's marks and cloud and dew forecast (`available_dark_hours`; `availability` lists the marks), the Moon, how much of the work left fits, and with schedule set, what each rig's runtime (Target Scheduler or Director) would shoot when. A Director rig's nights list their overrides. `override_draft` and `ts_draft` plan with unsaved changes, and `explain` lists a night's candidates and scores. The server keeps these views current: `computed_at_ms` says when this one was computed, and `refreshing` that a newer one is being computed. Changes nothing."
     )]
     async fn get_night_plans(
         &self,
@@ -1668,6 +1697,18 @@ impl PsfGuardMcp {
         }
         if let Some(first_night) = args.first_night {
             body["first_night"] = json!(first_night);
+        }
+        for (key, value) in [
+            ("explain", args.explain.map(Value::String)),
+            ("runtime", args.runtime.map(Value::String)),
+            ("fidelity", args.fidelity.map(Value::String)),
+            ("refresh", args.refresh.then_some(Value::Bool(true))),
+            ("override_draft", args.override_draft),
+            ("ts_draft", args.ts_draft),
+        ] {
+            if let Some(value) = value {
+                body[key] = value;
+            }
         }
         self.answer(&ctx, Method::POST, "/director/v1/night-plans", Some(body))
             .await
@@ -2138,6 +2179,11 @@ impl ServerHandler for PsfGuardMcp {
                  takes the token of a check: check_calibration_duplicates, then \
                  get_calibration_duplicates, then repair_calibration_duplicates. Backups never \
                  include secrets through MCP. \
+                 Nights: get_night_plans gives each rig's nights and, with schedule, what it \
+                 would shoot; get_live what each rig reports now. Change a night with \
+                 save_night_marks, save_night_overrides (a rig Director runs) or \
+                 save_target_scheduler_changes (a rig Target Scheduler runs), each at the \
+                 revision or values you read. \
                  A comet from its frames: create_database on the folder (or start_import with \
                  image_dirs into an open catalog), wait on get_jobs, then get_target_comet; \
                  set_target_comet when the target's name is not the comet's. start_stack builds \
@@ -2220,4 +2266,4 @@ fn error_text(error: &AppError) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
