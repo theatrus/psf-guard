@@ -2267,7 +2267,8 @@ impl Render for Studio {
                                                         .children(highlight_labels)
                                                         .children(self.pane_labels(cx))
                                                         .children(self.loupe_panel())
-                                                        .children(self.canvas_progress()),
+                                                        .children(self.canvas_progress())
+                                                        .children(self.mcp_feed_panel(cx)),
                                                 )
                                                 .when(self.setup_open, |area| {
                                                     area.child(self.setup_view(cx))

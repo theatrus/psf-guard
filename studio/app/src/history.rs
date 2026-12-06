@@ -12,21 +12,45 @@ const MERGE: Duration = Duration::from_millis(700);
 /// The most edits Undo goes back through.
 const DEPTH: usize = 200;
 
-/// One edit: the document's text on one side of it, and the edit in a few
-/// words.
+/// Who made an edit: a person in the window, or a program through the MCP
+/// server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Maker {
+    #[default]
+    Person,
+    Mcp,
+}
+
+impl Maker {
+    fn is_person(&self) -> bool {
+        *self == Self::Person
+    }
+}
+
+/// One edit: the document's text on one side of it, the edit in a few
+/// words, and who made it.
 struct Edit {
     text: String,
     words: String,
+    by: Maker,
     /// The continuing edit it was, such as one slider's drag, which later
     /// changes of the same edit join.
     continuing: Option<u64>,
 }
+
+/// An edit as the History panel lists it: its words and who made it.
+pub(super) type EditRow<'a> = (&'a str, Maker);
 
 /// One edit as the history's file keeps it.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct KeptEdit {
     text: String,
     words: String,
+    /// Absent for a person's edit, and in a file written before edits
+    /// recorded who made them.
+    #[serde(default, skip_serializing_if = "Maker::is_person")]
+    by: Maker,
 }
 
 /// The history as a file keeps it beside the document: the edits to undo,
@@ -83,11 +107,13 @@ impl History {
     /// [`Self::continues`], and it comes soon after. Any other change, such
     /// as a click or a request from the control socket, is an edit of its
     /// own. `describe` words the edit from the document's text before it
-    /// and after it. Returns whether the document changed.
+    /// and after it, and `by` is who made it. Returns whether the document
+    /// changed.
     pub(super) fn note(
         &mut self,
         now: String,
         at: Instant,
+        by: Maker,
         describe: impl FnOnce(&str, &str) -> String,
     ) -> bool {
         let continuing = self.next_continues.take();
@@ -112,6 +138,7 @@ impl History {
             self.undo.push(Edit {
                 text: before,
                 words,
+                by,
                 continuing,
             });
             if self.undo.len() > DEPTH {
@@ -143,6 +170,7 @@ impl History {
         let Edit {
             text,
             words,
+            by,
             continuing,
         } = self.undo.pop()?;
         self.changes += 1;
@@ -150,6 +178,7 @@ impl History {
         self.redo.push(Edit {
             text: after,
             words,
+            by,
             continuing,
         });
         self.changed_at = None;
@@ -162,6 +191,7 @@ impl History {
         let Edit {
             text,
             words,
+            by,
             continuing,
         } = self.redo.pop()?;
         self.changes += 1;
@@ -169,6 +199,7 @@ impl History {
         self.undo.push(Edit {
             text: before,
             words,
+            by,
             continuing,
         });
         self.changed_at = None;
@@ -188,6 +219,28 @@ impl History {
         )
     }
 
+    /// Every edit as [`Self::words`] lists them, each with who made it.
+    pub(super) fn rows(&self) -> (Vec<EditRow<'_>>, Vec<EditRow<'_>>) {
+        fn row(edit: &Edit) -> EditRow<'_> {
+            (edit.words.as_str(), edit.by)
+        }
+        (
+            self.undo.iter().map(row).collect(),
+            self.redo.iter().rev().map(row).collect(),
+        )
+    }
+
+    /// The last edit done, in a few words: what [`Self::note`] just
+    /// recorded, or what Redo just made again.
+    pub(super) fn last_done(&self) -> Option<&str> {
+        self.undo.last().map(|edit| edit.words.as_str())
+    }
+
+    /// The last edit undone, in a few words.
+    pub(super) fn last_undone(&self) -> Option<&str> {
+        self.redo.last().map(|edit| edit.words.as_str())
+    }
+
     /// Whether the document as it is now, or as any edit to undo or redo
     /// has it, contains `text`: a file's SHA-256, to tell whether Undo or
     /// Redo can bring back a layer that shows that file.
@@ -203,7 +256,7 @@ impl History {
     /// [`Self::note`] with every edit worded alike, for the tests.
     #[cfg(test)]
     fn note_plain(&mut self, now: String, at: Instant) -> bool {
-        self.note(now, at, |_, after| format!("to {after}"))
+        self.note(now, at, Maker::Person, |_, after| format!("to {after}"))
     }
 
     /// How many times the edits changed since Studio started.
@@ -221,6 +274,7 @@ impl History {
                 .map(|edit| KeptEdit {
                     text: edit.text.clone(),
                     words: edit.words.clone(),
+                    by: edit.by,
                 })
                 .collect()
         };
@@ -261,6 +315,7 @@ impl History {
                 .map(|edit| Edit {
                     text: edit.text,
                     words: edit.words,
+                    by: edit.by,
                     continuing: None,
                 })
                 .collect()
@@ -273,6 +328,7 @@ impl History {
             self.undo.push(Edit {
                 text: kept.current,
                 words: CHANGED_ELSEWHERE.to_string(),
+                by: Maker::Person,
                 continuing: None,
             });
         }
@@ -336,6 +392,8 @@ impl Studio {
         if let Ok(file) = std::fs::read(&path) {
             self.history.restore_file(&file);
         }
+        // The list over the canvas is of the picture that was open.
+        self.mcp_feed.clear();
         // The file holds what was just read.
         self.history_kept = self.history.changes();
     }
@@ -383,6 +441,16 @@ impl Studio {
         self.history.mentions(text) || self.snapshots.mentions(text)
     }
 
+    /// How many edits Undo and Redo have to act on, and how many times
+    /// the edits changed.
+    pub(super) fn history_counts(&self) -> (usize, usize, u64) {
+        (
+            self.history.undo.len(),
+            self.history.redo.len(),
+            self.history.changes(),
+        )
+    }
+
     /// Whether Redo, or else Undo, has an edit to act on.
     pub(super) fn history_can(&self, redo: bool) -> bool {
         if redo {
@@ -410,10 +478,12 @@ impl Studio {
         self.history.absorb(self.document.to_json());
     }
 
-    /// Records the document in the history after an edit.
+    /// Records the document in the history after an edit, as made by
+    /// whoever is editing now.
     pub(super) fn note_edit(&mut self) {
         let now = self.document.to_json();
-        self.history.note(now, Instant::now(), |before, after| {
+        let by = self.editing;
+        self.history.note(now, Instant::now(), by, |before, after| {
             match (Document::from_json(before), Document::from_json(after)) {
                 (Ok(before), Ok(after)) => crate::studio_model::describe_edit(&before, &after),
                 _ => "Changed the document".to_string(),
@@ -745,5 +815,42 @@ mod tests {
         opened.reset(history.current.clone());
         assert!(opened.restore_file(&history.to_file()));
         assert_eq!(opened.words().0.len(), DEPTH);
+    }
+    /// Who made each edit is kept in the history's file and through Undo
+    /// and Redo. A file from before edits recorded it reads as a
+    /// person's edits.
+    #[test]
+    fn who_made_an_edit_is_kept_in_the_file_and_through_undo() {
+        let start = Instant::now();
+        let mut history = History::default();
+        history.reset("a".to_string());
+        history.note_plain("b".to_string(), start);
+        history.note("c".to_string(), start, Maker::Mcp, |_, _| {
+            "set c".to_string()
+        });
+        assert_eq!(
+            history.rows().0,
+            [("to b", Maker::Person), ("set c", Maker::Mcp)]
+        );
+        assert_eq!(history.last_done(), Some("set c"));
+        history.undo();
+        assert_eq!(history.last_undone(), Some("set c"));
+        assert_eq!(history.rows().1, [("set c", Maker::Mcp)]);
+
+        let mut read = History::default();
+        read.reset("b".to_string());
+        assert!(read.restore_file(&history.to_file()));
+        assert_eq!(read.rows(), history.rows());
+
+        // A person's edit is written as it was before, with no `by`.
+        let kept = serde_json::to_string(&KeptEdit {
+            text: "a".to_string(),
+            words: "to b".to_string(),
+            by: Maker::Person,
+        })
+        .unwrap();
+        assert_eq!(kept, r#"{"text":"a","words":"to b"}"#);
+        let old: KeptEdit = serde_json::from_str(&kept).unwrap();
+        assert_eq!(old.by, Maker::Person);
     }
 }

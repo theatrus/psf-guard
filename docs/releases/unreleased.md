@@ -6,6 +6,10 @@
 
 ## Changes
 
+- PSF Studio shows the edits an assistant makes through the MCP server in a
+  list over the canvas as they arrive, and **History** marks each of them
+  **MCP**, so you can tell them from your own. Click **Hide** to close the
+  list; **Show MCP edits** under **History** opens it again.
 - PSF Studio measures the brightest highlights at full resolution for layered
   HDR stretches. Bright stars and comet nuclei keep their detail even when
   the surrounding glow compresses differently. Studio reuses the measurement
@@ -21,6 +25,11 @@
   installed. The app could not load the ONNX Runtime that Settings
   downloads, and left both tools out of the Tool menu without saying why. A
   tool that cannot run on this computer now shows its reason under the menu.
+- The PSF Guard desktop app for a Mac with Apple silicon runs Seiza's noise
+  and sharpen models on the ONNX Runtime inside the app. The app could not
+  load the ONNX Runtime that Settings downloads. **Settings › Processing ›
+  Processing tools** and the worker's settings now show **Inside the PSF
+  Guard app** and offer only the model downloads there.
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit
   from Seiza's minor-body catalog. A target named for a comet is one; on the
@@ -69,6 +78,7 @@
   Pair a **Chatstronomy** destination with the Chatstronomy Hub, and each
   alert posts in the Discord channels of the telescope that took the frames.
   See [Night alerts](../ALERTS.md).
+- **MCP: night plans and Live.** An agent connected to PSF Guard can now mark nights available, unavailable or limited to some hours, override what a Director rig shoots on one night, change a Target Scheduler rig's project priority and state and which targets are active, and read or refresh a site's forecast. `get_night_plans` can plan with unsaved changes and list a night's candidates and scores. `get_live` returns what **Rigs › Live** shows, and `get_plugin_history` lists the plugins' recent actions. See [Plan and follow a night](../MCP.md#plan-and-follow-a-night).
 - **PSF Studio: HDR and wide color on Windows.** On a Windows display in HDR
   mode, the canvas now shows an HDR picture's highlights brighter than
   white, and uses Display P3's colors when the display shows them. Before,

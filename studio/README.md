@@ -626,6 +626,25 @@ save, and a workspace file contains them. A workspace file with snapshots
 cannot be imported by a PSF Studio from before snapshots; one without them
 can.
 
+## See which edits an assistant made
+
+When an assistant edits the picture through the
+[MCP server](#drive-studio-from-an-assistant), a list of its edits opens
+over the top right corner of the canvas, the latest first. The list also
+shows when the assistant used Undo or Redo, took or went back to a
+snapshot, started or stopped a run of the tools, or exported the picture.
+
+- Click **Hide** to close the list. The next edit from the assistant opens
+  it again.
+- To open the list yourself, scroll to **History** in the left pane and
+  click **Show MCP edits**.
+- **History** marks each edit the assistant made with **MCP**. Your own
+  edits have no mark. Undo and Redo treat both alike.
+
+The list holds the latest 100 edits since the picture opened. **History**
+keeps the marks with the picture, so they are there when you open it again.
+Edits made before PSF Studio recorded who made them have no mark.
+
 ## Move a picture to another computer
 
 A workspace file contains a whole picture: its document, its history, its

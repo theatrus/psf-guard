@@ -255,6 +255,9 @@ export interface DesktopWorkerNoiseModel {
   /** The ONNX Runtime release PSF Guard downloads here; `null` when it has
    *  none for this kind of computer. */
   runtime_download: string | null;
+  /** Whether ONNX Runtime is inside the macOS app, which then uses that
+   *  library and no other. Absent from an older app. */
+  runtime_in_app?: boolean;
 }
 
 // The worker this computer runs in the menu bar or the system tray.

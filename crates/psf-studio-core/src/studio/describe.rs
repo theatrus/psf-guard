@@ -54,8 +54,9 @@ fn document_changes(before: &Document, after: &Document, changes: &mut Vec<Strin
     }
     match (before.headroom, after.headroom) {
         (None, Some(stops)) => changes.push(format!(
-            "Made the picture HDR, {} stops",
-            number(stops.into())
+            "Made the picture HDR, {} {}",
+            number(stops.into()),
+            if stops == 1.0 { "stop" } else { "stops" }
         )),
         (Some(_), None) => changes.push("Made the picture SDR".to_string()),
         (Some(a), Some(b)) if a != b => changes.push(format!(

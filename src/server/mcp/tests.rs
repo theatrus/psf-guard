@@ -20,13 +20,13 @@ fn planning_state(dir: &tempfile::TempDir, management: bool) -> Arc<AppState> {
     Arc::new(state)
 }
 
-fn app(state: &Arc<AppState>) -> Router {
+pub(crate) fn app(state: &Arc<AppState>) -> Router {
     Router::new().nest("/api", crate::server::api_router(Arc::clone(state)))
 }
 
 /// Call one tool; the result's JSON text parsed, or `Err` with the tool
 /// error's text.
-async fn tool(app: &Router, name: &str, arguments: Value) -> Result<Value, String> {
+pub(crate) async fn tool(app: &Router, name: &str, arguments: Value) -> Result<Value, String> {
     tool_as(app, None, name, arguments).await
 }
 
@@ -151,6 +151,62 @@ async fn an_agent_reads_the_night_plans_the_server_keeps() {
     .unwrap();
     assert_eq!(again["computed_at_ms"].as_u64(), Some(computed_at));
     assert_eq!(again["refreshing"], false);
+}
+
+#[tokio::test]
+async fn an_agent_reads_live_and_the_night_tools_refuse_what_they_cannot_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = planning_state(&dir, false);
+    let app = app(&state);
+    // No rig yet: Live answers with none, and tonight's plans explain why.
+    let live = tool(&app, "get_live", json!({})).await.unwrap();
+    assert!(live["rigs"].as_array().unwrap().is_empty(), "{live}");
+    assert_eq!(live["tonight"]["nights"], 1);
+    assert!(live["tonight"]["rigs"].as_array().unwrap().is_empty());
+    let status_only = tool(&app, "get_live", json!({ "tonight": false }))
+        .await
+        .unwrap();
+    assert!(status_only.get("tonight").is_none(), "{status_only}");
+
+    let rig = uuid::Uuid::new_v4().to_string();
+    let no_night = tool(&app, "get_night_overrides", json!({ "rig": rig }))
+        .await
+        .unwrap_err();
+    assert!(no_night.contains("`date`"), "{no_night}");
+    let nothing = tool(&app, "save_target_scheduler_changes", json!({ "rig": rig }))
+        .await
+        .unwrap_err();
+    assert!(nothing.contains("at least one"), "{nothing}");
+    // The route's own refusal reaches the agent.
+    let unknown = tool(
+        &app,
+        "get_night_overrides",
+        json!({ "rig": rig, "date": "2026-09-25" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(!unknown.is_empty());
+    // A draft is planned through get_night_plans; one for an unknown rig is
+    // refused there, not dropped.
+    let draft = tool(
+        &app,
+        "get_night_plans",
+        json!({ "nights": 1, "schedule": true, "refresh": true,
+            "override_draft": { "rig": rig, "date": "2026-09-25", "entries": [] } }),
+    )
+    .await;
+    assert!(draft.is_err(), "{draft:?}");
+}
+
+#[tokio::test]
+async fn an_agent_reads_the_plugins_history_of_a_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = catalog_state(&dir, false);
+    let app = app(&state);
+    let history = tool(&app, "get_plugin_history", json!({ "database": "rig" }))
+        .await
+        .unwrap();
+    assert!(history.to_string().contains("[]"), "{history}");
 }
 
 #[tokio::test]

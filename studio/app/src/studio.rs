@@ -2132,6 +2132,13 @@ pub struct Studio {
     history: history::History,
     /// The history's changes the file beside the document holds.
     history_kept: u64,
+    /// Where the tree's rows are scrolled to.
+    tree_scroll: gpui::ScrollHandle,
+    /// Who is editing the document now: a program through the MCP server
+    /// while one of its requests is answered, else a person.
+    editing: history::Maker,
+    /// The edits made through the MCP server, listed over the canvas.
+    mcp_feed: mcp_feed::McpFeed,
     /// The picture's snapshots, and how many of their changes their file
     /// holds.
     snapshots: snapshots::Snapshots,
@@ -2685,6 +2692,9 @@ impl Studio {
             tools,
             history: history::History::default(),
             history_kept: 0,
+            tree_scroll: gpui::ScrollHandle::new(),
+            editing: history::Maker::Person,
+            mcp_feed: mcp_feed::McpFeed::default(),
             snapshots: snapshots::Snapshots::default(),
             snapshots_kept: 0,
             snapshot_deleting: None,
@@ -3647,6 +3657,8 @@ mod loupe;
 mod mask_view;
 #[path = "math_editor.rs"]
 mod math_editor;
+#[path = "mcp_feed.rs"]
+mod mcp_feed;
 #[path = "open.rs"]
 mod open;
 #[path = "panes.rs"]

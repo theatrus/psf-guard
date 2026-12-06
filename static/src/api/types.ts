@@ -1824,6 +1824,9 @@ export interface SeizaNoiseModel {
   /** The ONNX Runtime release PSF Guard can download for this server;
    *  absent when it has none for this kind of computer. */
   runtime_download?: string;
+  /** Whether ONNX Runtime is inside the macOS app this server runs from.
+   *  The app then uses that library and no other. */
+  runtime_in_app?: boolean;
   download: NoiseModelDownloadProgress;
 }
 

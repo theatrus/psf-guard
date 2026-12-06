@@ -2171,6 +2171,12 @@ and never downloads them by itself. To install them on the server:
    under **Noise reduction**: a checkbox when it is the only provider
    there, a choice in the picker when NoiseXTerminator is ready too.
 
+The PSF Guard desktop app for a Mac with Apple silicon includes ONNX
+Runtime. **ONNX Runtime** then shows **Inside the PSF Guard app**, with no
+download and no **ONNX Runtime path**: macOS lets the app load only the
+library inside it. Click **Download** beside **Seiza noise model** to
+install the model.
+
 **Download** beside **ONNX Runtime** or **Seiza noise model** fetches that
 part alone, and **Update** fetches the latest model again. To use an ONNX
 Runtime you installed yourself, enter its library file or its folder in
