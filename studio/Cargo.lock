@@ -4566,6 +4566,7 @@ dependencies = [
  "half",
  "png 0.18.1",
  "psf-studio-core",
+ "rayon",
  "seiza-compose",
  "seiza-fits",
  "seiza-image-io",

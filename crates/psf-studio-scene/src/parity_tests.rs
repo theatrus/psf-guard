@@ -1064,7 +1064,7 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "f4af4aef177933121b097aa08217fec2be68eb6acf598155d4077bf1226999d3",
+    "2e9bcff2732652a81aff04848b4d8e032ed94f45fed3d6293e73ccd798f706b2",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
