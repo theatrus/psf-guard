@@ -245,8 +245,9 @@ stacks, so the comet's sky is as neutral as the stars' sky.
 
 ### Rename a stack
 
-To give a stack your own name, select its **Stack** row, click the name
-under **Name** in the right pane, type the new name and press Return. The
+To give a stack your own name, select its row in the tree, such as
+**R comet**, click the name under **Name** in the right pane, type the new
+name and press Return. The
 tree, the layers that show the stack, and the steps that use it show the
 new name. To go back to the default name, click **Use the default name**,
 or clear the field and press Return. Tools, recipes and the MCP server

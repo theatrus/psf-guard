@@ -1047,3 +1047,187 @@ fn a_change_s_dust_without_route_totals_says_its_list_may_be_cut() {
         "a full list of 12 reads as exactly 12 marks: {dust}"
     );
 }
+
+/// A 4×4 light frame with the header cards an import reads.
+fn write_light(path: &std::path::Path, object: &str, filter: &str, date: &str) {
+    let cards = [
+        "SIMPLE  =                    T".to_string(),
+        "BITPIX  =                   16".to_string(),
+        "NAXIS   =                    2".to_string(),
+        "NAXIS1  =                    4".to_string(),
+        "NAXIS2  =                    4".to_string(),
+        "IMAGETYP= 'LIGHT'".to_string(),
+        format!("OBJECT  = '{object}'"),
+        format!("FILTER  = '{filter}'"),
+        "EXPTIME =                 30.0".to_string(),
+        format!("DATE-OBS= '{date}'"),
+        "END".to_string(),
+    ];
+    let mut contents = Vec::new();
+    for card in cards {
+        let mut bytes = card.into_bytes();
+        bytes.resize(80, b' ');
+        contents.extend(bytes);
+    }
+    contents.resize(contents.len().div_ceil(2880) * 2880, b' ');
+    contents.extend(vec![0_u8; 2880]);
+    std::fs::write(path, contents).unwrap();
+}
+
+/// A server with database management and a registry, whose minor-body
+/// catalog holds one comet, C/2025 A6 (Lemmon).
+fn comet_state(dir: &tempfile::TempDir) -> Arc<AppState> {
+    let mut state = AppState::from_databases(
+        vec![],
+        dir.path().join("cache"),
+        crate::cli::PregenerationConfig::default(),
+    )
+    .unwrap();
+    let comets = dir.path().join("minor-bodies.bin");
+    seiza::minor_bodies::MinorBodyCatalog::new(vec![seiza::minor_bodies::MinorBody {
+        kind: seiza::minor_bodies::MinorBodyKind::Comet,
+        name: "C/2025 A6 (Lemmon)".into(),
+        epoch_jd: 2_460_985.5,
+        q_or_a: 0.53,
+        eccentricity: 0.996,
+        inclination_deg: 143.6,
+        node_deg: 108.1,
+        arg_perihelion_deg: 132.9,
+        mean_anomaly_deg: 0.0,
+        h_mag: 7.0,
+        slope: 10.0,
+    }])
+    .write_to(&comets)
+    .unwrap();
+    state.astrometry = Arc::new(crate::astrometry::AstrometryContext::new(
+        crate::astrometry::AstrometryConfig {
+            minor_bodies: Some(comets.to_string_lossy().into()),
+            ..Default::default()
+        },
+    ));
+    state.set_registry_path(Some(dir.path().join("registry.json")));
+    Arc::new(state)
+}
+
+#[tokio::test]
+async fn an_agent_makes_a_catalog_from_a_folder_of_comet_frames_and_marks_the_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let frames = dir.path().join("Lemmon");
+    std::fs::create_dir_all(&frames).unwrap();
+    for (index, filter) in ["R", "G", "B"].iter().enumerate() {
+        write_light(
+            &frames.join(format!("lemmon_{filter}.fits")),
+            "C/2025 A6 (Lemmon)",
+            filter,
+            &format!("2025-10-12T02:0{index}:00"),
+        );
+    }
+    let state = comet_state(&dir);
+    let app = app(&state);
+    let folder = frames.display().to_string();
+    let create = json!({ "name": "Lemmon", "image_dirs": [folder] });
+
+    // Making a catalog is database management, as in the app.
+    assert!(tool(&app, "create_database", create.clone()).await.is_err());
+    state.set_allow_database_management(true);
+    let created = tool(&app, "create_database", create).await.unwrap();
+    let db = created["database"]["id"].as_str().unwrap().to_string();
+
+    // The import reads the headers and makes the target they name.
+    let mut targets = Value::Null;
+    for _ in 0..400 {
+        targets = tool(&app, "list_targets", json!({ "database": db }))
+            .await
+            .unwrap();
+        if targets.to_string().contains("Lemmon") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let target = targets
+        .as_array()
+        .and_then(|targets| targets.first())
+        .unwrap_or_else(|| panic!("no target: {targets}"));
+    let target_id = target["id"].as_i64().unwrap();
+    let project_id = target["project_id"].as_i64().unwrap();
+    let mark = |mark: &str, comet: Option<&str>| json!({ "database": db, "target_id": target_id, "mark": mark, "comet": comet });
+
+    // The target's name is the comet's.
+    let comet = tool(
+        &app,
+        "get_target_comet",
+        json!({ "database": db, "target_id": target_id }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(comet["comet"], "C/2025 A6 (Lemmon)", "{comet}");
+    assert_eq!(comet["source"], "name", "{comet}");
+
+    let unnamed = tool(&app, "set_target_comet", mark("comet", None))
+        .await
+        .unwrap_err();
+    assert!(unnamed.contains("comet's name"), "{unnamed}");
+    assert!(
+        tool(&app, "set_target_comet", mark("comet", Some("C/1999 Z9")))
+            .await
+            .is_err()
+    );
+    let chosen = tool(&app, "set_target_comet", mark("comet", Some("C/2025 A6")))
+        .await
+        .unwrap();
+    assert_eq!(chosen["comet"], "C/2025 A6 (Lemmon)", "{chosen}");
+    assert_eq!(chosen["source"], "chosen", "{chosen}");
+    let not_one = tool(&app, "set_target_comet", mark("not_a_comet", None))
+        .await
+        .unwrap();
+    assert_eq!(not_one["source"], "not_a_comet", "{not_one}");
+    assert!(not_one["comet"].is_null(), "{not_one}");
+    let named = tool(&app, "set_target_comet", mark("from_name", None))
+        .await
+        .unwrap();
+    assert_eq!(named["source"], "name", "{named}");
+
+    // A color picture starts from the default Color setup, with the
+    // settings of its own channels only. With no stacks to compose it
+    // fails, and get_color_picture says why.
+    let picture = tool(
+        &app,
+        "start_color_picture",
+        json!({ "database": db, "project_id": project_id, "target_id": target_id, "kind": "rgb" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(picture["kind"], "rgb", "{picture}");
+    let mut roles: Vec<&String> = picture["processing"]["input_stretches"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    roles.sort();
+    assert_eq!(roles, ["blue", "green", "red"], "{picture}");
+    let job_id = picture["job_id"].as_str().unwrap();
+    let mut followed = picture.clone();
+    for _ in 0..400 {
+        followed = tool(
+            &app,
+            "get_color_picture",
+            json!({ "database": db, "project_id": project_id, "job_id": job_id }),
+        )
+        .await
+        .unwrap();
+        if followed["state"] != "preparing" && followed["state"] != "queued" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(followed["state"], "failed", "{followed}");
+    assert!(followed["error"].is_string(), "{followed}");
+    let image = tool(
+        &app,
+        "get_color_picture_image",
+        json!({ "database": db, "project_id": project_id, "job_id": job_id }),
+    )
+    .await
+    .unwrap_err();
+    assert!(image.contains("no image yet"), "{image}");
+}

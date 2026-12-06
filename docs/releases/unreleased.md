@@ -30,8 +30,13 @@
   comet stacks are named **R comet**, **G comet** and **B comet**, apart
   from the star stacks **R**, **G** and **B**. See
   [Process a comet](../../studio/README.md#process-a-comet).
-- **PSF Studio: rename a stack.** Select a stack's **Stack** row and click
-  its name under **Name** to give it your own name. The tree, its layers
+- **Comets through MCP.** An agent connected to PSF Guard's MCP server can
+  make a catalog from a folder of comet frames, mark the comet, build the
+  stacks made on the comet and on the stars, and compose the color picture
+  that joins them. See
+  [Build a comet from its frames](../MCP.md#build-a-comet-from-its-frames).
+- **PSF Studio: rename a stack.** Select a stack's row in the tree, such as
+  **R comet**, and click its name under **Name** to give it your own name. The tree, its layers
   and the steps that use it show the new name. See
   [Rename a stack](../../studio/README.md#rename-a-stack).
 - **PSF Studio: bright detail above a stretch's white point.** In an HDR
