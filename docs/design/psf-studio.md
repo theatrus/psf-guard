@@ -212,7 +212,9 @@ A save to a server sends the history file with the revision, as a file
 with the role `history`; opening a revision that has one puts it beside
 the document before the picture opens, in place of this computer's. A
 history that cannot be sent or fetched does not hold up the save or the
-open. Named snapshots and who made each edit are not built.
+open. Named snapshots were built on 2026-12-04 (see
+[Keep a snapshot](../../studio/README.md#keep-a-snapshot)). Who made each
+edit is not built.
 
 ### Painted masks and manual tweaks
 
@@ -6609,6 +6611,71 @@ Gaps to fix, roughly in the order they got in the way:
   adjustment with a range mask or a shared mask was drawn over the whole
   picture; it is now left out, and the pane lists it, until the canvas
   draws such masks on steps.
+
+## Status and gaps (2026-12-06)
+
+Every item of the 2026-11-27 list is built. This list replaces it as the
+current one. The first group was checked against the code and the guides on
+2026-12-06. The second group is carried from earlier notes and was not
+checked again.
+
+Built since 2026-11-27, with where each is described:
+
+- Snapshots of a picture and its whole history
+  ([Keep a snapshot](../../studio/README.md#keep-a-snapshot)).
+- Range masks and shared masks on steps, which the last item of the
+  2026-11-27 list left out of the canvas.
+- A crop tool, a Highlight tool, file layers, workspaces, gradient masks,
+  white balance, unsharp mask, pixel math, mosaics and WBPP stacks.
+- Spectrophotometric color calibration, and calibration before star
+  removal.
+- PSF Guard renders and lightly edits a Studio picture on the server with
+  Studio's renderer.
+- Studio on Windows and on Linux, the MCP server on Windows, and
+  **Update available** when a newer release is out
+  ([Update PSF Studio](../../studio/README.md#update-psf-studio)).
+- ICC profiles in TIFF and PNG exports.
+- Comet targets: comet stacks beside star stacks, and the **Comet over its
+  stars** recipe.
+- Layered highlights measured at full resolution in the background, with a
+  single hot pixel left out.
+- ONNX Runtime inside PSF Studio.app on Apple silicon, so the notarized
+  app can load the Seiza noise and sharpen models.
+
+Open, checked on 2026-12-06:
+
+- [ ] **Who made each edit.** History does not record whether a person or
+  an MCP client made an edit, and the window does not show MCP edits as
+  they arrive. Planned: a temporary panel that lists MCP edits, which a
+  person can review and hide, and a mark on each History entry.
+- [ ] **HDR and wide gamut on Windows and Linux.** The canvas there shows
+  SDR sRGB. HDR export works on every platform. macOS shows P3 and HDR.
+- [ ] **PSD/PSB export.** Not started; see
+  [PSD/PSB export](#psdpsb-export).
+- [ ] **Updates for PSF Studio on its own.** Studio shows that a release
+  is out and opens the release page. It does not install the update.
+  Studio inside the PSF Guard desktop app updates with PSF Guard.
+- [ ] **Names of stack sets.** A second set of stacks is numbered, such as
+  “R 2 as red” and `red.2`. The labels should say what the set is, such as
+  the comet stacks, an exposure length or a night. Stored input names stay
+  as they are.
+- [ ] **Pixel math on the web.** PSF Guard's web editor shows a Pixel math
+  step without controls; its expressions can be changed only in Studio.
+- [ ] **ONNX Runtime in the PSF Guard desktop app for macOS.** The
+  notarized desktop app may refuse the downloaded runtime as Studio did.
+  Not tested.
+
+Open, carried from earlier notes and not checked again:
+
+- [ ] **Star stretch.** Amount is drawn live. Star reduction and the HDR
+  boost are still worked out as a new plane; a live boost needs a transfer
+  stage in Seiza.
+- [ ] **Narrowband star steps**, which run after the channels are
+  resampled and normalized together.
+- [ ] **A survey image as the background reference.** The person supplies
+  the reference file; fetching one was set aside on 2026-11-29.
+
+Decided not to do: a build of PSF Studio for Intel Macs (2026-12-06).
 
 ## Suggested order of work
 
