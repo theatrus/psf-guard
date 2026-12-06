@@ -27,24 +27,3 @@ seiza-compose = "0.8.0"
 
 [profile.release]
 debug = 1
-
-# Seiza 0.64.0 (theatrus/seiza#557, the release/0.64.0 branch) is not
-# published yet: the HDR tail's turn under a steep curve, the layered white
-# that leaves out a hot pixel, and wgpu 31. Switch back once it is.
-[patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
