@@ -10,6 +10,7 @@ pub mod catalog_identity;
 pub mod catalog_journal;
 pub mod cli;
 pub mod color_steps;
+pub mod comet;
 pub mod commands;
 pub mod concurrency;
 pub mod config;
