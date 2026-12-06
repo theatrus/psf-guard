@@ -77,40 +77,42 @@ fn scan(
     let shape = level.shape();
     let (planes, reads) = crate::derived::planes_read(reads);
     let span = (white - black).max(f32::MIN_POSITIVE);
-    let mut brightest = 0.0_f32;
+    let mut highlights = seiza_stretch::LayeredHighlights::default();
     for top in (0..shape.height).step_by(256) {
-        let rows = (shape.height - top).min(256);
+        // The extra row on either side lets Seiza see a complete neighborhood
+        // even at the seam between two strips. Count only the central rows.
+        let end = (top + 256).min(shape.height);
+        let first = top.saturating_sub(1);
+        let rows = (end + 1).min(shape.height) - first;
         let data = level
-            .read_planes(Region::new(0, top, shape.width, rows), &planes)
+            .read_planes(Region::new(0, first, shape.width, rows), &planes)
             .map_err(|error| format!("Could not measure HDR highlights. {error}"))?;
-        let peak = data
-            .par_chunks_exact(shape.width * planes.len())
-            .enumerate()
-            .map(|(dy, row)| {
-                row.chunks_exact(planes.len())
-                    .enumerate()
-                    .map(|(x, pixel)| {
-                        let unit = |read: &BandRead| {
-                            let mut value = pixel[read.plane];
-                            if let Some((plane, mix)) = read.corrected {
-                                value += (pixel[plane] - value) * mix;
-                            }
-                            (value - black) / span
-                        };
-                        let value = match reads.as_slice() {
-                            [one] => unit(one),
-                            [r, g, b] => seiza_stretch::rgb_luminance(unit(r), unit(g), unit(b)),
-                            _ => unreachable!("one band or linked RGB"),
-                        };
-                        layered.compress(value, maps.sample(x, top + dy).core)
-                    })
-                    .filter(|v| v.is_finite())
-                    .fold(0.0_f32, f32::max)
+        let luminance: Vec<f32> = data
+            .par_chunks_exact(planes.len())
+            .map(|pixel| {
+                let unit = |read: &BandRead| {
+                    let mut value = pixel[read.plane];
+                    if let Some((plane, mix)) = read.corrected {
+                        value += (pixel[plane] - value) * mix;
+                    }
+                    (value - black) / span
+                };
+                match reads.as_slice() {
+                    [one] => unit(one),
+                    [r, g, b] => seiza_stretch::rgb_luminance(unit(r), unit(g), unit(b)),
+                    _ => unreachable!("one band or linked RGB"),
+                }
             })
-            .reduce(|| 0.0_f32, f32::max);
-        brightest = brightest.max(peak);
+            .collect();
+        highlights = highlights.merge(layered.highlight_rows(
+            &luminance,
+            shape.width,
+            first,
+            top - first..end - first,
+            maps,
+        ));
     }
-    Ok(brightest)
+    Ok(highlights.white(maps))
 }
 
 #[cfg(test)]
@@ -122,8 +124,11 @@ mod tests {
     fn a_bright_cloud_and_isolated_peaks_use_the_local_gain_and_cache_by_source() {
         let (width, height) = (256, 512);
         let pixel = |_: usize, x: usize, y: usize| match (x, y) {
-            (40, 40) => 99.0,
-            (200, 456) => 100.0,
+            (40, 255) => 99.0,
+            (200, 256) => 100.0,
+            // The only support for this compact core is across a strip seam.
+            (100, 255) => 25.0,
+            (100, 256) => 0.20,
             (88..168, 88..168) => 10.0,
             _ => 0.05 + (((x + y * width) * 7919) % 101) as f32 * 1e-4,
         };
@@ -168,6 +173,13 @@ mod tests {
                 .map(|&v| seiza_stretch::rgb_luminance(v, v, v))
                 .collect();
             let exact = stage.layered.brightest(&luma, width, &stage.maps);
+            let star = stage
+                .layered
+                .compress(luma[255 * width + 100], stage.maps.sample(100, 255).core);
+            assert!(
+                (exact - star).abs() < 1e-5,
+                "expected the supported star, got {exact} vs {star}"
+            );
             assert!(
                 (stage.maps.white - exact).abs() <= exact * 1e-5,
                 "{} vs {exact}",

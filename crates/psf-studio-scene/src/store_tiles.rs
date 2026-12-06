@@ -329,10 +329,10 @@ impl BandStretch {
                     }
                 }
                 // No store, or waiting for the linked luminance plane.
-                _ => self.brightest_unit(),
+                _ => self.brightest_unit().map(|v| v.max(maps.white)),
             };
             if let Some(white) = white {
-                maps.white = maps.white.max(white);
+                maps.white = white;
             }
         }
         let maps = Arc::new(maps);

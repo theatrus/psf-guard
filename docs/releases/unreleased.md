@@ -9,7 +9,9 @@
 - PSF Studio measures the brightest highlights at full resolution for layered
   HDR stretches. Bright stars and comet nuclei keep their detail even when
   the surrounding glow compresses differently. Studio reuses the measurement
-  while you adjust the display curve.
+  while you adjust the display curve. An extreme single pixel surrounded
+  by background sky no longer sets the white point. This only affects the
+  display stretch and leaves the source pixels intact.
 
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit
