@@ -36,6 +36,12 @@ pub const STACKED_COMET_CARDS: [&str; 6] = [
     "CMTNUCX", "CMTNUCY", "CMTPTHX1", "CMTPTHY1", "CMTPTHX2", "CMTPTHY2",
 ];
 
+/// The headers PSF Guard adds for its color pictures: the comet's motion in
+/// the stack's pixels an hour, and the moment the stack holds it, as a
+/// Julian date in UTC. A stack without them still joins its own channel,
+/// but cannot be moved to another channel's moment.
+pub const STACKED_COMET_MOTION_CARDS: [&str; 3] = ["CMTRATEX", "CMTRATEY", "CMTJD"];
+
 /// Fold a name for matching: letter case and spaces do not count, so
 /// "c/2025a6" finds "C/2025 A6 (Lemmon)".
 fn fold(text: &str) -> String {
@@ -60,6 +66,11 @@ pub fn search<'a>(catalog: &'a MinorBodyCatalog, query: &str, limit: usize) -> V
     found.sort_by_key(|body| fold(&body.name) != wanted);
     found.truncate(limit);
     found
+}
+
+/// Whether `query` is `name` itself, letter case and spaces aside.
+pub fn is_exactly(name: &str, query: &str) -> bool {
+    fold(name) == fold(query)
 }
 
 /// The comet named `name`: the one whose name matches it exactly, letter
@@ -234,6 +245,30 @@ pub struct StackedComet {
     /// The ends of the line the nucleus drew across a stack of the same
     /// frames made on the stars.
     pub path: [(f64, f64); 2],
+    /// How far the comet moves in an hour, in the stack's pixels, and the
+    /// moment the stack holds it (the reference frame's mid-exposure, as a
+    /// Julian date in UTC). Absent from a stack Seiza made on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<CometMotion>,
+}
+
+/// A comet's motion across a stack, and the moment the stack holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CometMotion {
+    pub pixels_per_hour: (f64, f64),
+    pub julian_date: f64,
+}
+
+impl CometMotion {
+    /// How far the comet moves between the stack's moment and
+    /// `julian_date`, in the stack's pixels.
+    pub fn shift_to(&self, julian_date: f64) -> (f64, f64) {
+        let hours = (julian_date - self.julian_date) * 24.0;
+        (
+            self.pixels_per_hour.0 * hours,
+            self.pixels_per_hour.1 * hours,
+        )
+    }
 }
 
 impl StackedComet {
@@ -250,6 +285,15 @@ impl StackedComet {
         Self {
             nucleus,
             path: farthest_pair(&points),
+            motion: None,
+        }
+    }
+
+    /// The same comet with its motion recorded.
+    pub fn moving(self, motion: CometMotion) -> Self {
+        Self {
+            motion: Some(motion),
+            ..self
         }
     }
 
@@ -260,15 +304,36 @@ impl StackedComet {
         Self {
             nucleus: scaled(self.nucleus),
             path: self.path.map(scaled),
+            motion: self.motion.map(|motion| CometMotion {
+                pixels_per_hour: (
+                    motion.pixels_per_hour.0 * scale,
+                    motion.pixels_per_hour.1 * scale,
+                ),
+                ..motion
+            }),
         }
     }
 
     /// The same comet after `map` moves every point, such as the reprojection
     /// that turns a stack north up.
     pub fn mapped(self, map: impl Fn((f64, f64)) -> (f64, f64)) -> Self {
+        let nucleus = map(self.nucleus);
         Self {
-            nucleus: map(self.nucleus),
-            path: self.path.map(map),
+            nucleus,
+            path: self.path.map(&map),
+            // The motion is the move of a point an hour along from the
+            // nucleus; the map is smooth enough that one hour stands for the
+            // session.
+            motion: self.motion.map(|motion| {
+                let along = map((
+                    self.nucleus.0 + motion.pixels_per_hour.0,
+                    self.nucleus.1 + motion.pixels_per_hour.1,
+                ));
+                CometMotion {
+                    pixels_per_hour: (along.0 - nucleus.0, along.1 - nucleus.1),
+                    ..motion
+                }
+            }),
         }
     }
 
@@ -282,9 +347,21 @@ impl StackedComet {
             self.path[1].0,
             self.path[1].1,
         ];
+        let motion = self.motion.map(|motion| {
+            [
+                motion.pixels_per_hour.0,
+                motion.pixels_per_hour.1,
+                motion.julian_date,
+            ]
+        });
         STACKED_COMET_CARDS
             .iter()
             .zip(values)
+            .chain(
+                motion
+                    .iter()
+                    .flat_map(|values| STACKED_COMET_MOTION_CARDS.iter().zip(*values)),
+            )
             .map(|(key, value)| ((*key).to_string(), HeaderValue::Float(value)))
             .collect()
     }
@@ -299,9 +376,17 @@ impl StackedComet {
                 .filter(|value| value.is_finite())
         };
         let [nx, ny, x1, y1, x2, y2] = STACKED_COMET_CARDS.map(value);
+        let [rate_x, rate_y, julian_date] = STACKED_COMET_MOTION_CARDS.map(value);
         Some(Self {
             nucleus: (nx?, ny?),
             path: [(x1?, y1?), (x2?, y2?)],
+            motion: rate_x
+                .zip(rate_y)
+                .zip(julian_date)
+                .map(|((x, y), julian_date)| CometMotion {
+                    pixels_per_hour: (x, y),
+                    julian_date,
+                }),
         })
     }
 }
@@ -441,5 +526,22 @@ mod tests {
         let half = stacked.scaled(0.5);
         assert_eq!(half.nucleus, (49.75, 24.75));
         assert!(StackedComet::from_cards(&stacked.cards()[..5]).is_none());
+
+        // The motion rides along in cards of its own, scales with the grid
+        // and turns with a map.
+        let moving = stacked.moving(CometMotion {
+            pixels_per_hour: (-176.0, 20.0),
+            julian_date: 2_460_960.75,
+        });
+        assert_eq!(StackedComet::from_cards(&moving.cards()), Some(moving));
+        assert_eq!(
+            moving.scaled(0.5).motion.unwrap().pixels_per_hour,
+            (-88.0, 10.0)
+        );
+        let turned = moving.mapped(|(x, y)| (-x, -y)).motion.unwrap();
+        assert_eq!(turned.pixels_per_hour, (176.0, -20.0));
+        assert_eq!(turned.julian_date, 2_460_960.75);
+        let shift = moving.motion.unwrap().shift_to(2_460_960.75 + 0.5 / 24.0);
+        assert!((shift.0 + 88.0).abs() < 1e-6 && (shift.1 - 10.0).abs() < 1e-6);
     }
 }

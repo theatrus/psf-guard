@@ -1963,6 +1963,10 @@ struct PreparedComet {
     /// pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reference_nucleus: Option<(f64, f64)>,
+    /// The reference frame's mid-exposure, as a Julian date in UTC: the
+    /// moment the stack holds the comet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference_julian_date: Option<f64>,
     /// What the card shows of the placed track. Not sent to a worker.
     #[serde(skip)]
     placed: Option<PlacedCometSummary>,

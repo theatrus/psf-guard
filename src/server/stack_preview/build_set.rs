@@ -1066,6 +1066,10 @@ pub(super) fn prepare_channels(
     Ok(channels)
 }
 
+/// What a stack made on a comet records. 1: the comet's motion and the
+/// moment the stack holds it, which a color picture needs.
+const COMET_STACK_VERSION: u32 = 1;
+
 /// The minor-body catalog a build reads to tell which targets are comets,
 /// when the server has one.
 pub(super) type Comets<'a> = Option<&'a seiza::minor_bodies::MinorBodyCatalog>;
@@ -1591,6 +1595,7 @@ pub(super) fn prepare_whole(
             .map(|(comet, group)| {
                 let mut comet_hasher = group_hasher.clone();
                 comet_hasher.update(b"\0comet\0");
+                comet_hasher.update(COMET_STACK_VERSION.to_le_bytes());
                 comet_hasher.update(comet.name.as_bytes());
                 comet_hasher.update(comet.catalog_fingerprint.as_bytes());
                 hasher.update(b"\0comet\0");
@@ -1711,6 +1716,7 @@ pub(super) fn prepare_whole(
                 name: comet.name.clone(),
                 track: None,
                 reference_nucleus: None,
+                reference_julian_date: None,
                 placed: None,
             });
             prepared_groups.push(prepared);

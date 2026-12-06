@@ -1163,6 +1163,25 @@ export interface StackGroupStatus {
   calibration: AppliedCalibration;
   input_images: StackInputImage[];
   frames: StackFrameDecision[];
+  /** Present on a stack made on a comet: the stars trail and the comet
+   *  holds still. */
+  comet?: StackGroupComet | null;
+}
+
+/** How a stack made on a comet followed it. Pixels count from 0. */
+export interface StackGroupComet {
+  name: string;
+  /** Where the track puts the nucleus in the reference frame. */
+  reference_nucleus?: [number, number] | null;
+  /** How far the comet moves in an hour, in reference pixels. */
+  pixels_per_hour?: [number, number] | null;
+  /** Whether the track is as seen from the site in the frames' headers. */
+  from_site: boolean;
+  /** The median distance between each frame's nucleus and the reference's
+   *  after the frame was moved along the track, in pixels. */
+  median_nucleus_offset?: number | null;
+  /** How many frames showed a nucleus to measure. */
+  measured_frames: number;
 }
 
 /**
@@ -2274,6 +2293,7 @@ export type StackColorProgressState =
 
 export type StackColorProgressPhase =
   | 'loading_sources'
+  | 'joining_comet'
   | 'background_preparation'
   | 'registering_sources'
   | 'deconvolving_inputs'
@@ -2339,8 +2359,16 @@ export type StackLinearStarSeparation = StackRcAstroResult & {
   stars_fits_url?: string | null;
 };
 
+/** What a comet picture joined: each channel's stack made on the comet. */
+export interface StackColorComet {
+  name: string;
+  /** The moment every channel's comet was moved to, as a Julian date (UTC). */
+  julian_date: number;
+}
+
 export interface StackColorJob {
   automatic_palette?: boolean;
+  comet?: StackColorComet | null;
   stars?: StackColorStars | null;
   narrowband_resolution?: {
     stars: StackColorStars;
@@ -2435,6 +2463,8 @@ export interface StackColorTargetAvailability {
   rgb_available: boolean;
   lrgb_available: boolean;
   narrowband_palettes: StackNarrowbandPalette[];
+  /** The comet the target's channels were also stacked on. */
+  comet?: string;
 }
 
 export interface StackColorCatalog {
@@ -6257,4 +6287,25 @@ export interface CreatedWorkerToken {
   token: string;
   summary: WorkerTokenSummary;
   workers: WorkersSettings;
+}
+
+/** Whether a target is a comet, and why. */
+export interface TargetComet {
+  /** The comet's name as the minor-body catalog has it. */
+  comet?: string;
+  /** `chosen`: someone marked it; `name`: the target's name is the
+   *  comet's; `not_a_comet`: someone marked it as not one. */
+  source?: 'chosen' | 'name' | 'not_a_comet';
+  /** The comet the target's name gives, even when a mark overrides it. */
+  named_comet?: string;
+  /** Why the minor-body catalog could not be read. */
+  catalog_error?: string;
+}
+
+/** One comet a search found, with where it is now. */
+export interface CometMatch {
+  name: string;
+  ra_degrees?: number;
+  dec_degrees?: number;
+  magnitude?: number;
 }

@@ -1041,7 +1041,18 @@ pub(super) fn integrate_channel(
             let scale = image.width.max(image.height) as f64
                 / reference_frame_size.0.max(reference_frame_size.1).max(1) as f64;
             let map = sky_orientation.source_to_output;
-            let stacked = crate::comet::StackedComet::of(nucleus, shifts)
+            let comet = group.comet.as_ref();
+            let motion = comet
+                .and_then(|comet| comet.track.as_ref().zip(comet.reference_julian_date))
+                .map(|(track, julian_date)| crate::comet::CometMotion {
+                    pixels_per_hour: track.shift(julian_date + 1.0 / 24.0, julian_date),
+                    julian_date,
+                });
+            let mut stacked = crate::comet::StackedComet::of(nucleus, shifts);
+            if let Some(motion) = motion {
+                stacked = stacked.moving(motion);
+            }
+            let stacked = stacked
                 .scaled(scale)
                 .mapped(|(x, y)| {
                     (
@@ -1051,10 +1062,11 @@ pub(super) fn integrate_channel(
                 });
             output_cards.extend(stacked.cards().into_iter().map(|(key, value)| {
                 seiza_fits::WriteHeaderCard::new(key.as_str(), value).with_comment(
-                    if key.starts_with("CMTNUC") {
-                        "comet nucleus, 0-based pixels"
-                    } else {
-                        "end of the comet's path among the stars"
+                    match key.as_str() {
+                        "CMTNUCX" | "CMTNUCY" => "comet nucleus, 0-based pixels",
+                        "CMTRATEX" | "CMTRATEY" => "comet motion, pixels an hour",
+                        "CMTJD" => "moment the comet is held, JD (UTC)",
+                        _ => "end of the comet's path among the stars",
                     },
                 )
             }));

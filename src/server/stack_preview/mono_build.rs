@@ -1205,6 +1205,7 @@ fn place_comet(
     if let Some(comet) = group.comet.as_mut() {
         comet.track = Some(placed.track.clone());
         comet.reference_nucleus = Some(placed.nucleus);
+        comet.reference_julian_date = Some(placed.reference_julian_date);
         comet.placed = Some(PlacedCometSummary {
             nucleus: placed.nucleus,
             pixels_per_hour: placed.pixels_per_hour,

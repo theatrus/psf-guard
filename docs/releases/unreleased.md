@@ -6,6 +6,13 @@
 
 ## Changes
 
+- **Comets.** Each channel of a comet target now builds a stack made on the
+  comet beside the usual one made on the stars, following the comet's orbit
+  from Seiza's minor-body catalog. A target named for a comet is one; on the
+  Stacks page you can choose another comet or mark a target as not one. RGB
+  and LRGB color pictures of a comet join the two stacks, with sharp stars
+  and a sharp comet; this needs StarXTerminator. See
+  [Comets](../STACKING_PREVIEWS.md#comets).
 - **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
   a webhook when the newest frames of a target all fail screening, when a
   target reaches its goal, or when a night's frames have been stacked, for
