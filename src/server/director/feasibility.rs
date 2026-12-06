@@ -160,6 +160,7 @@ pub(super) async fn evaluate(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let view = service.clone().with_reader(move |store| {
         // This holds one reader slot for as long as the night curves take;
         // writes and other reads go on beside it.
@@ -178,6 +179,8 @@ pub(super) async fn evaluate(
             .map(|f| f.target_name.clone())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Target".into());
+        // A comet is timed where it is each night, not where it was framed.
+        let comet = orbits.named_comet(&target_name);
         let plan = store.plan_draft(id)?;
         let activation = store.activation(id)?;
         // A contribution covers every panel unless it names some; the rig
@@ -339,16 +342,36 @@ pub(super) async fn evaluate(
                 meridian_window_ms: u64::from(applied.meridian_window_minutes) * 60_000,
                 available: available.as_ref().and_then(|nights| nights.available.clone()),
             };
+            // A comet's night is timed at its place at the night's middle.
+            let night_request_for = |index: u32| -> std::borrow::Cow<'_, NightRequest> {
+                let Some(comet) = &comet else {
+                    return std::borrow::Cow::Borrowed(&night_request);
+                };
+                let Some(noon) = noons.get(index as usize) else {
+                    return std::borrow::Cow::Borrowed(&night_request);
+                };
+                match orbits.position_at(comet, noon + 12 * 3_600_000) {
+                    Ok(position) => {
+                        let mut moved = night_request.clone();
+                        moved.targets[0].position = position;
+                        std::borrow::Cow::Owned(moved)
+                    }
+                    Err(_) => std::borrow::Cow::Borrowed(&night_request),
+                }
+            };
             let computed: Vec<Result<(Night, Option<NightCurve>), _>> = (0..nights)
                 .into_par_iter()
-                .map(|index| match (index, skies.get(index as usize)) {
-                    (0, Some(Ok(sky))) => night_curve_under(&night_request, 0, sky)
-                        .map(|curve| (curve.night.clone(), Some(curve))),
-                    (0, _) => night_curve(&night_request, 0)
-                        .map(|curve| (curve.night.clone(), Some(curve))),
-                    (_, Some(Ok(sky))) => night_summary_under(&night_request, index, sky)
-                        .map(|night| (night, None)),
-                    _ => night_summary(&night_request, index).map(|night| (night, None)),
+                .map(|index| {
+                    let night_request = night_request_for(index);
+                    match (index, skies.get(index as usize)) {
+                        (0, Some(Ok(sky))) => night_curve_under(&night_request, 0, sky)
+                            .map(|curve| (curve.night.clone(), Some(curve))),
+                        (0, _) => night_curve(&night_request, 0)
+                            .map(|curve| (curve.night.clone(), Some(curve))),
+                        (_, Some(Ok(sky))) => night_summary_under(&night_request, index, sky)
+                            .map(|night| (night, None)),
+                        _ => night_summary(&night_request, index).map(|night| (night, None)),
+                    }
                 })
                 .collect();
             let mut nights_out = Vec::with_capacity(computed.len());

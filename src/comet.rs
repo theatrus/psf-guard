@@ -68,9 +68,12 @@ pub fn search<'a>(catalog: &'a MinorBodyCatalog, query: &str, limit: usize) -> V
     found
 }
 
-/// Whether `query` is `name` itself, letter case and spaces aside.
+/// Whether `query` is `name` itself or its designation without the
+/// discoverers ("C/2025 A6" for "C/2025 A6 (Lemmon)"), letter case and
+/// spaces aside.
 pub fn is_exactly(name: &str, query: &str) -> bool {
-    fold(name) == fold(query)
+    let (name, query) = (fold(name), fold(query));
+    name == query || designation(&name) == query
 }
 
 /// The comet named `name`: the one whose name matches it exactly, letter

@@ -167,6 +167,7 @@ pub(super) async fn admit(
                 .values()
                 .cloned()
                 .collect();
+            let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
             service
                 .clone()
                 .with_writer(move |store| {
@@ -188,6 +189,7 @@ pub(super) async fn admit(
                         service.instance_id,
                         rig,
                         input.catalog_id,
+                        &orbits,
                     )?;
                     if preview.revision != input.preview_revision {
                         return Err(Error::Conflict.into());

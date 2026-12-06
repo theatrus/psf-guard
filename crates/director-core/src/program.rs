@@ -13,6 +13,11 @@ pub const MAS_PER_DEGREE: u32 = 3_600_000;
 const FULL_CIRCLE: u32 = 360 * MAS_PER_DEGREE;
 const POLE: i32 = 90 * MAS_PER_DEGREE as i32;
 const MAX_CAPABILITIES: usize = 256;
+/// A track over a day at five-minute steps fits with room to spare.
+pub const MAX_TRACK_POINTS: usize = 600;
+/// Neighboring track points this far apart or more cannot be interpolated
+/// on a straight line between them.
+const MAX_TRACK_STEP_DEGREES: f64 = 5.0;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +29,31 @@ pub struct Target {
     /// None means no requested field rotation, not zero degrees.
     #[serde(deserialize_with = "Option::deserialize")]
     pub position_angle_mas: Option<u32>,
+    /// A comet's positions over the program, in time order. The fixed
+    /// position above is the comet's position partway through the program,
+    /// for visibility; an executor points at the track's position when it
+    /// slews. Absent for a fixed target. Older executors reject this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Vec<TrackPoint>>,
+}
+
+/// Where a moving target is at one moment.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TrackPoint {
+    /// Unix milliseconds.
+    pub at_ms: u64,
+    pub icrs_ra_mas: u32,
+    pub icrs_dec_mas: i32,
+}
+
+impl TrackPoint {
+    fn position(&self) -> crate::visibility::IcrsPosition {
+        crate::visibility::IcrsPosition {
+            ra_degrees: f64::from(self.icrs_ra_mas) / f64::from(MAS_PER_DEGREE),
+            dec_degrees: f64::from(self.icrs_dec_mas) / f64::from(MAS_PER_DEGREE),
+        }
+    }
 }
 
 impl Target {
@@ -32,6 +62,31 @@ impl Target {
         crate::visibility::IcrsPosition {
             ra_degrees: f64::from(self.icrs_ra_mas) / f64::from(MAS_PER_DEGREE),
             dec_degrees: f64::from(self.icrs_dec_mas) / f64::from(MAS_PER_DEGREE),
+        }
+    }
+
+    /// Where the target is at `at_ms`: the fixed position, or for a comet
+    /// the track interpolated between its two nearest points. Before the
+    /// track's first point or after its last, the nearest end.
+    pub fn position_at(&self, at_ms: u64) -> crate::visibility::IcrsPosition {
+        let Some(track) = self.track.as_deref().filter(|track| !track.is_empty()) else {
+            return self.position();
+        };
+        let after = track.partition_point(|point| point.at_ms <= at_ms);
+        if after == 0 {
+            return track[0].position();
+        }
+        if after == track.len() {
+            return track[track.len() - 1].position();
+        }
+        let (start, end) = (track[after - 1], track[after]);
+        let fraction = (at_ms - start.at_ms) as f64 / (end.at_ms - start.at_ms) as f64;
+        let (from, to) = (start.position(), end.position());
+        // Right ascension takes the short way across 0 h.
+        let ra_step = (to.ra_degrees - from.ra_degrees + 180.0).rem_euclid(360.0) - 180.0;
+        crate::visibility::IcrsPosition {
+            ra_degrees: (from.ra_degrees + ra_step * fraction).rem_euclid(360.0),
+            dec_degrees: from.dec_degrees + (to.dec_degrees - from.dec_degrees) * fraction,
         }
     }
 }
@@ -464,6 +519,39 @@ pub fn validate_target(target: &Target) -> Result<(), Error> {
             .is_some_and(|angle| angle >= FULL_CIRCLE)
     {
         return Err(Error::InvalidTarget);
+    }
+    if let Some(track) = &target.track {
+        validate_track(track)?;
+    }
+    Ok(())
+}
+
+/// A track has two or more points in strictly increasing time, each a valid
+/// position, and neighbors close enough to interpolate between.
+fn validate_track(track: &[TrackPoint]) -> Result<(), Error> {
+    if track.len() < 2 || track.len() > MAX_TRACK_POINTS {
+        return Err(Error::InvalidTarget);
+    }
+    if track.iter().any(|point| {
+        point.icrs_ra_mas >= FULL_CIRCLE || !(-POLE..=POLE).contains(&point.icrs_dec_mas)
+    }) {
+        return Err(Error::InvalidTarget);
+    }
+    for pair in track.windows(2) {
+        let (from, to) = (pair[0].position(), pair[1].position());
+        let ra_step = ((to.ra_degrees - from.ra_degrees + 180.0).rem_euclid(360.0) - 180.0).abs();
+        if pair[1].at_ms <= pair[0].at_ms
+            || ra_step
+                * from
+                    .dec_degrees
+                    .to_radians()
+                    .cos()
+                    .max(to.dec_degrees.to_radians().cos())
+                >= MAX_TRACK_STEP_DEGREES
+            || (to.dec_degrees - from.dec_degrees).abs() >= MAX_TRACK_STEP_DEGREES
+        {
+            return Err(Error::InvalidTarget);
+        }
     }
     Ok(())
 }

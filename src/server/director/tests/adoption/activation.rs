@@ -419,7 +419,10 @@ fn heart_places() -> Vec<(f64, f64, f64)> {
 }
 
 pub(super) async fn activated() -> Activated {
-    let f = Fixture::new();
+    activated_on(Fixture::new()).await
+}
+
+async fn activated_on(f: Fixture) -> Activated {
     let path = f._dir.path().join("rig.sqlite");
     let db = crate::ts_schema::create_fresh_db(&path).unwrap();
     db.execute(
@@ -4391,4 +4394,49 @@ async fn a_shot_panel_takes_over_the_target_it_stands_for() {
         1
     );
     assert_eq!(count("SELECT count(*) FROM exposureplan WHERE targetid = 1 AND acquired = 12 AND enabled = 1"), 1);
+}
+
+/// A comet moves against the stars, and Target Scheduler points at one
+/// fixed position, so activation leaves a Target Scheduler rig alone for a
+/// comet plan and explains how to shoot the comet.
+#[tokio::test]
+async fn a_comet_plan_is_refused_on_a_target_scheduler_rig() {
+    let a = activated_on(Fixture::with_comets()).await;
+    {
+        let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+        let mut framing = store.framing_draft(a.project).unwrap().unwrap();
+        let revision = framing.revision;
+        framing.target_name = "C/2025 A6 (Lemmon)".into();
+        framing.layout = Layout::grid(Mosaic {
+            rows: 1,
+            columns: 1,
+            overlap_percent: 20,
+        });
+        store.save_framing_draft(&framing, revision).unwrap();
+    }
+    let (status, preview) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{}/activation/preview", a.project),
+        json!({}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let rigs = preview["data"]["rigs"].as_array().unwrap();
+    let rig = rigs
+        .iter()
+        .find(|rig| rig["rig"]["id"] == json!(a.rig))
+        .unwrap_or_else(|| panic!("{preview}"));
+    let warnings = rig["warnings"].to_string();
+    assert!(
+        warnings.contains("C/2025 A6 (Lemmon) moves against the stars")
+            && warnings.contains("choose Director under Mode in Rig setup"),
+        "{preview}"
+    );
+    assert_eq!(rig["changes"], json!([]), "{preview}");
+    let targets: i64 =
+        a.db.query_row("SELECT COUNT(*) FROM target", [], |row| row.get(0))
+            .unwrap();
+    assert_eq!(targets, 0);
 }

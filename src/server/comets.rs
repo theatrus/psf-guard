@@ -301,6 +301,40 @@ pub struct CometMatch {
 
 /// `GET /api/comets?q=`: comets whose names contain `q`, with where each is
 /// and how bright the catalog predicts it.
+/// The comets whose name or designation matches `query`, with where each
+/// is at Unix time `at_seconds`: the exact name first, then the brightest,
+/// since "lemmon" names dozens of faint periodic comets beside the one
+/// people photograph.
+pub(crate) fn find_comets(
+    catalog: &seiza::minor_bodies::MinorBodyCatalog,
+    query: &str,
+    at_seconds: f64,
+    limit: usize,
+) -> Vec<CometMatch> {
+    let mut found = crate::comet::search(catalog, query, usize::MAX)
+        .into_iter()
+        .map(|body| {
+            let place = crate::comet::position_at(body, at_seconds);
+            CometMatch {
+                name: body.name.clone(),
+                ra_degrees: place.map(|place| place.0),
+                dec_degrees: place.map(|place| place.1),
+                magnitude: place.map(|place| place.2).filter(|mag| mag.is_finite()),
+            }
+        })
+        .collect::<Vec<_>>();
+    found.sort_by(|a, b| {
+        let exact = |found: &CometMatch| !crate::comet::is_exactly(&found.name, query);
+        exact(a).cmp(&exact(b)).then_with(|| {
+            a.magnitude
+                .unwrap_or(f64::INFINITY)
+                .total_cmp(&b.magnitude.unwrap_or(f64::INFINITY))
+        })
+    });
+    found.truncate(limit);
+    found
+}
+
 pub async fn search_comets(
     State(state): State<Arc<AppState>>,
     Query(search): Query<CometSearch>,
@@ -319,29 +353,7 @@ pub async fn search_comets(
                 "Comet search needs the Seiza minor-body catalog on this server: {error}"
             ))
         })?;
-        let mut found = crate::comet::search(&catalog, &search.q, usize::MAX)
-            .into_iter()
-            .map(|body| {
-                let place = crate::comet::position_at(body, at_seconds);
-                CometMatch {
-                    name: body.name.clone(),
-                    ra_degrees: place.map(|place| place.0),
-                    dec_degrees: place.map(|place| place.1),
-                    magnitude: place.map(|place| place.2).filter(|mag| mag.is_finite()),
-                }
-            })
-            .collect::<Vec<_>>();
-        // The exact name first, then the brightest: "lemmon" names dozens
-        // of faint periodic comets beside the one people photograph.
-        found.sort_by(|a, b| {
-            let exact = |found: &CometMatch| !crate::comet::is_exactly(&found.name, &search.q);
-            exact(a).cmp(&exact(b)).then_with(|| {
-                a.magnitude
-                    .unwrap_or(f64::INFINITY)
-                    .total_cmp(&b.magnitude.unwrap_or(f64::INFINITY))
-            })
-        });
-        found.truncate(crate::comet::SEARCH_LIMIT);
+        let found = find_comets(&catalog, &search.q, at_seconds, crate::comet::SEARCH_LIMIT);
         Ok::<_, AppError>(found)
     })
     .await

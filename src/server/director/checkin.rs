@@ -129,6 +129,7 @@ async fn check_in_feed(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let ack = service
         .clone()
         .with_writer(move |store| {
@@ -149,6 +150,7 @@ async fn check_in_feed(
                 service.instance_id,
                 rig,
                 request.catalog_id,
+                &orbits,
             )?;
             let program_changed = match (&program_revision, &request.program_revision) {
                 (Some(current), Some(held)) => current != held,
@@ -247,6 +249,7 @@ pub(super) async fn report_status(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let answer = service
         .clone()
         .with_writer(move |store| {
@@ -270,6 +273,7 @@ pub(super) async fn report_status(
                 service.instance_id,
                 rig,
                 request.catalog_id,
+                &orbits,
             )?;
             let program_changed = match (&program_revision, &request.program_revision) {
                 (Some(current), Some(held)) => current != held,

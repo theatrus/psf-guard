@@ -12,7 +12,12 @@
   Stacks page you can choose another comet or mark a target as not one. RGB
   and LRGB color pictures of a comet join the two stacks, with sharp stars
   and a sharp comet; this needs StarXTerminator. See
-  [Comets](../STACKING_PREVIEWS.md#comets).
+  [Comets](../STACKING_PREVIEWS.md#comets). A Director plan can follow a
+  comet too: choose it in the target search, and rigs run by the Director
+  plugin point at the comet's position each time they slew. Feasibility
+  follows the comet night by night, and activation warns when an exposure is
+  long enough for the nucleus to streak. See
+  [Follow a comet](../DIRECTOR.md#follow-a-comet).
 - **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
   a webhook when the newest frames of a target all fail screening, when a
   target reaches its goal, or when a night's frames have been stacked, for

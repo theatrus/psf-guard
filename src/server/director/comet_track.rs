@@ -1,0 +1,302 @@
+//! Comet targets in Director programs.
+//!
+//! A plan target is a comet when the catalog says so: its name is a comet's
+//! name in Seiza's minor-body catalog, or someone marked it as one on the
+//! Stacks page (see `crate::server::comets`). Its program carries the
+//! comet's track over the program's span, so the Director plugin points at
+//! the comet's position when it slews. Target Scheduler cannot follow a
+//! moving target, so activation refuses a comet target on a rig that runs
+//! Target Scheduler.
+//!
+//! Positions are as seen from Earth's centre. From a site the comet sits up
+//! to about 18 arcseconds away for a comet half an astronomical unit off,
+//! well inside what slew and center corrects.
+
+use psf_guard_director_core::program::{Target, TrackPoint, MAS_PER_DEGREE};
+use psf_guard_director_core::windows::Interval;
+use rusqlite::{Connection, OptionalExtension};
+use seiza::minor_bodies::{MinorBody, MinorBodyCatalog};
+use std::sync::Arc;
+
+/// How far apart a track's points are.
+const TRACK_STEP_MS: u64 = 15 * 60 * 1000;
+
+/// The minor-body catalog for comet targets, or why it could not be read.
+#[derive(Clone)]
+pub(crate) struct CometOrbits {
+    catalog: Result<Arc<MinorBodyCatalog>, String>,
+}
+
+impl CometOrbits {
+    pub(crate) fn load(astrometry: &crate::astrometry::AstrometryContext) -> Self {
+        Self {
+            catalog: astrometry.minor_body_catalog(),
+        }
+    }
+
+    /// No catalog: every target is a fixed target, and a target marked as a
+    /// comet cannot be followed.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self {
+            catalog: Err("no minor-body catalog".into()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_catalog(catalog: MinorBodyCatalog) -> Self {
+        Self {
+            catalog: Ok(Arc::new(catalog)),
+        }
+    }
+
+    /// The comet the catalog target with `guid` is, by its mark or its
+    /// name; `None` for a fixed target.
+    pub(super) fn comet_of(
+        &self,
+        connection: &Connection,
+        guid: &str,
+    ) -> Result<Option<String>, String> {
+        let id: Option<i32> = connection
+            .query_row("SELECT Id FROM target WHERE guid = ?1", [guid], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(|error| error.to_string())?;
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let catalog = self.catalog.as_deref().map_err(String::as_str);
+        crate::server::comets::target_comet(connection, catalog, id)
+            .map(|comet| comet.comet)
+            .map_err(|error| format!("{error:?}"))
+    }
+
+    /// The comet a plan target named `name` is, when its name is a comet's.
+    pub(super) fn named_comet(&self, name: &str) -> Option<String> {
+        let catalog = self.catalog.as_deref().ok()?;
+        crate::comet::named_by(catalog, name).map(|body| body.name.clone())
+    }
+
+    fn body(&self, comet: &str) -> Result<&MinorBody, String> {
+        let catalog = self.catalog.as_deref().map_err(|error| {
+            format!("{comet} cannot be followed: the minor-body catalog is not available ({error}). Install it under Settings › Seiza catalogs.")
+        })?;
+        crate::comet::find(catalog, comet)
+    }
+
+    /// Give `target` the track of `comet` over `span`, one point every
+    /// quarter hour and one at each end, and the comet's position at the
+    /// span's middle as its fixed position.
+    pub(super) fn follow(
+        &self,
+        target: &mut Target,
+        comet: &str,
+        span: Interval,
+    ) -> Result<(), String> {
+        let body = self.body(comet)?;
+        let mut times: Vec<u64> = (span.start_ms..span.end_ms)
+            .step_by(TRACK_STEP_MS as usize)
+            .collect();
+        times.push(span.end_ms.max(span.start_ms + 1));
+        let point = |at_ms: u64| -> Result<TrackPoint, String> {
+            let (ra, dec, _, _) = crate::comet::position_at(body, at_ms as f64 / 1000.0)
+                .ok_or_else(|| format!("The orbit of {comet} could not be propagated."))?;
+            Ok(TrackPoint {
+                at_ms,
+                icrs_ra_mas: (ra.rem_euclid(360.0) * f64::from(MAS_PER_DEGREE)).round() as u32
+                    % (360 * MAS_PER_DEGREE),
+                icrs_dec_mas: (dec * f64::from(MAS_PER_DEGREE)).round() as i32,
+            })
+        };
+        let track = times
+            .into_iter()
+            .map(point)
+            .collect::<Result<Vec<_>, _>>()?;
+        let middle = point(span.start_ms + (span.end_ms.saturating_sub(span.start_ms)) / 2)?;
+        target.icrs_ra_mas = middle.icrs_ra_mas;
+        target.icrs_dec_mas = middle.icrs_dec_mas;
+        target.track = Some(track);
+        Ok(())
+    }
+
+    /// Where `comet` is at `at_ms`, seen from Earth's centre.
+    pub(super) fn position_at(
+        &self,
+        comet: &str,
+        at_ms: u64,
+    ) -> Result<psf_guard_director_core::visibility::IcrsPosition, String> {
+        let body = self.body(comet)?;
+        let (ra, dec, _, _) = crate::comet::position_at(body, at_ms as f64 / 1000.0)
+            .ok_or_else(|| format!("The orbit of {comet} could not be propagated."))?;
+        Ok(psf_guard_director_core::visibility::IcrsPosition {
+            ra_degrees: ra.rem_euclid(360.0),
+            dec_degrees: dec,
+        })
+    }
+
+    /// How fast `comet` moves across the sky at `at_ms`, in arcseconds an
+    /// hour.
+    pub(super) fn arcseconds_per_hour(&self, comet: &str, at_ms: u64) -> Result<f64, String> {
+        let body = self.body(comet)?;
+        let at = |ms: u64| {
+            crate::comet::position_at(body, ms as f64 / 1000.0)
+                .ok_or_else(|| format!("The orbit of {comet} could not be propagated."))
+        };
+        let (ra0, dec0, _, _) = at(at_ms)?;
+        let (ra1, dec1, _, _) = at(at_ms + 3_600_000)?;
+        Ok(separation_degrees(ra0, dec0, ra1, dec1) * 3600.0)
+    }
+
+    /// What the comet's motion does to an exposure of `exposure_seconds`
+    /// on a rig with `pixel_scale_arcsec`, when the comet moves a pixel or
+    /// more during it: frames stacked on the comet then show the nucleus as
+    /// a short streak.
+    pub(super) fn trail_warning(
+        &self,
+        comet: &str,
+        at_ms: u64,
+        exposure_seconds: f64,
+        pixel_scale_arcsec: Option<f64>,
+    ) -> Option<String> {
+        let rate = self.arcseconds_per_hour(comet, at_ms).ok()?;
+        let scale = pixel_scale_arcsec.filter(|scale| *scale > 0.0)?;
+        let pixels = rate * exposure_seconds / 3600.0 / scale;
+        if pixels < 1.0 {
+            return None;
+        }
+        let within_a_pixel = (3600.0 * scale / rate).floor();
+        Some(format!(
+            "{comet} moves about {pixels:.1} pixels during a {exposure_seconds:.0} s exposure on this rig. The nucleus streaks in each frame; exposures of {within_a_pixel:.0} s or shorter keep it within a pixel."
+        ))
+    }
+}
+
+fn separation_degrees(ra0: f64, dec0: f64, ra1: f64, dec1: f64) -> f64 {
+    let (ra0, dec0, ra1, dec1) = (
+        ra0.to_radians(),
+        dec0.to_radians(),
+        ra1.to_radians(),
+        dec1.to_radians(),
+    );
+    let half = ((dec1 - dec0) / 2.0).sin().powi(2)
+        + dec0.cos() * dec1.cos() * ((ra1 - ra0) / 2.0).sin().powi(2);
+    (2.0 * half.sqrt().min(1.0).asin()).to_degrees()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use seiza::minor_bodies::MinorBodyKind;
+
+    /// C/2025 A6 (Lemmon)'s orbit, near enough for a track.
+    fn lemmon() -> CometOrbits {
+        CometOrbits::from_catalog(MinorBodyCatalog::new(vec![MinorBody {
+            kind: MinorBodyKind::Comet,
+            name: "C/2025 A6 (Lemmon)".into(),
+            epoch_jd: 2_460_985.5,
+            q_or_a: 0.53,
+            eccentricity: 0.996,
+            inclination_deg: 143.6,
+            node_deg: 108.1,
+            arg_perihelion_deg: 132.9,
+            mean_anomaly_deg: 0.0,
+            h_mag: 7.0,
+            slope: 10.0,
+        }]))
+    }
+
+    fn fixed() -> Target {
+        Target {
+            id: "target-1".into(),
+            name: "C/2025 A6 (Lemmon)".into(),
+            icrs_ra_mas: 0,
+            icrs_dec_mas: 0,
+            position_angle_mas: None,
+            track: None,
+        }
+    }
+
+    #[test]
+    fn a_comet_target_carries_its_track_over_the_program() {
+        // 2025-10-12, a day.
+        let span = Interval {
+            start_ms: 1_760_230_000_000,
+            end_ms: 1_760_230_000_000 + 86_400_000,
+        };
+        let mut target = fixed();
+        lemmon()
+            .follow(&mut target, "C/2025 A6 (Lemmon)", span)
+            .unwrap();
+        let track = target.track.as_deref().unwrap();
+        assert_eq!(track.first().unwrap().at_ms, span.start_ms);
+        assert_eq!(track.last().unwrap().at_ms, span.end_ms);
+        assert_eq!(track.len(), 97);
+        assert!(track.windows(2).all(|pair| pair[0].at_ms < pair[1].at_ms));
+        // The fixed position is the track's middle, and the program accepts
+        // the track.
+        let middle = target.position_at(span.start_ms + 43_200_000);
+        assert!((target.position().ra_degrees - middle.ra_degrees).abs() < 1e-6);
+        psf_guard_director_core::program::validate_target(&target).unwrap();
+        // The comet moved over the day.
+        let (first, last) = (track[0], track[track.len() - 1]);
+        assert_ne!(
+            (first.icrs_ra_mas, first.icrs_dec_mas),
+            (last.icrs_ra_mas, last.icrs_dec_mas)
+        );
+    }
+
+    #[test]
+    fn a_comet_is_named_and_its_rate_measured() {
+        let orbits = lemmon();
+        assert_eq!(
+            orbits.named_comet("C/2025 A6").as_deref(),
+            Some("C/2025 A6 (Lemmon)")
+        );
+        assert_eq!(orbits.named_comet("M 31"), None);
+        let rate = orbits
+            .arcseconds_per_hour("C/2025 A6 (Lemmon)", 1_760_230_000_000)
+            .unwrap();
+        assert!(rate > 1.0 && rate < 3600.0, "{rate}");
+    }
+
+    #[test]
+    fn a_long_exposure_on_a_fast_comet_is_warned_about() {
+        let orbits = lemmon();
+        let at = 1_760_230_000_000;
+        let rate = orbits
+            .arcseconds_per_hour("C/2025 A6 (Lemmon)", at)
+            .unwrap();
+        // One pixel of motion takes this long at 2 arcseconds a pixel.
+        let one_pixel = 3600.0 * 2.0 / rate;
+        let warning = orbits
+            .trail_warning("C/2025 A6 (Lemmon)", at, one_pixel * 3.0, Some(2.0))
+            .unwrap();
+        assert!(warning.contains("moves about 3.0 pixels"), "{warning}");
+        assert_eq!(
+            orbits.trail_warning("C/2025 A6 (Lemmon)", at, one_pixel * 0.5, Some(2.0)),
+            None
+        );
+        // Without the rig's optics there is no pixel to measure against.
+        assert_eq!(
+            orbits.trail_warning("C/2025 A6 (Lemmon)", at, 600.0, None),
+            None
+        );
+    }
+
+    #[test]
+    fn without_the_catalog_a_comet_cannot_be_followed() {
+        let error = CometOrbits::none()
+            .follow(
+                &mut fixed(),
+                "C/2025 A6 (Lemmon)",
+                Interval {
+                    start_ms: 0,
+                    end_ms: 1,
+                },
+            )
+            .unwrap_err();
+        assert!(error.contains("Settings › Seiza catalogs"), "{error}");
+        assert_eq!(CometOrbits::none().named_comet("C/2025 A6 (Lemmon)"), None);
+    }
+}

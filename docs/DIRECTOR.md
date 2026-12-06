@@ -1874,6 +1874,40 @@ for slower optics and darker skies, shorter under bright skies, rounded to a
 common length. Typed models: [bandpass](../crates/director-core/src/bandpass.rs)
 and [plan](../crates/director-meta/src/plan.rs).
 
+### Follow a comet
+
+A plan can follow a comet. Type the comet's name or designation in the
+target search, such as "Lemmon" or "C/2025 A6", and choose the row marked
+**comet**. The search lists comets from Seiza's minor-body catalog with the
+brightest first, at their position now; install the catalog under
+**Settings › Seiza catalogs**. The plan takes the comet's name, and the
+framing starts where the comet is now.
+
+A plan named for a comet is a comet plan:
+
+- **Rigs.** Only a rig run by the Director plugin can follow a comet.
+  Activation refuses a rig whose mode is Target Scheduler, because Target
+  Scheduler points at a fixed position. To shoot the comet with that rig,
+  choose **Director** under **Mode** in Rig setup and pair the plugin.
+- **Program.** Each program pull gives the comet's target a track: its
+  position every 15 minutes over the program's 24 hours. The plugin points at
+  the track's position when it slews. Between slews the mount tracks the
+  stars, so the comet drifts across the frame; the comet stack lines it up
+  again.
+- **Feasibility.** Each night is timed at the comet's position at the middle
+  of the night, not at the framing's center.
+- **Exposure length.** When the comet moves a pixel or more during a rig's
+  longest exposure, activation warns and gives the longest exposure that
+  keeps the nucleus within a pixel. A rig needs its optics in Rig setup for
+  this check.
+
+Positions are as seen from Earth's centre. From a site, a comet half an
+astronomical unit away sits up to about 18 arcseconds off, which slew and
+center corrects. A target that is not named for a comet can still be marked
+as one on the Stacks page for stacking; activation does not treat it as a
+comet plan. To stack the frames on the comet, see
+[Comets in stack previews](STACKING_PREVIEWS.md#comets).
+
 ## Exposure template library
 
 **Settings → Presets → Exposure templates** is Director's own list of templates: a name, the filter as the rig calls it, gain, offset, binning,
@@ -2385,7 +2419,12 @@ stands, `attempts_remaining` at one and a half times the frames still owed,
 and every goal eligible for the whole span so the plugin's own geometry adds
 altitude, horizon and meridian windows from its constraints. `targets` come
 from the panel rows, in ICRS milliarcseconds, with a position angle only when
-the rig reported a rotator. `recipes` bind each contribution's template to a
+the rig reported a rotator. A comet's target also has a `track`: points with
+`at_ms`, `icrs_ra_mas` and `icrs_dec_mas` every 15 minutes across the
+program, and its fixed position is the comet's position at the middle of the
+program. A target the catalog marks as a comet that the minor-body catalog
+cannot place is left out and listed in `omitted`. Programs without a comet
+are unchanged; a plugin that predates tracks refuses a program with one. `recipes` bind each contribution's template to a
 filter the plugin reported, by exact name or by bandpass, with gain, offset,
 binning and readout mode checked against the reported controls. `links` join
 each goal to its global project, objective, contribution, panel, Target

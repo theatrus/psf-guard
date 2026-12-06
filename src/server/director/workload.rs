@@ -200,6 +200,7 @@ pub(super) async fn request(
                 .values()
                 .cloned()
                 .collect::<Vec<_>>();
+            let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
             service
                 .clone()
                 .with_writer(move |store| {
@@ -258,6 +259,7 @@ pub(super) async fn request(
                         service.instance_id,
                         rig,
                         input.catalog_id,
+                        &orbits,
                     )?;
                     store.carry_workload_budget(rig, &mut preview.program)?;
                     if preview.program.assignment.goals.iter().all(|g| {

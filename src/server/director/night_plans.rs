@@ -672,6 +672,7 @@ async fn compute(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let started = std::time::Instant::now();
     let gathered = service
         .clone()
@@ -723,7 +724,14 @@ async fn compute(
                         RuntimeChoice::TargetScheduler => false,
                     };
                 let director = wanted.then(|| {
-                    director_input(store, &catalogs, service.instance_id, rig.id, identity.id)
+                    director_input(
+                        store,
+                        &catalogs,
+                        service.instance_id,
+                        rig.id,
+                        identity.id,
+                        &orbits,
+                    )
                 });
                 let activated = store
                     .activations_for_rig(rig.id)?
@@ -1515,14 +1523,18 @@ fn director_input(
     instance: Uuid,
     rig: Uuid,
     catalog: Uuid,
+    orbits: &super::comet_track::CometOrbits,
 ) -> Result<DirectorInput, String> {
-    let gathered = match super::program::gather(store, catalogs, instance, rig, catalog, true) {
-        Ok(gathered) => gathered,
-        Err(super::program::PullError::NotReady(reason)) => {
-            return Err(format!("No Director schedule: {reason}"))
-        }
-        Err(_) => return Err("No Director schedule: the rig's program could not be read.".into()),
-    };
+    let gathered =
+        match super::program::gather(store, catalogs, instance, rig, catalog, true, orbits) {
+            Ok(gathered) => gathered,
+            Err(super::program::PullError::NotReady(reason)) => {
+                return Err(format!("No Director schedule: {reason}"))
+            }
+            Err(_) => {
+                return Err("No Director schedule: the rig's program could not be read.".into())
+            }
+        };
     let mut limits = BTreeMap::new();
     let mut by_project: BTreeMap<Uuid, SchedulingValues> = BTreeMap::new();
     for link in gathered.goal_links() {

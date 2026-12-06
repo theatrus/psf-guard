@@ -44,6 +44,8 @@ const ATTEMPT_MARGIN: f64 = 1.5;
 
 /// Compile project precedence into the existing shared-core priority contract.
 /// Keep objective priority within a project; scores cannot invert project order.
+use super::comet_track::CometOrbits;
+
 pub(super) fn apply_project_order(
     goals: &mut [Goal],
     projects: &BTreeMap<String, Uuid>,
@@ -227,6 +229,7 @@ pub(super) async fn pull(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let if_none_match = headers
         .get(IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())
@@ -234,7 +237,14 @@ pub(super) async fn pull(
     let envelope = service
         .clone()
         .with_writer(move |store| {
-            let assembled = assemble(store, &catalogs, service.instance_id, rig, query.catalog_id);
+            let assembled = assemble(
+                store,
+                &catalogs,
+                service.instance_id,
+                rig,
+                query.catalog_id,
+                &orbits,
+            );
             // The plugin reached us, program or not: that is connectivity. A
             // failed note must not cost the plugin its program.
             if matches!(assembled, Ok(_) | Err(PullError::NotReady(_))) {
@@ -285,6 +295,7 @@ pub(super) struct Gathered {
     assignment_revision: u64,
     preference_settings: psf_guard_director_meta::preferences::Effective,
     pub(super) observing_preferences: Option<psf_guard_director_core::priority::ProgramPreferences>,
+    orbits: CometOrbits,
 }
 
 impl Gathered {
@@ -339,7 +350,22 @@ impl Gathered {
                     .collect(),
             },
             configuration: self.configuration.clone(),
-            targets: self.built.targets.clone(),
+            targets: self
+                .built
+                .targets
+                .iter()
+                .cloned()
+                .map(|mut target| {
+                    if let Some(comet) = self.built.comets.get(&target.id)
+                        && let Err(error) = self.orbits.follow(&mut target, comet, span)
+                    {
+                        // The build checked the orbit; a program still goes
+                        // out, pointing at the comet's last fixed position.
+                        tracing::warn!(%error, comet, "Comet track could not be computed");
+                    }
+                    target
+                })
+                .collect(),
             recipes: self.built.recipes.clone(),
             bindings: self.built.bindings.clone(),
         }
@@ -418,6 +444,7 @@ impl Gathered {
 /// windows, and a large program with many pins can outgrow what the rig
 /// accepts. `Ok(None)` when it binds, or when the rig has no program yet to
 /// check; otherwise why it does not.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check_overrides(
     store: &MetaStore,
     catalogs: &[Arc<DatabaseContext>],
@@ -426,6 +453,7 @@ pub(super) fn check_overrides(
     date: NightDate,
     entries: &[NightOverride],
     now: u64,
+    orbits: &CometOrbits,
 ) -> Result<Option<String>, PullError> {
     let found = identified_catalogs(catalogs, instance);
     let mut catalog = None;
@@ -441,7 +469,7 @@ pub(super) fn check_overrides(
     let Some(catalog) = catalog else {
         return Ok(None);
     };
-    let gathered = match gather(store, catalogs, instance, rig, catalog, false) {
+    let gathered = match gather(store, catalogs, instance, rig, catalog, false, orbits) {
         Ok(gathered) => gathered,
         Err(PullError::NotReady(_)) => return Ok(None),
         Err(other) => return Err(other),
@@ -587,6 +615,7 @@ pub(super) fn gather(
     rig: Uuid,
     catalog_id: Uuid,
     preview: bool,
+    orbits: &CometOrbits,
 ) -> Result<Gathered, PullError> {
     let binding = store
         .catalog_rig(catalog_id)?
@@ -657,6 +686,7 @@ pub(super) fn gather(
         &projects,
         &plans,
         &saved,
+        orbits,
     )?;
     snapshot.commit()?;
     // Freeze each project's effective policy into its goals. Missing sides are
@@ -720,6 +750,7 @@ pub(super) fn gather(
         assignment_revision,
         preference_settings,
         observing_preferences,
+        orbits: orbits.clone(),
     })
 }
 
@@ -832,8 +863,9 @@ pub(super) fn assemble(
     instance: Uuid,
     rig: Uuid,
     catalog_id: Uuid,
+    orbits: &CometOrbits,
 ) -> Result<Envelope, PullError> {
-    let gathered = gather(store, catalogs, instance, rig, catalog_id, false)?;
+    let gathered = gather(store, catalogs, instance, rig, catalog_id, false, orbits)?;
     let now = now_ms();
     // Overrides are Director's: a rig that no longer counts as Director's
     // pulls its program without them.
@@ -872,6 +904,16 @@ pub(super) fn assemble(
         ))
         .map_err(|_| Error::Internal)?,
     );
+    // Comets change the fingerprint only when the program has one, so a
+    // rig without them keeps the program it had.
+    let fingerprint = if built.comets.is_empty() {
+        fingerprint
+    } else {
+        catalog_discovery::digest(
+            &serde_json::to_vec(&("comets-v1", &fingerprint, &built.comets))
+                .map_err(|_| Error::Internal)?,
+        )
+    };
     // Overrides change the fingerprint only when a night has some, so a
     // rig without them keeps the program it had.
     let fingerprint = if nights.is_empty() {
@@ -971,8 +1013,9 @@ pub(super) fn current_revision(
     instance: Uuid,
     rig: Uuid,
     catalog_id: Uuid,
+    orbits: &CometOrbits,
 ) -> Result<Option<String>, PullError> {
-    match assemble(store, catalogs, instance, rig, catalog_id) {
+    match assemble(store, catalogs, instance, rig, catalog_id, orbits) {
         Ok(envelope) => Ok(Some(envelope.revision)),
         Err(PullError::NotReady(_)) => Ok(None),
         Err(other) => Err(other),
@@ -982,6 +1025,8 @@ pub(super) fn current_revision(
 struct Built {
     goals: Vec<Goal>,
     targets: Vec<Target>,
+    /// The comet each moving target follows, by target id.
+    comets: BTreeMap<String, String>,
     recipes: Vec<Recipe>,
     calibration_recipes: Vec<Recipe>,
     bindings: Vec<Binding>,
@@ -1027,6 +1072,7 @@ fn build(
     projects: &BTreeMap<Uuid, NamedIdentity>,
     plans: &BTreeMap<Uuid, psf_guard_director_meta::plan::PlanDraft>,
     saved: &BTreeMap<String, u32>,
+    orbits: &CometOrbits,
 ) -> Result<Built, PullError> {
     let rotator = matches!(
         profile
@@ -1037,6 +1083,7 @@ fn build(
     let mut built = Built {
         goals: vec![],
         targets: vec![],
+        comets: BTreeMap::new(),
         recipes: vec![],
         calibration_recipes: vec![],
         bindings: vec![],
@@ -1118,6 +1165,24 @@ fn build(
                 ));
                 continue;
             };
+            // A comet target follows the comet: its track is filled in for
+            // the program's span. One the catalog cannot place is left out.
+            let comet = match orbits.comet_of(connection, &activated.target_guid.to_string()) {
+                Ok(comet) => comet,
+                Err(error) => {
+                    built.omitted.push(format!(
+                        "{}: target {} cannot be checked for a comet ({error})",
+                        project.name, activated.target_guid
+                    ));
+                    continue;
+                }
+            };
+            if let Some(comet) = &comet
+                && let Err(error) = orbits.arcseconds_per_hour(comet, now_ms())
+            {
+                built.omitted.push(format!("{}: {error}", project.name));
+                continue;
+            }
             let intent = activated.intent.clone().or_else(|| {
                 plan.and_then(|p| p.objectives.iter().find(|o| o.id == activated.objective_id))
                     .map(|o| psf_guard_director_meta::activation::PlanIntent {
@@ -1236,6 +1301,9 @@ fn build(
             let target_id = format!("target-{}", activated.target_guid);
             if !targets_seen.contains_key(&target_id) {
                 targets_seen.insert(target_id.clone(), ());
+                if let Some(comet) = comet {
+                    built.comets.insert(target_id.clone(), comet);
+                }
                 built.targets.push(Target {
                     id: target_id.clone(),
                     ..target
@@ -1442,6 +1510,7 @@ fn read_target(
                     } else {
                         None
                     },
+                    track: None,
                 })
             },
         )

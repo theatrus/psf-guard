@@ -35,6 +35,7 @@ const MAX_LIMIT: usize = 25;
 const HIT_MEMORY: Duration = Duration::from_secs(90 * 24 * 3600);
 const MISS_MEMORY: Duration = Duration::from_secs(24 * 3600);
 pub(super) const LOCAL_SOURCE: &str = "Seiza object catalog";
+pub(super) const COMET_SOURCE: &str = "Seiza minor-body catalog";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,6 +162,47 @@ pub(super) fn local_hits(
         available: true,
         note: None,
         items,
+    }
+}
+
+/// Comets whose name matches `query`, at their position now, among the
+/// object catalog's `hits`: an exact name first, other comets after the
+/// objects, brightest first. They take up to half of `limit`, so a short
+/// name still lists objects.
+pub(super) fn add_comets(
+    hits: &mut LocalHits,
+    catalog: &seiza::minor_bodies::MinorBodyCatalog,
+    query: &str,
+    now_seconds: f64,
+    limit: usize,
+) {
+    let comets: Vec<SearchHit> =
+        crate::server::comets::find_comets(catalog, query, now_seconds, limit.div_ceil(2))
+            .into_iter()
+            .filter_map(|found| {
+                Some(SearchHit {
+                    common_name: String::new(),
+                    kind: "comet",
+                    ra_degrees: found.ra_degrees?,
+                    dec_degrees: found.dec_degrees?,
+                    matched: found.name.clone(),
+                    name: found.name,
+                    source: COMET_SOURCE,
+                })
+            })
+            .collect();
+    if comets.is_empty() {
+        return;
+    }
+    let exact = comets
+        .first()
+        .is_some_and(|comet| crate::comet::is_exactly(&comet.name, query));
+    let room = limit.saturating_sub(comets.len());
+    hits.items.truncate(room);
+    if exact {
+        hits.items.splice(0..0, comets);
+    } else {
+        hits.items.extend(comets);
     }
 }
 
@@ -307,8 +349,13 @@ pub(super) async fn search(
     }
     let astrometry = state.astrometry.clone();
     let typed = text.clone();
+    let now_seconds = now_unix() as f64;
     let local = tokio::task::spawn_blocking(move || {
-        local_hits(astrometry.object_catalog(), &typed, query.limit)
+        let mut hits = local_hits(astrometry.object_catalog(), &typed, query.limit);
+        if let Ok(comets) = astrometry.minor_body_catalog() {
+            add_comets(&mut hits, &comets, &typed, now_seconds, query.limit);
+        }
+        hits
     })
     .await
     .map_err(|_| Error::Internal)?;
@@ -356,6 +403,45 @@ mod tests {
                 alternate_sources: Vec::new(),
             },
         }
+    }
+
+    fn comets() -> seiza::minor_bodies::MinorBodyCatalog {
+        let comet = |name: &str, h_mag: f32| seiza::minor_bodies::MinorBody {
+            kind: seiza::minor_bodies::MinorBodyKind::Comet,
+            name: name.into(),
+            epoch_jd: 2_460_985.5,
+            q_or_a: 0.53,
+            eccentricity: 0.996,
+            inclination_deg: 143.6,
+            node_deg: 108.1,
+            arg_perihelion_deg: 132.9,
+            mean_anomaly_deg: 0.0,
+            h_mag,
+            slope: 10.0,
+        };
+        seiza::minor_bodies::MinorBodyCatalog::new(vec![
+            comet("C/2025 A6 (Lemmon)", 7.0),
+            comet("349P/Lemmon", 14.0),
+        ])
+    }
+
+    #[test]
+    fn comets_are_found_by_name_with_an_exact_match_first() {
+        // 2025-10-12.
+        let now = 1_760_230_000.0;
+        let mut hits = local_hits(Ok(catalog()), "lemmon", 8);
+        add_comets(&mut hits, &comets(), "lemmon", now, 8);
+        let names: Vec<&str> = hits.items.iter().map(|hit| hit.name.as_str()).collect();
+        assert_eq!(names, ["C/2025 A6 (Lemmon)", "349P/Lemmon"]);
+        assert!(hits
+            .items
+            .iter()
+            .all(|hit| hit.kind == "comet" && hit.source == COMET_SOURCE));
+
+        let mut hits = local_hits(Ok(catalog()), "ngc 7", 3);
+        add_comets(&mut hits, &comets(), "C/2025 A6", now, 3);
+        assert_eq!(hits.items[0].name, "C/2025 A6 (Lemmon)");
+        assert!(hits.items.len() <= 3);
     }
 
     fn catalog() -> Arc<ObjectCatalog> {
