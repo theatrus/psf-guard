@@ -13,6 +13,9 @@
   measures and redraws when the measurement is ready. A single hot pixel on
   plain sky no longer sets the white of a layered HDR stretch.
 
+- PSF Studio no longer fails a NoiseXTerminator step with "Conflicting denoise
+  options" when more than one of its Denoise settings is set. Each of the
+  tool's bands takes the narrowest setting you set for it.
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit
   from Seiza's minor-body catalog. A target named for a comet is one; on the

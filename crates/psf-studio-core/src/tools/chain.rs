@@ -722,11 +722,8 @@ pub fn apply_chain(
         }
         let request = ExternalToolRequest {
             tool: step.provider.clone(),
-            parameters: step
-                .parameters
-                .iter()
-                .filter(|(name, _)| tool_setting_applies(&step.provider, name, current.channels))
-                .map(|(name, value)| (name.clone(), *value))
+            parameters: tool_settings_sent(&step.provider, &step.parameters, current.channels)
+                .into_iter()
                 .collect(),
             device: None,
         };
@@ -898,9 +895,150 @@ pub fn tool_setting_applies(provider: &str, name: &str, channels: usize) -> bool
         && (name.starts_with("denoise-intensity") || name.starts_with("denoise-color")))
 }
 
+/// The settings of the tool `provider` that are sent to it for an image
+/// of `channels` channels: the ones that apply
+/// ([`tool_setting_applies`]), and for NoiseXTerminator a set of Denoise
+/// settings that no two of cover the same band.
+///
+/// NoiseXTerminator denoises four bands: brightness and color, each at
+/// high and low frequency. Denoise covers all four, Denoise Intensity and
+/// Denoise Color two each, Denoise HF and Denoise LF two each, and the
+/// four remaining settings one each. The tool refuses two settings that
+/// cover the same band, on any image. Each band takes the value of the
+/// narrowest setting a person set for it: a setting of one band first,
+/// then high or low frequency, then intensity or color, then Denoise. A
+/// band no setting covers is not sent and keeps the tool's own value.
+pub fn tool_settings_sent(
+    provider: &str,
+    parameters: &BTreeMap<String, ExternalParameterValue>,
+    channels: usize,
+) -> BTreeMap<String, ExternalParameterValue> {
+    let mut sent: BTreeMap<_, _> = parameters
+        .iter()
+        .filter(|(name, _)| tool_setting_applies(provider, name, channels))
+        .map(|(name, value)| (name.clone(), *value))
+        .collect();
+    if provider != "nxt" {
+        return sent;
+    }
+    let band = |part: &str, frequency: &str| {
+        [
+            format!("denoise-{part}-{frequency}"),
+            format!("denoise-{frequency}"),
+            format!("denoise-{part}"),
+            "denoise".to_string(),
+        ]
+        .iter()
+        .find_map(|name| sent.get(name).copied())
+    };
+    let bands = [
+        (
+            "denoise-intensity-high-freq",
+            band("intensity", "high-freq"),
+        ),
+        ("denoise-intensity-low-freq", band("intensity", "low-freq")),
+        ("denoise-color-high-freq", band("color", "high-freq")),
+        ("denoise-color-low-freq", band("color", "low-freq")),
+    ];
+    sent.retain(|name, _| name != "denoise" && !name.starts_with("denoise-"));
+    let [high, low, ..] = bands;
+    match (channels, high.1, low.1) {
+        // One channel has the two bands of its brightness, which Denoise
+        // HF and Denoise LF set, or Denoise when they are the same.
+        (1, Some(high), Some(low)) if high == low => {
+            sent.insert("denoise".to_string(), high);
+        }
+        (1, high, low) => {
+            for (name, value) in [("denoise-high-freq", high), ("denoise-low-freq", low)] {
+                if let Some(value) = value {
+                    sent.insert(name.to_string(), value);
+                }
+            }
+        }
+        _ => {
+            for (name, value) in bands {
+                if let Some(value) = value {
+                    sent.insert(name.to_string(), value);
+                }
+            }
+        }
+    }
+    sent
+}
+
 #[cfg(test)]
 mod setting_tests {
-    use super::tool_setting_applies;
+    use super::{tool_setting_applies, tool_settings_sent};
+    use seiza_stacking::ExternalParameterValue::{Float, Int};
+    use std::collections::BTreeMap;
+
+    /// NoiseXTerminator refuses two settings that cover the same band, so
+    /// each band is sent once, with the narrowest setting's value.
+    #[test]
+    fn noisexterminator_is_sent_each_band_once() {
+        let sent = |set: &[(&str, f64)], channels| {
+            let mut parameters: BTreeMap<_, _> = set
+                .iter()
+                .map(|(name, value)| (name.to_string(), Float(*value)))
+                .collect();
+            parameters.insert("iterations".to_string(), Int(3));
+            let mut sent = tool_settings_sent("nxt", &parameters, channels);
+            assert_eq!(sent.remove("iterations"), Some(Int(3)));
+            sent.into_iter()
+                .map(|(name, value)| match value {
+                    Float(value) => (name, value),
+                    other => panic!("{name}: {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        let named = |set: &[(&str, f64)]| -> Vec<(String, f64)> {
+            set.iter().map(|(n, v)| (n.to_string(), *v)).collect()
+        };
+        // One channel: Denoise alone, or its two frequencies. The
+        // intensity and color settings are not read there.
+        assert_eq!(sent(&[("denoise", 0.5)], 1), named(&[("denoise", 0.5)]));
+        assert_eq!(
+            sent(&[("denoise", 0.5), ("denoise-intensity", 0.2)], 1),
+            named(&[("denoise", 0.5)])
+        );
+        assert_eq!(
+            sent(&[("denoise", 0.5), ("denoise-high-freq", 0.3)], 1),
+            named(&[("denoise-high-freq", 0.3), ("denoise-low-freq", 0.5)])
+        );
+        assert_eq!(
+            sent(&[("denoise-low-freq", 0.4)], 1),
+            named(&[("denoise-low-freq", 0.4)])
+        );
+        // Color: each band once, the narrowest setting first.
+        assert_eq!(
+            sent(&[("denoise", 0.5), ("denoise-intensity", 0.2)], 3),
+            named(&[
+                ("denoise-color-high-freq", 0.5),
+                ("denoise-color-low-freq", 0.5),
+                ("denoise-intensity-high-freq", 0.2),
+                ("denoise-intensity-low-freq", 0.2),
+            ])
+        );
+        assert_eq!(
+            sent(
+                &[
+                    ("denoise-intensity", 0.2),
+                    ("denoise-high-freq", 0.7),
+                    ("denoise-color-high-freq", 0.1),
+                ],
+                3
+            ),
+            named(&[
+                ("denoise-color-high-freq", 0.1),
+                ("denoise-intensity-high-freq", 0.7),
+                ("denoise-intensity-low-freq", 0.2),
+            ])
+        );
+        assert!(sent(&[], 3).is_empty());
+        // Another tool's settings are sent as they are.
+        let other = BTreeMap::from([("denoise".to_string(), Float(0.5))]);
+        assert_eq!(tool_settings_sent("bxt", &other, 3), other);
+    }
 
     /// On one channel NoiseXTerminator gets its Denoise and the frequency
     /// split of it, not the intensity and color settings, which it reads
