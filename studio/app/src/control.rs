@@ -631,24 +631,26 @@ impl Studio {
             // or fits) and `app`, an application's path, or null for the
             // file's default app. Answers with both as they are.
             "editor_settings" => {
+                // Both are checked before either is kept, so a refused
+                // request changes nothing.
                 let format = match params["format"].as_str() {
-                    Some(key) => match super::editor::EditorFormat::from_key(key) {
-                        Some(format) => {
-                            self.choose_editor_format(format);
-                            Ok(())
-                        }
-                        None => Err(format!(
-                            "`format` is tiff-16, tiff-32, xisf or fits, not `{key}`"
-                        )),
-                    },
-                    None => Ok(()),
+                    Some(key) => super::editor::EditorFormat::from_key(key).map(Some).ok_or_else(
+                        || format!("`format` is tiff-16, tiff-32, xisf or fits, not `{key}`"),
+                    ),
+                    None => Ok(None),
                 };
-                let app = match params.get("app") {
-                    Some(Value::Null) => self.choose_editor_app(None),
-                    Some(Value::String(app)) => self.choose_editor_app(Some(app.into())),
-                    _ => Ok(()),
-                };
-                format.and(app).map(|()| {
+                let kept = format.and_then(|format| {
+                    match params.get("app") {
+                        Some(Value::Null) => self.choose_editor_app(None),
+                        Some(Value::String(app)) => self.choose_editor_app(Some(app.into())),
+                        _ => Ok(()),
+                    }?;
+                    if let Some(format) = format {
+                        self.choose_editor_format(format);
+                    }
+                    Ok(())
+                });
+                kept.map(|()| {
                     json!({
                         "format": self.canvas_settings.editor_format,
                         "app": self.canvas_settings.editor_app,

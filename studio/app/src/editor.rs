@@ -220,8 +220,10 @@ impl Studio {
         let mut child = open_in_editor_command(app.map(Path::as_os_str), path)
             .spawn()
             .map_err(|error| format!("it could not be opened: {error}"))?;
-        // `open` and its kin end once the editor has the file; waiting for
-        // them on a thread of their own leaves no finished process behind.
+        // `open`, `start` and `xdg-open` end once the editor has the file;
+        // a program chosen on Windows or Linux is the editor itself and ends
+        // when it quits. Waiting on a thread of its own leaves no finished
+        // process behind either way.
         std::thread::spawn(move || {
             let _ = child.wait();
         });
