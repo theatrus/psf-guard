@@ -1064,19 +1064,19 @@ fn every_part_of_the_document_with_everything_changes_the_picture() {
 const PINNED: [(&str, &str, &str); 1] = [(
     "aarch64",
     "macos",
-    "9288b791624af41d7d26b190695d7edab026cdde63889667dd1adf3f1a023d54",
+    "f4af4aef177933121b097aa08217fec2be68eb6acf598155d4077bf1226999d3",
 )];
 
 /// [`crate::SCENE_VERSION`] and `seiza_compose::OUTPUT_VERSION` when
 /// [`PINNED`] was taken.
-const PINNED_AT: (&str, &str) = ("3", "0.5.0");
+const PINNED_AT: (&str, &str) = ("4", "0.5.0");
 
 /// A few pixels of the picture [`everything`] renders to: the sky, the
 /// nebula's middle and side, and a place under the file layer's mask.
 /// Every computer checks these within [`EVERYTHING_WITHIN`].
 const EVERYTHING_AT: [((usize, usize), [f32; 3]); 4] = [
     ((20, 20), [0.5626679, 0.59025997, 0.24793495]),
-    ((190, 140), [0.71674544, 0.7896465, 0.6158356]),
+    ((190, 140), [0.75919586, 0.81633556, 0.6522588]),
     ((150, 110), [0.6119668, 0.7129856, 0.24104922]),
     ((300, 60), [0.0472281, 0.16007914, 0.0035195597]),
 ];
