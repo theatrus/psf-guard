@@ -30,9 +30,8 @@ pub struct Target {
     #[serde(deserialize_with = "Option::deserialize")]
     pub position_angle_mas: Option<u32>,
     /// A comet's positions over the program, in time order. The fixed
-    /// position above is the comet's position partway through the program,
-    /// for visibility; an executor points at the track's position when it
-    /// slews. Absent for a fixed target. Older executors reject this field.
+    /// position above represents the middle of the program for display.
+    /// Planning and slewing both follow the track. Fixed targets omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<Vec<TrackPoint>>,
 }
@@ -48,7 +47,7 @@ pub struct TrackPoint {
 }
 
 impl TrackPoint {
-    fn position(&self) -> crate::visibility::IcrsPosition {
+    pub(crate) fn position(&self) -> crate::visibility::IcrsPosition {
         crate::visibility::IcrsPosition {
             ra_degrees: f64::from(self.icrs_ra_mas) / f64::from(MAS_PER_DEGREE),
             dec_degrees: f64::from(self.icrs_dec_mas) / f64::from(MAS_PER_DEGREE),

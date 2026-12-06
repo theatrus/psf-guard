@@ -8,8 +8,13 @@
 
 use chrono::{Datelike, Timelike};
 use serde::{Deserialize, Serialize};
+mod path;
 mod span;
+pub(crate) use meridian::calculate as meridian_windows_with_budget;
+pub(crate) use path::SkyPath;
+pub(crate) use span::MAX_OBSERVATIONS;
 pub use span::{check_altitude_span, AltitudeSpan};
+pub(crate) use windows::find_windows as altitude_windows_with_budget;
 mod windows;
 pub use windows::{altitude_windows, AltitudeWindows};
 mod hrz;

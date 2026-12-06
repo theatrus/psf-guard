@@ -1,6 +1,6 @@
 use super::*;
 
-fn at_transit() -> (Program, Request, Constraints) {
+pub(super) fn at_transit() -> (Program, Request, Constraints) {
     let (mut program, mut request, mut constraints) = fixture();
     request.assignment.expires_at_ms = START + 3_600_000;
     request.assignment.goals[0].eligible_windows = vec![interval(START, START + 3_600_000)];

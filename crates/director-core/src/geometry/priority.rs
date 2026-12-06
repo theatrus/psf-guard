@@ -53,11 +53,7 @@ impl BoundGeometry {
                 .resolve(&goal.id)
                 .map_err(|e| PriorityError::Geometry(Error::Program(e)))?;
             let observed = observer
-                .observe(IcrsPosition {
-                    ra_degrees: f64::from(resolved.target.icrs_ra_mas) / f64::from(MAS_PER_DEGREE),
-                    dec_degrees: f64::from(resolved.target.icrs_dec_mas)
-                        / f64::from(MAS_PER_DEGREE),
-                })
+                .observe(resolved.target.position_at(request.state.now_ms))
                 .map_err(|e| PriorityError::Geometry(Error::Geometry(e)))?;
             // A simple geometric quality preference, not pixel-derived quality.
             let altitude = observed.altitude_degrees.to_radians().sin().clamp(0.0, 1.0);

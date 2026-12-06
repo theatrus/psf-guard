@@ -2,10 +2,10 @@
 //! This cannot widen an allocation and is not yet the production dispatch path.
 //! Darkness, conditions, durable reservation and native safety remain required.
 
-use crate::program::{BoundProgram, MAS_PER_DEGREE};
+use crate::program::BoundProgram;
 use crate::visibility::{
-    altitude_windows, meridian_windows, AltitudeLimits, EarthOrientation, Horizon, IcrsPosition,
-    Site, VisibilityError,
+    altitude_windows_with_budget, meridian_windows_with_budget, AltitudeLimits, EarthOrientation,
+    Horizon, Site, VisibilityError, MAX_OBSERVATIONS,
 };
 use crate::windows::{Interval, MeridianExclusion, MAX_WINDOWS};
 use crate::{Decision, Request, State, CONTRACT_VERSION};
@@ -158,22 +158,24 @@ impl BoundGeometry {
                 }) {
                 computed.clone()
             } else {
-                let position = resolved.target.position();
-                let altitude = altitude_windows(
-                    position,
+                let target = resolved.target;
+                let altitude = altitude_windows_with_budget(
+                    target,
                     constraints.rig.site,
                     constraints.rig.orientation,
                     &constraints.rig.horizon,
                     limits,
                     span,
+                    MAX_OBSERVATIONS,
                 )
                 .map_err(Error::Geometry)?;
-                let meridian = meridian_windows(
-                    position,
+                let meridian = meridian_windows_with_budget(
+                    target,
                     constraints.rig.site,
                     constraints.rig.orientation,
                     span,
                     meridian_policy,
+                    MAX_OBSERVATIONS,
                 )
                 .map_err(Error::Geometry)?;
                 let computed = intersect(&altitude.windows, &meridian.windows)?;
@@ -202,7 +204,7 @@ impl BoundGeometry {
                 };
                 let lunar = moon_track
                     .insert(track)
-                    .windows(policy, resolved.target.position())
+                    .windows(policy, resolved.target)
                     .map_err(Error::Geometry)?;
                 eligible = intersect(&eligible, &lunar)?;
             }

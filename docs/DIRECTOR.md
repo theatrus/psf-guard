@@ -1897,6 +1897,10 @@ A plan named for a comet is a comet plan:
   centered, the plugin centers on it again before the next exposure. A
   moving target needs **Slew and center** set to Director defaults in the
   Director Session.
+- **When to image.** Director follows the track when checking altitude,
+  the local horizon, meridian avoidance and distance from the Moon. It
+  checks that the whole exposure and its overhead fit. It uses the comet's
+  current altitude when ranking targets.
 - **Plugin version.** A Director plugin too old to follow a comet gets no
   program while a comet plan is active on its rig; its status explains that
   the plugin needs an update.
