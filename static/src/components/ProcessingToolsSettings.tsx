@@ -112,7 +112,8 @@ export default function ProcessingToolsSettings({
   const busy = running || download.isPending;
   const installed = seiza?.installed;
   const runtimeReady = !!installed?.runtime_version;
-  const usesOwnRuntime = !!seiza?.onnxruntime;
+  const runtimeInApp = !!seiza?.runtime_in_app;
+  const usesOwnRuntime = !!seiza?.onnxruntime || runtimeInApp;
   const missing: NoiseModelDownloadPart[] = seiza ? [
     ...(!runtimeReady && !usesOwnRuntime && seiza.runtime_download ? ['runtime' as const] : []),
     ...(!installed?.model ? ['model' as const] : []),
@@ -129,7 +130,9 @@ export default function ProcessingToolsSettings({
           <h3 id="processing-tools-title">Processing tools</h3>
           <p>
             The tools that extract a stack’s background, sharpen it, reduce its noise and remove its stars.
-            {seiza && ' PSF Guard downloads ONNX Runtime and Seiza’s models only when you click Download.'}
+            {seiza && (runtimeInApp
+              ? ' PSF Guard downloads Seiza’s models only when you click Download.'
+              : ' PSF Guard downloads ONNX Runtime and Seiza’s models only when you click Download.')}
           </p>
         </div>
       </div>
@@ -199,7 +202,9 @@ export default function ProcessingToolsSettings({
           <div>
             <strong>ONNX Runtime</strong>
             <small>
-              {installed.runtime_path
+              {runtimeInApp
+                ? 'Inside the PSF Guard app'
+                : installed.runtime_path
                 ?? (seiza.runtime_download
                   ? `For the Seiza noise model and the Seiza sharpen model · Microsoft’s ONNX Runtime ${seiza.runtime_download}, checked against its SHA-256`
                   : 'PSF Guard has no download for this computer. Install ONNX Runtime 1.17 or later and set its path.')}
@@ -230,7 +235,7 @@ export default function ProcessingToolsSettings({
         </div>
       )}
 
-      {seiza && installed && canManage && (
+      {seiza && installed && canManage && !runtimeInApp && (
         <form className="catalog-install-controls" onSubmit={(event) => {
           event.preventDefault();
           savePath.mutate(shownPath);

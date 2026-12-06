@@ -480,13 +480,17 @@ function NoiseModelOnThisComputer({
   const { installed } = data;
   // The app reads what is on disk and does not open the library, so a
   // library the person installed has a path and no version here.
-  const needsRuntime = !installed.runtime_path && !path.trim() && !!data.runtime_download;
+  const inApp = !!data.runtime_in_app;
+  const needsRuntime =
+    !inApp && !installed.runtime_path && !path.trim() && !!data.runtime_download;
   // An app older than the sharpen model reports nothing about it and
   // cannot download it.
   const sharpen = installed.sharpen;
-  const runtime = installed.runtime_version
-    ? `ONNX Runtime ${installed.runtime_version}`
-    : 'ONNX Runtime at the path below';
+  const runtime = inApp
+    ? 'ONNX Runtime inside the PSF Guard app'
+    : installed.runtime_version
+      ? `ONNX Runtime ${installed.runtime_version}`
+      : 'ONNX Runtime at the path below';
   const onThisComputer = [
     installed.runtime_path ? runtime : 'ONNX Runtime is not installed',
     installed.model ? `noise model ${installed.model}` : 'the noise model is not installed',
@@ -522,11 +526,12 @@ function NoiseModelOnThisComputer({
         )}
       </div>
       <p className="muted">
-        The noise model reduces noise and the sharpen model sharpens stars and detail. A
-        download also fetches ONNX Runtime when this computer has none and no path is entered
-        below.
+        The noise model reduces noise and the sharpen model sharpens stars and detail.
+        {inApp
+          ? ' The models run on the ONNX Runtime inside the PSF Guard app.'
+          : ' A download also fetches ONNX Runtime when this computer has none and no path is entered below.'}
       </p>
-      <div className="database-config">
+      {!inApp && <div className="database-config">
         <label htmlFor="desktop-worker-onnxruntime">ONNX Runtime path</label>
         <input
           id="desktop-worker-onnxruntime"
@@ -540,7 +545,7 @@ function NoiseModelOnThisComputer({
           Leave blank to use the downloaded ONNX Runtime. To use one you installed, enter its
           library file or the folder that contains it.
         </p>
-      </div>
+      </div>}
       {download.error && <p className="error-text" role="alert">{errorText(download.error)}</p>}
     </fieldset>
   );

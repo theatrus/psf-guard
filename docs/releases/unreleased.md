@@ -25,6 +25,11 @@
   installed. The app could not load the ONNX Runtime that Settings
   downloads, and left both tools out of the Tool menu without saying why. A
   tool that cannot run on this computer now shows its reason under the menu.
+- The PSF Guard desktop app for a Mac with Apple silicon runs Seiza's noise
+  and sharpen models on the ONNX Runtime inside the app. The app could not
+  load the ONNX Runtime that Settings downloads. **Settings › Processing ›
+  Processing tools** and the worker's settings now show **Inside the PSF
+  Guard app** and offer only the model downloads there.
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit
   from Seiza's minor-body catalog. A target named for a comet is one; on the
