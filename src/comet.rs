@@ -118,7 +118,10 @@ fn designation(folded: &str) -> &str {
 /// and its distance in astronomical units, at Unix time `unix_seconds`, seen
 /// from Earth's centre.
 pub fn position_at(body: &MinorBody, unix_seconds: f64) -> Option<(f64, f64, f64, f64)> {
-    MinorBodyCatalog::position_at(body, julian_date(unix_seconds) + TT_MINUS_UTC_SECONDS / 86_400.0)
+    MinorBodyCatalog::position_at(
+        body,
+        julian_date(unix_seconds) + TT_MINUS_UTC_SECONDS / 86_400.0,
+    )
 }
 
 /// The Julian date (UTC) of Unix time `unix_seconds`.
@@ -205,8 +208,12 @@ pub fn track_on_reference(
         (first - TRACK_MARGIN_DAYS, last + TRACK_MARGIN_DAYS)
     };
     let site = ObservingSite::from_headers(headers);
-    let track = CometTrack::from_ephemeris(body, wcs, site, start, end)
-        .map_err(|error| format!("Could not place {} on the reference frame: {error}", body.name))?;
+    let track = CometTrack::from_ephemeris(body, wcs, site, start, end).map_err(|error| {
+        format!(
+            "Could not place {} on the reference frame: {error}",
+            body.name
+        )
+    })?;
     let nucleus = track.position_at(reference_julian_date);
     let pixels_per_hour = track.shift(reference_julian_date + 1.0 / 24.0, reference_julian_date);
     Ok(PlacedTrack {
@@ -355,8 +362,14 @@ mod tests {
     #[test]
     fn a_full_name_or_its_designation_finds_one_comet() {
         let catalog = catalog();
-        assert_eq!(find(&catalog, "c/2025 a6 (lemmon)").unwrap().name, "C/2025 A6 (Lemmon)");
-        assert_eq!(find(&catalog, "C/2025A6").unwrap().name, "C/2025 A6 (Lemmon)");
+        assert_eq!(
+            find(&catalog, "c/2025 a6 (lemmon)").unwrap().name,
+            "C/2025 A6 (Lemmon)"
+        );
+        assert_eq!(
+            find(&catalog, "C/2025A6").unwrap().name,
+            "C/2025 A6 (Lemmon)"
+        );
         assert_eq!(find(&catalog, "SWAN").unwrap().name, "C/2025 R2 (SWAN)");
     }
 

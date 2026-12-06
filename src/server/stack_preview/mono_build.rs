@@ -405,7 +405,7 @@ pub(super) struct GroupJob<'a> {
 pub(super) fn run_group(
     state: &Arc<AppState>,
     job: &GroupJob<'_>,
-    group: PreparedGroup,
+    mut group: PreparedGroup,
     anchor: Option<(bool, &'static str)>,
 ) -> Result<GroupOutcome, String> {
     let &GroupJob {
@@ -663,6 +663,25 @@ pub(super) fn run_group(
     } else {
         integrate::Orientation::Reference { anchor }
     };
+    // A stack made on a comet follows the comet's track across the
+    // reference frame, placed from its plate solution before any frame is
+    // stacked, so a worker stacking the channel receives it with the group.
+    if group.comet.is_some() {
+        state.stack_previews.update(job_id, |job| {
+            job.groups[group.index].phase = "placing the comet".into();
+        });
+        pool.install(|| place_comet(state, &ctx, &mut group))?;
+        let placed = group.comet.as_ref().and_then(|comet| comet.placed.clone());
+        state.stack_previews.update(job_id, |job| {
+            let status = &mut job.groups[group.index];
+            status.phase = "stacking".into();
+            if let (Some(comet), Some(placed)) = (status.comet.as_mut(), placed) {
+                comet.reference_nucleus = Some(placed.nucleus);
+                comet.pixels_per_hour = Some(placed.pixels_per_hour);
+                comet.from_site = placed.from_site;
+            }
+        });
+    }
     let identity = integrate::CheckpointIdentity {
         target_id: group_target_id,
         filter_name: group_filter_name.clone(),
@@ -749,7 +768,9 @@ pub(super) fn run_group(
     if group.mosaic {
         mosaic::panel_references(&group, method.bayer_drizzle)?;
     }
-    let (integrated, lease, pool) = if remote_channel::wanted(state) {
+    // A worker from an earlier release would stack a comet group on its
+    // stars, unaware of the track, so comet groups stack on this server.
+    let (integrated, lease, pool) = if remote_channel::wanted(state) && group.comet.is_none() {
         drop(pool);
         drop(lease);
         let mut events = CardEvents {
@@ -846,10 +867,31 @@ pub(super) fn run_group(
             ),
         )
     });
+    // A stack made on a comet records where the comet lies in it; the card
+    // reads it back, whichever machine stacked the channel.
+    let stacked_comet = group
+        .comet
+        .is_some()
+        .then(|| seiza_image_io::read_header(&outputs.fits).ok())
+        .flatten()
+        .and_then(|header| crate::comet::StackedComet::from_cards(&header.cards));
     state.stack_previews.update(job_id, |job| {
         let status = &mut job.groups[group.index];
         status.snr = Some(built.progressive);
         status.snr_url = snr_url;
+        if let Some(comet) = status.comet.as_mut() {
+            comet.stacked = stacked_comet;
+            let mut offsets = status
+                .frames
+                .iter()
+                .filter(|frame| frame.disposition == "accepted")
+                .filter_map(|frame| frame.comet?.nucleus_offset)
+                .map(|(x, y)| x.hypot(y))
+                .collect::<Vec<_>>();
+            offsets.sort_by(f64::total_cmp);
+            comet.measured_frames = offsets.len();
+            comet.median_nucleus_offset = (!offsets.is_empty()).then(|| offsets[offsets.len() / 2]);
+        }
     });
     Ok(GroupOutcome::Built)
 }
@@ -1121,6 +1163,55 @@ pub(super) fn cached_or_embedded_wcs(
         },
         "embedded_wcs".into(),
     ))
+}
+
+/// Place a comet group's track on its reference frame: the comet's orbit
+/// from the minor-body catalog, seen from the site in the reference's
+/// headers, across the reference's plate solution.
+fn place_comet(
+    state: &AppState,
+    ctx: &DatabaseContext,
+    group: &mut PreparedGroup,
+) -> Result<(), String> {
+    let Some(name) = group.comet.as_ref().map(|comet| comet.name.clone()) else {
+        return Ok(());
+    };
+    let catalog = state.astrometry.minor_body_catalog().map_err(|error| {
+        format!("Stacking on {name} needs the Seiza minor-body catalog: {error}")
+    })?;
+    let body = crate::comet::find(&catalog, &name)?;
+    let reference = &group.frames[0];
+    let headers = seiza_image_io::read_header(&reference.path)
+        .map(|header| header.cards)
+        .map_err(|error| error.to_string())?;
+    let (wcs, _) = resolve_stack_wcs(state, ctx, reference, &headers).map_err(|error| {
+        format!("Stacking on {name} needs a plate solution of the reference frame. {error}")
+    })?;
+    let times = group
+        .frames
+        .iter()
+        .filter_map(|frame| frame.acquired_date)
+        .collect::<Vec<_>>();
+    let placed = crate::comet::track_on_reference(body, &wcs, &headers, &times)?;
+    tracing::info!(
+        comet = %name,
+        nucleus_x = placed.nucleus.0,
+        nucleus_y = placed.nucleus.1,
+        pixels_per_hour_x = placed.pixels_per_hour.0,
+        pixels_per_hour_y = placed.pixels_per_hour.1,
+        from_site = placed.from_site,
+        "Comet track placed on the stack reference"
+    );
+    if let Some(comet) = group.comet.as_mut() {
+        comet.track = Some(placed.track.clone());
+        comet.reference_nucleus = Some(placed.nucleus);
+        comet.placed = Some(PlacedCometSummary {
+            nucleus: placed.nucleus,
+            pixels_per_hour: placed.pixels_per_hour,
+            from_site: placed.from_site,
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn resolve_stack_wcs(

@@ -748,6 +748,7 @@ async fn refresh_project(
     let planned = tokio::task::spawn_blocking(move || {
         let mut all_channels = Vec::new();
         let mut planned_channels = Vec::new();
+        let comet_catalog = state_for_plan.astrometry.minor_body_catalog().ok();
         for mosaic in [false, true] {
             let plan = if mosaic {
                 plan_refresh_mode(&ctx_for_plan, project_id, true)?
@@ -769,6 +770,7 @@ async fn refresh_project(
                 project_id,
                 &plan.request,
                 Some(&plan.channels),
+                comet_catalog.as_deref(),
             )?;
             all_channels.extend(channels);
             planned_channels.extend(plan.channels);

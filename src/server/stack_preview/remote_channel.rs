@@ -870,6 +870,7 @@ pub(crate) mod testing {
             });
         }
         Channel(PreparedGroup {
+            comet: None,
             index: 0,
             mosaic: false,
             mosaic_panels: Vec::new(),
@@ -918,6 +919,7 @@ pub(crate) mod testing {
     /// mosaic channel.
     pub(crate) fn synthetic_mosaic(directory: &FsPath) -> Channel {
         Channel(PreparedGroup {
+            comet: None,
             index: 0,
             mosaic: true,
             mosaic_panels: vec![1, 2, 3, 4],

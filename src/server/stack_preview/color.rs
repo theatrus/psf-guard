@@ -6728,6 +6728,7 @@ mod tests {
             created_unix_seconds: 10,
             cache_version: super::super::STACK_PREVIEW_CACHE_VERSION,
             group: StackGroupStatus {
+                comet: None,
                 snr: None,
                 snr_url: None,
                 final_pass: None,

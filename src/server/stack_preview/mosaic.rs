@@ -234,6 +234,7 @@ mod tests {
 
     fn group(frames: Vec<PreparedFrame>) -> PreparedGroup {
         PreparedGroup {
+            comet: None,
             index: 0,
             mosaic: true,
             mosaic_panels: vec![1, 2, 3, 4],

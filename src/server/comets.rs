@@ -68,10 +68,16 @@ fn target_key(conn: &Connection, target_id: i32) -> Result<String, AppError> {
         .optional()
         .map_err(AppError::db)?
         .ok_or(AppError::NotFound)?;
-    Ok(match guid.as_deref().map(str::trim).filter(|guid| !guid.is_empty()) {
-        Some(guid) => format!("guid:{}", guid.to_ascii_lowercase()),
-        None => format!("id:{target_id}"),
-    })
+    Ok(
+        match guid
+            .as_deref()
+            .map(str::trim)
+            .filter(|guid| !guid.is_empty())
+        {
+            Some(guid) => format!("guid:{}", guid.to_ascii_lowercase()),
+            None => format!("id:{target_id}"),
+        },
+    )
 }
 
 fn table_exists(conn: &Connection) -> Result<bool, AppError> {
@@ -188,11 +194,7 @@ pub async fn get_target_comet(
         let catalog = catalog(&state);
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
-        target_comet(
-            &conn,
-            catalog.as_deref().map_err(String::as_str),
-            target_id,
-        )
+        target_comet(&conn, catalog.as_deref().map_err(String::as_str), target_id)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -266,11 +268,7 @@ pub async fn forget_target_comet(
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
         forget_mark(&conn, target_id)?;
-        target_comet(
-            &conn,
-            catalog.as_deref().map_err(String::as_str),
-            target_id,
-        )
+        target_comet(&conn, catalog.as_deref().map_err(String::as_str), target_id)
     })
     .await
     .map_err(|error| AppError::InternalError(error.to_string()))??;
@@ -423,7 +421,10 @@ mod tests {
         let comet = target_comet(&conn, Err("not installed"), 2).unwrap();
         assert_eq!(comet.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
         assert_eq!(comet.catalog_error.as_deref(), Some("not installed"));
-        assert_eq!(target_comet(&conn, Err("not installed"), 1).unwrap().source, None);
+        assert_eq!(
+            target_comet(&conn, Err("not installed"), 1).unwrap().source,
+            None
+        );
         assert!(matches!(
             target_comet(&conn, Ok(&catalog()), 99),
             Err(AppError::NotFound)

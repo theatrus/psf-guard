@@ -590,10 +590,13 @@ fn prepare_and_queue(
             return Ok(Some(vec![job.job_id]));
         }
     };
+    let catalog = state.astrometry.minor_body_catalog().ok();
+    let comets = catalog.as_deref();
     let parts = if split {
-        prepare_channels(ctx, project_id, request, None)
+        prepare_channels(ctx, project_id, request, None, comets)
     } else {
-        prepare_job(ctx, project_id, request).map(|prepared| vec![((**request).clone(), prepared)])
+        prepare_job(ctx, project_id, request, comets)
+            .map(|prepared| vec![((**request).clone(), prepared)])
     }
     .map_err(|error| error.message())?;
     if preparation_stopped(state, preparation) {
@@ -747,6 +750,7 @@ pub(super) fn prepare_like_preview(
     project_id: i32,
     request: &StackPreviewRequest,
     preview: &PreviewChannels,
+    comets: Comets<'_>,
 ) -> Result<PreparedJob, AppError> {
     let (Some(channel), Some(only)) = (
         &request.channel,
@@ -756,15 +760,15 @@ pub(super) fn prepare_like_preview(
             PreviewChannels::These(channels) => Some(Some(channels.as_slice())),
         },
     ) else {
-        return prepare_job(ctx, project_id, request);
+        return prepare_job(ctx, project_id, request, comets);
     };
     let mut whole = request.clone();
     whole.channel = None;
-    prepare_channels(ctx, project_id, &whole, only)?
+    prepare_channels(ctx, project_id, &whole, only, comets)?
         .into_iter()
         .find(|(part, _)| part.channel.as_ref() == Some(channel))
         .map(|(_, prepared)| prepared)
-        .map_or_else(|| prepare_job(ctx, project_id, request), Ok)
+        .map_or_else(|| prepare_job(ctx, project_id, request, comets), Ok)
 }
 
 /// Queue a prepared build, or hand back the same build already queued,
@@ -926,15 +930,17 @@ pub(super) fn prepare_job(
     ctx: &Arc<DatabaseContext>,
     project_id: i32,
     request: &StackPreviewRequest,
+    comets: Comets<'_>,
 ) -> Result<PreparedJob, AppError> {
     let Some(channel) = &request.channel else {
-        return prepare_whole(ctx, project_id, request, None).map(|(job, _)| job);
+        return prepare_whole(ctx, project_id, request, None, comets).map(|(job, _)| job);
     };
     prepare_channels(
         ctx,
         project_id,
         request,
         Some(std::slice::from_ref(channel)),
+        comets,
     )?
     .pop()
     .map(|(_, job)| job)
@@ -961,10 +967,11 @@ pub(super) fn prepare_channels(
     project_id: i32,
     request: &StackPreviewRequest,
     only: Option<&[StackChannelKey]>,
+    comets: Comets<'_>,
 ) -> Result<Vec<(StackPreviewRequest, PreparedJob)>, AppError> {
     let mut whole_request = request.clone();
     whole_request.channel = None;
-    let (whole, identities) = prepare_whole(ctx, project_id, &whole_request, only)?;
+    let (whole, identities) = prepare_whole(ctx, project_id, &whole_request, only, comets)?;
     let buildable = whole
         .groups
         .iter()
@@ -1053,10 +1060,66 @@ pub(super) fn prepare_channels(
     if !skipped_images.is_empty() {
         let mut skipped_request = whole_request.clone();
         skipped_request.image_ids = skipped_images;
-        let skipped = prepare_whole(ctx, project_id, &skipped_request, None)?.0;
+        let skipped = prepare_whole(ctx, project_id, &skipped_request, None, comets)?.0;
         channels.push((skipped_request, skipped));
     }
     Ok(channels)
+}
+
+/// The minor-body catalog a build reads to tell which targets are comets,
+/// when the server has one.
+pub(super) type Comets<'a> = Option<&'a seiza::minor_bodies::MinorBodyCatalog>;
+
+/// The comet a target's frames are also stacked on.
+struct TargetComet {
+    name: String,
+    /// The comet's orbit as the catalog gives it, so a catalog update that
+    /// changes this comet's orbit builds its stacks again.
+    catalog_fingerprint: String,
+}
+
+/// The comets of `target_ids` that the catalog has: a target someone marked
+/// as a comet, or one named for a comet, unless someone marked it as not one.
+fn target_comets(
+    conn: &rusqlite::Connection,
+    catalog: Comets<'_>,
+    target_ids: impl IntoIterator<Item = i32>,
+) -> Result<HashMap<i32, TargetComet>, AppError> {
+    let Some(catalog) = catalog else {
+        return Ok(HashMap::new());
+    };
+    let mut comets = HashMap::new();
+    for target_id in target_ids {
+        let Some(name) = crate::server::comets::target_comet(conn, Ok(catalog), target_id)?.comet
+        else {
+            continue;
+        };
+        // A marked comet the catalog no longer has is stacked on the stars
+        // only; its card on the Stacks page explains why.
+        let Ok(body) = crate::comet::find(catalog, &name) else {
+            continue;
+        };
+        let catalog_fingerprint = format!(
+            "{:?}",
+            (
+                body.epoch_jd,
+                body.q_or_a,
+                body.eccentricity,
+                body.inclination_deg,
+                body.node_deg,
+                body.arg_perihelion_deg,
+                body.mean_anomaly_deg,
+            )
+        );
+        comets.insert(
+            target_id,
+            TargetComet {
+                name: body.name.clone(),
+                catalog_fingerprint,
+            },
+        );
+    }
+    Ok(comets)
 }
 
 /// Prepare every channel of the request as one build, and say what each
@@ -1068,11 +1131,12 @@ pub(super) fn prepare_whole(
     project_id: i32,
     request: &StackPreviewRequest,
     fingerprint_only: Option<&[StackChannelKey]>,
+    comets: Comets<'_>,
 ) -> Result<(PreparedJob, Vec<GroupIdentity>), AppError> {
     let flat_star_masking = crate::calibration::flat_star_masking_enabled();
     let scoring = StackScoringSettings::from_overrides(&request.scoring);
     let requested = request.image_ids.iter().copied().collect::<HashSet<_>>();
-    let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic) = {
+    let (project_images, framing_by_image, mapped_sources, exposure_groups, mosaic, target_comets) = {
         let conn = ctx.db();
         let conn = conn.lock().map_err(AppError::db)?;
         let db = Database::new(&conn);
@@ -1151,7 +1215,26 @@ pub(super) fn prepare_whole(
             &ctx.image_dir_paths,
             relevant.iter().map(|(image, _, _)| image),
         )?;
-        (relevant, framing, mapped_sources, exposure_groups, mosaic)
+        let target_comets = if mosaic.is_some() {
+            HashMap::new()
+        } else {
+            target_comets(
+                &conn,
+                comets,
+                relevant
+                    .iter()
+                    .map(|(image, _, _)| image.target_id)
+                    .collect::<HashSet<_>>(),
+            )?
+        };
+        (
+            relevant,
+            framing,
+            mapped_sources,
+            exposure_groups,
+            mosaic,
+            target_comets,
+        )
     };
 
     let quality = quality_results(
@@ -1271,9 +1354,13 @@ pub(super) fn prepare_whole(
     // Read from the library once, for every group, when the first needs it.
     let mut matcher: Option<crate::calibration::LightMatcher> = None;
     let exclude_uncalibrated = crate::calibration::exclude_uncalibrated_enabled();
-    for (index, ((target_id, target_name, filter_name, exposure_group_key), mut entries)) in
-        grouped.into_iter().enumerate()
-    {
+    for ((target_id, target_name, filter_name, exposure_group_key), mut entries) in grouped {
+        // A comet target's channels each add a second group, stacked on
+        // the comet, so groups are numbered as they are added.
+        let index = public_groups.len();
+        let comet = (!request.mosaic)
+            .then(|| target_comets.get(&target_id))
+            .flatten();
         let mut group_hasher = prefix.clone();
         // Hash the mode each channel actually stacks under, so the same
         // effective configuration lands on the same job whether it came from
@@ -1387,9 +1474,19 @@ pub(super) fn prepare_whole(
             });
         }
 
+        let comet_exposure_group = comet.map(|_| {
+            crate::server::exposure_groups::ExposureGroup::on_the_comet(
+                exposure_group.as_ref(),
+                exposure_group_key.is_some(),
+            )
+        });
         let fingerprinted = fingerprint_only.is_none_or(|keys| {
-            keys.iter()
-                .any(|key| key.matches(target_id, &filter_name, exposure_group_key.as_deref()))
+            keys.iter().any(|key| {
+                key.matches(target_id, &filter_name, exposure_group_key.as_deref())
+                    || comet_exposure_group
+                        .as_ref()
+                        .is_some_and(|group| key.matches(target_id, &filter_name, Some(&group.key)))
+            })
         });
         // Match each light against the library once: the fingerprint names
         // the masters for the job's identity, and, when the setting asks, a
@@ -1487,6 +1584,27 @@ pub(super) fn prepare_whole(
                 digest.update(key.as_bytes());
             }
         }
+        // The stack made on the comet is the same frames' stack with the
+        // comet's name, and the catalog that places it, in its identity.
+        let comet_identity = comet
+            .zip(comet_exposure_group.as_ref())
+            .map(|(comet, group)| {
+                let mut comet_hasher = group_hasher.clone();
+                comet_hasher.update(b"\0comet\0");
+                comet_hasher.update(comet.name.as_bytes());
+                comet_hasher.update(comet.catalog_fingerprint.as_bytes());
+                hasher.update(b"\0comet\0");
+                hasher.update(comet.name.as_bytes());
+                hasher.update(comet.catalog_fingerprint.as_bytes());
+                GroupIdentity {
+                    key: StackChannelKey {
+                        target_id,
+                        filter_name: filter_name.clone(),
+                        exposure_group_key: Some(group.key.clone()),
+                    },
+                    hash: hex_digest(comet_hasher),
+                }
+            });
         identities.push(GroupIdentity {
             key: StackChannelKey {
                 target_id,
@@ -1549,6 +1667,7 @@ pub(super) fn prepare_whole(
             calibration: crate::calibration::AppliedCalibration::default(),
             input_images,
             frames: decisions,
+            comet: None,
         });
         prepared_groups.push(PreparedGroup {
             flat_star_masking,
@@ -1561,7 +1680,41 @@ pub(super) fn prepare_whole(
             index,
             calibration: group_calibration,
             frames,
+            comet: None,
         });
+        if let (Some(comet), Some(identity), Some(exposure_group)) =
+            (comet, comet_identity, comet_exposure_group)
+        {
+            identities.push(identity);
+            let mut public = public_groups
+                .last()
+                .expect("the channel's own group was just added")
+                .clone();
+            public.index = index + 1;
+            public.exposure_group = Some(exposure_group);
+            public.comet = Some(StackGroupComet {
+                name: comet.name.clone(),
+                reference_nucleus: None,
+                pixels_per_hour: None,
+                from_site: false,
+                median_nucleus_offset: None,
+                measured_frames: 0,
+                stacked: None,
+            });
+            public_groups.push(public);
+            let mut prepared = prepared_groups
+                .last()
+                .expect("the channel's own group was just added")
+                .clone();
+            prepared.index = index + 1;
+            prepared.comet = Some(PreparedComet {
+                name: comet.name.clone(),
+                track: None,
+                reference_nucleus: None,
+                placed: None,
+            });
+            prepared_groups.push(prepared);
+        }
     }
 
     let digest = hasher.finalize();
