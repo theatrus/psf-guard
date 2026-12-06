@@ -841,7 +841,11 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
     // Stretched planes kept before a layered stretch rolled off to white at
     // the brightest sample have their star cores at white, so they are
     // made again. A store that keeps none has the key it had.
-    let range = if baked.is_empty() { "" } else { "|roll-off" };
+    let range = if baked.is_empty() {
+        String::new()
+    } else {
+        format!("|stretch:{}", seiza_stretch::OUTPUT_VERSION)
+    };
     Ok(short_digest(&format!(
         "{}{range}",
         serde_json::to_string(&baked)?

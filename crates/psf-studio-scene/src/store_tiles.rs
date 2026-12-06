@@ -17,8 +17,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+mod highlights;
+
 /// A document read from a tile store.
 pub struct StoreTiles {
+    highlights: highlights::Cache,
     levels: Vec<StoreLevel>,
     pyramid: Pyramid,
     bands: usize,
@@ -112,6 +115,7 @@ fn record_states(
 /// What a band's stretch is resolved from: Seiza's analysis of a sample of
 /// the band at full resolution, as the samples are in the image.
 pub struct BandStretch {
+    source: Option<(Arc<StoreTiles>, BandRead)>,
     domain: ResolvedSampleDomain,
     analysis: StretchAnalysis,
     /// The analysed samples, from 0 to 1: what a second stretch of a chain
@@ -146,6 +150,7 @@ type LinkedGroup<'a> = (&'a [usize], Vec<f32>, Option<Arc<LinkedLuminance>>);
 /// The luminance of red, green and blue stretched together, as a layered
 /// stretch reads it.
 pub struct LinkedLuminance {
+    reads: Vec<BandRead>,
     /// Red, green and blue, and each one's state.
     bands: Vec<usize>,
     states: Vec<BandState>,
@@ -269,6 +274,7 @@ impl BandStretch {
             display: false,
             quarter: None,
             brightest: None,
+            source: None,
             maps: Mutex::new(Vec::new()),
             band: 0,
             state: BandState::default(),
@@ -283,18 +289,53 @@ impl BandStretch {
         &self,
         curve: &ResolvedCurve,
         quarter: Option<&Arc<(Vec<f32>, usize, usize)>>,
+        linked: bool,
+        refused: &mut Vec<String>,
     ) -> Option<Arc<LayeredMaps>> {
         let ResolvedCurve::Layered(layered) = curve else {
             return None;
         };
         let quarter = quarter?;
-        let key = maps_key(layered);
+        let mut key = maps_key(layered);
+        // A pending RGB guide initially draws each channel alone.
+        if linked {
+            key[2] |= 4;
+        }
         let mut known = self.maps.lock().ok()?;
         if let Some((_, maps)) = known.iter().find(|(other, _)| *other == key) {
             return Some(maps.clone());
         }
         let (samples, width, height) = quarter.as_ref();
-        let maps = Arc::new(layered.measure(samples, *width, *height));
+        let mut maps = layered.measure(samples, *width, *height);
+        if layered.hdr.is_some() {
+            let white = match &self.source {
+                Some((store, read)) if self.linked.is_none() || linked => {
+                    let reads = self
+                        .linked
+                        .as_ref()
+                        .map_or(std::slice::from_ref(read), |group| group.reads.as_slice());
+                    match store.highlights.measure(
+                        store,
+                        reads,
+                        self.domain.input_range(),
+                        layered,
+                        &maps,
+                    ) {
+                        Ok(white) => Some(white),
+                        Err(error) => {
+                            refused.push(error);
+                            return Some(Arc::new(maps));
+                        }
+                    }
+                }
+                // No store, or waiting for the linked luminance plane.
+                _ => self.brightest_unit(),
+            };
+            if let Some(white) = white {
+                maps.white = maps.white.max(white);
+            }
+        }
+        let maps = Arc::new(maps);
         // A few settings back and forth are kept, not every one.
         if known.len() == 4 {
             known.remove(0);
@@ -599,9 +640,11 @@ impl BandStretch {
             }
             // A layered stretch reads maps of the whole band, so it is
             // drawn as the first stage only.
-            if let (ResolvedCurve::Layered(layered), Some(maps), 0) =
-                (curve, self.layered_maps(&curve, quarter), at)
-            {
+            if let (ResolvedCurve::Layered(layered), Some(maps), 0) = (
+                curve,
+                self.layered_maps(&curve, quarter, luminance.is_some(), refused),
+                at,
+            ) {
                 // Star cores are measured against the fine blur of what the
                 // stretch reads.
                 let fine = layered.compresses_star_cores().then(|| {
@@ -625,43 +668,6 @@ impl BandStretch {
                     }
                     channel
                 });
-                // The stretch's tail ends at the band's brightest sample,
-                // which the maps, measured at a quarter of the resolution,
-                // do not hold: a star's core, or a comet's nucleus. Ended at
-                // the maps' white, everything brighter would be drawn at
-                // the peak. With no headroom the tail rolls off to white
-                // there. With headroom it reaches the top of the headroom
-                // there, as the core compression leaves the sample: scaled
-                // above the sky as the brightest of the maps was.
-                let maps = match self.brightest_unit() {
-                    Some(brightest) if brightest > maps.white => {
-                        let white = if layered.rolls_off_to_white() {
-                            brightest
-                        } else {
-                            let largest = quarter
-                                .map(|quarter| {
-                                    quarter
-                                        .0
-                                        .iter()
-                                        .copied()
-                                        .filter(|sample| sample.is_finite())
-                                        .fold(0.0_f32, f32::max)
-                                })
-                                .unwrap_or(maps.white);
-                            compressed_brightest(
-                                brightest,
-                                largest,
-                                maps.white,
-                                layered.median as f32,
-                            )
-                        };
-                        Arc::new(LayeredMaps {
-                            white,
-                            ..(*maps).clone()
-                        })
-                    }
-                    _ => maps,
-                };
                 let stage = LayeredStage::new(layered, maps).with_guides(luminance, fine.flatten());
                 peak = stage.peak();
                 transfer.extend([
@@ -710,20 +716,6 @@ impl BandStretch {
             }
         }
         Transfer::of(transfer)
-    }
-}
-
-/// The band's `brightest` sample as a layered stretch's core compression
-/// leaves it, from the brightest of the maps before the compression,
-/// `largest`, and after it, `compressed`. The compression scales a pixel
-/// above the sky, `median`, by a gain that follows the pixel's broad
-/// surroundings, so a core within the brightest structure is scaled as
-/// that structure was. Never below `compressed`.
-fn compressed_brightest(brightest: f32, largest: f32, compressed: f32, median: f32) -> f32 {
-    if largest > median && compressed > median {
-        (median + (brightest - median) * (compressed - median) / (largest - median)).max(compressed)
-    } else {
-        brightest.max(compressed)
     }
 }
 
@@ -1264,6 +1256,10 @@ impl Bands {
                         Some(Arc::new((unit, width, height)))
                     });
                     Some(Arc::new(LinkedLuminance {
+                        reads: group
+                            .iter()
+                            .map(|&b| self.band_read(b, state_of(b)))
+                            .collect(),
                         bands: vec![*red, *green, *blue],
                         states: vec![state_of(*red), state_of(*green), state_of(*blue)],
                         analysis,
@@ -1290,6 +1286,10 @@ impl Bands {
                 stretch.display = self.display.contains(&band);
                 stretch.band = band;
                 stretch.state = state_of(band);
+                stretch.source = self
+                    .store
+                    .as_ref()
+                    .map(|store| (store.clone(), self.band_read(band, stretch.state)));
                 if let Some(quarter) = self.quarter_in(band, states) {
                     let (width, height) = self.quarter_size;
                     stretch.set_quarter(&quarter, width, height);
@@ -1313,6 +1313,7 @@ impl StoreTiles {
             .map(|level| store.level(level))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            highlights: Default::default(),
             pyramid: Pyramid {
                 width: shape.width as u32,
                 height: shape.height as u32,
