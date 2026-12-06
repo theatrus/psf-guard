@@ -180,6 +180,7 @@ fn ntfy_tag(event: &str) -> &'static str {
     match event {
         "frames_turning_bad" => "warning",
         "goal_reached" => "white_check_mark",
+        "stacks_refreshed" => "milky_way",
         _ => "bell",
     }
 }

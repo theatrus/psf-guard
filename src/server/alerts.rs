@@ -15,6 +15,7 @@
 mod chatstronomy;
 mod deliver;
 pub mod routes;
+mod stacks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -72,6 +73,8 @@ pub struct AlertSettings {
     pub frames_turning_bad: FramesTurningBad,
     #[serde(default)]
     pub goal_reached: GoalReached,
+    #[serde(default)]
+    pub stacks_refreshed: StacksRefreshed,
     /// The address a phone reaches this server at, such as
     /// `https://guard.example.net`. When set, messages link to the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +144,28 @@ pub struct GoalReached {
     pub on: bool,
 }
 
+/// A message when a night's frames have been stacked: once automatic
+/// refreshes finish and no frame has arrived for a while.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct StacksRefreshed {
+    #[serde(default)]
+    pub on: bool,
+    #[serde(default)]
+    pub send: StacksMessages,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum StacksMessages {
+    /// One message for each target, with its picture.
+    #[default]
+    EachTarget,
+    /// One message for each database, listing every target.
+    Summary,
+}
+
 impl AlertSettings {
     /// Drop any pairing these settings carry, and keep each one `stored`
     /// has for the same destination, kind and Hub address. A destination
@@ -168,7 +193,7 @@ impl AlertSettings {
 
     /// Whether any alert can be sent: an alert is on and a destination is.
     pub fn any_on(&self) -> bool {
-        (self.frames_turning_bad.on || self.goal_reached.on)
+        (self.frames_turning_bad.on || self.goal_reached.on || self.stacks_refreshed.on)
             && self.destinations.iter().any(|destination| destination.on)
     }
 
@@ -349,14 +374,23 @@ impl CatalogWork for Alerts {
             return;
         }
         let mark = catalog_mark(&ctx);
-        if check == Check::Look && mark.is_some() && job.queue().seen == mark {
+        // Stacks finish after the last frame arrives, so their check runs
+        // at every look; the frame and goal checks only when the catalog
+        // changed.
+        let catalog_changed = !(check == Check::Look && mark.is_some() && job.queue().seen == mark);
+        if !catalog_changed && !settings.stacks_refreshed.on {
             return;
         }
+        let stack_work = stacks::StackWork::of(state, database_id);
         let memory_path = ctx.cache_dir_path.join(MEMORY_FILE);
         let before = Memory::load(&memory_path);
         let mut memory = before.clone();
         let now = unix_now();
-        let alerts = match check_catalog(&ctx, &settings, &mut memory, now) {
+        let looked = Looked {
+            catalog_changed,
+            stack_work: &stack_work,
+        };
+        let alerts = match check_catalog(&ctx, &settings, &mut memory, now, looked) {
             Ok(alerts) => alerts,
             Err(error) => {
                 tracing::warn!(db = %database_id, %error, "Alerts check could not read the catalog");
@@ -470,6 +504,8 @@ pub(crate) enum AlertKey {
     BadFrames(String),
     /// A target's goal.
     Goal(i32),
+    /// The targets a stacks-refreshed message announced.
+    Stacks(Vec<i32>),
     Test,
 }
 
@@ -550,6 +586,9 @@ struct Memory {
     /// The last bad-frames alert of each target and filter.
     #[serde(default)]
     bad: BTreeMap<String, BadAlert>,
+    /// The stacks of each target, as last announced and as last seen.
+    #[serde(default)]
+    stacks: stacks::StacksMemory,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -575,6 +614,7 @@ impl Memory {
             AlertKey::Goal(target_id) => {
                 self.complete.remove(target_id);
             }
+            AlertKey::Stacks(targets) => self.stacks.forget(targets, &before.stacks),
             AlertKey::Test => {}
         }
     }
@@ -615,27 +655,49 @@ fn rfc3339(unix: i64) -> String {
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// What a check knows beyond the catalog.
+#[derive(Clone, Copy)]
+struct Looked<'a> {
+    /// Whether frames, grades or plans changed since the last check.
+    catalog_changed: bool,
+    /// The stack work queued or running for the database.
+    stack_work: &'a stacks::StackWork,
+}
+
 /// Check one database and update `memory`. Returns the alerts to send.
 fn check_catalog(
     ctx: &DatabaseContext,
     settings: &AlertSettings,
     memory: &mut Memory,
     now: i64,
+    looked: Looked<'_>,
 ) -> anyhow::Result<Vec<Alert>> {
     let conn = open_read_only(ctx)?;
     let mut alerts = Vec::new();
-    if settings.frames_turning_bad.on {
-        alerts.extend(check_frames(ctx, &conn, settings, memory, now)?);
-    } else {
+    if !settings.frames_turning_bad.on {
         memory.bad.clear();
+    } else if looked.catalog_changed {
+        alerts.extend(check_frames(ctx, &conn, settings, memory, now)?);
     }
-    if settings.goal_reached.on {
-        let targets = target_goals(&conn)?;
-        alerts.extend(check_goals(ctx, settings, &targets, memory, now));
-    } else {
+    if !settings.goal_reached.on {
         // Turning the alert on again starts a new baseline.
         memory.goals_checked_at = None;
         memory.complete.clear();
+    } else if looked.catalog_changed {
+        let targets = target_goals(&conn)?;
+        alerts.extend(check_goals(ctx, settings, &targets, memory, now));
+    }
+    if settings.stacks_refreshed.on {
+        alerts.extend(stacks::check(
+            ctx,
+            &conn,
+            settings,
+            &mut memory.stacks,
+            now,
+            looked.stack_work,
+        )?);
+    } else {
+        memory.stacks = stacks::StacksMemory::default();
     }
     Ok(alerts)
 }

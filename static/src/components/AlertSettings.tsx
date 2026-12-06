@@ -6,6 +6,7 @@ import type {
   AlertDestination,
   AlertDestinationKind,
   AlertSettings as Settings,
+  AlertStacksMessages,
 } from '../api/alertTypes';
 import UnsavedMark from './UnsavedMark';
 import './AlertSettings.css';
@@ -127,7 +128,8 @@ export default function AlertSettings() {
       ),
     }));
   };
-  const anyAlert = settings.frames_turning_bad.on || settings.goal_reached.on;
+  const anyAlert =
+    settings.frames_turning_bad.on || settings.goal_reached.on || settings.stacks_refreshed.on;
   const anyDestination = settings.destinations.some((destination) => destination.on);
   const address = settings.server_address?.trim() || null;
 
@@ -137,8 +139,8 @@ export default function AlertSettings() {
       <h3>Alerts</h3>
       <p className="review-preferences-note">
         PSF Guard sends a short message to your phone or a chat when something during the night
-        needs you. It checks each database after frames arrive, after the quality analysis, and
-        every five minutes while an alert is on.
+        needs you, or when the night’s stacks are ready. It checks each database after frames
+        arrive, after the quality analysis, and every five minutes while an alert is on.
       </p>
       {!can_save && (
         <p className="muted" role="status">
@@ -222,6 +224,55 @@ export default function AlertSettings() {
               nothing.
             </small>
           </span>
+        </label>
+        <label className="review-preference">
+          <input
+            type="checkbox"
+            checked={settings.stacks_refreshed.on}
+            onChange={(event) =>
+              edit((current) => ({
+                ...current,
+                stacks_refreshed: { ...current.stacks_refreshed, on: event.target.checked },
+              }))
+            }
+          />
+          <span>
+            Stacks refreshed
+            <small>
+              Send a message when a night’s frames have been stacked: no stack build is queued or
+              running for the project, and no frame has arrived for 90 minutes. The message
+              lists each filter’s integration time and what the night added. A target sends at
+              most once every 12 hours. Turn on Automatically refresh stack previews under
+              Stacking › Stack previews to stack each night’s frames.
+            </small>
+          </span>
+        </label>
+        <label className="review-preference alert-frames">
+          <span>
+            Stacks messages
+            <small>
+              One message per target includes the target’s picture on Chatstronomy. One summary
+              per database lists every target and waits until no project of the database is
+              stacking.
+            </small>
+          </span>
+          <select
+            value={settings.stacks_refreshed.send}
+            disabled={!settings.stacks_refreshed.on}
+            aria-label="Stacks messages"
+            onChange={(event) =>
+              edit((current) => ({
+                ...current,
+                stacks_refreshed: {
+                  ...current.stacks_refreshed,
+                  send: event.target.value as AlertStacksMessages,
+                },
+              }))
+            }
+          >
+            <option value="each_target">One per target</option>
+            <option value="summary">One summary per database</option>
+          </select>
         </label>
       </fieldset>
 

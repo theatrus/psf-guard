@@ -20,6 +20,7 @@ const off: Settings = {
   destinations: [],
   frames_turning_bad: { on: false, frames: 3 },
   goal_reached: { on: false },
+  stacks_refreshed: { on: false, send: 'each_target' },
   server_address: null,
 };
 
@@ -54,6 +55,10 @@ describe('AlertSettings', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Bad frames in a row' }), {
       target: { value: '4' },
     });
+    const stacksMessages = screen.getByRole('combobox', { name: 'Stacks messages' });
+    expect(stacksMessages).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Stacks refreshed/ }));
+    fireEvent.change(stacksMessages, { target: { value: 'summary' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add destination' }));
     const destination = screen.getByRole('region', { name: 'ntfy destination' });
     fireEvent.change(within(destination).getByRole('textbox', { name: 'Name' }), {
@@ -70,6 +75,7 @@ describe('AlertSettings', () => {
     await waitFor(() => expect(saved).not.toBeNull());
     expect(saved!.frames_turning_bad).toEqual({ on: true, frames: 4 });
     expect(saved!.goal_reached).toEqual({ on: false });
+    expect(saved!.stacks_refreshed).toEqual({ on: true, send: 'summary' });
     expect(saved!.server_address).toBe('https://guard.example.net');
     expect(saved!.destinations).toEqual([
       expect.objectContaining({

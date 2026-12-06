@@ -3,6 +3,9 @@
 
 export type AlertDestinationKind = 'ntfy' | 'discord' | 'slack' | 'webhook' | 'chatstronomy';
 
+/** How stacks-refreshed messages are grouped. */
+export type AlertStacksMessages = 'each_target' | 'summary';
+
 export interface AlertDestination {
   id: string;
   name: string;
@@ -17,6 +20,7 @@ export interface AlertSettings {
   destinations: AlertDestination[];
   frames_turning_bad: { on: boolean; frames: number };
   goal_reached: { on: boolean };
+  stacks_refreshed: { on: boolean; send: AlertStacksMessages };
   /** The address a phone reaches the server at; messages link to it. */
   server_address?: string | null;
 }

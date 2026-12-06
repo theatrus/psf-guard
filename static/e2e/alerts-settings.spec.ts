@@ -14,7 +14,7 @@ test.beforeEach(async ({ request }) => {
 test.afterEach(async ({ request }) => {
   // Alerts are server-wide: leave them off for the next spec.
   await request.put('/api/settings/alerts', {
-    data: { destinations: [], frames_turning_bad: { on: false, frames: 3 }, goal_reached: { on: false } },
+    data: { destinations: [], frames_turning_bad: { on: false, frames: 3 }, goal_reached: { on: false }, stacks_refreshed: { on: false, send: 'each_target' } },
   });
 });
 

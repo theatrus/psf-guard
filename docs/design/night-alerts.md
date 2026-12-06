@@ -2,7 +2,8 @@
 
 PSF Guard sends a short message to a phone or a chat when something during
 the night needs a person: the frames of a target turn bad, or a target
-reaches its goal. Every alert is off until someone turns it on. The user
+reaches its goal. It can also report when a night's frames have been
+stacked. Every alert is off until someone turns it on. The user
 guide is [Alerts](../ALERTS.md).
 
 ## What a person gets
@@ -15,6 +16,9 @@ guide is [Alerts](../ALERTS.md).
 - **Goal reached.** Every exposure plan of a target has as many accepted
   frames as it asks for. The message gives the target, its project and each
   plan's count.
+- **Stacks refreshed.** A night's frames have been stacked. The message
+  gives each filter's integration time and what the night added, for one
+  target or as a summary of the database.
 - **A test message**, from the Settings page, to check that a destination
   works.
 
@@ -98,6 +102,40 @@ that drops below its goal (a plan raised, frames rejected) and is completed
 again alerts again. Memory older than a day, such as after a server was
 stopped, starts a new baseline, and turning the alert off forgets it.
 
+### Stacks refreshed
+
+`alerts::stacks` reads what automatic refresh already wrote: each project's
+`latest-project-N.json` stack index (`stack_preview::finished_target_stacks`).
+It sums the `total_exposure_seconds` of each target's Ready channels by
+filter, and leaves mosaics out. Nothing is stacked or rendered for the alert.
+
+Stacks finish after the last frame arrives, so this check runs at every
+five-minute look, even when the catalog did not change. It reads only the
+indexes written since the last look, by file time, so a look reads nothing
+on a night without stacking.
+
+The memory keeps, for each target, the integration time of each filter as
+last announced and as last read. A target whose stacks grew waits until it
+is settled:
+
+- **One per target**: no refresh is scheduled for its project or the whole
+  database (`AutomaticStackRefresh::scheduled`), no stack job of the project
+  is queued or running (`StackPreviewManager::active`), and the target's
+  newest frame is at least 90 minutes old.
+- **One summary per database**: the same for every project, and the
+  database's newest frame is at least 90 minutes old.
+
+A target, or the summary, is announced at most once in 12 hours. The first
+check records every target's stacks without sending anything. Growth from
+frames captured more than 36 hours ago, such as an import, is recorded
+without a message, and so is a shrink.
+
+A message to Chatstronomy carries a picture: the target's newest finished
+color preview (`color::target_color_picture`), or else the card preview of
+its filter with the most integration time. A summary uses the target that
+gained the most, and carries a profile only when every target in it shares
+one.
+
 ## Settings and stored state
 
 The settings are one block in the database registry, `alerts`, beside the
@@ -111,6 +149,7 @@ export and storage settings:
   ],
   "frames_turning_bad": {"on": true, "frames": 3},
   "goal_reached": {"on": false},
+  "stacks_refreshed": {"on": true, "send": "each_target"},
   "server_address": "https://guard.example.net"
 }
 ```

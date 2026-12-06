@@ -20,6 +20,7 @@ fn settings() -> AlertSettings {
             frames: 3,
         },
         goal_reached: GoalReached { on: true },
+        stacks_refreshed: StacksRefreshed::default(),
         server_address: Some("https://guard.example.net/".into()),
     }
 }
@@ -268,7 +269,11 @@ impl Catalog {
     fn check(&self, memory: &mut Memory, now: i64) -> Vec<Alert> {
         let mut settings = settings().checked().unwrap();
         settings.goal_reached.on = false;
-        check_catalog(&self.ctx, &settings, memory, now).unwrap()
+        let looked = Looked {
+            catalog_changed: true,
+            stack_work: &stacks::StackWork::default(),
+        };
+        check_catalog(&self.ctx, &settings, memory, now, looked).unwrap()
     }
 }
 
@@ -497,6 +502,7 @@ fn memory_survives_a_restart() {
         )]
         .into_iter()
         .collect(),
+        stacks: stacks::StacksMemory::default(),
     };
     memory.save(&path).unwrap();
     assert_eq!(Memory::load(&path), memory);

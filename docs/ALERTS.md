@@ -8,6 +8,8 @@ image:
   lost.
 - **Goal reached**: every exposure plan of a target has the accepted frames
   it asks for.
+- **Stacks refreshed**: a night's frames have been stacked. The message lists
+  each filter's integration time and what the night added.
 
 Every alert is off until you turn it on. Only an editor can see or change the
 alerts settings.
@@ -15,10 +17,13 @@ alerts settings.
 ## Set up alerts
 
 1. Open **Settings → Exports & integrations → Alerts**.
-2. Under **Alerts**, turn on **Frames turning bad**, **Goal reached**, or
-   both. For **Frames turning bad**, set **Bad frames in a row**: how many of
-   the newest frames must fail before PSF Guard sends a message. The default
-   is 3; you can choose 2 to 20.
+2. Under **Alerts**, turn on the alerts you want:
+   - **Frames turning bad**. Set **Bad frames in a row**: how many of the
+     newest frames must fail before PSF Guard sends a message. The default
+     is 3; you can choose 2 to 20.
+   - **Goal reached**.
+   - **Stacks refreshed**. Choose **Stacks messages**: **One per target** or
+     **One summary per database**.
 3. Under **Destinations**, click **Add destination**. Choose a **Service**,
    enter its **Address**, and give the destination a **Name**.
 4. Click **Send test**. The result appears beside the button: **Test message
@@ -159,6 +164,37 @@ their goal already and sends nothing for them. It also starts over after a
 day without a check, such as a server that was stopped, so it does not
 announce every target completed meanwhile.
 
+### Stacks refreshed
+
+This alert reports stacks that PSF Guard has already built. To stack each
+night's frames without opening the project, turn on **Automatically refresh
+stack previews** under **Settings → Stacking → Stack previews** (see
+[Automatic refresh](STACKING_PREVIEWS.md#automatic-refresh)).
+
+Automatic refresh stacks frames in batches while they arrive. PSF Guard waits
+until the night's stacking is done before it sends a message:
+
+- **One per target** sends when no stack build is queued or running for the
+  target's project and no frame of the target has been captured for 90
+  minutes. The message gives the integration time the target gained, its
+  total, and each filter's time, such as "Ha 3h 20m (+1h 20m), OIII 50m".
+  It links to the target's stacks. On Chatstronomy it shows the target's
+  color preview, or else the stack of the filter with the most integration
+  time.
+- **One summary per database** sends when no project of the database is
+  stacking and no frame has been captured for 90 minutes. It lists every
+  target whose stacks grew, the largest gain first, and links to that
+  target's stacks. On Chatstronomy it shows that target's picture.
+
+A target, or a database's summary, sends at most once every 12 hours. When a
+night pauses for clouds and carries on, the second part is reported the next
+day.
+
+When you turn the alert on, PSF Guard records the stacks that exist and sends
+nothing for them. Stacks that grow only from frames captured more than 36
+hours ago, such as an imported night, send nothing either. Stacks that shrink,
+for example when you reject frames, send nothing.
+
 ## Troubleshooting
 
 - **No messages arrive.** Click **Send test**. When the test is not sent,
@@ -172,6 +208,10 @@ announce every target completed meanwhile.
 - **Not sent: the Hub found no channel for this alert.** Attach PSF Guard
   to the server where the telescope posts, or pick a channel for PSF Guard
   under **Discord delivery** on the Hub.
+- **No stacks-refreshed message after a night.** Check that **Automatically
+  refresh stack previews** is on and that the project has stack previews. The
+  message waits until no frame has arrived for 90 minutes and no stack build
+  is queued or running for the project.
 - **The server cannot save alerts settings.** The Alerts page shows this for
   a server started without a registry file. Start it with one
   (`--registry`), as the desktop app does.
