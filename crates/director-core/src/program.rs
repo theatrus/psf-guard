@@ -56,6 +56,14 @@ impl TrackPoint {
 }
 
 impl Target {
+    /// Interpolation may clamp for display, but never admit a partial track.
+    pub(crate) fn covers(&self, start: u64, end: u64) -> bool {
+        self.track.as_ref().is_none_or(|points| {
+            points.first().is_some_and(|p| p.at_ms <= start)
+                && points.last().is_some_and(|p| p.at_ms >= end)
+        })
+    }
+
     /// The target's ICRS position in degrees.
     pub fn position(&self) -> crate::visibility::IcrsPosition {
         crate::visibility::IcrsPosition {
@@ -302,6 +310,12 @@ impl BoundProgram {
         let mut targets = BTreeMap::new();
         for (index, target) in program.targets.iter().enumerate() {
             validate_target(target)?;
+            if !target.covers(
+                program.assignment.valid_from_ms,
+                program.assignment.expires_at_ms,
+            ) {
+                return Err(Error::InvalidTarget);
+            }
             if targets.insert(&target.id, index).is_some() {
                 return Err(Error::InvalidTarget);
             }
