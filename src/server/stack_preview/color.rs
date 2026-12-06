@@ -6477,6 +6477,23 @@ pub(super) fn latest_color_rc_astro_ids(stack_root: &FsPath) -> Vec<String> {
     .collect()
 }
 
+/// The card preview of a target's newest finished color preview, when it has
+/// one on disk.
+pub(crate) fn target_color_picture(
+    ctx: &crate::server::database_context::DatabaseContext,
+    project_id: i32,
+    target_id: i32,
+) -> Option<PathBuf> {
+    load_latest_colors(ctx, project_id)
+        .ok()?
+        .jobs
+        .into_iter()
+        .filter(|job| job.target_id == target_id && job.state == StackJobState::Completed)
+        .max_by_key(|job| job.created_unix_seconds)
+        .map(|job| color_preview_path(&ctx.stack_root, &job.job_id))
+        .filter(|path| path.is_file())
+}
+
 fn latest_color_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
     crate::server::storage::stack_folder(stack_root, crate::server::storage::stack_kind::COLOR)
         .join(format!("latest-project-{project_id}.json"))

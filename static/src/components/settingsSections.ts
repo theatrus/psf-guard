@@ -5,7 +5,7 @@ export type SettingsSection =
   | 'calibration' | 'stacking' | 'processing-tools'
   | 'performance' | 'gpu' | 'workers'
   | 'storage' | 'backups' | 'catalogs' | 'sky-maps'
-  | 'exports' | 'pixinsight' | 'astrobin'
+  | 'exports' | 'pixinsight' | 'astrobin' | 'alerts'
   | 'review' | 'server' | 'users' | 'agents';
 
 export interface SettingsPage {
@@ -49,6 +49,7 @@ const GROUPS: readonly SettingsGroup[] = [
     { id: 'exports', label: 'Export defaults' },
     { id: 'pixinsight', label: 'PixInsight' },
     { id: 'astrobin', label: 'AstroBin' },
+    { id: 'alerts', label: 'Alerts' },
   ] },
   { id: 'review', label: 'Review', pages: [
     { id: 'review', label: 'Grading & display' },

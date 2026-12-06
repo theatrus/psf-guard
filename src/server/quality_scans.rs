@@ -143,6 +143,8 @@ impl CatalogWork for QualityScans {
                     &ctx.id,
                     crate::server::stack_preview::automatic::RefreshReason::Arrival,
                 );
+                // New measurements can turn frames bad: check the alerts.
+                crate::server::alerts::note_change(state, &ctx.id);
                 tracing::info!("📐 Database quality work finished for db={}", ctx.id);
             }
         }
