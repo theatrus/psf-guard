@@ -262,7 +262,16 @@ impl Studio {
         let requests: Vec<Request> = control.incoming.try_iter().collect();
         let asked = !requests.is_empty();
         for request in requests {
+            // What a person changed before the request is their edit, and
+            // what the request changes is the program's.
+            self.note_edit();
+            let before = self.history_counts();
+            self.editing = super::history::Maker::Mcp;
             let answer = self.handle(&request.method, &request.params, &request.reply);
+            self.note_edit();
+            self.editing = super::history::Maker::Person;
+            let done = !matches!(answer, Some(Err(_)));
+            self.note_mcp_request(&request.method, done, before);
             if let Some(answer) = answer {
                 let _ = request.reply.send(answer);
             }
@@ -703,6 +712,41 @@ impl Studio {
                 (Err(error), _) => Err(error),
                 (_, None) => Err("`name` is needed".to_string()),
             },
+            // Scrolls the tree's rows to their end, where History is, or
+            // back to their start.
+            "scroll_tree" => match params["to"].as_str() {
+                Some("end") => {
+                    self.tree_scroll.scroll_to_bottom();
+                    Ok(json!({ "to": "end" }))
+                }
+                Some("start") => {
+                    self.tree_scroll.set_offset(gpui::Point::default());
+                    Ok(json!({ "to": "start" }))
+                }
+                _ => Err("`to` is \"start\" or \"end\"".to_string()),
+            },
+            // The edits made through this socket that the window lists
+            // over the canvas, the latest first, and every edit in History
+            // with who made it. `shown` shows or hides the list.
+            "mcp_edits" => {
+                if let Some(shown) = params["shown"].as_bool() {
+                    self.mcp_feed.show(shown);
+                }
+                let (done, undone) = self.history.rows();
+                let row = |(words, by): &super::history::EditRow, undone: bool| {
+                    json!({ "words": words, "by": by, "undone": undone })
+                };
+                Ok(json!({
+                    "shown": self.mcp_feed.shown(),
+                    "arrived": self.mcp_feed.arrived(),
+                    "edits": self.mcp_feed.edits().collect::<Vec<_>>(),
+                    "history": done
+                        .iter()
+                        .map(|edit| row(edit, false))
+                        .chain(undone.iter().map(|edit| row(edit, true)))
+                        .collect::<Vec<_>>(),
+                }))
+            }
             "undo" | "redo" => {
                 if method == "undo" {
                     self.undo();

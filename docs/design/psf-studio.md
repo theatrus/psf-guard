@@ -213,8 +213,21 @@ with the role `history`; opening a revision that has one puts it beside
 the document before the picture opens, in place of this computer's. A
 history that cannot be sent or fetched does not hold up the save or the
 open. Named snapshots were built on 2026-12-04 (see
-[Keep a snapshot](../../studio/README.md#keep-a-snapshot)). Who made each
-edit is not built.
+[Keep a snapshot](../../studio/README.md#keep-a-snapshot)).
+
+**Who made each edit (2026-12-06).** Each edit records its maker, a person
+or the MCP server, and the history file keeps it as `by` (absent for a
+person, so a file from before reads as a person's edits). While Studio
+answers a request from the control socket, edits are recorded as the MCP
+server's; what a person changed before the request is recorded first, as
+theirs. An edit that a request starts and Studio finishes later, such as a
+file layer still being read, is recorded as a person's. The History panel
+marks an MCP edit **MCP**. A list over the canvas shows the MCP server's
+edits as they arrive, with the actions that are not edits (Undo, Redo,
+snapshots, tool runs, export); a person hides it, and the next edit shows
+it again (`studio/app/src/mcp_feed.rs`). The control socket's `mcp_edits`
+returns the list and History with each edit's maker, and `scroll_tree`
+scrolls the tree to History.
 
 ### Painted masks and manual tweaks
 
@@ -6641,13 +6654,11 @@ Built since 2026-11-27, with where each is described:
   single hot pixel left out.
 - ONNX Runtime inside PSF Studio.app on Apple silicon, so the notarized
   app can load the Seiza noise and sharpen models.
+- Who made each edit: History marks the MCP server's edits, and a list over
+  the canvas shows them as they arrive.
 
 Open, checked on 2026-12-06:
 
-- [ ] **Who made each edit.** History does not record whether a person or
-  an MCP client made an edit, and the window does not show MCP edits as
-  they arrive. Planned: a temporary panel that lists MCP edits, which a
-  person can review and hide, and a mark on each History entry.
 - [ ] **HDR and wide gamut on Windows and Linux.** The canvas there shows
   SDR sRGB. HDR export works on every platform. macOS shows P3 and HDR.
 - [ ] **PSD/PSB export.** Not started; see

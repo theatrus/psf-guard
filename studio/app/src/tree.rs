@@ -14,6 +14,7 @@
 //! that order, and [`Studio::tree`] draws them from it. Setup is not part
 //! of that order: its row is fixed at the foot of the pane.
 
+use super::history::Maker;
 use super::panes::{
     counted, is_drawn, mask_words, swatch, CONTROL, KIND_ADJUSTMENT, KIND_GROUP, KIND_LINEAR,
     KIND_STRETCHED, KIND_TOOL, PANE, QUIET, SELECTED, TEXT,
@@ -2298,6 +2299,7 @@ impl Studio {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.tree_scroll)
             .flex()
             .flex_col()
             .gap_1()
@@ -2356,14 +2358,14 @@ impl Studio {
     /// the document as opened, each edit done, and the edits undone, which
     /// are dimmed. Clicking one goes to the document after it.
     fn history_rows(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let (done, undone) = self.history.words();
+        let (done, undone) = self.history.rows();
         let current = done.len();
-        let rows = std::iter::once("Opened")
+        let rows = std::iter::once(("Opened", Maker::Person))
             .chain(done)
             .chain(undone)
-            .map(str::to_string)
+            .map(|(words, by)| (words.to_string(), by))
             .enumerate()
-            .map(|(position, words)| {
+            .map(|(position, (words, by))| {
                 div()
                     .id(("history", position))
                     .px_2()
@@ -2371,9 +2373,18 @@ impl Studio {
                     .rounded_sm()
                     .text_xs()
                     .cursor_pointer()
+                    .flex()
+                    .justify_between()
+                    .gap_2()
                     .when(position == current, |row| row.bg(rgb(SELECTED)))
                     .text_color(rgb(if position > current { QUIET } else { TEXT }))
-                    .child(words)
+                    .when(by == Maker::Mcp, |row| {
+                        row.aria_label(format!("{words}, made through the MCP server"))
+                    })
+                    .child(div().min_w_0().child(words))
+                    .when(by == Maker::Mcp, |row| {
+                        row.child(div().flex_none().text_color(rgb(QUIET)).child("MCP"))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.go_to_history(position);
                         cx.notify();
@@ -2385,8 +2396,25 @@ impl Studio {
             .flex_col()
             .gap_0p5()
             .children(rows)
+            .when(self.mcp_feed.hidden_with_edits(), |history| {
+                history.child(
+                    div()
+                        .id("mcp-feed-show")
+                        .px_2()
+                        .py_0p5()
+                        .text_xs()
+                        .text_color(rgb(QUIET))
+                        .cursor_pointer()
+                        .role(gpui::Role::Button)
+                        .child("Show MCP edits")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.mcp_feed.show(true);
+                            cx.notify();
+                        })),
+                )
+            })
             .children(Self::help(
-                "Click an edit to see the picture after it. The edits after it stay, dimmed, until you make a new one.",
+                "Click an edit to see the picture after it. The edits after it stay, dimmed, until you make a new one. MCP marks an edit a program made through PSF Studio's MCP server.",
             ))
     }
 }

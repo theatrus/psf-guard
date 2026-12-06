@@ -6,6 +6,10 @@
 
 ## Changes
 
+- PSF Studio shows the edits an assistant makes through the MCP server in a
+  list over the canvas as they arrive, and **History** marks each of them
+  **MCP**, so you can tell them from your own. Click **Hide** to close the
+  list; **Show MCP edits** under **History** opens it again.
 - PSF Studio measures the brightest highlights at full resolution for layered
   HDR stretches. Bright stars and comet nuclei keep their detail even when
   the surrounding glow compresses differently. Studio reuses the measurement
