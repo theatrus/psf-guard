@@ -14,9 +14,9 @@ use crate::image_steps::Accepts;
 use crate::studio::MathField;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, flow_operations, hue_of, input_steps, layer_name, level_for_zoom,
-    own_step_for_channel, stack_label, BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord,
-    MaskShape, Row, SharedMask, StageKind, StepKind, StepRecord,
+    flow_operations, hue_of, input_steps, layer_name, level_for_zoom, own_step_for_channel,
+    BlendMode, CropRecord, LayerRecord, LayerSource, MaskRecord, MaskShape, Row, SharedMask,
+    StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use uuid::Uuid;
@@ -192,7 +192,7 @@ impl Studio {
             .map(|(index, channel)| {
                 let on = channel == *band;
                 Self::pick(
-                    channel_label(&channel),
+                    self.document.input_label(&channel),
                     ("layer-input", index),
                     on,
                     cx,
@@ -1035,7 +1035,7 @@ impl Studio {
                     Self::help(format!("Click the expression to edit it. {help}"))
                 }));
         };
-        let label = |input: &str| channel_label(input);
+        let label = |input: &str| self.document.input_label(input);
         let offered = edit.completions(&inputs, &label);
         let chosen = edit.chosen.min(offered.len().saturating_sub(1));
         let mut editing = div()
@@ -1055,10 +1055,19 @@ impl Studio {
             editing.on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                 let keystroke = &event.keystroke;
                 let inputs = this.document.channels();
+                let labels: Vec<String> = inputs
+                    .iter()
+                    .map(|input| this.document.input_label(input))
+                    .collect();
                 let Some(edit) = this.mask_math.as_mut() else {
                     return;
                 };
-                let label = |input: &str| channel_label(input);
+                let label = |input: &str| {
+                    inputs
+                        .iter()
+                        .position(|known| known == input)
+                        .map_or_else(|| input.to_string(), |at| labels[at].clone())
+                };
                 let offered = edit.completions(&inputs, &label);
                 let command = keystroke.modifiers.secondary(cx);
                 let shift = keystroke.modifiers.shift;
@@ -1321,7 +1330,7 @@ impl Studio {
                 let on = chosen.contains(&channel);
                 let chosen = chosen.clone();
                 Self::act(
-                    channel_label(&channel),
+                    self.document.input_label(&channel),
                     ("mask-input", index),
                     on,
                     cx,
@@ -2249,7 +2258,7 @@ impl Studio {
             | Row::InputStack(channel)
             | Row::InputStep { channel, .. }
             | Row::InputGroup { first: channel, .. } => {
-                format!("the {} input only", channel_label(channel))
+                format!("the {} input only", self.document.input_label(channel))
             }
             Row::Layer(layer) | Row::LayerStep { layer, .. } | Row::LayerMask(layer) => {
                 match self.layer(*layer) {

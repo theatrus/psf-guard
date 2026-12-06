@@ -21,9 +21,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    channel_label, color_from_hue, flow_operations, hue_of, layer_name, panes, stack_label,
-    LayerRecord, LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind,
-    StepRecord, Stroke, StrokeMode,
+    color_from_hue, flow_operations, hue_of, layer_name, panes, LayerRecord, LayerSource,
+    MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -1563,14 +1562,17 @@ impl Studio {
                 .to_string()
         };
         match &self.selected {
-            Row::Input(channel) => (channel_label(channel), "input, after its steps".to_string()),
+            Row::Input(channel) => (
+                self.document.input_label(channel),
+                "input, after its steps".to_string(),
+            ),
             Row::InputGroup { .. } => (
                 self.selected.name(&self.document).unwrap_or_default(),
                 format!("group · {} shown", self.selected.words(&self.document)),
             ),
             Row::InputStack(channel) => (
-                stack_label(channel),
-                format!("{}, before any step", channel_label(channel)),
+                self.document.input_stack_label(channel),
+                format!("{}, before any step", self.document.input_label(channel)),
             ),
             Row::InputStep { channel, step } => {
                 let found = self.document.step(*step).map(|(_, step)| step);
@@ -1580,7 +1582,7 @@ impl Studio {
                 } else if shared {
                     "every input".to_string()
                 } else {
-                    format!("{} only", channel_label(channel))
+                    format!("{} only", self.document.input_label(channel))
                 };
                 (step_name(step), of)
             }
@@ -1897,7 +1899,7 @@ impl Studio {
                         let mut names: Vec<String> = self
                             .inputs_to_run()
                             .iter()
-                            .map(|input| channel_label(input))
+                            .map(|input| self.document.input_label(input))
                             .collect();
                         names.extend(self.late_to_run().into_iter().map(|step| step.words));
                         names

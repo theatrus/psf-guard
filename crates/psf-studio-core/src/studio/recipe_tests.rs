@@ -666,3 +666,84 @@ fn the_stars_over_a_comet_are_masked_along_its_paths() {
     // A group with a mask keeps it.
     assert!(!document.mask_comet_paths(&marks));
 }
+
+/// A comet's stacks read as the comet's: "R comet", where a further set of
+/// stacks reads with its number, "R 2". The stars and the line taken out
+/// of a stack read with the stack's name, and so do the comet recipe's
+/// layers.
+#[test]
+fn a_comet_s_stacks_are_named_for_the_comet() {
+    let picture = comet_document();
+    assert_eq!(picture.input_label("red"), "R");
+    assert_eq!(picture.input_label("red.2"), "R comet");
+    assert_eq!(picture.input_label("red.2@stars"), "R comet stars");
+    assert_eq!(
+        picture.input_stack_label("red.2@stars"),
+        "Stars from R comet"
+    );
+    assert_eq!(picture.input_stack_label("red.2"), "Stack");
+    let names: Vec<&str> = picture
+        .layers()
+        .iter()
+        .filter(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "red.2"))
+        .map(|layer| layer.name.as_str())
+        .collect();
+    assert_eq!(names, ["R comet as red"]);
+    // A further set that is no comet's keeps its number.
+    let mut sets = document(&["red", "green", "blue"]);
+    assert!(sets.add_numbered_input("red.2"));
+    assert_eq!(sets.input_label("red.2"), "R 2");
+    assert_eq!(channel_label("red.2"), "R 2");
+}
+
+/// A person can name a stack: every place that shows the input shows the
+/// name, the stars taken out of it read with it, and the layers named for
+/// it follow, but a layer a person named keeps its name. An empty name
+/// gives back the default. Only the picture's stacks can be named, and
+/// the name is saved with the picture.
+#[test]
+fn a_stack_can_be_named() {
+    let mut picture = comet_document();
+    let layer_of = |document: &Document, band: &str| {
+        document
+            .layers()
+            .iter()
+            .find(
+                |layer| matches!(&layer.source, LayerSource::Band { band: shown } if shown == band),
+            )
+            .map(|layer| (layer.id, layer.name.clone()))
+            .unwrap()
+    };
+    let (green, _) = layer_of(&picture, "green.2");
+    picture.layer_mut(green).unwrap().name = "My green".to_string();
+
+    assert!(picture.rename_input("red.2", "  Lemmon red\n"));
+    assert!(picture.rename_input("green.2", "Lemmon green"));
+    assert_eq!(picture.input_label("red.2"), "Lemmon red");
+    assert_eq!(picture.input_name("red.2"), Some("Lemmon red"));
+    assert_eq!(picture.input_label("red.2@stars"), "Lemmon red stars");
+    assert_eq!(layer_of(&picture, "red.2").1, "Lemmon red as red");
+    assert_eq!(layer_of(&picture, "green.2").1, "My green");
+    assert_eq!(
+        Row::Input("red.2".to_string()).name(&picture).as_deref(),
+        Some("Lemmon red")
+    );
+
+    let reopened = Document::from_json(&picture.to_json()).unwrap();
+    assert_eq!(reopened.input_label("red.2"), "Lemmon red");
+    assert!(crate::studio::describe_edit(&comet_document(), &reopened)
+        .contains("Renamed the input R comet to Lemmon red"));
+
+    assert!(picture.rename_input("red.2", ""));
+    assert_eq!(picture.input_label("red.2"), "R comet");
+    assert_eq!(picture.input_name("red.2"), None);
+    assert_eq!(layer_of(&picture, "red.2").1, "R comet as red");
+    // The default name, typed, is no name of its own.
+    assert!(picture.rename_input("blue.2", "B comet"));
+    assert_eq!(picture.input_name("blue.2"), None);
+
+    assert!(!picture.rename_input("red.2@stars", "Trails"));
+    assert!(!picture.rename_input("ha", "Hydrogen"));
+    // Green keeps its name, which the picture saves.
+    assert!(picture.to_json().contains("\"input_names\""));
+}

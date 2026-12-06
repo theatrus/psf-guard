@@ -4,6 +4,7 @@ use super::{
 };
 use crate::image_steps::{Accepts, Domain};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -907,6 +908,11 @@ pub struct Document {
     /// same frames, and the comet recipe shows it under their stars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comet_set: Option<u32>,
+    /// The names a person gave the picture's stacks, by input, such as
+    /// "R comet" for `red.2`. A stack with no name here reads as
+    /// [`super::input_label`] names it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    input_names: BTreeMap<String, String>,
     /// What part of the image the picture keeps.
     #[serde(default, skip_serializing_if = "CropRecord::is_automatic")]
     pub crop: CropRecord,
@@ -1042,6 +1048,7 @@ impl Document {
             palette: None,
             recipe: None,
             comet_set: None,
+            input_names: BTreeMap::new(),
             crop: CropRecord::Automatic,
             headroom: None,
             hdr_knee: None,
@@ -1514,6 +1521,102 @@ impl Document {
             }
         }
         false
+    }
+
+    /// An input's name as a person reads it: the name a person gave its
+    /// stack ([`Self::rename_input`]), else as [`super::input_label`] names
+    /// it in this picture, such as "R comet" for the comet set's red. The
+    /// stars or line a tool took out of a stack read with the stack's name:
+    /// "R comet stars".
+    pub fn input_label(&self, input: &str) -> String {
+        use super::InputName;
+        if let Some(stack) = input.stars_of() {
+            return format!("{} stars", self.input_label(stack));
+        }
+        if let Some(stack) = input.line_of() {
+            return format!("{} line", self.input_label(stack));
+        }
+        self.input_names
+            .get(input)
+            .cloned()
+            .unwrap_or_else(|| super::input_label(input, self.comet_set))
+    }
+
+    /// The name of the bottom row of an input's group in the tree, as
+    /// [`super::stack_label`] says it, with the stacks named as in
+    /// [`Self::input_label`]: "Stars from R comet".
+    pub fn input_stack_label(&self, input: &str) -> String {
+        use super::InputName;
+        if let Some(stack) = input.stars_of() {
+            return format!("Stars from {}", self.input_label(stack));
+        }
+        if let Some(stack) = input.line_of() {
+            return format!("Line from {}", self.input_label(stack));
+        }
+        "Stack".to_string()
+    }
+
+    /// The name a layer that shows `input` in `color` with `blend` gets,
+    /// as [`super::layer_name`] makes it, with the input named as in
+    /// [`Self::input_label`]: "R comet as red".
+    pub fn input_layer_name(&self, input: &str, color: [f32; 3], blend: BlendMode) -> String {
+        super::layer_name_of(&self.input_label(input), color, blend)
+    }
+
+    /// The name a person gave the stack `input`, if any.
+    pub fn input_name(&self, input: &str) -> Option<&str> {
+        self.input_names.get(input).map(String::as_str)
+    }
+
+    /// The stacks a person has named, each with the name they gave it.
+    pub fn input_names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.input_names
+            .iter()
+            .map(|(input, name)| (input.as_str(), name.as_str()))
+    }
+
+    /// Names the picture's stack `input`, such as "R comet" for `red.2`:
+    /// every place that shows the input shows the name, and the stars or
+    /// line taken out of it read with it. An empty name gives the input
+    /// back the name [`super::input_label`] gives it. The layers that show
+    /// the input or what was taken out of it, under the name they were
+    /// given from the input, take the new one. The input's own name in the
+    /// document, such as `red.2`, stays. Returns whether `input` is one of
+    /// the picture's stacks.
+    pub fn rename_input(&mut self, input: &str, name: &str) -> bool {
+        use super::InputName;
+        if !input.is_stack() || !self.channels().iter().any(|channel| channel == input) {
+            return false;
+        }
+        let name: String = name.chars().filter(|letter| !letter.is_control()).collect();
+        let name = name.trim();
+        // The layers named for the input before, with what each shows.
+        let named: Vec<(Uuid, String)> = self
+            .layers()
+            .iter()
+            .filter_map(|layer| {
+                let LayerSource::Band { band } = &layer.source else {
+                    return None;
+                };
+                let color = layer.color?;
+                let given = self.input_layer_name(band, color, layer.blend);
+                (band.stack() == input && layer.name == given).then(|| (layer.id, band.clone()))
+            })
+            .collect();
+        if name.is_empty() || name == super::input_label(input, self.comet_set) {
+            self.input_names.remove(input);
+        } else {
+            self.input_names.insert(input.to_string(), name.to_string());
+        }
+        for (id, band) in named {
+            let label = self.input_label(&band);
+            if let Some(layer) = self.layer_mut(id)
+                && let Some(color) = layer.color
+            {
+                layer.name = super::layer_name_of(&label, color, layer.blend);
+            }
+        }
+        true
     }
 
     /// The Combine stage's layers, bottom first.

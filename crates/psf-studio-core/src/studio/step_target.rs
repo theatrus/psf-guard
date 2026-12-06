@@ -11,7 +11,6 @@
 
 use super::flow::{flow_operations as op, is_tool_step, new_tool_step_index};
 use super::input_scope::input_group_members;
-use super::palette::channel_label;
 use super::place::{input_steps, Row};
 use super::{
     adjustment_layer, can_be_own, Document, InputScope, LayerSource, StageKind, StepRecord,
@@ -225,7 +224,7 @@ impl Document {
                 .unwrap_or_default()
         };
         match target {
-            StepTarget::Input(input) => format!("{} only", channel_label(input)),
+            StepTarget::Input(input) => format!("{} only", self.input_label(input)),
             StepTarget::InputGroup(band) => {
                 // In the group's own order: R, G, B.
                 let channels = self.channels();
@@ -233,7 +232,7 @@ impl Document {
                     .unwrap_or_default()
                     .iter()
                     .filter(|member| channels.contains(member))
-                    .map(|member| channel_label(member))
+                    .map(|member| self.input_label(member))
                     .collect::<Vec<_>>()
                     .join(", ");
                 if together {

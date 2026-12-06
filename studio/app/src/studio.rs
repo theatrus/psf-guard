@@ -2034,6 +2034,10 @@ pub struct Studio {
     /// The snapshot being named in its row, and what is typed so far.
     snapshot_renaming: Option<(uuid::Uuid, String)>,
     snapshot_rename_focus: Option<gpui::FocusHandle>,
+    /// The input being named in its inspector, with the name typed so
+    /// far.
+    input_renaming: Option<(String, String)>,
+    input_rename_focus: Option<gpui::FocusHandle>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2532,6 +2536,8 @@ impl Studio {
             snapshot_deleting: None,
             snapshot_renaming: None,
             snapshot_rename_focus: None,
+            input_renaming: None,
+            input_rename_focus: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,

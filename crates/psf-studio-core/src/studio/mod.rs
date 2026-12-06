@@ -116,7 +116,8 @@ pub use junction::{open_in_editor_command, size_and_time, FileStamp, Junction, J
 pub use layer_masks::{clip_base, layer_masks, ClipPart, LayerMask, MaskParts};
 pub use palette::{
     balance_colors, band_layer, channel_label, color_from_hue, color_word, default_palette, hue_of,
-    layer_name, palettes_for, stack_label, Palette, PaletteLayer, PaletteMask, PALETTES,
+    input_label, input_stack_label, layer_name, layer_name_of, palettes_for, stack_label, Palette,
+    PaletteLayer, PaletteMask, PALETTES,
 };
 pub use pipeline::{level_for_zoom, Pipeline, PreviewChain};
 pub use place::{

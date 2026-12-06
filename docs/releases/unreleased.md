@@ -25,8 +25,14 @@
   star stacks' stars. The comet's stretch reaches its brightest head, so the
   coma keeps its gradient to the nucleus. The comet takes the colors that
   color calibration measured on the star stacks, so its sky is neutral. The
-  stars are masked along the trails the comet left in the star stacks. See
+  stars are masked along the trails the comet left in the star stacks. The
+  comet stacks are named **R comet**, **G comet** and **B comet**, apart
+  from the star stacks **R**, **G** and **B**. See
   [Process a comet](../../studio/README.md#process-a-comet).
+- **PSF Studio: rename a stack.** Select a stack's **Stack** row and click
+  its name under **Name** to give it your own name. The tree, its layers
+  and the steps that use it show the new name. See
+  [Rename a stack](../../studio/README.md#rename-a-stack).
 - **PSF Studio: bright detail above a stretch's white point.** In an HDR
   picture, star cores and other detail brighter than a stretch's white point
   keep their gradient. Before, a steep stretch drew all of it at the

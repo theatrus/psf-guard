@@ -227,7 +227,9 @@ channel needs a stack made on the stars and a stack made on the comet. See
    the comet target, and open it.
 2. PSF Studio opens the comet stacks as one more numbered set after the
    star stacks, such as `red.2`, `green.2` and `blue.2`, and places them so
-   the comet lines up with the star stacks.
+   the comet lines up with the star stacks. The tree shows them as
+   **R comet**, **G comet** and **B comet**; the star stacks are **R**,
+   **G** and **B**.
 3. A new picture starts with the **Comet over its stars** recipe: the
    comet's red, green and blue with their stars removed, under the stars
    of the star stacks. The recipe needs StarXTerminator.
@@ -235,6 +237,20 @@ channel needs a stack made on the stars and a stack made on the comet. See
 Choose another recipe in **Setup** to process the star stacks alone. A
 picture opened from files has no comet set; open the comet target from
 the server instead.
+
+The comet's stretch reaches its brightest head, so the coma keeps its
+gradient to the nucleus, and the comet's red, green and blue share one
+curve. The comet stacks take the color calibration measured on the star
+stacks, so the comet's sky is as neutral as the stars' sky.
+
+### Rename a stack
+
+To give a stack your own name, select its **Stack** row, click the name
+under **Name** in the right pane, type the new name and press Return. The
+tree, the layers that show the stack, and the steps that use it show the
+new name. To go back to the default name, click **Use the default name**,
+or clear the field and press Return. Tools, recipes and the MCP server
+still refer to the stack by its input name, such as `red.2`.
 
 ## Read the tree
 
@@ -822,7 +838,8 @@ as a rectangle in picture pixels that `studio_sample` takes;
 `studio_clear_highlights` removes one or all. `studio_snapshots` lists
 the picture's snapshots; `studio_take_snapshot`, `studio_restore_snapshot`,
 `studio_rename_snapshot` and `studio_delete_snapshot` take one, go back to
-one, name one and delete one. `studio_settings`
+one, name one and delete one. `studio_rename_input` names a stack as the
+picture shows it, or gives it back its default name. `studio_settings`
 returns the rows of Settings, `studio_install` installs one row, and
 `studio_stop_install` stops an install. `studio_add_file_layer` adds a layer
 that shows an image file. `studio_set_background_reference` gives a

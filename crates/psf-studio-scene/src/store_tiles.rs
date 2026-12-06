@@ -139,6 +139,10 @@ pub struct BandStretch {
     linked: Option<Arc<LinkedLuminance>>,
 }
 
+/// A linked group of bands, their samples together, and their luminance in
+/// the range they share when the group is red, green and blue.
+type LinkedGroup<'a> = (&'a [usize], Vec<f32>, Option<Arc<LinkedLuminance>>);
+
 /// The luminance of red, green and blue stretched together, as a layered
 /// stretch reads it.
 pub struct LinkedLuminance {
@@ -1216,7 +1220,7 @@ impl Bands {
         // Each linked group's samples together, the one analysis they share,
         // and their luminance in the range they share, for a layered
         // stretch.
-        let mut groups: Vec<(&[usize], Vec<f32>, Option<Arc<LinkedLuminance>>)> = Vec::new();
+        let mut groups: Vec<LinkedGroup> = Vec::new();
         for group in &self.linked {
             let together: Vec<f32> = group
                 .iter()

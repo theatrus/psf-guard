@@ -393,7 +393,8 @@ impl Document {
         saturation: f32,
         blend: BlendMode,
     ) -> Uuid {
-        let layer = band_layer(shows, hue, saturation, blend);
+        let mut layer = band_layer(shows, hue, saturation, blend);
+        layer.name = self.input_layer_name(shows, layer.color.unwrap_or([1.0; 3]), blend);
         let id = layer.id;
         self.insert_layer(usize::MAX, layer)
             .expect("a layer that shows an input is valid");

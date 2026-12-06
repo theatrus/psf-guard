@@ -8,7 +8,8 @@
 use super::controls::{RANGE_BRIGHTEST, STRETCHES};
 use super::flow::is_tool_step;
 use super::input_scope::input_group_members;
-use super::palette::{channel_label, stack_label};
+#[cfg(test)]
+use super::palette::stack_label;
 use super::place::{input_steps, nesting_group, Row};
 use super::InputName;
 use super::{layer_masks, Document, LayerRecord, LayerSource, MaskRecord, StepRecord};
@@ -55,16 +56,16 @@ pub fn mask_words(document: &Document, mask: &Option<MaskRecord>) -> Option<Stri
 }
 
 /// What the bottom row of an input's group says under its name.
-pub fn stack_words(channel: &str) -> String {
+pub fn stack_words(document: &Document, channel: &str) -> String {
     if let Some(input) = channel.stars_of() {
         format!(
             "as the star removal took them out of {}",
-            channel_label(input)
+            document.input_label(input)
         )
     } else if let Some(input) = channel.line_of() {
         format!(
             "{} with its continuum subtracted, before any step",
-            channel_label(input)
+            document.input_label(input)
         )
     } else {
         "as stacked, before any step".to_string()
@@ -84,7 +85,7 @@ pub fn group_applies_to(document: &Document, step: &StepRecord) -> Option<String
     let present: Vec<String> = input_group_members(band)?
         .iter()
         .filter(|member| channels.contains(member))
-        .map(|member| channel_label(member))
+        .map(|member| document.input_label(member))
         .collect();
     Some(if is_tool_step(step) {
         format!("{} together", present.join(", "))
@@ -116,7 +117,7 @@ pub fn input_step_applies_to(document: &Document, channel: &str, step: &StepReco
     } else if shared {
         "every input".to_string()
     } else {
-        format!("{} only", channel_label(channel))
+        format!("{} only", document.input_label(channel))
     };
     let stretch = match &step.kind {
         super::StepKind::Operation { settings, .. } => settings["model"]["type"]
@@ -196,14 +197,14 @@ impl Row {
                 .into_iter()
                 .find(|mask| mask.layer == *id)?
                 .title(),
-            Row::Input(channel) => channel_label(channel),
+            Row::Input(channel) => document.input_label(channel),
             Row::InputGroup { first, .. } => nesting_group(document, first)?
                 .1
                 .iter()
-                .map(|member| channel_label(member))
+                .map(|member| document.input_label(member))
                 .collect::<Vec<_>>()
                 .join(", "),
-            Row::InputStack(channel) => stack_label(channel),
+            Row::InputStack(channel) => document.input_stack_label(channel),
         })
     }
 
@@ -273,7 +274,7 @@ impl Row {
                     step_words(document, step, applies_to)
                 })
                 .unwrap_or_default(),
-            Row::InputStack(channel) => stack_words(channel),
+            Row::InputStack(channel) => stack_words(document, channel),
         }
     }
 

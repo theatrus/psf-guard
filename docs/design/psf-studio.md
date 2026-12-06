@@ -3338,6 +3338,13 @@ and leaves the set out when the channels have unequal numbers of star
 stacks, since the comet's number would then differ between channels.
 Pictures opened from files take no comet stacks.
 
+`Document::input_label` is the name the picture shows for an input:
+`red.2` is "R comet" when set 2 is the comet's and "R 2" otherwise, and a
+person can name a stack (`Document::rename_input`, stored in
+`input_names`). The tree, layer names and step descriptions read it there,
+never `channel_label`, which knows nothing of the comet set. A rename
+also renames each layer of the stack that still has its automatic name.
+
 A comet stack cannot be registered on its stars: they are trails. Its
 set is placed by its twins, the first set's stack of the same channel,
 which holds the same frames stacked on the stars

@@ -11,7 +11,7 @@ use super::controls::{
     HEADROOM, RANGE_BRIGHTEST, RANGE_MAX_FEATHER, RANGE_TOP_POSITION, ROLL_OFF_KNEE,
 };
 use super::flow_operations as op;
-use super::palette::{layer_name, palettes_for};
+use super::palette::palettes_for;
 use super::step_defaults::starting_settings;
 use super::InputName;
 use super::{
@@ -181,12 +181,21 @@ impl Document {
     /// its input, its color and its blend, so its name follows. Returns
     /// whether the document has the layer.
     pub fn set_layer_blend(&mut self, id: Uuid, blend: BlendMode) -> bool {
+        let Some(layer) = self.layers().iter().find(|layer| layer.id == id) else {
+            return false;
+        };
+        let name = match &layer.source {
+            LayerSource::Band { band } => {
+                Some(self.input_layer_name(band, layer.color.unwrap_or([1.0; 3]), blend))
+            }
+            _ => None,
+        };
         let Some(layer) = self.layer_mut(id) else {
             return false;
         };
         layer.blend = blend;
-        if let LayerSource::Band { band } = &layer.source {
-            layer.name = layer_name(band, layer.color.unwrap_or([1.0; 3]), layer.blend);
+        if let Some(name) = name {
+            layer.name = name;
         }
         true
     }
