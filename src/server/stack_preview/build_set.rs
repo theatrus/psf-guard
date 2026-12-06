@@ -1638,6 +1638,47 @@ pub(super) struct GradingFraming {
     pub planned_rotation: Option<f64>,
 }
 
+/// Score `images` as an automatic stack build does: with the server's
+/// scoring defaults, each frame's planned framing, and the files remote
+/// uploads mapped. `images` must hold every frame of each target and filter
+/// scored, since a frame is judged against the rest of its target.
+pub(crate) fn score_with_defaults(
+    ctx: &DatabaseContext,
+    conn: &rusqlite::Connection,
+    images: &[(AcquiredImage, String, String)],
+) -> Result<Vec<ImageQualityResult>, AppError> {
+    let mut resolver = FramingResolver::new(conn).map_err(AppError::db)?;
+    let framing = images
+        .iter()
+        .map(|(image, _, _)| {
+            let expected = resolver.expected_for_grading(conn, image)?;
+            let planned_rotation = resolver
+                .expected_framing(conn, image)?
+                .and_then(|framing| framing.rotation_deg);
+            Ok((
+                image.id,
+                GradingFraming {
+                    expected,
+                    planned_rotation,
+                },
+            ))
+        })
+        .collect::<rusqlite::Result<HashMap<_, _>>>()
+        .map_err(AppError::db)?;
+    let mapped_sources = crate::server::remote_upload::mapped_light_sources(
+        conn,
+        &ctx.image_dir_paths,
+        images.iter().map(|(image, _, _)| image),
+    )?;
+    Ok(quality_results(
+        ctx,
+        images,
+        &framing,
+        &mapped_sources,
+        &crate::server::scoring_defaults::current(),
+    ))
+}
+
 pub(super) fn quality_results(
     ctx: &DatabaseContext,
     images: &[(AcquiredImage, String, String)],

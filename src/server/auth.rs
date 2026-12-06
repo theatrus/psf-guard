@@ -1077,6 +1077,13 @@ fn requires_write(method: &Method, path: &str, can_compute: bool) -> bool {
     if (path == "/backups" || path.starts_with("/backups/")) && *method != Method::OPTIONS {
         return true;
     }
+    // A destination's address or token lets whoever holds it post to that
+    // channel: even reading the alerts settings is an editor's.
+    if (path == "/settings/alerts" || path.starts_with("/settings/alerts/"))
+        && *method != Method::OPTIONS
+    {
+        return true;
+    }
     if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return false;
     }
@@ -1554,6 +1561,12 @@ mod tests {
             true,
         ));
         assert!(!requires_write(&Method::OPTIONS, "/backups", false));
+        // An alert destination's address lets whoever holds it post to the
+        // channel: reading the alerts settings is an editor's too.
+        assert!(requires_write(&Method::GET, "/settings/alerts", true));
+        assert!(requires_write(&Method::POST, "/settings/alerts/test", true));
+        assert!(requires_write(&Method::POST, "/settings/alerts/pair", true));
+        assert!(!requires_write(&Method::GET, "/settings/export", true));
         // Deleting a project, or allowing a deleted one back, is an
         // editor's, even for an account that may run calculations.
         assert!(!requires_write(

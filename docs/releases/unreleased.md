@@ -7,3 +7,11 @@
 ## Changes
 
 - PSF Studio: choose how **Open in external editor** writes a picture and which app opens it, under **Settings › External editor**. Write a 16-bit or 32-bit TIFF, an XISF for PixInsight, or a FITS, and open it in PixInsight, Photoshop or another app you choose instead of the file's default app.
+- **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
+  a webhook when the newest frames of a target all fail screening, when a
+  target reaches its goal, or when a night's frames have been stacked, for
+  each target or as one summary. Turn them on under **Settings → Exports &
+  integrations → Alerts**, and click **Send test** to check a destination.
+  Pair a **Chatstronomy** destination with the Chatstronomy Hub, and each
+  alert posts in the Discord channels of the telescope that took the frames.
+  See [Night alerts](../ALERTS.md).

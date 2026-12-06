@@ -1,3 +1,4 @@
+pub mod alerts;
 pub mod api;
 pub mod astrobin_export;
 pub mod auth;
@@ -194,6 +195,7 @@ fn apply_registry_settings(registry: &crate::db_registry::DbRegistry) {
     cache_budget::configure(registry.storage.as_ref());
     noise_model::configure(registry.noise_model.as_ref());
     sky_map_admin::configure(registry.sky_maps.as_ref());
+    alerts::configure(registry.alerts.as_ref());
 }
 
 /// Have this server's Seiza model runs lease their threads from the shared
@@ -960,6 +962,18 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             get(processing_settings::get).put(processing_settings::update),
         )
         .route(
+            "/settings/alerts",
+            get(alerts::routes::get_alert_settings).put(alerts::routes::update_alert_settings),
+        )
+        .route(
+            "/settings/alerts/test",
+            axum::routing::post(alerts::routes::send_test_alert),
+        )
+        .route(
+            "/settings/alerts/pair",
+            axum::routing::post(alerts::routes::pair_alert_destination),
+        )
+        .route(
             "/settings/export",
             get(export_settings::get_export_settings).put(export_settings::update_export_settings),
         )
@@ -1533,6 +1547,7 @@ async fn run_server_internal(
     stack_preview::spawn_janitor(&state);
     // Scan newly arrived frames where a database asks for it.
     quality_arrival::note_start(&state);
+    alerts::note_start(&state);
     frame_sites::spawn_away_watch(&state);
 
     // Start preview pre-generation when the server was started with it on.

@@ -4612,6 +4612,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "url",
  "uuid",
  "windows-service",
  "windows-sys 0.101.0",
