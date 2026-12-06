@@ -28,6 +28,7 @@ fn activations_advance_a_revision_and_read_back_after_reopen() {
             project_guid: Uuid::new_v4(),
             profile_id: "profile".into(),
             targets: vec![ActivatedTarget {
+                comet: None,
                 panel_id: "r1c1".into(),
                 target_guid: target,
             }],

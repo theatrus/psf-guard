@@ -629,11 +629,14 @@ async fn a_comet_program_goes_only_to_a_plugin_that_follows_tracks() {
         let mut framing = store.framing_draft(a.project).unwrap().unwrap();
         let revision = framing.revision;
         framing.target_name = "C/2025 A6 (Lemmon)".into();
+        framing.position_angle_degrees = 0.0;
         framing.layout = Layout::grid(Mosaic {
             rows: 1,
             columns: 1,
             overlap_percent: 20,
         });
+        framing.layout.panels[0].x = 0.25;
+        framing.layout.panels[0].y = -0.1;
         store.save_framing_draft(&framing, revision).unwrap();
     }
     let (status, preview) = call(
@@ -719,6 +722,27 @@ async fn a_comet_program_goes_only_to_a_plugin_that_follows_tracks() {
     assert!(track.len() >= 2, "{pulled}");
     let first = &track[0];
     let last = &track[track.len() - 1];
+    let store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+    let activated = store.activation(a.project).unwrap().unwrap();
+    let rig = activated.rigs.iter().find(|r| r.rig_id == a.rig).unwrap();
+    let framing = rig.targets[0].comet.as_ref().unwrap();
+    assert!(framing.offset_mas[0] < 0 && framing.offset_mas[1] < 0);
+    let orbits = crate::server::director::comet_track::CometOrbits::load(&a.f.state.astrometry);
+    for sample in [first, last] {
+        let at = sample["at_ms"].as_u64().unwrap();
+        let nucleus = orbits.position_at(&framing.name, at).unwrap();
+        let center = psf_guard_director_core::visibility::IcrsPosition {
+            ra_degrees: sample["icrs_ra_mas"].as_f64().unwrap() / 3_600_000.0,
+            dec_degrees: sample["icrs_dec_mas"].as_f64().unwrap() / 3_600_000.0,
+        };
+        let offset = psf_guard_director_core::framing::TangentPlane::at(nucleus)
+            .unwrap()
+            .project(center)
+            .unwrap();
+        for (actual, expected) in offset.into_iter().zip(framing.offset_mas) {
+            assert!((actual * 3_600_000.0 - f64::from(expected)).abs() < 2.0);
+        }
+    }
     assert_ne!(
         (&first["icrs_ra_mas"], &first["icrs_dec_mas"]),
         (&last["icrs_ra_mas"], &last["icrs_dec_mas"]),

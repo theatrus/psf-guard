@@ -110,6 +110,32 @@ describe('Framing view', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('frames a comet tail and preserves manual offsets and camera rotation when saved', async () => {
+    const { saves } = fixture();
+    const name = 'C/2025 A6 (Lemmon)';
+    server.use(http.get('/api/director/v1/sky/search', () => HttpResponse.json(ok({
+      local: { available: true, items: [{ name, kind: 'comet', tail_pa_degrees: 315, ra_degrees: 25, dec_degrees: 12, matched: name, source: 'Seiza' }] },
+    }))));
+    mount();
+    fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: name } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Tail right' }));
+    const angle = screen.getByLabelText('Position angle degrees');
+    const x = screen.getByLabelText('Nucleus horizontal offset');
+    const y = screen.getByLabelText('Nucleus vertical offset');
+    expect(angle).toHaveValue(45);
+    expect(x).toHaveValue(-25);
+    fireEvent.change(angle, { target: { value: '132' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Center nucleus' }));
+    expect(angle).toHaveValue(132);
+    expect(x).toHaveValue(0);
+    fireEvent.change(x, { target: { value: '14' } });
+    fireEvent.change(y, { target: { value: '-8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].position_angle_degrees).toBe(132);
+    expect(saves[0].layout?.panels[0]).toMatchObject({ x: -0.14, y: 0.08 });
+  });
+
   it('seeds from the catalog target, frames with a rig, polls the survey, and saves a first draft', async () => {
     const { saves, cutouts } = fixture(); mount();
     expect(await screen.findByLabelText('Target name')).toHaveValue('M31');

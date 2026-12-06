@@ -14,7 +14,8 @@
   and a sharp comet; this needs StarXTerminator. See
   [Comets](../STACKING_PREVIEWS.md#comets). A Director plan can follow a
   comet too: choose it in the target search, and rigs run by the Director
-  plugin point at the comet's position each time they slew. Director checks
+  plugin follow it each time they slew. Choose which way the tail points
+  or set the nucleus offsets and camera angle by hand. Director checks
   the moving comet against horizon, altitude, meridian and Moon limits
   throughout each exposure. Feasibility
   follows the comet night by night, and activation warns when an exposure is
