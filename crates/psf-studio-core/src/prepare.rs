@@ -838,13 +838,16 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
         .iter()
         .filter(|(_, stages)| stages.iter().any(needs_whole_image))
         .collect();
-    // Stretched planes kept before a layered stretch rolled off to white at
-    // the brightest sample have their star cores at white, so they are
-    // made again. A store that keeps none has the key it had.
+    // Both versions of the unreleased Seiza 0.8.0 stretch exist in
+    // stores. Distinguish planes baked before isolated-spike rejection.
+    // A store with no baked stretches keeps its original key.
     let range = if baked.is_empty() {
         String::new()
     } else {
-        format!("|stretch:{}", seiza_stretch::OUTPUT_VERSION)
+        format!(
+            "|stretch:{}|isolated-spikes:1",
+            seiza_stretch::OUTPUT_VERSION
+        )
     };
     Ok(short_digest(&format!(
         "{}{range}",
