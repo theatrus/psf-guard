@@ -178,8 +178,13 @@ impl Scene {
             let label = names
                 .get(*row)
                 .map_or_else(|| "a band".to_string(), |name| document.input_label(name));
-            for reason in refused {
-                let note = format!("stretch of {label} ({reason})");
+            let failed = stretch
+                .highlights_failure()
+                .map(|error| format!("the highlights of {label} at full resolution ({error})"));
+            let refused = refused
+                .into_iter()
+                .map(|reason| format!("stretch of {label} ({reason})"));
+            for note in refused.chain(failed) {
                 if !notes.contains(&note) && !self.omitted.contains(&note) {
                     notes.push(note);
                 }
@@ -548,6 +553,40 @@ pub fn deconvolution_value(settings: &serde_json::Value, key: &str, low: f64) ->
 pub fn amount_in(operation: &str, settings: &serde_json::Value) -> f32 {
     crate::studio_model::step_setting(operation, settings, amount_key(operation))
         .map_or(0.0, |amount| amount as f32)
+}
+
+/// The state each of the store's bands is in when its first stretch reads
+/// it in the finished picture: after the input's Linear steps that are on
+/// and that the store holds, a background extraction at its strength. A
+/// band that is not one of the document's inputs is as stacked.
+pub fn stretched_states(document: &Document, bands: &Bands) -> Vec<BandState> {
+    let view = View {
+        subject: Subject::Combined,
+        up_to: UpTo::Final,
+        stretch: Default::default(),
+        own_until: None,
+    };
+    let mut states = vec![BandState::default(); bands.len()];
+    for input in plan(document, &view).inputs {
+        let Some(band) = bands.band_of(&input.channel) else {
+            continue;
+        };
+        let reached: Vec<(Uuid, Option<f32>)> = input
+            .linear
+            .iter()
+            .filter_map(|id| {
+                let (_, step) = document.step(*id)?;
+                let background = step.kind.name() == flow_operations::BACKGROUND;
+                Some((*id, background.then(|| amount(step))))
+            })
+            .collect();
+        let (mut state, _) = bands.state_after(band, &reached);
+        if bands.planes(band, state).1.is_none() {
+            state.background = 0.0;
+        }
+        states[band] = state;
+    }
+    states
 }
 
 pub fn amount(step: &StepRecord) -> f32 {

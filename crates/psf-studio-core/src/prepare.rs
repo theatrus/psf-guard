@@ -211,6 +211,13 @@ where
         progress,
         stopped,
     )?;
+    // The sets whose red, green and blue color calibration balanced, by
+    // number: the first when its calibration is done, and each further set
+    // whose own is, or that took the first set's gains.
+    let mut calibrated_sets: Vec<u32> = Vec::new();
+    if matches!(calibration, Calibration::Done { .. }) {
+        calibrated_sets.push(first.number);
+    }
     // Where the set made on a comet put the comet, channel by channel.
     let mut placed_comets: Vec<crate::channels::PlacedComet> = Vec::new();
     for set in &sets[1..] {
@@ -260,6 +267,9 @@ where
             progress,
             stopped,
         )?;
+        if matches!(more.calibration, Calibration::Done { .. }) {
+            calibrated_sets.push(set.number);
+        }
         // The set's own channels join the picture under their numbered
         // names; the first set's channels it was prepared with are the
         // first set's already.
@@ -401,6 +411,9 @@ where
     let prepared_record = serde_json::json!({
         "store_key": store.key(),
         "calibration": calibration,
+        // The sets whose red, green and blue are balanced, so each set's
+        // three may share one stretch range.
+        "calibrated_sets": calibrated_sets,
         "display": display,
         "star_stretch": star_stretch,
         "crop": crop,
@@ -4200,6 +4213,9 @@ mod tests {
         let output = folder.path().join("picture.pgtiles");
         prepare(&stacks, &document, &output, &calibrate).unwrap();
         assert_eq!(measured.get(), 1, "the comet set is not measured");
+        // Both sets are balanced, so each set's channels may share a range.
+        let record = read_prepared_record(&output).unwrap();
+        assert_eq!(record["calibrated_sets"], serde_json::json!([1, 2]));
 
         let store = TileStore::open(&output).unwrap();
         let plane = |name: &str| {

@@ -1691,6 +1691,11 @@ fn render_thread(
     }
 }
 
+/// A band's brightest sample in its stretch range, as last worked out: the
+/// bands it was read from, the band's place in them, the state each
+/// band's stretch reads, and the value.
+type WhiteReach = (usize, usize, Vec<crate::store_tiles::BandState>, f32);
+
 pub struct Studio {
     #[cfg(target_os = "macos")]
     native_view: NativeView,
@@ -1746,6 +1751,10 @@ pub struct Studio {
     /// The planes the canvas's scenes wait for and read, kept for the
     /// scenes they were listed from ([`Studio::scene_planes`]).
     scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
+    /// How many measures of a layered stretch's white the store had ended
+    /// when the scenes were last built for them
+    /// (`StoreTiles::highlights_measured`).
+    whites_measured: u64,
     scale_factor: f32,
     /// The document the panes show and edit.
     document: Document,
@@ -1987,8 +1996,9 @@ pub struct Studio {
     slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
     /// The last band whose brightest sample in its stretch range was
     /// worked out, by the bands it was read from and its place in them,
-    /// with that value: where a stretch's White point reaches.
-    white_reach: RefCell<Option<(usize, usize, f32)>>,
+    /// and the state each band's stretch reads, with that value: where a
+    /// stretch's White point reaches.
+    white_reach: RefCell<Option<WhiteReach>>,
     /// Where the drag of a slider under way was last anchored.
     slider_grab: Option<sliders::Grab>,
     /// The slider whose value is being typed, with the text so far.
@@ -2414,6 +2424,7 @@ impl Studio {
             tick_mark: 0,
             tick_drawn: Instant::now(),
             scene_planes: Default::default(),
+            whites_measured: 0,
             scale_factor: window.scale_factor(),
             document,
             selected: Row::Final,

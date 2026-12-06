@@ -161,13 +161,16 @@ impl Studio {
         }
         let band = self.band_info.band_of(channel)?;
         let bands = Arc::as_ptr(&self.band_info) as usize;
-        if let Some((known_bands, known_band, reach)) = *self.white_reach.borrow()
-            && (known_bands, known_band) == (bands, band)
+        // The range the stretch reads: the input after its Linear steps.
+        let states = psf_studio_scene::scene::stretched_states(&self.document, &self.band_info);
+        if let Some((known_bands, known_band, known_states, reach)) = &*self.white_reach.borrow()
+            && (*known_bands, *known_band) == (bands, band)
+            && *known_states == states
         {
-            return Some(f64::from(reach));
+            return Some(f64::from(*reach));
         }
-        let reach = self.band_info.brightest_in_range(band)?;
-        *self.white_reach.borrow_mut() = Some((bands, band, reach));
+        let reach = self.band_info.brightest_in_range(band, &states)?;
+        *self.white_reach.borrow_mut() = Some((bands, band, states, reach));
         Some(f64::from(reach))
     }
 

@@ -656,12 +656,15 @@ fn fit_comet(picture: &mut psf_studio_core::studio::Document, store: &Path) {
     let Ok((_, bands)) = crate::store_tiles::open_store(store) else {
         return;
     };
+    // The range each stretch reads: the input after its Linear steps, such
+    // as the star removal the comet recipe adds.
+    let states = psf_studio_scene::scene::stretched_states(picture, &bands);
     let reach = picture
         .comet_inputs(&picture.channels())
         .into_iter()
         .flat_map(|inputs| inputs.into_values())
         .filter_map(|input| {
-            let reach = bands.range_reach(bands.band_of(&input)?)?;
+            let reach = bands.range_reach(bands.band_of(&input)?, &states)?;
             Some((input, (f64::from(reach.brightest), f64::from(reach.sky))))
         })
         .collect();

@@ -22,6 +22,9 @@ mod highlights;
 /// A document read from a tile store.
 pub struct StoreTiles {
     highlights: highlights::Cache,
+    /// Whether an HDR layered stretch's white is measured on a thread of
+    /// its own while the stretch is drawn with the white of its maps.
+    highlights_soon: std::sync::atomic::AtomicBool,
     levels: Vec<StoreLevel>,
     pyramid: Pyramid,
     bands: usize,
@@ -134,6 +137,9 @@ pub struct BandStretch {
     brightest: Option<f32>,
     /// Layered maps measured before, by what moves them.
     maps: Mutex<Vec<(MapsKey, Arc<LayeredMaps>)>>,
+    /// Why the store could not be read for the band's highlights, if a
+    /// read failed.
+    highlights_failure: Mutex<Option<String>>,
     /// Which band this is, in which state: what names the planes worked
     /// out for its stretch.
     band: usize,
@@ -234,6 +240,10 @@ fn display_scale() -> f32 {
     seiza_compose::tone::extended_srgb_encode(seiza_compose::tone::MAX_HEADROOM.exp2())
 }
 
+/// The highest output a roll-off to white may start at. A roll-off that
+/// starts nearer white than this changes nothing a display shows.
+const ROLL_OFF_KNEE_LIMIT: f64 = 0.999;
+
 /// How much brighter than the quarter-resolution level's largest sample a
 /// band's largest sample at full resolution may be: those samples are means
 /// of sixteen.
@@ -276,6 +286,7 @@ impl BandStretch {
             brightest: None,
             source: None,
             maps: Mutex::new(Vec::new()),
+            highlights_failure: Mutex::new(None),
             band: 0,
             state: BandState::default(),
             linked: None,
@@ -285,63 +296,127 @@ impl BandStretch {
     /// The maps of a layered `curve` over this band, measured from its
     /// quarter-resolution copy, or taken from the last measure with the
     /// same settings. `None` for another curve or a band with no copy.
+    ///
+    /// `linked` says the curve reads the luminance of red, green and blue
+    /// stretched together. An HDR layered stretch's white is the larger of
+    /// the maps' and the store's at full resolution, which a store that
+    /// measures in the background ([`StoreTiles::measure_highlights_soon`])
+    /// gives once it is measured.
     fn layered_maps(
         &self,
         curve: &ResolvedCurve,
         quarter: Option<&Arc<(Vec<f32>, usize, usize)>>,
         linked: bool,
-        refused: &mut Vec<String>,
     ) -> Option<Arc<LayeredMaps>> {
         let ResolvedCurve::Layered(layered) = curve else {
             return None;
         };
         let quarter = quarter?;
         let mut key = maps_key(layered);
-        // A pending RGB guide initially draws each channel alone.
+        // The maps of the linked luminance are apart from the band's own,
+        // which draw it until the luminance plane is worked out.
         if linked {
             key[2] |= 4;
         }
-        let mut known = self.maps.lock().ok()?;
-        if let Some((_, maps)) = known.iter().find(|(other, _)| *other == key) {
-            return Some(maps.clone());
-        }
-        let (samples, width, height) = quarter.as_ref();
-        let mut maps = layered.measure(samples, *width, *height);
-        if layered.hdr.is_some() {
-            let white = match &self.source {
-                Some((store, read)) if self.linked.is_none() || linked => {
-                    let reads = self
-                        .linked
-                        .as_ref()
-                        .map_or(std::slice::from_ref(read), |group| group.reads.as_slice());
-                    match store.highlights.measure(
-                        store,
-                        reads,
-                        self.domain.input_range(),
-                        layered,
-                        &maps,
-                    ) {
-                        Ok(white) => Some(white),
-                        Err(error) => {
-                            refused.push(error);
-                            return Some(Arc::new(maps));
-                        }
-                    }
+        // The maps as measured, before the white is known at full
+        // resolution, are apart from the finished ones.
+        let unfinished = {
+            let mut key = key;
+            key[2] |= 8;
+            key
+        };
+        let known = |key: &MapsKey| {
+            let known = self.maps.lock().ok()?;
+            let (_, maps) = known.iter().find(|(other, _)| other == key)?;
+            Some(maps.clone())
+        };
+        let keep = |key: MapsKey, maps: &Arc<LayeredMaps>| {
+            if let Ok(mut known) = self.maps.lock() {
+                // A few settings back and forth are kept, not every one.
+                if known.len() == 6 {
+                    known.remove(0);
                 }
-                // No store, or waiting for the linked luminance plane.
-                _ => self.brightest_unit(),
-            };
-            if let Some(white) = white {
-                maps.white = maps.white.max(white);
+                known.push((key, maps.clone()));
             }
+        };
+        if let Some(maps) = known(&key) {
+            return Some(maps);
         }
-        let maps = Arc::new(maps);
-        // A few settings back and forth are kept, not every one.
-        if known.len() == 4 {
-            known.remove(0);
+        // The band's lock is not held while its maps are measured or its
+        // store is read.
+        let measured = known(&unfinished).unwrap_or_else(|| {
+            let (samples, width, height) = quarter.as_ref();
+            let maps = Arc::new(layered.measure(samples, *width, *height));
+            keep(unfinished, &maps);
+            maps
+        });
+        if layered.hdr.is_none() {
+            return Some(measured);
         }
-        known.push((key, maps.clone()));
-        Some(maps)
+        // The stretch's tail ends at the brightest sample after the core
+        // compression, which the maps, at a quarter of the resolution, do
+        // not hold: a star's core, a comet's nucleus. It is measured from
+        // the store at full resolution.
+        let with_white = |white: f32| {
+            Arc::new(LayeredMaps {
+                white: measured.white.max(white),
+                ..(*measured).clone()
+            })
+        };
+        // Until it is measured, and for a band with no store, a roll-off to
+        // white ends at the band's brightest sample as it is in the image,
+        // so no star's core is above it. An HDR picture's tail ends at the
+        // maps' white: the brightest sample before the core compression
+        // would take the top of the headroom from the structure the
+        // compression brought down.
+        let meanwhile = || {
+            self.brightest_unit()
+                .filter(|_| layered.rolls_off_to_white())
+                .map_or_else(|| measured.clone(), with_white)
+        };
+        let source = match &self.source {
+            // Red, green and blue wait for their luminance plane: their
+            // white is their luminance's.
+            Some(source) if self.linked.is_none() || linked => source,
+            _ => return Some(meanwhile()),
+        };
+        let (store, read) = source;
+        let asked = highlights::Asked {
+            reads: self
+                .linked
+                .as_ref()
+                .map_or(std::slice::from_ref(read), |group| group.reads.as_slice()),
+            range: self.domain.input_range(),
+            layered,
+            maps: &measured,
+        };
+        let white = if store.measures_highlights_soon() {
+            store.highlights.measure_soon(store, &asked)
+        } else {
+            Some(store.highlights.measure(store, &asked))
+        };
+        match white {
+            Some(Ok(white)) => {
+                let maps = with_white(white);
+                keep(key, &maps);
+                Some(maps)
+            }
+            Some(Err(error)) => {
+                if let Ok(mut failure) = self.highlights_failure.lock() {
+                    *failure = Some(error);
+                }
+                Some(meanwhile())
+            }
+            None => Some(meanwhile()),
+        }
+    }
+
+    /// Why the band's highlights could not be measured from its store at
+    /// full resolution, when a layered stretch asked for them and the read
+    /// failed. The stretch is then drawn with the white of its maps, at a
+    /// quarter of the resolution.
+    pub fn highlights_failure(&self) -> Option<String> {
+        self.highlights_failure.lock().ok()?.clone()
     }
 
     /// The maps of a core compression of the band, measured from its
@@ -414,12 +489,36 @@ impl BandStretch {
             .unwrap_or(curve),
             other => other,
         };
-        // A curve whose own white is at or above the band's brightest, such
-        // as a GHS with its white point moved up to a comet's head, clips
-        // nothing: outside an HDR picture it is drawn as it is, without a
-        // roll-off that would reshape what it draws above the knee.
-        if headroom <= 0.0 && read.map(1.0) < 1.0 && read.map(plain * 0.999) < 1.0 {
-            return None;
+        // A curve whose own white point is above the range's white, such as
+        // a GHS with its white moved up toward a comet's head, already
+        // draws part of what is above the range's white. Outside an HDR
+        // picture the roll-off then starts as much nearer white as the
+        // curve's white is to the band's brightest: at the picture's knee
+        // for a white at the range's, and not at all for a curve that
+        // reaches the brightest, which clips nothing and is drawn as it
+        // is. In between the roll-off shortens evenly, so moving the white
+        // point moves the picture evenly.
+        let mut knee = knee;
+        if headroom <= 0.0 && read.map(1.0) < 1.0 && plain > 1.0 {
+            if read.map(plain) < 1.0 {
+                return None;
+            }
+            // Where the curve reaches white, between the range's white and
+            // the brightest.
+            let (mut below, mut at_white) = (1.0_f32, plain);
+            for _ in 0..32 {
+                let middle = 0.5 * (below + at_white);
+                if read.map(middle) < 1.0 {
+                    below = middle;
+                } else {
+                    at_white = middle;
+                }
+            }
+            let clipped = f64::from(((plain - at_white) / (plain - 1.0)).clamp(0.0, 1.0));
+            knee = 1.0 - (1.0 - knee) * clipped;
+            if knee > ROLL_OFF_KNEE_LIMIT {
+                return None;
+            }
         }
         seiza_stretch::HdrTail::resolve(
             read,
@@ -642,7 +741,7 @@ impl BandStretch {
             // drawn as the first stage only.
             if let (ResolvedCurve::Layered(layered), Some(maps), 0) = (
                 curve,
-                self.layered_maps(&curve, quarter, luminance.is_some(), refused),
+                self.layered_maps(&curve, quarter, luminance.is_some()),
                 at,
             ) {
                 // Star cores are measured against the fine blur of what the
@@ -869,16 +968,30 @@ impl Bands {
                     .collect()
             })
             .unwrap_or_default();
+        // The sets whose red, green and blue are balanced. A record from
+        // before it listed them is of a store whose first set alone was
+        // measured, with a comet set that took the first set's gains.
+        let calibrated: Option<Vec<u32>> = record["calibrated_sets"].as_array().map(|sets| {
+            sets.iter()
+                .filter_map(|set| u32::try_from(set.as_u64()?).ok())
+                .collect()
+        });
+        let has_comet = !record["comet"].is_null();
         let record = &record["calibration"];
         self.calibration = match record["status"].as_str() {
             Some("done") => {
-                // Every set's red, green and blue: a set made on a comet
-                // takes the first set's gains.
+                // Each calibrated set's red, green and blue share a range.
+                // A set that was not calibrated, such as a further set with
+                // too few stars to measure, keeps a range per channel.
                 let mut numbers: Vec<u32> = self
                     .names
                     .iter()
                     .filter(|name| name.is_stack() && name.role() == "red")
                     .map(|name| name.role_and_number().1)
+                    .filter(|number| match &calibrated {
+                        Some(sets) => sets.contains(number),
+                        None => *number <= 1 || has_comet,
+                    })
                     .collect();
                 numbers.sort_unstable();
                 numbers.dedup();
@@ -1134,26 +1247,26 @@ impl Bands {
         })
     }
 
-    /// The band's brightest sample as its first stretch reads it, as
-    /// stacked, where the stretch range's white is 1: how far a stretch's
-    /// own white point must reach to take in the brightest of the band,
-    /// such as a comet's head far above a range set by the sky. Bands
-    /// stretched together share the range and the brightest. `None` for a
-    /// band the store does not hold.
-    pub fn brightest_in_range(&self, band: usize) -> Option<f32> {
-        self.range_reach(band).map(|reach| reach.brightest)
+    /// The band's brightest sample as its first stretch reads it, where the
+    /// stretch range's white is 1: how far a stretch's own white point must
+    /// reach to take in the brightest of the band, such as a comet's head
+    /// far above a range set by the sky. `states` is the state each band's
+    /// stretch reads ([`crate::scene::stretched_states`]): the range is the
+    /// one [`Self::stretches`] resolves for those states. Bands stretched
+    /// together share the range and the brightest. `None` for a band the
+    /// store does not hold.
+    pub fn brightest_in_range(&self, band: usize, states: &[BandState]) -> Option<f32> {
+        self.range_reach(band, states).map(|reach| reach.brightest)
     }
 
     /// The band's brightest sample and its sky, the median of its samples,
-    /// as its first stretch reads them, as stacked: where the stretch
+    /// as its first stretch reads them in `states`: where the stretch
     /// range's black is 0 and its white is 1.
-    pub fn range_reach(&self, band: usize) -> Option<RangeReach> {
+    pub fn range_reach(&self, band: usize, states: &[BandState]) -> Option<RangeReach> {
         let together = self.linked_with(band);
         let mut finite: Vec<f32> = together
             .iter()
-            .filter_map(|band| self.samples.get(*band)?.first()?.as_deref())
-            .flatten()
-            .copied()
+            .flat_map(|band| self.samples_in(*band, states))
             .filter(|sample| sample.is_finite())
             .collect();
         if finite.is_empty() {
@@ -1179,6 +1292,30 @@ impl Bands {
         (reach.brightest.is_finite() && reach.sky.is_finite()).then_some(reach)
     }
 
+    /// The samples a band's stretch is analysed from in the state given
+    /// for it: as stacked with no state given, and a background correction
+    /// blended in by its strength.
+    fn samples_in(&self, band: usize, states: &[BandState]) -> Vec<f32> {
+        let Some(copies) = self.samples.get(band) else {
+            return Vec::new();
+        };
+        let state = states.get(band).copied().unwrap_or_default();
+        let (base, blended) = self.states_drawn(band, state);
+        let base = copies
+            .get(base)
+            .and_then(|copy| copy.as_deref())
+            .or(copies.first().and_then(|copy| copy.as_deref()))
+            .unwrap_or(&[]);
+        match blended.and_then(|at| copies.get(at)?.as_ref()) {
+            Some(after) if state.background > 0.0 => base
+                .iter()
+                .zip(after)
+                .map(|(a, b)| a + (b - a) * state.background)
+                .collect(),
+            _ => base.to_vec(),
+        }
+    }
+
     /// Each band's stretch analysis in the state given for it: the
     /// analysis of the samples the stretch is applied to. A band with no
     /// state given is as stacked.
@@ -1186,27 +1323,8 @@ impl Bands {
     /// The bands in `linked` are analysed as one set of samples, so one
     /// stretch serves them all and their balance is kept.
     pub fn stretches(&self, states: &[BandState]) -> Result<Vec<BandStretch>, String> {
-        let samples: Vec<Vec<f32>> = self
-            .samples
-            .iter()
-            .enumerate()
-            .map(|(band, copies)| {
-                let state = states.get(band).copied().unwrap_or_default();
-                let (base, blended) = self.states_drawn(band, state);
-                let base = copies
-                    .get(base)
-                    .and_then(|copy| copy.as_deref())
-                    .or(copies.first().and_then(|copy| copy.as_deref()))
-                    .unwrap_or(&[]);
-                match blended.and_then(|at| copies.get(at)?.as_ref()) {
-                    Some(after) if state.background > 0.0 => base
-                        .iter()
-                        .zip(after)
-                        .map(|(a, b)| a + (b - a) * state.background)
-                        .collect(),
-                    _ => base.to_vec(),
-                }
-            })
+        let samples: Vec<Vec<f32>> = (0..self.samples.len())
+            .map(|band| self.samples_in(band, states))
             .collect();
         let state_of = |band: usize| states.get(band).copied().unwrap_or_default();
         // Each linked group's samples together, the one analysis they share,
@@ -1314,6 +1432,7 @@ impl StoreTiles {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             highlights: Default::default(),
+            highlights_soon: Default::default(),
             pyramid: Pyramid {
                 width: shape.width as u32,
                 height: shape.height as u32,
@@ -1377,6 +1496,32 @@ impl StoreTiles {
             y += rows;
         }
         Ok(channels)
+    }
+
+    /// Has an HDR layered stretch's white measured on a thread of its own:
+    /// a stretch that asks for a white not yet measured is drawn with the
+    /// white of its maps, and [`Self::highlights_measured`] counts up when
+    /// the measure ends, so a canvas can resolve its stretches again. For
+    /// a canvas a person works at. Without it, as a render needs, the
+    /// stretch waits for the measure.
+    pub fn measure_highlights_soon(&self) {
+        self.highlights_soon
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    fn measures_highlights_soon(&self) -> bool {
+        self.highlights_soon
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// How many background measures of a white have ended.
+    pub fn highlights_measured(&self) -> u64 {
+        self.highlights.ended()
+    }
+
+    /// Whether a background measure of a white is under way.
+    pub fn measuring_highlights(&self) -> bool {
+        self.highlights.scanning()
     }
 
     /// The store's full-resolution level.
@@ -2081,7 +2226,8 @@ mod tests {
         std::fs::write(
             psf_studio_core::prepare::prepared_record_path(&store),
             serde_json::json!({
-                "calibration": { "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40 }
+                "calibration": { "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40 },
+                "calibrated_sets": [1, 2]
             })
             .to_string(),
         )
@@ -2117,6 +2263,123 @@ mod tests {
         // A band in no set keeps its own range.
         assert_ne!(range(7), range(0));
         assert_eq!(bands.linked_with(7), [7]);
+
+        // A further set whose own calibration was skipped is not balanced,
+        // so its channels keep a range each.
+        std::fs::write(
+            psf_studio_core::prepare::prepared_record_path(&store),
+            serde_json::json!({
+                "calibration": { "status": "done", "gains": [1.2, 1.0, 0.9], "stars": 40 },
+                "calibrated_sets": [1]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        bands.read_calibration(&store);
+        assert_eq!(bands.linked, [vec![0, 1, 2]]);
+        let stretches = bands.stretches(&[]).unwrap();
+        let range = |band: usize| stretches[band].domain.input_range();
+        assert_ne!(range(3), range(4));
+    }
+
+    /// A stretch's white point reaches the band's brightest sample in the
+    /// range the stretch reads. After a star removal the band's range is
+    /// another: its sky is all that is left, so the range is narrower and
+    /// the head stands further above it. A reach measured in the stacked
+    /// band's range would leave the head above the stretch's white.
+    #[test]
+    fn a_band_s_reach_is_measured_in_the_state_its_stretch_reads() {
+        let removal = uuid::Uuid::new_v4();
+        // As stacked the band has star trails, which widen its range; the
+        // star removal leaves the sky alone.
+        let stacked: Vec<f32> = (0..40_000)
+            .map(|at| 700.0 + (at % 97) as f32 * 0.5 + if at % 50 == 0 { 400.0 } else { 0.0 })
+            .collect();
+        let starless: Vec<f32> = (0..40_000)
+            .map(|at| 700.0 + (at % 97) as f32 * 0.5)
+            .collect();
+        let mut bands = Bands::of_samples(vec![stacked]);
+        bands.samples[0].push(Some(starless));
+        bands.steps[0].push(BandStep {
+            key: StateKey::Step(removal),
+            channel: 1,
+            correction: false,
+        });
+        bands.scales = vec![6000.0];
+        let (state, _) = bands.state_after(0, &[(removal, None)]);
+        let as_stacked = bands.range_reach(0, &[]).unwrap();
+        let read = bands.range_reach(0, &[state]).unwrap();
+        assert!(
+            read.brightest > 2.0 * as_stacked.brightest,
+            "{read:?} {as_stacked:?}"
+        );
+        // It is the brightest the stretch of that state is resolved with.
+        let stretches = bands.stretches(&[state]).unwrap();
+        assert_eq!(stretches[0].brightest_unit(), Some(read.brightest));
+    }
+
+    /// Moving a GHS's white point down from the band's brightest brings
+    /// the roll-off in evenly: a white just below the brightest draws the
+    /// head nearly as a white at it does, and a white at the range's keeps
+    /// the roll-off from the picture's knee.
+    #[test]
+    fn the_roll_off_shortens_as_a_curve_s_white_nears_the_brightest() {
+        let (band, head) = comet_band();
+        let drawn = |white: f64| {
+            let mut ghs = crate::scene::new_stretch("ghs");
+            ghs["white"] = serde_json::json!(white);
+            let ghs: StretchModel = serde_json::from_value(ghs).unwrap();
+            let transfer = band.transfer(
+                std::slice::from_ref(&ghs),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut drawn = head;
+            transfer.apply(&mut drawn);
+            drawn
+        };
+        let (at, near, half) = (drawn(120.0), drawn(119.0), drawn(60.0));
+        for (a, b) in at.iter().zip(&near) {
+            assert!((a - b).abs() < 0.02, "{at:?} {near:?}");
+        }
+        // Half way down, the head is still drawn apart up to white.
+        assert!(half.windows(2).all(|pair| pair[0] < pair[1]), "{half:?}");
+        assert!(half[4] > at[4], "{half:?} {at:?}");
+    }
+
+    /// Before its white is measured from the store, and for a band with no
+    /// store, an HDR picture's layered stretch ends its tail at its maps'
+    /// white, after the core compression. The band's brightest sample
+    /// before the compression would take the top of the headroom. A
+    /// roll-off to white ends at the brightest sample, so no star's core
+    /// is above it.
+    #[test]
+    fn an_unmeasured_layered_white_is_the_maps_in_hdr_and_the_brightest_outside() {
+        let (band, _) = comet_band();
+        let model: StretchModel =
+            serde_json::from_value(serde_json::json!({ "type": "layered-hdr" })).unwrap();
+        let white = |headroom: f64| {
+            let transfer = band.transfer(
+                std::slice::from_ref(&model),
+                0.0,
+                (headroom, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            transfer
+                .stages
+                .iter()
+                .find_map(|stage| match stage {
+                    TransferStage::Layered(stage) => Some(stage.maps.white),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let brightest = band.brightest_unit().unwrap();
+        assert!(white(2.0) < brightest, "{} {brightest}", white(2.0));
+        assert_eq!(white(0.0), brightest);
     }
 
     /// In an HDR picture a steep first stretch keeps a comet's head apart

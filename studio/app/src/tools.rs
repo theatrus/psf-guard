@@ -1352,6 +1352,16 @@ impl Studio {
                 }
             }
         }
+        // A layered stretch's white measured from the whole store since the
+        // scenes were built: they are built again, with that white.
+        if let Some(store) = &self.base_bands.store {
+            let measured = store.highlights_measured();
+            if measured != self.whites_measured {
+                self.whites_measured = measured;
+                *self.scene_planes.borrow_mut() = None;
+                self.refresh_canvas();
+            }
+        }
         let mut finished = false;
         let mut running = Vec::new();
         for task in std::mem::take(&mut self.derive_tasks) {

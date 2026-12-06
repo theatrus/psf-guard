@@ -129,6 +129,10 @@ pub fn source(open: Option<&Path>) -> Result<(Arc<dyn TileSource>, Bands), Strin
         Some(path) => {
             let (store, mut bands) = open_store(path)?;
             let store = Arc::new(store);
+            // A canvas does not wait for a layered stretch's white to be
+            // measured from the whole store: `Studio::follow_derived`
+            // resolves the stretches again when it is.
+            store.measure_highlights_soon();
             bands.store = Some(store.clone());
             Ok((store, bands))
         }
