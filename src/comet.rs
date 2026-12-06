@@ -12,7 +12,7 @@
 
 use seiza::minor_bodies::{MinorBody, MinorBodyCatalog, MinorBodyKind};
 use seiza_fits::HeaderValue;
-use seiza_stacking::{CometFrame, CometTrack, ObservingSite};
+use seiza_stacking::{CometTrack, ObservingSite};
 use serde::{Deserialize, Serialize};
 
 /// Seconds that Terrestrial Time runs ahead of UTC, since 2017. The
@@ -231,7 +231,7 @@ pub struct StackedComet {
 
 impl StackedComet {
     /// The comet of a stack whose reference has the nucleus at `nucleus` and
-    /// whose frames were moved by `shifts` ([`CometFrame::shift`]). A frame
+    /// whose frames were moved by `shifts` ([`seiza_stacking::CometFrame::shift`]). A frame
     /// moved by a shift had its nucleus that far back from the reference's.
     pub fn of(nucleus: (f64, f64), shifts: impl IntoIterator<Item = (f64, f64)>) -> Self {
         let mut points = vec![nucleus];
