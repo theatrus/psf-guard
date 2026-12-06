@@ -191,6 +191,34 @@ describe('this computer\'s worker', () => {
     expect(native.save.mock.calls[0][0]).toMatchObject({ onnxruntime: '/opt/onnxruntime/lib', work: [] });
   });
 
+  it('uses the ONNX Runtime inside the app: no path field, and no runtime download', async () => {
+    worker = {
+      ...worker,
+      has_token: true,
+      settings: {
+        server: 'http://observatory:3000', name: null, files: 'remote', maps: [],
+        work_dir: null, rc_astro: null, onnxruntime: null, work: [], slots: 1,
+      },
+    };
+    native.noiseModel.mockImplementation(async () => ({
+      installed: {
+        folder: '/Users/ann/Library/Application Support/psf-guard/noise-model',
+        runtime_path: '/Applications/PSF Guard.app/Contents/Helpers/PSF Studio.app/Contents/Frameworks/libonnxruntime.dylib',
+      },
+      runtime_download: '1.31.1',
+      runtime_in_app: true,
+    }));
+    mount(<DesktopWorkerSettings />);
+
+    const models = await screen.findByRole('group', { name: 'Seiza models' });
+    expect(models).toHaveTextContent(
+      'On this computer: ONNX Runtime inside the PSF Guard app; the noise model is not installed.'
+    );
+    expect(screen.queryByLabelText('ONNX Runtime path')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Download noise model' }));
+    expect(native.downloadNoiseModel).toHaveBeenCalledWith({ runtime: false, model: true });
+  });
+
   it('downloads the sharpen model on its own, without ONNX Runtime when that is installed', async () => {
     worker = {
       ...worker,

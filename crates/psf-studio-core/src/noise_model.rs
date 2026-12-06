@@ -526,6 +526,27 @@ pub struct Config {
     pub program: String,
 }
 
+/// ONNX Runtime inside the macOS app `program` runs from: the app's own
+/// `Contents/Frameworks`, or that of the PSF Studio the PSF Guard app
+/// carries in `Contents/Helpers`. `None` for a program outside an app, and
+/// for an app built without the library.
+pub fn library_in_app(program: &Path) -> Option<PathBuf> {
+    let contents = program.parent()?.parent()?;
+    [
+        contents.join("Frameworks"),
+        contents.join("Helpers/PSF Studio.app/Contents/Frameworks"),
+    ]
+    .into_iter()
+    .map(|folder| folder.join(LIBRARY_FILE))
+    .find(|library| library.is_file())
+}
+
+/// ONNX Runtime inside the macOS app this program runs from, when the app
+/// has one. See [`library_in_app`].
+pub fn running_app_library() -> Option<PathBuf> {
+    library_in_app(&std::env::current_exe().ok()?)
+}
+
 impl Config {
     /// The downloads in PSF Guard's data folder, with `onnxruntime` given
     /// when a person set its path.
@@ -550,10 +571,16 @@ impl Config {
         current_folder(&self.folder).unwrap_or_else(|| self.folder.join("onnxruntime"))
     }
 
-    /// ONNX Runtime's library, or what a person does to get one. A path that
-    /// was set and leads nowhere is an error; it never falls through to
-    /// another library.
+    /// ONNX Runtime's library, or what a person does to get one. The one
+    /// inside a macOS app comes first. A path that was set and leads
+    /// nowhere is an error; it never falls through to another library.
     pub fn library(&self) -> Result<PathBuf, String> {
+        // A signed macOS app loads only libraries signed as the app is, so
+        // the copy inside the app is used whatever else is set or
+        // downloaded.
+        if let Some(library) = running_app_library() {
+            return Ok(library);
+        }
         if let Some(path) = &self.onnxruntime {
             return library_at(path).ok_or_else(|| {
                 format!(
@@ -1812,6 +1839,25 @@ mod tests {
             Some("noise-v1")
         );
         assert_eq!(installed.state(Model::Sharpen), ModelState::default());
+    }
+
+    #[test]
+    fn the_library_inside_a_macos_app_is_found_from_its_program() {
+        let folder = tempfile::tempdir().unwrap();
+        let contents = folder.path().join("PSF Guard.app/Contents");
+        let program = contents.join("MacOS/psf-guard");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        assert_eq!(library_in_app(&program), None);
+        // The PSF Studio inside the app has one.
+        let studio = contents.join("Helpers/PSF Studio.app/Contents/Frameworks");
+        std::fs::create_dir_all(&studio).unwrap();
+        std::fs::write(studio.join(LIBRARY_FILE), b"studio's").unwrap();
+        assert_eq!(library_in_app(&program), Some(studio.join(LIBRARY_FILE)));
+        // The app's own comes first.
+        let own = contents.join("Frameworks");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join(LIBRARY_FILE), b"the app's").unwrap();
+        assert_eq!(library_in_app(&program), Some(own.join(LIBRARY_FILE)));
     }
 
     fn config_at(folder: &Path) -> Config {

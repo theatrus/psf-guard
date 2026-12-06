@@ -241,6 +241,9 @@ pub struct WorkerNoiseModel {
     /// The ONNX Runtime release PSF Guard downloads for this computer, or
     /// `None` when it has none for this kind of computer.
     pub runtime_download: Option<String>,
+    /// Whether ONNX Runtime is inside the macOS app. The worker then uses
+    /// that library and no other.
+    pub runtime_in_app: bool,
 }
 
 /// What this computer has on disk for Seiza's models. The app does not
@@ -257,6 +260,7 @@ pub async fn get_worker_noise_model() -> Result<WorkerNoiseModel, String> {
     Ok(WorkerNoiseModel {
         installed,
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
+        runtime_in_app: crate::remote_work::noise_model::running_app_library().is_some(),
     })
 }
 

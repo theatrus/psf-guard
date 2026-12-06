@@ -25,10 +25,10 @@ pub use psf_studio_core::noise_model::install;
 use std::path::Path;
 
 pub use psf_studio_core::noise_model::{
-    default_folder, display_version, Amounts, BackendLine, Config, Engine, Identity, Installed,
-    Model, ModelState, SeizaEngine, Settings, Sharpening, FOLDER_VARIABLE, GRAIN, LIBRARY_FILE,
-    MODEL_MISSING, MOTTLE, NAME, RUNTIME_MISSING, SHARPEN_MODEL_MISSING, SHARPEN_NAME,
-    SHARPEN_TOOL, TOOL,
+    default_folder, display_version, running_app_library, Amounts, BackendLine, Config, Engine,
+    Identity, Installed, Model, ModelState, SeizaEngine, Settings, Sharpening, FOLDER_VARIABLE,
+    GRAIN, LIBRARY_FILE, MODEL_MISSING, MOTTLE, NAME, RUNTIME_MISSING, SHARPEN_MODEL_MISSING,
+    SHARPEN_NAME, SHARPEN_TOOL, TOOL,
 };
 use seiza_stacking::{ExternalToolRequest, ExternalToolSchema};
 use serde::{Deserialize, Serialize};

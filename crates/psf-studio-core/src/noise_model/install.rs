@@ -169,12 +169,20 @@ impl Drop for Cleanup {
 /// Download this platform's ONNX Runtime into `config`'s folder. The
 /// archive is verified before anything is unpacked, and the install appears
 /// whole or not at all. When the release is installed already, nothing is
-/// downloaded unless `force` asks for it again.
+/// downloaded unless `force` asks for it again. Nothing is downloaded for
+/// a macOS app that has the library inside it.
 pub async fn download_runtime(
     config: &Config,
     force: bool,
     report: &(dyn Fn(Step) + Send + Sync),
 ) -> Result<RuntimeInstall, String> {
+    if let Some(library) = super::running_app_library() {
+        report(Step::say("ONNX Runtime is inside the app"));
+        return Ok(RuntimeInstall {
+            library,
+            already_installed: true,
+        });
+    }
     let release = release().ok_or_else(|| NO_RELEASE.to_string())?;
     let urls: Vec<String> = SOURCES
         .iter()

@@ -68,6 +68,10 @@ pub struct SeizaInstall {
     /// absent when it has none for this kind of computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime_download: Option<String>,
+    /// Whether ONNX Runtime is inside the macOS app this server runs from.
+    /// The app then uses that library and no other.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub runtime_in_app: bool,
     pub download: DownloadProgress,
 }
 
@@ -115,6 +119,7 @@ pub fn install_state(state: &AppState) -> SeizaInstall {
         installed: noise_model::SeizaEngine::new(config()).installed(),
         onnxruntime: config().onnxruntime.map(|path| path.display().to_string()),
         runtime_download: install::release().map(|_| install::ONNXRUNTIME_VERSION.to_string()),
+        runtime_in_app: noise_model::running_app_library().is_some(),
         download: state.noise_model_downloads.progress(),
     }
 }
@@ -564,6 +569,7 @@ mod tests {
             },
             onnxruntime: Some("/opt/onnx".into()),
             runtime_download: None,
+            runtime_in_app: false,
             download: DownloadProgress {
                 message: "The download failed: Creating /srv/psf-guard/noise-model: denied".into(),
                 error: Some("Creating /srv/psf-guard/noise-model: denied".into()),
@@ -593,6 +599,7 @@ mod tests {
             },
             onnxruntime: None,
             runtime_download: None,
+            runtime_in_app: false,
             download: DownloadProgress::default(),
         }
         .for_viewer();

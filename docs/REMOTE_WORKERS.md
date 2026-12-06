@@ -380,7 +380,9 @@ later, run `psf-guard-cli noise-model download --skip-runtime`, and give its
 library file or folder with the worker's `--onnxruntime PATH`, the
 `onnxruntime` key of its settings file, or **ONNX Runtime path** in the
 desktop app. PSF Guard has no ONNX Runtime download for a Mac with an Intel
-processor, so that is the only way there.
+processor, so that is the only way there. The desktop app for a Mac with
+Apple silicon includes ONNX Runtime, and a worker it runs uses that library
+and no other.
 
 The server sends a noise model step only to a worker that offers the model
 the step was planned with: the same model (by the hash of its card), Seiza

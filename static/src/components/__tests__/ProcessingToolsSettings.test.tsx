@@ -249,6 +249,23 @@ describe('ProcessingToolsSettings', () => {
     await waitFor(() => expect(row('noise-model').getByText('Ready')).toBeInTheDocument());
   });
 
+  it('offers no ONNX Runtime download or path when the library is inside the app', async () => {
+    server.use(http.get('/api/tools/rc-astro', () => ok(answer({
+      ...seizaReady,
+      installed: {
+        ...seizaReady.installed,
+        runtime_path: '/Applications/PSF Guard.app/Contents/Helpers/PSF Studio.app/Contents/Frameworks/libonnxruntime.dylib',
+      },
+      runtime_in_app: true,
+    }))));
+    render(<ProcessingToolsSettings canManage />, { wrapper: wrapper() });
+
+    expect(await screen.findByText('Inside the PSF Guard app')).toBeInTheDocument();
+    expect(screen.getByText('Installed · 1.31.1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download ONNX Runtime/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'ONNX Runtime path' })).toBeNull();
+  });
+
   it('shows a viewer no path field, and no ONNX Runtime download where there is none', async () => {
     server.use(http.get('/api/tools/rc-astro', () =>
       ok(answer({ ...seizaMissing, runtime_download: undefined }))));
