@@ -1893,7 +1893,13 @@ A plan named for a comet is a comet plan:
   position every 15 minutes over the program's 24 hours. The plugin points at
   the track's position when it slews. Between slews the mount tracks the
   stars, so the comet drifts across the frame; the comet stack lines it up
-  again.
+  again. When the comet has moved 3 arcminutes from where the plugin last
+  centered, the plugin centers on it again before the next exposure. A
+  moving target needs **Slew and center** set to Director defaults in the
+  Director Session.
+- **Plugin version.** A Director plugin too old to follow a comet gets no
+  program while a comet plan is active on its rig; its status explains that
+  the plugin needs an update.
 - **Feasibility.** Each night is timed at the comet's position at the middle
   of the night, not at the framing's center.
 - **Exposure length.** When the comet moves a pixel or more during a rig's
