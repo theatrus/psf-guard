@@ -738,6 +738,15 @@ pub struct DbRegistry {
         skip_serializing_if = "Option::is_none"
     )]
     pub sky_maps: Option<crate::server::sky_map_admin::SkyMapsSettings>,
+    /// Night alerts: where messages go and which alerts are on, edited in
+    /// Settings › Alerts. Absent means every alert is off. A block this
+    /// version cannot read reads as absent.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub alerts: Option<crate::server::alerts::AlertSettings>,
 }
 
 /// Who may join this server as a worker, and where task files go.
@@ -1182,6 +1191,7 @@ impl Default for DbRegistry {
             remote_workers: None,
             noise_model: None,
             sky_maps: None,
+            alerts: None,
         }
     }
 }

@@ -11,7 +11,7 @@ Only the selected page loads its controls.
 | **Processing** | **Calibration**, **Stacking** |
 | **Performance** | **CPU & memory**, **GPU**, **Workers** |
 | **Storage & backups** | **Folders & limits**, **Backups**, **Reference catalogs**, **Offline sky maps** |
-| **Exports & integrations** | **Export defaults**, **PixInsight**, **AstroBin** |
+| **Exports & integrations** | **Export defaults**, **PixInsight**, **AstroBin**, **Alerts** |
 | **Review** | **Grading & display** |
 | **Server & access** | **Server**, **Users**, **Agents (MCP)** |
 
@@ -19,7 +19,8 @@ Pages depend on the connection and your permissions. Planning enables
 **Exposure templates** and the planning tabs of **Rig setup**. **Rig setup**
 also appears without planning for an editor who can manage databases, to pair
 the Sync plugin. **Sync** appears when you have a database and an editor
-account. **Server** configures the desktop app's server connection.
+account. **Alerts** appears for an editor; see [Night alerts](ALERTS.md).
+**Server** configures the desktop app's server connection.
 The web interface shows **Users** and API tokens when server login is
 enabled. Instances without accounts show **Agents (MCP)**. The desktop app
 also offers its own worker controls under **Workers**.

@@ -834,6 +834,7 @@ mod tests {
             remote_workers: None,
             noise_model: None,
             sky_maps: None,
+            alerts: None,
             peers: Vec::new(),
         }
     }

@@ -38,6 +38,7 @@ import WorkerShareSettings from './WorkerShareSettings';
 import WorkerSettings from './WorkerSettings';
 import StorageSettings from './StorageSettings';
 import BackupSettings from './BackupSettings';
+import AlertSettings from './AlertSettings';
 import ExportDefaultsSettings from './ExportDefaultsSettings';
 import AstroBinSettings from './AstroBinSettings';
 import PixInsightSettings from './PixInsightSettings';
@@ -730,7 +731,10 @@ export default function TauriSettings({
     ...(canEdit ? ['catalogs'] as const : []),
     // The maps serve Planning's framing view.
     ...(canEdit && planningEnabled ? ['sky-maps'] as const : []),
-    'exports', 'pixinsight', 'astrobin', 'review',
+    'exports', 'pixinsight', 'astrobin',
+    // A destination's address lets whoever has it post to the channel.
+    ...(canEdit ? ['alerts'] as const : []),
+    'review',
     ...(isTauri ? ['server'] as const : []),
     ...(!isTauri && access.status.authentication_required ? ['users'] as const : []),
     ...(access.status.authentication_required ? [] : ['agents'] as const),
@@ -1711,6 +1715,7 @@ export default function TauriSettings({
           {currentTab === 'gpu' && <div className="settings-setups"><StackGpuSettings /></div>}
           {currentTab === 'exports' && <div className="settings-setups"><ExportDefaultsSettings /></div>}
           {currentTab === 'pixinsight' && <div className="settings-setups"><PixInsightSettings /></div>}
+          {currentTab === 'alerts' && <div className="settings-setups"><AlertSettings /></div>}
           {currentTab === 'astrobin' && <div className="settings-setups"><AstroBinSettings />
             <section className="settings-section"><h3>Database filter maps</h3><p>Database entries override the shared AstroBin defaults for their matching filters and dates.</p>
               {databases.map(entry => <section key={entry.id} aria-label={`${entry.name} filter map`}><h4>{entry.name}</h4><AstroBinFilterSummary dbId={entry.id} dbName={entry.name} canManage={canEdit} /></section>)}

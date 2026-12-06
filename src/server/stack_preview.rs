@@ -48,6 +48,7 @@ pub use activity::{
 #[cfg(test)]
 use activity::{name_scheduled, reapplies_not_started, without_started};
 pub(crate) use activity::{stack_activity, RefreshPlanning};
+pub(crate) use build_set::score_with_defaults;
 #[cfg(test)]
 use build_set::{
     exclusion_reason, fallback_quality, prefer_target_filter_scores, prepare_job, start_prepared,
@@ -3397,6 +3398,109 @@ pub(crate) fn read_latest_indices<T: serde::de::DeserializeOwned>(directory: &Fs
         .filter_map(|entry| std::fs::read(entry.path()).ok())
         .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
         .collect()
+}
+
+/// One target's finished stacks, as the alerts job reads them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TargetStacks {
+    pub project_id: i32,
+    pub target_id: i32,
+    pub target_name: String,
+    /// What each filter's finished stacks integrate.
+    pub filters: std::collections::BTreeMap<String, Integration>,
+}
+
+/// What a filter's finished stacks integrate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Integration {
+    /// Exposure time, in seconds. Zero when the frames' metadata gives no
+    /// exposure time.
+    pub seconds: f64,
+    pub frames: usize,
+}
+
+/// The finished stacks of every target whose project's stack index was
+/// written at or after `since` (Unix seconds). Mosaics are left out. An index
+/// written before `since` is not read.
+pub(crate) fn finished_target_stacks(ctx: &DatabaseContext, since: i64) -> Vec<TargetStacks> {
+    let directory = crate::server::storage::stacks(&ctx.stack_root);
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
+    let written_since = |entry: &std::fs::DirEntry| {
+        entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|modified| modified.as_secs() as i64 >= since)
+    };
+    let mut targets: std::collections::BTreeMap<i32, TargetStacks> =
+        std::collections::BTreeMap::new();
+    for entry in entries.flatten() {
+        let is_index = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with("latest-project-") && name.ends_with(".json"));
+        if !is_index || !written_since(&entry) {
+            continue;
+        }
+        let Some(latest) = std::fs::read(entry.path())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<LatestStackPreviews>(&bytes).ok())
+        else {
+            continue;
+        };
+        if latest.database_id != ctx.id {
+            continue;
+        }
+        let project_id = latest.project_id;
+        for entry in current_latest_stacks(latest).groups {
+            let group = entry.group;
+            if group.target_id <= 0 || group.state != StackGroupState::Ready {
+                continue;
+            }
+            let target = targets
+                .entry(group.target_id)
+                .or_insert_with(|| TargetStacks {
+                    project_id,
+                    target_id: group.target_id,
+                    target_name: group.target_name.clone(),
+                    filters: std::collections::BTreeMap::new(),
+                });
+            let integration = target.filters.entry(group.filter_name).or_default();
+            integration.seconds += group.total_exposure_seconds;
+            integration.frames += group.accepted_frames;
+        }
+    }
+    targets.into_values().collect()
+}
+
+/// A picture of a target's stacks for a message: its newest color preview,
+/// or else the card preview of its filter with the most integration time.
+pub(crate) fn target_stack_picture(
+    ctx: &DatabaseContext,
+    project_id: i32,
+    target_id: i32,
+) -> Option<PathBuf> {
+    if let Some(color) = color::target_color_picture(ctx, project_id, target_id) {
+        return Some(color);
+    }
+    let bytes = std::fs::read(latest_path(&ctx.stack_root, project_id)).ok()?;
+    let latest: LatestStackPreviews = serde_json::from_slice(&bytes).ok()?;
+    current_latest_stacks(latest)
+        .groups
+        .into_iter()
+        .filter(|entry| {
+            entry.group.target_id == target_id && entry.group.state == StackGroupState::Ready
+        })
+        .max_by(|a, b| {
+            a.group
+                .total_exposure_seconds
+                .total_cmp(&b.group.total_exposure_seconds)
+        })
+        .map(|entry| preview_path(&ctx.stack_root, &entry.job_id, entry.group.index))
+        .filter(|path| path.is_file())
 }
 
 fn latest_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
