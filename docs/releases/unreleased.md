@@ -16,6 +16,11 @@
 - PSF Studio no longer fails a NoiseXTerminator step with "Conflicting denoise
   options" when more than one of its Denoise settings is set. Each of the
   tool's bands takes the narrowest setting you set for it.
+- PSF Studio.app for macOS now includes ONNX Runtime, so the **Seiza noise
+  model** and **Seiza sharpen model** tools are offered once their models are
+  installed. The app could not load the ONNX Runtime that Settings
+  downloads, and left both tools out of the Tool menu without saying why. A
+  tool that cannot run on this computer now shows its reason under the menu.
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit
   from Seiza's minor-body catalog. A target named for a comet is one; on the

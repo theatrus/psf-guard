@@ -684,6 +684,11 @@ the partial download. If an install fails, the row shows the reason and
 the buttons again. A download from a server that lost its connection
 continues from the bytes it already has.
 
+PSF Studio.app for a Mac with Apple silicon includes ONNX Runtime. Its row
+shows **Installed** and **Inside PSF Studio**, and you install only the
+models. Studio for Windows or Linux, and Studio you build yourself, uses the
+ONNX Runtime you install here.
+
 Studio installs catalogs in Seiza's catalog folder
 (`~/Library/Application Support/fyi.Seiza.seiza/catalogs` on macOS, or
 `SEIZA_CATALOG_DIR`) and the noise model, the sharpen model and ONNX

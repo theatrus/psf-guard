@@ -294,8 +294,29 @@ pub(super) fn solve_folder() -> Option<PathBuf> {
 fn own_noise_config() -> model::Config {
     let mut config = model::Config::new(None, true);
     config.program = "PSF Studio".to_string();
+    config.onnxruntime = std::env::current_exe()
+        .ok()
+        .and_then(|program| runtime_in_app(&program));
     config
 }
+
+/// ONNX Runtime's library inside the app that `program` is the program of,
+/// when the app has one: `Contents/Frameworks` beside `Contents/MacOS`.
+/// PSF Studio.app for macOS carries the library, signed as the app is.
+/// macOS does not let an app signed for the hardened runtime load a
+/// library that someone else signed, which the library a person downloads
+/// is.
+pub fn runtime_in_app(program: &Path) -> Option<PathBuf> {
+    let library = program
+        .parent()?
+        .parent()?
+        .join("Frameworks")
+        .join(model::LIBRARY_FILE);
+    library.is_file().then_some(library)
+}
+
+/// What Settings shows for the ONNX Runtime inside the app.
+const IN_APP: &str = "Inside PSF Studio";
 
 /// The models' folders as Studio reads them: `own`, with a model or the
 /// ONNX Runtime of the server on this computer where `own` has none. Each
@@ -390,7 +411,8 @@ pub fn found_in(
     let version = folder
         .parent()
         .and_then(model::installed_version)
-        .map(|version| format!("ONNX Runtime {version}"));
+        .map(|version| format!("ONNX Runtime {version}"))
+        .or_else(|| (own.onnxruntime.as_ref() == Some(&library)).then(|| IN_APP.to_string()));
     Some(Found {
         bytes: Some(folder_bytes(&folder)),
         from_server: in_server(&library),
@@ -2024,6 +2046,22 @@ mod tests {
         assert!(!settings_installs(
             "The Seiza sharpen model cannot run here: the library is damaged"
         ));
+    }
+
+    /// An app that carries ONNX Runtime reads it from `Contents/Frameworks`;
+    /// a program outside an app, or an app without the library, reads the
+    /// downloaded one.
+    #[test]
+    fn onnx_runtime_inside_the_app_is_read_when_the_app_has_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let contents = folder.path().join("PSF Studio.app").join("Contents");
+        let program = contents.join("MacOS").join("psf-studio");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        assert_eq!(runtime_in_app(&program), None);
+        let library = contents.join("Frameworks").join(model::LIBRARY_FILE);
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, b"library").unwrap();
+        assert_eq!(runtime_in_app(&program), Some(library));
     }
 
     #[test]

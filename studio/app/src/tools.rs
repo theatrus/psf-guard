@@ -2489,6 +2489,18 @@ impl Studio {
             operation.to_string(),
             self.menu(format!("late-tool-{id}"), &shown_name, picks, cx),
         ));
+        // A tool of this kind that cannot run here is not in the menu: why
+        // not is under it.
+        for missing in self
+            .tools
+            .tools
+            .iter()
+            .filter(|offered| offered.category == category && offered.key != provider)
+        {
+            if let Some(why) = &missing.unavailable {
+                block = block.child(Self::note(why.clone()));
+            }
+        }
         block = block.child(Self::note(if self.late.has(id) {
             format!("Drawn from its result: the tool ran on {on} as the steps before it leave it.")
         } else {
