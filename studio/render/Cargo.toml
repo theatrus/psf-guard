@@ -17,4 +17,4 @@ psf-studio-scene = { path = "../../crates/psf-studio-scene" }
 
 [dev-dependencies]
 # Checks the shaders in tests, as wgpu does when the canvas starts.
-naga = { version = "30.0.2", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }

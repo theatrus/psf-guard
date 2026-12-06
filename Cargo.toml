@@ -54,20 +54,20 @@ globset = "0.4"
 semver = "1"
 url = "2"
 byteorder = "1.5"
-seiza = "0.63.0"
+seiza = "0.64.0"
 seiza-download = "0.13.0"
 # The learned noise model. It links nothing native: ONNX Runtime is found and
 # opened at run time, and only after a person asked PSF Guard to download it.
-seiza-model = "0.14.0"
+seiza-model = "0.15.0"
 seiza-imgproc = { version = "0.3.2", features = ["parallel"] }
-seiza-fits = "=0.13.0"
-seiza-image-io = "0.18.0"
-seiza-satellites = { version = "0.27.2", features = ["serde"] }
-seiza-stacking = "0.71.0"
+seiza-fits = "=0.14.0"
+seiza-image-io = "0.19.0"
+seiza-satellites = { version = "0.27.4", features = ["serde"] }
+seiza-stacking = "0.72.0"
 # Color composition: palettes, LRGB, color calibration, star layers and the
 # compositor PSF Studio draws with.
-seiza-compose = { version = "0.7.0", default-features = false }
-seiza-stretch = "0.7.0"
+seiza-compose = { version = "0.8.0", default-features = false }
+seiza-stretch = "0.8.0"
 # The Studio document model, image steps and frame reading, shared with
 # PSF Studio.
 psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", "calibration", "downloads"] }
@@ -76,11 +76,11 @@ psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", 
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
-seiza-xisf = "0.14.0"
+seiza-xisf = "0.15.0"
 seiza-background = "0.5.0"
 seiza-calibration = "0.13.0"
-seiza-deconvolution = "0.3.4"
-seiza-stars = "0.7.4"
+seiza-deconvolution = "0.3.5"
+seiza-stars = "0.7.5"
 sha2 = "0.11"
 base64 = "0.23"
 rayon = "1"
@@ -194,24 +194,24 @@ panic = "unwind"
 tauri-build = { version = "2.7.4", features = [] }
 toml_edit = "0.25"
 
-# The HDR tail's turn under a steep curve and the layered white that leaves
-# out a hot pixel (theatrus/seiza#555 and #556, on main) are ahead of the
-# released crates. Switch back once they are published.
+# Seiza 0.64.0 (theatrus/seiza#557, the release/0.64.0 branch) is not
+# published yet: the HDR tail's turn under a steep curve, the layered white
+# that leaves out a hot pixel, and wgpu 31. Switch back once it is.
 [patch.crates-io]
-seiza = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-background = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-core = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-download = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-model = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
-seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "8df54d4f475a78d3db2dbdd8e0865ab6a9347c49" }
+seiza = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-satellites = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "4340f76e3af86344e6c5fdc5a758e8293b8116ac" }
