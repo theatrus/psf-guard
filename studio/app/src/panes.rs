@@ -2036,7 +2036,13 @@ impl Render for Studio {
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(not(target_os = "macos"))]
-        let bitmap = super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
+        let bitmap = match &self.composed {
+            // A canvas that could not render explains why in the window.
+            Some(composed) if !self.canvas.read(|shared| shared.readout.error.is_some()) => {
+                Some(composed.native_view.clone().into_any_element())
+            }
+            _ => super::windows_canvas::element(&self.canvas, self.canvas_image.as_ref()),
+        };
         // A typed value being placed takes one try for each drawing.
         if self.follow_slider_search() {
             cx.notify();

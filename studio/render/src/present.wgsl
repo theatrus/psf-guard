@@ -33,6 +33,10 @@ struct Present {
     // Guide lines inside the frame, each from x, y to z, w as shares of the
     // frame's width and height.
     guides: array<vec4f, 64>,
+    // For a surface that takes linear light: the display's linear
+    // primaries to the surface's, by columns, times the surface value of
+    // SDR white. The first column's w is 1 for such a surface.
+    to_surface: array<vec4f, 3>,
 }
 
 @group(0) @binding(0) var<uniform> present: Present;
@@ -52,6 +56,28 @@ fn present_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f
 
 @fragment
 fn present_fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let shown = present_color(position);
+    if present.to_surface[0].w < 0.5 {
+        return shown;
+    }
+    // The surface takes linear light: off the display's curve, then into
+    // the surface's primaries at the display's SDR white.
+    let light = vec3f(
+        display_decode(shown.r),
+        display_decode(shown.g),
+        display_decode(shown.b),
+    );
+    let to_surface = mat3x3f(
+        present.to_surface[0].xyz,
+        present.to_surface[1].xyz,
+        present.to_surface[2].xyz,
+    );
+    return vec4f(to_surface * light, 1.0);
+}
+
+// The color at a surface position on the display's curve, where 1 is SDR
+// white.
+fn present_color(position: vec4f) -> vec4f {
     // Nothing goes past the pane's peak: SDR white unless HDR Tone lifts it.
     let pane = pane_at(position.xy);
     var peak = present.display.w;

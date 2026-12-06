@@ -64,15 +64,32 @@ for your Windows account. Run the script again if you move the executable.
 ```
 
 Use Ctrl+Z to undo and Ctrl+Y to redo. Drag to pan, or scroll the mouse
-wheel to zoom. Hold Ctrl to zoom with a trackpad. The Windows canvas displays
-the image in SDR sRGB. HDR export is available.
+wheel to zoom. Hold Ctrl to zoom with a trackpad.
+
+#### HDR and wide color on Windows
+
+On a display in HDR mode, the canvas shows an HDR picture's highlights
+brighter than white. To turn HDR mode on, open Windows Settings › System ›
+Display and turn on **Use HDR**. SDR white on the canvas follows the **SDR
+content brightness** setting on that page, so the canvas matches the panels
+around it.
+
+When the display is in HDR mode and shows Display P3's colors or more, the
+canvas maps the picture into Display P3. Otherwise it maps the picture into
+sRGB. Windows converts the canvas's colors for the display only in HDR
+mode, so a wide-gamut display in SDR mode gets sRGB, as the rest of the
+window does.
+
+The HDR canvas needs a GPU with DirectX 12. Without one, or when started
+with `--output srgb8`, Studio draws the canvas in SDR sRGB and prints the
+reason to the console. HDR export is available either way.
 
 ### Linux
 
 PSF Studio runs on 64-bit Intel and AMD Linux with glibc 2.35 or later
 (Ubuntu 22.04, Debian 12, Fedora 36 and later). It needs X11 or Wayland and
-a Vulkan driver for your GPU. The canvas shows the picture in SDR sRGB, as
-on Windows; HDR export is available.
+a Vulkan driver for your GPU. The canvas shows the picture in SDR sRGB; HDR
+export is available.
 
 Each release has two downloads for Linux:
 
@@ -834,7 +851,8 @@ On Windows, Studio listens on the same control socket, in your account's
 temporary folder, and both PSF Guard installers include the MCP server.
 Register `psf-studio-mcp.exe` the same way, with its full path: it is in the
 folder PSF Guard is installed in, beside `psf-studio.exe`. When your assistant
-opens a picture with `studio_open`, the Windows canvas uses sRGB.
+opens a picture with `studio_open`, the canvas shows it as it does when you
+open it yourself; see [HDR and wide color on Windows](#hdr-and-wide-color-on-windows).
 
 On Linux, register `~/.local/bin/psf-studio-mcp` after running `install.sh`.
 With the AppImage, register the AppImage's full path with the argument

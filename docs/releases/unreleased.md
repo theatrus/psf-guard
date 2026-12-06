@@ -69,3 +69,10 @@
   Pair a **Chatstronomy** destination with the Chatstronomy Hub, and each
   alert posts in the Discord channels of the telescope that took the frames.
   See [Night alerts](../ALERTS.md).
+- **PSF Studio: HDR and wide color on Windows.** On a Windows display in HDR
+  mode, the canvas now shows an HDR picture's highlights brighter than
+  white, and uses Display P3's colors when the display shows them. Before,
+  the Windows canvas was SDR sRGB on every display. Turn on **Use HDR** in
+  Windows Settings › System › Display. This needs a GPU with DirectX 12;
+  without one the canvas stays SDR. See
+  [HDR and wide color on Windows](../../studio/README.md#hdr-and-wide-color-on-windows).
