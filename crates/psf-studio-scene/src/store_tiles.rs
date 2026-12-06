@@ -2082,7 +2082,14 @@ mod tests {
         )
         .unwrap();
         let names = [
-            "red", "green", "blue", "red.2", "green.2", "blue.2", "red@stars", "ha",
+            "red",
+            "green",
+            "blue",
+            "red.2",
+            "green.2",
+            "blue.2",
+            "red@stars",
+            "ha",
         ];
         // The comet set's red is brighter than its green and blue, as an
         // uncalibrated red sky would be.

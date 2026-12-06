@@ -112,7 +112,10 @@ fn apply_calibration(prepared: &mut RegisteredChannels, calibration: &Calibratio
         }
         Calibration::Lines(lines) => Some(lines),
     };
-    for (role, gain) in lines.map(|lines| lines.gains.as_slice()).unwrap_or_default() {
+    for (role, gain) in lines
+        .map(|lines| lines.gains.as_slice())
+        .unwrap_or_default()
+    {
         prepared.scale_channel(*role, *gain);
     }
     calibration.clone()
@@ -4163,8 +4166,12 @@ mod tests {
         // Red was recorded at half its light, which the gain of 2 that
         // calibration measures on the first set puts right.
         for (role, scale) in [(Red, 0.5), (Green, 1.0), (Blue, 1.0)] {
-            let file =
-                write_comet_stack(folder.path(), &format!("{role:?}-comet.xisf"), role.label(), scale);
+            let file = write_comet_stack(
+                folder.path(),
+                &format!("{role:?}-comet.xisf"),
+                role.label(),
+                scale,
+            );
             stacks.push(StackFile::new(role, &file).unwrap().stack());
         }
         let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
