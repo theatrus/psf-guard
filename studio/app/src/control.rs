@@ -609,8 +609,8 @@ impl Studio {
             // Exports a picture for an external editor and adds the layer
             // that shows the file: the final picture, or with `row` what
             // the selected row's pane shows. With `layer`, the file that
-            // file layer follows, with no export. The file opens in its
-            // default app only with `launch`, so a test can write the file
+            // file layer follows, with no export. The file opens in the
+            // editor only with `launch`, so a test can write the file
             // itself. Answers with the file.
             "open_in_editor" => {
                 let launch = params["launch"].as_bool().unwrap_or(false);
@@ -626,6 +626,36 @@ impl Studio {
                     self.open_in_editor(place, launch)
                 };
                 opened.map(|path| json!({ "path": path, "launched": launch }))
+            }
+            // Settings › External editor: `format` (tiff-16, tiff-32, xisf
+            // or fits) and `app`, an application's path, or null for the
+            // file's default app. Answers with both as they are.
+            "editor_settings" => {
+                // Both are checked before either is kept, so a refused
+                // request changes nothing.
+                let format = match params["format"].as_str() {
+                    Some(key) => super::editor::EditorFormat::from_key(key).map(Some).ok_or_else(
+                        || format!("`format` is tiff-16, tiff-32, xisf or fits, not `{key}`"),
+                    ),
+                    None => Ok(None),
+                };
+                let kept = format.and_then(|format| {
+                    match params.get("app") {
+                        Some(Value::Null) => self.choose_editor_app(None),
+                        Some(Value::String(app)) => self.choose_editor_app(Some(app.into())),
+                        _ => Ok(()),
+                    }?;
+                    if let Some(format) = format {
+                        self.choose_editor_format(format);
+                    }
+                    Ok(())
+                });
+                kept.map(|()| {
+                    json!({
+                        "format": self.canvas_settings.editor_format,
+                        "app": self.canvas_settings.editor_app,
+                    })
+                })
             }
             // Writes the open picture's workspace to `path`, on a thread
             // of its own: `status` says how it ended.

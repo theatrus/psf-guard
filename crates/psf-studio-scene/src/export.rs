@@ -639,6 +639,15 @@ mod tests {
                 assert_eq!((read.width, read.height), (4, 2), "{format}");
                 let one_channel = gray && format != "png";
                 assert_eq!(read.channels, if one_channel { 1 } else { 3 }, "{format}");
+                // A file written for an editor comes back upright: the
+                // top-left pixel first and the bottom-right last. A PNG
+                // is mapped to a display space, so only the others keep
+                // the values.
+                if format != "png" {
+                    let last = *read.samples.last().unwrap();
+                    assert_eq!(read.samples[0], 0.0, "{format}");
+                    assert!((last - 7.0 / 8.0).abs() < 1e-4, "{format}: {last}");
+                }
             }
         }
         // A float TIFF keeps a value above SDR white.

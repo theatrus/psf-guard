@@ -1448,6 +1448,7 @@ impl Studio {
                     )
                     .child(self.canvas_settings_block(cx))
                     .child(self.export_settings_block(cx))
+                    .child(self.editor_settings_block(cx))
                     .child(
                         block()
                             .child(Self::heading("About PSF Studio"))

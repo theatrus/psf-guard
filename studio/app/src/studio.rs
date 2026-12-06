@@ -1922,6 +1922,9 @@ pub struct Studio {
     server_save: server_documents::ServerSave,
     /// What the last export said: how far it has got, or how it ended.
     export_line: String,
+    /// Why the app chosen under Settings › External editor was not kept,
+    /// when it was not.
+    editor_line: Option<String>,
     /// The name being typed while the picture is renamed, and the field's
     /// focus.
     renaming: Option<String>,
@@ -2478,6 +2481,7 @@ impl Studio {
             servers: Default::default(),
             server_save: server_documents::ServerSave::new(),
             export_line: String::new(),
+            editor_line: None,
             renaming: None,
             setup_open: false,
             osc_sources: Vec::new(),

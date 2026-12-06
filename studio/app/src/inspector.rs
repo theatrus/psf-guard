@@ -2092,7 +2092,7 @@ impl Studio {
 
     /// The round trip to another editor for the picture at `place`: the
     /// button that writes it to a file, adds a layer that shows the file,
-    /// and opens the file in its default app.
+    /// and opens the file in the editor chosen in Settings.
     fn editor_block(&self, place: crate::studio_model::Place, cx: &mut Context<Self>) -> gpui::Div {
         column()
             .child(Self::heading("External editor"))
@@ -2108,7 +2108,11 @@ impl Studio {
                 },
             ))
             .children(Self::help(
-                "Writes this picture as a 16-bit TIFF beside the document, adds a layer on top of every layer that shows the file, and opens the file in its default app, such as Photoshop. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture.",
+                format!(
+                    "Writes this picture as a {} beside the document, adds a layer on top of every layer that shows the file, and opens the file in {}. Save it there and the layer shows the edit. The file is the whole frame, without the crop, so the layer lines up with the picture. Hide or remove the layer to go back to Studio's picture. Choose the format and the app under Settings › External editor.",
+                    self.canvas_settings.editor_format.label(),
+                    self.editor_app_name()
+                ),
             ))
     }
 
@@ -2193,7 +2197,7 @@ impl Studio {
                 },
             ))
             .children(Self::help(
-                "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in its default app. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
+                "The picture keeps its own copy of the file. While the file it was added from is still there, the layer follows it: save the file in another app and the layer shows the new content. Open in external editor opens that file in the app chosen under Settings › External editor. The file's values are read as display values in the picture's working space; a color profile in the file is not read.",
             ))
             .child(self.labelled_slider(
                 format!("{} {:.0}%", opacity_label(), layer.opacity * 100.0),
