@@ -27,7 +27,6 @@
 //!
 //! Nothing here knows of a toolkit or a GPU.
 
-use super::palette::channel_label;
 use super::view::{plan, DisplayStretch, OwnUntil, PlannedStretch, Subject, UpTo, View};
 use super::InputName;
 use super::{Document, StageKind};
@@ -339,8 +338,12 @@ impl Place {
     /// does not render a place that is gone.
     pub fn gone(&self, document: &Document) -> Option<String> {
         let no_input = |channel: &str| {
-            (!document.channels().iter().any(|known| known == channel))
-                .then(|| format!("the picture has no input named {}", channel_label(channel)))
+            (!document.channels().iter().any(|known| known == channel)).then(|| {
+                format!(
+                    "the picture has no input named {}",
+                    document.input_label(channel)
+                )
+            })
         };
         let layer_of = |id: &Uuid| document.layers().iter().find(|layer| layer.id == *id);
         let no_layer = || Some("its layer is no longer in the picture".to_string());
@@ -363,7 +366,7 @@ impl Place {
                 } else if document.step(*step).is_some() {
                     Some(format!(
                         "its step is not one of {}'s steps",
-                        channel_label(channel)
+                        document.input_label(channel)
                     ))
                 } else {
                     no_step()
@@ -449,7 +452,7 @@ impl Place {
             Place::Input {
                 channel,
                 after: None,
-            } => format!("{} · as stacked", channel_label(channel)),
+            } => format!("{} · as stacked", document.input_label(channel)),
             Place::Input {
                 channel,
                 after: Some(step),
@@ -465,16 +468,20 @@ impl Place {
                 let which = alike.iter().position(|id| id == step);
                 match which {
                     Some(at) if alike.len() > 1 => {
-                        format!("{} · after {name} {}", channel_label(channel), at + 1)
+                        format!(
+                            "{} · after {name} {}",
+                            document.input_label(channel),
+                            at + 1
+                        )
                     }
-                    _ => format!("{} · after {name}", channel_label(channel)),
+                    _ => format!("{} · after {name}", document.input_label(channel)),
                 }
             }
             Place::InputResult(channel) if input_steps(document, channel).is_empty() => {
-                format!("{} · as stacked, no steps", channel_label(channel))
+                format!("{} · as stacked, no steps", document.input_label(channel))
             }
             Place::InputResult(channel) => {
-                format!("{} · after its steps", channel_label(channel))
+                format!("{} · after its steps", document.input_label(channel))
             }
             Place::Layer { layer, alone: true } => format!("{} · alone", layer_name(layer)),
             Place::Layer {

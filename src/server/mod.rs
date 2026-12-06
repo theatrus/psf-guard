@@ -17,6 +17,7 @@ pub mod catalog_install;
 pub mod catalog_jobs;
 pub mod catalog_refresh;
 pub mod catalog_upkeep;
+pub mod comets;
 pub mod database_context;
 pub mod director;
 pub mod embedded_static;
@@ -356,6 +357,12 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             put(handlers::refresh_directory_tree_cache),
         )
         .route("/projects", get(handlers::list_projects))
+        .route(
+            "/targets/{target_id}/comet",
+            get(comets::get_target_comet)
+                .put(comets::set_target_comet)
+                .delete(comets::forget_target_comet),
+        )
         .route(
             "/projects/{project_id}/processing-settings",
             get(exposure_groups::get_project_settings)
@@ -1058,6 +1065,7 @@ pub fn api_router(state: Arc<AppState>) -> Router {
             axum::routing::put(processing_setups::mark_default_setup),
         )
         .route("/update-notice", get(handlers::get_update_notice))
+        .route("/comets", get(comets::search_comets))
         .nest("/director/v1", director::routes())
         .route(
             "/astrometry/capabilities",

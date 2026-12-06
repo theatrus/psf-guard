@@ -29,6 +29,26 @@ pub(super) struct StackSummary {
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Present on a stack made on a comet, where the comet holds still and
+    /// the stars trail. Absent on a stack made on the stars.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub on_the_comet: Option<CometBrief>,
+}
+
+/// How a stack made on a comet followed it.
+#[derive(Debug, Serialize)]
+pub(super) struct CometBrief {
+    pub comet: String,
+    /// How far the comet moved in an hour, in the reference frame's pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixels_per_hour: Option<f64>,
+    /// The median distance between each frame's nucleus and the
+    /// reference's once moved along the track, in pixels: under a pixel or
+    /// two means the stack followed the comet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub median_nucleus_offset: Option<f64>,
+    /// How many frames showed a nucleus to measure.
+    pub measured_frames: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +117,12 @@ pub(super) fn summarize(
             .map(|analysis| analysis.summary.clone()),
         note: group.resume_note.clone(),
         error: group.error.clone(),
+        on_the_comet: group.comet.as_ref().map(|comet| CometBrief {
+            comet: comet.name.clone(),
+            pixels_per_hour: comet.pixels_per_hour.map(|(x, y)| x.hypot(y)),
+            median_nucleus_offset: comet.median_nucleus_offset,
+            measured_frames: comet.measured_frames,
+        }),
     }
 }
 

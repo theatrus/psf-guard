@@ -15,7 +15,7 @@ use super::panes::scene;
 use super::Studio;
 use crate::store_tiles::StoreSource;
 use crate::studio_model::{
-    channel_label, flow_operations, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
+    flow_operations, input_steps, Place, Row, Split, StageKind, StepKind, StepRecord,
 };
 use psf_studio_render::Captured;
 use seiza_compose::render::{render_image, RenderOptions};
@@ -1121,7 +1121,7 @@ impl Studio {
             }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                match crate::studio_model::recipes_for(&self.inputs())
+                match self.document.recipes_for(&self.inputs())
                     .into_iter()
                     .find(|recipe| recipe.name == name)
                 {
@@ -1132,7 +1132,7 @@ impl Studio {
                     }
                     None => Err(format!(
                         "no recipe `{name}` fits these inputs; these do: {:?}",
-                        crate::studio_model::recipes_for(&self.inputs())
+                        self.document.recipes_for(&self.inputs())
                             .iter()
                             .map(|recipe| recipe.name)
                             .collect::<Vec<_>>()
@@ -1144,7 +1144,7 @@ impl Studio {
                 let inputs = self.inputs();
                 match crate::studio_model::PartKind::ALL
                     .into_iter()
-                    .find(|kind| kind.label() == name && kind.fits(&inputs))
+                    .find(|kind| kind.label() == name && self.document.part_fits(*kind, &inputs))
                 {
                     Some(kind) => {
                         self.add_part_of(kind);
@@ -1335,6 +1335,18 @@ impl Studio {
                 }),
                 None => Err("`name` is needed".to_string()),
             },
+            // Names a stack as the picture shows it; an empty name gives
+            // back its default name.
+            "rename_input" => match (params["input"].as_str(), params["name"].as_str()) {
+                (Some(input), Some(name)) => {
+                    if self.rename_input(input, name) {
+                        Ok(json!({ "input": input, "label": self.document.input_label(input) }))
+                    } else {
+                        Err(format!("the picture has no stack named {input}"))
+                    }
+                }
+                _ => Err("`input` and `name` are needed".to_string()),
+            },
             "connect_server" => match params["address"].as_str() {
                 Some(address) => Ok(self.control_connect(address)),
                 None => Err("`address` is needed".to_string()),
@@ -1471,9 +1483,9 @@ impl Studio {
                     // group.
                     "stack": {
                         "row": Row::InputStack(channel.clone()),
-                        "name": crate::studio_model::stack_label(&channel),
+                        "name": self.document.input_stack_label(&channel),
                     },
-                    "label": channel_label(&channel),
+                    "label": self.document.input_label(&channel),
                     "goes_to": self.goes_to(&channel),
                     "steps": steps,
                 })

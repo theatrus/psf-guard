@@ -1568,6 +1568,7 @@ mod tests {
                 &LinearImage::new(16, 16, 1, vec![0.0; 16 * 16]).unwrap(),
             );
             frames.push(StackFrameDecision {
+                comet: None,
                 image_id,
                 disposition: if image_id == 1 {
                     "reference".into()
@@ -1609,6 +1610,7 @@ mod tests {
         std::fs::create_dir_all(preview_path.parent().unwrap()).unwrap();
         image::GrayImage::new(16, 16).save(preview_path).unwrap();
         let group = StackGroupStatus {
+            comet: None,
             exposure_group: None,
             index: 0,
             target_id: 1,

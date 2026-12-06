@@ -14,6 +14,7 @@ import type {
   LatestStackPreviewGroup,
   StackFrameDecision,
   StackGroupStatus,
+  StackGroupComet,
   StackInputImage,
   StackFrameOrder,
   StackPreviewJob,
@@ -28,6 +29,8 @@ import StackSnrCurve from './StackSnrCurve';
 import ScoringChangedNote from './ScoringChangedNote';
 import StackColorPreviewPanel from './StackColorPreviewPanel';
 import StudioDocuments from './StudioDocuments';
+import TargetCometSetting from './TargetCometSetting';
+import { inputChannelKey } from './stackCometChannel';
 import {
   appliedProcessingQueryKey as channelProcessingQueryKey,
   colorCatalogQueryPrefix,
@@ -424,7 +427,7 @@ export default function StackPreviewPanel({
     });
   };
   const channelOverride = (channel: string): CalibrationMode | undefined =>
-    overrides[overrideStorageKey(dbId, projectId, channel)];
+    overrides[overrideStorageKey(dbId, projectId, inputChannelKey(channel))];
   const effectiveCalibration = (channel: string): CalibrationMode =>
     channelOverride(channel) ?? calibrationMode;
   const [watchedJobIds, setWatchedJobIds] = useState<string[]>([]);
@@ -467,6 +470,7 @@ export default function StackPreviewPanel({
     }
     return channels;
   }, [images]);
+  const currentChannel = (key: string) => currentChannels.get(inputChannelKey(key));
 
   const stableImageIds = useMemo(
     () => [...images].map((image) => image.id).sort((left, right) => left - right),
@@ -684,6 +688,14 @@ export default function StackPreviewPanel({
   // grid shows one when the header names one, and so does this panel.
   // No target, 0 or a malformed one all mean every target, as in the grid.
   const scopedTarget = targetId && Number.isFinite(targetId) ? targetId : null;
+  // The target whose comet the page shows: the one in scope, or the
+  // project's only target.
+  const cometTarget = useMemo(() => {
+    const targets = new Map<number, string>();
+    for (const image of images) targets.set(image.target_id, image.target_name);
+    const id = scopedTarget ?? (targets.size === 1 ? [...targets.keys()][0] : null);
+    return id === null ? null : { id, name: targets.get(id) ?? '' };
+  }, [images, scopedTarget]);
   const onTarget = useCallback((id: number) => scopedTarget === null || id === scopedTarget, [scopedTarget]);
   const latestByChannel = useMemo(
     () =>
@@ -854,7 +866,7 @@ export default function StackPreviewPanel({
           : undefined;
     return artifact
       ? staleReason(
-          currentChannels.get(key),
+          currentChannel(key),
           artifact.group.input_images,
           artifact.acceptedOnly,
           acceptedOnly,
@@ -883,7 +895,7 @@ export default function StackPreviewPanel({
       const key = channelKey(entry.group.target_id, entry.group.filter_name, entry.group.exposure_group);
       if (
         staleReason(
-          currentChannels.get(key),
+          currentChannel(key),
           entry.group.input_images,
           entry.accepted_only,
           acceptedOnly,
@@ -1123,6 +1135,8 @@ export default function StackPreviewPanel({
 
         {/* A picture is the finished work, so the pictures come before the
             color stacks they were made from. */}
+        {cometTarget && <TargetCometSetting dbId={dbId} targetId={cometTarget.id}
+          targetName={cometTarget.name} canChange={canWrite} />}
         <StudioDocuments dbId={dbId} projectId={projectId} canWrite={canWrite} targetId={scopedTarget} />
 
         <StackColorPreviewPanel
@@ -1157,7 +1171,7 @@ export default function StackPreviewPanel({
             </div>
             <div className="stack-preview-grid">
               {displayKeys.map((key) => {
-                const current = currentChannels.get(key);
+                const current = currentChannel(key);
                 const activeEntry = activeByChannel.get(key);
                 const activeGroup = activeEntry?.group;
                 const artifact = artifactsByChannel.get(key);
@@ -1167,7 +1181,9 @@ export default function StackPreviewPanel({
                 const group = artifact?.group ?? activeGroup;
                 const targetName = current?.targetName ?? group?.target_name ?? 'Unknown target';
                 const filterName = current?.filterName ?? group?.filter_name ?? '';
-                const exposureGroup = current?.exposureGroup ?? group?.exposure_group;
+                const exposureGroup = group?.comet
+                  ? group.exposure_group
+                  : current?.exposureGroup ?? group?.exposure_group;
                 const outdated = artifact
                   ? (staleReason(
                       current,
@@ -1354,6 +1370,9 @@ export default function StackPreviewPanel({
                     {outdated && <div className="stack-preview-outdated">{outdated}</div>}
                     {progressGroup?.resume_note && (
                       <div className="stack-preview-resume-note">{progressGroup.resume_note}</div>
+                    )}
+                    {(progressGroup?.comet ?? artifact?.group.comet) && (
+                      <CometFollowNote comet={(progressGroup?.comet ?? artifact?.group.comet)!} />
                     )}
 
                     {(artifact || livePreview) && (
@@ -1729,4 +1748,18 @@ export default function StackPreviewPanel({
       )}
     </>
   );
+}
+
+/** How closely a stack made on a comet followed it: the predicted track's
+ *  rate, and how far the frames' nuclei fell from the reference's. */
+function CometFollowNote({ comet }: { comet: StackGroupComet }) {
+  const rate = comet.pixels_per_hour ? Math.hypot(...comet.pixels_per_hour) : null;
+  const parts = [
+    `Stacked on ${comet.name}`,
+    rate !== null ? `moving ${rate.toFixed(0)} px an hour` : null,
+    comet.median_nucleus_offset !== null && comet.median_nucleus_offset !== undefined
+      ? `nucleus within ${comet.median_nucleus_offset.toFixed(2)} px of the track (median of ${comet.measured_frames} frames)`
+      : comet.measured_frames === 0 && rate !== null ? 'no nucleus measured in the frames' : null,
+  ].filter(Boolean);
+  return <div className="stack-preview-resume-note stack-preview-comet-note">{parts.join(' · ')}</div>;
 }

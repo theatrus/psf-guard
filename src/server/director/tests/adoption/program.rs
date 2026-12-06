@@ -1,4 +1,4 @@
-use super::activation::activated;
+use super::activation::{activated, activated_on};
 use super::*;
 use axum::body::to_bytes;
 
@@ -607,4 +607,145 @@ async fn the_plugin_pulls_a_program_built_from_activation_and_its_own_equipment(
         .goals
         .iter()
         .all(|g| g.meridian_avoidance.is_none()));
+}
+
+/// A comet plan's program carries the comet's track, and only a plugin that
+/// follows tracks gets it: an older plugin would refuse the whole program,
+/// so it is told to update instead.
+#[tokio::test]
+async fn a_comet_program_goes_only_to_a_plugin_that_follows_tracks() {
+    use psf_guard_director_core::framing::{Layout, Mosaic};
+    let a = activated_on(Fixture::with_comets()).await;
+    let instance = a.f.state.director.as_ref().unwrap().instance_id;
+    {
+        let mut store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+        store
+            .default_rig_mode(
+                a.rig,
+                psf_guard_director_meta::profile::RigMode::Director,
+                1,
+            )
+            .unwrap();
+        let mut framing = store.framing_draft(a.project).unwrap().unwrap();
+        let revision = framing.revision;
+        framing.target_name = "C/2025 A6 (Lemmon)".into();
+        framing.position_angle_degrees = 0.0;
+        framing.layout = Layout::grid(Mosaic {
+            rows: 1,
+            columns: 1,
+            overlap_percent: 20,
+        });
+        framing.layout.panels[0].x = 0.25;
+        framing.layout.panels[0].y = -0.1;
+        store.save_framing_draft(&framing, revision).unwrap();
+    }
+    let (status, preview) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{}/activation/preview", a.project),
+        json!({}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let (status, applied) = call(
+        &a.f.app,
+        "POST",
+        &format!("/projects/{}/activation/apply", a.project),
+        json!({"preview_digest": preview["data"]["preview_digest"]}),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+
+    let program: Value = serde_json::from_str(include_str!(
+        "../../../../../crates/director-core/tests/fixtures/execution-program.json"
+    ))
+    .unwrap();
+    let mut configuration = program["configuration"].clone();
+    configuration["rig_id"] = json!(a.rig.to_string());
+    configuration["filters"][0]["id"] = json!("filter-2");
+    configuration["gain"] = json!({"support":"range","minimum":0,"maximum":700});
+    configuration["offset"] = json!({"support":"range","minimum":0,"maximum":200});
+    let report = json!({
+        "coordinator_instance_id": instance, "catalog_id": a.rig, "configuration": configuration,
+        "filter_names": {"filter-2":"Ha"}, "camera_defaults": {"gain": 100, "offset": 30},
+        "optics": {"sensor_width_px": 6248, "sensor_height_px": 4176, "pixel_size_um": 3.76, "focal_length_mm": 250.0, "aperture_mm": 51.0, "rotation": {"mode":"rotator"}},
+        "site": {"latitude_degrees": 34.2, "longitude_degrees": -118.3, "elevation_meters": 400.0},
+        "horizon": null, "limits": null, "reported_at_ms": 1_700_000_000_000u64,
+    });
+    let (status, reported) = call(
+        &a.f.app,
+        "PUT",
+        &format!("/rigs/{}/equipment", a.rig),
+        report,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reported}");
+
+    let path = format!(
+        "/rigs/{}/program?coordinator_instance_id={instance}&catalog_id={}",
+        a.rig, a.rig
+    );
+    let (status, _, refused) = raw_get(&a.f.app, &path, None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("Update the Director plugin to follow C/2025 A6 (Lemmon)"),
+        "{refused}"
+    );
+
+    let response =
+        a.f.app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/director/v1{path}"))
+                    .header(
+                        "x-psf-guard-plugin-capabilities",
+                        "director_project_meridian_v1,director_comet_tracks_v1",
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 1_000_000).await.unwrap();
+    let pulled: Value = serde_json::from_slice(&bytes).unwrap();
+    let targets = pulled["data"]["program"]["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 1, "{pulled}");
+    let track = targets[0]["track"].as_array().unwrap();
+    assert!(track.len() >= 2, "{pulled}");
+    let first = &track[0];
+    let last = &track[track.len() - 1];
+    let store = a.f.state.director.as_ref().unwrap().writer.lock().unwrap();
+    let activated = store.activation(a.project).unwrap().unwrap();
+    let rig = activated.rigs.iter().find(|r| r.rig_id == a.rig).unwrap();
+    let framing = rig.targets[0].comet.as_ref().unwrap();
+    assert!(framing.offset_mas[0] < 0 && framing.offset_mas[1] < 0);
+    let orbits = crate::server::director::comet_track::CometOrbits::load(&a.f.state.astrometry);
+    for sample in [first, last] {
+        let at = sample["at_ms"].as_u64().unwrap();
+        let nucleus = orbits.position_at(&framing.name, at).unwrap();
+        let center = psf_guard_director_core::visibility::IcrsPosition {
+            ra_degrees: sample["icrs_ra_mas"].as_f64().unwrap() / 3_600_000.0,
+            dec_degrees: sample["icrs_dec_mas"].as_f64().unwrap() / 3_600_000.0,
+        };
+        let offset = psf_guard_director_core::framing::TangentPlane::at(nucleus)
+            .unwrap()
+            .project(center)
+            .unwrap();
+        for (actual, expected) in offset.into_iter().zip(framing.offset_mas) {
+            assert!((actual * 3_600_000.0 - f64::from(expected)).abs() < 2.0);
+        }
+    }
+    assert_ne!(
+        (&first["icrs_ra_mas"], &first["icrs_dec_mas"]),
+        (&last["icrs_ra_mas"], &last["icrs_dec_mas"]),
+        "the comet moves over the program: {pulled}"
+    );
 }

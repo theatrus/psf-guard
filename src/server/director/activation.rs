@@ -496,6 +496,7 @@ async fn execute_guarded(
     let peers = registered_peers(&state);
     let known_peers = peers.clone();
     let delivery_state = state.clone();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     // Everything up to the record runs on a pooled reader: the store's one
     // writer is taken only to record the result, so check-ins, program pulls
     // and saves never wait behind rig databases. The rig-database gate held
@@ -533,6 +534,8 @@ async fn execute_guarded(
             .ok_or(ActivationError::NotReady(
                 "Save a plan with at least one objective first.",
             ))?;
+        // A plan named for a comet follows it; only the Director plugin can.
+        let comet = orbits.named_comet(&framing.target_name);
         // The shared framing's panels; a rig framed on its own has its own.
         let panels = match framing.shared_request() {
             Some(request) => request.preview().map_err(|_| Error::Invalid)?.panels,
@@ -749,6 +752,35 @@ async fn execute_guarded(
             if let Some(missing) = filters_off_the_rig(profile.as_ref(), contributions) {
                 warnings.push(missing);
             }
+            if let Some(comet) = &comet {
+                if super::night_plans::runtime_of(store, *rig_id, profile.as_ref())?
+                    == super::night_plans::Runtime::TargetScheduler
+                {
+                    reports.push(RigReport {
+                        rig,
+                        catalog_slug: Some(catalog.context.id.clone()),
+                        catalog_name: catalog.context.name.clone(),
+                        profile_id: None,
+                        changes: vec![], shoots: vec![],
+                        warnings: vec![format!(
+                            "{comet} moves against the stars, and Target Scheduler points at a fixed position. To shoot the comet with this rig, choose Director under Mode in Rig setup and pair the N.I.N.A. Director plugin."
+                        )],
+                        applied: false,
+                        push: None,
+                    });
+                    carried.extend(previous_rig(*rig_id));
+                    continue;
+                }
+                let longest = contributions.iter().map(|c| c.exposure_seconds).fold(0.0, f64::max);
+                let pixel_scale = profile
+                    .as_ref()
+                    .and_then(|p| p.optics.as_ref())
+                    .and_then(|optics| optics.value.field_of_view().ok())
+                    .map(|fov| fov.pixel_scale_arcsec);
+                if let Some(warning) = orbits.trail_warning(comet, now, longest, pixel_scale) {
+                    warnings.push(warning);
+                }
+            }
             // A rig on another PSF Guard: its rows land here first, then go
             // to the peer by Sync once Apply has committed them.
             let mut push = if guard.is_none() {
@@ -841,6 +873,7 @@ async fn execute_guarded(
                     &Inputs {
                         project: &project,
                         framing: &framing,
+                        comet: comet.as_deref(),
                         plan: &plan,
                         panels: &rig_panels,
                         position_angle_degrees: layout.position_angle_degrees,
@@ -1735,6 +1768,7 @@ impl CommitPending for rusqlite::Transaction<'_> {
 struct Inputs<'a> {
     project: &'a NamedIdentity,
     framing: &'a FramingDraft,
+    comet: Option<&'a str>,
     plan: &'a PlanDraft,
     /// This rig's panels, from its own framing or the shared one, each with
     /// the camera angle to shoot it at.
@@ -3018,7 +3052,26 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
             targets: targets
                 .into_iter()
                 .map(|(panel_id, guid, _)| {
+                    let comet = if let Some(name) = inputs.comet {
+                        let panel = inputs
+                            .panels
+                            .iter()
+                            .find(|p| p.footprint.id == panel_id)
+                            .ok_or(Error::Invalid)?;
+                        let offset_mas = super::comet_track::panel_offset(
+                            inputs.framing.center,
+                            panel.footprint.center,
+                        )
+                        .ok_or(Error::Invalid)?;
+                        Some(psf_guard_director_meta::activation::CometFraming {
+                            name: name.to_owned(),
+                            offset_mas,
+                        })
+                    } else {
+                        None
+                    };
                     Ok(ActivatedTarget {
+                        comet,
                         panel_id,
                         target_guid: Uuid::parse_str(&guid).map_err(|_| bad_guid(&guid))?,
                     })

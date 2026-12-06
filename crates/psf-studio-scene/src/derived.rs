@@ -572,7 +572,7 @@ pub fn star_curve(
 /// with each channel as its place among those: what a read of those
 /// channels alone ([`crate::studio_model::StoreLevel::read_planes`]) is
 /// read with.
-fn planes_read(reads: &[BandRead]) -> (Vec<usize>, Vec<BandRead>) {
+pub(crate) fn planes_read(reads: &[BandRead]) -> (Vec<usize>, Vec<BandRead>) {
     let mut planes: Vec<usize> = Vec::new();
     let mut place = |plane: usize| {
         planes

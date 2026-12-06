@@ -14,8 +14,7 @@ use super::{Options, SliderId, Studio};
 use crate::image_steps::Accepts;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind,
-    StepRecord,
+    flow_operations, BlendMode, LayerRecord, LayerSource, Row, StageKind, StepKind, StepRecord,
 };
 use gpui::{div, prelude::*, Context};
 use psf_studio_core::tools::host::LocalHost;
@@ -878,7 +877,7 @@ impl Studio {
                 let on = step
                     .band
                     .as_deref()
-                    .map(|band| format!(" on {}", crate::studio_model::channel_label(band)))
+                    .map(|band| format!(" on {}", self.document.input_label(band)))
                     .unwrap_or_default();
                 steps.push((step, on));
             }
@@ -1351,6 +1350,16 @@ impl Studio {
                 Err(error) => {
                     self.tools.status = format!("Not sampled over the whole image: {error}");
                 }
+            }
+        }
+        // A layered stretch's white measured from the whole store since the
+        // scenes were built: they are built again, with that white.
+        if let Some(store) = &self.base_bands.store {
+            let measured = store.highlights_measured();
+            if measured != self.whites_measured {
+                self.whites_measured = measured;
+                *self.scene_planes.borrow_mut() = None;
+                self.refresh_canvas();
             }
         }
         let mut finished = false;
@@ -2059,7 +2068,7 @@ impl Studio {
     /// An input's tools: one choice per kind of tool, each chosen tool's
     /// settings, and the button that runs them.
     pub(super) fn tools_block(&self, channel: &str, cx: &mut Context<Self>) -> gpui::Div {
-        let label = channel_label(channel);
+        let label = self.document.input_label(channel);
         let chain = self.shown_chain(channel);
         let chosen: Vec<&str> = chain.iter().map(Self::provider_of).collect();
         let mut block = div()
@@ -2146,7 +2155,7 @@ impl Studio {
                 let together = self.stars_together(channel).is_some();
                 let group = inputs
                     .iter()
-                    .map(|input| channel_label(input))
+                    .map(|input| self.document.input_label(input))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let picks = vec![
@@ -2480,6 +2489,18 @@ impl Studio {
             operation.to_string(),
             self.menu(format!("late-tool-{id}"), &shown_name, picks, cx),
         ));
+        // A tool of this kind that cannot run here is not in the menu: why
+        // not is under it.
+        for missing in self
+            .tools
+            .tools
+            .iter()
+            .filter(|offered| offered.category == category && offered.key != provider)
+        {
+            if let Some(why) = &missing.unavailable {
+                block = block.child(Self::note(why.clone()));
+            }
+        }
         block = block.child(Self::note(if self.late.has(id) {
             format!("Drawn from its result: the tool ran on {on} as the steps before it leave it.")
         } else {
@@ -2877,7 +2898,7 @@ fn take_in_inputs(document: &mut crate::studio_model::Document, names: &[String]
             continue;
         }
         let mut layer = LayerRecord::new(
-            &channel_label(name),
+            &document.input_label(name),
             LayerSource::Band { band: name.clone() },
         );
         layer.blend = BlendMode::Screen;
@@ -3423,7 +3444,7 @@ mod tests {
         let mut with_stars = super::super::panes::flow_document(&inputs);
         for band in ["red@stars", "green@stars", "blue@stars"] {
             let layer = LayerRecord::new(
-                &channel_label(band),
+                &crate::studio_model::channel_label(band),
                 LayerSource::Band {
                     band: band.to_string(),
                 },

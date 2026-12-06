@@ -365,7 +365,7 @@ impl Document {
         if !self.input_scopes(step, channel).contains(&scope) {
             return Err(StudioError::Document(format!(
                 "this step cannot apply to {}",
-                scope_words(&scope)
+                scope_words(self, &scope)
             )));
         }
         let (stage, adjustment) = match self.step(step) {
@@ -410,9 +410,9 @@ impl Document {
 }
 
 /// What `scope` covers, in a few words, for a message.
-fn scope_words(scope: &InputScope) -> String {
+fn scope_words(document: &super::Document, scope: &InputScope) -> String {
     match scope {
-        InputScope::Input(input) => super::channel_label(input),
+        InputScope::Input(input) => document.input_label(input),
         InputScope::Group(group) => group.clone(),
         InputScope::Every => "every input".to_string(),
     }

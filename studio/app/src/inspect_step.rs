@@ -411,7 +411,7 @@ impl Studio {
         } else if shared {
             "Applies to every input that has no step of its own of this kind.".to_string()
         } else {
-            format!("Applies to {} only.", channel_label(channel))
+            format!("Applies to {} only.", self.document.input_label(channel))
         }
     }
 }

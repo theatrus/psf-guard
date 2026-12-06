@@ -6,7 +6,6 @@
 //! When an edit changes several things, the first two are named and the
 //! rest counted.
 
-use super::palette::channel_label;
 use super::{Document, LayerRecord, MaskRecord, StageKind, StepKind, StepRecord};
 use serde_json::Value;
 use uuid::Uuid;
@@ -41,6 +40,17 @@ fn percent(value: f32) -> String {
 fn document_changes(before: &Document, after: &Document, changes: &mut Vec<String>) {
     if before.name != after.name {
         changes.push(format!("Renamed the picture to {}", after.name));
+    }
+    let renamed: std::collections::BTreeSet<&str> = before
+        .input_names()
+        .chain(after.input_names())
+        .map(|(input, _)| input)
+        .collect();
+    for input in renamed {
+        let (was, now) = (before.input_label(input), after.input_label(input));
+        if was != now {
+            changes.push(format!("Renamed the input {was} to {now}"));
+        }
     }
     match (before.headroom, after.headroom) {
         (None, Some(stops)) => changes.push(format!(
@@ -84,7 +94,7 @@ fn owner_of(document: &Document, stage: StageKind, step: &StepRecord) -> String 
         return layer.name.clone();
     }
     match (&step.band, stage) {
-        (Some(band), _) => channel_label(band),
+        (Some(band), _) => document.input_label(band),
         (None, StageKind::Finish) => "the picture".to_string(),
         (None, _) => "every input".to_string(),
     }

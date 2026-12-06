@@ -53,6 +53,10 @@ const MAX_FILE_NAME_CHARS: usize = 255;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StackFingerprint {
     pub filter_name: String,
+    /// Whether the stack was made on a comet. The server lists such a
+    /// stack apart from the target's other stacks of its filter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comet: bool,
     pub job_id: String,
     pub group_index: usize,
     pub artifact_revision: String,

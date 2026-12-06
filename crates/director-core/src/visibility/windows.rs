@@ -47,8 +47,8 @@ pub fn altitude_windows(
     )
 }
 
-fn find_windows(
-    position: IcrsPosition,
+pub(crate) fn find_windows(
+    position: impl super::SkyPath,
     site: Site,
     orientation: EarthOrientation,
     horizon: &Horizon,
@@ -73,7 +73,8 @@ fn find_windows(
             return Err(VisibilityError::SpanBudgetExceeded);
         }
         let (midpoint, radius) = midpoint_and_radius(part);
-        let point = observe(position, site, orientation, midpoint)?;
+        let radius = radius + position.motion_radius(part);
+        let point = observe(position.at(midpoint), site, orientation, midpoint)?;
         observations += 1;
         match classify_cap(horizon, limits, point, radius)? {
             CapClearance::Clear => append(&mut result.windows, part)?,

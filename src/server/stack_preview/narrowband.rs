@@ -349,6 +349,7 @@ pub(super) fn resolve(
         let rgb_target = TargetSources {
             target_name: target.target_name.clone(),
             unmapped_filters: Vec::new(),
+            comets: Vec::new(),
             by_role: target
                 .by_role
                 .iter()
@@ -427,7 +428,7 @@ fn validate_separation(config: &super::super::rc_astro::RcAstroProcessing) -> Re
 
 /// Keep tool output semantics fixed while allowing the live SXT parameters.
 /// Canonical defaults retain the existing managed-run cache identities.
-fn separation_config(
+pub(super) fn separation_config(
     requested: Option<&super::super::rc_astro::RcAstroProcessing>,
     schemas: &[(String, seiza_stacking::ExternalToolSchema)],
 ) -> Result<super::super::rc_astro::RcAstroProcessing, String> {
@@ -966,6 +967,7 @@ mod tests {
             roles.extend(RGB_ROLES);
         }
         TargetSources {
+            comets: Vec::new(),
             target_name: "Nebula".into(),
             unmapped_filters: Vec::new(),
             by_role: roles

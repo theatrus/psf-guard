@@ -93,6 +93,34 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
+/// Applies the gains of a calibration measured on another set of stacks to
+/// `prepared`, and returns the same calibration, so the set's sky is
+/// levelled as that set's was.
+fn apply_calibration(prepared: &mut RegisteredChannels, calibration: &Calibration) -> Calibration {
+    const RGB: [StackColorRole; 3] = [
+        StackColorRole::Red,
+        StackColorRole::Green,
+        StackColorRole::Blue,
+    ];
+    let lines = match calibration {
+        Calibration::NotAsked | Calibration::Skipped { .. } => return calibration.clone(),
+        Calibration::Done { gains, lines, .. } => {
+            for (role, gain) in RGB.into_iter().zip(gains) {
+                prepared.scale_channel(role, *gain);
+            }
+            lines.as_ref()
+        }
+        Calibration::Lines(lines) => Some(lines),
+    };
+    for (role, gain) in lines
+        .map(|lines| lines.gains.as_slice())
+        .unwrap_or_default()
+    {
+        prepared.scale_channel(*role, *gain);
+    }
+    calibration.clone()
+}
+
 /// What the report says of a narrowband calibration.
 fn line_words(lines: &LineCalibration) -> String {
     let gains: Vec<String> = lines
@@ -174,6 +202,7 @@ where
     } = prepare_set(
         &first.stacks,
         None,
+        &[],
         &document.for_stack_set(1, &first.own),
         tools,
         folder,
@@ -182,6 +211,15 @@ where
         progress,
         stopped,
     )?;
+    // The sets whose red, green and blue color calibration balanced, by
+    // number: the first when its calibration is done, and each further set
+    // whose own is, or that took the first set's gains.
+    let mut calibrated_sets: Vec<u32> = Vec::new();
+    if matches!(calibration, Calibration::Done { .. }) {
+        calibrated_sets.push(first.number);
+    }
+    // Where the set made on a comet put the comet, channel by channel.
+    let mut placed_comets: Vec<crate::channels::PlacedComet> = Vec::new();
     for set in &sets[1..] {
         if stopped() {
             bail!("stopped");
@@ -192,23 +230,57 @@ where
             set.own.join(", ")
         ));
         // A set whose first stack is the first set's is on its grid as
-        // it is.
-        let grid =
-            (!std::ptr::eq(set.stacks[0], first.stacks[0])).then(|| first.stacks[0].path.as_path());
+        // it is. The set made on a comet is placed by the first set's
+        // stacks, its twins, so it always takes the grid.
+        let comet = document.comet_set == Some(set.number);
+        let grid = (comet || !std::ptr::eq(set.stacks[0], first.stacks[0]))
+            .then(|| first.stacks[0].path.as_path());
+        let twins: Vec<Option<&Path>> = if comet {
+            set.stacks
+                .iter()
+                .map(|stack| {
+                    first
+                        .stacks
+                        .iter()
+                        .find(|twin| twin.role == stack.role && !std::ptr::eq(**twin, *stack))
+                        .map(|twin| twin.path.as_path())
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        // The stars of a set made on a comet are trails, which color
+        // calibration cannot measure. Its stacks were taken through the
+        // first set's filters, so it takes the first set's gains, and its
+        // sky is levelled as the first set's is.
+        let first_gains =
+            |prepared: &mut RegisteredChannels| apply_calibration(prepared, &calibration);
         let more = prepare_set(
             &set.stacks,
             grid,
+            &twins,
             &document.for_stack_set(set.number, &set.own),
             tools,
             folder,
-            calibrate,
+            if comet { &first_gains } else { calibrate },
             report,
             progress,
             stopped,
         )?;
+        if matches!(more.calibration, Calibration::Done { .. }) {
+            calibrated_sets.push(set.number);
+        }
         // The set's own channels join the picture under their numbered
         // names; the first set's channels it was prepared with are the
         // first set's already.
+        if comet {
+            placed_comets = more
+                .prepared
+                .placements
+                .iter()
+                .filter_map(|placement| placement.comet.clone())
+                .collect();
+        }
         let renamed = |plane: &str| set.numbered_plane(plane);
         display.extend(more.display.iter().filter_map(|plane| renamed(plane)));
         skipped.extend(more.skipped);
@@ -218,6 +290,18 @@ where
     // unless a person crops it otherwise. Registration leaves empty edges
     // where the inputs do not overlap.
     let crop = automatic_crop(&prepared);
+    let comet = placed_comets.first().map(|first| {
+        let shape = crate::studio::RegionReader::shape(&prepared);
+        crate::stacked_comet::CometMarks::new(
+            first.nucleus,
+            placed_comets
+                .iter()
+                .map(|placed| placed.path.clone())
+                .collect(),
+            shape.width,
+            shape.height,
+        )
+    });
     let star_stretch: Option<f64> = None;
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     write_atomically(
@@ -249,6 +333,7 @@ where
     // store's stretched planes.
     let key = key_before_calibration(
         stacks,
+        document.comet_set,
         &programs,
         continuum.as_ref().map(|continuum| {
             (
@@ -326,9 +411,15 @@ where
     let prepared_record = serde_json::json!({
         "store_key": store.key(),
         "calibration": calibration,
+        // The sets whose red, green and blue are balanced, so each set's
+        // three may share one stretch range.
+        "calibrated_sets": calibrated_sets,
         "display": display,
         "star_stretch": star_stretch,
         "crop": crop,
+        // Where a comet picture's comet lies, for the masks that keep
+        // its star layer off the comet ([`comet_marks`]).
+        "comet": comet,
         // Each channel's states, in the order the steps ran, and the steps
         // the store was prepared with, so a canvas can draw any step and
         // tell when the document has moved on.
@@ -464,6 +555,7 @@ struct SetPrepared {
 fn prepare_set<R: LinearTools>(
     stacks: &[&PrepareStack],
     grid: Option<&Path>,
+    comet_twins: &[Option<&Path>],
     document: &Document,
     tools: Option<&R>,
     folder: &Path,
@@ -530,6 +622,7 @@ where
     let mut prepared = RegisteredChannels::prepare_on(
         &inputs,
         grid,
+        comet_twins,
         Some(&program),
         continuum.as_ref(),
         &seiza_stacking::GpuOptions::cpu(),
@@ -719,14 +812,20 @@ pub fn step_masks(document: &Document) -> BTreeMap<uuid::Uuid, crate::channels::
 /// continuum subtraction with the stacks that have a clipping map.
 fn key_before_calibration(
     stacks: &[PrepareStack],
+    comet_set: Option<u32>,
     programs: &serde_json::Map<String, serde_json::Value>,
     continuum: Option<(&EmissionProcessing, Vec<StackColorRole>)>,
 ) -> Result<String> {
-    let key = stacks
+    let mut key = stacks
         .iter()
         .map(|stack| stack.key.as_str())
         .collect::<Vec<_>>()
         .join("|");
+    // The set made on a comet is placed by its twins, not registered on
+    // its stars. A picture without one keeps the key it had.
+    if let Some(set) = comet_set {
+        key.push_str(&format!("|comet-set:{set}"));
+    }
     let key = format!(
         "{key}|steps:{}",
         short_digest(&serde_json::to_string(programs)?)
@@ -755,7 +854,11 @@ fn baked_stretches(input_stretches: &InputStretches) -> Result<String> {
     // Stretched planes kept before a layered stretch rolled off to white at
     // the brightest sample have their star cores at white, so they are
     // made again. A store that keeps none has the key it had.
-    let range = if baked.is_empty() { "" } else { "|roll-off" };
+    let range = if baked.is_empty() {
+        String::new()
+    } else {
+        format!("|stretch:{}", seiza_stretch::OUTPUT_VERSION)
+    };
     Ok(short_digest(&format!(
         "{}{range}",
         serde_json::to_string(&baked)?
@@ -905,8 +1008,10 @@ fn channel_keys(
     let mut keys = serde_json::Map::new();
     for channel in programs.keys().filter(|channel| !channel.is_stars()) {
         let mut read = reads(channel, None);
-        if neutral_sky && (channel == "red" || channel == "blue") {
-            read.extend(reads("green", None));
+        // Red and blue are levelled to the sky of green in their own set.
+        let (role, number) = channel.role_and_number();
+        if neutral_sky && (role == "red" || role == "blue") {
+            read.extend(reads(&numbered("green", number), None));
         }
         let numbered_stack = channel.role_and_number().1 > 1;
         let with_first_set = |read: &mut BTreeMap<String, Vec<serde_json::Value>>| {
@@ -1038,6 +1143,7 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
         .collect();
     let key = key_before_calibration(
         stacks,
+        document.comet_set,
         &input_programs(&ran),
         emission.as_ref().map(|config| (config, clipping)),
     )?;
@@ -1060,6 +1166,12 @@ fn calibration_asked(document: &Document) -> Result<String> {
             short_digest(&serde_json::to_string(&asked)?)
         ),
     })
+}
+
+/// Where the comet of a comet picture lies on its grid, from the record of
+/// its store ([`read_prepared_record`]); `None` for any other picture.
+pub fn comet_marks(record: &serde_json::Value) -> Option<crate::stacked_comet::CometMarks> {
+    serde_json::from_value(record.get("comet")?.clone()).ok()
 }
 
 /// Where the record of a store [`prepare_store`] wrote is kept:
@@ -1697,13 +1809,23 @@ const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
 /// a new one for `roles` ([`new_document`]). A saved document named after
 /// the setup it started from, as they were before, takes the picture's
 /// title, and is saved with it.
+///
+/// `comet_set` is the number of the set of the picture's stacks made on a
+/// comet, when it has one ([`Document::follow_comet`]). A new picture then
+/// starts from the comet recipe; a saved one keeps its layers, and a person
+/// can choose the recipe.
 pub fn picture_document(
     title: &str,
     roles: &[StackColorRole],
+    comet_set: Option<u32>,
     saved: Option<&Path>,
 ) -> Result<Document> {
     let Some(path) = saved else {
-        return new_document(title, roles);
+        let mut document = new_document(title, roles)?;
+        if let Some(set) = comet_set {
+            document.follow_comet(set, true);
+        }
+        return Ok(document);
     };
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -1716,6 +1838,9 @@ pub fn picture_document(
     // A further stack of a channel the picture did not have when the
     // document was saved becomes an input of it.
     changed |= add_numbered_inputs(&mut document, roles);
+    if let Some(set) = comet_set {
+        changed |= document.follow_comet(set, false);
+    }
     if changed {
         write_atomically(path, document.to_json())?;
     }
@@ -2428,7 +2553,7 @@ mod tests {
         let stack = StackFile::new(role, &file).unwrap();
         let header = seiza_image_io::read_header(&stack.path).unwrap();
         assert_eq!(picture_title(&header.cards, &stack.path), "M 42");
-        let document = picture_document("M 42", &[role], None).unwrap();
+        let document = picture_document("M 42", &[role], None, None).unwrap();
         let output = folder.path().join("picture.pgtiles");
         let lines = std::sync::Mutex::new(Vec::new());
         prepare_store(Prepare {
@@ -2470,7 +2595,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = write_ha(folder.path());
         let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
-        let document = picture_document("M 42", &[StackColorRole::Ha], None).unwrap();
+        let document = picture_document("M 42", &[StackColorRole::Ha], None, None).unwrap();
         let output = folder.path().join("picture.pgtiles");
         prepare_store(Prepare {
             stacks: &[stack.stack()],
@@ -2514,6 +2639,13 @@ mod tests {
         let mut rebuilt = stack.stack();
         rebuilt.key.push_str(":rebuilt");
         assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+        // So does a set made on a comet, which is placed another way.
+        let mut comet = document.clone();
+        comet.comet_set = Some(2);
+        assert_ne!(
+            planned_key(&[stack.stack()], &comet, false).unwrap(),
+            planned
+        );
         // Calibration through filters is another store; calibration as by
         // default adds nothing.
         let calibration = |document: &Document| {
@@ -2531,6 +2663,7 @@ mod tests {
                 StackColorRole::Green,
                 StackColorRole::Blue,
             ],
+            None,
             None,
         )
         .unwrap();
@@ -3970,7 +4103,7 @@ mod tests {
                 .to_json(),
         )
         .unwrap();
-        let opened = picture_document("M 42", &roles, Some(&saved)).unwrap();
+        let opened = picture_document("M 42", &roles, None, Some(&saved)).unwrap();
         assert_eq!(opened.channels(), ["ha", "ha.2"]);
         let reread = Document::from_json(&std::fs::read_to_string(&saved).unwrap()).unwrap();
         assert_eq!(reread.channels(), ["ha", "ha.2"]);
@@ -3986,6 +4119,142 @@ mod tests {
         .err()
         .expect("two stacks of one channel are refused");
         assert!(error.to_string().contains("two stacks"), "{error}");
+    }
+
+    /// A 192 x 128 stack of `filter` made on a comet at `nucleus`: the sky
+    /// and stars of [`write_sky`] times `scale`, with the coma added.
+    fn write_comet_stack(folder: &Path, file: &str, filter: &str, scale: f32) -> PathBuf {
+        let (width, height) = (192, 128);
+        let nucleus = (96.0, 64.0);
+        let pixels: Vec<f32> = (0..width * height)
+            .map(|at| {
+                let (x, y) = ((at % width) as f64, (at / width) as f64);
+                let coma = (-((x - nucleus.0).powi(2) + (y - nucleus.1).powi(2)) / 32.0).exp();
+                scale * (sky(x, y) + 0.8 * coma as f32)
+            })
+            .collect();
+        let comet = crate::stacked_comet::StackedComet::of(nucleus, []).moving(
+            crate::stacked_comet::CometMotion {
+                pixels_per_hour: (0.0, 0.0),
+                julian_date: 2_460_960.0,
+            },
+        );
+        let mut cards = vec![WriteHeaderCard::new(
+            "FILTER",
+            HeaderValue::String(filter.into()),
+        )];
+        cards.extend(
+            comet
+                .cards()
+                .into_iter()
+                .map(|(key, value)| WriteHeaderCard::new(&key, value)),
+        );
+        let path = folder.join(file);
+        seiza_xisf::write_f32_image(
+            &path,
+            width,
+            height,
+            seiza_fits::F32ImageData::Mono(&pixels),
+            &cards,
+        )
+        .expect("the stack is written");
+        path
+    }
+
+    /// The stars of a set made on a comet are trails, so its colors cannot
+    /// be calibrated on them. The set takes the gains measured on the
+    /// first set's stacks, taken through the same filters, and its sky is
+    /// levelled as the first set's is. Without them the comet set keeps the
+    /// colors it was stacked with: here a red half as bright as green.
+    #[test]
+    fn a_comet_set_takes_the_first_set_s_color_gains() {
+        use StackColorRole::{Blue, Green, Red};
+        let folder = tempfile::tempdir().unwrap();
+        let mut stacks = Vec::new();
+        for role in [Red, Green, Blue] {
+            let file = write_sky(
+                folder.path(),
+                &format!("{role:?}.xisf"),
+                role.label(),
+                SimilarityTransform::IDENTITY,
+            );
+            stacks.push(StackFile::new(role, &file).unwrap().stack());
+        }
+        // Red was recorded at half its light, which the gain of 2 that
+        // calibration measures on the first set puts right.
+        for (role, scale) in [(Red, 0.5), (Green, 1.0), (Blue, 1.0)] {
+            let file = write_comet_stack(
+                folder.path(),
+                &format!("{role:?}-comet.xisf"),
+                role.label(),
+                scale,
+            );
+            stacks.push(StackFile::new(role, &file).unwrap().stack());
+        }
+        let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
+        let document = picture_document("Lemmon", &roles, Some(2), None).unwrap();
+        let measured = std::cell::Cell::new(0);
+        let calibrate = |channels: &mut RegisteredChannels| {
+            measured.set(measured.get() + 1);
+            if measured.get() > 1 {
+                return Calibration::Skipped {
+                    why: "the stars are trails".into(),
+                };
+            }
+            channels.scale_channel(Red, 2.0);
+            Calibration::Done {
+                neutral_sky: true,
+                gains: [2.0, 1.0, 1.0],
+                stars: 24,
+                with_spectra: 0,
+                lines: None,
+            }
+        };
+        let output = folder.path().join("picture.pgtiles");
+        prepare(&stacks, &document, &output, &calibrate).unwrap();
+        assert_eq!(measured.get(), 1, "the comet set is not measured");
+        // Both sets are balanced, so each set's channels may share a range.
+        let record = read_prepared_record(&output).unwrap();
+        assert_eq!(record["calibrated_sets"], serde_json::json!([1, 2]));
+
+        let store = TileStore::open(&output).unwrap();
+        let plane = |name: &str| {
+            store
+                .channel_names()
+                .iter()
+                .position(|other| other == name)
+                .unwrap_or_else(|| panic!("no {name} in {:?}", store.channel_names()))
+        };
+        let level = store.level(0).unwrap();
+        let shape = crate::studio::RegionReader::shape(&level);
+        let whole = crate::image_steps::Region {
+            x: 0,
+            y: 0,
+            width: shape.width,
+            height: shape.height,
+        };
+        let read = |name: &str| level.read_planes(whole, &[plane(name)]).unwrap();
+        let (red, green) = (read("red.2"), read("green.2"));
+        // The coma's peak over the sky, which levelling leaves alone.
+        let rise = |samples: &[f32]| {
+            let mut sorted: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+            sorted.sort_by(f32::total_cmp);
+            sorted[sorted.len() - 1] - sorted[sorted.len() / 2]
+        };
+        let ratio = rise(&red) / rise(&green);
+        assert!((ratio - 1.0).abs() < 0.05, "red over green {ratio}");
+        // And the sky of red is green's.
+        let median = |samples: &[f32]| {
+            let mut sorted: Vec<f32> = samples.iter().copied().filter(|v| v.is_finite()).collect();
+            sorted.sort_by(f32::total_cmp);
+            sorted[sorted.len() / 2]
+        };
+        assert!(
+            (median(&red) - median(&green)).abs() < 0.01 * median(&green),
+            "red sky {}, green sky {}",
+            median(&red),
+            median(&green)
+        );
     }
 
     /// The store's key changes with what color calibration did and with the
@@ -4179,7 +4448,7 @@ mod tests {
     /// blue together.
     fn prepare_files(folder: &Path, stacks: &[StackFile]) -> (serde_json::Value, bool) {
         let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let document = picture_document("NGC 2238", &roles, None, None).unwrap();
         let output = folder.join("picture.pgtiles");
         let prepare_stacks: Vec<PrepareStack> = stacks.iter().map(StackFile::stack).collect();
         let had_rgb = std::sync::atomic::AtomicBool::new(false);
@@ -4301,7 +4570,7 @@ mod tests {
         assert!(!had_rgb);
         assert!(record["program"]["ha"].is_array(), "{record}");
         assert!(record["program"]["oiii"].is_array(), "{record}");
-        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let document = picture_document("NGC 2238", &roles, None, None).unwrap();
         let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
             .iter()
             .map(|recipe| recipe.name)
@@ -4403,7 +4672,7 @@ mod tests {
         let (record, had_rgb) = prepare_files(folder.path(), &planes);
         assert!(had_rgb);
         assert_eq!(record["calibration"]["status"], "skipped", "{record}");
-        let document = picture_document("M 45", &roles, None).unwrap();
+        let document = picture_document("M 45", &roles, None, None).unwrap();
         let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
             .iter()
             .map(|recipe| recipe.name)

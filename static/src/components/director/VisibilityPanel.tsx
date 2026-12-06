@@ -104,11 +104,12 @@ export function AltitudeChart({ rig, compact = false }: { rig: DirectorRigFeasib
 /** `compact` keeps the panel to the verdict, the chart and one line of
  *  estimate, with the nights table folded away, so it fits under the
  *  framing stage and stays on screen. */
-export default function VisibilityPanel({ projectId, center, rigCenters, enabled = true, compact = false, onRig }: {
+export default function VisibilityPanel({ projectId, center, rigCenters, framing, enabled = true, compact = false, onRig }: {
   projectId: string;
   center: DirectorSkyPosition;
   /** Centers of rigs framed on a center of their own, as the view has them. */
   rigCenters?: Record<string, DirectorSkyPosition>;
+  framing?: { target_name: string; panel_center: DirectorSkyPosition; rig_panel_centers: Record<string, DirectorSkyPosition> };
   enabled?: boolean;
   compact?: boolean;
   /** Told which rig the panel shows, and while it is still finding out,
@@ -117,14 +118,15 @@ export default function VisibilityPanel({ projectId, center, rigCenters, enabled
 }) {
   const round = (c: DirectorSkyPosition) => ({ ra_degrees: roundRa(c.ra_degrees, 3), dec_degrees: Number(c.dec_degrees.toFixed(3)) });
   const rigKey = JSON.stringify(Object.entries(rigCenters ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([id, c]) => [id, round(c)]));
-  const rounded = useMemo(() => ({ center: round(center), rigs: rigKey }),
+  const rounded = useMemo(() => ({ center: round(center), rigs: rigKey, framing }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [center.ra_degrees, center.dec_degrees, rigKey]);
+    [center.ra_degrees, center.dec_degrees, rigKey, framing]);
   const debounced = useDebounced(rounded, 350);
   const query = useQuery({
     queryKey: ['directorFeasibility', projectId, debounced],
     queryFn: () => apiClient.getDirectorFeasibility(projectId, {
       center: debounced.center,
+      ...debounced.framing,
       ...(debounced.rigs !== '[]' ? { rig_centers: Object.fromEntries(JSON.parse(debounced.rigs) as Array<[string, DirectorSkyPosition]>) } : {}),
     }),
     enabled, retry: retryWhenBusy, retryDelay: 1200, staleTime: 60_000, placeholderData: previous => previous,

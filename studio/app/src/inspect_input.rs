@@ -24,7 +24,7 @@ impl Studio {
                 format!(
                     "A group of inputs: {}. The canvas shows {} after its steps.",
                     row.words(&self.document),
-                    channel_label(first)
+                    self.document.input_label(first)
                 ),
             ))
             .children(Self::help(
@@ -36,7 +36,7 @@ impl Studio {
     /// The head of an input's group: the input as a whole. What its file
     /// is belongs to its Stack row ([`Self::inspect_input_stack`]).
     pub(super) fn inspect_input(&self, channel: &str, cx: &mut Context<Self>) -> AnyElement {
-        let label = channel_label(channel);
+        let label = self.document.input_label(channel);
         let steps = input_steps(&self.document, channel);
         let on = steps
             .iter()
@@ -57,12 +57,13 @@ impl Studio {
                 super::super::panes::counted(all, "step")
             ),
         };
-        let stack = stack_label(channel);
+        let stack = self.document.input_stack_label(channel);
         column()
             .child(Self::title(format!("{label} input"), applied))
             .children(Self::help(format!(
                 "Its steps are listed under it, the last to run on top. {stack}, the bottom row, shows it before any step."
             )))
+            .children(channel.is_stack().then(|| self.input_name_block(channel, cx)))
             .child(self.routes_block(channel, cx))
             .children(self.stars_stretch_block(channel, cx))
             .children(self.continuum_block(channel, cx))
@@ -72,25 +73,164 @@ impl Studio {
             .into_any_element()
     }
 
+    /// The name the picture shows for a stack, which a click turns into a
+    /// field to rename it.
+    fn input_name_block(&self, channel: &str, cx: &mut Context<Self>) -> gpui::Div {
+        use super::super::panes::{CONTROL, QUIET, SELECTED, TEXT};
+        let label = self.document.input_label(channel);
+        let named = self.document.input_name(channel).is_some();
+        let typing = self
+            .input_renaming
+            .as_ref()
+            .filter(|(input, _)| input == channel)
+            .map(|(_, typed)| typed.clone());
+        let block = column().child(Self::heading("Name"));
+        let Some(typed) = typing else {
+            let input = channel.to_string();
+            let field = div()
+                .id("input-name")
+                .px_2()
+                .py_0p5()
+                .rounded_sm()
+                .cursor_text()
+                .text_xs()
+                .hover(|name| name.bg(rgb(CONTROL)))
+                .child(label.clone())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let focus = this
+                        .input_rename_focus
+                        .get_or_insert_with(|| cx.focus_handle())
+                        .clone();
+                    let typed = this
+                        .document
+                        .input_name(&input)
+                        .unwrap_or_default()
+                        .to_string();
+                    this.input_renaming = Some((input.clone(), typed));
+                    focus.focus(window, cx);
+                    cx.notify();
+                }));
+            let input = channel.to_string();
+            return block
+                .child(field)
+                .child(Self::note(format!(
+                    "Click the name to change it. Tools and the MCP server still refer to this input as {channel}."
+                )))
+                .when(named, |block| {
+                    block.child(Self::act(
+                        "Use the default name",
+                        "input-name-default",
+                        false,
+                        cx,
+                        move |this| {
+                            this.rename_input(&input, "");
+                        },
+                    ))
+                });
+        };
+        let focus = self
+            .input_rename_focus
+            .clone()
+            .unwrap_or_else(|| cx.focus_handle());
+        let default = crate::studio_model::input_label(channel, self.document.comet_set);
+        let caret = "▏";
+        let shown = if typed.is_empty() {
+            div()
+                .text_color(rgb(QUIET))
+                .child(format!("{caret}{default}"))
+        } else {
+            div().text_color(rgb(TEXT)).child(format!("{typed}{caret}"))
+        };
+        block
+            .child(
+                div()
+                    .id("input-name-field")
+                    .track_focus(&focus)
+                    .min_w(px(160.0))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(rgb(CONTROL))
+                    .border_1()
+                    .border_color(rgb(SELECTED))
+                    .text_xs()
+                    .cursor_text()
+                    .child(shown)
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                        let keystroke = &event.keystroke;
+                        let Some((_, field)) = this.input_renaming.as_mut() else {
+                            return;
+                        };
+                        if keystroke.modifiers.secondary(cx) && keystroke.key == "v" {
+                            if let Some(text) =
+                                cx.read_from_clipboard().and_then(|item| item.text())
+                            {
+                                field.push_str(text.trim());
+                            }
+                        } else if keystroke.key == "backspace" {
+                            if keystroke.modifiers.alt || keystroke.modifiers.secondary(cx) {
+                                field.clear();
+                            } else {
+                                field.pop();
+                            }
+                        } else if keystroke.key == "enter" {
+                            if let Some((input, typed)) = this.input_renaming.take() {
+                                this.rename_input(&input, &typed);
+                            }
+                        } else if keystroke.key == "escape" {
+                            this.input_renaming = None;
+                        } else if !keystroke.modifiers.secondary(cx)
+                            && !keystroke.modifiers.control
+                            && let Some(letters) = &keystroke.key_char
+                        {
+                            field.push_str(letters);
+                        } else {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    })),
+            )
+            .child(Self::note(format!(
+                "Press Return to save or Esc to cancel. Leave the field empty to use {default}."
+            )))
+    }
+
+    /// Names the stack `input` as the picture shows it, or gives it back
+    /// its default name when `name` is empty. The rename is an edit: it can
+    /// be undone, and it is saved. Returns whether `input` is one of the
+    /// picture's stacks.
+    pub(crate) fn rename_input(&mut self, input: &str, name: &str) -> bool {
+        let before = self.document.input_label(input);
+        if !self.document.rename_input(input, name) {
+            return false;
+        }
+        if self.document.input_label(input) != before {
+            self.note_edit();
+            self.save_document();
+        }
+        true
+    }
+
     /// The bottom row of an input's group: the input before any step, and
     /// what is known of its file. The row has no switch and cannot be moved
     /// or removed, so there is nothing here to change.
     pub(super) fn inspect_input_stack(&self, channel: &str, _cx: &mut Context<Self>) -> AnyElement {
-        let label = channel_label(channel);
+        let label = self.document.input_label(channel);
         let (title, what) = if let Some(input) = channel.stars_of() {
             (
-                stack_label(channel),
+                self.document.input_stack_label(channel),
                 format!(
                     "The stars a star removal took out of {}, before any step of their own. They are made when the tools run.",
-                    channel_label(input)
+                    self.document.input_label(input)
                 ),
             )
         } else if let Some(input) = channel.line_of() {
             (
-                stack_label(channel),
+                self.document.input_stack_label(channel),
                 format!(
                     "{} with the continuum under it subtracted, before any step of its own. It is made when the tools run.",
-                    channel_label(input)
+                    self.document.input_label(input)
                 ),
             )
         } else {
@@ -102,7 +242,7 @@ impl Studio {
         // The stars and the line of an input come from that input's file.
         let of = channel.stack();
         let (width, height) = self.canvas.read(|shared| shared.canvas.document_size);
-        let mut facts = vec![format!("Input: {}", channel_label(of))];
+        let mut facts = vec![format!("Input: {}", self.document.input_label(of))];
         if width > 0 && height > 0 {
             facts.push(format!("{width} × {height} pixels"));
         }
@@ -211,7 +351,7 @@ impl Studio {
             crate::studio_model::nesting_group(&self.document, channel).map(|(_, members)| {
                 members
                     .iter()
-                    .map(|member| channel_label(member))
+                    .map(|member| self.document.input_label(member))
                     .collect::<Vec<_>>()
                     .join(", ")
             });
@@ -262,7 +402,7 @@ impl Studio {
                     }
                 },
             ));
-        let label = channel_label(&input);
+        let label = self.document.input_label(&input);
         let help = if by_star_stretch {
             match &together {
                 Some(together) => format!("Star stretch brightens the stars by Amount and keeps each star's color. It stretches {together} together, so the choice is the same for each of them. To stretch these stars alone, select the Star stretch step and change Applies to."),

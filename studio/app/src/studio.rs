@@ -1691,6 +1691,11 @@ fn render_thread(
     }
 }
 
+/// A band's brightest sample in its stretch range, as last worked out: the
+/// bands it was read from, the band's place in them, the state each
+/// band's stretch reads, and the value.
+type WhiteReach = (usize, usize, Vec<crate::store_tiles::BandState>, f32);
+
 pub struct Studio {
     #[cfg(target_os = "macos")]
     native_view: NativeView,
@@ -1746,6 +1751,10 @@ pub struct Studio {
     /// The planes the canvas's scenes wait for and read, kept for the
     /// scenes they were listed from ([`Studio::scene_planes`]).
     scene_planes: std::cell::RefCell<Option<std::rc::Rc<tools::ScenePlanes>>>,
+    /// How many measures of a layered stretch's white the store had ended
+    /// when the scenes were last built for them
+    /// (`StoreTiles::highlights_measured`).
+    whites_measured: u64,
     scale_factor: f32,
     /// The document the panes show and edit.
     document: Document,
@@ -1985,6 +1994,11 @@ pub struct Studio {
     /// scale, as last drawn: a drag lands on its two decimals, and a typed
     /// value is placed in it.
     slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
+    /// The last band whose brightest sample in its stretch range was
+    /// worked out, by the bands it was read from and its place in them,
+    /// and the state each band's stretch reads, with that value: where a
+    /// stretch's White point reaches.
+    white_reach: RefCell<Option<WhiteReach>>,
     /// Where the drag of a slider under way was last anchored.
     slider_grab: Option<sliders::Grab>,
     /// The slider whose value is being typed, with the text so far.
@@ -2033,6 +2047,10 @@ pub struct Studio {
     /// The snapshot being named in its row, and what is typed so far.
     snapshot_renaming: Option<(uuid::Uuid, String)>,
     snapshot_rename_focus: Option<gpui::FocusHandle>,
+    /// The input being named in its inspector, with the name typed so
+    /// far.
+    input_renaming: Option<(String, String)>,
+    input_rename_focus: Option<gpui::FocusHandle>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2406,6 +2424,7 @@ impl Studio {
             tick_mark: 0,
             tick_drawn: Instant::now(),
             scene_planes: Default::default(),
+            whites_measured: 0,
             scale_factor: window.scale_factor(),
             document,
             selected: Row::Final,
@@ -2508,6 +2527,7 @@ impl Studio {
                 .unwrap_or(STEPS_WIDTH),
             slider_positions: RefCell::default(),
             slider_ranges: RefCell::default(),
+            white_reach: RefCell::default(),
             slider_grab: None,
             slider_entry: None,
             slider_labels: RefCell::default(),
@@ -2531,6 +2551,8 @@ impl Studio {
             snapshot_deleting: None,
             snapshot_renaming: None,
             snapshot_rename_focus: None,
+            input_renaming: None,
+            input_rename_focus: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,

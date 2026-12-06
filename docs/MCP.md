@@ -96,7 +96,7 @@ read, below `/api`, as you.
 | `analyze_sequence` | Relative scores and suggested rejects for a target, project, or the database | |
 | `get_statistics` | Whole-database counts | |
 | `get_calibration_report` | Calibration frames the library matches to a project's nights; rejected lights are left out unless `include_rejected` is set | |
-| `list_stacks` | A project's latest stack per channel: frames integrated and left out, exposure, the masters each calibration session applied, the SNR outlook, and the `job_id` and `group_index` the other stack tools take | |
+| `list_stacks` | A project's latest stack per channel: frames integrated and left out, exposure, the masters each calibration session applied, the SNR outlook, and the `job_id` and `group_index` the other stack tools take. A stack made on a comet has `on_the_comet`: the comet, how fast it moved and how closely the frames' nuclei lined up | |
 | `get_stack` | One stack channel frame by frame: sensor temperature, disposition and reason, registration shift and rotation, weight, noise, normalization; and per night, whether the frames were dithered or walked one way | |
 | `get_stack_image` | The stack's preview as an image: as the app shows it, or with the background stretched hard (`stretch: "background"`); crop by fractions of the frame, up to 2048 px | |
 | `get_stack_calibration` | The masters a stack applied, per session: frames each was built from, with their sensor temperatures and nights, outlier rejection, the lights it calibrated | |
@@ -114,7 +114,11 @@ read, below `/api`, as you.
 | `astrobin_csv` | The AstroBin acquisition CSV for a project or target | |
 | `grade_images` | Set `accepted`, `rejected` or `pending` with a reason; returns the grades it replaced | yes |
 | `start_quality_backfill` | Start the background quality scan | yes |
-| `start_import` | Scan the configured folders for new lights and calibration frames | yes |
+| `start_import` | Scan the configured folders for new lights and calibration frames, or the folders in `image_dirs` | yes |
+| `create_database` | Make a new catalog from folders of frames on the server and import them: projects, targets and exposure plans come from the headers | yes, plus management |
+| `get_target_comet`, `set_target_comet` | Whether a target is a comet, and which; mark it as a comet, as not one, or let its name decide | `set_target_comet`: yes |
+| `start_color_picture` | Compose a target's RGB or LRGB picture from its latest stacks with the default Color setup; for a comet, join each channel's comet and star stacks | yes |
+| `get_color_picture`, `get_color_picture_image` | A color picture's job and progress; its preview as an image, cropped and sized | |
 | `start_wbpp_run` | Run PixInsight WBPP on a project's or target's accepted lights | yes |
 | `cancel_wbpp_run` | Stop the running WBPP run | yes |
 | `get_project_scheduler` | A project's Target Scheduler settings, targets and exposure plans | |
@@ -144,7 +148,7 @@ read, below `/api`, as you.
 | `apply_rig_scheduling` | Write a rig's scheduling limits, with the digest `get_rig_scheduling` gave | yes, plus management |
 | `save_template`, `delete_template` | Change the shared exposure template library | yes |
 | `save_preferences` | Save observing preferences for global, a site or a rig | yes |
-| `start_stack`, `cancel_stack` | Build stack previews for a project, target or filter; stop one | yes |
+| `start_stack`, `cancel_stack` | Build stack previews for a project, target or filter, each channel of a comet target on the stars and on the comet; stop one | yes |
 | `update_project`, `update_target` | Change scheduler settings; send only the fields to change | yes |
 | `update_exposure_plan`, `create_exposure_plan` | Change or add an exposure plan | yes |
 | `preview_reject_removal` | Start working out the rejects removal would take out; `get_reject_removal` has them, with a `digest` | yes |
@@ -196,6 +200,40 @@ at another rotator angle, darks of another exposure, or darks shot warmer
 than the light. `get_stack` also shows, per night,
 whether the frames were dithered: frames that walk one way without dithers
 turn anything fixed to the sensor into streaks.
+
+## Build a comet from its frames
+
+An agent can take a folder of comet frames on the server to a color
+picture, as a person does in the app:
+
+1. `create_database` with the folder makes a catalog and imports the
+   frames. PSF Guard makes the project and target from the frames'
+   headers. To add the frames to a catalog that is already open, use
+   `start_import` with `image_dirs` instead. `get_jobs` shows the import.
+2. `get_target_comet` says whether the target is the comet. A target named
+   for the comet, such as "C/2025 A6 (Lemmon)", is one. When the name
+   differs, `set_target_comet` with `mark: "comet"` and the comet's
+   designation marks it. The server needs Seiza's minor-body catalog,
+   which **Settings › Seiza catalogs** installs.
+3. `start_stack` builds each channel twice: on the stars, and on the
+   comet. `list_stacks` marks each stack made on the comet with
+   `on_the_comet`; a median nucleus offset under a pixel or two means the
+   stack followed the comet. `get_stack_image` shows either stack.
+4. `start_color_picture` joins each channel's comet stack and star stack
+   into one RGB or LRGB picture with a sharp comet and sharp stars. It
+   needs StarXTerminator on the server. `get_color_picture` follows it and
+   `get_color_picture_image` shows it; crop to the head to check the
+   nucleus.
+
+To shoot the comet again, `search_sky` lists comets from the same catalog.
+`create_plan` with the comet's name makes a plan that follows it; see
+[Follow a comet](DIRECTOR.md#follow-a-comet). To frame the tail, read the
+comet's `tail_pa_degrees` from `search_sky`, then `save_framing` with the
+camera angle and the panel's place as **Comet framing** sets them. For a
+comet, a panel's `x` and `y` in `layout.panels` are the camera center's
+offset from the nucleus, in frame widths toward the camera's right and frame
+heights toward its top. To leave room for the tail above the nucleus, set
+`position_angle_degrees` to `tail_pa_degrees` and the panel's `y` to 0.25.
 
 ## Flats and their changes
 

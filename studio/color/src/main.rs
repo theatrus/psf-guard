@@ -202,6 +202,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {{
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let texels: Vec<f32> = colors
             .iter()
@@ -299,6 +300,7 @@ fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {{
             format: wgpu::TextureFormat::Rgba32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = target.create_view(&Default::default());
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {

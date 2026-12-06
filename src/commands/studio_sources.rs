@@ -297,7 +297,7 @@ fn prepare_store(
     }
     // The document decides what runs: a new one is PSF Guard's default flow.
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-    let document = psf_studio_core::prepare::picture_document(title, &roles, apply)?;
+    let document = psf_studio_core::prepare::picture_document(title, &roles, None, apply)?;
     // A tool's result is kept beside the downloaded stacks.
     let workers = Workers::default();
     let tools = crate::studio_sources::WorkerTools {

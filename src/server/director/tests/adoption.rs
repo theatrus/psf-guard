@@ -51,12 +51,47 @@ impl Fixture {
         Self::build(true)
     }
 
+    /// A server whose minor-body catalog holds C/2025 A6 (Lemmon), so a
+    /// target of that name is a comet.
+    fn with_comets() -> Self {
+        Self::build_with(false, |state, dir| {
+            let path = dir.path().join("minor-bodies.bin");
+            seiza::minor_bodies::MinorBodyCatalog::new(vec![seiza::minor_bodies::MinorBody {
+                kind: seiza::minor_bodies::MinorBodyKind::Comet,
+                name: "C/2025 A6 (Lemmon)".into(),
+                epoch_jd: 2_460_985.5,
+                q_or_a: 0.53,
+                eccentricity: 0.996,
+                inclination_deg: 143.6,
+                node_deg: 108.1,
+                arg_perihelion_deg: 132.9,
+                mean_anomaly_deg: 0.0,
+                h_mag: 7.0,
+                slope: 10.0,
+            }])
+            .write_to(&path)
+            .unwrap();
+            state.astrometry = Arc::new(crate::astrometry::AstrometryContext::new(
+                crate::astrometry::AstrometryConfig {
+                    minor_bodies: Some(path.to_string_lossy().into()),
+                    ..Default::default()
+                },
+            ));
+        })
+    }
+
     fn build(network_share: bool) -> Self {
+        Self::build_with(network_share, |_, _| {})
+    }
+
+    fn build_with(network_share: bool, configure: impl FnOnce(&mut AppState, &TempDir)) -> Self {
         let dir = TempDir::new().unwrap();
         if network_share {
             crate::catalog_journal::treat_as_network_share(dir.path());
         }
-        let state = Arc::new(state(&dir, true));
+        let mut state = state(&dir, true);
+        configure(&mut state, &dir);
+        let state = Arc::new(state);
         let path = dir.path().join("catalog.sqlite");
         let source = Connection::open(&path).unwrap();
         source

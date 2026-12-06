@@ -28,6 +28,7 @@ fn target(id: &str) -> Target {
         icrs_ra_mas: 83 * MAS_PER_DEGREE,
         icrs_dec_mas: -5 * MAS_PER_DEGREE as i32,
         position_angle_mas: None,
+        track: None,
     }
 }
 

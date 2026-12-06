@@ -41,8 +41,8 @@ pub fn meridian_windows(
     )
 }
 
-fn calculate(
-    position: IcrsPosition,
+pub(crate) fn calculate(
+    position: impl super::SkyPath,
     site: Site,
     orientation: EarthOrientation,
     assignment: Interval,
@@ -90,8 +90,9 @@ fn calculate(
             return Err(VisibilityError::SpanBudgetExceeded);
         }
         let (midpoint, radius) = midpoint_and_radius(part);
+        let radius = radius + position.motion_radius(part);
         let (observed, declination) =
-            observe_with_declination(position, site, orientation, midpoint)?;
+            observe_with_declination(position.at(midpoint), site, orientation, midpoint)?;
         observations += 1;
         // SOFA observed HA/Dec is a rotation of the same horizontal direction.
         // Bound its longitude sweep instead of assuming monotonic hour angle,

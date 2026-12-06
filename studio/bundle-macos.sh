@@ -2,7 +2,8 @@
 # Builds PSF Studio.app from the release build: the editor, its local MCP server,
 # its icon (see generate-icons.sh), and an Info.plist that makes the app the
 # handler of psf-studio:// links. The app needs no other program: it reads
-# stacks, prepares pictures and runs the processing tools itself.
+# stacks, prepares pictures and runs the processing tools itself. On a Mac
+# with Apple silicon it also carries ONNX Runtime, which this script downloads.
 #
 # Usage: studio/bundle-macos.sh [OUTPUT_FOLDER]
 #
@@ -55,13 +56,56 @@ for program in psf-studio psf-studio-mcp; do
 done
 version=${PSF_STUDIO_VERSION:-0.0.0}
 sed -i '' "s/__VERSION__/$version/g" "$app/Contents/Info.plist"
+# ONNX Runtime, which runs Seiza's models, goes inside the app and is signed
+# as the app is: macOS does not let an app signed for the hardened runtime
+# load the library a person downloads, which someone else signed. The
+# archive and its SHA-256 are the ones Studio's own download uses
+# (crates/psf-studio-core/src/noise_model/install.rs). There is no archive
+# for a Mac with an Intel processor.
+runtime=""
+if [ "$(uname -m)" = "arm64" ]; then
+    install="$here/../crates/psf-studio-core/src/noise_model/install.rs"
+    pinned=$(grep -A 3 '("macos", "aarch64") => (' "$install" | grep -o '"[^"]*"' | tr -d '"')
+    asset=$(echo "$pinned" | grep '\.tgz$')
+    sha256=$(echo "$pinned" | grep -E '^[0-9a-f]{64}$')
+    release=${asset#onnxruntime-osx-arm64-}
+    release=${release%.tgz}
+    test -n "$asset" && test -n "$sha256" && test -n "$release"
+    archive="$target/$asset"
+    checked() { [ "$(shasum -a 256 "$archive" 2>/dev/null | awk '{print $1}')" = "$sha256" ]; }
+    if ! checked; then
+        for source in \
+            "https://github.com/theatrus/psf-guard/releases/download/onnxruntime-$release" \
+            "https://github.com/microsoft/onnxruntime/releases/download/v$release"; do
+            curl --fail --silent --show-error --location -o "$archive" "$source/$asset" >&2 || continue
+            checked && break
+        done
+    fi
+    if ! checked; then
+        echo "Could not download $asset with SHA-256 $sha256" >&2
+        exit 1
+    fi
+    unpacked="$target/${asset%.tgz}"
+    rm -rf "$unpacked"
+    mkdir -p "$unpacked"
+    tar -xzf "$archive" -C "$unpacked" --strip-components 1
+    mkdir -p "$app/Contents/Frameworks"
+    runtime="$app/Contents/Frameworks/libonnxruntime.dylib"
+    # The archive's libonnxruntime.dylib is a link to the versioned file.
+    cp -L "$unpacked/lib/libonnxruntime.dylib" "$runtime"
+    cp "$unpacked/LICENSE" "$app/Contents/Resources/ONNXRuntime-LICENSE.txt"
+    cp "$unpacked/ThirdPartyNotices.txt" "$app/Contents/Resources/ONNXRuntime-ThirdPartyNotices.txt"
+fi
 identity=${PSF_STUDIO_SIGN_IDENTITY:-}
 if [ -n "$identity" ]; then
     helper="$app/Contents/MacOS/psf-studio-mcp"
     if [ "$identity" = "-" ]; then
+        test -z "$runtime" || codesign --force --sign - "$runtime" >&2
         codesign --force --sign - "$helper" >&2
         codesign --force --sign - "$app" >&2
     else
+        test -z "$runtime" ||
+            codesign --force --options runtime --timestamp --sign "$identity" "$runtime" >&2
         codesign --force --options runtime --timestamp --sign "$identity" "$helper" >&2
         codesign --force --options runtime --timestamp \
             --entitlements "$here/Entitlements.plist" \

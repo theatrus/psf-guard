@@ -210,6 +210,14 @@ impl Studio {
         if let Some((what, _, _)) = self.run_progress() {
             busy.push(what);
         }
+        if self
+            .base_bands
+            .store
+            .as_ref()
+            .is_some_and(|store| store.measuring_highlights())
+        {
+            busy.push("measuring highlights".to_string());
+        }
         if self.late_reading() {
             busy.push("reading a tool's result".to_string());
         }

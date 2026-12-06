@@ -56,6 +56,7 @@ fn program() -> Program {
             icrs_ra_mas: 298800000,
             icrs_dec_mas: -18000000,
             position_angle_mas: None,
+            track: None,
         }],
         recipes: vec![Recipe {
             id: "recipe-1".into(),

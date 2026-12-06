@@ -378,7 +378,7 @@ fn merged(windows: &[Interval]) -> Vec<Interval> {
 pub fn night_preview(request: &NightRequest) -> Result<Vec<Night>, NightError> {
     validate(request)?;
     (0..request.nights)
-        .map(|index| one_night(request, index, false, None).map(|curve| curve.night))
+        .map(|index| one_night(request, index, false, None, None).map(|curve| curve.night))
         .collect()
 }
 
@@ -390,7 +390,7 @@ pub fn night_summary(request: &NightRequest, index: u32) -> Result<Night, NightE
     if index >= request.nights {
         return Err(NightError::InvalidRequest);
     }
-    one_night(request, index, false, None).map(|curve| curve.night)
+    one_night(request, index, false, None, None).map(|curve| curve.night)
 }
 
 /// The curves for one of the requested nights, by index from the first.
@@ -399,7 +399,7 @@ pub fn night_curve(request: &NightRequest, index: u32) -> Result<NightCurve, Nig
     if index >= request.nights {
         return Err(NightError::InvalidRequest);
     }
-    one_night(request, index, true, None)
+    one_night(request, index, true, None, None)
 }
 
 /// [`night_summary`] under a sky computed beforehand: the same night, to
@@ -415,7 +415,7 @@ pub fn night_summary_under(
     if index >= request.nights {
         return Err(NightError::InvalidRequest);
     }
-    one_night(request, index, false, Some(sky)).map(|curve| curve.night)
+    one_night(request, index, false, Some(sky), None).map(|curve| curve.night)
 }
 
 /// [`night_curve`] under a sky computed beforehand, as
@@ -429,7 +429,7 @@ pub fn night_curve_under(
     if index >= request.nights {
         return Err(NightError::InvalidRequest);
     }
-    one_night(request, index, true, Some(sky))
+    one_night(request, index, true, Some(sky), None)
 }
 
 impl NightRequest {
@@ -708,11 +708,34 @@ impl NightSky {
     }
 }
 
+/// A one-target feasibility estimate using the same camera track as dispatch.
+/// Keep the samples only when the caller is drawing the visibility curve.
+pub fn night_for_track(
+    request: &NightRequest,
+    index: u32,
+    keep_samples: bool,
+    sky: Option<&NightSky>,
+    target: &crate::program::Target,
+) -> Result<NightCurve, NightError> {
+    validate(request)?;
+    let noon = request.noon_ms(index).ok_or(NightError::InvalidRequest)?;
+    if index >= request.nights
+        || request.targets.len() != 1
+        || target.track.is_none()
+        || !target.covers(noon, noon + DAY_MS)
+        || crate::program::validate_target(target).is_err()
+    {
+        return Err(NightError::InvalidRequest);
+    }
+    one_night(request, index, keep_samples, sky, Some(target))
+}
+
 fn one_night(
     request: &NightRequest,
     index: u32,
     keep_samples: bool,
     sky: Option<&NightSky>,
+    moving: Option<&crate::program::Target>,
 ) -> Result<NightCurve, NightError> {
     let first_noon = night_noon(request.start_ms, request.site.longitude_degrees)
         .ok_or(NightError::InvalidRequest)?;
@@ -782,6 +805,17 @@ fn one_night(
                 // A pause longer than the day blocks everything.
                 return Ok(Some(vec![]));
             }
+            if let Some(path) = moving {
+                return crate::visibility::meridian_windows_with_budget(
+                    path,
+                    request.site,
+                    sky_orientation(noon),
+                    span,
+                    request.meridian_exclusion,
+                    crate::visibility::MAX_OBSERVATIONS,
+                )
+                .map(|result| Some(result.windows));
+            }
             sky.meridian_windows(target.position, span, request.meridian_exclusion)
                 .map(Some)
         })
@@ -807,7 +841,10 @@ fn one_night(
             };
             let mut allowed = Vec::new();
             for policy in &target.moon {
-                allowed.extend(track.windows(policy, target.position)?);
+                allowed.extend(match moving {
+                    Some(path) => track.windows(policy, path)?,
+                    None => track.windows(policy, target.position)?,
+                });
             }
             Ok(Some(intersection(&merged(&allowed), &open)))
         })
@@ -856,7 +893,8 @@ fn one_night(
             .zip(per_target.iter_mut())
             .enumerate()
         {
-            let observed = observer.observe(target.position)?;
+            let position = moving.map_or(target.position, |path| path.position_at(t));
+            let observed = observer.observe(position)?;
             if let Some(previous) = last_hour_angle[index]
                 && previous < 0.0
                 && observed.hour_angle_degrees >= 0.0
@@ -881,7 +919,7 @@ fn one_night(
                     entry.max_altitude_degrees.max(observed.altitude_degrees);
                 entry.min_moon_separation_degrees = entry
                     .min_moon_separation_degrees
-                    .min(separation_degrees(target.position, moon));
+                    .min(separation_degrees(position, moon));
                 if allowed && meridian_blocked {
                     entry.hours_lost_to_meridian += step_hours;
                 } else if allowed {
@@ -939,6 +977,43 @@ fn one_night(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_curve_observes_the_camera_at_each_sample() {
+        let mut req = request();
+        req.targets.truncate(1);
+        let noon = req.noon_ms(0).unwrap();
+        let mut path = crate::program::Target {
+            id: "heart".into(),
+            name: "Comet".into(),
+            icrs_ra_mas: 40 * 3_600_000,
+            icrs_dec_mas: 61 * 3_600_000,
+            position_angle_mas: None,
+            track: Some(vec![
+                crate::program::TrackPoint {
+                    at_ms: noon,
+                    icrs_ra_mas: 38 * 3_600_000,
+                    icrs_dec_mas: 61 * 3_600_000,
+                },
+                crate::program::TrackPoint {
+                    at_ms: noon + DAY_MS,
+                    icrs_ra_mas: 42 * 3_600_000,
+                    icrs_dec_mas: 61 * 3_600_000,
+                },
+            ]),
+        };
+        let curve = night_for_track(&req, 0, true, None, &path).unwrap();
+        for i in [0, curve.samples.len() / 2, curve.samples.len() - 1] {
+            req.targets[0].position = path.position_at(curve.samples[i].t_ms);
+            let fixed = night_curve(&req, 0).unwrap();
+            assert_eq!(curve.samples[i].targets[0], fixed.samples[i].targets[0]);
+        }
+        path.track.as_mut().unwrap()[1].at_ms -= 1;
+        assert_eq!(
+            night_for_track(&req, 0, true, None, &path),
+            Err(NightError::InvalidRequest)
+        );
+    }
 
     fn request() -> NightRequest {
         NightRequest {

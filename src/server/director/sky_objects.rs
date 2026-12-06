@@ -169,7 +169,7 @@ fn separation(ra1: f64, dec1: f64, ra2: f64, dec2: f64) -> f64 {
 }
 
 /// Bearing from one place to another, degrees east of north.
-fn bearing(ra1: f64, dec1: f64, ra2: f64, dec2: f64) -> f64 {
+pub(super) fn bearing(ra1: f64, dec1: f64, ra2: f64, dec2: f64) -> f64 {
     let (d1, d2) = (dec1 * DEG, dec2 * DEG);
     let dra = (ra2 - ra1) * DEG;
     let y = dra.sin() * d2.cos();

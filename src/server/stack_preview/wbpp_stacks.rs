@@ -317,6 +317,7 @@ pub fn import_masters(
             calibration: crate::calibration::AppliedCalibration::default(),
             input_images: Vec::new(),
             frames: Vec::new(),
+            comet: None,
         };
         let job = StackPreviewJob {
             schema_version: 2,

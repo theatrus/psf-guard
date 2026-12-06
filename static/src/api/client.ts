@@ -27,6 +27,8 @@ import type { DirectorAdoptionPlan, DirectorAdoptionReport, DirectorCollection, 
 import type { GuidFillReport, GuidReport, ImportedCopiesMerge, ImportedCopiesReport, RenamedLightsMerged, RenamedLightsReport,
   ProjectMosaic,
   ProjectProcessingSettings,
+  TargetComet,
+  CometMatch,
   StackColorInputSources,
   FlatHistoryState,
   SchedulerFlatHistoryPage,
@@ -948,7 +950,10 @@ export const apiClient = {
     return data.data;
   },
 
-  getDirectorFeasibility: async (projectId: string, request: { nights?: number; center?: { ra_degrees: number; dec_degrees: number }; rig_centers?: Record<string, { ra_degrees: number; dec_degrees: number }>; start_ms?: number }): Promise<DirectorFeasibility> => {
+  getDirectorFeasibility: async (projectId: string, request: {
+    target_name?: string; panel_center?: { ra_degrees: number; dec_degrees: number };
+    rig_panel_centers?: Record<string, { ra_degrees: number; dec_degrees: number }>;
+    nights?: number; center?: { ra_degrees: number; dec_degrees: number }; rig_centers?: Record<string, { ra_degrees: number; dec_degrees: number }>; start_ms?: number }): Promise<DirectorFeasibility> => {
     const api = await getApi();
     const { data } = await api.post<ApiResponse<DirectorFeasibility>>(`/director/v1/projects/${encodeURIComponent(projectId)}/feasibility`, request);
     if (!data.data) throw new Error(data.error || 'Failed to compute feasibility');
@@ -3492,6 +3497,46 @@ export const apiClient = {
     return data.data;
   },
 
+  /** Whether a target is a comet, and which, for its stacks. */
+  getTargetComet: async (dbId: string, targetId: number, signal?: AbortSignal): Promise<TargetComet> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<TargetComet>>(
+      dbPath(dbId, `/targets/${targetId}/comet`), { signal }
+    );
+    if (!data.data) throw new Error(data.error || 'The target\'s comet could not be loaded');
+    return data.data;
+  },
+
+  /** Mark a target as `comet`, or as not a comet with `null`. */
+  setTargetComet: async (dbId: string, targetId: number, comet: string | null): Promise<TargetComet> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.put<ApiResponse<TargetComet>>(
+      dbPath(dbId, `/targets/${targetId}/comet`), { comet }
+    );
+    if (!data.data) throw new Error(data.error || 'The target\'s comet could not be saved');
+    return data.data;
+  },
+
+  /** Remove a target's comet mark, so its name decides again. */
+  forgetTargetComet: async (dbId: string, targetId: number): Promise<TargetComet> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.delete<ApiResponse<TargetComet>>(
+      dbPath(dbId, `/targets/${targetId}/comet`)
+    );
+    if (!data.data) throw new Error(data.error || 'The target\'s comet mark could not be removed');
+    return data.data;
+  },
+
+  /** Comets whose names contain `query`, brightest first. */
+  searchComets: async (query: string, signal?: AbortSignal): Promise<CometMatch[]> => {
+    const apiInstance = await getApi();
+    const { data } = await apiInstance.get<ApiResponse<CometMatch[]>>(
+      '/comets', { params: { q: query }, signal }
+    );
+    if (!data.data) throw new Error(data.error || 'Comet search failed');
+    return data.data;
+  },
+
   getProjectProcessingSettings: async (
     dbId: string, projectId: number, signal?: AbortSignal
   ): Promise<ProjectProcessingSettings> => {
@@ -3991,6 +4036,7 @@ export const apiClient = {
       palette?: StackNarrowbandPalette;
       automatic_palette?: boolean;
       stars?: 'automatic' | 'rgb' | 'narrowband' | 'none';
+      comet?: boolean;
       force?: boolean;
       crop?: StackColorCrop;
       processing?: StackColorProcessing;

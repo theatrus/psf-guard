@@ -1106,6 +1106,7 @@ mod tests {
             wbpp: None,
             osc: None,
             group: StackGroupStatus {
+                comet: None,
                 index: 0,
                 target_id: 7,
                 target_name: "NGC 2238".into(),

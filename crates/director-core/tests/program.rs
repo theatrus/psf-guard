@@ -51,6 +51,7 @@ fn program() -> Program {
             icrs_ra_mas: 83 * MAS_PER_DEGREE,
             icrs_dec_mas: -5 * MAS_PER_DEGREE as i32,
             position_angle_mas: Some(90 * MAS_PER_DEGREE),
+            track: None,
         }],
         recipes: vec![Recipe {
             id: "recipe".into(),
@@ -546,4 +547,65 @@ fn matching_configuration_id_cannot_hide_changed_equipment() {
             Err(Error::ConfigurationMismatch)
         ));
     }
+}
+
+fn point(at_ms: u64, ra_degrees: f64, dec_degrees: f64) -> TrackPoint {
+    TrackPoint {
+        at_ms,
+        icrs_ra_mas: (ra_degrees * f64::from(MAS_PER_DEGREE)).round() as u32,
+        icrs_dec_mas: (dec_degrees * f64::from(MAS_PER_DEGREE)).round() as i32,
+    }
+}
+
+#[test]
+fn a_comet_target_is_pointed_at_where_its_track_is() {
+    let mut program = program();
+    program.targets[0].track = Some(vec![
+        point(1_000, 359.5, 10.0),
+        point(3_000, 0.5, 12.0),
+        point(100_000, 0.5, 12.0),
+    ]);
+    let bound = bound(program).unwrap();
+    let target = bound.resolve("goal").unwrap().target;
+    // Halfway, across 0 h the short way.
+    let middle = target.position_at(2_000);
+    assert!(middle.ra_degrees.abs() < 1e-6 || (middle.ra_degrees - 360.0).abs() < 1e-6);
+    assert!((middle.dec_degrees - 11.0).abs() < 1e-6);
+    // Before and after the track, its ends.
+    assert!((target.position_at(0).ra_degrees - 359.5).abs() < 1e-6);
+    assert!((target.position_at(100_001).dec_degrees - 12.0).abs() < 1e-6);
+    // A fixed target stays put.
+    let mut fixed = target.clone();
+    fixed.track = None;
+    assert_eq!(fixed.position_at(2_000), fixed.position());
+}
+
+#[test]
+fn a_track_must_cover_both_ends_of_the_assignment() {
+    for (start, end) in [(1001, 100000), (1000, 99999)] {
+        let mut p = program();
+        p.targets[0].track = Some(vec![point(start, 1., 0.), point(end, 2., 0.)]);
+        assert!(matches!(bound(p), Err(Error::InvalidTarget)));
+    }
+}
+
+#[test]
+fn a_track_out_of_order_too_short_or_with_a_jump_is_refused() {
+    for track in [
+        vec![point(1_000, 10.0, 0.0)],
+        vec![point(2_000, 10.0, 0.0), point(1_000, 10.1, 0.0)],
+        vec![point(1_000, 10.0, 0.0), point(1_000, 10.1, 0.0)],
+        vec![point(1_000, 10.0, 0.0), point(2_000, 20.0, 0.0)],
+        vec![point(1_000, 10.0, 0.0), point(2_000, 10.0, 91.0)],
+    ] {
+        let mut program = program();
+        program.targets[0].track = Some(track);
+        assert!(matches!(bound(program), Err(Error::InvalidTarget)));
+    }
+}
+
+#[test]
+fn a_fixed_target_writes_no_track() {
+    let json = serde_json::to_value(program()).unwrap();
+    assert!(json["targets"][0].get("track").is_none());
 }

@@ -181,6 +181,11 @@ fn tools() -> Value {
             "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" }, "name": { "type": "string" } }), &["snapshot", "name"]),
         },
         {
+            "name": "studio_rename_input",
+            "description": "Names the stack `input` (an input of studio_state, such as \"red.2\") `name` everywhere the picture shows it: \"R comet\", \"Ha 300 s\". The stars and line taken out of it read with the name, and layers named for it follow. An empty `name` gives back the default name. The input's own name, used by every other tool, stays. Answers with the label the picture now shows.",
+            "inputSchema": object(json!({ "instance": instance, "input": { "type": "string" }, "name": { "type": "string" } }), &["input", "name"]),
+        },
+        {
             "name": "studio_delete_snapshot",
             "description": "Deletes the snapshot `snapshot` (an id from studio_snapshots). It cannot be brought back. The document and its history stay as they are. Answers as studio_snapshots does.",
             "inputSchema": object(json!({ "instance": instance, "snapshot": { "type": "string" } }), &["snapshot"]),
@@ -633,6 +638,11 @@ impl Server {
                 self.instance(arguments)?,
                 "rename_snapshot",
                 json!({ "snapshot": arguments["snapshot"], "name": arguments["name"] }),
+            ),
+            "studio_rename_input" => forward(
+                self.instance(arguments)?,
+                "rename_input",
+                json!({ "input": arguments["input"], "name": arguments["name"] }),
             ),
             "studio_delete_snapshot" => forward(
                 self.instance(arguments)?,

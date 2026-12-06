@@ -53,6 +53,7 @@ async fn exchange(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let instance = service.instance_id;
     let catalog = input.catalog_id;
     let (ctx, configuration, recipes) = service
@@ -62,7 +63,8 @@ async fn exchange(
             {
                 return Err(Error::WrongRig.into());
             }
-            let gathered = program::gather(store, &catalogs, instance, rig, catalog, false)?;
+            let gathered =
+                program::gather(store, &catalogs, instance, rig, catalog, false, &orbits)?;
             let ctx = identified_catalogs(&catalogs, instance)
                 .get(catalog)
                 .cloned()
