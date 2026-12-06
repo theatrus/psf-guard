@@ -672,6 +672,7 @@ async fn compute(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let started = std::time::Instant::now();
     let gathered = service
         .clone()
@@ -723,7 +724,14 @@ async fn compute(
                         RuntimeChoice::TargetScheduler => false,
                     };
                 let director = wanted.then(|| {
-                    director_input(store, &catalogs, service.instance_id, rig.id, identity.id)
+                    director_input(
+                        store,
+                        &catalogs,
+                        service.instance_id,
+                        rig.id,
+                        identity.id,
+                        &orbits,
+                    )
                 });
                 let activated = store
                     .activations_for_rig(rig.id)?
@@ -1515,14 +1523,18 @@ fn director_input(
     instance: Uuid,
     rig: Uuid,
     catalog: Uuid,
+    orbits: &super::comet_track::CometOrbits,
 ) -> Result<DirectorInput, String> {
-    let gathered = match super::program::gather(store, catalogs, instance, rig, catalog, true) {
-        Ok(gathered) => gathered,
-        Err(super::program::PullError::NotReady(reason)) => {
-            return Err(format!("No Director schedule: {reason}"))
-        }
-        Err(_) => return Err("No Director schedule: the rig's program could not be read.".into()),
-    };
+    let gathered =
+        match super::program::gather(store, catalogs, instance, rig, catalog, true, orbits) {
+            Ok(gathered) => gathered,
+            Err(super::program::PullError::NotReady(reason)) => {
+                return Err(format!("No Director schedule: {reason}"))
+            }
+            Err(_) => {
+                return Err("No Director schedule: the rig's program could not be read.".into())
+            }
+        };
     let mut limits = BTreeMap::new();
     let mut by_project: BTreeMap<Uuid, SchedulingValues> = BTreeMap::new();
     for link in gathered.goal_links() {
@@ -1623,7 +1635,16 @@ fn director_schedule(
             })
             .collect(),
     };
-    let program = gathered.program(rig.id, first.span, "night-plan-preview".into());
+    // Simulation rebinds the assignment to each night but keeps its target
+    // tracks. Cover the entire preview so later nights still follow the comet.
+    let program = gathered.program(
+        rig.id,
+        Interval {
+            start_ms: first.span.start_ms,
+            end_ms: last.span.end_ms,
+        },
+        "night-plan-preview".into(),
+    )?;
     // Rows by GUID, for names and ids that match the summaries.
     let rows = snapshot.map(|snapshot| {
         let mut projects = BTreeMap::new();
@@ -1730,12 +1751,12 @@ fn director_schedule(
         format!("No Director schedule: the rig's program could not be scheduled for these nights ({error:?}).")
     })?;
     let reference = |goal: &str| references.get(goal).cloned();
-    let target_positions: BTreeMap<&str, IcrsPosition> = program
+    let target_positions: BTreeMap<_, _> = program
         .targets
         .iter()
-        .map(|target| (target.id.as_str(), target.position()))
+        .map(|target| (target.id.as_str(), target))
         .collect();
-    let goal_positions: BTreeMap<&str, IcrsPosition> = program
+    let goal_positions: BTreeMap<_, _> = program
         .bindings
         .iter()
         .filter_map(|binding| {
@@ -1747,7 +1768,7 @@ fn director_schedule(
     for ((date, night), span) in dates.iter().zip(schedule.nights).zip(&nights) {
         let mut blocks: Vec<Block> = Vec::new();
         // Each run's target position, block by block.
-        let mut positions: Vec<Vec<Option<IcrsPosition>>> = Vec::new();
+        let mut positions = Vec::new();
         let mut frames = 0;
         let mut hours = 0.0;
         for exposure in &night.exposures {
@@ -1807,7 +1828,9 @@ fn director_schedule(
                 }
             }
         }
-        place_moon(&mut blocks, &positions, location);
+        place_moon(&mut blocks, &positions, location, |target, at| {
+            target.position_at(at)
+        });
         let gaps = night
             .gaps
             .iter()
@@ -1887,10 +1910,11 @@ fn director_schedule(
 /// each run's target position, block by block. Runs that meet share their
 /// samples. A run without a position, or outside the ephemeris's years,
 /// gets no Moon.
-fn place_moon(
+fn place_moon<T: Copy>(
     blocks: &mut [psf_guard_ts_planner::Block],
-    positions: &[Vec<Option<IcrsPosition>>],
+    positions: &[Vec<Option<T>>],
     site: Site,
+    position_at: impl Fn(T, u64) -> IcrsPosition,
 ) {
     use psf_guard_ts_planner::RunMoon;
     debug_assert_eq!(blocks.len(), positions.len());
@@ -1910,7 +1934,7 @@ fn place_moon(
                             .ok()
                             .map(|observed| (moon, observed.altitude_degrees))
                     }))?;
-                    Some((altitude, separation_degrees(moon, target)))
+                    Some((altitude, separation_degrees(moon, position_at(target, at))))
                 })
                 .collect();
             run.moon = RunMoon::over(samples);
@@ -2389,7 +2413,7 @@ mod tests {
             block(3, 3, hour, hour + 2),
         ];
         let positions = [vec![Some(moon)], vec![Some(opposite)], vec![None]];
-        place_moon(&mut blocks, &positions, site);
+        place_moon(&mut blocks, &positions, site, |position, _| position);
         let near = blocks[0].runs[0].moon.unwrap();
         assert!(near.min_separation_degrees < 0.01, "{near:?}");
         let highest = altitude(start)

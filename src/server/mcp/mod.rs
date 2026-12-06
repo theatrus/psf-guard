@@ -235,6 +235,9 @@ pub struct ImportArgs {
     pub backfill: Option<bool>,
     /// Take lights from a rig the catalog has not seen before.
     pub accept_other_rigs: Option<bool>,
+    /// Folders on the server to read instead of the database's own image
+    /// folders, such as a folder of new frames.
+    pub image_dirs: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -630,6 +633,7 @@ macro_rules! attempt {
 
 mod backups;
 mod calibration;
+mod comets;
 
 #[tool_router]
 impl PsfGuardMcp {
@@ -639,7 +643,7 @@ impl PsfGuardMcp {
 
     /// Every tool: these, the calibration tools and the backup tools.
     fn all_tools() -> rmcp::handler::server::router::tool::ToolRouter<Self> {
-        Self::tool_router() + Self::calibration_tools() + Self::backup_tools()
+        Self::tool_router() + Self::calibration_tools() + Self::backup_tools() + Self::comet_tools()
     }
 
     fn database(&self, name: &str) -> Result<DbContext, CallToolResult> {
@@ -752,6 +756,70 @@ impl PsfGuardMcp {
         let value = api::data(reply).map_err(|error| failure(&error))?;
         serde_json::from_value(value)
             .map_err(|error| failure(&format!("Could not read the stack job: {error}")))
+    }
+
+    /// A preview image as the tool's answer: read through the API as the
+    /// caller, cropped and scaled to a PNG, with a note of the part it
+    /// shows. `what` is the thing previewed, such as "stack"; `missing` is
+    /// the error when it has no image yet.
+    #[allow(clippy::too_many_arguments)]
+    async fn image_answer(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        path: &str,
+        what: &str,
+        missing: &str,
+        crop: Option<stacks::CropArgs>,
+        max_size: Option<u32>,
+        stretch: stacks::ImageStretch,
+    ) -> ToolResult {
+        let reply = attempt!(
+            api::send(&self.state, &Caller::of(ctx), Method::GET, path, None)
+                .await
+                .map_err(|error| failure(&error))
+        );
+        let bytes = match reply {
+            Reply::Bytes { status, body, .. } if status.is_success() => body,
+            Reply::Bytes { status, .. } | Reply::Json(status, _)
+                if status == axum::http::StatusCode::NOT_FOUND =>
+            {
+                return Ok(failure(missing))
+            }
+            other => {
+                return Ok(failure(
+                    &api::data(other)
+                        .err()
+                        .unwrap_or_else(|| format!("The {what} image is not a picture")),
+                ))
+            }
+        };
+        let max_size = max_size
+            .unwrap_or(DEFAULT_STACK_IMAGE_SIZE)
+            .clamp(*STACK_IMAGE_SIZES.start(), *STACK_IMAGE_SIZES.end());
+        let rendered = tokio::task::spawn_blocking(move || {
+            stacks::render_png(&bytes, crop, max_size, stretch)
+        })
+        .await;
+        let (png, note) = match rendered {
+            Ok(Ok(rendered)) => rendered,
+            Ok(Err(error)) => return Ok(failure(&error)),
+            Err(error) => {
+                return Ok(failure(&format!(
+                    "Rendering the {what} image failed: {error}"
+                )))
+            }
+        };
+        use base64::Engine as _;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
+        let note = serde_json::to_string(&note).unwrap_or_default();
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(encoded, "image/png"),
+            ContentBlock::text(format!(
+                "The {what}'s preview, {note}. `crop` is [x, y, width, height] in the \
+                 preview's pixels; the preview is the {what} scaled down, in the orientation \
+                 the app shows."
+            )),
+        ]))
     }
 
     // ---------- The whole API, read only ----------
@@ -1134,55 +1202,16 @@ impl PsfGuardMcp {
             api::encode(&args.job_id),
             args.group_index
         );
-        let reply = attempt!(
-            api::send(&self.state, &Caller::of(&ctx), Method::GET, &path, None)
-                .await
-                .map_err(|error| failure(&error))
-        );
-        let bytes = match reply {
-            Reply::Bytes { status, body, .. } if status.is_success() => body,
-            Reply::Bytes { status, .. } | Reply::Json(status, _)
-                if status == axum::http::StatusCode::NOT_FOUND =>
-            {
-                return Ok(failure(
-                    "This stack has no image yet: it is still building, was skipped, or failed",
-                ))
-            }
-            other => {
-                return Ok(failure(&api::data(other).err().unwrap_or_else(|| {
-                    "The stack image is not a picture".to_string()
-                })))
-            }
-        };
-        let max_size = args
-            .max_size
-            .unwrap_or(DEFAULT_STACK_IMAGE_SIZE)
-            .clamp(*STACK_IMAGE_SIZES.start(), *STACK_IMAGE_SIZES.end());
-        let (crop, stretch) = (args.crop, args.stretch);
-        let rendered = tokio::task::spawn_blocking(move || {
-            stacks::render_png(&bytes, crop, max_size, stretch)
-        })
-        .await;
-        let (png, note) = match rendered {
-            Ok(Ok(rendered)) => rendered,
-            Ok(Err(error)) => return Ok(failure(&error)),
-            Err(error) => {
-                return Ok(failure(&format!(
-                    "Rendering the stack image failed: {error}"
-                )))
-            }
-        };
-        use base64::Engine as _;
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&png);
-        let note = serde_json::to_string(&note).unwrap_or_default();
-        Ok(CallToolResult::success(vec![
-            ContentBlock::image(encoded, "image/png"),
-            ContentBlock::text(format!(
-                "The stack's preview, {note}. `crop` is [x, y, width, height] in the \
-                 preview's pixels; the preview is the stack scaled down, in the orientation the \
-                 app shows."
-            )),
-        ]))
+        self.image_answer(
+            &ctx,
+            &path,
+            "stack",
+            "This stack has no image yet: it is still building, was skipped, or failed",
+            args.crop,
+            args.max_size,
+            args.stretch,
+        )
+        .await
     }
 
     #[tool(
@@ -1345,6 +1374,7 @@ impl PsfGuardMcp {
             "backfill": args.backfill,
             "scope": args.scope,
             "accept_other_rigs": args.accept_other_rigs,
+            "image_dirs": args.image_dirs,
         });
         self.answer(&ctx, Method::POST, &path, Some(body)).await
     }
@@ -1505,7 +1535,7 @@ impl PsfGuardMcp {
     }
 
     #[tool(
-        description = "Find a target by name or designation in the local catalogs (and with online, the Sesame resolver through its cache): names, coordinates, size and type."
+        description = "Find a target by name or designation in the local catalogs (and with online, the Sesame resolver through its cache): names, coordinates, size and type. A comet's entry adds `tail_pa_degrees`, its estimated tail direction east of north, away from the Sun now."
     )]
     async fn search_sky(
         &self,
@@ -1761,7 +1791,7 @@ impl PsfGuardMcp {
     // ---------- Catalog: changes ----------
 
     #[tool(
-        description = "Build stack previews for a project, or one target or filter of it: the server groups the frames by target, filter and exposure and stacks each channel. Returns at once with the job in state preparing; get_stack follows it, and once prepared it is replaced, with replaced_by naming the build to follow (already queued, running or finished). Needs write access."
+        description = "Build stack previews for a project, or one target or filter of it: the server groups the frames by target, filter and exposure and stacks each channel. For a comet target (get_target_comet) each channel is stacked twice: on the stars, and on the comet, following its track from the minor-body catalog. Returns at once with the job in state preparing; get_stack follows it, and once prepared it is replaced, with replaced_by naming the build to follow (already queued, running or finished). Needs write access."
     )]
     async fn start_stack(
         &self,
@@ -2108,6 +2138,12 @@ impl ServerHandler for PsfGuardMcp {
                  takes the token of a check: check_calibration_duplicates, then \
                  get_calibration_duplicates, then repair_calibration_duplicates. Backups never \
                  include secrets through MCP. \
+                 A comet from its frames: create_database on the folder (or start_import with \
+                 image_dirs into an open catalog), wait on get_jobs, then get_target_comet; \
+                 set_target_comet when the target's name is not the comet's. start_stack builds \
+                 each channel on the stars and on the comet (list_stacks marks `on_the_comet`), \
+                 and start_color_picture joins them; get_color_picture_image shows it. To plan \
+                 more nights, search_sky finds the comet and a plan named for it follows it. \
                  Planning: list_plans and list_rigs give the ids get_plan, get_plan_progress, \
                  get_framing, get_activation and the rig tools take. To change a plan, read it, \
                  change the object and save it whole (save_plan, save_framing); activation is \

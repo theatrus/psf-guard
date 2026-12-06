@@ -8,8 +8,19 @@ use psf_guard_director_core::MAX_REQUEST_BYTES;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct CometFraming {
+    pub name: String,
+    /// East and north on the tangent plane at the nucleus, in milliarcseconds.
+    pub offset_mas: [i32; 2],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ActivatedTarget {
     pub panel_id: String,
+    /// Reviewed comet identity and panel placement, independent of later edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comet: Option<CometFraming>,
     pub target_guid: Uuid,
 }
 

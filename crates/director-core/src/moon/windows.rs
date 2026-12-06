@@ -117,14 +117,18 @@ impl MoonTrack {
     pub(crate) fn windows(
         &self,
         policy: &MoonPolicy,
-        target: IcrsPosition,
+        target: impl crate::visibility::SkyPath,
     ) -> Result<Vec<Interval>, VisibilityError> {
         let mut windows: Vec<Interval> = vec![];
         for cell in &self.0 {
+            let mid = cell.span.start_ms + (cell.span.end_ms - cell.span.start_ms) / 2;
             let evidence = MoonEvidence {
                 days_from_full: cell.days_from_full,
                 altitude_degrees: cell.altitude_degrees,
-                separation_degrees: (separation_degrees(target, cell.moon) - cell.radius).max(0.0),
+                separation_degrees: (separation_degrees(target.at(mid), cell.moon)
+                    - cell.radius
+                    - target.motion_radius(cell.span))
+                .max(0.0),
             };
             if policy
                 .evaluate(evidence)

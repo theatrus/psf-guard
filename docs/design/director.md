@@ -4698,31 +4698,37 @@ route or permission is delivered yet. File transfer awaits a defined extension.
 Deferral does not block single-coordinator planning and acquisition across
 multiple rigs/sites; the existing local authority and safety contracts remain.
 
-### Later: moving targets (design note)
+### Moving targets: comets
 
-A target can be a comet or an asteroid: a body on an orbit, not a fixed
-place. Nothing in the current model allows for that, and the framing view
-already draws them from the Seiza minor-body catalog, so the gap shows. When
-this work is taken up, the target model needs, at least:
+Decided 2026-12-05. A comet plan follows the comet through the Director
+plugin only; Target Scheduler rigs are refused at activation, since a Target
+Scheduler target is a fixed row. The user guide is
+[Follow a comet](../DIRECTOR.md#follow-a-comet).
 
-- an orbital identity (designation and the orbital elements' epoch) beside
-  or instead of fixed ICRS coordinates, with the position computed for the
-  night, hour and site being planned, the way the marks are placed today;
-- tracking requirements the acquisition side can carry into N.I.N.A.:
-  the body's rate and direction of motion at exposure time, whether to track
-  the body or the stars, and exposure lengths bounded by the motion across a
-  pixel, so a fast mover does not trail;
-- per-night re-framing: the rectangle and any mosaic are re-solved against
-  the body's position at the planned time, and the Target Scheduler target
-  row is updated before each night rather than written once at activation;
-- feasibility that follows the body: altitude, Moon separation and horizon
-  checks at the moving position, plus the body's brightness from the
-  catalog's magnitude model, so a fading comet drops out of the plan;
-- provenance and quality: solves and stacks tagged with the body and the
-  ephemeris used, so a later, better orbit does not silently move history.
+- **Identity.** A target is a comet when its name or designation is a
+  comet's in Seiza's minor-body catalog, or when it carries a PSF Guard mark
+  in the catalog (`psf_guard_comet_target`, keyed by target GUID). Stacking
+  reads both; activation reads the plan's name.
+- **Program contract.** `Target.track` is optional: points at `at_ms` with
+  ICRS milliarcseconds, two to 600, in increasing time, neighbours under 5°
+  apart. The fixed position is the comet's place at the program's middle, so
+  the core's windows need no change. `Target::position_at` interpolates, the
+  short way across 0 h. A program without a comet serializes as before; an
+  executor that predates tracks rejects one with a track, which is the
+  intended refusal.
+- **Pointing.** The plugin points at the track's position when it slews.
+  Positions are geocentric; topocentric parallax stays under slew and
+  center's correction for comets beyond about 0.1 AU.
+- **Feasibility.** Each night is timed at the comet's place at mid-night.
+  Moon separation in the program uses the fixed (mid-program) position.
+- **Stacking.** Each channel builds a star stack and a comet stack;
+  color joins them with `seiza_compose::compose_comet` after shifting each
+  channel's comet to a common time with the motion its stack records
+  (`CMTRATEX`, `CMTRATEY`, `CMTJD`).
 
-Until then a comet is framed as a fixed place at the moment it was looked
-at, and the framing view says so in its marks.
+Open: asteroids (same contract, no tail), re-framing a mosaic per night,
+dropping a comet that fades below a magnitude limit, and a better orbit
+quietly moving history.
 
 ### One list, two groups, Live on the Sky
 

@@ -64,6 +64,8 @@ interface StackColorPreviewPanelProps {
 interface ColorOperation {
   automaticPalette?: boolean;
   stars?: StackColorStars;
+  /** A comet target's picture of the comet over its star field. */
+  comet?: boolean;
   dbId: string;
   projectId: number;
   targetId: number;
@@ -223,6 +225,8 @@ function ColorCard({
   palette,
   automaticPalette = false,
   stars = 'channels',
+  comet,
+  onCometChange,
   paletteChoices,
   crop,
   artifact,
@@ -257,6 +261,10 @@ function ColorCard({
   palette?: StackNarrowbandPalette;
   automaticPalette?: boolean;
   stars?: StarsSelection;
+  /** For a comet target: whether the next build joins each channel's
+   *  stack made on the comet with its stack made on the stars. */
+  comet?: boolean;
+  onCometChange?: (comet: boolean) => void;
   paletteChoices: StackNarrowbandPalette[];
   crop: StackColorCrop;
   artifact?: StackColorJob;
@@ -363,6 +371,14 @@ function ColorCard({
               <option value="rgb">RGB</option>
               {!combination && <option value="narrowband">Narrowband</option>}
               <option value="none">None</option>
+            </select>
+          </label>}
+          {comet !== undefined && <label className="stack-color-palette stack-color-comet">
+            <span><span aria-hidden="true">☄</span> Comet</span>
+            <select aria-label={`${target.target_name} ${label} comet`} value={comet ? 'joined' : 'trailed'} disabled={busy}
+              onChange={(event) => onCometChange?.(event.target.value === 'joined')}>
+              <option value="joined">Over the stars</option>
+              <option value="trailed">Trailed, as stacked on the stars</option>
             </select>
           </label>}
           {exposureLabel && <span className="stack-color-exposure">{exposureLabel}</span>}
@@ -613,6 +629,7 @@ export default function StackColorPreviewPanel({
   const preparingCards = useRef(new Map<string, { card: string; processing: boolean }>());
   const [paletteByCard, setPaletteByCard] = useState<Record<string, PaletteSelection>>({});
   const [starsByCard, setStarsByCard] = useState<Record<string, StarsSelection>>({});
+  const [cometByCard, setCometByCard] = useState<Record<string, boolean>>({});
   const [rgbSourcesByCard, setRgbSourcesByCard] = useState<Record<string, Partial<Record<StackColorRole, string>>>>({});
   const [cropByCard, setCropByCard] = useState<Record<string, StackColorCrop>>({});
   const [sourcesByCard, setSourcesByCard] = useState<Record<string, Partial<Record<StackColorRole, string>>>>({});
@@ -647,6 +664,7 @@ export default function StackColorPreviewPanel({
       palette: operation.palette,
       ...(operation.automaticPalette ? { automatic_palette: true } : {}),
       ...(operation.stars ? { stars: operation.stars } : {}),
+      ...(operation.comet ? { comet: true } : {}),
       force: operation.force,
       crop: operation.crop,
       processing: typeof operation.processing === 'function'
@@ -1030,6 +1048,11 @@ export default function StackColorPreviewPanel({
       })}
     </section> : undefined;
     const crop = cropByCard[key] ?? artifact?.crop ?? 'none';
+    // A comet target's RGB and LRGB pictures join the comet with the stars
+    // unless the person chose the trailed comet of the star stacks.
+    const comet = target.comet && kind !== 'narrowband' && !combination
+      ? cometByCard[key] ?? (artifact ? Boolean(artifact.comet) : true)
+      : undefined;
     const operationPending = pendingCardKeys.has(key);
     const cardBusy = operationPending || (watched !== undefined && !terminalStates.has(watched.state));
     const card = (
@@ -1044,6 +1067,8 @@ export default function StackColorPreviewPanel({
         palette={palette}
         automaticPalette={automaticPalette}
         stars={stars}
+        comet={comet}
+        onCometChange={(next) => setCometByCard((current) => ({ ...current, [key]: next }))}
         paletteChoices={paletteChoices}
         crop={crop}
         artifact={artifact}
@@ -1069,7 +1094,8 @@ export default function StackColorPreviewPanel({
           dbId, projectId,
           targetId: target.target_id, kind, palette, combination,
           automaticPalette, stars: kind === 'narrowband' && stars !== 'channels' ? stars : undefined,
-          force: Boolean(artifact && !artifact.outdated),
+          comet,
+          force: Boolean(artifact && !artifact.outdated && Boolean(artifact.comet) === Boolean(comet)),
           operationKey: key, cardKey: key, crop,
           // A new preview starts from the default Color setup.
           processing: (defaults) => {
@@ -1085,6 +1111,7 @@ export default function StackColorPreviewPanel({
           dbId, projectId,
           targetId: target.target_id, kind, palette, combination, force: false,
           automaticPalette, stars: kind === 'narrowband' && stars !== 'channels' ? stars : undefined,
+          comet,
           operationKey: key + ':processing', cardKey: key, crop, processing: combinedColorProcessing(retainColorInputRoles(processing, processingRoles), combination, processingRoles),
           inputSources,
         })}

@@ -1985,6 +1985,10 @@ pub struct Studio {
     /// scale, as last drawn: a drag lands on its two decimals, and a typed
     /// value is placed in it.
     slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
+    /// The last band whose brightest sample in its stretch range was
+    /// worked out, by the bands it was read from and its place in them,
+    /// with that value: where a stretch's White point reaches.
+    white_reach: RefCell<Option<(usize, usize, f32)>>,
     /// Where the drag of a slider under way was last anchored.
     slider_grab: Option<sliders::Grab>,
     /// The slider whose value is being typed, with the text so far.
@@ -2033,6 +2037,10 @@ pub struct Studio {
     /// The snapshot being named in its row, and what is typed so far.
     snapshot_renaming: Option<(uuid::Uuid, String)>,
     snapshot_rename_focus: Option<gpui::FocusHandle>,
+    /// The input being named in its inspector, with the name typed so
+    /// far.
+    input_renaming: Option<(String, String)>,
+    input_rename_focus: Option<gpui::FocusHandle>,
     /// While a layer or an input's step is dragged: the row of that kind
     /// under the pointer, and whether the pointer is over its lower half,
     /// where a drop places the dragged row below it.
@@ -2508,6 +2516,7 @@ impl Studio {
                 .unwrap_or(STEPS_WIDTH),
             slider_positions: RefCell::default(),
             slider_ranges: RefCell::default(),
+            white_reach: RefCell::default(),
             slider_grab: None,
             slider_entry: None,
             slider_labels: RefCell::default(),
@@ -2531,6 +2540,8 @@ impl Studio {
             snapshot_deleting: None,
             snapshot_renaming: None,
             snapshot_rename_focus: None,
+            input_renaming: None,
+            input_rename_focus: None,
             drop_lower: None,
             drop_dragged: None,
             layer_menu: None,

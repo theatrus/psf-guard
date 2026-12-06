@@ -148,6 +148,7 @@ async fn write(
         .cloned()
         .collect();
     let instance = service.instance_id;
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let night = service
         .with_writer(move |store| {
             let runtime = runtime(store, rig)?;
@@ -171,7 +172,7 @@ async fn write(
             check(&entries, span).map_err(|refusal| Error::Refused(refusal.to_string()))?;
             if !entries.is_empty() {
                 let refused = super::program::check_overrides(
-                    store, &catalogs, instance, rig, date, &entries, now_ms(),
+                    store, &catalogs, instance, rig, date, &entries, now_ms(), &orbits,
                 )
                 .map_err(|error| match error {
                     super::program::PullError::Api(error) => error,

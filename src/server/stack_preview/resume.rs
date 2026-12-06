@@ -378,6 +378,7 @@ mod tests {
 
     fn decision(image_id: i32, fingerprint: &str) -> StackFrameDecision {
         StackFrameDecision {
+            comet: None,
             image_id,
             disposition: "accepted".into(),
             reason: None,

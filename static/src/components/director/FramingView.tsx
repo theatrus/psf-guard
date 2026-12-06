@@ -22,6 +22,7 @@ import type { ShownRig } from './visibilityRig';
 import MosaicPanels, { type ExtendScope } from './MosaicPanels';
 import { asGrid, cameraStep, keepHandUnlocks, cameraToPlane, describeIssue, extendFrom, extendMosaic, fillHoles, findPanel, flaggedPanels, freshIssues, movePanel, planeToCamera, ringAround, setLocked, snapPlacement, snapTurn, turnOf, turnPanel, wrapTurn, type Direction } from './mosaicLayout';
 import { shapeCenter, shapeOverlap, sharedStrips, splitApart, type PanelShape, type Point, type ShapeReading } from './panelShape';
+import CometFraming from './CometFraming';
 import TargetSearch, { type TargetPick } from './TargetSearch';
 import SkyCanvas, { type SkyTileImage } from './SkyCanvas';
 import { useDebounced, useSurveyCutout } from './useSurveyCutout';
@@ -361,6 +362,12 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
   const geometry = useMemo(() => request ? framingGeometry(request) : undefined, [request]);
   // Rigs framed on their own: their grids over the same target, each in its own colour.
   const ownRigs = useMemo(() => state ? rigGeometries(state, rigList) : [], [state, rigList]);
+  const visibilityFraming = useMemo(() => state && ({
+    target_name: state.targetName,
+    panel_center: geometry?.panels.length === 1 ? geometry.panels[0].center : state.center,
+    rig_panel_centers: Object.fromEntries(ownRigs.map(({ rigId, geometry: grid, layout }) =>
+      [rigId, grid.panels.length === 1 ? grid.panels[0].center : layout.center])),
+  }), [state, geometry, ownRigs]);
   const [editingRig, setEditingRig] = useState<string | null>(null);
   // The framing the panel tools work on: a rig framed on its own while its
   // editor is open, else the shared one. Each has its own panels and locks.
@@ -1620,7 +1627,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       </div>}
       <p className="director-muted framing-attribution">{survey ? `${survey.name}: ${survey.bandpass}. ${survey.attribution}.` : 'Choose a survey.'}</p>
       <OfflineMapOffer surveys={surveys.data} canWrite={canWrite} />
-      <VisibilityPanel projectId={projectId} center={state.center} rigCenters={liveRigCenters} compact onRig={setVisibility} />
+      <VisibilityPanel projectId={projectId} center={state.center} rigCenters={liveRigCenters} framing={visibilityFraming ?? undefined} compact onRig={setVisibility} />
     </div>
     <form className="framing-controls" onSubmit={event => { event.preventDefault(); if (canWrite && !save.isPending && !stale && !refusal) { setNotice(''); setProblem(''); save.mutate(state); } }}>
       <fieldset>
@@ -1628,6 +1635,8 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
         {layoutLocked && <p className="director-muted framing-mosaic-note" data-testid="framing-held">{heldNote}</p>}
         <TargetSearch label="Find a target" ariaLabel="Find a target" placeholder="M 31, NGC 7000, Heart Nebula" buttonLabel="Go" disabled={!canWrite || centerHeld}
           hint="Online lookups go to CDS Sesame." onPick={pickTarget} />
+        <CometFraming state={state} update={update} disabled={!canWrite || layoutLocked}
+          fixedCamera={!!panelRig?.profile?.optics && panelRig.profile.optics.value.rotation.mode !== 'rotator'} />
         <label>Name<input aria-label="Target name" value={state.targetName} maxLength={256} onChange={event => update({ targetName: event.target.value })} /></label>
         <div className="framing-grid">
           <label>RA<span className="framing-input"><NumberInput aria-label="Right ascension degrees" disabled={centerHeld} aria-invalid={problemAt('center') || undefined} step="any" min={0} max={359.99999} value={round(state.center.ra_degrees, 5)} onChange={event => update(current => ({ center: { ...current.center, ra_degrees: normaliseAngle(number(event.target.value, current.center.ra_degrees)) } }))} /><small>°</small></span><small>{formatRaHours(state.center.ra_degrees)}</small></label>

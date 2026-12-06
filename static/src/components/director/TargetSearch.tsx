@@ -11,7 +11,7 @@ const compact = (value: string) => value.replace(/[^\p{L}\p{N}]/gu, '').toUpperC
 const KIND_LABEL: Record<string, string> = {
   galaxy: 'galaxy', 'open-cluster': 'open cluster', 'globular-cluster': 'globular cluster', nebula: 'nebula', 'planetary-nebula': 'planetary nebula',
   'hii-region': 'H II region', 'supernova-remnant': 'supernova remnant', 'dark-nebula': 'dark nebula', 'cluster-nebula': 'cluster and nebula',
-  star: 'star', 'double-star': 'double star', association: 'association', transient: 'transient',
+  star: 'star', 'double-star': 'double star', association: 'association', transient: 'transient', comet: 'comet',
 };
 
 export interface TargetPick { name: string; center: DirectorSkyPosition; source: string }

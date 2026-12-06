@@ -11,6 +11,7 @@ use crate::color::{
     EmissionProcessing, StackBackgroundExtraction, StackColorRole,
 };
 use crate::image_steps::{Domain, ImageShape, Region};
+use crate::stacked_comet::StackedComet;
 use crate::studio::{stars_channel, step_channel, RegionReader, StudioError};
 use anyhow::{anyhow, bail, Context, Result};
 use seiza_background::BackgroundFit;
@@ -24,6 +25,20 @@ pub struct ChannelPlacement {
     pub role: StackColorRole,
     /// `None` for the reference channel, which is not moved.
     pub registration: Option<ChannelRegistration>,
+    /// For a stack made on a comet, where it put the comet on the grid.
+    pub comet: Option<PlacedComet>,
+}
+
+/// Where a stack made on a comet ([`CometPlacement`]) put the comet on the
+/// picture's grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedComet {
+    /// The nucleus, at the moment every comet stack is moved to.
+    pub nucleus: (f64, f64),
+    /// The line the nucleus drew across the stack of the same frames made
+    /// on the stars: where that stack's stars hold pieces of the smeared
+    /// comet.
+    pub path: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2048,7 +2063,7 @@ impl RegisteredChannels {
         continuum: Option<&ChannelContinuum>,
         gpu: &GpuOptions,
     ) -> Result<Self> {
-        Self::prepare_on(stacks, None, program, continuum, gpu)
+        Self::prepare_on(stacks, None, &[], program, continuum, gpu)
     }
 
     /// Adds the channels of `other`, a further set of the picture's
@@ -2138,9 +2153,14 @@ impl RegisteredChannels {
     /// stack at `grid` when one is given, and on the first stack's
     /// otherwise. A further set of a picture's stacks is prepared on the
     /// first set's grid this way, so every input of the picture lines up.
+    ///
+    /// `comet_twins` gives, for a stack made on a comet, the stack of its
+    /// channel made on the stars: see [`CometPlacement`]. It is read only
+    /// with a `grid`, and only for a stack whose headers record its comet.
     pub fn prepare_on<R: LinearTools>(
         stacks: &[(StackColorRole, &Path)],
         grid: Option<&Path>,
+        comet_twins: &[Option<&Path>],
         program: Option<&LinearProgram<'_, R>>,
         continuum: Option<&ChannelContinuum>,
         gpu: &GpuOptions,
@@ -2163,6 +2183,7 @@ impl RegisteredChannels {
         let roles: Vec<StackColorRole> = stacks.iter().map(|(role, _)| *role).collect();
         // The grid is the first stack's, which is then not moved, or
         // another stack's, which every channel is registered to.
+        let grid_path = grid;
         let grid = grid.map(open_mono).transpose()?;
         let images = || {
             roles
@@ -2170,18 +2191,42 @@ impl RegisteredChannels {
                 .copied()
                 .zip(frames.iter().map(|frame| &frame.image))
         };
+        let mut placed_comets: Vec<Option<PlacedComet>> = vec![None; frames.len()];
         let (reference, registrations) = match &grid {
             Some(grid) => {
-                let every: Vec<(StackColorRole, &LinearImage)> = images().collect();
-                let registered =
+                let comets = CometPlacement::of(&frames, comet_twins);
+                // A comet stack's stars are trails, so it is not
+                // registered on them: it is placed by its twin's
+                // registration.
+                let every: Vec<(StackColorRole, &LinearImage)> = images()
+                    .zip(&comets)
+                    .filter(|(_, comet)| comet.is_none())
+                    .map(|(image, _)| image)
+                    .collect();
+                let mut registered =
                     register_channels((roles[0], &grid.image), &every, gpu, |_, _| Ok(()))
-                        .map_err(anyhow::Error::msg)?;
+                        .map_err(anyhow::Error::msg)?
+                        .into_iter();
+                let mut registrations = Vec::with_capacity(frames.len());
+                for (comet, placed) in comets.iter().zip(placed_comets.iter_mut()) {
+                    registrations.push(Some(match comet {
+                        None => {
+                            registered
+                                .next()
+                                .expect("a registration for every stack not made on a comet")
+                                .1
+                        }
+                        Some(comet) => {
+                            let (registration, comet) =
+                                comet.place(roles[0], &grid.image, grid_path, gpu)?;
+                            *placed = Some(comet);
+                            registration
+                        }
+                    }));
+                }
                 (
                     (roles[0], grid.image.width, grid.image.height),
-                    registered
-                        .into_iter()
-                        .map(|(_, registration)| Some(registration))
-                        .collect::<Vec<_>>(),
+                    registrations,
                 )
             }
             None => {
@@ -2206,7 +2251,9 @@ impl RegisteredChannels {
         let placements: Vec<ChannelPlacement> = roles
             .iter()
             .zip(&registrations)
-            .map(|(role, registration)| ChannelPlacement {
+            .zip(placed_comets)
+            .map(|((role, registration), comet)| ChannelPlacement {
+                comet,
                 role: *role,
                 registration: registration
                     .as_ref()
@@ -2760,6 +2807,122 @@ fn blend(stacked: &LinearImage, corrected: &LinearImage, strength: f32) -> Resul
     )?)
 }
 
+/// How a stack made on a comet is placed on a picture's grid.
+///
+/// Its stars are trails, so it cannot be registered on them. It is placed
+/// as its *twin*, the stack of the same channel made on the stars from the
+/// same frames, which shares its pixels. Channels taken at different times
+/// hold the comet at different places, so each comet is first moved to
+/// where it was at the first comet stack's moment, by the motion its
+/// headers record ([`StackedComet::motion`]). A stack without a recorded
+/// motion is placed as its twin.
+pub struct CometPlacement<'a> {
+    twin: &'a Path,
+    /// Where the stack's headers put the comet, in the stack's own pixels.
+    comet: StackedComet,
+    /// How far to move the comet, in the stack's pixels.
+    shift: (f64, f64),
+}
+
+impl<'a> CometPlacement<'a> {
+    /// The placement of each of `frames` made on a comet that `twins`
+    /// gives a twin for, at the moment of the first of them with a motion.
+    fn of(
+        frames: &[seiza_stacking::FitsFrame],
+        twins: &[Option<&'a Path>],
+    ) -> Vec<Option<CometPlacement<'a>>> {
+        let comets: Vec<Option<(StackedComet, &Path)>> = frames
+            .iter()
+            .enumerate()
+            .map(|(at, frame)| {
+                let twin = twins.get(at).copied().flatten()?;
+                Some((StackedComet::from_cards(&frame.headers)?, twin))
+            })
+            .collect();
+        let moment = comets
+            .iter()
+            .flatten()
+            .find_map(|(comet, _)| comet.motion.map(|motion| motion.julian_date));
+        comets
+            .into_iter()
+            .map(|comet| {
+                comet.map(|(comet, twin)| CometPlacement {
+                    twin,
+                    comet,
+                    shift: comet
+                        .motion
+                        .zip(moment)
+                        .map_or((0.0, 0.0), |(motion, moment)| motion.shift_to(moment)),
+                })
+            })
+            .collect()
+    }
+
+    /// The comet stack's registration on `grid`: the move to the common
+    /// moment, then the twin's registration. A twin that is the grid's own
+    /// stack is not moved. With it, where the comet lands on the grid.
+    fn place(
+        &self,
+        grid_role: StackColorRole,
+        grid: &LinearImage,
+        grid_path: Option<&Path>,
+        gpu: &GpuOptions,
+    ) -> Result<(seiza_stacking::RegistrationResult, PlacedComet)> {
+        let moved = seiza_stacking::SimilarityTransform {
+            scale: 1.0,
+            rotation_radians: 0.0,
+            translation_x: self.shift.0,
+            translation_y: self.shift.1,
+        };
+        let twin = open_mono(self.twin)?;
+        let twin_registration = if grid_path == Some(self.twin) {
+            None
+        } else {
+            let mut registered = register_channels(
+                (grid_role, grid),
+                &[(grid_role, &twin.image)],
+                gpu,
+                |_, _| Ok(()),
+            )
+            .map_err(anyhow::Error::msg)?;
+            Some(registered.remove(0).1)
+        };
+        let transform = match &twin_registration {
+            Some(registration) => moved.then(registration.transform),
+            None => moved,
+        };
+        let (center_x, center_y) = (
+            twin.image.width as f64 / 2.0,
+            twin.image.height as f64 / 2.0,
+        );
+        let (placed_x, placed_y) = transform.apply(center_x, center_y);
+        // The path is in the twin's pixels, which the twin's registration
+        // places; the nucleus moves with the comet stack.
+        let on_twin = |(x, y): (f64, f64)| match &twin_registration {
+            Some(registration) => registration.transform.apply(x, y),
+            None => (x, y),
+        };
+        let comet = PlacedComet {
+            nucleus: transform.apply(self.comet.nucleus.0, self.comet.nucleus.1),
+            path: self.comet.path.iter().copied().map(on_twin).collect(),
+        };
+        let registration = seiza_stacking::RegistrationResult {
+            transform,
+            matched_stars: twin_registration
+                .as_ref()
+                .map_or(0, |registration| registration.matched_stars),
+            rms_error_pixels: twin_registration
+                .as_ref()
+                .map_or(0.0, |registration| registration.rms_error_pixels),
+            drift_pixels: (placed_x - center_x).hypot(placed_y - center_y),
+            // A polynomial is fitted to the twin's stars; the comet moves
+            // by the similarity alone.
+            warp: None,
+        };
+        Ok((registration, comet))
+    }
+}
+
 fn open_mono(path: &Path) -> Result<seiza_stacking::FitsFrame> {
     let frame = crate::image_io::open_linear_frame(path)
         .with_context(|| format!("reading {}", path.display()))?;
@@ -2844,6 +3007,140 @@ impl RegisteredChannels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A field of stars `offset` pixels across and down from where the
+    /// first field has them, with a little noise, and a comet's coma at
+    /// `comet` when given.
+    fn field(offset: (f64, f64), comet: Option<(f64, f64)>) -> LinearImage {
+        let (width, height) = (480usize, 360usize);
+        let mut state = 7u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1 << 24) as f32 - 0.5
+        };
+        let stars: Vec<(f64, f64, f32)> = (0..70u32)
+            .map(|at| {
+                let x = 20.0 + f64::from((at * 97) % 440);
+                let y = 20.0 + f64::from((at * 61 + at * at * 7) % 320);
+                (x, y, 0.2 + (at % 5) as f32 * 0.1)
+            })
+            .collect();
+        let mut data = vec![0.05f32; width * height];
+        for (at, sample) in data.iter_mut().enumerate() {
+            let (x, y) = ((at % width) as f64, (at / width) as f64);
+            *sample += noise() * 0.002;
+            if comet.is_none() {
+                for (star_x, star_y, peak) in &stars {
+                    let distance =
+                        (x - star_x - offset.0).powi(2) + (y - star_y - offset.1).powi(2);
+                    if distance < 36.0 {
+                        *sample += peak * (-distance / (2.0 * 1.4 * 1.4)).exp() as f32;
+                    }
+                }
+            }
+            if let Some((comet_x, comet_y)) = comet {
+                let distance = (x - comet_x).powi(2) + (y - comet_y).powi(2);
+                *sample += 0.6 * (-distance / (2.0 * 4.0 * 4.0)).exp() as f32;
+            }
+        }
+        LinearImage::new(width, height, 1, data).unwrap()
+    }
+
+    fn write(path: &Path, image: &LinearImage, comet: Option<StackedComet>) {
+        let cards: Vec<seiza_fits::WriteHeaderCard> = comet
+            .iter()
+            .flat_map(StackedComet::cards)
+            .map(|(key, value)| seiza_fits::WriteHeaderCard::new(&key, value))
+            .collect();
+        seiza_fits::write_f32_image(
+            path,
+            image.width,
+            image.height,
+            seiza_fits::F32ImageData::Mono(&image.data),
+            &cards,
+        )
+        .unwrap();
+    }
+
+    /// Where a plane is brightest. A resample leaves the edges it does not
+    /// cover without samples.
+    fn peak(plane: &[f32], width: usize) -> (usize, usize) {
+        let at = plane
+            .iter()
+            .enumerate()
+            .filter(|(_, sample)| sample.is_finite())
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap()
+            .0;
+        (at % width, at / width)
+    }
+
+    /// Green was taken an hour after red, with the mount 3 pixels across
+    /// and 2 down from where it was for red, while the comet moved 10
+    /// pixels across and 4 up an hour. Each comet stack is placed by its
+    /// channel's star stack and moved back to red's moment, so both comets
+    /// land on one place.
+    #[test]
+    fn a_comet_stack_is_placed_by_its_star_stack_at_the_first_comets_moment() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let moment = 2_460_960.0;
+        let motion = |julian_date: f64| crate::stacked_comet::CometMotion {
+            pixels_per_hour: (10.0, -4.0),
+            julian_date,
+        };
+        let red_comet_at = (200.0, 150.0);
+        // In green's own pixels: an hour along, and where green's field
+        // puts it.
+        let green_comet_at = (200.0 + 10.0 + 3.0, 150.0 - 4.0 + 2.0);
+        write(&path("red.fits"), &field((0.0, 0.0), None), None);
+        write(&path("green.fits"), &field((3.0, 2.0), None), None);
+        write(
+            &path("red-comet.fits"),
+            &field((0.0, 0.0), Some(red_comet_at)),
+            Some(StackedComet::of(red_comet_at, []).moving(motion(moment))),
+        );
+        write(
+            &path("green-comet.fits"),
+            &field((3.0, 2.0), Some(green_comet_at)),
+            Some(StackedComet::of(green_comet_at, []).moving(motion(moment + 1.0 / 24.0))),
+        );
+        let (red, green) = (path("red.fits"), path("green.fits"));
+        let (red_comet, green_comet) = (path("red-comet.fits"), path("green-comet.fits"));
+        let placed = RegisteredChannels::prepare_on::<crate::prepare::NoTools>(
+            &[
+                (StackColorRole::Red, red_comet.as_path()),
+                (StackColorRole::Green, green_comet.as_path()),
+            ],
+            Some(&red),
+            &[Some(red.as_path()), Some(green.as_path())],
+            None,
+            None,
+            &GpuOptions::cpu(),
+        )
+        .unwrap();
+        for plane in &placed.planes {
+            let (x, y) = peak(plane, placed.shape.width);
+            assert!(
+                x.abs_diff(200) <= 1 && y.abs_diff(150) <= 1,
+                "the comet is at {x}, {y}"
+            );
+        }
+        // The green comet was moved by its star stack's registration.
+        let green_placement = placed.placements[1].registration.as_ref().unwrap();
+        assert!(green_placement.matched_stars > 10, "{green_placement:?}");
+
+        // Without twins, a comet stack is registered as any stack is.
+        let error = RegisteredChannels::prepare_on::<crate::prepare::NoTools>(
+            &[(StackColorRole::Green, green_comet.as_path())],
+            Some(&red),
+            &[],
+            None,
+            None,
+            &GpuOptions::cpu(),
+        );
+        assert!(error.is_err());
+    }
 
     fn channels(width: usize, height: usize, planes: Vec<Vec<f32>>) -> RegisteredChannels {
         RegisteredChannels {

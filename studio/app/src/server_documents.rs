@@ -468,7 +468,7 @@ fn stacks_of(document: &Path) -> Value {
     Value::Array(
         list.iter()
             .map(|stack| {
-                json!({
+                let mut fingerprint = json!({
                     "filter_name": stack["filter_name"],
                     "job_id": stack["job_id"],
                     "group_index": stack["group_index"],
@@ -476,7 +476,13 @@ fn stacks_of(document: &Path) -> Value {
                     "reference_image_id": stack["reference_image_id"],
                     "width": stack["sky_orientation"]["output_width"],
                     "height": stack["sky_orientation"]["output_height"],
-                })
+                });
+                // A stack made on a comet, which the server lists apart.
+                // The server leaves the field out for any other stack.
+                if stack.get("stacked").is_some() {
+                    fingerprint["comet"] = json!(true);
+                }
+                fingerprint
             })
             .collect(),
     )
@@ -1630,7 +1636,11 @@ impl Studio {
                 let now = stacked
                     .into_iter()
                     .find(|stacked| stacked.target_id == target.target)
-                    .map(|stacked| stacked.source_candidates)
+                    .map(|stacked| {
+                        let mut stacks = stacked.source_candidates;
+                        stacks.extend(stacked.comet_candidates);
+                        stacks
+                    })
                     .unwrap_or_default();
                 if now.is_empty() {
                     return Ok(Fetched::NoStacks);
@@ -2030,13 +2040,18 @@ mod tests {
         std::fs::create_dir_all(folder.path().join("Iris.sources")).unwrap();
         std::fs::write(
             folder.path().join("Iris.sources/sources.json"),
-            r#"[{"filter_name":"Ha","job_id":"j","group_index":0,"artifact_revision":"r","role":"red"}]"#,
+            r#"[{"filter_name":"Ha","job_id":"j","group_index":0,"artifact_revision":"r","role":"red"},
+                {"filter_name":"R","job_id":"k","group_index":1,"artifact_revision":"s","role":"red",
+                 "stacked":{"nucleus":[1.0,2.0],"path":[[0.0,1.0],[2.0,3.0]]}}]"#,
         )
         .unwrap();
+        // A stack made on a comet is marked as one.
         assert_eq!(
             stacks_of(&document),
             json!([{"filter_name":"Ha","job_id":"j","group_index":0,"artifact_revision":"r",
-                "reference_image_id":null,"width":null,"height":null}])
+                "reference_image_id":null,"width":null,"height":null},
+                {"filter_name":"R","job_id":"k","group_index":1,"artifact_revision":"s",
+                "reference_image_id":null,"width":null,"height":null,"comet":true}])
         );
         assert_eq!(stacks_of(&folder.path().join("Other.json")), json!([]));
     }

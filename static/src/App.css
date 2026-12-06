@@ -4313,6 +4313,71 @@
   font-size: 0.68rem;
 }
 
+/* Whether the target in scope is also stacked on a comet. */
+.target-comet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.8rem;
+  margin: 0 0 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-bg-quaternary);
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+}
+
+.target-comet small {
+  color: var(--color-text-muted);
+}
+
+.target-comet-actions {
+  display: inline-flex;
+  gap: 0.6rem;
+}
+
+.target-comet-warning {
+  color: var(--state-attention-fg);
+}
+
+.target-comet-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  width: 100%;
+}
+
+.target-comet-search input {
+  min-width: 16rem;
+}
+
+.target-comet-search ul {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.target-comet-search li button {
+  width: 100%;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.target-comet-search li button:hover,
+.target-comet-search li button:focus-visible {
+  background: var(--color-bg-hover);
+}
+
+.target-comet-help {
+  width: 100%;
+}
+
 /* The previous stack's processed result, shown while the refreshed stack is
    processed again. */
 /* What a one-shot-color stack is split into, on its card. */

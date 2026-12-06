@@ -425,7 +425,7 @@ fn prepare_files(
     let title = picture_title(&header.cards, named);
     let roles: Vec<_> = stacks.iter().map(|stack| stack.role).collect();
     let saved = document.is_file().then_some(document);
-    let picture = picture_document(&title, &roles, saved)?;
+    let picture = picture_document(&title, &roles, None, saved)?;
     let prepare_stacks: Vec<_> = stacks.iter().map(StackFile::stack).collect();
     // The list of the files goes in first: color calibration reads the
     // first stack from it, and its plate solve is kept beside it.

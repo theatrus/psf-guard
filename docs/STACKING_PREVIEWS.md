@@ -987,6 +987,99 @@ OIII in green and blue. For another sensor, send its responses to the
 [one-shot-color processing](design/osc-processing.md#changing-the-responses),
 which also gives what was measured.
 
+## Comets
+
+A comet moves against the stars, so a stack made on the stars smears it
+along its path. Each channel of a comet target builds two stacks of the same
+frames:
+
+- the usual stack made on the stars, in which the comet smears;
+- a stack made on the comet, labeled **on the comet**, in which the comet
+  holds still and the stars trail.
+
+A color picture can join the two, with sharp stars and a sharp comet.
+
+### Make a target a comet
+
+A target whose name is a comet's name in Seiza's minor-body catalog, or its
+designation, is a comet: "C/2025 A6 (Lemmon)" and "C/2025 A6" both stack on
+C/2025 A6 (Lemmon). This holds for targets made in N.I.N.A. as well as in
+PSF Guard. The Stacks page shows the comet above the color pictures for the
+target in scope, or for the project's only target.
+
+To choose the comet yourself, click **Choose a comet**, search by name or
+designation, and pick it from the list. The list shows the brightest comets
+first, with the magnitude the catalog predicts for now. **Not a comet**
+stops a target named for a comet from stacking on it, and **Use the target
+name** removes your choice. The next build of each channel uses the change;
+stacks already built keep theirs.
+
+The catalog comes from **Settings → Seiza catalogs**. A comet the catalog no
+longer has stacks on the stars only.
+
+### How a stack follows the comet
+
+PSF Guard works out the comet's track across the reference frame from the
+comet's orbit and the reference frame's plate solution. The positions are as
+seen from the site in the frames' `SITELAT` and `SITELONG` headers, so the
+track follows the comet's parallax through the night. Seiza registers each
+frame on its stars, then moves it by the comet's motion between the
+reference frame's time and the frame's own (`DATE-AVG`, or `DATE-OBS` and
+half the exposure).
+
+The stack made on the comet therefore needs:
+
+- a plate solution of the reference frame, from a pixel solve or the
+  frame's own WCS;
+- a capture time in every frame's headers.
+
+Comet stacks build on this server, not on remote workers.
+
+Each comet stack's card shows the comet's rate in pixels an hour, and how
+far the nucleus of each frame fell from the reference frame's once the frame
+was moved. A median of a pixel or less means the track followed the
+nucleus. A larger value points at an old orbit in the catalog or a wrong
+site.
+
+The stack's FITS records the nucleus (`CMTNUCX`, `CMTNUCY`) and the ends of
+the comet's path across the stack made on the stars (`CMTPTHX1` to
+`CMTPTHY2`), as Seiza's own comet stacks do. PSF Guard adds the comet's
+motion (`CMTRATEX`, `CMTRATEY`, in pixels an hour) and the moment the stack
+holds it (`CMTJD`).
+
+### Build a color picture of a comet
+
+On a comet target's RGB and LRGB cards, **Comet** chooses the picture:
+
+- **Over the stars** joins each channel's two stacks. A new card starts
+  with it.
+- **Trailed, as stacked on the stars** composes the star stacks alone, as
+  for any target.
+
+To join a channel, PSF Guard removes the stars from both of its stacks with
+StarXTerminator. It moves the starless comet to where the comet was at the
+reference channel's time, then puts the star stack's stars over it with
+Seiza's `compose_comet`. Near the nucleus the comet stack's own pixels stay,
+since a star removal can take parts of the coma for stars. Along the
+comet's path the star layer is left out, since it holds pieces of the
+smeared comet there. The joined channels then register, calibrate and
+stretch like any others.
+
+A comet picture needs:
+
+- StarXTerminator on this server or a connected worker;
+- each channel's stack made on the comet, built by this release or later.
+  An older comet stack does not record the comet's motion; build the
+  channel again.
+
+A comet picture runs no deconvolution or RC-Astro tools on each channel,
+because it removes each channel's stars itself. Use RC-Astro on the color
+channels together instead.
+
+To process the comet further, open the target in PSF Studio. It opens both
+stacks of each channel and starts with the **Comet over its stars**
+recipe; see [Process a comet](../studio/README.md#process-a-comet).
+
 ## Stacks made by WBPP
 
 **Stack in WBPP**, beside **Build stacks**, runs PixInsight's WBPP on the

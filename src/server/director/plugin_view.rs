@@ -176,6 +176,7 @@ pub(super) async fn get(
             .values()
             .cloned()
             .collect();
+        let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
         service
             .with_reader(move |store| {
                 let binding = store.catalog_rig(identity.id)?.ok_or(Error::Missing)?;
@@ -237,6 +238,7 @@ pub(super) async fn get(
                         rig,
                         identity.id,
                         false,
+                        &orbits,
                     ))
                 } else {
                     (work, Vec::new())

@@ -60,7 +60,7 @@ pub(super) async fn start(
                     let allocation = store.allocation(rig)?.ok_or(Error::Missing)?;
                     let program = serde_json::from_value(allocation.snapshot["program"].clone())
                         .map_err(|_| Error::Internal)?;
-                    program::require_meridian_support(&program, &headers)?;
+                    program::require_plugin_support(&program, &headers)?;
                     store.start_allocation(
                         rig,
                         input.allocation_id,
@@ -134,7 +134,7 @@ pub(super) async fn get_allocation(
             {
                 let program = serde_json::from_value(allocation.snapshot["program"].clone())
                     .map_err(|_| Error::Internal)?;
-                program::require_meridian_support(&program, &headers)?;
+                program::require_plugin_support(&program, &headers)?;
             }
             Ok(allocation)
         }
@@ -167,6 +167,7 @@ pub(super) async fn admit(
                 .values()
                 .cloned()
                 .collect();
+            let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
             service
                 .clone()
                 .with_writer(move |store| {
@@ -188,6 +189,7 @@ pub(super) async fn admit(
                         service.instance_id,
                         rig,
                         input.catalog_id,
+                        &orbits,
                     )?;
                     if preview.revision != input.preview_revision {
                         return Err(Error::Conflict.into());

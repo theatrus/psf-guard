@@ -90,6 +90,7 @@ fn stack(stack_root: &Path, filter: &str, fill: char, dim: f32) -> LatestStackPr
         wbpp: None,
         osc: None,
         group: StackGroupStatus {
+            comet: None,
             index: 0,
             target_id: 7,
             target_name: "M 27".into(),
@@ -242,6 +243,7 @@ impl Server {
                 reference_image_id: card.group.reference_image_id,
                 width: Some(WIDTH),
                 height: Some(HEIGHT),
+                comet: false,
             })
             .collect()
     }

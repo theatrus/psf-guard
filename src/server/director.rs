@@ -29,6 +29,7 @@ mod catalog_rig;
 mod checkin;
 mod collaboration_activation;
 mod collaboration_auth;
+mod comet_track;
 mod equipment_report;
 mod feasibility;
 mod file_delivery;

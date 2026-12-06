@@ -17,9 +17,9 @@ use crate::output_stretch::needs_image;
 use crate::store_tiles::{BandState, BandStretch, Bands, Stretch};
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    band_layer, channel_label, document_from_color_setup, flow_operations, plan, BlendMode,
-    ChannelPlan, Document, LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch,
-    StackEntry, StageKind, StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
+    band_layer, document_from_color_setup, flow_operations, plan, BlendMode, ChannelPlan, Document,
+    LayerRecord, LayerSource, MaskRecord, MaskShape, Place, PlannedStretch, StackEntry, StageKind,
+    StepKind, StepRecord, Stroke, StrokeMode, Subject, UpTo, View,
 };
 use crate::{
     color_steps, detail_steps, multiscale_step, output_stretch, tone_curve_step, tone_step,
@@ -164,8 +164,9 @@ impl Scene {
     /// Adds to what the scene leaves out each stretch Seiza refuses with
     /// the scene's analysis, such as one whose settings contradict each
     /// other: the band is drawn without that stretch, and the pane's label
-    /// says so. `names` is each band's channel.
-    pub fn note_refused_stretches(&mut self, names: &[String]) {
+    /// says so. `names` is each band's channel, named in the note as
+    /// `document` names it.
+    pub fn note_refused_stretches(&mut self, document: &Document, names: &[String]) {
         let hdr = (f64::from(self.headroom), f64::from(self.knee));
         let mut notes: Vec<String> = Vec::new();
         for (row, stages) in self.layer_bands.iter().zip(&self.layer_stretches) {
@@ -174,10 +175,9 @@ impl Scene {
             };
             let mut refused = Vec::new();
             stretch.transfer_noting(stages, 0.0, hdr, &|_| None, &mut Vec::new(), &mut refused);
-            let label = names.get(*row).map_or_else(
-                || "a band".to_string(),
-                |name| crate::studio_model::channel_label(name),
-            );
+            let label = names
+                .get(*row)
+                .map_or_else(|| "a band".to_string(), |name| document.input_label(name));
             for reason in refused {
                 let note = format!("stretch of {label} ({reason})");
                 if !notes.contains(&note) && !self.omitted.contains(&note) {
@@ -1588,7 +1588,7 @@ fn band_source(
     view_stretch: &[StretchModel],
     omitted: &mut Vec<String>,
 ) -> (BandState, usize, Option<(usize, f32)>, Vec<Stretch>, bool) {
-    let label = channel_label(&plan.channel);
+    let label = document.input_label(&plan.channel);
     // The steps the view reached that change the input, each with its
     // strength when it is a background extraction.
     let reached: Vec<(Uuid, Option<f32>)> = plan
@@ -2649,7 +2649,7 @@ fn scene_sampled_at(
         let mut input_step_layers =
             input_adjustments(document, view.up_to, &channel.channel, false);
         input_step_layers.retain(drawn_here);
-        let input_label = crate::studio_model::channel_label(&channel.channel);
+        let input_label = document.input_label(&channel.channel);
         let Some(layer) = layer else {
             // A channel on its own is drawn in gray.
             let wrapped = !input_step_layers.is_empty();

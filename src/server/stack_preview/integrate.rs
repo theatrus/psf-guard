@@ -175,6 +175,8 @@ pub(super) fn integrate_channel(
             .apply_overscan(overscan)
             .map_err(|error| error.to_string())?;
     }
+    // The grid the comet's track is on, to scale its place to the stack's.
+    let reference_frame_size = (reference_frame.image.width, reference_frame.image.height);
     let reference_is_bayer = reference_frame.bayer.is_some();
     let output_channels = if reference_is_bayer {
         3_u64
@@ -331,6 +333,9 @@ pub(super) fn integrate_channel(
                 // dark, the dark does the job with real measurements.
                 let mut options = method.stack_options(cosmetic, gpu);
                 options.overscan = overscan.clone();
+                // A stack made on a comet moves each frame along the comet's
+                // track after registering it on the stars.
+                options.comet = group.comet.as_ref().and_then(|comet| comet.track.clone());
                 // The reference is judged against its session's masters
                 // under that session's gate, its rig's tolerances.
                 options.match_tolerances = plan.sessions[plan.assignments[0]].match_tolerances;
@@ -397,6 +402,12 @@ pub(super) fn integrate_channel(
                             measured => measured,
                         };
                         vec![1.0; channels]
+                    }),
+                    // The reference holds the comet where every other frame
+                    // is moved to: it is not moved itself.
+                    comet: group.comet.as_ref().map(|_| StackFrameComet {
+                        shift: (0.0, 0.0),
+                        nucleus_offset: None,
                     }),
                 };
                 events.frames_restored(RestoredFrames {
@@ -640,6 +651,10 @@ pub(super) fn integrate_channel(
                                     .then(|| diagnostics.noise.clone()),
                                 integration_weight: (!diagnostics.weight.is_empty())
                                     .then(|| diagnostics.weight.clone()),
+                                comet: diagnostics.comet.map(|comet| StackFrameComet {
+                                    shift: comet.shift,
+                                    nucleus_offset: comet.nucleus_offset,
+                                }),
                             },
                             false,
                         )
@@ -1011,6 +1026,51 @@ pub(super) fn integrate_channel(
                 }
             }
         };
+        // Where the comet lies in the published stack, and the line its
+        // nucleus drew among the stars, for a composite over a stack of the
+        // same frames made on the stars. Seiza's `stack --comet` writes the
+        // same cards.
+        if let Some(nucleus) = group.comet.as_ref().and_then(|comet| comet.reference_nucleus) {
+            let shifts = ledger.iter().filter_map(|frame| {
+                matches!(
+                    frame.decision.disposition.as_str(),
+                    "reference" | "accepted"
+                )
+                .then_some(frame.decision.comet?.shift)
+            });
+            let scale = image.width.max(image.height) as f64
+                / reference_frame_size.0.max(reference_frame_size.1).max(1) as f64;
+            let map = sky_orientation.source_to_output;
+            let comet = group.comet.as_ref();
+            let motion = comet
+                .and_then(|comet| comet.track.as_ref().zip(comet.reference_julian_date))
+                .map(|(track, julian_date)| crate::comet::CometMotion {
+                    pixels_per_hour: track.shift(julian_date + 1.0 / 24.0, julian_date),
+                    julian_date,
+                });
+            let mut stacked = crate::comet::StackedComet::of(nucleus, shifts);
+            if let Some(motion) = motion {
+                stacked = stacked.moving(motion);
+            }
+            let stacked = stacked
+                .scaled(scale)
+                .mapped(|(x, y)| {
+                    (
+                        map.matrix[0][0] * x + map.matrix[0][1] * y + map.translation_x,
+                        map.matrix[1][0] * x + map.matrix[1][1] * y + map.translation_y,
+                    )
+                });
+            output_cards.extend(stacked.cards().into_iter().map(|(key, value)| {
+                seiza_fits::WriteHeaderCard::new(key.as_str(), value).with_comment(
+                    match key.as_str() {
+                        "CMTNUCX" | "CMTNUCY" => "comet nucleus, 0-based pixels",
+                        "CMTRATEX" | "CMTRATEY" => "comet motion, pixels an hour",
+                        "CMTJD" => "moment the comet is held, JD (UTC)",
+                        _ => "end of the comet's path among the stars",
+                    },
+                )
+            }));
+        }
         events.sky_orientation(sky_orientation);
         events.phase("rendering".into(), None);
         let fits_parent = outputs

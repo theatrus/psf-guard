@@ -11,8 +11,7 @@ use super::panes::{swatch, CONTROL};
 use super::Studio;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, palettes_for, recipes_for, stars_channel, BlendMode, Document, LayerRecord,
-    PartKind, Row,
+    palettes_for, stars_channel, BlendMode, Document, LayerRecord, PartKind, Row,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use std::collections::BTreeMap;
@@ -112,7 +111,7 @@ impl Studio {
                 .map(|(index, input)| {
                     let (slot, input) = (slot.clone(), input.clone());
                     Self::pick(
-                        channel_label(&input),
+                        self.document.input_label(&input),
                         id(format!("slot-{key}-{row}-{index}")),
                         input == shown,
                         cx,
@@ -123,7 +122,7 @@ impl Studio {
                 })
                 .collect();
             block = block.child(Self::field(
-                channel_label(&slot),
+                self.document.input_label(&slot),
                 self.menu(format!("slot-{key}-{slot}"), "Input", picks, cx),
             ));
         }
@@ -150,7 +149,7 @@ impl Studio {
             .enumerate()
             .map(|(index, input)| {
                 Self::pick(
-                    channel_label(&input),
+                    self.document.input_label(&input),
                     id(format!("add-layer-{key}-{index}")),
                     false,
                     cx,
@@ -324,7 +323,9 @@ impl Studio {
     /// stack. The open menu's choices are listed under its row.
     pub(super) fn parts_bar(&self, heading: String, cx: &mut Context<Self>) -> gpui::Div {
         let inputs = self.inputs();
-        let recipes = recipes_for(&inputs)
+        let recipes = self
+            .document
+            .recipes_for(&inputs)
             .into_iter()
             .enumerate()
             .map(|(index, recipe)| {
@@ -335,7 +336,7 @@ impl Studio {
             .collect();
         let kinds = PartKind::ALL
             .into_iter()
-            .filter(|kind| kind.fits(&inputs))
+            .filter(|kind| self.document.part_fits(*kind, &inputs))
             .enumerate()
             .map(|(index, kind)| {
                 Self::pick(kind.label(), ("add-part", index), false, cx, move |this| {

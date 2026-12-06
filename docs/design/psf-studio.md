@@ -3333,6 +3333,49 @@ for a numbered input, such as "Ha (60 s)", in the tree; and a faster
 preparation that does not prepare the first set's channels again for
 each further set.
 
+### A comet's stacks (2026-12-05)
+
+A comet target has two stacks of each channel: one made on the stars and
+one made on the comet (see
+[Comets](../STACKING_PREVIEWS.md#comets)). A picture opened from the server
+takes the comet stacks as one more numbered set after the star sets, so
+`red.2`, `green.2` and `blue.2` are the comet when the target has one star
+stack of each channel. `Document.comet_set` stores which set is the
+comet's; `comet_stacks_of_target` picks one comet stack for each channel
+and leaves the set out when the channels have unequal numbers of star
+stacks, since the comet's number would then differ between channels.
+Pictures opened from files take no comet stacks.
+
+`Document::input_label` is the name the picture shows for an input:
+`red.2` is "R comet" when set 2 is the comet's and "R 2" otherwise, and a
+person can name a stack (`Document::rename_input`, stored in
+`input_names`). The tree, layer names and step descriptions read it there,
+never `channel_label`, which knows nothing of the comet set. A rename
+also renames each layer of the stack that still has its automatic name.
+
+A comet stack cannot be registered on its stars: they are trails. Its
+set is placed by its twins, the first set's stack of the same channel,
+which holds the same frames stacked on the stars
+(`channels::CometPlacement`). Each comet stack is first moved by the
+comet's motion to where the comet was at the first comet stack's moment
+(`CometMotion::shift_to`, from the stack's `CMTRATEX`/`CMTRATEY` and
+`CMTJD` cards), then by its twin's registration onto the grid. The twin's
+polynomial warp is not applied: it was fitted to the stars, not to the
+comet.
+
+The **Comet over its stars** recipe has two parts:
+
+- **Comet**: the comet set's red, green and blue through the RGB
+  palette, with a StarXTerminator star removal on the set's group and on
+  `rgb`, so the trails leave both.
+- **RGB stars**: the first set's stars (`rgb@stars`), over the comet.
+
+It is listed first for a picture with a comet set, and refused for one
+without (`Document::recipe_fits`). The server's own picture render reads
+the same stacks: its catalog lists comet stacks in `comet_candidates`,
+apart from the star stacks, and a stack fingerprint records whether it
+was the comet's (`StackFingerprint.comet`).
+
 ### Above a stretch's white (2026-12-02)
 
 A stack holds physical values, and a stretch works on values from 0 to 1.

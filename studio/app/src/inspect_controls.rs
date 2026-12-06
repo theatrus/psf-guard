@@ -432,18 +432,21 @@ impl Studio {
         if output {
             block = block.child(self.channels_field(id, settings, cx));
         }
-        for (index, (key, label, low, high)) in stretch_settings(&kind).iter().enumerate() {
+        for index in 0..stretch_settings(&kind).len() {
+            let Some((key, label, low, high)) = self.stretch_setting(&kind, index) else {
+                continue;
+            };
             // The HDR settings are under the HDR heading.
             if super::super::panes::is_hdr_setting(key) {
                 continue;
             }
-            let value = super::super::panes::stretch_value(&settings["model"], key, *low);
+            let value = super::super::panes::stretch_value(&settings["model"], key, low);
             block = block.child(
                 self.value_slider(
                     label.to_string(),
                     value,
-                    *low,
-                    *high,
+                    low,
+                    high,
                     false,
                     SliderId::StretchParam(index),
                     400 + index,

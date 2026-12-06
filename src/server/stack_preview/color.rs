@@ -4,6 +4,8 @@
 //! exact artifact revisions, register them to a common pixel grid, and then
 //! delegate RGB/LRGB/narrowband composition to `seiza-stacking`.
 
+#[path = "comet_color.rs"]
+pub(super) mod comet;
 #[path = "emission.rs"]
 mod emission;
 #[path = "narrowband.rs"]
@@ -259,6 +261,11 @@ pub struct StackColorRequest {
     /// Omitted roles are resolved only when there is one usable candidate.
     #[serde(default)]
     pub input_sources: BTreeMap<StackColorRole, StackColorSourceRef>,
+    /// A comet target's picture of the comet over its star field: each
+    /// channel's stack made on the stars joined with its stack made on the
+    /// comet. See the `comet` module.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub comet: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -361,6 +368,8 @@ pub enum StackColorProgressPhase {
     LoadingSources,
     BackgroundPreparation,
     RegisteringSources,
+    /// Joining each channel's stacks made on the comet and on the stars.
+    JoiningComet,
     DeconvolvingInputs,
     RcAstroInputs,
     /// Resampling each channel onto the reference with the transform
@@ -457,6 +466,9 @@ struct ResolvedBackgroundProtection {
 pub struct StackColorJob {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic_palette: bool,
+    /// What a comet picture joins: each channel's stack made on the comet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comet: Option<comet::ColorComet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stars: Option<narrowband::ColorStars>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -599,6 +611,16 @@ pub struct StackColorTargetAvailability {
     pub rgb_available: bool,
     pub lrgb_available: bool,
     pub narrowband_palettes: Vec<StackNarrowbandPalette>,
+    /// The comet whose stacks the target has, when its channels were also
+    /// stacked on one: a color build can then join them with the stars.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comet: Option<String>,
+    /// The channel stacks made on the comet, apart from `source_candidates`:
+    /// a stack of trailed stars cannot be registered on its stars, so a
+    /// reader that does not know them must not take them as stacks of their
+    /// own. PSF Studio places each by its channel's star stack.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comet_candidates: Vec<comet::ColorCometStack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -664,12 +686,17 @@ pub(super) struct TargetSources {
     pub(super) target_name: String,
     pub(super) by_role: BTreeMap<StackColorRole, Vec<StackColorSource>>,
     unmapped_filters: Vec<String>,
+    /// The channel stacks made on a comet. They are not sources of their
+    /// own: a comet picture joins each with its channel's star stack.
+    pub(super) comets: Vec<comet::ColorCometStack>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct PreparedColorJob {
     #[serde(default)]
     stars_plan: Option<narrowband::StarsPlan>,
+    #[serde(default)]
+    comet_join: Option<comet::CometJoinPlan>,
     pub(super) public: StackColorJob,
     pub(super) stack_root: PathBuf,
     background_regions: BTreeMap<StackColorRole, Vec<ProtectedRegion>>,
@@ -859,6 +886,11 @@ fn color_progress(
             StackColorProgressPhase::LoadingSources,
             "Loading source stacks",
             channel_count,
+        ),
+        (
+            StackColorProgressPhase::JoiningComet,
+            "Joining the comet and the stars",
+            0,
         ),
         (
             StackColorProgressPhase::RegisteringSources,
@@ -1261,6 +1293,7 @@ pub(super) fn preparing_color_job(
     let label = emission::label(request);
     let channels = emission::required(request).len();
     StackColorJob {
+        comet: None,
         automatic_palette: request.automatic_palette,
         stars: request.stars,
         narrowband_resolution: None,
@@ -1810,6 +1843,34 @@ pub(super) fn prepare_color_job(
     {
         narrowband::defer_channel_star_removal(processing);
     }
+    let (comet, comet_join) = if request.comet {
+        if request.stars.is_some() || request.combination.is_some() {
+            return Err(AppError::BadRequest(
+                "A comet picture takes its stars from the channels' star stacks; it cannot replace them or combine emission.".into(),
+            ));
+        }
+        if request.processing.as_ref().is_some_and(|processing| {
+            !processing.input_deconvolutions.is_empty()
+                || processing
+                    .input_rc_astro
+                    .values()
+                    .any(|config| !config.steps.is_empty())
+        }) {
+            return Err(AppError::BadRequest(
+                "A comet picture runs no deconvolution or RC-Astro on each channel: it removes each channel's stars itself. Turn those off, or use RC-Astro on the color channels together.".into(),
+            ));
+        }
+        let (comet, plan) = comet::plan(
+            &ctx.id,
+            workers,
+            target,
+            &sources,
+            reference_role(request.kind),
+        )?;
+        (Some(comet), Some(plan))
+    } else {
+        (None, None)
+    };
     if request.combination == Some(emission::CombinedColorRecipe::Emission)
         && let Some(processing) = &request.processing
     {
@@ -1846,7 +1907,10 @@ pub(super) fn prepare_color_job(
         *config = super::rc_astro::normalize_against_schemas(config, &color_rc_astro_schemas)
             .map_err(refused)?;
     }
-    let source_family_key = source_family_key(&sources);
+    let mut source_family_key = source_family_key(&sources);
+    if comet.is_some() {
+        source_family_key.push_str("|comet");
+    }
     let color_calibration = request
         .processing
         .as_ref()
@@ -1871,7 +1935,10 @@ pub(super) fn prepare_color_job(
         background_regions.insert(role, protection.regions);
         background_protection_summary.insert(role, protection.summary);
     }
-    let label = emission::label(&request);
+    let mut label = emission::label(&request);
+    if let Some(comet) = &comet {
+        label.push_str(&format!(" · {} over the stars", comet.name));
+    }
     // Each input's tools run on its channel's own stack, under the ids its
     // channel card uses, so one run serves the card and every build.
     let ChannelTools {
@@ -1898,7 +1965,12 @@ pub(super) fn prepare_color_job(
                 &processed_channels,
             )
         })
-        .transpose()?;
+        .transpose()?
+        // Joined channels are other pixels than their star stacks.
+        .map(|input_id| match (&comet, &comet_join) {
+            (Some(comet), Some(plan)) => comet_identity(&input_id, comet, plan),
+            _ => input_id,
+        });
     let clipping_id = request
         .combination
         .map(|_| emission::clipping_cache_revision(&ctx.stack_root, &sources));
@@ -2096,6 +2168,10 @@ pub(super) fn prepare_color_job(
     } else {
         base_job_id
     };
+    let job_id = match (&comet, &comet_join) {
+        (Some(comet), Some(plan)) => comet_identity(&job_id, comet, plan),
+        _ => job_id,
+    };
     let job_id = if let Some(clipping_id) = clipping_id {
         let mut hash = Sha256::new();
         hash.update(job_id.as_bytes());
@@ -2118,9 +2194,20 @@ pub(super) fn prepare_color_job(
             .and_then(|p| p.rgb_preparation.as_ref())
             .map_or(0, |p| p.config.steps.len());
     }
+    if let Some(plan) = &comet_join
+        && let Some(phase) = progress
+            .phases
+            .iter_mut()
+            .find(|phase| phase.phase == StackColorProgressPhase::JoiningComet)
+    {
+        phase.total_units = plan.units();
+        progress.total_units += phase.total_units;
+    }
     Ok(PreparedColorJob {
         stars_plan,
+        comet_join,
         public: StackColorJob {
+            comet,
             automatic_palette: request.automatic_palette,
             stars: request.stars,
             narrowband_resolution,
@@ -2203,6 +2290,28 @@ pub(super) fn prepare_color_job(
         color_rc_astro,
         color_calibration,
     })
+}
+
+/// `id` with a comet picture's join folded in: the comet stacks' revisions,
+/// the moment the comets move to, and the star removals.
+fn comet_identity(id: &str, comet: &comet::ColorComet, plan: &comet::CometJoinPlan) -> String {
+    let mut hash = Sha256::new();
+    hash.update(id.as_bytes());
+    hash.update(b"\0comet\0");
+    hash.update(comet.name.as_bytes());
+    hash.update(comet.julian_date.to_le_bytes());
+    for stack in &comet.stacks {
+        hash.update(stack.source.job_id.as_bytes());
+        hash.update(stack.source.group_index.to_le_bytes());
+        hash.update(stack.source.artifact_revision.as_bytes());
+    }
+    for chain in plan.identity() {
+        hash.update(chain.as_bytes());
+    }
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Plan calibration onto the reference channel's grid, which every other
@@ -3233,6 +3342,7 @@ fn run_color_job(state: &Arc<AppState>, prepared: PreparedColorJob, cancel: Stop
             &prepared.color_rc_astro,
             prepared.color_calibration.as_ref(),
             prepared.stars_plan.as_ref(),
+            prepared.comet_join.as_ref(),
             &stop,
         )
     }));
@@ -3783,6 +3893,7 @@ fn compose_color(
     color_rc_astro: &ColorRcAstroPlan,
     color_calibration: Option<&ColorCalibrationPlan>,
     stars_plan: Option<&narrowband::StarsPlan>,
+    comet_join: Option<&comet::CometJoinPlan>,
     stop: &ColorStop,
 ) -> Result<(), String> {
     let progress = ColorProgressTracker {
@@ -3965,6 +4076,43 @@ fn compose_color(
         );
     } else {
         progress.finish(StackColorProgressPhase::LoadingSources);
+    }
+
+    // A comet picture's channels are joined first: each star stack takes
+    // its comet stack's comet, so registration and everything after it see
+    // one picture per channel.
+    let phase = StackColorProgressPhase::JoiningComet;
+    match (job.comet.as_ref(), comet_join) {
+        (Some(_), _) if reused_inputs => progress.reuse(phase, "Reused joined channels"),
+        (Some(comet), Some(plan)) => {
+            for source in &job.sources {
+                let frame = if source.role == reference_role {
+                    &mut reference
+                } else {
+                    frames
+                        .get_mut(&source.role)
+                        .ok_or_else(|| format!("{} source was not loaded", source.role.label()))?
+                };
+                pool.install(|| {
+                    comet::join_channel(
+                        state,
+                        job,
+                        comet,
+                        plan,
+                        stack_root,
+                        source.role,
+                        &mut frame.image,
+                        &frame.headers,
+                        &gpu,
+                        &progress,
+                        stop,
+                    )
+                })?;
+            }
+            progress.finish(phase);
+        }
+        (Some(_), None) => return Err("The comet picture has no star removal planned".into()),
+        (None, _) => progress.skip(phase, "No comet to join"),
     }
 
     // Registration is measured on the stacks as they came, so the transform
@@ -4940,8 +5088,13 @@ fn compose_color(
         }
         let mut fits_headers = reference_headers.clone();
         fits_headers.extend(fits_headers_cards);
-        write_color_fits_f32(&temporary, &composition, &fits_headers, &job.label)
-            .map_err(|error| error.to_string())?;
+        write_color_fits_f32(
+            &temporary,
+            &composition,
+            &fits_headers,
+            &fits_label(&job.label),
+        )
+        .map_err(|error| error.to_string())?;
         std::fs::rename(&temporary, &fits_destination).map_err(|error| error.to_string())?;
         progress.finish(StackColorProgressPhase::WritingFits);
         let stretch_config = match composition.transfer {
@@ -5959,6 +6112,7 @@ fn plan_after_build(
                 crop: previous.crop,
                 processing: previous.processing.clone(),
                 input_sources,
+                comet: previous.comet.is_some(),
             });
         }
     }
@@ -6046,6 +6200,7 @@ fn first_composite(
             crop: StackColorCrop::default(),
             processing: Some(processing),
             input_sources,
+            comet: false,
         })
     })
 }
@@ -6073,51 +6228,60 @@ pub(super) fn collect_sources(
                 .push(entry.group.filter_name.clone());
             continue;
         };
-        target
-            .by_role
-            .entry(role)
-            .or_default()
-            .push(StackColorSource {
-                role,
-                filter_name: entry.group.filter_name.clone(),
-                label: match (&entry.wbpp, &entry.group.exposure_group) {
-                    // A channel split from a one-shot-color stack says
-                    // which filter's stack it came from.
-                    _ if entry.osc.is_some() => {
-                        let from = entry
-                            .osc
-                            .as_ref()
-                            .map_or("", |source| source.parent_filter_name.as_str());
-                        match &entry.group.exposure_group {
-                            Some(group) => format!(
-                                "{} (from {from}, {})",
-                                entry.group.filter_name, group.label
-                            ),
-                            None => format!("{} (from {from})", entry.group.filter_name),
+        let source = StackColorSource {
+            role,
+            filter_name: entry.group.filter_name.clone(),
+            label: match (&entry.wbpp, &entry.group.exposure_group) {
+                // A channel split from a one-shot-color stack says
+                // which filter's stack it came from.
+                _ if entry.osc.is_some() => {
+                    let from = entry
+                        .osc
+                        .as_ref()
+                        .map_or("", |source| source.parent_filter_name.as_str());
+                    match &entry.group.exposure_group {
+                        Some(group) => {
+                            format!("{} (from {from}, {})", entry.group.filter_name, group.label)
                         }
+                        None => format!("{} (from {from})", entry.group.filter_name),
                     }
-                    // Two masters of one filter differ only in sub-exposure,
-                    // so the label carries it where WBPP's file name did.
-                    (Some(wbpp), _) => match wbpp.exposure_seconds {
-                        Some(seconds) => {
-                            format!("{} (WBPP, {seconds} s)", entry.group.filter_name)
-                        }
-                        None => format!("{} (WBPP)", entry.group.filter_name),
-                    },
-                    (None, Some(group)) => format!("{} ({})", entry.group.filter_name, group.label),
-                    (None, None) => entry.group.filter_name.clone(),
+                }
+                // Two masters of one filter differ only in sub-exposure,
+                // so the label carries it where WBPP's file name did.
+                (Some(wbpp), _) => match wbpp.exposure_seconds {
+                    Some(seconds) => {
+                        format!("{} (WBPP, {seconds} s)", entry.group.filter_name)
+                    }
+                    None => format!("{} (WBPP)", entry.group.filter_name),
                 },
-                exposure_group: entry.group.exposure_group.clone(),
-                job_id: entry.job_id.clone(),
-                group_index: entry.group.index,
-                artifact_revision: entry.artifact_revision.clone(),
-                accepted_frames: entry.group.accepted_frames,
-                wbpp: entry.wbpp.is_some(),
-                total_exposure_seconds: Some(entry.group.total_exposure_seconds),
-                reference_image_id: entry.group.reference_image_id,
-                sky_orientation: entry.group.sky_orientation.clone(),
-                registration_transform: None,
-            });
+                (None, Some(group)) => format!("{} ({})", entry.group.filter_name, group.label),
+                (None, None) => entry.group.filter_name.clone(),
+            },
+            exposure_group: entry.group.exposure_group.clone(),
+            job_id: entry.job_id.clone(),
+            group_index: entry.group.index,
+            artifact_revision: entry.artifact_revision.clone(),
+            accepted_frames: entry.group.accepted_frames,
+            wbpp: entry.wbpp.is_some(),
+            total_exposure_seconds: Some(entry.group.total_exposure_seconds),
+            reference_image_id: entry.group.reference_image_id,
+            sky_orientation: entry.group.sky_orientation.clone(),
+            registration_transform: None,
+        };
+        match &entry.group.comet {
+            // A stack made on a comet joins its channel's star stack; one
+            // that has not recorded where the comet lies cannot.
+            Some(comet) => {
+                if let Some(stacked) = comet.stacked {
+                    target.comets.push(comet::ColorCometStack {
+                        source,
+                        name: comet.name.clone(),
+                        stacked,
+                    });
+                }
+            }
+            None => target.by_role.entry(role).or_default().push(source),
+        }
     }
     for target in targets.values_mut() {
         target.unmapped_filters.sort();
@@ -6177,6 +6341,8 @@ fn availability(sources: &BTreeMap<i32, TargetSources>) -> Vec<StackColorTargetA
                 rgb_available,
                 lrgb_available,
                 narrowband_palettes,
+                comet: target.comets.first().map(|comet| comet.name.clone()),
+                comet_candidates: target.comets.clone(),
             }
         })
         .collect()
@@ -6208,6 +6374,11 @@ fn validate_current_color_sources(
     if !job
         .sources
         .iter()
+        .chain(
+            job.comet
+                .iter()
+                .flat_map(|comet| comet.stacks.iter().map(|stack| &stack.source)),
+        )
         .all(|source| source_is_current(source, job.target_id, latest))
     {
         return Err("A selected channel stack changed while the color build was queued; refresh the channel selection and build again".into());
@@ -6429,6 +6600,22 @@ pub(super) fn color_fits_path(stack_root: &FsPath, job_id: &str) -> PathBuf {
     color_dir(stack_root, job_id).join("color.fits")
 }
 
+/// The job's label as the color FITS records it in `SEIZACLR`. A FITS
+/// string holds printable ASCII and fits one card, so a middle dot becomes a
+/// hyphen, any other character outside ASCII becomes `?`, and the label is
+/// cut to 68 characters.
+fn fits_label(label: &str) -> String {
+    label
+        .chars()
+        .map(|character| match character {
+            '·' => '-',
+            ' '..='~' => character,
+            _ => '?',
+        })
+        .take(68)
+        .collect()
+}
+
 fn color_input_dir(stack_root: &FsPath, input_id: &str) -> PathBuf {
     crate::server::storage::stack_folder(
         stack_root,
@@ -6502,6 +6689,16 @@ fn latest_color_path(stack_root: &FsPath, project_id: i32) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comet_label_is_written_to_fits_as_ascii() {
+        assert_eq!(
+            fits_label("RGB · C/2025 A6 (Lemmon) over the stars"),
+            "RGB - C/2025 A6 (Lemmon) over the stars"
+        );
+        assert_eq!(fits_label("RGB · Ætna"), "RGB - ?tna");
+        assert_eq!(fits_label(&"x".repeat(80)).len(), 68);
+    }
     use crate::server::stack_preview::{
         LatestStackPreviewGroup, StackGroupState, StackGroupStatus, StackSkyOrientation,
     };
@@ -6728,6 +6925,7 @@ mod tests {
             created_unix_seconds: 10,
             cache_version: super::super::STACK_PREVIEW_CACHE_VERSION,
             group: StackGroupStatus {
+                comet: None,
                 snr: None,
                 snr_url: None,
                 final_pass: None,
@@ -7069,6 +7267,7 @@ mod tests {
             rc_astro_chains.insert(StackColorRole::Red, vec!["blurxterminator".to_string()]);
         }
         PreparedColorJob {
+            comet_join: None,
             stars_plan: None,
             public,
             stack_root: stack_root.to_path_buf(),
@@ -7283,6 +7482,7 @@ mod tests {
             rc_astro_schemas,
             &tools.rc_astro_chains,
             &color_rc_astro,
+            None,
             None,
             None,
             &stop,
@@ -8245,6 +8445,7 @@ mod tests {
             public.linear_input_id = Some("unprepared".into());
             public.input_deconvolution_ids = tools.deconvolution_ids.clone();
             PreparedColorJob {
+                comet_join: None,
                 stars_plan: None,
                 public,
                 stack_root: root.to_path_buf(),
@@ -8515,6 +8716,7 @@ mod tests {
         let mut progress = color_progress(3, None);
         progress.completed_units = 4;
         StackColorJob {
+            comet: None,
             combination: None,
             automatic_palette: false,
             stars: None,
@@ -8603,6 +8805,7 @@ mod tests {
             by_role.entry(source.role).or_default().push(source);
         }
         TargetSources {
+            comets: Vec::new(),
             target_name: "Color target".into(),
             by_role,
             unmapped_filters: Vec::new(),
@@ -8731,6 +8934,7 @@ mod tests {
         let mut processing = defaults();
         processing.color_calibration = Some(StackColorCalibration::default());
         let request = StackColorRequest {
+            comet: false,
             target_id: -21,
             kind: StackColorKind::Rgb,
             processing: Some(processing.clone()),
@@ -8781,6 +8985,7 @@ mod tests {
             &BTreeMap::new(),
             &ColorRcAstroPlan::default(),
             Some(&plan),
+            None,
             None,
             &ColorStop {
                 cancel: Stop::new(),
@@ -8928,6 +9133,7 @@ mod tests {
         let protection = BTreeMap::new();
         let id = |processing: StackColorProcessing| {
             let request = StackColorRequest {
+                comet: false,
                 combination: None,
                 automatic_palette: false,
                 stars: None,
@@ -9245,6 +9451,73 @@ mod tests {
         assert!(available[0].narrowband_palettes.is_empty());
     }
 
+    /// PSF Studio opens a comet target's comet stacks as their own set, so
+    /// the catalog lists them apart from the star stacks: a comet stack
+    /// never makes its channel ambiguous. A comet stack that has not
+    /// recorded where the comet lies is left out.
+    #[test]
+    fn comet_stacks_are_listed_apart_from_the_star_stacks() {
+        let cache = tempfile::tempdir().unwrap();
+        let comet = |filter: &str, index: usize, stacked: bool| {
+            let mut group = source_group(filter, index);
+            group.group.comet = Some(super::super::StackGroupComet {
+                name: "C/2025 A6 (Lemmon)".into(),
+                reference_nucleus: Some((50.0, 40.0)),
+                pixels_per_hour: Some((3.0, -1.0)),
+                from_site: true,
+                median_nucleus_offset: None,
+                measured_frames: 0,
+                stacked: stacked.then_some(crate::comet::StackedComet {
+                    nucleus: (50.0, 40.0),
+                    path: [(48.0, 41.0), (52.0, 39.0)],
+                    motion: None,
+                }),
+            });
+            group
+        };
+        let groups = vec![
+            source_group("R", 0),
+            source_group("G", 1),
+            source_group("B", 2),
+            comet("R", 3, true),
+            comet("G", 4, true),
+            comet("B", 5, false),
+        ];
+        for group in &groups {
+            let path = super::super::fits_path(cache.path(), &group.job_id, group.group.index);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"fixture").unwrap();
+        }
+        let latest = LatestStackPreviews {
+            schema_version: 1,
+            database_id: "db".into(),
+            project_id: 1,
+            updated_unix_seconds: 1,
+            groups,
+        };
+        let available = availability(&collect_sources(cache.path(), &latest));
+        assert_eq!(available.len(), 1);
+        let target = &available[0];
+        assert!(target.ambiguous_roles.is_empty());
+        assert!(target.rgb_available);
+        let mut stars = target
+            .source_candidates
+            .iter()
+            .map(|source| source.group_index)
+            .collect::<Vec<_>>();
+        stars.sort();
+        assert_eq!(stars, [0, 1, 2]);
+        assert_eq!(target.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
+        assert_eq!(
+            target
+                .comet_candidates
+                .iter()
+                .map(|comet| comet.source.group_index)
+                .collect::<Vec<_>>(),
+            [3, 4]
+        );
+    }
+
     /// Compose the local four-panel integrations on a smaller grid. Native
     /// channel integration is checked separately; this checks real inter-filter
     /// registration and every palette without writing eleven enormous RGB FITS.
@@ -9353,6 +9626,7 @@ mod tests {
                 processing
             });
             let request = StackColorRequest {
+                comet: false,
                 combination: None,
                 automatic_palette: false,
                 stars: None,
@@ -9392,6 +9666,7 @@ mod tests {
                 &BTreeMap::new(),
                 &BTreeMap::new(),
                 &ColorRcAstroPlan::default(),
+                None,
                 None,
                 None,
                 &ColorStop {
@@ -9919,6 +10194,7 @@ mod tests {
     #[test]
     fn rejects_palette_shape_mismatches_before_preparing_a_job() {
         assert!(validate_request(&StackColorRequest {
+            comet: false,
             combination: None,
             automatic_palette: false,
             stars: None,
@@ -9932,6 +10208,7 @@ mod tests {
         })
         .is_err());
         assert!(validate_request(&StackColorRequest {
+            comet: false,
             combination: None,
             automatic_palette: false,
             stars: None,
@@ -9945,6 +10222,7 @@ mod tests {
         })
         .is_err());
         assert!(validate_request(&StackColorRequest {
+            comet: false,
             combination: None,
             automatic_palette: false,
             stars: None,
@@ -9962,6 +10240,7 @@ mod tests {
     #[test]
     fn rejects_client_background_regions_and_invalid_strength() {
         let request = |extraction| StackColorRequest {
+            comet: false,
             combination: None,
             automatic_palette: false,
             stars: None,
@@ -10187,16 +10466,18 @@ mod tests {
 
         let progress = color_progress(3, Some(&processing));
 
-        assert_eq!(progress.phases.len(), 20);
+        assert_eq!(progress.phases.len(), 21);
         // Aligning resamples the two channels that are not the reference.
         assert_eq!(progress.total_units, 28);
-        // The tools run on each channel's own stack, before background
-        // extraction and alignment.
+        // A comet picture joins each channel's stacks first. The tools run
+        // on each channel's own stack, before background extraction and
+        // alignment.
         let order: Vec<_> = progress.phases.iter().map(|phase| phase.phase).collect();
         assert_eq!(
-            order[..7],
+            order[..8],
             [
                 StackColorProgressPhase::LoadingSources,
+                StackColorProgressPhase::JoiningComet,
                 StackColorProgressPhase::RegisteringSources,
                 StackColorProgressPhase::DeconvolvingInputs,
                 StackColorProgressPhase::RcAstroInputs,
@@ -10346,6 +10627,7 @@ mod tests {
         let mut processing = defaults();
         resolve_color_calibration(StackColorKind::Rgb, false, &mut processing);
         let request = |processing: StackColorProcessing| StackColorRequest {
+            comet: false,
             combination: None,
             automatic_palette: false,
             stars: None,

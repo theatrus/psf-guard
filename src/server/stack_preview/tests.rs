@@ -145,6 +145,7 @@ fn sky_orientation() -> StackSkyOrientation {
 
 fn ready_group(target_id: i32, filter_name: &str, image_id: i32) -> StackGroupStatus {
     StackGroupStatus {
+        comet: None,
         index: 0,
         target_id,
         target_name: format!("Target {target_id}"),
@@ -393,8 +394,8 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
         )
         .unwrap()
     };
-    let full = prepare_job(&ctx, 1, &request(vec![1, 2, 3, 4])).unwrap();
-    let subset = prepare_job(&ctx, 1, &request(vec![2, 4])).unwrap();
+    let full = prepare_job(&ctx, 1, &request(vec![1, 2, 3, 4]), None).unwrap();
+    let subset = prepare_job(&ctx, 1, &request(vec![2, 4]), None).unwrap();
     assert_eq!(full.public.groups.len(), 2);
     assert_eq!(subset.public.groups.len(), 2);
     for group in &subset.public.groups {
@@ -418,7 +419,7 @@ fn prepare_job_uses_persisted_full_project_exposure_groups_for_subsets() {
             )
             .unwrap();
     }
-    let unsplit = prepare_job(&ctx, 1, &request(vec![2, 4])).unwrap();
+    let unsplit = prepare_job(&ctx, 1, &request(vec![2, 4]), None).unwrap();
     assert_eq!(unsplit.public.groups.len(), 1);
     assert!(unsplit.public.groups[0].exposure_group.is_none());
     assert_ne!(unsplit.public.job_id, subset.public.job_id);
@@ -512,7 +513,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     };
 
     // Off unless a person turns it on: every light stacks.
-    let kept = prepare_job(&ctx, 1, &request("auto")).unwrap();
+    let kept = prepare_job(&ctx, 1, &request("auto"), None).unwrap();
     assert_eq!(kept.public.groups[0].eligible_frames, 3);
     assert_eq!(kept.public.groups[0].calibration_excluded, 0);
 
@@ -524,7 +525,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     }
     let _restore = Restore;
     crate::calibration::configure_exclude_uncalibrated(true);
-    let auto = prepare_job(&ctx, 1, &request("auto")).unwrap();
+    let auto = prepare_job(&ctx, 1, &request("auto"), None).unwrap();
     assert_ne!(auto.public.job_id, kept.public.job_id);
     let group = &auto.public.groups[0];
     assert_eq!(group.eligible_frames, 2);
@@ -541,7 +542,7 @@ fn a_light_the_library_cannot_calibrate_is_left_out_and_says_why() {
     );
 
     // With calibration off nothing is missing, and the job differs.
-    let off = prepare_job(&ctx, 1, &request("off")).unwrap();
+    let off = prepare_job(&ctx, 1, &request("off"), None).unwrap();
     assert_eq!(off.public.groups[0].eligible_frames, 3);
     assert_eq!(off.public.groups[0].calibration_excluded, 0);
     assert_ne!(off.public.job_id, auto.public.job_id);
@@ -568,7 +569,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     let request: StackPreviewRequest =
         serde_json::from_value(serde_json::json!({"image_ids":[1, 2, 3, 4],"calibration":"off"}))
             .unwrap();
-    let whole = prepare_job(&ctx, 1, &request).unwrap();
+    let whole = prepare_job(&ctx, 1, &request, None).unwrap();
     // With no exposure recorded, the project's exposure split still
     // names the group.
     let oiii = StackChannelKey {
@@ -581,8 +582,8 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     };
     let mut alone = request.clone();
     alone.channel = Some(oiii.clone());
-    let first = prepare_job(&ctx, 1, &alone).unwrap();
-    let again = prepare_job(&ctx, 1, &alone).unwrap();
+    let first = prepare_job(&ctx, 1, &alone, None).unwrap();
+    let again = prepare_job(&ctx, 1, &alone, None).unwrap();
     assert_eq!(first.public.groups.len(), 1);
     assert_eq!(first.public.groups[0].filter_name, "OIII");
     assert_eq!(first.public.groups[0].index, 0);
@@ -595,7 +596,7 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     // No frame has a file, so the split has nothing to queue: both
     // channels come back together as one build that settles at once,
     // the same build the single route makes for their images.
-    let split = prepare_channels(&ctx, 1, &request, None).unwrap();
+    let split = prepare_channels(&ctx, 1, &request, None, None).unwrap();
     assert_eq!(split.len(), 1);
     assert_eq!(split[0].1.public.groups.len(), 2);
     assert!(split[0]
@@ -607,7 +608,8 @@ fn a_channel_build_is_the_same_build_whether_asked_alone_or_split() {
     assert_eq!(split[0].1.public.job_id, whole.public.job_id);
     // Asked by name, a channel with too few frames still comes back,
     // as itself.
-    let named = prepare_channels(&ctx, 1, &request, Some(std::slice::from_ref(&oiii))).unwrap();
+    let named =
+        prepare_channels(&ctx, 1, &request, Some(std::slice::from_ref(&oiii)), None).unwrap();
     assert_eq!(named.len(), 1);
     assert_eq!(named[0].0.channel.as_ref(), Some(&oiii));
     assert_eq!(named[0].1.public.job_id, first.public.job_id);
@@ -1463,7 +1465,7 @@ fn the_whole_method_enters_the_job_id() {
         body.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
-        prepare_job(&ctx, 1, &serde_json::from_value(body).unwrap()).unwrap()
+        prepare_job(&ctx, 1, &serde_json::from_value(body).unwrap(), None).unwrap()
     };
     let omitted = job(serde_json::json!({}));
     let recommended = job(serde_json::json!({"method": StackMethod::default()}));
@@ -3507,7 +3509,7 @@ async fn a_build_joins_the_line_before_it_is_prepared_then_becomes_its_channels(
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
     assert!(done.preparing.is_none());
-    let channels = prepare_channels(&ctx, 1, &build_request(vec![1, 2, 3, 4]), None)
+    let channels = prepare_channels(&ctx, 1, &build_request(vec![1, 2, 3, 4]), None, None)
         .unwrap()
         .into_iter()
         .map(|(_, prepared)| prepared.public.job_id)
@@ -3534,7 +3536,7 @@ async fn a_single_build_is_prepared_into_the_build_it_names() {
     let job = build_set::queue_preparation(&state, &ctx, 1, request.clone(), false).unwrap();
     let done = prepared(&state, &job.job_id).await;
     assert_eq!(done.state, StackJobState::Replaced);
-    let expected = prepare_job(&ctx, 1, &request).unwrap().public.job_id;
+    let expected = prepare_job(&ctx, 1, &request, None).unwrap().public.job_id;
     assert_eq!(done.replaced_by, vec![expected.clone()]);
     assert!(state.stack_previews.get(&expected).is_some());
     // Stopping the stand-in now stops nothing; the build is the one to stop.
@@ -3563,7 +3565,7 @@ async fn a_build_whose_frames_change_while_it_waits_runs_as_a_new_build() {
             [],
         )
         .unwrap();
-    let expected = prepare_job(&ctx, 1, &request).unwrap().public.job_id;
+    let expected = prepare_job(&ctx, 1, &request, None).unwrap().public.job_id;
     assert_ne!(expected, previewed, "the rejection changes the build");
     drop(busy);
     let mut done = state.stack_previews.get(&previewed).unwrap();
@@ -3706,7 +3708,9 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     // A build prepared before the restart comes first in the line.
     let (after, after_ctx) = state_with_frames(directory.path());
     let queued_request = build_request(vec![3, 4]);
-    let queued_id = prepare_job(&after_ctx, 1, &queued_request).unwrap().public;
+    let queued_id = prepare_job(&after_ctx, 1, &queued_request, None)
+        .unwrap()
+        .public;
     let mut journal = journal::snapshot(&before);
     journal.stack.insert(
         0,
@@ -3755,13 +3759,13 @@ async fn a_build_being_prepared_comes_back_after_a_restart_under_its_id() {
     let queued = prepared(&after, &queued_id).await;
     assert_ne!(queued.state, StackJobState::Replaced);
     assert!(queued.replaced_by.is_empty());
-    let channels = prepare_channels(&after_ctx, 1, &channels_request, None)
+    let channels = prepare_channels(&after_ctx, 1, &channels_request, None, None)
         .unwrap()
         .into_iter()
         .map(|(_, prepared)| prepared.public.job_id)
         .collect::<Vec<_>>();
     assert_eq!(prepared(&after, &split.job_id).await.replaced_by, channels);
-    let expected = prepare_job(&after_ctx, 1, &single_request)
+    let expected = prepare_job(&after_ctx, 1, &single_request, None)
         .unwrap()
         .public
         .job_id;
@@ -5041,10 +5045,10 @@ fn mosaic_preparation_groups_the_panels_but_keeps_panel_builds_separate() {
     ctx.use_storage_for_test(directory.path());
     let ctx = Arc::new(ctx);
     let mut request = build_request((2..10).collect());
-    let mut panels = prepare_job(&ctx, 1, &request).unwrap();
+    let mut panels = prepare_job(&ctx, 1, &request, None).unwrap();
     assert_eq!(panels.public.groups.len(), 4);
     request.mosaic = true;
-    let mut mosaic = prepare_job(&ctx, 1, &request).unwrap();
+    let mut mosaic = prepare_job(&ctx, 1, &request, None).unwrap();
     assert_eq!(mosaic.public.groups.len(), 1);
     assert_eq!(mosaic.public.groups[0].target_id, -1);
     assert_eq!(mosaic.public.groups[0].total_candidates, 8);

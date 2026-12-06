@@ -107,6 +107,53 @@ pub struct ExposureGroup {
     pub max_seconds: Option<f64>,
 }
 
+/// The key a channel's stack made on a comet carries in place of its
+/// exposure group's: `comet` alone, or after the group's own key. A comet
+/// target's frames stack twice, on the stars and on the comet, and this key
+/// keeps the two stacks apart wherever a channel is told by its target,
+/// filter and exposure group: checkpoints, claims, processing and colour
+/// sources.
+const COMET_KEY: &str = "comet";
+
+impl ExposureGroup {
+    /// The group a stack made on a comet is listed under. `base` is the
+    /// frames' own exposure group, and `split` says whether the project
+    /// stacks each exposure group apart: only then does the base key enter
+    /// the comet stack's key, so the comet stack's key matches its star
+    /// stack's key with the comet key added.
+    pub fn on_the_comet(base: Option<&ExposureGroup>, split: bool) -> Self {
+        match base {
+            Some(base) => Self {
+                key: if split {
+                    format!("{}|{COMET_KEY}", base.key)
+                } else {
+                    COMET_KEY.into()
+                },
+                label: format!("{} · on the comet", base.label),
+                ..base.clone()
+            },
+            None => Self {
+                key: COMET_KEY.into(),
+                label: "On the comet".into(),
+                min_seconds: None,
+                max_seconds: None,
+            },
+        }
+    }
+}
+
+/// The exposure group's own key under a comet stack's key: `Some(None)`
+/// for `comet`, `Some(Some(key))` for `key|comet`, and `None` for a key
+/// that is not a comet stack's.
+pub fn comet_base_key(key: &str) -> Option<Option<&str>> {
+    if key == COMET_KEY {
+        return Some(None);
+    }
+    key.strip_suffix(COMET_KEY)
+        .and_then(|rest| rest.strip_suffix('|'))
+        .map(Some)
+}
+
 pub struct ProjectExposureGroups {
     pub settings: ProjectProcessingSettings,
     pub by_image: HashMap<i32, ExposureGroup>,
@@ -525,6 +572,29 @@ mod tests {
             split_exposure_groups: false,
             process_folder: None,
         }
+    }
+
+    #[test]
+    fn a_comet_stack_key_adds_the_comet_to_its_star_stack_key() {
+        let base = ExposureGroup {
+            key: "exposure-71".into(),
+            label: "30 s".into(),
+            min_seconds: Some(30.0),
+            max_seconds: Some(30.0),
+        };
+        // A project that stacks every exposure together keys its star
+        // stack without the exposure group, so the comet stack does too.
+        let together = ExposureGroup::on_the_comet(Some(&base), false);
+        assert_eq!(together.key, "comet");
+        assert_eq!(together.label, "30 s · on the comet");
+        assert_eq!(comet_base_key(&together.key), Some(None));
+
+        let apart = ExposureGroup::on_the_comet(Some(&base), true);
+        assert_eq!(apart.key, "exposure-71|comet");
+        assert_eq!(comet_base_key(&apart.key), Some(Some("exposure-71")));
+
+        assert_eq!(ExposureGroup::on_the_comet(None, false).key, "comet");
+        assert_eq!(comet_base_key("exposure-71"), None);
     }
 
     #[test]

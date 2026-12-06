@@ -2006,7 +2006,10 @@ test('composes cached channel stacks into RGB, LRGB, and selectable narrowband p
   await expect(rgbCard.locator('.stack-preview-progress')).toContainText('28/28 steps');
   const phaseDetails = rgbCard.locator('.stack-color-phase-details');
   await phaseDetails.locator('summary').click();
-  await expect(phaseDetails.locator('li')).toHaveCount(20);
+  await expect(phaseDetails.locator('li')).toHaveCount(21);
+  // Only a comet picture joins comet and star stacks.
+  await expect(phaseDetails.locator('li[data-phase="joining_comet"]'))
+    .toHaveAttribute('data-phase-state', 'skipped');
   await expect(phaseDetails.locator('li[data-phase="calibrating_color"]'))
     .toHaveAttribute('data-phase-state', 'skipped');
   await expect(phaseDetails.locator('li[data-phase="rc_astro_inputs"]'))

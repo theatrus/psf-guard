@@ -248,19 +248,34 @@ pub fn default_palette(channels: &[String]) -> Option<&'static Palette> {
 }
 
 /// An input's name as a person reads it: `Ha` for `ha`, `R` for `red`.
+/// A further stack of a channel has its number: "Ha 2". For a picture with
+/// a set made on a comet, use [`Document::input_label`], which names that
+/// set's stacks for the comet.
 pub fn channel_label(channel: &str) -> String {
+    input_label(channel, None)
+}
+
+/// An input's name as a person reads it, in a picture whose set made on a
+/// comet is `comet_set` ([`Document::comet_set`]): "R comet" for that set's
+/// red, "R comet stars" for the stars a star removal took out of it.
+/// Another further stack of a channel has its number: "Ha 2".
+pub fn input_label(channel: &str, comet_set: Option<u32>) -> String {
     // The stars a star removal took out of an input.
     if let Some(input) = channel.stars_of() {
-        return format!("{} stars", channel_label(input));
+        return format!("{} stars", input_label(input, comet_set));
     }
     // An emission line with the continuum under it subtracted.
     if let Some(input) = channel.line_of() {
-        return format!("{} line", channel_label(input));
+        return format!("{} line", input_label(input, comet_set));
     }
-    // A further stack of a channel: "Ha 2".
     let (role, number) = channel.role_and_number();
     if number > 1 {
-        return format!("{} {number}", channel_label(role));
+        let role = input_label(role, None);
+        return if comet_set == Some(number) {
+            format!("{role} comet")
+        } else {
+            format!("{role} {number}")
+        };
     }
     match channel {
         "luminance" => "L".to_string(),
@@ -278,13 +293,20 @@ pub fn channel_label(channel: &str) -> String {
 /// The name of the bottom row of an input's group in the tree: the input
 /// before any step. For a channel stack that is "Stack"; for the stars or
 /// the line a tool took out of an input, it says what was taken from which
-/// input, such as "Stars from Ha".
+/// input, such as "Stars from Ha". For a picture with a set made on a
+/// comet, use [`Document::input_stack_label`].
 pub fn stack_label(channel: &str) -> String {
+    input_stack_label(channel, None)
+}
+
+/// [`stack_label`] in a picture whose set made on a comet is `comet_set`:
+/// "Stars from R comet".
+pub fn input_stack_label(channel: &str, comet_set: Option<u32>) -> String {
     if let Some(input) = channel.stars_of() {
-        return format!("Stars from {}", channel_label(input));
+        return format!("Stars from {}", input_label(input, comet_set));
     }
     if let Some(input) = channel.line_of() {
-        return format!("Line from {}", channel_label(input));
+        return format!("Line from {}", input_label(input, comet_set));
     }
     "Stack".to_string()
 }
@@ -349,7 +371,12 @@ pub fn color_word(color: [f32; 3]) -> &'static str {
 /// The name a layer gets from what it shows: "Ha as gold", "L as
 /// luminance".
 pub fn layer_name(channel: &str, color: [f32; 3], blend: BlendMode) -> String {
-    let label = channel_label(channel);
+    layer_name_of(&channel_label(channel), color, blend)
+}
+
+/// [`layer_name`] for an input that reads as `label`, such as a name a
+/// person gave it ([`Document::input_label`]).
+pub fn layer_name_of(label: &str, color: [f32; 3], blend: BlendMode) -> String {
     if blend == BlendMode::Luminance {
         format!("{label} as luminance")
     } else {
@@ -545,11 +572,13 @@ impl Document {
         for (at, entry) in palette.layers.iter().enumerate() {
             let input = input_of(entry.channel);
             let mut layer = band_layer(&input, entry.hue, entry.saturation, entry.blend);
+            layer.name =
+                self.input_layer_name(&input, layer.color.unwrap_or([1.0; 3]), layer.blend);
             if by_place {
                 let was = kept.as_ref().expect("checked just above")[at].clone();
                 let color = was.color.unwrap_or([1.0; 3]);
                 layer = LayerRecord {
-                    name: layer_name(&input, color, was.blend),
+                    name: self.input_layer_name(&input, color, was.blend),
                     source: layer.source,
                     ..was
                 };

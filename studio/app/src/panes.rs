@@ -21,9 +21,8 @@ use crate::studio_model::InputName;
 use crate::image_steps::Accepts;
 use crate::store_tiles::{BandState, BandStretch};
 use crate::studio_model::{
-    channel_label, color_from_hue, flow_operations, hue_of, layer_name, panes, stack_label,
-    LayerRecord, LayerSource, MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind,
-    StepRecord, Stroke, StrokeMode,
+    color_from_hue, flow_operations, hue_of, layer_name, panes, LayerRecord, LayerSource,
+    MaskRecord, Place, Row, SharedMask, Split, StageKind, StepKind, StepRecord, Stroke, StrokeMode,
 };
 use crate::{color_steps, detail_steps, multiscale_step, tone_curve_step, tone_step};
 use gpui::{
@@ -127,6 +126,49 @@ impl Studio {
             Row::Layer(id) => self.document.layer_mut(id).map(|layer| &mut layer.mask),
             _ => None,
         }
+    }
+
+    /// The setting at `index` of the selected step's stretch of `kind`:
+    /// its key, its label and its slider's range. The White point of a
+    /// GHS, Linear or Asinh stretch that is its input's first reaches up
+    /// to the input's brightest sample, so a curve can take in a bright
+    /// head the range's white leaves out, such as a comet's.
+    pub(super) fn stretch_setting(
+        &self,
+        kind: &str,
+        index: usize,
+    ) -> Option<(&'static str, &'static str, f64, f64)> {
+        let (key, label, low, high) = *stretch_settings(kind).get(index)?;
+        let reaches = key == "white" && matches!(kind, "ghs" | "linear" | "asinh");
+        let high = if reaches {
+            high.max(self.white_reach().unwrap_or(1.0))
+        } else {
+            high
+        };
+        Some((key, label, low, high))
+    }
+
+    /// The selected input's brightest sample in its stretch range, where
+    /// the range's white is 1, when the selected step is the input's
+    /// first stretch. A later stretch reads what the first left, from 0
+    /// to 1.
+    fn white_reach(&self) -> Option<f64> {
+        let Row::InputStep { channel, step } = &self.selected else {
+            return None;
+        };
+        if !self.document.is_first_stretch(*step) {
+            return None;
+        }
+        let band = self.band_info.band_of(channel)?;
+        let bands = Arc::as_ptr(&self.band_info) as usize;
+        if let Some((known_bands, known_band, reach)) = *self.white_reach.borrow()
+            && (known_bands, known_band) == (bands, band)
+        {
+            return Some(f64::from(reach));
+        }
+        let reach = self.band_info.brightest_in_range(band)?;
+        *self.white_reach.borrow_mut() = Some((bands, band, reach));
+        Some(f64::from(reach))
     }
 
     pub(super) fn selected_step(&self) -> Option<Uuid> {
@@ -1160,11 +1202,11 @@ impl Studio {
                     return;
                 };
                 let kind = settings["model"]["type"].as_str().unwrap_or_default();
-                let Some((key, _, low, high)) = stretch_settings(kind).get(index) else {
+                let Some((key, _, low, high)) = self.stretch_setting(kind, index) else {
                     return;
                 };
                 let mut settings = settings.clone();
-                settings["model"][*key] = (low + (high - low) * f64::from(position)).into();
+                settings["model"][key] = (low + (high - low) * f64::from(position)).into();
                 keep_stretch_valid(&mut settings["model"], key);
                 self.document.set_step_settings(id, settings);
             }
@@ -1520,14 +1562,17 @@ impl Studio {
                 .to_string()
         };
         match &self.selected {
-            Row::Input(channel) => (channel_label(channel), "input, after its steps".to_string()),
+            Row::Input(channel) => (
+                self.document.input_label(channel),
+                "input, after its steps".to_string(),
+            ),
             Row::InputGroup { .. } => (
                 self.selected.name(&self.document).unwrap_or_default(),
                 format!("group · {} shown", self.selected.words(&self.document)),
             ),
             Row::InputStack(channel) => (
-                stack_label(channel),
-                format!("{}, before any step", channel_label(channel)),
+                self.document.input_stack_label(channel),
+                format!("{}, before any step", self.document.input_label(channel)),
             ),
             Row::InputStep { channel, step } => {
                 let found = self.document.step(*step).map(|(_, step)| step);
@@ -1537,7 +1582,7 @@ impl Studio {
                 } else if shared {
                     "every input".to_string()
                 } else {
-                    format!("{} only", channel_label(channel))
+                    format!("{} only", self.document.input_label(channel))
                 };
                 (step_name(step), of)
             }
@@ -1854,7 +1899,7 @@ impl Studio {
                         let mut names: Vec<String> = self
                             .inputs_to_run()
                             .iter()
-                            .map(|input| channel_label(input))
+                            .map(|input| self.document.input_label(input))
                             .collect();
                         names.extend(self.late_to_run().into_iter().map(|step| step.words));
                         names

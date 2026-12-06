@@ -231,6 +231,12 @@ fn every_kind_of_part_is_made_from_inputs_that_fit_it() {
     let inputs = names(&["red", "green", "blue", "luminance", "ha", "oiii"]);
     for kind in PartKind::ALL {
         let mut document = document(&["red", "green", "blue", "luminance", "ha", "oiii"]);
+        if kind == PartKind::Comet {
+            // The comet part needs a set of stacks made on a comet: see
+            // `a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set`.
+            assert!(document.add_part(kind, &inputs).is_none());
+            continue;
+        }
         let layers = document.layers().len();
         let part = document.add_part(kind, &inputs).unwrap();
         assert_eq!(document.layers().last().unwrap().id, part, "{kind:?}");
@@ -496,4 +502,290 @@ fn color_with_narrowband_lines_starts_as_narrowband_with_rgb_stars() {
         starts(&["luminance", "red", "green", "blue", "sii", "ha", "oiii"]),
         both
     );
+}
+
+/// A comet picture shows red, green and blue of the set made on the comet
+/// without their stars, with the stars of the first set, made on the
+/// stars, over them. Both sets lose their stars to a star removal.
+#[test]
+fn a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set() {
+    let mut document = document(&["red", "green", "blue"]);
+    for name in ["red.2", "green.2", "blue.2"] {
+        assert!(document.add_numbered_input(name), "{name}");
+    }
+    let inputs = document.channels();
+    // Not yet a comet picture: no comet recipe or part.
+    assert!(!document
+        .recipes_for(&inputs)
+        .iter()
+        .any(|recipe| recipe.name == COMET_RECIPE.name));
+    assert!(document.add_part(PartKind::Comet, &inputs).is_none());
+    let before = document.clone();
+
+    assert!(document.follow_comet(2, true));
+    assert_eq!(document.comet_set, Some(2));
+    assert_eq!(document.recipes_for(&inputs)[0].name, COMET_RECIPE.name);
+    assert_eq!(document.recipe.as_deref(), Some(COMET_RECIPE.name));
+    let mut made = parts(&document);
+    for (_, shown) in &mut made {
+        shown.sort();
+    }
+    assert_eq!(
+        made,
+        [
+            ("Comet".to_string(), names(&["blue.2", "green.2", "red.2"])),
+            (
+                "RGB stars".to_string(),
+                names(&["blue@stars", "green@stars", "red@stars"])
+            ),
+        ]
+    );
+    let removals: Vec<&str> = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_REMOVAL)
+        .filter_map(|step| step.band.as_deref())
+        .collect();
+    assert!(
+        removals.contains(&"rgb") && removals.contains(&"rgb.2"),
+        "{removals:?}"
+    );
+    // The same set again changes nothing, and the picture keeps it saved.
+    assert!(!document.follow_comet(2, true));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.comet_set, Some(2));
+
+    // A saved picture learns which set is the comet's and keeps its layers.
+    let mut saved = before;
+    assert!(saved.follow_comet(2, false));
+    assert_eq!(saved.comet_set, Some(2));
+    assert_eq!(saved.recipe, None);
+    assert!(!parts(&saved).iter().any(|(name, _)| name == "Comet"));
+    assert!(saved.use_recipe(&COMET_RECIPE, &inputs));
+    assert_eq!(parts(&saved).len(), 2);
+}
+
+/// A comet picture made from the recipe.
+fn comet_document() -> Document {
+    let mut document = document(&["red", "green", "blue"]);
+    for name in ["red.2", "green.2", "blue.2"] {
+        assert!(document.add_numbered_input(name), "{name}");
+    }
+    assert!(document.follow_comet(2, true));
+    document
+}
+
+/// The comet set's first stretches reach to the brightest of the comet's
+/// head: a GHS whose white point is at each input's brightest sample and
+/// whose symmetry point is at its sky. An input with no brightest above
+/// its range's white keeps its stretch.
+#[test]
+fn a_comet_s_stretches_reach_its_head() {
+    let mut picture = comet_document();
+    let reach = std::collections::BTreeMap::from([
+        ("red.2".to_string(), (143.0, 0.5)),
+        ("green.2".to_string(), (120.0, 0.4)),
+        ("blue.2".to_string(), (0.9, 0.4)),
+    ]);
+    let before = picture.clone();
+    assert!(picture.stretch_comet_heads(&reach));
+    let model = |document: &Document, input: &str| {
+        document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| {
+                step.kind.name() == flow_operations::STRETCH && step.band.as_deref() == Some(input)
+            })
+            .and_then(|step| match &step.kind {
+                StepKind::Operation { settings, .. } => Some(settings["model"].clone()),
+                StepKind::Heal { .. } => None,
+            })
+    };
+    // One curve for every channel of the comet: to the brightest head of
+    // them all, from their average sky, so the colors keep their balance.
+    let red = model(&picture, "red.2").unwrap();
+    assert_eq!(red["type"], "ghs");
+    assert_eq!(red["white"], 143.0);
+    let sky = (0.5 + 0.4 + 0.4) / 3.0;
+    assert!((red["symmetry_point"].as_f64().unwrap() - sky / 143.0).abs() < 1e-9);
+    assert!(red["protect_highlights"].as_f64().unwrap() >= red["symmetry_point"].as_f64().unwrap());
+    assert_eq!(model(&picture, "green.2"), Some(red.clone()));
+    assert_eq!(model(&picture, "blue.2"), Some(red));
+    // An input with nothing measured keeps its stretch.
+    let mut partial = before.clone();
+    let red_only = std::collections::BTreeMap::from([("red.2".to_string(), (143.0, 0.5))]);
+    assert!(partial.stretch_comet_heads(&red_only));
+    assert_eq!(model(&partial, "green.2"), model(&before, "green.2"));
+    // The stars' stretches are left as they were.
+    assert_eq!(model(&picture, "red"), model(&before, "red"));
+    // A picture with no comet has nothing to reach.
+    let mut plain = document(&["red", "green", "blue"]);
+    assert!(!plain.stretch_comet_heads(&reach));
+}
+
+/// The stars over a comet are masked along the paths its nucleus drew
+/// across the stacks made on the stars, and around the nucleus: cleared
+/// within each radius and easing back over half as far again. A group
+/// that has a mask keeps it.
+#[test]
+fn the_stars_over_a_comet_are_masked_along_its_paths() {
+    let mut document = comet_document();
+    let marks = crate::stacked_comet::CometMarks {
+        nucleus: (300.0, 200.0),
+        paths: vec![vec![(280.0, 190.0), (320.0, 210.0)], Vec::new()],
+        head_radius: 24.0,
+        path_radius: 18.0,
+    };
+    assert!(document.mask_comet_paths(&marks));
+    let stars = document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "RGB stars")
+        .unwrap();
+    let Some(super::document::MaskRecord::Painted(mask)) = &stars.mask else {
+        panic!("{:?}", stars.mask);
+    };
+    assert_eq!(mask.gradients.len(), 1);
+    assert_eq!(mask.strokes.len(), 2);
+    let path = &mask.strokes[0];
+    assert_eq!(path.points, vec![[280.0, 190.0], [320.0, 210.0]]);
+    assert_eq!(path.radius, 27.0);
+    assert!((path.hardness * path.radius - 18.0).abs() < 1e-4);
+    assert_eq!(path.mode, StrokeMode::Subtract);
+    let head = &mask.strokes[1];
+    assert_eq!(head.points, vec![[300.0, 200.0]]);
+    assert_eq!(head.radius, 36.0);
+    // The comet's own group is not masked.
+    assert!(document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "Comet")
+        .is_some_and(|layer| layer.mask.is_none()));
+    // A group with a mask keeps it.
+    assert!(!document.mask_comet_paths(&marks));
+}
+
+/// A comet's stacks read as the comet's: "R comet", where a further set of
+/// stacks reads with its number, "R 2". The stars and the line taken out
+/// of a stack read with the stack's name, and so do the comet recipe's
+/// layers.
+#[test]
+fn a_comet_s_stacks_are_named_for_the_comet() {
+    let picture = comet_document();
+    assert_eq!(picture.input_label("red"), "R");
+    assert_eq!(picture.input_label("red.2"), "R comet");
+    assert_eq!(picture.input_label("red.2@stars"), "R comet stars");
+    assert_eq!(
+        picture.input_stack_label("red.2@stars"),
+        "Stars from R comet"
+    );
+    assert_eq!(picture.input_stack_label("red.2"), "Stack");
+    let names: Vec<&str> = picture
+        .layers()
+        .iter()
+        .filter(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "red.2"))
+        .map(|layer| layer.name.as_str())
+        .collect();
+    assert_eq!(names, ["R comet as red"]);
+    // A further set that is no comet's keeps its number.
+    let mut sets = document(&["red", "green", "blue"]);
+    assert!(sets.add_numbered_input("red.2"));
+    assert_eq!(sets.input_label("red.2"), "R 2");
+    assert_eq!(channel_label("red.2"), "R 2");
+}
+
+/// A person can name a stack: every place that shows the input shows the
+/// name, the stars taken out of it read with it, and the layers named for
+/// it follow, but a layer a person named keeps its name. An empty name
+/// gives back the default. Only the picture's stacks can be named, and
+/// the name is saved with the picture.
+#[test]
+fn a_comet_picture_saved_before_the_comet_names_renames_its_layers() {
+    let mut picture = comet_document();
+    let layers: Vec<(Uuid, String)> = picture
+        .layers()
+        .iter()
+        .filter_map(|layer| match &layer.source {
+            LayerSource::Band { band } if band.ends_with(".2") => Some((layer.id, band.clone())),
+            _ => None,
+        })
+        .collect();
+    assert!(!layers.is_empty());
+    // The names an earlier build gave the comet's layers, and one a person
+    // gave.
+    for (id, band) in &layers {
+        let layer = picture.layer_mut(*id).unwrap();
+        let color = layer.color.unwrap();
+        layer.name = super::layer_name(band, color, layer.blend);
+    }
+    picture.layer_mut(layers[0].0).unwrap().name = "Nucleus".to_string();
+
+    let reopened = Document::from_json(&picture.to_json()).unwrap();
+    let name_of = |id: Uuid| {
+        reopened
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .unwrap()
+            .name
+            .clone()
+    };
+    assert_eq!(name_of(layers[0].0), "Nucleus");
+    for (id, band) in &layers[1..] {
+        let name = name_of(*id);
+        assert!(
+            name.starts_with(&reopened.input_label(band)),
+            "{band}: {name}"
+        );
+        assert!(name.contains("comet"), "{band}: {name}");
+    }
+}
+
+#[test]
+fn a_stack_can_be_named() {
+    let mut picture = comet_document();
+    let layer_of = |document: &Document, band: &str| {
+        document
+            .layers()
+            .iter()
+            .find(
+                |layer| matches!(&layer.source, LayerSource::Band { band: shown } if shown == band),
+            )
+            .map(|layer| (layer.id, layer.name.clone()))
+            .unwrap()
+    };
+    let (green, _) = layer_of(&picture, "green.2");
+    picture.layer_mut(green).unwrap().name = "My green".to_string();
+
+    assert!(picture.rename_input("red.2", "  Lemmon red\n"));
+    assert!(picture.rename_input("green.2", "Lemmon green"));
+    assert_eq!(picture.input_label("red.2"), "Lemmon red");
+    assert_eq!(picture.input_name("red.2"), Some("Lemmon red"));
+    assert_eq!(picture.input_label("red.2@stars"), "Lemmon red stars");
+    assert_eq!(layer_of(&picture, "red.2").1, "Lemmon red as red");
+    assert_eq!(layer_of(&picture, "green.2").1, "My green");
+    assert_eq!(
+        Row::Input("red.2".to_string()).name(&picture).as_deref(),
+        Some("Lemmon red")
+    );
+
+    let reopened = Document::from_json(&picture.to_json()).unwrap();
+    assert_eq!(reopened.input_label("red.2"), "Lemmon red");
+    assert!(crate::studio::describe_edit(&comet_document(), &reopened)
+        .contains("Renamed the input R comet to Lemmon red"));
+
+    assert!(picture.rename_input("red.2", ""));
+    assert_eq!(picture.input_label("red.2"), "R comet");
+    assert_eq!(picture.input_name("red.2"), None);
+    assert_eq!(layer_of(&picture, "red.2").1, "R comet as red");
+    // The default name, typed, is no name of its own.
+    assert!(picture.rename_input("blue.2", "B comet"));
+    assert_eq!(picture.input_name("blue.2"), None);
+
+    assert!(!picture.rename_input("red.2@stars", "Trails"));
+    assert!(!picture.rename_input("ha", "Hydrogen"));
+    // Green keeps its name, which the picture saves.
+    assert!(picture.to_json().contains("\"input_names\""));
 }

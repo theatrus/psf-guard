@@ -403,6 +403,54 @@ pub struct StackFrameDecision {
     /// 1. The final rejection pass replays with exactly these weights.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integration_weight: Option<Vec<f32>>,
+    /// How a stack made on a comet placed this admitted frame. Absent for a
+    /// stack made on the stars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comet: Option<StackFrameComet>,
+}
+
+/// How a stack made on a comet placed one frame, in the reference frame's
+/// pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StackFrameComet {
+    /// How far the frame was moved after its stars were registered: the
+    /// comet's motion between the reference's time and this frame's.
+    pub shift: (f64, f64),
+    /// Where the frame's nucleus was measured once moved, less where the
+    /// reference's was: how far the comet's track missed. Absent when
+    /// either nucleus could not be measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nucleus_offset: Option<(f64, f64)>,
+}
+
+/// What a channel's stack made on a comet followed, and how well.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StackGroupComet {
+    /// The comet's name in the minor-body catalog.
+    pub name: String,
+    /// Where the track put the nucleus in the reference frame, and how far
+    /// the comet moved there each hour, in the reference's pixels. Absent
+    /// until the track is placed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_nucleus: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels_per_hour: Option<(f64, f64)>,
+    /// Whether the track is as seen from the site in the reference's
+    /// headers; from Earth's centre otherwise.
+    #[serde(default)]
+    pub from_site: bool,
+    /// The median distance between each frame's nucleus and the
+    /// reference's once moved, in pixels: how closely the frames followed
+    /// the comet. Absent until frames are measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub median_nucleus_offset: Option<f64>,
+    /// How many admitted frames had their nucleus measured.
+    #[serde(default)]
+    pub measured_frames: usize,
+    /// Where the comet lies in the published stack, as its FITS headers
+    /// record it (`CMTNUCX` and the rest).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stacked: Option<crate::comet::StackedComet>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +604,10 @@ pub struct StackGroupStatus {
     #[serde(default)]
     pub input_images: Vec<StackInputImage>,
     pub frames: Vec<StackFrameDecision>,
+    /// The comet a stack made on one followed. Absent for a stack made on
+    /// the stars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comet: Option<StackGroupComet>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1872,6 +1924,7 @@ fn rejected_decision(frame: &PreparedFrame, reason: String) -> StackFrameDecisio
         integrated_fraction: None,
         noise_sigma: None,
         integration_weight: None,
+        comet: None,
     }
 }
 
@@ -1892,6 +1945,38 @@ struct PreparedGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     overscan: Option<seiza_stacking::Overscan>,
     frames: Vec<PreparedFrame>,
+    /// The comet this channel stacks on, for a comet target's second stack
+    /// of the channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    comet: Option<PreparedComet>,
+}
+
+/// The comet a channel stacks on: its name, and once the reference is
+/// solved, its track across the reference, which a worker stacking the
+/// channel receives with the group.
+#[derive(Clone, Serialize, Deserialize)]
+struct PreparedComet {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    track: Option<seiza_stacking::CometTrack>,
+    /// Where the track puts the nucleus in the reference frame, in its
+    /// pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference_nucleus: Option<(f64, f64)>,
+    /// The reference frame's mid-exposure, as a Julian date in UTC: the
+    /// moment the stack holds the comet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference_julian_date: Option<f64>,
+    /// What the card shows of the placed track. Not sent to a worker.
+    #[serde(skip)]
+    placed: Option<PlacedCometSummary>,
+}
+
+#[derive(Clone)]
+struct PlacedCometSummary {
+    nucleus: (f64, f64),
+    pixels_per_hour: (f64, f64),
+    from_site: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2928,6 +3013,7 @@ fn excluded_decision_for(image_id: i32, reason: String) -> StackFrameDecision {
         integrated_fraction: None,
         noise_sigma: None,
         integration_weight: None,
+        comet: None,
     }
 }
 
@@ -3149,10 +3235,15 @@ fn group_matches_project_exposures(
     group: &StackGroupStatus,
     current: &ProjectExposureGroups,
 ) -> bool {
+    // A stack made on a comet matches as the stack of its frames' own
+    // exposure group does.
+    let key = exposure_group_key(group)
+        .map(|key| crate::server::exposure_groups::comet_base_key(key).unwrap_or(Some(key)))
+        .unwrap_or(None);
     if !current.settings.split_exposure_groups {
-        return group.exposure_group.is_none();
+        return key.is_none();
     }
-    let Some(key) = exposure_group_key(group) else {
+    let Some(key) = key else {
         return false;
     };
     !group.input_images.is_empty()

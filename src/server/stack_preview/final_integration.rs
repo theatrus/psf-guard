@@ -540,6 +540,7 @@ mod tests {
         }
         (
             PreparedGroup {
+                comet: None,
                 mosaic: false,
                 mosaic_panels: Vec::new(),
                 flat_star_masking: false,

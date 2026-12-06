@@ -351,10 +351,18 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
     }
     let latest = color::load_latest_stacks(ctx, picture.project_id)?;
     let targets = color::collect_sources(&ctx.stack_root, &latest);
-    let candidates: Vec<&StackColorSource> = targets
+    // Each stack with whether it was made on a comet.
+    let candidates: Vec<(&StackColorSource, bool)> = targets
         .iter()
         .filter(|(target_id, _)| picture.target_id.is_none_or(|wanted| wanted == **target_id))
-        .flat_map(|(_, target)| target.by_role.values().flatten())
+        .flat_map(|(_, target)| {
+            target
+                .by_role
+                .values()
+                .flatten()
+                .map(|source| (source, false))
+                .chain(target.comets.iter().map(|comet| (&comet.source, true)))
+        })
         .collect();
     let gone = |filter: &str| {
         AppError::Conflict(format!(
@@ -364,20 +372,25 @@ pub(crate) fn resolve_stacks(ctx: &DatabaseContext, picture: &Picture) -> Result
     };
     let mut sources: Vec<StackColorSource> = Vec::new();
     for fingerprint in &picture.stacks {
-        let exact = candidates.iter().find(|source| {
+        let exact = candidates.iter().map(|(source, _)| source).find(|source| {
             source.job_id == fingerprint.job_id && source.group_index == fingerprint.group_index
         });
         let found = match exact {
             Some(source) => source,
             None => {
                 // The filter's current stack, when the build the picture
-                // was made from is gone. Where the filter has a stack PSF
-                // Guard made and a stack WBPP made, PSF Guard's is taken,
-                // as PSF Studio opens a target.
+                // was made from is gone: made on the comet when the
+                // picture's was. Where the filter has a stack PSF Guard
+                // made and a stack WBPP made, PSF Guard's is taken, as PSF
+                // Studio opens a target.
                 let of_filter = || {
                     candidates
                         .iter()
-                        .filter(|source| source.filter_name == fingerprint.filter_name)
+                        .filter(|(source, comet)| {
+                            source.filter_name == fingerprint.filter_name
+                                && *comet == fingerprint.comet
+                        })
+                        .map(|(source, _)| source)
                 };
                 let own = of_filter().any(|source| !source.wbpp);
                 let mut same_filter = of_filter().filter(|source| !own || !source.wbpp);

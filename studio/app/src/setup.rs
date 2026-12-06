@@ -11,9 +11,7 @@
 
 use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::Studio;
-use crate::studio_model::{
-    channel_label, color_word, recipes_for, LayerRecord, LayerSource, PartKind, Row,
-};
+use crate::studio_model::{color_word, LayerRecord, LayerSource, PartKind, Row};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use psf_studio_core::osc::OscMode;
 use psf_studio_core::prepare::{osc_origins, OscOrigin};
@@ -240,8 +238,12 @@ impl Studio {
             .rev()
             .filter_map(|layer| match &layer.source {
                 LayerSource::Band { band } => Some(match layer.color {
-                    Some(color) => format!("{} as {}", channel_label(band), color_word(color)),
-                    None => channel_label(band),
+                    Some(color) => format!(
+                        "{} as {}",
+                        self.document.input_label(band),
+                        color_word(color)
+                    ),
+                    None => self.document.input_label(band),
                 }),
                 LayerSource::Group => Some(format!("the group {}", layer.name)),
                 _ => None,
@@ -258,7 +260,9 @@ impl Studio {
     pub(super) fn setup_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let inputs = self.inputs();
         let recipe_now = self.document.recipe.clone();
-        let recipes: Vec<AnyElement> = recipes_for(&inputs)
+        let recipes: Vec<AnyElement> = self
+            .document
+            .recipes_for(&inputs)
             .into_iter()
             .enumerate()
             .map(|(index, recipe)| {
@@ -300,7 +304,7 @@ impl Studio {
                             .w(px(150.0))
                             .flex_none()
                             .cursor_pointer()
-                            .child(div().child(channel_label(input)))
+                            .child(div().child(self.document.input_label(input)))
                             .child(Self::note(self.tool_words(input)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.select(Row::Input(picked.clone()));
@@ -320,7 +324,7 @@ impl Studio {
             .collect();
         let kinds = PartKind::ALL
             .into_iter()
-            .filter(|kind| kind.fits(&inputs))
+            .filter(|kind| self.document.part_fits(*kind, &inputs))
             .enumerate()
             .map(|(index, kind)| {
                 Self::pick(

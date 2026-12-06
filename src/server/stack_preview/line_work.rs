@@ -304,11 +304,13 @@ pub(super) fn prepare_at_turn(
     state.stack_previews.update(&spec.job_id, |job| {
         job.state = StackJobState::Running;
     });
+    let comet_catalog = state.astrometry.minor_body_catalog().ok();
     let prepared = match build_set::prepare_like_preview(
         &ctx,
         spec.project_id,
         &spec.request,
         &spec.preview,
+        comet_catalog.as_deref(),
     ) {
         Ok(prepared) => prepared,
         Err(error) => {

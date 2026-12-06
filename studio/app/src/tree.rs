@@ -21,8 +21,8 @@ use super::panes::{
 use super::Studio;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind,
-    StepKind, StepRecord, TreeRow, TreeSection,
+    input_steps, palettes_for, tree_rows, LayerRecord, LayerSource, Row, StageKind, StepKind,
+    StepRecord, TreeRow, TreeSection,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, DragMoveEvent, SharedString, Window};
 use uuid::Uuid;
@@ -417,7 +417,7 @@ impl Studio {
         self.tree_row(("input", index), row, indent, cx)
             .when(depth > 0, |row| row.child(Self::child_mark()))
             .child(fold)
-            .child(Self::named(channel_label(channel), words))
+            .child(Self::named(self.document.input_label(channel), words))
             .into_any_element()
     }
 
@@ -1929,7 +1929,7 @@ impl Studio {
                 "Select an input to add a step to it."
             }));
         };
-        let label = channel_label(&channel);
+        let label = self.document.input_label(&channel);
         // In the groups the layers' menu lists them in.
         let mut adjustments: Vec<super::widgets::Pick> = Vec::new();
         let mut index = 0usize;
@@ -1963,7 +1963,7 @@ impl Studio {
             let together = members
                 .iter()
                 .filter(|member| channels.contains(member))
-                .map(|member| channel_label(member))
+                .map(|member| self.document.input_label(member))
                 .collect::<Vec<_>>()
                 .join(", ");
             adjustments.push(Self::pick_heading(
@@ -2042,7 +2042,7 @@ impl Studio {
         if let Some((group, members)) = fits {
             let together = members
                 .iter()
-                .map(|member| channel_label(member))
+                .map(|member| self.document.input_label(member))
                 .collect::<Vec<_>>()
                 .join(", ");
             let channel = channel.clone();
@@ -2178,7 +2178,7 @@ impl Studio {
         if self.document.channels().contains(&channel) {
             self.say(&format!(
                 "Not added: the picture already has a {} input",
-                channel_label(&channel)
+                self.document.input_label(&channel)
             ));
             return false;
         }
@@ -2457,7 +2457,7 @@ mod tests {
         expected.extend(["sii", "ha", "oiii"].map(|input| Row::Input(input.to_string())));
         assert_eq!(rows, expected);
         // Setup is not one of the rows: it is fixed at the foot of the pane.
-        assert_eq!(stack_words("ha"), "as stacked, before any step");
+        assert_eq!(stack_words(&document, "ha"), "as stacked, before any step");
     }
 
     #[test]
@@ -2563,7 +2563,7 @@ mod tests {
         // The stars' own bottom row says what it is.
         assert_eq!(stack_label("ha@stars"), "Stars from Ha");
         assert_eq!(
-            stack_words("ha@stars"),
+            stack_words(&document, "ha@stars"),
             "as the star removal took them out of Ha"
         );
     }

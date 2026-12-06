@@ -23,7 +23,27 @@ wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
 # The compositor the canvas and an export draw with: Seiza's, on the CPU and
 # on the GPU.
-seiza-compose = "0.6.0"
+seiza-compose = "0.7.0"
 
 [profile.release]
 debug = 1
+
+# The HDR tail's turn under a steep curve (theatrus/seiza hdr-tail-turn) is
+# ahead of the released crates. Switch back once it is published.
+[patch.crates-io]
+seiza = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-background = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-calibration = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-compose = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-core = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-deconvolution = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-download = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-fits = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-image-io = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-imgproc = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-model = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-stacking = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-stars = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-stats = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-stretch = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }
+seiza-xisf = { git = "https://github.com/theatrus/seiza", rev = "f81e4fc9dbb61854ca72b8c8adcc09e7d5014b58" }

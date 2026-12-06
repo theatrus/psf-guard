@@ -710,7 +710,7 @@ pub fn render_view(
     // The last scene is built: the stretches are resolved, and the samples
     // beneath them, each as large as the picture, are no longer read.
     work.chains.beneath.clear();
-    drawn.note_refused_stretches(&work.base.names);
+    drawn.note_refused_stretches(document, &work.base.names);
     // A Pixel math step that rescales its result needs the result's range
     // over the whole picture, whatever part of it is rendered: measured
     // here, one step after another, since a step's range depends on the

@@ -44,6 +44,13 @@ pub(super) struct Request {
     /// has them now, saved or not; a rig not named here uses its saved one.
     #[serde(default)]
     rig_centers: BTreeMap<Uuid, IcrsPosition>,
+    // Unsaved comet framing. Keep the nucleus separate from the camera aim.
+    #[serde(default)]
+    target_name: Option<String>,
+    #[serde(default)]
+    panel_center: Option<IcrsPosition>,
+    #[serde(default)]
+    rig_panel_centers: BTreeMap<Uuid, IcrsPosition>,
     #[serde(default)]
     start_ms: Option<u64>,
 }
@@ -160,6 +167,7 @@ pub(super) async fn evaluate(
         .values()
         .cloned()
         .collect();
+    let orbits = super::comet_track::CometOrbits::load(&state.astrometry);
     let view = service.clone().with_reader(move |store| {
         // This holds one reader slot for as long as the night curves take;
         // writes and other reads go on beside it.
@@ -173,11 +181,17 @@ pub(super) async fn evaluate(
         if !in_range(&center) || request.rig_centers.len() > 64 || !request.rig_centers.values().all(in_range) {
             return Err(Error::Invalid.into());
         }
-        let target_name = framing
-            .as_ref()
-            .map(|f| f.target_name.clone())
+        if request.target_name.as_ref().is_some_and(|name| name.len() > 1024)
+            || request.panel_center.as_ref().is_some_and(|p| !in_range(p))
+            || request.rig_panel_centers.len() > 64 || !request.rig_panel_centers.values().all(in_range) {
+            return Err(Error::Invalid.into());
+        }
+        let target_name = request.target_name.clone()
+            .or_else(|| framing.as_ref().map(|f| f.target_name.clone()))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Target".into());
+        // A comet is timed where it is each night, not where it was framed.
+        let comet = orbits.named_comet(&target_name);
         let plan = store.plan_draft(id)?;
         let activation = store.activation(id)?;
         // A contribution covers every panel unless it names some; the rig
@@ -251,6 +265,22 @@ pub(super) async fn evaluate(
                 .flatten()
                 .or_else(|| own.and_then(|own| own.center))
                 .unwrap_or(center);
+            let offset = if comet.is_some() {
+                // A mosaic has one rig-wide estimate, centred on its grid.
+                let aim = if let Some(aim) = request.rig_panel_centers.get(&rig_id) {
+                    *aim
+                } else if let Some(aim) = request.panel_center.filter(|_| own.is_none() || request.target_name.is_some()) {
+                    aim
+                } else if let Some(layout) = framing.as_ref().and_then(|f| f.layout_for(rig_id, super::framing::rig_field(Some(&profile))))
+                    && layout.layout.panels.len() == 1 {
+                    let mut frame = layout.request();
+                    frame.center = rig_center;
+                    frame.preview().map_err(|_| Error::Invalid)?.panels.first().ok_or(Error::Invalid)?.footprint.center
+                } else {
+                    rig_center
+                };
+                super::comet_track::panel_offset(center, aim).ok_or(Error::Invalid)?
+            } else { [0, 0] };
             if placed.location.is_some()
                 && !scheduling.use_custom_horizon
                 && matches!(placed.horizon, Horizon::Custom { .. })
@@ -284,6 +314,7 @@ pub(super) async fn evaluate(
                 contributions,
                 accepted,
                 center: rig_center,
+                offset,
                 panels: panels_for(rig_id),
             });
         }
@@ -292,7 +323,7 @@ pub(super) async fn evaluate(
         // night is thousands of SOFA transforms and the browser is waiting.
         use rayon::prelude::*;
         let outcomes: Vec<Result<RigFeasibility, String>> = inputs.into_par_iter().map(|input| {
-            let RigInput { rig, catalog_name, profile, placed, dates, conditions, scheduling, contributions, accepted, center, panels } = input;
+            let RigInput { rig, catalog_name, profile, placed, dates, conditions, scheduling, contributions, accepted, center, offset, panels } = input;
             let Some(site) = placed.location else {
                 return Err(format!("{catalog_name} has no location. Choose a site in Rig setup."));
             };
@@ -341,14 +372,28 @@ pub(super) async fn evaluate(
             };
             let computed: Vec<Result<(Night, Option<NightCurve>), _>> = (0..nights)
                 .into_par_iter()
-                .map(|index| match (index, skies.get(index as usize)) {
-                    (0, Some(Ok(sky))) => night_curve_under(&night_request, 0, sky)
-                        .map(|curve| (curve.night.clone(), Some(curve))),
-                    (0, _) => night_curve(&night_request, 0)
-                        .map(|curve| (curve.night.clone(), Some(curve))),
-                    (_, Some(Ok(sky))) => night_summary_under(&night_request, index, sky)
-                        .map(|night| (night, None)),
-                    _ => night_summary(&night_request, index).map(|night| (night, None)),
+                .map(|index| {
+                    if let Some(name) = &comet {
+                        use psf_guard_director_core::{night::night_for_track, program::Target, windows::Interval};
+                        let start_ms = night_request.noon_ms(index).ok_or("Missing night start")?;
+                        let span = Interval { start_ms, end_ms: start_ms + 86_400_000 };
+                        let mut path = Target { id: "center".into(), name: "Comet".into(), icrs_ra_mas: 0,
+                            icrs_dec_mas: 0, position_angle_mas: None, track: None };
+                        orbits.follow(&mut path, name, span, offset)?;
+                        let sky = skies.get(index as usize).and_then(|s| s.as_ref().ok()).map(|s| &**s);
+                        let curve = night_for_track(&night_request, index, index == 0, sky, &path)
+                            .map_err(|err| format!("{name}: {err:?}"))?;
+                        return Ok::<_, String>((curve.night.clone(), (index == 0).then_some(curve)));
+                    }
+                    match (index, skies.get(index as usize)) {
+                        (0, Some(Ok(sky))) => night_curve_under(&night_request, 0, sky)
+                            .map(|curve| (curve.night.clone(), Some(curve))),
+                        (0, _) => night_curve(&night_request, 0)
+                            .map(|curve| (curve.night.clone(), Some(curve))),
+                        (_, Some(Ok(sky))) => night_summary_under(&night_request, index, sky)
+                            .map(|night| (night, None)),
+                        _ => night_summary(&night_request, index).map(|night| (night, None)),
+                    }.map_err(|err| format!("{err:?}"))
                 })
                 .collect();
             let mut nights_out = Vec::with_capacity(computed.len());
@@ -361,7 +406,7 @@ pub(super) async fn evaluate(
                         }
                         nights_out.push(night);
                     }
-                    Err(error) => return Err(format!("{catalog_name}: feasibility could not be computed ({error:?}).")),
+                    Err(error) => return Err(format!("{catalog_name}: feasibility could not be computed ({error}).")),
                 }
             }
             let Some(curve) = curve else {
@@ -479,6 +524,7 @@ struct RigInput {
     center: IcrsPosition,
     /// The panels of the grid this rig shoots.
     panels: Vec<String>,
+    offset: [i32; 2],
 }
 
 /// How many nights until `needed` hours are shot: each night gives its

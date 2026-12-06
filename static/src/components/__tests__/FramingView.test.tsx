@@ -110,6 +110,45 @@ describe('Framing view', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each(['C/2025 A6 (Lemmon)', 'c/2025a6'])('frames %s and preserves manual offsets and rotation', async (designation) => {
+    const { saves } = fixture();
+    const name = 'C/2025 A6 (Lemmon)';
+    server.use(http.get('/api/director/v1/sky/search', () => HttpResponse.json(ok({
+      local: { available: true, items: [{ name, kind: 'comet', tail_pa_degrees: 315, ra_degrees: 25, dec_degrees: 12, matched: name, source: 'Seiza' }] },
+    }))));
+    mount();
+    const requests: Array<{ target_name: string; center: unknown; panel_center: unknown }> = [];
+    server.use(http.post('/api/director/v1/projects/project/feasibility', async ({ request }) => {
+      requests.push(await request.json() as typeof requests[number]);
+      return HttpResponse.json(ok({ center: seed.center, target_name: designation, nights: 7, rigs: [], warnings: [] }));
+    }));
+    fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: designation } });
+    // Comet framing appears once the debounced name search answers, which
+    // can take longer than findByRole's default second on a loaded runner.
+    fireEvent.click(await screen.findByRole('button', { name: 'Tail right' }, { timeout: 5000 }));
+    const angle = screen.getByLabelText('Position angle degrees');
+    const x = screen.getByLabelText('Nucleus horizontal offset');
+    const y = screen.getByLabelText('Nucleus vertical offset');
+    expect(angle).toHaveValue(45);
+    expect(x).toHaveValue(-25);
+    fireEvent.change(angle, { target: { value: '132' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Center nucleus' }));
+    expect(angle).toHaveValue(132);
+    expect(x).toHaveValue(0);
+    fireEvent.change(x, { target: { value: '14' } });
+    fireEvent.change(y, { target: { value: '-8' } });
+    await waitFor(() => {
+      const latest = requests.at(-1);
+      expect(latest?.target_name).toBe(designation);
+      expect(latest?.panel_center).toBeDefined();
+      expect(latest?.panel_center).not.toEqual(latest?.center);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].position_angle_degrees).toBe(132);
+    expect(saves[0].layout?.panels[0]).toMatchObject({ x: -0.14, y: 0.08 });
+  });
+
   it('seeds from the catalog target, frames with a rig, polls the survey, and saves a first draft', async () => {
     const { saves, cutouts } = fixture(); mount();
     expect(await screen.findByLabelText('Target name')).toHaveValue('M31');

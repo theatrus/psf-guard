@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 const MOTION_DEGREES_PER_SECOND: f64 = 0.01;
 const ANGULAR_GUARD_DEGREES: f64 = 0.001;
 const MAX_SPAN_MS: u64 = 86_400_000;
-pub(super) const MAX_OBSERVATIONS: usize = 8192;
+pub(crate) const MAX_OBSERVATIONS: usize = 8192;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -103,7 +103,7 @@ fn check_span(
 }
 
 pub(super) fn validate_span(
-    position: IcrsPosition,
+    position: impl super::SkyPath,
     site: Site,
     orientation: EarthOrientation,
     span: Interval,
@@ -112,8 +112,8 @@ pub(super) fn validate_span(
         return Err(VisibilityError::InvalidSpan);
     }
     // Validate both endpoints before returning any coverage or blocked result.
-    let first = observe(position, site, orientation, span.start_ms)?;
-    let last = observe(position, site, orientation, span.end_ms)?;
+    let first = observe(position.at(span.start_ms), site, orientation, span.start_ms)?;
+    let last = observe(position.at(span.end_ms), site, orientation, span.end_ms)?;
     if tai_minus_utc_day(span.start_ms)? != tai_minus_utc_day(span.end_ms)? {
         return Err(VisibilityError::EarthOrientationDiscontinuity);
     }
