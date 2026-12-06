@@ -81,22 +81,23 @@ every installed copy sees in its update banner, so write it for someone who
 has not read the rest of the file. Lead with a list or a heading and the
 banner falls back to "A new PSF Guard release is ready."
 
-After that opening paragraph, add direct download links for the Windows setup
-EXE and MSI, macOS DMG, and Linux AppImage and Debian package. Use a
-**Download the desktop app** heading and a table so readers can choose without
-searching GitHub's asset list:
+After the opening paragraph, add a **Download the desktop app** table to
+the GitHub release description. Include both Apple silicon disk images in
+the macOS row so readers can choose the full PSF Guard app or just the
+Studio editor.
 
 | Computer | Link label | Asset |
 | --- | --- | --- |
 | Windows (64-bit) | Setup EXE — recommended | `PSF-Guard-VERSION-windows-x64-setup.exe` |
 | Windows (64-bit) | MSI | `PSF.Guard_VERSION_x64_en-US.msi` |
-| macOS (Apple Silicon) | Download for macOS (.dmg) | `PSF.Guard_VERSION_aarch64.dmg` |
+| macOS (Apple silicon) | PSF Guard with PSF Studio (.dmg) | `PSF.Guard_VERSION_aarch64.dmg` |
+| macOS (Apple silicon) | PSF Studio only (.dmg) | `PSF.Studio_VERSION_aarch64.dmg` |
 | Linux (64-bit) | AppImage | `PSF-Guard-VERSION-linux-x86_64.AppImage` |
 | Debian / Ubuntu (64-bit) | DEB package | `PSF.Guard_VERSION_amd64.deb` |
 
-Link each label to the release's absolute, versioned asset URL. Keep MSI as a
-Windows choice. Call the DMG the macOS download; do not label it "manual
-install," which makes the normal download sound like a special case.
+Replace `VERSION` with the version number, for example `0.15.0`. Link each
+label to its asset under
+`https://github.com/theatrus/psf-guard/releases/download/vVERSION/`.
 
 Below the table, explain that installed desktop apps offer **Install update**.
 Readers do not need to download `.app.tar.gz`, `.sig`, `updater.json`, or
