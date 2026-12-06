@@ -620,9 +620,12 @@ mod tests {
         let mut history = History::default();
         history.reset(texts[0].to_string());
         for text in &texts[1..] {
-            history.note(text.to_string(), Instant::now(), |_, after| {
-                format!("to {after}")
-            });
+            history.note(
+                text.to_string(),
+                Instant::now(),
+                Default::default(),
+                |_, after| format!("to {after}"),
+            );
         }
         history
     }
@@ -643,7 +646,12 @@ mod tests {
         );
 
         // A new edit from there drops "to c" and "to d".
-        edited.note("x".to_string(), Instant::now(), |_, _| "to x".to_string());
+        edited.note(
+            "x".to_string(),
+            Instant::now(),
+            Default::default(),
+            |_, _| "to x".to_string(),
+        );
         assert_eq!(edited.words(), (vec!["to b", "to x"], vec![]));
 
         let back = History::of_file(&snapshots.get(id).unwrap().history).unwrap();

@@ -212,7 +212,22 @@ A save to a server sends the history file with the revision, as a file
 with the role `history`; opening a revision that has one puts it beside
 the document before the picture opens, in place of this computer's. A
 history that cannot be sent or fetched does not hold up the save or the
-open. Named snapshots and who made each edit are not built.
+open. Named snapshots are built (see
+[Keep a snapshot](../../studio/README.md#keep-a-snapshot)).
+
+**Who made each edit (2026-12-06).** Each edit records its maker, a person
+or the MCP server, and the history file keeps it as `by` (absent for a
+person, so a file from before reads as a person's edits). While Studio
+answers a request from the control socket, edits are recorded as the MCP
+server's; what a person changed before the request is recorded first, as
+theirs. An edit that a request starts and Studio finishes later, such as a
+file layer still being read, is recorded as a person's. The History panel
+marks an MCP edit **MCP**. A list over the canvas shows the MCP server's
+edits as they arrive, with the actions that are not edits (Undo, Redo,
+snapshots, tool runs, export); a person hides it, and the next edit shows
+it again (`studio/app/src/mcp_feed.rs`). The control socket's `mcp_edits`
+returns the list and History with each edit's maker, and `scroll_tree`
+scrolls the tree to History.
 
 ### Painted masks and manual tweaks
 
