@@ -560,7 +560,11 @@ fn point(at_ms: u64, ra_degrees: f64, dec_degrees: f64) -> TrackPoint {
 #[test]
 fn a_comet_target_is_pointed_at_where_its_track_is() {
     let mut program = program();
-    program.targets[0].track = Some(vec![point(1_000, 359.5, 10.0), point(3_000, 0.5, 12.0)]);
+    program.targets[0].track = Some(vec![
+        point(1_000, 359.5, 10.0),
+        point(3_000, 0.5, 12.0),
+        point(100_000, 0.5, 12.0),
+    ]);
     let bound = bound(program).unwrap();
     let target = bound.resolve("goal").unwrap().target;
     // Halfway, across 0 h the short way.
@@ -569,11 +573,20 @@ fn a_comet_target_is_pointed_at_where_its_track_is() {
     assert!((middle.dec_degrees - 11.0).abs() < 1e-6);
     // Before and after the track, its ends.
     assert!((target.position_at(0).ra_degrees - 359.5).abs() < 1e-6);
-    assert!((target.position_at(9_000).dec_degrees - 12.0).abs() < 1e-6);
+    assert!((target.position_at(100_001).dec_degrees - 12.0).abs() < 1e-6);
     // A fixed target stays put.
     let mut fixed = target.clone();
     fixed.track = None;
     assert_eq!(fixed.position_at(2_000), fixed.position());
+}
+
+#[test]
+fn a_track_must_cover_both_ends_of_the_assignment() {
+    for (start, end) in [(1001, 100000), (1000, 99999)] {
+        let mut p = program();
+        p.targets[0].track = Some(vec![point(start, 1., 0.), point(end, 2., 0.)]);
+        assert!(matches!(bound(p), Err(Error::InvalidTarget)));
+    }
 }
 
 #[test]
