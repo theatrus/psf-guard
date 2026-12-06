@@ -126,8 +126,11 @@ impl Cache {
     }
 }
 
-// The same reduction as Seiza's ResolvedLayered::brightest, in strips so
-// even a large mosaic doesn't need another full image in memory.
+// Seiza's full-resolution white (`ResolvedLayered::highlight_rows`), in
+// strips so even a large mosaic doesn't need another full image in memory.
+// Each strip is read with one more row on each side that the image has, so
+// Seiza can check the eight neighbors of a sample on the strip's edge: a
+// single hot pixel on plain sky does not set the white.
 fn scan(store: &StoreTiles, asked: &Asked) -> Result<f32, String> {
     let Asked {
         reads,
@@ -141,41 +144,40 @@ fn scan(store: &StoreTiles, asked: &Asked) -> Result<f32, String> {
     let shape = level.shape();
     let (planes, reads) = crate::derived::planes_read(reads);
     let span = (white - black).max(f32::MIN_POSITIVE);
-    let mut brightest = 0.0_f32;
-    for top in (0..shape.height).step_by(256) {
-        let rows = (shape.height - top).min(256);
+    let mut measured = seiza_stretch::LayeredHighlights::default();
+    for top in (0..shape.height).step_by(STRIP_ROWS) {
+        let rows = (shape.height - top).min(STRIP_ROWS);
+        let first = top.saturating_sub(1);
+        let end = (top + rows + 1).min(shape.height);
         let data = level
-            .read_planes(Region::new(0, top, shape.width, rows), &planes)
+            .read_planes(Region::new(0, first, shape.width, end - first), &planes)
             .map_err(|error| error.to_string())?;
-        let peak = data
-            .par_chunks_exact(shape.width * planes.len())
-            .enumerate()
-            .map(|(dy, row)| {
-                row.chunks_exact(planes.len())
-                    .enumerate()
-                    .map(|(x, pixel)| {
-                        let unit = |read: &BandRead| {
-                            let mut value = pixel[read.plane];
-                            if let Some((plane, mix)) = read.corrected {
-                                value += (pixel[plane] - value) * mix;
-                            }
-                            (value - black) / span
-                        };
-                        let value = match reads.as_slice() {
-                            [one] => unit(one),
-                            [r, g, b] => seiza_stretch::rgb_luminance(unit(r), unit(g), unit(b)),
-                            _ => unreachable!("one band or linked RGB"),
-                        };
-                        layered.compress(value, maps.sample(x, top + dy).core)
-                    })
-                    .filter(|v| v.is_finite())
-                    .fold(0.0_f32, f32::max)
+        let luminance: Vec<f32> = data
+            .par_chunks_exact(planes.len())
+            .map(|pixel| {
+                let unit = |read: &BandRead| {
+                    let mut value = pixel[read.plane];
+                    if let Some((plane, mix)) = read.corrected {
+                        value += (pixel[plane] - value) * mix;
+                    }
+                    (value - black) / span
+                };
+                match reads.as_slice() {
+                    [one] => unit(one),
+                    [r, g, b] => seiza_stretch::rgb_luminance(unit(r), unit(g), unit(b)),
+                    _ => unreachable!("one band or linked RGB"),
+                }
             })
-            .reduce(|| 0.0_f32, f32::max);
-        brightest = brightest.max(peak);
+            .collect();
+        let strip = (top - first)..(top - first + rows);
+        measured =
+            measured.merge(layered.highlight_rows(&luminance, shape.width, first, strip, maps));
     }
-    Ok(brightest)
+    Ok(measured.white(maps))
 }
+
+// The rows of the store one read measures.
+const STRIP_ROWS: usize = 256;
 
 #[cfg(test)]
 mod tests {
@@ -259,6 +261,8 @@ mod tests {
         let (width, height) = (256, 256);
         let pixel = |_: usize, x: usize, y: usize| match (x, y) {
             (40, 40) => 99.0,
+            // A star's wing: a bright pixel alone on the sky is a hot pixel.
+            (41, 40) => 0.5,
             _ => 0.05 + (((x + y * width) * 7919) % 101) as f32 * 1e-4,
         };
         let folder = tempfile::tempdir().unwrap();
@@ -294,12 +298,60 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(!store.measuring_highlights());
-        // The lone bright pixel is averaged away at a quarter of the
-        // resolution, and found at full resolution.
+        // The star's core is averaged away at a quarter of the resolution,
+        // and found at full resolution.
         let measured = white();
         assert!(measured > 2.0 * meanwhile, "{measured} {meanwhile}");
         assert_eq!(white(), measured);
         assert_eq!(store.highlights_measured(), 1);
+    }
+
+    /// A hot pixel, far above a sky that all eight of its neighbors are
+    /// at, does not set the white, on the edge of a strip or inside one. A
+    /// star, whose wing is above the sky, does.
+    #[test]
+    fn a_hot_pixel_on_plain_sky_does_not_set_the_white() {
+        let (width, height) = (128, 2 * STRIP_ROWS);
+        let sky = |x: usize, y: usize| 0.05 + (((x + y * width) * 7919) % 101) as f32 * 1e-4;
+        let measured = |hot: &[(usize, usize)], star: Option<f32>| {
+            let pixel = |_: usize, x: usize, y: usize| match (x, y) {
+                (40, 40) => star.unwrap_or_else(|| sky(x, y)),
+                (41, 40) if star.is_some() => 0.5,
+                at if hot.contains(&at) => 500.0,
+                _ => sky(x, y),
+            };
+            let folder = tempfile::tempdir().unwrap();
+            let path =
+                crate::render_tests::write_store(folder.path(), width, height, &["ha"], &pixel);
+            let (store, mut bands) = open_store(&path).unwrap();
+            bands.store = Some(Arc::new(store));
+            let model: StretchModel =
+                serde_json::from_value(serde_json::json!({"type":"layered-hdr"})).unwrap();
+            let stretches = bands.stretches(&[]).unwrap();
+            stretches[0]
+                .transfer(
+                    std::slice::from_ref(&model),
+                    0.0,
+                    (2.0, 0.75),
+                    &|_| None,
+                    &mut Vec::new(),
+                )
+                .stages
+                .iter()
+                .find_map(|stage| match stage {
+                    TransferStage::Layered(stage) => Some(stage.maps.white),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        // The last row of the first strip, the first of the second, and
+        // one inside a strip.
+        let hot = [(100, STRIP_ROWS - 1), (20, STRIP_ROWS), (64, 300)];
+        let star = measured(&[], Some(99.0));
+        let both = measured(&hot, Some(99.0));
+        assert!((both - star).abs() <= star * 0.02, "{both} {star}");
+        let alone = measured(&hot, None);
+        assert!(alone < 0.5 * star, "{alone} {star}");
     }
 
     /// A store that cannot be read gives the stretch its maps' white and

@@ -10,7 +10,8 @@
   HDR stretches. Bright stars and comet nuclei keep their detail even when
   the surrounding glow compresses differently. Studio reuses the measurement
   while you adjust the display curve. Studio draws the picture while it
-  measures and redraws when the measurement is ready.
+  measures and redraws when the measurement is ready. A single hot pixel on
+  plain sky no longer sets the white of a layered HDR stretch.
 
 - **Comets.** Each channel of a comet target now builds a stack made on the
   comet beside the usual one made on the stars, following the comet's orbit

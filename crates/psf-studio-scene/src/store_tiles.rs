@@ -396,8 +396,14 @@ impl BandStretch {
             Some(store.highlights.measure(store, &asked))
         };
         match white {
+            // The measured white is Seiza's choice between the store's
+            // brightest sample and the maps' white: it leaves out the
+            // maps' white when a hot pixel set it.
             Some(Ok(white)) => {
-                let maps = with_white(white);
+                let maps = Arc::new(LayeredMaps {
+                    white,
+                    ..(*measured).clone()
+                });
                 keep(key, &maps);
                 Some(maps)
             }
