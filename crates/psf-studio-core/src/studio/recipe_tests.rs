@@ -565,3 +565,96 @@ fn a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set() {
     assert!(saved.use_recipe(&COMET_RECIPE, &inputs));
     assert_eq!(parts(&saved).len(), 2);
 }
+
+/// A comet picture made from the recipe.
+fn comet_document() -> Document {
+    let mut document = document(&["red", "green", "blue"]);
+    for name in ["red.2", "green.2", "blue.2"] {
+        assert!(document.add_numbered_input(name), "{name}");
+    }
+    assert!(document.follow_comet(2, true));
+    document
+}
+
+/// The comet set's first stretches reach to the brightest of the comet's
+/// head: a GHS whose white point is at each input's brightest sample and
+/// whose symmetry point is at its sky. An input with no brightest above
+/// its range's white keeps its stretch.
+#[test]
+fn a_comet_s_stretches_reach_its_head() {
+    let mut picture = comet_document();
+    let reach = std::collections::BTreeMap::from([
+        ("red.2".to_string(), (143.0, 0.5)),
+        ("green.2".to_string(), (120.0, 0.4)),
+        ("blue.2".to_string(), (0.9, 0.4)),
+    ]);
+    let before = picture.clone();
+    assert!(picture.stretch_comet_heads(&reach));
+    let model = |document: &Document, input: &str| {
+        document
+            .stage(StageKind::Stretch)
+            .steps
+            .iter()
+            .find(|step| {
+                step.kind.name() == flow_operations::STRETCH && step.band.as_deref() == Some(input)
+            })
+            .and_then(|step| match &step.kind {
+                StepKind::Operation { settings, .. } => Some(settings["model"].clone()),
+                StepKind::Heal { .. } => None,
+            })
+    };
+    let red = model(&picture, "red.2").unwrap();
+    assert_eq!(red["type"], "ghs");
+    assert_eq!(red["white"], 143.0);
+    assert!((red["symmetry_point"].as_f64().unwrap() - 0.5 / 143.0).abs() < 1e-9);
+    assert!(red["protect_highlights"].as_f64().unwrap() >= red["symmetry_point"].as_f64().unwrap());
+    assert_eq!(model(&picture, "green.2").unwrap()["white"], 120.0);
+    assert_eq!(model(&picture, "blue.2"), model(&before, "blue.2"));
+    // The stars' stretches are left as they were.
+    assert_eq!(model(&picture, "red"), model(&before, "red"));
+    // A picture with no comet has nothing to reach.
+    let mut plain = document(&["red", "green", "blue"]);
+    assert!(!plain.stretch_comet_heads(&reach));
+}
+
+/// The stars over a comet are masked along the paths its nucleus drew
+/// across the stacks made on the stars, and around the nucleus: cleared
+/// within each radius and easing back over half as far again. A group
+/// that has a mask keeps it.
+#[test]
+fn the_stars_over_a_comet_are_masked_along_its_paths() {
+    let mut document = comet_document();
+    let marks = crate::stacked_comet::CometMarks {
+        nucleus: (300.0, 200.0),
+        paths: vec![vec![(280.0, 190.0), (320.0, 210.0)], Vec::new()],
+        head_radius: 24.0,
+        path_radius: 18.0,
+    };
+    assert!(document.mask_comet_paths(&marks));
+    let stars = document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "RGB stars")
+        .unwrap();
+    let Some(super::document::MaskRecord::Painted(mask)) = &stars.mask else {
+        panic!("{:?}", stars.mask);
+    };
+    assert_eq!(mask.gradients.len(), 1);
+    assert_eq!(mask.strokes.len(), 2);
+    let path = &mask.strokes[0];
+    assert_eq!(path.points, vec![[280.0, 190.0], [320.0, 210.0]]);
+    assert_eq!(path.radius, 27.0);
+    assert!((path.hardness * path.radius - 18.0).abs() < 1e-4);
+    assert_eq!(path.mode, StrokeMode::Subtract);
+    let head = &mask.strokes[1];
+    assert_eq!(head.points, vec![[300.0, 200.0]]);
+    assert_eq!(head.radius, 36.0);
+    // The comet's own group is not masked.
+    assert!(document
+        .layers()
+        .iter()
+        .find(|layer| layer.name == "Comet")
+        .is_some_and(|layer| layer.mask.is_none()));
+    // A group with a mask keeps it.
+    assert!(!document.mask_comet_paths(&marks));
+}

@@ -605,7 +605,7 @@ fn prepare_here(
 ) -> anyhow::Result<()> {
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     let saved = open.document.is_file().then_some(open.document.as_path());
-    let picture = picture_document(title, &roles, comet_set, saved)?;
+    let mut picture = picture_document(title, &roles, comet_set, saved)?;
     let prepare_stacks: Vec<PrepareStack> = stacks
         .iter()
         .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
@@ -631,9 +631,41 @@ fn prepare_here(
         run,
     )?;
     if saved.is_none() {
+        fit_comet(&mut picture, &open.store);
         write_atomically(&open.document, picture.to_json())?;
     }
     Ok(())
+}
+
+/// Fits a new comet picture to its prepared store. The comet set's
+/// stretches reach to the brightest of the comet's head, where a range set
+/// by its starless sky would draw the head at one value. The stars over the
+/// comet are masked where they hold pieces of the comet: along the paths
+/// its nucleus drew across the stacks made on the stars, and around the
+/// nucleus. A picture with no comet is left as it is.
+fn fit_comet(picture: &mut psf_studio_core::studio::Document, store: &Path) {
+    if picture.comet_set.is_none() {
+        return;
+    }
+    if let Some(marks) = psf_studio_core::prepare::read_prepared_record(store)
+        .as_ref()
+        .and_then(psf_studio_core::prepare::comet_marks)
+    {
+        picture.mask_comet_paths(&marks);
+    }
+    let Ok((_, bands)) = crate::store_tiles::open_store(store) else {
+        return;
+    };
+    let reach = picture
+        .comet_inputs(&picture.channels())
+        .into_iter()
+        .flat_map(|inputs| inputs.into_values())
+        .filter_map(|input| {
+            let reach = bands.range_reach(bands.band_of(&input)?)?;
+            Some((input, (f64::from(reach.brightest), f64::from(reach.sky))))
+        })
+        .collect();
+    picture.stretch_comet_heads(&reach);
 }
 
 #[cfg(test)]

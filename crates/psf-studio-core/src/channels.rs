@@ -25,6 +25,20 @@ pub struct ChannelPlacement {
     pub role: StackColorRole,
     /// `None` for the reference channel, which is not moved.
     pub registration: Option<ChannelRegistration>,
+    /// For a stack made on a comet, where it put the comet on the grid.
+    pub comet: Option<PlacedComet>,
+}
+
+/// Where a stack made on a comet ([`CometPlacement`]) put the comet on the
+/// picture's grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedComet {
+    /// The nucleus, at the moment every comet stack is moved to.
+    pub nucleus: (f64, f64),
+    /// The line the nucleus drew across the stack of the same frames made
+    /// on the stars: where that stack's stars hold pieces of the smeared
+    /// comet.
+    pub path: Vec<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2177,6 +2191,7 @@ impl RegisteredChannels {
                 .copied()
                 .zip(frames.iter().map(|frame| &frame.image))
         };
+        let mut placed_comets: Vec<Option<PlacedComet>> = vec![None; frames.len()];
         let (reference, registrations) = match &grid {
             Some(grid) => {
                 let comets = CometPlacement::of(&frames, comet_twins);
@@ -2193,7 +2208,7 @@ impl RegisteredChannels {
                         .map_err(anyhow::Error::msg)?
                         .into_iter();
                 let mut registrations = Vec::with_capacity(frames.len());
-                for comet in &comets {
+                for (comet, placed) in comets.iter().zip(placed_comets.iter_mut()) {
                     registrations.push(Some(match comet {
                         None => {
                             registered
@@ -2201,7 +2216,12 @@ impl RegisteredChannels {
                                 .expect("a registration for every stack not made on a comet")
                                 .1
                         }
-                        Some(comet) => comet.place(roles[0], &grid.image, grid_path, gpu)?,
+                        Some(comet) => {
+                            let (registration, comet) =
+                                comet.place(roles[0], &grid.image, grid_path, gpu)?;
+                            *placed = Some(comet);
+                            registration
+                        }
                     }));
                 }
                 (
@@ -2231,7 +2251,9 @@ impl RegisteredChannels {
         let placements: Vec<ChannelPlacement> = roles
             .iter()
             .zip(&registrations)
-            .map(|(role, registration)| ChannelPlacement {
+            .zip(placed_comets)
+            .map(|((role, registration), comet)| ChannelPlacement {
+                comet,
                 role: *role,
                 registration: registration
                     .as_ref()
@@ -2796,6 +2818,8 @@ fn blend(stacked: &LinearImage, corrected: &LinearImage, strength: f32) -> Resul
 /// motion is placed as its twin.
 pub struct CometPlacement<'a> {
     twin: &'a Path,
+    /// Where the stack's headers put the comet, in the stack's own pixels.
+    comet: StackedComet,
     /// How far to move the comet, in the stack's pixels.
     shift: (f64, f64),
 }
@@ -2824,6 +2848,7 @@ impl<'a> CometPlacement<'a> {
             .map(|comet| {
                 comet.map(|(comet, twin)| CometPlacement {
                     twin,
+                    comet,
                     shift: comet
                         .motion
                         .zip(moment)
@@ -2835,14 +2860,14 @@ impl<'a> CometPlacement<'a> {
 
     /// The comet stack's registration on `grid`: the move to the common
     /// moment, then the twin's registration. A twin that is the grid's own
-    /// stack is not moved.
+    /// stack is not moved. With it, where the comet lands on the grid.
     fn place(
         &self,
         grid_role: StackColorRole,
         grid: &LinearImage,
         grid_path: Option<&Path>,
         gpu: &GpuOptions,
-    ) -> Result<seiza_stacking::RegistrationResult> {
+    ) -> Result<(seiza_stacking::RegistrationResult, PlacedComet)> {
         let moved = seiza_stacking::SimilarityTransform {
             scale: 1.0,
             rotation_radians: 0.0,
@@ -2871,7 +2896,17 @@ impl<'a> CometPlacement<'a> {
             twin.image.height as f64 / 2.0,
         );
         let (placed_x, placed_y) = transform.apply(center_x, center_y);
-        Ok(seiza_stacking::RegistrationResult {
+        // The path is in the twin's pixels, which the twin's registration
+        // places; the nucleus moves with the comet stack.
+        let on_twin = |(x, y): (f64, f64)| match &twin_registration {
+            Some(registration) => registration.transform.apply(x, y),
+            None => (x, y),
+        };
+        let comet = PlacedComet {
+            nucleus: transform.apply(self.comet.nucleus.0, self.comet.nucleus.1),
+            path: self.comet.path.iter().copied().map(on_twin).collect(),
+        };
+        let registration = seiza_stacking::RegistrationResult {
             transform,
             matched_stars: twin_registration
                 .as_ref()
@@ -2883,7 +2918,8 @@ impl<'a> CometPlacement<'a> {
             // A polynomial is fitted to the twin's stars; the comet moves
             // by the similarity alone.
             warp: None,
-        })
+        };
+        Ok((registration, comet))
     }
 }
 

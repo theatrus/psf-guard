@@ -54,6 +54,47 @@ impl CometMotion {
     }
 }
 
+/// Where a comet picture's comet lies on the picture's grid, and how far
+/// around it a star layer is kept off: what Seiza's
+/// [`seiza_compose::compose_comet`] reads as a [`seiza_compose::CometLayers`].
+///
+/// Each channel's stack made on the stars smeared the comet along its own
+/// path, at its own hour, so the picture's star layer holds pieces of the
+/// comet along every path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CometMarks {
+    /// The nucleus, where the picture shows it.
+    pub nucleus: (f64, f64),
+    /// The line each channel's nucleus drew across its stack made on the
+    /// stars.
+    pub paths: Vec<Vec<(f64, f64)>>,
+    /// Within this distance of the nucleus a star removal takes parts of
+    /// the coma for stars.
+    pub head_radius: f64,
+    /// Within this distance of a path the star layer holds pieces of the
+    /// smeared comet. Each eases out over half as far again.
+    pub path_radius: f64,
+}
+
+impl CometMarks {
+    /// The marks of a `width` by `height` picture, with Seiza's radii for
+    /// it.
+    pub fn new(
+        nucleus: (f64, f64),
+        paths: Vec<Vec<(f64, f64)>>,
+        width: usize,
+        height: usize,
+    ) -> Self {
+        let layers = seiza_compose::CometLayers::new(nucleus, Vec::new(), width, height);
+        Self {
+            nucleus,
+            paths,
+            head_radius: layers.head_radius,
+            path_radius: layers.path_radius,
+        }
+    }
+}
+
 impl StackedComet {
     /// The comet of a stack whose reference has the nucleus at `nucleus` and
     /// whose frames were moved by `shifts` ([`seiza_stacking::CometFrame::shift`]). A frame

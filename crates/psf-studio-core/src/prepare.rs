@@ -183,6 +183,8 @@ where
         progress,
         stopped,
     )?;
+    // Where the set made on a comet put the comet, channel by channel.
+    let mut placed_comets: Vec<crate::channels::PlacedComet> = Vec::new();
     for set in &sets[1..] {
         if stopped() {
             bail!("stopped");
@@ -227,6 +229,14 @@ where
         // The set's own channels join the picture under their numbered
         // names; the first set's channels it was prepared with are the
         // first set's already.
+        if comet {
+            placed_comets = more
+                .prepared
+                .placements
+                .iter()
+                .filter_map(|placement| placement.comet.clone())
+                .collect();
+        }
         let renamed = |plane: &str| set.numbered_plane(plane);
         display.extend(more.display.iter().filter_map(|plane| renamed(plane)));
         skipped.extend(more.skipped);
@@ -236,6 +246,18 @@ where
     // unless a person crops it otherwise. Registration leaves empty edges
     // where the inputs do not overlap.
     let crop = automatic_crop(&prepared);
+    let comet = placed_comets.first().map(|first| {
+        let shape = crate::studio::RegionReader::shape(&prepared);
+        crate::stacked_comet::CometMarks::new(
+            first.nucleus,
+            placed_comets
+                .iter()
+                .map(|placed| placed.path.clone())
+                .collect(),
+            shape.width,
+            shape.height,
+        )
+    });
     let star_stretch: Option<f64> = None;
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     write_atomically(
@@ -348,6 +370,9 @@ where
         "display": display,
         "star_stretch": star_stretch,
         "crop": crop,
+        // Where a comet picture's comet lies, for the masks that keep
+        // its star layer off the comet ([`comet_marks`]).
+        "comet": comet,
         // Each channel's states, in the order the steps ran, and the steps
         // the store was prepared with, so a canvas can draw any step and
         // tell when the document has moved on.
@@ -1088,6 +1113,12 @@ fn calibration_asked(document: &Document) -> Result<String> {
             short_digest(&serde_json::to_string(&asked)?)
         ),
     })
+}
+
+/// Where the comet of a comet picture lies on its grid, from the record of
+/// its store ([`read_prepared_record`]); `None` for any other picture.
+pub fn comet_marks(record: &serde_json::Value) -> Option<crate::stacked_comet::CometMarks> {
+    serde_json::from_value(record.get("comet")?.clone()).ok()
 }
 
 /// Where the record of a store [`prepare_store`] wrote is kept:

@@ -129,6 +129,49 @@ impl Studio {
         }
     }
 
+    /// The setting at `index` of the selected step's stretch of `kind`:
+    /// its key, its label and its slider's range. The White point of a
+    /// GHS, Linear or Asinh stretch that is its input's first reaches up
+    /// to the input's brightest sample, so a curve can take in a bright
+    /// head the range's white leaves out, such as a comet's.
+    pub(super) fn stretch_setting(
+        &self,
+        kind: &str,
+        index: usize,
+    ) -> Option<(&'static str, &'static str, f64, f64)> {
+        let (key, label, low, high) = *stretch_settings(kind).get(index)?;
+        let reaches = key == "white" && matches!(kind, "ghs" | "linear" | "asinh");
+        let high = if reaches {
+            high.max(self.white_reach().unwrap_or(1.0))
+        } else {
+            high
+        };
+        Some((key, label, low, high))
+    }
+
+    /// The selected input's brightest sample in its stretch range, where
+    /// the range's white is 1, when the selected step is the input's
+    /// first stretch. A later stretch reads what the first left, from 0
+    /// to 1.
+    fn white_reach(&self) -> Option<f64> {
+        let Row::InputStep { channel, step } = &self.selected else {
+            return None;
+        };
+        if !self.document.is_first_stretch(*step) {
+            return None;
+        }
+        let band = self.band_info.band_of(channel)?;
+        let bands = Arc::as_ptr(&self.band_info) as usize;
+        if let Some((known_bands, known_band, reach)) = *self.white_reach.borrow()
+            && (known_bands, known_band) == (bands, band)
+        {
+            return Some(f64::from(reach));
+        }
+        let reach = self.band_info.brightest_in_range(band)?;
+        *self.white_reach.borrow_mut() = Some((bands, band, reach));
+        Some(f64::from(reach))
+    }
+
     pub(super) fn selected_step(&self) -> Option<Uuid> {
         match &self.selected {
             Row::InputStep { step, .. } | Row::LayerStep { step, .. } => Some(*step),
@@ -1160,11 +1203,11 @@ impl Studio {
                     return;
                 };
                 let kind = settings["model"]["type"].as_str().unwrap_or_default();
-                let Some((key, _, low, high)) = stretch_settings(kind).get(index) else {
+                let Some((key, _, low, high)) = self.stretch_setting(kind, index) else {
                     return;
                 };
                 let mut settings = settings.clone();
-                settings["model"][*key] = (low + (high - low) * f64::from(position)).into();
+                settings["model"][key] = (low + (high - low) * f64::from(position)).into();
                 keep_stretch_valid(&mut settings["model"], key);
                 self.document.set_step_settings(id, settings);
             }

@@ -272,11 +272,11 @@ impl Studio {
                     .and_then(|(_, step)| match &step.kind {
                         StepKind::Operation { settings, .. } => settings["model"]["type"]
                             .as_str()
-                            .and_then(|kind| stretch_settings(kind).get(index)),
+                            .and_then(|kind| self.stretch_setting(kind, index)),
                         StepKind::Heal { .. } => None,
                     })
                     .ok_or("the setting is gone")?;
-                let (_, _, low, high) = *ranges;
+                let (_, _, low, high) = ranges;
                 ((f64::from(value) - low) / (high - low)) as f32
             }
             SliderId::FinishParam(index) => self

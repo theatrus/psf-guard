@@ -369,6 +369,13 @@ impl BandStretch {
             .unwrap_or(curve),
             other => other,
         };
+        // A curve whose own white is at or above the band's brightest, such
+        // as a GHS with its white point moved up to a comet's head, clips
+        // nothing: outside an HDR picture it is drawn as it is, without a
+        // roll-off that would reshape what it draws above the knee.
+        if headroom <= 0.0 && read.map(1.0) < 1.0 && read.map(plain * 0.999) < 1.0 {
+            return None;
+        }
         seiza_stretch::HdrTail::resolve(
             read,
             seiza_stretch::HdrTailParams {
@@ -614,13 +621,38 @@ impl BandStretch {
                     }
                     channel
                 });
-                // With no headroom the stretch rolls off to white at the
-                // band's brightest sample, which the maps, measured at a
-                // quarter of the resolution, do not hold: a star's core.
+                // The stretch's tail ends at the band's brightest sample,
+                // which the maps, measured at a quarter of the resolution,
+                // do not hold: a star's core, or a comet's nucleus. Ended at
+                // the maps' white, everything brighter would be drawn at
+                // the peak. With no headroom the tail rolls off to white
+                // there. With headroom it reaches the top of the headroom
+                // there, as the core compression leaves the sample: scaled
+                // above the sky as the brightest of the maps was.
                 let maps = match self.brightest_unit() {
-                    Some(brightest) if layered.rolls_off_to_white() && brightest > maps.white => {
+                    Some(brightest) if brightest > maps.white => {
+                        let white = if layered.rolls_off_to_white() {
+                            brightest
+                        } else {
+                            let largest = quarter
+                                .map(|quarter| {
+                                    quarter
+                                        .0
+                                        .iter()
+                                        .copied()
+                                        .filter(|sample| sample.is_finite())
+                                        .fold(0.0_f32, f32::max)
+                                })
+                                .unwrap_or(maps.white);
+                            compressed_brightest(
+                                brightest,
+                                largest,
+                                maps.white,
+                                layered.median as f32,
+                            )
+                        };
                         Arc::new(LayeredMaps {
-                            white: brightest,
+                            white,
                             ..(*maps).clone()
                         })
                     }
@@ -675,6 +707,28 @@ impl BandStretch {
         }
         Transfer::of(transfer)
     }
+}
+
+/// The band's `brightest` sample as a layered stretch's core compression
+/// leaves it, from the brightest of the maps before the compression,
+/// `largest`, and after it, `compressed`. The compression scales a pixel
+/// above the sky, `median`, by a gain that follows the pixel's broad
+/// surroundings, so a core within the brightest structure is scaled as
+/// that structure was. Never below `compressed`.
+fn compressed_brightest(brightest: f32, largest: f32, compressed: f32, median: f32) -> f32 {
+    if largest > median && compressed > median {
+        (median + (brightest - median) * (compressed - median) / (largest - median)).max(compressed)
+    } else {
+        brightest.max(compressed)
+    }
+}
+
+/// A band's brightest sample and its sky, where its stretch range's black
+/// is 0 and its white is 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RangeReach {
+    pub brightest: f32,
+    pub sky: f32,
 }
 
 /// What one band is drawn from at a place in the document's steps.
@@ -1058,6 +1112,55 @@ impl Bands {
                 .collect(),
             _ => base.to_vec(),
         })
+    }
+
+    /// The band's brightest sample as its first stretch reads it, as
+    /// stacked, where the stretch range's white is 1: how far a stretch's
+    /// own white point must reach to take in the brightest of the band,
+    /// such as a comet's head far above a range set by the sky. Bands
+    /// stretched together share the range and the brightest. `None` for a
+    /// band the store does not hold.
+    pub fn brightest_in_range(&self, band: usize) -> Option<f32> {
+        self.range_reach(band).map(|reach| reach.brightest)
+    }
+
+    /// The band's brightest sample and its sky, the median of its samples,
+    /// as its first stretch reads them, as stacked: where the stretch
+    /// range's black is 0 and its white is 1.
+    pub fn range_reach(&self, band: usize) -> Option<RangeReach> {
+        let together = if self.linked.contains(&band) {
+            self.linked.clone()
+        } else {
+            vec![band]
+        };
+        let mut finite: Vec<f32> = together
+            .iter()
+            .filter_map(|band| self.samples.get(*band)?.first()?.as_deref())
+            .flatten()
+            .copied()
+            .filter(|sample| sample.is_finite())
+            .collect();
+        if finite.is_empty() {
+            return None;
+        }
+        let domain = SampleDomain::PhysicalLinear {
+            normalization: SampleNormalization::default(),
+        }
+        .resolve(&finite, 1)
+        .ok()?;
+        let middle = finite.len() / 2;
+        let (_, median, _) = finite.select_nth_unstable_by(middle, f32::total_cmp);
+        let median = *median;
+        let brightest = together
+            .iter()
+            .filter_map(|band| self.scales.get(*band).copied())
+            .reduce(f32::max)?;
+        let unit = domain.apply(&[brightest, median], 1).ok()?;
+        let reach = RangeReach {
+            brightest: unit[0],
+            sky: unit[1],
+        };
+        (reach.brightest.is_finite() && reach.sky.is_finite()).then_some(reach)
     }
 
     /// Each band's stretch analysis in the state given for it: the
@@ -1911,6 +2014,95 @@ mod tests {
             levels
         };
         assert_eq!(sdr(&half), sdr(&plain));
+    }
+
+    /// A band like a comet's: a starless sky, so the range's white is
+    /// barely above it, and a head that rises from just above the sky to
+    /// a nucleus a hundred times that white.
+    fn comet_band() -> (BandStretch, [f32; 5]) {
+        let samples: Vec<f32> = (0..40_000)
+            .map(|at| 700.0 + (at % 97) as f32 * 0.5)
+            .collect();
+        let mut band = BandStretch::analyse(&samples).unwrap();
+        let (black, white) = band.domain.input_range();
+        let unit = |unit: f32| black + (white - black) * unit;
+        // The quarter-resolution copy holds the head too, its samples
+        // means of sixteen, so its nucleus is fainter than the brightest.
+        let mut quarter = samples[..256].to_vec();
+        for (at, level) in [1.5, 3.0, 10.0, 40.0, 100.0].into_iter().enumerate() {
+            quarter[120 + at] = unit(level);
+        }
+        band.set_quarter(&quarter, 16, 16);
+        band.brightest = Some(unit(120.0));
+        (
+            band,
+            [unit(1.5), unit(3.0), unit(10.0), unit(40.0), unit(100.0)],
+        )
+    }
+
+    /// In an HDR picture a steep first stretch keeps a comet's head apart
+    /// all the way to the nucleus. The tail used to spend the whole
+    /// headroom in the first stop above the knee and draw the head at the
+    /// peak, whatever the stretch.
+    #[test]
+    fn in_hdr_a_comets_head_is_not_drawn_at_one_value() {
+        let (band, head) = comet_band();
+        for model in [
+            StretchModel::AutoMtf(StretchParams::default()),
+            serde_json::from_value(crate::scene::new_stretch("ghs")).unwrap(),
+            serde_json::from_value(serde_json::json!({ "type": "layered-hdr" })).unwrap(),
+        ] {
+            let transfer = band.transfer(
+                std::slice::from_ref(&model),
+                0.0,
+                (2.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            );
+            let mut drawn = head;
+            transfer.apply(&mut drawn);
+            assert!(
+                drawn.windows(2).all(|pair| pair[0] < pair[1] - 0.02),
+                "{model:?}: {drawn:?}"
+            );
+        }
+    }
+
+    /// A GHS whose white point is moved up to the band's brightest clips
+    /// nothing, so outside an HDR picture it is drawn as it is: no
+    /// roll-off reshapes the head it draws. A stretch whose white is the
+    /// range's keeps the roll-off.
+    #[test]
+    fn a_curve_that_reaches_the_brightest_is_not_rolled_off() {
+        let (band, head) = comet_band();
+        let mut ghs = crate::scene::new_stretch("ghs");
+        ghs["white"] = serde_json::json!(120.0);
+        let ghs: StretchModel = serde_json::from_value(ghs).unwrap();
+        let tailed = |model: &StretchModel| {
+            band.transfer(
+                std::slice::from_ref(model),
+                0.0,
+                (0.0, 0.75),
+                &|_| None,
+                &mut Vec::new(),
+            )
+            .stages
+            .iter()
+            .any(|stage| matches!(stage, TransferStage::TailedCurve { .. }))
+        };
+        assert!(!tailed(&ghs));
+        assert!(tailed(&StretchModel::AutoMtf(StretchParams::default())));
+        let transfer = band.transfer(
+            std::slice::from_ref(&ghs),
+            0.0,
+            (0.0, 0.75),
+            &|_| None,
+            &mut Vec::new(),
+        );
+        let mut drawn = head;
+        transfer.apply(&mut drawn);
+        assert!(drawn.windows(2).all(|pair| pair[0] < pair[1]), "{drawn:?}");
+        assert!(drawn[4] < 1.0, "{drawn:?}");
     }
 
     /// Outside an HDR picture the first stretch rolls off to white at the

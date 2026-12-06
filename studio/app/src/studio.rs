@@ -1982,6 +1982,10 @@ pub struct Studio {
     /// scale, as last drawn: a drag lands on its two decimals, and a typed
     /// value is placed in it.
     slider_ranges: RefCell<HashMap<SliderId, sliders::ValueRange>>,
+    /// The last band whose brightest sample in its stretch range was
+    /// worked out, by the bands it was read from and its place in them,
+    /// with that value: where a stretch's White point reaches.
+    white_reach: RefCell<Option<(usize, usize, f32)>>,
     /// Where the drag of a slider under way was last anchored.
     slider_grab: Option<sliders::Grab>,
     /// The slider whose value is being typed, with the text so far.
@@ -2504,6 +2508,7 @@ impl Studio {
                 .unwrap_or(STEPS_WIDTH),
             slider_positions: RefCell::default(),
             slider_ranges: RefCell::default(),
+            white_reach: RefCell::default(),
             slider_grab: None,
             slider_entry: None,
             slider_labels: RefCell::default(),

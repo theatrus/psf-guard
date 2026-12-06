@@ -619,3 +619,140 @@ fn rgb() -> &'static Palette {
         .find(|palette| palette.name == "RGB")
         .expect("the RGB palette is in the table")
 }
+
+/// How far the comet set's GHS stretches, as a first stretch's stretch
+/// factor, and how strongly it brings up the sky near its symmetry point.
+const COMET_STRETCH_FACTOR: f64 = 7.0;
+const COMET_LOCAL_INTENSITY: f64 = 2.0;
+
+/// Where the comet set's GHS turns straight, as a share of its white: the
+/// head above it keeps its gradient to the nucleus.
+const COMET_PROTECT_HIGHLIGHTS: f64 = 0.08;
+
+/// A GHS stretch for a comet's head: its white point at the input's
+/// brightest sample, `brightest`, and its symmetry point at the sky, `sky`,
+/// both where the input's stretch range's white is 1. A range set by a
+/// percentile of a starless sky ends just above the sky, and a stretch to
+/// that white draws the whole head at or near one value.
+pub fn comet_head_stretch(brightest: f64, sky: f64) -> Option<serde_json::Value> {
+    if !(brightest.is_finite() && sky.is_finite() && brightest > 1.0) {
+        return None;
+    }
+    let symmetry = (sky.max(0.0) / brightest).clamp(0.0, 0.5);
+    Some(serde_json::json!({
+        "model": {
+            "type": "ghs",
+            "stretch_factor": COMET_STRETCH_FACTOR,
+            "local_intensity": COMET_LOCAL_INTENSITY,
+            "symmetry_point": symmetry,
+            "protect_shadows": 0.0,
+            "protect_highlights": COMET_PROTECT_HIGHLIGHTS.max(2.0 * symmetry),
+            "black": 0.0,
+            "white": brightest,
+        },
+        "color_strategy": "linked",
+    }))
+}
+
+impl Document {
+    /// Gives each input of the comet set the stretch
+    /// [`comet_head_stretch`] makes from `reach`: each input's brightest
+    /// sample and sky in its stretch range, by input. The input's first
+    /// Stretch step takes it, or a new one when it has none. Returns whether
+    /// anything changed.
+    pub fn stretch_comet_heads(&mut self, reach: &BTreeMap<String, (f64, f64)>) -> bool {
+        let Some(comet) = self.comet_inputs(&self.channels()) else {
+            return false;
+        };
+        let mut changed = false;
+        for input in comet.values() {
+            let Some(settings) = reach
+                .get(input)
+                .and_then(|(brightest, sky)| comet_head_stretch(*brightest, *sky))
+            else {
+                continue;
+            };
+            let first = self
+                .stage(StageKind::Stretch)
+                .steps
+                .iter()
+                .find(|step| {
+                    step.enabled
+                        && step.kind.name() == flow_operations::STRETCH
+                        && step.band.as_deref() == Some(input.as_str())
+                })
+                .map(|step| step.id);
+            match first {
+                Some(id) => {
+                    self.set_step_settings(id, settings);
+                    changed = true;
+                }
+                None => {
+                    let mut step = StepRecord::new(StepKind::Operation {
+                        operation: flow_operations::STRETCH.to_string(),
+                        accepts: crate::image_steps::Accepts::Linear,
+                        settings,
+                    });
+                    step.band = Some(input.clone());
+                    changed |= self.insert_step(StageKind::Stretch, 0, step).is_ok();
+                }
+            }
+        }
+        changed
+    }
+
+    /// Masks the stars over a comet where they hold pieces of the comet:
+    /// along each path its nucleus drew across the stacks made on the
+    /// stars, and around the nucleus, where a star removal takes parts of
+    /// the coma for stars. Each is cleared within its radius and eases back
+    /// in over half as far again, as Seiza's own comet composite does. The
+    /// group that shows the stars of red, green and blue takes the mask,
+    /// unless it has one. Returns whether it took the mask.
+    pub fn mask_comet_paths(&mut self, marks: &crate::stacked_comet::CometMarks) -> bool {
+        let stars: Vec<String> = COLOR.iter().map(|name| stars_channel(name)).collect();
+        let Some(group) = self
+            .layers()
+            .iter()
+            .find(|layer| {
+                layer.source == LayerSource::Group
+                    && layer.mask.is_none()
+                    && layer.palette.as_ref().is_some_and(|palette| {
+                        stars
+                            .iter()
+                            .all(|input| palette.inputs.values().any(|shown| shown == input))
+                    })
+            })
+            .map(|layer| layer.id)
+        else {
+            return false;
+        };
+        // Cleared within the radius, then easing back over half as far
+        // again: a brush of 1.5 times the radius, two thirds of it hard.
+        let clear = |points: Vec<[f32; 2]>, radius: f64| super::Stroke {
+            points,
+            radius: (1.5 * radius) as f32,
+            hardness: 2.0 / 3.0,
+            mode: super::StrokeMode::Subtract,
+            opacity: Some(1.0),
+        };
+        let point = |(x, y): (f64, f64)| [x as f32, y as f32];
+        let mut strokes: Vec<super::Stroke> = marks
+            .paths
+            .iter()
+            .filter(|path| !path.is_empty())
+            .map(|path| clear(path.iter().copied().map(point).collect(), marks.path_radius))
+            .collect();
+        strokes.push(clear(vec![point(marks.nucleus)], marks.head_radius));
+        let mask = super::document::MaskRecord::Painted(super::PaintedMask {
+            // Everything past a line left of the picture: the whole picture.
+            gradients: vec![super::MaskGradient::linear([-2.0, 0.0], [-1.0, 0.0])],
+            strokes,
+            blur: 0.0,
+        });
+        let Some(layer) = self.layer_mut(group) else {
+            return false;
+        };
+        layer.mask = Some(mask);
+        true
+    }
+}
