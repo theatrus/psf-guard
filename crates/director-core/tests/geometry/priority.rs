@@ -32,6 +32,38 @@ fn policies(program: &Program) -> BTreeMap<String, priority::ResolvedPolicy> {
 }
 
 #[test]
+fn comet_altitude_score_matches_a_fixed_target_at_its_current_position() {
+    let (mut program, request, constraints) = fixture();
+    let score = |program: Program| {
+        let policies = policies(&program);
+        compile(program, &request, constraints.clone())
+            .unwrap()
+            .preview_priority(&request, &constraints, &policies, None)
+            .unwrap()
+            .candidates[0]
+            .contributions[&Factor::Altitude]
+            .value
+    };
+    let midpoint = score(program.clone());
+    let mut here = program.targets[0].clone();
+    here.icrs_dec_mas += 4 * MAS_PER_DEGREE as i32;
+    let sample = |at_ms, dec| program::TrackPoint {
+        at_ms,
+        icrs_ra_mas: here.icrs_ra_mas,
+        icrs_dec_mas: dec,
+    };
+    program.targets[0].track = Some(vec![
+        sample(START, here.icrs_dec_mas),
+        sample(START + 30_000, program.targets[0].icrs_dec_mas),
+        sample(START + 60_000, here.icrs_dec_mas),
+    ]);
+    let comet = score(program.clone());
+    program.targets[0] = here;
+    assert_eq!(comet, score(program));
+    assert_ne!(comet, midpoint);
+}
+
+#[test]
 fn weighted_preview_cannot_reenable_moon_blocked_goal_or_erase_wait() {
     let (mut program, mut request, mut constraints) = fixture();
     let mut goal = program.assignment.goals[0].clone();
