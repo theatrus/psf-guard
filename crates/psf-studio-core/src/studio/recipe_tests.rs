@@ -702,6 +702,48 @@ fn a_comet_s_stacks_are_named_for_the_comet() {
 /// gives back the default. Only the picture's stacks can be named, and
 /// the name is saved with the picture.
 #[test]
+fn a_comet_picture_saved_before_the_comet_names_renames_its_layers() {
+    let mut picture = comet_document();
+    let layers: Vec<(Uuid, String)> = picture
+        .layers()
+        .iter()
+        .filter_map(|layer| match &layer.source {
+            LayerSource::Band { band } if band.ends_with(".2") => Some((layer.id, band.clone())),
+            _ => None,
+        })
+        .collect();
+    assert!(!layers.is_empty());
+    // The names an earlier build gave the comet's layers, and one a person
+    // gave.
+    for (id, band) in &layers {
+        let layer = picture.layer_mut(*id).unwrap();
+        let color = layer.color.unwrap();
+        layer.name = super::layer_name(band, color, layer.blend);
+    }
+    picture.layer_mut(layers[0].0).unwrap().name = "Nucleus".to_string();
+
+    let reopened = Document::from_json(&picture.to_json()).unwrap();
+    let name_of = |id: Uuid| {
+        reopened
+            .layers()
+            .iter()
+            .find(|layer| layer.id == id)
+            .unwrap()
+            .name
+            .clone()
+    };
+    assert_eq!(name_of(layers[0].0), "Nucleus");
+    for (id, band) in &layers[1..] {
+        let name = name_of(*id);
+        assert!(
+            name.starts_with(&reopened.input_label(band)),
+            "{band}: {name}"
+        );
+        assert!(name.contains("comet"), "{band}: {name}");
+    }
+}
+
+#[test]
 fn a_stack_can_be_named() {
     let mut picture = comet_document();
     let layer_of = |document: &Document, band: &str| {

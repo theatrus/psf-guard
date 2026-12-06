@@ -1619,6 +1619,35 @@ impl Document {
         true
     }
 
+    /// From before the comet set's stacks were named for the comet: a layer
+    /// that still has the automatic name it was given then, such as
+    /// "R 2 as red", takes the name it is given now, "R comet as red".
+    fn name_comet_layers(&mut self) {
+        use super::InputName;
+        let Some(comet) = self.comet_set else {
+            return;
+        };
+        let renamed: Vec<(Uuid, String)> = self
+            .layers()
+            .iter()
+            .filter_map(|layer| {
+                let LayerSource::Band { band } = &layer.source else {
+                    return None;
+                };
+                let color = layer.color?;
+                let before =
+                    super::layer_name_of(&super::input_label(band, None), color, layer.blend);
+                (band.role_and_number().1 == comet && layer.name == before)
+                    .then(|| (layer.id, self.input_layer_name(band, color, layer.blend)))
+            })
+            .collect();
+        for (id, name) in renamed {
+            if let Some(layer) = self.layer_mut(id) {
+                layer.name = name;
+            }
+        }
+    }
+
     /// The Combine stage's layers, bottom first.
     pub fn layers(&self) -> &[LayerRecord] {
         &self.stages[StageKind::Combine as usize].layers
@@ -3151,6 +3180,8 @@ impl Document {
         document.adopt_edited_file();
         // And from before a Star stretch said whose stars it stretches.
         document.name_star_stretch_stars();
+        // And from before the comet set's stacks were named for the comet.
+        document.name_comet_layers();
         document.upgraded = Upgraded(document != read);
         Ok(document)
     }
