@@ -60,7 +60,7 @@ pub(super) async fn start(
                     let allocation = store.allocation(rig)?.ok_or(Error::Missing)?;
                     let program = serde_json::from_value(allocation.snapshot["program"].clone())
                         .map_err(|_| Error::Internal)?;
-                    program::require_meridian_support(&program, &headers)?;
+                    program::require_plugin_support(&program, &headers)?;
                     store.start_allocation(
                         rig,
                         input.allocation_id,
@@ -134,7 +134,7 @@ pub(super) async fn get_allocation(
             {
                 let program = serde_json::from_value(allocation.snapshot["program"].clone())
                     .map_err(|_| Error::Internal)?;
-                program::require_meridian_support(&program, &headers)?;
+                program::require_plugin_support(&program, &headers)?;
             }
             Ok(allocation)
         }

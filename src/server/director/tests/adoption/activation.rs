@@ -422,7 +422,7 @@ pub(super) async fn activated() -> Activated {
     activated_on(Fixture::new()).await
 }
 
-async fn activated_on(f: Fixture) -> Activated {
+pub(super) async fn activated_on(f: Fixture) -> Activated {
     let path = f._dir.path().join("rig.sqlite");
     let db = crate::ts_schema::create_fresh_db(&path).unwrap();
     db.execute(

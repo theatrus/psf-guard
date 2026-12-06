@@ -194,23 +194,39 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub(super) fn require_meridian_support(
+/// What a plugin must list in its capabilities header to run `program`.
+/// A plugin older than a capability refuses a program that uses it, so the
+/// rig is told to update the plugin before any new work starts.
+pub(super) fn require_plugin_support(
     program: &Program,
     headers: &HeaderMap,
 ) -> Result<(), PullError> {
+    let supports = |capability| crate::server::rig_plugins::plugin_supports(headers, capability);
     if program
         .assignment
         .goals
         .iter()
         .any(|goal| goal.meridian_avoidance.is_some())
-        && !crate::server::rig_plugins::plugin_supports(headers, "director_project_meridian_v1")
+        && !supports("director_project_meridian_v1")
     {
         return Err(PullError::NotReady(
             "Update the Director plugin to use this plan's before/after transit settings. No new work was started.".into(),
         ));
     }
+    if let Some(comet) = program.targets.iter().find(|target| target.track.is_some())
+        && !supports(COMET_TRACKS_CAPABILITY)
+    {
+        return Err(PullError::NotReady(format!(
+            "Update the Director plugin to follow {}. No new work was started.",
+            comet.name
+        )));
+    }
     Ok(())
 }
+
+/// The plugin capability of following a target's track: see
+/// [`psf_guard_director_core::program::Target::track`].
+pub(super) const COMET_TRACKS_CAPABILITY: &str = "director_comet_tracks_v1";
 
 pub(super) async fn pull(
     State(state): State<Arc<AppState>>,
@@ -259,7 +275,7 @@ pub(super) async fn pull(
                 }
             }
             let assembled = assembled?;
-            require_meridian_support(&assembled.program, &headers)?;
+            require_plugin_support(&assembled.program, &headers)?;
             if if_none_match.as_deref() == Some(assembled.revision.as_str()) {
                 return Err(PullError::NotModified(format!(
                     "\"{}\"",
