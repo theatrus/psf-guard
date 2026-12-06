@@ -18,6 +18,21 @@ use rusqlite::{Connection, OptionalExtension};
 use seiza::minor_bodies::{MinorBody, MinorBodyCatalog};
 use std::sync::Arc;
 
+/// The same tangent-plane displacement for activation and night previews.
+pub(super) fn panel_offset(
+    origin: psf_guard_director_core::visibility::IcrsPosition,
+    aim: psf_guard_director_core::visibility::IcrsPosition,
+) -> Option<[i32; 2]> {
+    let offset = psf_guard_director_core::framing::TangentPlane::at(origin)
+        .ok()?
+        .project(aim)?
+        .map(|d| d * f64::from(MAS_PER_DEGREE));
+    offset
+        .iter()
+        .all(|v| v.is_finite() && v.abs() <= f64::from(i32::MAX))
+        .then(|| offset.map(|v| v.round() as i32))
+}
+
 /// How far apart a track's points are.
 const TRACK_STEP_MS: u64 = 15 * 60 * 1000;
 
@@ -140,6 +155,7 @@ impl CometOrbits {
     }
 
     /// Where `comet` is at `at_ms`, seen from Earth's centre.
+    #[cfg(test)]
     pub(super) fn position_at(
         &self,
         comet: &str,
@@ -304,6 +320,9 @@ mod tests {
             .unwrap();
         for sample in nucleus.track.as_ref().unwrap() {
             let origin = nucleus.position_at(sample.at_ms);
+            let measured = panel_offset(origin, panel.position_at(sample.at_ms)).unwrap();
+            assert!((measured[0] - 1_800_000).abs() <= 2);
+            assert!((measured[1] + 900_000).abs() <= 2);
             let offset = psf_guard_director_core::framing::TangentPlane::at(origin)
                 .unwrap()
                 .project(panel.position_at(sample.at_ms))

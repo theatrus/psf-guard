@@ -3058,21 +3058,14 @@ fn write_rig_inner(tx: &Connection, inputs: &Inputs<'_>) -> Result<Outcome, RigE
                             .iter()
                             .find(|p| p.footprint.id == panel_id)
                             .ok_or(Error::Invalid)?;
-                        let offset = psf_guard_director_core::framing::TangentPlane::at(
+                        let offset_mas = super::comet_track::panel_offset(
                             inputs.framing.center,
+                            panel.footprint.center,
                         )
-                        .map_err(|_| Error::Invalid)?
-                        .project(panel.footprint.center)
                         .ok_or(Error::Invalid)?;
-                        if offset
-                            .iter()
-                            .any(|d| !d.is_finite() || d.abs() * 3_600_000.0 > f64::from(i32::MAX))
-                        {
-                            return Err(Error::Invalid.into());
-                        }
                         Some(psf_guard_director_meta::activation::CometFraming {
                             name: name.to_owned(),
-                            offset_mas: offset.map(|d| (d * 3_600_000.0).round() as i32),
+                            offset_mas,
                         })
                     } else {
                         None

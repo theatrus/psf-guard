@@ -23,7 +23,7 @@
   or set the nucleus offsets and camera angle by hand. Director checks
   the moving comet against horizon, altitude, meridian and Moon limits
   throughout each exposure. Feasibility
-  follows the comet night by night, and activation warns when an exposure is
+  follows the camera framing through the night, and activation warns when an exposure is
   long enough for the nucleus to streak. See
   [Follow a comet](../DIRECTOR.md#follow-a-comet). PSF Studio opens a
   comet target's comet stacks beside its star stacks and starts with the

@@ -24,8 +24,13 @@ export default function CometFraming({ state, update, disabled, fixedCamera }: {
     queryFn: () => apiClient.searchDirectorNames(query),
     enabled: query.length >= 2 && query === name, staleTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false,
   });
-  const comet = query === name && search.data?.local.items.find(hit =>
-    hit.kind === 'comet' && hit.name.toLowerCase() === name.toLowerCase());
+  // Match the catalog's named_by rule, including a designation without the discoverers.
+  const fold = (s: string) => s.toLowerCase().replace(/\s/g, '');
+  const wanted = fold(name);
+  const comet = query === name && wanted.length >= 3 && search.data?.local.items.find(hit => {
+    const canonical = fold(hit.name);
+    return hit.kind === 'comet' && (canonical === wanted || canonical.split('(')[0] === wanted);
+  });
   if (!comet) return null;
   const panel = state.layout.panels[0];
   if (!state.panel || !panel) return <p className="director-muted">Choose a field of view to place the comet.</p>;

@@ -110,14 +110,19 @@ describe('Framing view', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('frames a comet tail and preserves manual offsets and camera rotation when saved', async () => {
+  it.each(['C/2025 A6 (Lemmon)', 'c/2025a6'])('frames %s and preserves manual offsets and rotation', async (designation) => {
     const { saves } = fixture();
     const name = 'C/2025 A6 (Lemmon)';
     server.use(http.get('/api/director/v1/sky/search', () => HttpResponse.json(ok({
       local: { available: true, items: [{ name, kind: 'comet', tail_pa_degrees: 315, ra_degrees: 25, dec_degrees: 12, matched: name, source: 'Seiza' }] },
     }))));
     mount();
-    fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: name } });
+    const requests: Array<{ target_name: string; center: unknown; panel_center: unknown }> = [];
+    server.use(http.post('/api/director/v1/projects/project/feasibility', async ({ request }) => {
+      requests.push(await request.json() as typeof requests[number]);
+      return HttpResponse.json(ok({ center: seed.center, target_name: designation, nights: 7, rigs: [], warnings: [] }));
+    }));
+    fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: designation } });
     fireEvent.click(await screen.findByRole('button', { name: 'Tail right' }));
     const angle = screen.getByLabelText('Position angle degrees');
     const x = screen.getByLabelText('Nucleus horizontal offset');
@@ -130,6 +135,12 @@ describe('Framing view', () => {
     expect(x).toHaveValue(0);
     fireEvent.change(x, { target: { value: '14' } });
     fireEvent.change(y, { target: { value: '-8' } });
+    await waitFor(() => {
+      const latest = requests.at(-1);
+      expect(latest?.target_name).toBe(designation);
+      expect(latest?.panel_center).toBeDefined();
+      expect(latest?.panel_center).not.toEqual(latest?.center);
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save framing' }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].position_angle_degrees).toBe(132);

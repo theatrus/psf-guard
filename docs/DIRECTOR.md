@@ -1916,8 +1916,10 @@ A plan named for a comet is a comet plan:
 - **Plugin version.** A Director plugin too old to follow a comet gets no
   program while a comet plan is active on its rig; its status explains that
   the plugin needs an update.
-- **Feasibility.** Each night is timed at the comet's position at the middle
-  of the night, not at the framing's center.
+- **Feasibility.** The visibility curve follows the comet throughout the
+  night and includes the camera offset and rotation as you edit them.
+  For a mosaic the estimate uses the grid center. Each panel follows its
+  own offset during capture.
 - **Exposure length.** When the comet moves a pixel or more during a rig's
   longest exposure, activation warns and gives the longest exposure that
   keeps the nucleus within a pixel. A rig needs its optics in Rig setup for

@@ -362,6 +362,12 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
   const geometry = useMemo(() => request ? framingGeometry(request) : undefined, [request]);
   // Rigs framed on their own: their grids over the same target, each in its own colour.
   const ownRigs = useMemo(() => state ? rigGeometries(state, rigList) : [], [state, rigList]);
+  const visibilityFraming = useMemo(() => state && ({
+    target_name: state.targetName,
+    panel_center: geometry?.panels.length === 1 ? geometry.panels[0].center : state.center,
+    rig_panel_centers: Object.fromEntries(ownRigs.map(({ rigId, geometry: grid, layout }) =>
+      [rigId, grid.panels.length === 1 ? grid.panels[0].center : layout.center])),
+  }), [state, geometry, ownRigs]);
   const [editingRig, setEditingRig] = useState<string | null>(null);
   // The framing the panel tools work on: a rig framed on its own while its
   // editor is open, else the shared one. Each has its own panels and locks.
@@ -1621,7 +1627,7 @@ export default function FramingView({ projectId, seed, preferredRigIds = [], sho
       </div>}
       <p className="director-muted framing-attribution">{survey ? `${survey.name}: ${survey.bandpass}. ${survey.attribution}.` : 'Choose a survey.'}</p>
       <OfflineMapOffer surveys={surveys.data} canWrite={canWrite} />
-      <VisibilityPanel projectId={projectId} center={state.center} rigCenters={liveRigCenters} compact onRig={setVisibility} />
+      <VisibilityPanel projectId={projectId} center={state.center} rigCenters={liveRigCenters} framing={visibilityFraming ?? undefined} compact onRig={setVisibility} />
     </div>
     <form className="framing-controls" onSubmit={event => { event.preventDefault(); if (canWrite && !save.isPending && !stale && !refusal) { setNotice(''); setProblem(''); save.mutate(state); } }}>
       <fieldset>
