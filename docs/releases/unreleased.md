@@ -69,3 +69,4 @@
   Pair a **Chatstronomy** destination with the Chatstronomy Hub, and each
   alert posts in the Discord channels of the telescope that took the frames.
   See [Night alerts](../ALERTS.md).
+- **MCP: night plans and Live.** An agent connected to PSF Guard can now mark nights available, unavailable or limited to some hours, override what a Director rig shoots on one night, change a Target Scheduler rig's project priority and state and which targets are active, and read or refresh a site's forecast. `get_night_plans` can plan with unsaved changes and list a night's candidates and scores. `get_live` returns what **Rigs › Live** shows, and `get_plugin_history` lists the plugins' recent actions. See [Plan and follow a night](../MCP.md#plan-and-follow-a-night).

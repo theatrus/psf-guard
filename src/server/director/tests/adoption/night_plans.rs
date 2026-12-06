@@ -399,6 +399,69 @@ async fn the_kept_night_plans_are_bounded() {
     );
 }
 
+/// The MCP night tools on a placed rig: an agent marks a night out, sees
+/// the night plans count it, and returns the night to the default.
+#[tokio::test]
+async fn an_agent_marks_a_night_and_reads_it_in_the_plans_and_on_live() {
+    use crate::server::mcp::tests::{app, tool};
+    let a = activated().await;
+    place(&a).await;
+    project(&a, "Heart", 25.0, 200, 0);
+    let rig = a.rig.to_string();
+    let mcp = app(&a.f.state);
+    let range = json!({"scope": "rig", "id": rig, "from": "2026-09-24", "to": "2026-09-30"});
+    let read = tool(&mcp, "get_night_marks", range.clone()).await.unwrap();
+    assert_eq!(read["revision"], 0);
+    let saved = tool(
+        &mcp,
+        "save_night_marks",
+        json!({"scope": "rig", "id": rig, "expected_revision": 0, "marks": [
+            {"date": "2026-09-25", "state": "unavailable", "note": "dome motor"},
+        ]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved["revision"], 1);
+    let stale = tool(
+        &mcp,
+        "clear_night_marks",
+        json!({"scope": "rig", "id": rig, "expected_revision": 0, "dates": ["2026-09-25"]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(!stale.is_empty());
+    let read = tool(&mcp, "get_night_marks", range.clone()).await.unwrap();
+    assert_eq!(read["marks"][0]["note"], "dome motor");
+
+    // One night's overrides: none stored, at revision 0, with the runtime.
+    let overrides = tool(
+        &mcp,
+        "get_night_overrides",
+        json!({"rig": rig, "date": "2026-09-25"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(overrides["revision"], 0);
+    assert!(overrides["entries"].as_array().unwrap().is_empty());
+    assert!(overrides["runtime"].is_string(), "{overrides}");
+
+    // Live lists the rig, and tonight's plans with it.
+    let live = tool(&mcp, "get_live", json!({})).await.unwrap();
+    assert_eq!(live["rigs"].as_array().unwrap().len(), 1, "{live}");
+    assert_eq!(live["tonight"]["rigs"][0]["rig"]["id"], rig, "{live}");
+
+    let cleared = tool(
+        &mcp,
+        "clear_night_marks",
+        json!({"scope": "rig", "id": rig, "expected_revision": 1, "dates": ["2026-09-25"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared["revision"], 2);
+    let read = tool(&mcp, "get_night_marks", range).await.unwrap();
+    assert!(read["marks"].as_array().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn marks_round_trip_and_clip_the_nights_they_cover() {
     let a = activated().await;
