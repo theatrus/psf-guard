@@ -32,6 +32,10 @@ const RETRY: Duration = Duration::from_secs(60 * 60);
 const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// How long Studio waits for each feed.
 const TIMEOUT: Duration = Duration::from_secs(12);
+/// How long a window waits for another to finish changing the kept file.
+/// A change takes a few milliseconds; the limit keeps a window from
+/// stopping behind a Studio that is paused while it holds the lock.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// What `update-notice.json` keeps.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -76,15 +80,33 @@ impl Kept {
 
     /// Reads the file again, applies `change`, and writes it: another
     /// window may have written it since this one read it.
+    ///
+    /// The read, the change and the write happen while this window holds
+    /// the lock on `update-notice.json.lock`, which every Studio on the
+    /// computer takes before changing the file. Without it, a check that
+    /// read the file before another window turned the check off, or hid
+    /// the button, would write the earlier choice back. The operating
+    /// system releases the lock when the file is closed, or when Studio
+    /// quits or stops part way. When the lock cannot be taken within
+    /// [`LOCK_WAIT`], or the folder has no locks, the change is made
+    /// without it.
     fn change(path: &Path, change: impl FnOnce(&mut Self)) -> Self {
-        let mut kept = Self::read(path);
-        change(&mut kept);
         if let Some(folder) = path.parent() {
             let _ = std::fs::create_dir_all(folder);
         }
+        // Held until the end of this function, which closes the file.
+        let _lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("json.lock"))
+            .ok()
+            .filter(take_lock);
+        let mut kept = Self::read(path);
+        change(&mut kept);
         if let Ok(text) = serde_json::to_string_pretty(&kept) {
             // Each process writes its own partial file and renames it over,
-            // so two windows writing at once leave one whole file.
+            // so a window reading the file meanwhile reads one whole file.
             let partial = path.with_extension(format!("json.{}.partial", std::process::id()));
             if std::fs::write(&partial, text).is_ok() {
                 let _ = std::fs::rename(&partial, path);
@@ -100,6 +122,21 @@ impl Kept {
                 .checked_at
                 // A time ahead of now is a clock that was wrong.
                 .is_none_or(|checked| checked > now || now - checked >= FRESH.as_secs())
+    }
+}
+
+/// Takes the lock on `file`, waiting up to [`LOCK_WAIT`] while another
+/// window holds it. Returns whether it was taken.
+fn take_lock(file: &std::fs::File) -> bool {
+    let until = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return true,
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(_) => return false,
+        }
     }
 }
 
@@ -489,12 +526,14 @@ mod tests {
         });
         assert_eq!(Kept::read(&path), kept);
         assert_eq!(kept.hidden_version.as_deref(), Some("0.16.0"));
-        // Only the kept file is left in the folder.
-        let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+        // Only the kept file and its lock are left in the folder: no
+        // partial file.
+        let mut names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
-        assert_eq!(names, ["update-notice.json"]);
+        names.sort();
+        assert_eq!(names, ["update-notice.json", "update-notice.json.lock"]);
 
         // Fresh for a day; a clock behind the kept time reads again.
         assert!(!kept.due(1_000_000 + 3600));
@@ -509,6 +548,98 @@ mod tests {
         assert!(Kept::read(&path).check);
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(Kept::read(&path), Kept::default());
+    }
+
+    /// A check that ends while another window changes a choice: the check
+    /// has read the file, and the other window then turns the check off or
+    /// hides the button before the check writes. The choice must survive,
+    /// and so must what the check read.
+    #[test]
+    fn a_check_that_ends_keeps_a_choice_made_meanwhile() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+
+        type Choice = fn(&mut Kept);
+        let choices: [(&str, Choice); 2] = [
+            ("the check off", |kept| kept.check = false),
+            ("the button hidden", |kept| {
+                kept.hidden_version = Some("0.16.0".to_owned())
+            }),
+        ];
+        for (what, choice) in choices {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("update-notice.json");
+            let (read, has_read) = channel();
+            let (go_on, may_go_on) = channel::<()>();
+            // The check's window: it reads the file, then waits before it
+            // writes.
+            let checking = {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    Kept::change(&path, |kept| {
+                        read.send(()).unwrap();
+                        may_go_on.recv().unwrap();
+                        kept.checked_at = Some(1_000_000);
+                        kept.notice = Some(notice("0.16.0", "normal"));
+                    })
+                })
+            };
+            has_read.recv().unwrap();
+            // The other window makes its choice while the check waits.
+            let (chose, has_chosen) = channel();
+            let choosing = {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let kept = Kept::change(&path, choice);
+                    chose.send(()).unwrap();
+                    kept
+                })
+            };
+            // The choice waits for the check's write: it is not done
+            // while the check holds the file.
+            assert!(
+                has_chosen.recv_timeout(Duration::from_millis(300)).is_err(),
+                "{what}: the choice was written while the check held the file"
+            );
+            go_on.send(()).unwrap();
+            checking.join().unwrap();
+            let chosen = choosing.join().unwrap();
+            let kept = Kept::read(&path);
+            assert_eq!(kept, chosen, "{what}");
+            let mut expected = Kept {
+                checked_at: Some(1_000_000),
+                notice: Some(notice("0.16.0", "normal")),
+                ..Kept::default()
+            };
+            choice(&mut expected);
+            assert_eq!(kept, expected, "{what}");
+        }
+    }
+
+    /// A window paused while it holds the lock stops no other window for
+    /// long: after the wait, the change is made without the lock.
+    #[test]
+    fn a_lock_held_too_long_is_waited_for_only_so_long() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("update-notice.json");
+        let open = || {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(path.with_extension("json.lock"))
+                .unwrap()
+        };
+        let held = open();
+        held.lock().unwrap();
+        let started = Instant::now();
+        assert!(!take_lock(&open()));
+        assert!(started.elapsed() >= LOCK_WAIT);
+        let kept = Kept::change(&path, |kept| kept.check = false);
+        assert!(!kept.check);
+        assert_eq!(Kept::read(&path), kept);
+        drop(held);
+        assert!(take_lock(&open()));
     }
 
     #[test]
