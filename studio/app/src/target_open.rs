@@ -178,6 +178,65 @@ pub(super) fn stacks_of_target(
     Ok((name, stacks))
 }
 
+/// The stacks of a target made on a comet, as one more set after its
+/// other stacks, and that set's number ([`Document::follow_comet`]).
+///
+/// The set's stack of a channel is that channel's next numbered input, so
+/// the set has one number only when every channel it covers has the same
+/// number of stacks before it. A channel with no stack made on the stars
+/// has nothing to place its comet stack by, and is left out. A target
+/// whose channels have unequal numbers of stacks opens without its comet
+/// stacks.
+///
+/// [`Document::follow_comet`]: crate::studio_model::Document::follow_comet
+pub(super) fn comet_stacks_of_target(
+    catalog: &Value,
+    target: i32,
+    stacks: &[ListedStack],
+) -> Result<(Vec<ListedStack>, Option<u32>), String> {
+    let Some(listed) = catalog["targets"].as_array().and_then(|targets| {
+        targets
+            .iter()
+            .find(|listed| listed["target_id"].as_i64() == Some(i64::from(target)))
+    }) else {
+        return Ok((Vec::new(), None));
+    };
+    let comets = listed["comet_candidates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(ListedStack::read)
+        .collect::<Result<Vec<_>, _>>()?;
+    // One comet stack of a channel, in the order of the channels' first
+    // stacks. The comet stack is placed as the channel's first stack, so
+    // the one made from the same frames is taken: it has the same
+    // reference frame. Otherwise the one the server lists first.
+    let mut ordered: Vec<ListedStack> = Vec::new();
+    for stack in stacks {
+        if ordered.iter().any(|comet| comet.role == stack.role) {
+            continue;
+        }
+        let of_channel = || comets.iter().filter(|comet| comet.role == stack.role);
+        let comet = of_channel()
+            .find(|comet| {
+                comet.reference_image.is_some() && comet.reference_image == stack.reference_image
+            })
+            .or_else(|| of_channel().next());
+        if let Some(comet) = comet {
+            ordered.push(comet.clone());
+        }
+    }
+    let before = |role: StackColorRole| stacks.iter().filter(|stack| stack.role == role).count();
+    let Some(first) = ordered.first() else {
+        return Ok((Vec::new(), None));
+    };
+    let count = before(first.role);
+    if ordered.iter().any(|comet| before(comet.role) != count) {
+        return Ok((Vec::new(), None));
+    }
+    Ok((ordered, Some(count as u32 + 1)))
+}
+
 /// Whether a listed stack is one WBPP made, which PSF Guard read in, and
 /// not one PSF Guard stacked.
 fn made_by_wbpp(record: &Value) -> bool {
@@ -384,7 +443,9 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         .map_err(said)?;
     let folder = open.store.with_extension("sources");
     let wbpp = open.wbpp.unwrap_or_else(|| kept_from_wbpp(&folder));
-    let (title, stacks) = stacks_of_target(&catalog, open.target, wbpp, &kept_stacks(&folder))?;
+    let (title, mut stacks) = stacks_of_target(&catalog, open.target, wbpp, &kept_stacks(&folder))?;
+    let (comets, comet_set) = comet_stacks_of_target(&catalog, open.target, &stacks)?;
+    stacks.extend(comets);
     // The store may be older than the downloaded stacks: a preparation
     // that was stopped or failed leaves the store of the builds before.
     let prepared = prepared_identities(&folder, &open.store);
@@ -404,7 +465,7 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
     let needs_maps = {
         let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
         let saved = open.document.is_file().then_some(open.document.as_path());
-        picture_document(&title, &roles, saved).map_or(true, |document| {
+        picture_document(&title, &roles, comet_set, saved).map_or(true, |document| {
             psf_studio_core::prepare::subtracts_continuum(&document)
         })
     };
@@ -524,7 +585,8 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
         ),
     );
 
-    prepare_here(&title, &stacks, &folder, open, run).map_err(|error| format!("{error:#}"))?;
+    prepare_here(&title, &stacks, comet_set, &folder, open, run)
+        .map_err(|error| format!("{error:#}"))?;
     // Only now does the store hold these builds.
     keep_prepared_identities(&folder, &stacks)
 }
@@ -536,13 +598,14 @@ pub(super) fn open_target(open: &TargetOpen, run: &Arc<Mutex<Run>>) -> Result<()
 fn prepare_here(
     title: &str,
     stacks: &[ListedStack],
+    comet_set: Option<u32>,
     folder: &Path,
     open: &TargetOpen,
     run: &Arc<Mutex<Run>>,
 ) -> anyhow::Result<()> {
     let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
     let saved = open.document.is_file().then_some(open.document.as_path());
-    let picture = picture_document(title, &roles, saved)?;
+    let picture = picture_document(title, &roles, comet_set, saved)?;
     let prepare_stacks: Vec<PrepareStack> = stacks
         .iter()
         .map(|stack| listed_stack(folder, stack.role, &stack.job, stack.group, &stack.revision))
@@ -599,6 +662,54 @@ mod tests {
                 listed("ha", "HA", 'b', "h1"),
             ] },
         ] })
+    }
+
+    /// A target's stacks made on its comet open as one more set after the
+    /// stacks made on the stars, each channel's next numbered input, in
+    /// the order of the channels' first stacks.
+    #[test]
+    fn a_target_s_comet_stacks_open_as_the_last_set() {
+        let mut with_comet = catalog();
+        let comet = |role: &str, filter: &str, job: char| {
+            let mut stack = listed(role, filter, job, "c1");
+            stack["name"] = json!("C/2025 A6 (Lemmon)");
+            stack["stacked"] =
+                json!({"nucleus": [10.0, 20.0], "path": [[9.0, 19.0], [11.0, 21.0]]});
+            stack
+        };
+        // Two red comet stacks: one from other frames, with another
+        // reference frame, and one from the red stack's frames.
+        let mut elsewhere = comet("red", "R", 'd');
+        elsewhere["reference_image_id"] = json!(52);
+        with_comet["targets"][1]["comet_candidates"] =
+            json!([comet("ha", "HA", 'e'), elsewhere, comet("red", "R", 'f')]);
+        let (_, stacks) = stacks_of_target(&with_comet, 7, false, &[]).unwrap();
+        let (comets, set) = comet_stacks_of_target(&with_comet, 7, &stacks).unwrap();
+        assert_eq!(set, Some(2));
+        let jobs: Vec<char> = comets
+            .iter()
+            .map(|stack| stack.job.chars().next().unwrap())
+            .collect();
+        // Red before H-alpha, as the channels' first stacks are; one comet
+        // stack of a channel, the one with the red stack's reference.
+        assert_eq!(jobs, ['f', 'e']);
+        // A target without comet stacks has none.
+        assert_eq!(
+            comet_stacks_of_target(&catalog(), 7, &stacks).unwrap(),
+            (Vec::new(), None)
+        );
+        // Channels with unequal numbers of stacks cannot share a number,
+        // so the picture opens without its comet.
+        let mut twice = with_comet.clone();
+        twice["targets"][1]["source_candidates"]
+            .as_array_mut()
+            .unwrap()
+            .push(listed("red", "R", 'c', "r9"));
+        let (_, stacks) = stacks_of_target(&twice, 7, false, &[]).unwrap();
+        assert_eq!(
+            comet_stacks_of_target(&twice, 7, &stacks).unwrap(),
+            (Vec::new(), None)
+        );
     }
 
     #[test]

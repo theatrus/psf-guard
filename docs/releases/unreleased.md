@@ -17,7 +17,11 @@
   plugin point at the comet's position each time they slew. Feasibility
   follows the comet night by night, and activation warns when an exposure is
   long enough for the nucleus to streak. See
-  [Follow a comet](../DIRECTOR.md#follow-a-comet).
+  [Follow a comet](../DIRECTOR.md#follow-a-comet). PSF Studio opens a
+  comet target's comet stacks beside its star stacks and starts with the
+  **Comet over its stars** recipe: the comet without its stars, under the
+  star stacks' stars. See
+  [Process a comet](../../studio/README.md#process-a-comet).
 - **Night alerts.** PSF Guard can send a message to ntfy, Discord, Slack or
   a webhook when the newest frames of a target all fail screening, when a
   target reaches its goal, or when a night's frames have been stacked, for

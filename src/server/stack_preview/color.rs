@@ -615,6 +615,12 @@ pub struct StackColorTargetAvailability {
     /// stacked on one: a color build can then join them with the stars.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comet: Option<String>,
+    /// The channel stacks made on the comet, apart from `source_candidates`:
+    /// a stack of trailed stars cannot be registered on its stars, so a
+    /// reader that does not know them must not take them as stacks of their
+    /// own. PSF Studio places each by its channel's star stack.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comet_candidates: Vec<comet::ColorCometStack>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -6336,6 +6342,7 @@ fn availability(sources: &BTreeMap<i32, TargetSources>) -> Vec<StackColorTargetA
                 lrgb_available,
                 narrowband_palettes,
                 comet: target.comets.first().map(|comet| comet.name.clone()),
+                comet_candidates: target.comets.clone(),
             }
         })
         .collect()
@@ -9442,6 +9449,73 @@ mod tests {
         assert_eq!(available.len(), 1);
         assert_eq!(available[0].ambiguous_roles, [StackColorRole::Ha]);
         assert!(available[0].narrowband_palettes.is_empty());
+    }
+
+    /// PSF Studio opens a comet target's comet stacks as their own set, so
+    /// the catalog lists them apart from the star stacks: a comet stack
+    /// never makes its channel ambiguous. A comet stack that has not
+    /// recorded where the comet lies is left out.
+    #[test]
+    fn comet_stacks_are_listed_apart_from_the_star_stacks() {
+        let cache = tempfile::tempdir().unwrap();
+        let comet = |filter: &str, index: usize, stacked: bool| {
+            let mut group = source_group(filter, index);
+            group.group.comet = Some(super::super::StackGroupComet {
+                name: "C/2025 A6 (Lemmon)".into(),
+                reference_nucleus: Some((50.0, 40.0)),
+                pixels_per_hour: Some((3.0, -1.0)),
+                from_site: true,
+                median_nucleus_offset: None,
+                measured_frames: 0,
+                stacked: stacked.then_some(crate::comet::StackedComet {
+                    nucleus: (50.0, 40.0),
+                    path: [(48.0, 41.0), (52.0, 39.0)],
+                    motion: None,
+                }),
+            });
+            group
+        };
+        let groups = vec![
+            source_group("R", 0),
+            source_group("G", 1),
+            source_group("B", 2),
+            comet("R", 3, true),
+            comet("G", 4, true),
+            comet("B", 5, false),
+        ];
+        for group in &groups {
+            let path = super::super::fits_path(cache.path(), &group.job_id, group.group.index);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"fixture").unwrap();
+        }
+        let latest = LatestStackPreviews {
+            schema_version: 1,
+            database_id: "db".into(),
+            project_id: 1,
+            updated_unix_seconds: 1,
+            groups,
+        };
+        let available = availability(&collect_sources(cache.path(), &latest));
+        assert_eq!(available.len(), 1);
+        let target = &available[0];
+        assert!(target.ambiguous_roles.is_empty());
+        assert!(target.rgb_available);
+        let mut stars = target
+            .source_candidates
+            .iter()
+            .map(|source| source.group_index)
+            .collect::<Vec<_>>();
+        stars.sort();
+        assert_eq!(stars, [0, 1, 2]);
+        assert_eq!(target.comet.as_deref(), Some("C/2025 A6 (Lemmon)"));
+        assert_eq!(
+            target
+                .comet_candidates
+                .iter()
+                .map(|comet| comet.source.group_index)
+                .collect::<Vec<_>>(),
+            [3, 4]
+        );
     }
 
     /// Compose the local four-panel integrations on a smaller grid. Native

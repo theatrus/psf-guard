@@ -1076,6 +1076,10 @@ A comet picture runs no deconvolution or RC-Astro tools on each channel,
 because it removes each channel's stars itself. Use RC-Astro on the color
 channels together instead.
 
+To process the comet further, open the target in PSF Studio. It opens both
+stacks of each channel and starts with the **Comet over its stars**
+recipe; see [Process a comet](../studio/README.md#process-a-comet).
+
 ## Stacks made by WBPP
 
 **Stack in WBPP**, beside **Build stacks**, runs PixInsight's WBPP on the

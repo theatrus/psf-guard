@@ -677,6 +677,9 @@ pub struct StackedTarget {
     pub target_name: String,
     #[serde(default)]
     pub source_candidates: Vec<ChannelStack>,
+    /// The target's stacks made on a comet, which the server lists apart.
+    #[serde(default)]
+    pub comet_candidates: Vec<ChannelStack>,
 }
 
 impl Client {

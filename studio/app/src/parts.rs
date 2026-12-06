@@ -11,8 +11,7 @@ use super::panes::{swatch, CONTROL};
 use super::Studio;
 use crate::studio_model::InputName;
 use crate::studio_model::{
-    channel_label, palettes_for, recipes_for, stars_channel, BlendMode, Document, LayerRecord,
-    PartKind, Row,
+    channel_label, palettes_for, stars_channel, BlendMode, Document, LayerRecord, PartKind, Row,
 };
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use std::collections::BTreeMap;
@@ -324,7 +323,9 @@ impl Studio {
     /// stack. The open menu's choices are listed under its row.
     pub(super) fn parts_bar(&self, heading: String, cx: &mut Context<Self>) -> gpui::Div {
         let inputs = self.inputs();
-        let recipes = recipes_for(&inputs)
+        let recipes = self
+            .document
+            .recipes_for(&inputs)
             .into_iter()
             .enumerate()
             .map(|(index, recipe)| {
@@ -335,7 +336,7 @@ impl Studio {
             .collect();
         let kinds = PartKind::ALL
             .into_iter()
-            .filter(|kind| kind.fits(&inputs))
+            .filter(|kind| self.document.part_fits(*kind, &inputs))
             .enumerate()
             .map(|(index, kind)| {
                 Self::pick(kind.label(), ("add-part", index), false, cx, move |this| {

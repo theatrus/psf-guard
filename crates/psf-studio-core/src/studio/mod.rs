@@ -123,7 +123,7 @@ pub use place::{
     input_steps, nesting_group, panes, tree_rows, InputStep, Place, Row, Split, StretchShown,
     TreeFolds, TreeRow, TreeSection,
 };
-pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, RECIPES};
+pub use recipe::{recipes_for, starting_recipe, PartKind, Recipe, Route, COMET_RECIPE, RECIPES};
 pub use row_text::{
     clipped_to, counted, group_applies_to, input_step_applies_to, layer_words, mask_words,
     stack_words,

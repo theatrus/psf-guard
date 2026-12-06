@@ -11,9 +11,7 @@
 
 use super::panes::{swatch, CONTROL, PANE, QUIET, SELECTED, TEXT};
 use super::Studio;
-use crate::studio_model::{
-    channel_label, color_word, recipes_for, LayerRecord, LayerSource, PartKind, Row,
-};
+use crate::studio_model::{channel_label, color_word, LayerRecord, LayerSource, PartKind, Row};
 use gpui::{div, prelude::*, px, rgb, AnyElement, Context, SharedString};
 use psf_studio_core::osc::OscMode;
 use psf_studio_core::prepare::{osc_origins, OscOrigin};
@@ -258,7 +256,9 @@ impl Studio {
     pub(super) fn setup_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let inputs = self.inputs();
         let recipe_now = self.document.recipe.clone();
-        let recipes: Vec<AnyElement> = recipes_for(&inputs)
+        let recipes: Vec<AnyElement> = self
+            .document
+            .recipes_for(&inputs)
             .into_iter()
             .enumerate()
             .map(|(index, recipe)| {
@@ -320,7 +320,7 @@ impl Studio {
             .collect();
         let kinds = PartKind::ALL
             .into_iter()
-            .filter(|kind| kind.fits(&inputs))
+            .filter(|kind| self.document.part_fits(*kind, &inputs))
             .enumerate()
             .map(|(index, kind)| {
                 Self::pick(

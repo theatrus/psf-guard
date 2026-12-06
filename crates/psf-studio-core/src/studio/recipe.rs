@@ -48,18 +48,22 @@ pub enum PartKind {
     ColorStars,
     /// Narrowband inputs screened over a color picture, each in its hue.
     Lines,
+    /// Red, green and blue of the set of stacks made on a comet
+    /// ([`Document::comet_set`]), without their stars.
+    Comet,
     /// A group with nothing in it.
     Empty,
 }
 
 impl PartKind {
-    pub const ALL: [PartKind; 7] = [
+    pub const ALL: [PartKind; 8] = [
         PartKind::Nebula,
         PartKind::Color,
         PartKind::Luminance,
         PartKind::Stars,
         PartKind::ColorStars,
         PartKind::Lines,
+        PartKind::Comet,
         PartKind::Empty,
     ];
 
@@ -72,6 +76,7 @@ impl PartKind {
             PartKind::Stars => "Stars",
             PartKind::ColorStars => "RGB stars",
             PartKind::Lines => "Emission lines",
+            PartKind::Comet => "Comet",
             PartKind::Empty => "Empty part",
         }
     }
@@ -89,11 +94,16 @@ impl PartKind {
                 "The stars of red, green and blue, in their colors, over the picture."
             }
             PartKind::Lines => "Narrowband inputs added over a color picture, each in its own hue.",
+            PartKind::Comet => {
+                "Red, green and blue stacked on the comet, without their stars."
+            }
             PartKind::Empty => "A group to fill by hand.",
         }
     }
 
-    /// Whether the document's inputs can fill the part.
+    /// Whether the document's inputs can fill the part. The Comet part
+    /// also needs the document to have a set made on a comet: see
+    /// [`Document::part_fits`].
     pub fn fits(self, inputs: &[String]) -> bool {
         let has = |name: &str| inputs.iter().any(|input| input == name);
         match self {
@@ -102,6 +112,7 @@ impl PartKind {
             PartKind::Luminance => has(LUMINANCE),
             PartKind::Stars => !inputs.is_empty(),
             PartKind::Lines => !narrowband(inputs).is_empty(),
+            PartKind::Comet => false,
             PartKind::Empty => true,
         }
     }
@@ -169,6 +180,15 @@ pub const RECIPES: [Recipe; 8] = [
     },
 ];
 
+/// The recipe of a comet picture: the comet without its stars, and the
+/// stars of the stacks made on the stars over it, each with a stretch of
+/// its own.
+pub const COMET_RECIPE: Recipe = Recipe {
+    name: "Comet over its stars",
+    help: "Red, green and blue stacked on the comet, without their stars, with the stars of the stacks made on the stars over them.",
+    parts: &[PartKind::Comet, PartKind::ColorStars],
+};
+
 impl Recipe {
     /// Whether the document's inputs can fill every part.
     pub fn fits(&self, inputs: &[String]) -> bool {
@@ -221,6 +241,79 @@ pub struct Route {
 }
 
 impl Document {
+    /// The inputs of the set of stacks made on a comet that show its red,
+    /// green and blue, such as `red.2`, when the document has the set and
+    /// `inputs` has all three.
+    pub fn comet_inputs(&self, inputs: &[String]) -> Option<BTreeMap<String, String>> {
+        let set = self.comet_set?;
+        COLOR
+            .iter()
+            .map(|name| {
+                let input = super::numbered(name, set);
+                inputs.contains(&input).then(|| (name.to_string(), input))
+            })
+            .collect()
+    }
+
+    /// Whether `inputs`, this document's, can fill a part of `kind`.
+    pub fn part_fits(&self, kind: PartKind, inputs: &[String]) -> bool {
+        match kind {
+            PartKind::Comet => self.comet_inputs(inputs).is_some(),
+            _ => kind.fits(inputs),
+        }
+    }
+
+    /// Whether `inputs`, this document's, can fill every part of `recipe`.
+    pub fn recipe_fits(&self, recipe: &Recipe, inputs: &[String]) -> bool {
+        recipe
+            .parts
+            .iter()
+            .all(|kind| self.part_fits(*kind, inputs))
+    }
+
+    /// The recipes this document's `inputs` can fill, as [`recipes_for`]
+    /// gives them, with the comet recipe first for a comet picture.
+    pub fn recipes_for(&self, inputs: &[String]) -> Vec<&'static Recipe> {
+        let mut offered = recipes_for(inputs);
+        if self.recipe_fits(&COMET_RECIPE, inputs) {
+            offered.insert(0, &COMET_RECIPE);
+        }
+        offered
+    }
+
+    /// Makes the picture a comet's: set `set` of its stacks was made on
+    /// the comet. Preparing the store then places the set by the first
+    /// set's stacks, made on the stars from the same frames. A new picture
+    /// starts from [`COMET_RECIPE`]; `start` says whether this is one.
+    /// Returns whether anything changed.
+    pub fn follow_comet(&mut self, set: u32, start: bool) -> bool {
+        if set < 2 || self.comet_set == Some(set) {
+            return false;
+        }
+        self.comet_set = Some(set);
+        let inputs = self.channels();
+        if start && self.recipe_fits(&COMET_RECIPE, &inputs) {
+            self.use_recipe(&COMET_RECIPE, &inputs);
+        }
+        true
+    }
+
+    /// Adds a Star removal step for the color group `band`, with
+    /// StarXTerminator, unless the document has one for it.
+    fn add_star_removal(&mut self, band: &str) {
+        let has = self.stage(StageKind::Linear).steps.iter().any(|step| {
+            step.kind.name() == flow_operations::STAR_REMOVAL && step.band.as_deref() == Some(band)
+        });
+        if has {
+            return;
+        }
+        let step = super::flow::tool_step(serde_json::json!({ "provider": "sxt" })).for_band(band);
+        let at = super::flow::new_tool_step_index(self, band, flow_operations::STAR_REMOVAL);
+        // A step the stage refuses leaves the stars in; the comet part
+        // shows them until a person adds a star removal.
+        let _ = self.insert_step(StageKind::Linear, at, step);
+    }
+
     /// The groups, bottom first. Each is a part of the picture.
     pub fn parts(&self) -> Vec<&LayerRecord> {
         self.layers()
@@ -335,7 +428,7 @@ impl Document {
     /// person sets its opacity or blend to mix it with what is beneath;
     /// Stars and Emission lines are screened, and Luminance sets lightness.
     pub fn add_part(&mut self, kind: PartKind, inputs: &[String]) -> Option<Uuid> {
-        if !kind.fits(inputs) {
+        if !self.part_fits(kind, inputs) {
             return None;
         }
         let group = match kind {
@@ -407,6 +500,18 @@ impl Document {
                 }
                 group
             }
+            PartKind::Comet => {
+                let comet = self.comet_inputs(inputs)?;
+                let set = self.comet_set?;
+                // The comet's stars are trails: both sets lose their
+                // stars, and the stars of the set made on the stars go
+                // over the comet.
+                self.add_star_removal(&super::numbered("rgb", set));
+                self.add_star_removal("rgb");
+                let group = self.add_group(kind.label(), BlendMode::Normal);
+                self.apply_palette_in(Some(group), rgb(), &comet);
+                group
+            }
             PartKind::Empty => self.add_group("Part", BlendMode::Normal),
         };
         Some(group)
@@ -440,7 +545,7 @@ impl Document {
     /// parts. Returns whether the inputs can fill the recipe; when they
     /// cannot, nothing changes.
     pub fn use_recipe(&mut self, recipe: &Recipe, inputs: &[String]) -> bool {
-        if !recipe.fits(inputs) {
+        if !self.recipe_fits(recipe, inputs) {
             return false;
         }
         let gone: Vec<Uuid> = self

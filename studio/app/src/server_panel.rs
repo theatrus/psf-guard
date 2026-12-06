@@ -2070,6 +2070,7 @@ mod tests {
             target_id: id,
             target_name: name.to_string(),
             source_candidates: vec![Default::default(); stacks],
+            comet_candidates: Vec::new(),
         };
         let listed = with_what_else_has_stacks(
             vec![target(4, "Panel 1"), target(5, "Panel 2")],

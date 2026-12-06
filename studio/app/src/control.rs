@@ -1091,7 +1091,7 @@ impl Studio {
             }
             "use_recipe" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                match crate::studio_model::recipes_for(&self.inputs())
+                match self.document.recipes_for(&self.inputs())
                     .into_iter()
                     .find(|recipe| recipe.name == name)
                 {
@@ -1102,7 +1102,7 @@ impl Studio {
                     }
                     None => Err(format!(
                         "no recipe `{name}` fits these inputs; these do: {:?}",
-                        crate::studio_model::recipes_for(&self.inputs())
+                        self.document.recipes_for(&self.inputs())
                             .iter()
                             .map(|recipe| recipe.name)
                             .collect::<Vec<_>>()
@@ -1114,7 +1114,7 @@ impl Studio {
                 let inputs = self.inputs();
                 match crate::studio_model::PartKind::ALL
                     .into_iter()
-                    .find(|kind| kind.label() == name && kind.fits(&inputs))
+                    .find(|kind| kind.label() == name && self.document.part_fits(*kind, &inputs))
                 {
                     Some(kind) => {
                         self.add_part_of(kind);

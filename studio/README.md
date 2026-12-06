@@ -217,6 +217,25 @@ card in PSF Guard.
 [One-shot-color processing](../docs/design/osc-processing.md) explains the
 split and what its defaults assume.
 
+## Process a comet
+
+Before you start, build the comet target's stacks in PSF Guard: each
+channel needs a stack made on the stars and a stack made on the comet. See
+[Comets](../docs/STACKING_PREVIEWS.md#comets).
+
+1. In PSF Studio, click **PSF Guard**, choose the server, the project and
+   the comet target, and open it.
+2. PSF Studio opens the comet stacks as one more numbered set after the
+   star stacks, such as `red.2`, `green.2` and `blue.2`, and places them so
+   the comet lines up with the star stacks.
+3. A new picture starts with the **Comet over its stars** recipe: the
+   comet's red, green and blue with their stars removed, under the stars
+   of the star stacks. The recipe needs StarXTerminator.
+
+Choose another recipe in **Setup** to process the star stacks alone. A
+picture opened from files has no comet set; open the comet target from
+the server instead.
+
 ## Read the tree
 
 The left pane lists everything the picture is made of. Read it from the

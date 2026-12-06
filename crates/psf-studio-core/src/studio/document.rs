@@ -901,6 +901,12 @@ pub struct Document {
     /// The recipe the layers were made from last, by its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe: Option<String>,
+    /// The number of the set of stacks made on a comet, when the picture
+    /// has one: its inputs are numbered with it, such as `red.2`. The
+    /// set is placed by the first set's stacks, made on the stars from the
+    /// same frames, and the comet recipe shows it under their stars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comet_set: Option<u32>,
     /// What part of the image the picture keeps.
     #[serde(default, skip_serializing_if = "CropRecord::is_automatic")]
     pub crop: CropRecord,
@@ -1035,6 +1041,7 @@ impl Document {
             masks: Vec::new(),
             palette: None,
             recipe: None,
+            comet_set: None,
             crop: CropRecord::Automatic,
             headroom: None,
             hdr_knee: None,

@@ -231,6 +231,12 @@ fn every_kind_of_part_is_made_from_inputs_that_fit_it() {
     let inputs = names(&["red", "green", "blue", "luminance", "ha", "oiii"]);
     for kind in PartKind::ALL {
         let mut document = document(&["red", "green", "blue", "luminance", "ha", "oiii"]);
+        if kind == PartKind::Comet {
+            // The comet part needs a set of stacks made on a comet: see
+            // `a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set`.
+            assert!(document.add_part(kind, &inputs).is_none());
+            continue;
+        }
         let layers = document.layers().len();
         let part = document.add_part(kind, &inputs).unwrap();
         assert_eq!(document.layers().last().unwrap().id, part, "{kind:?}");
@@ -496,4 +502,66 @@ fn color_with_narrowband_lines_starts_as_narrowband_with_rgb_stars() {
         starts(&["luminance", "red", "green", "blue", "sii", "ha", "oiii"]),
         both
     );
+}
+
+/// A comet picture shows red, green and blue of the set made on the comet
+/// without their stars, with the stars of the first set, made on the
+/// stars, over them. Both sets lose their stars to a star removal.
+#[test]
+fn a_comet_picture_shows_the_comet_under_the_stars_of_the_first_set() {
+    let mut document = document(&["red", "green", "blue"]);
+    for name in ["red.2", "green.2", "blue.2"] {
+        assert!(document.add_numbered_input(name), "{name}");
+    }
+    let inputs = document.channels();
+    // Not yet a comet picture: no comet recipe or part.
+    assert!(!document
+        .recipes_for(&inputs)
+        .iter()
+        .any(|recipe| recipe.name == COMET_RECIPE.name));
+    assert!(document.add_part(PartKind::Comet, &inputs).is_none());
+    let before = document.clone();
+
+    assert!(document.follow_comet(2, true));
+    assert_eq!(document.comet_set, Some(2));
+    assert_eq!(document.recipes_for(&inputs)[0].name, COMET_RECIPE.name);
+    assert_eq!(document.recipe.as_deref(), Some(COMET_RECIPE.name));
+    let mut made = parts(&document);
+    for (_, shown) in &mut made {
+        shown.sort();
+    }
+    assert_eq!(
+        made,
+        [
+            ("Comet".to_string(), names(&["blue.2", "green.2", "red.2"])),
+            (
+                "RGB stars".to_string(),
+                names(&["blue@stars", "green@stars", "red@stars"])
+            ),
+        ]
+    );
+    let removals: Vec<&str> = document
+        .stage(StageKind::Linear)
+        .steps
+        .iter()
+        .filter(|step| step.kind.name() == flow_operations::STAR_REMOVAL)
+        .filter_map(|step| step.band.as_deref())
+        .collect();
+    assert!(
+        removals.contains(&"rgb") && removals.contains(&"rgb.2"),
+        "{removals:?}"
+    );
+    // The same set again changes nothing, and the picture keeps it saved.
+    assert!(!document.follow_comet(2, true));
+    let read = Document::from_json(&document.to_json()).unwrap();
+    assert_eq!(read.comet_set, Some(2));
+
+    // A saved picture learns which set is the comet's and keeps its layers.
+    let mut saved = before;
+    assert!(saved.follow_comet(2, false));
+    assert_eq!(saved.comet_set, Some(2));
+    assert_eq!(saved.recipe, None);
+    assert!(!parts(&saved).iter().any(|(name, _)| name == "Comet"));
+    assert!(saved.use_recipe(&COMET_RECIPE, &inputs));
+    assert_eq!(parts(&saved).len(), 2);
 }

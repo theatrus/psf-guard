@@ -243,6 +243,7 @@ impl Server {
                 reference_image_id: card.group.reference_image_id,
                 width: Some(WIDTH),
                 height: Some(HEIGHT),
+                comet: false,
             })
             .collect()
     }

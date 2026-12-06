@@ -159,7 +159,7 @@ pub(super) fn prepare_from_sources(
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let picture = picture_document(&title, &roles, Some(document)).map_err(said)?;
+    let picture = picture_document(&title, &roles, None, Some(document)).map_err(said)?;
     // A picture opened while the star catalog was missing, or from a
     // server that had no solve of its reference frame, has no plate solve
     // of its first stack. It is solved now, so this run calibrates the

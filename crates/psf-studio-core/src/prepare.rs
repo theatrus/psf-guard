@@ -174,6 +174,7 @@ where
     } = prepare_set(
         &first.stacks,
         None,
+        &[],
         &document.for_stack_set(1, &first.own),
         tools,
         folder,
@@ -192,12 +193,29 @@ where
             set.own.join(", ")
         ));
         // A set whose first stack is the first set's is on its grid as
-        // it is.
-        let grid =
-            (!std::ptr::eq(set.stacks[0], first.stacks[0])).then(|| first.stacks[0].path.as_path());
+        // it is. The set made on a comet is placed by the first set's
+        // stacks, its twins, so it always takes the grid.
+        let comet = document.comet_set == Some(set.number);
+        let grid = (comet || !std::ptr::eq(set.stacks[0], first.stacks[0]))
+            .then(|| first.stacks[0].path.as_path());
+        let twins: Vec<Option<&Path>> = if comet {
+            set.stacks
+                .iter()
+                .map(|stack| {
+                    first
+                        .stacks
+                        .iter()
+                        .find(|twin| twin.role == stack.role && !std::ptr::eq(**twin, *stack))
+                        .map(|twin| twin.path.as_path())
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let more = prepare_set(
             &set.stacks,
             grid,
+            &twins,
             &document.for_stack_set(set.number, &set.own),
             tools,
             folder,
@@ -249,6 +267,7 @@ where
     // store's stretched planes.
     let key = key_before_calibration(
         stacks,
+        document.comet_set,
         &programs,
         continuum.as_ref().map(|continuum| {
             (
@@ -464,6 +483,7 @@ struct SetPrepared {
 fn prepare_set<R: LinearTools>(
     stacks: &[&PrepareStack],
     grid: Option<&Path>,
+    comet_twins: &[Option<&Path>],
     document: &Document,
     tools: Option<&R>,
     folder: &Path,
@@ -530,6 +550,7 @@ where
     let mut prepared = RegisteredChannels::prepare_on(
         &inputs,
         grid,
+        comet_twins,
         Some(&program),
         continuum.as_ref(),
         &seiza_stacking::GpuOptions::cpu(),
@@ -719,14 +740,20 @@ pub fn step_masks(document: &Document) -> BTreeMap<uuid::Uuid, crate::channels::
 /// continuum subtraction with the stacks that have a clipping map.
 fn key_before_calibration(
     stacks: &[PrepareStack],
+    comet_set: Option<u32>,
     programs: &serde_json::Map<String, serde_json::Value>,
     continuum: Option<(&EmissionProcessing, Vec<StackColorRole>)>,
 ) -> Result<String> {
-    let key = stacks
+    let mut key = stacks
         .iter()
         .map(|stack| stack.key.as_str())
         .collect::<Vec<_>>()
         .join("|");
+    // The set made on a comet is placed by its twins, not registered on
+    // its stars. A picture without one keeps the key it had.
+    if let Some(set) = comet_set {
+        key.push_str(&format!("|comet-set:{set}"));
+    }
     let key = format!(
         "{key}|steps:{}",
         short_digest(&serde_json::to_string(programs)?)
@@ -1038,6 +1065,7 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
         .collect();
     let key = key_before_calibration(
         stacks,
+        document.comet_set,
         &input_programs(&ran),
         emission.as_ref().map(|config| (config, clipping)),
     )?;
@@ -1697,13 +1725,23 @@ const SETUP_NAMES: [&str; 2] = ["PSF Guard default color", "Default"];
 /// a new one for `roles` ([`new_document`]). A saved document named after
 /// the setup it started from, as they were before, takes the picture's
 /// title, and is saved with it.
+///
+/// `comet_set` is the number of the set of the picture's stacks made on a
+/// comet, when it has one ([`Document::follow_comet`]). A new picture then
+/// starts from the comet recipe; a saved one keeps its layers, and a person
+/// can choose the recipe.
 pub fn picture_document(
     title: &str,
     roles: &[StackColorRole],
+    comet_set: Option<u32>,
     saved: Option<&Path>,
 ) -> Result<Document> {
     let Some(path) = saved else {
-        return new_document(title, roles);
+        let mut document = new_document(title, roles)?;
+        if let Some(set) = comet_set {
+            document.follow_comet(set, true);
+        }
+        return Ok(document);
     };
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -1716,6 +1754,9 @@ pub fn picture_document(
     // A further stack of a channel the picture did not have when the
     // document was saved becomes an input of it.
     changed |= add_numbered_inputs(&mut document, roles);
+    if let Some(set) = comet_set {
+        changed |= document.follow_comet(set, false);
+    }
     if changed {
         write_atomically(path, document.to_json())?;
     }
@@ -2428,7 +2469,7 @@ mod tests {
         let stack = StackFile::new(role, &file).unwrap();
         let header = seiza_image_io::read_header(&stack.path).unwrap();
         assert_eq!(picture_title(&header.cards, &stack.path), "M 42");
-        let document = picture_document("M 42", &[role], None).unwrap();
+        let document = picture_document("M 42", &[role], None, None).unwrap();
         let output = folder.path().join("picture.pgtiles");
         let lines = std::sync::Mutex::new(Vec::new());
         prepare_store(Prepare {
@@ -2470,7 +2511,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = write_ha(folder.path());
         let stack = StackFile::new(StackColorRole::Ha, &file).unwrap();
-        let document = picture_document("M 42", &[StackColorRole::Ha], None).unwrap();
+        let document = picture_document("M 42", &[StackColorRole::Ha], None, None).unwrap();
         let output = folder.path().join("picture.pgtiles");
         prepare_store(Prepare {
             stacks: &[stack.stack()],
@@ -2514,6 +2555,13 @@ mod tests {
         let mut rebuilt = stack.stack();
         rebuilt.key.push_str(":rebuilt");
         assert_ne!(planned_key(&[rebuilt], &document, false).unwrap(), planned);
+        // So does a set made on a comet, which is placed another way.
+        let mut comet = document.clone();
+        comet.comet_set = Some(2);
+        assert_ne!(
+            planned_key(&[stack.stack()], &comet, false).unwrap(),
+            planned
+        );
         // Calibration through filters is another store; calibration as by
         // default adds nothing.
         let calibration = |document: &Document| {
@@ -2531,6 +2579,7 @@ mod tests {
                 StackColorRole::Green,
                 StackColorRole::Blue,
             ],
+            None,
             None,
         )
         .unwrap();
@@ -3970,7 +4019,7 @@ mod tests {
                 .to_json(),
         )
         .unwrap();
-        let opened = picture_document("M 42", &roles, Some(&saved)).unwrap();
+        let opened = picture_document("M 42", &roles, None, Some(&saved)).unwrap();
         assert_eq!(opened.channels(), ["ha", "ha.2"]);
         let reread = Document::from_json(&std::fs::read_to_string(&saved).unwrap()).unwrap();
         assert_eq!(reread.channels(), ["ha", "ha.2"]);
@@ -4179,7 +4228,7 @@ mod tests {
     /// blue together.
     fn prepare_files(folder: &Path, stacks: &[StackFile]) -> (serde_json::Value, bool) {
         let roles: Vec<StackColorRole> = stacks.iter().map(|stack| stack.role).collect();
-        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let document = picture_document("NGC 2238", &roles, None, None).unwrap();
         let output = folder.join("picture.pgtiles");
         let prepare_stacks: Vec<PrepareStack> = stacks.iter().map(StackFile::stack).collect();
         let had_rgb = std::sync::atomic::AtomicBool::new(false);
@@ -4301,7 +4350,7 @@ mod tests {
         assert!(!had_rgb);
         assert!(record["program"]["ha"].is_array(), "{record}");
         assert!(record["program"]["oiii"].is_array(), "{record}");
-        let document = picture_document("NGC 2238", &roles, None).unwrap();
+        let document = picture_document("NGC 2238", &roles, None, None).unwrap();
         let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
             .iter()
             .map(|recipe| recipe.name)
@@ -4403,7 +4452,7 @@ mod tests {
         let (record, had_rgb) = prepare_files(folder.path(), &planes);
         assert!(had_rgb);
         assert_eq!(record["calibration"]["status"], "skipped", "{record}");
-        let document = picture_document("M 45", &roles, None).unwrap();
+        let document = picture_document("M 45", &roles, None, None).unwrap();
         let recipes: Vec<&str> = crate::studio::recipes_for(&document.channels())
             .iter()
             .map(|recipe| recipe.name)

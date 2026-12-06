@@ -12,7 +12,6 @@ use super::controls::{
 };
 use super::flow_operations as op;
 use super::palette::{layer_name, palettes_for};
-use super::recipe::recipes_for;
 use super::step_defaults::starting_settings;
 use super::InputName;
 use super::{
@@ -423,7 +422,7 @@ impl Document {
             }
             EditCommand::ChooseRecipe { name } => {
                 let inputs = self.inputs();
-                let fitting = recipes_for(&inputs);
+                let fitting = self.recipes_for(&inputs);
                 let Some(recipe) = fitting.iter().find(|recipe| recipe.name == name) else {
                     let names: Vec<&str> = fitting.iter().map(|recipe| recipe.name).collect();
                     return Err(refused(format!(
