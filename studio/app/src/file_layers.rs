@@ -45,7 +45,7 @@ pub(super) enum Then {
     /// Nothing more.
     Nothing,
     /// The file was written for an editor: the line under Export says the
-    /// layer is added, and with `launch` the file opens in its default app.
+    /// layer is added, and with `launch` the file opens in the editor.
     ForEditor { launch: bool },
 }
 
@@ -92,7 +92,7 @@ struct Restoring {
     layer: Uuid,
     /// The file being written, which the layer then follows.
     path: PathBuf,
-    /// Whether the file opens in its default app once it is written.
+    /// Whether the file opens in the editor once it is written.
     launch: bool,
     done: Done<()>,
 }
@@ -555,9 +555,7 @@ impl Studio {
                 "{name} is written and its layer is added. When you save the file in another app, the layer shows the edit."
             )),
             Then::ForEditor { launch: true } => match self.launch_editor(&adding.path) {
-                Ok(()) => self.tell_export(&format!(
-                    "Opened {name} in its default app. When you save the file there, its layer shows the edit."
-                )),
+                Ok(()) => self.tell_export(&self.opened_in_editor(&name)),
                 Err(reason) => self.tell_export(&format!(
                     "{name} is written and its layer is added, but {reason}"
                 )),
@@ -714,7 +712,7 @@ impl Studio {
     /// Writes the picture's copy of the file the layer `layer` shows to
     /// `path`, on a thread of its own, for an editor. Once the file is
     /// written the layer follows it, and with `launch` the file opens in
-    /// its default app. Returns why nothing started, if nothing did.
+    /// the editor. Returns why nothing started, if nothing did.
     pub(super) fn restore_layer_file(
         &mut self,
         layer: Uuid,
@@ -747,7 +745,7 @@ impl Studio {
     }
 
     /// Takes in a layer's file that was written for an editor: the layer
-    /// follows the file, and the file opens in its default app when that
+    /// follows the file, and the file opens in the editor when that
     /// was asked for.
     fn take_restored(&mut self, picture: &PictureId) {
         let done = self
@@ -799,9 +797,7 @@ impl Studio {
             return;
         }
         match self.launch_editor(&restoring.path) {
-            Ok(()) => self.say(&format!(
-                "Opened {name} in its default app. When you save the file there, its layer shows the edit."
-            )),
+            Ok(()) => self.say(&self.opened_in_editor(&name)),
             Err(reason) => self.say(&format!("{name} is written, but {reason}")),
         }
     }

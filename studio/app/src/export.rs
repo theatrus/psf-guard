@@ -22,13 +22,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// An export made for an external editor: a 16-bit TIFF of the whole
-/// frame, which a new layer on top of every layer then shows.
+/// An export made for an external editor: the whole frame, in the format
+/// chosen in Settings, which a new layer on top of every layer then shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ForEditor {
-    /// Whether the file opens in its default app once its layer is added.
-    /// A test that writes the file itself asks for no app.
+    /// Whether the file opens in the editor once its layer is added. A
+    /// test that writes the file itself asks for no app.
     pub launch: bool,
+    /// Whether a TIFF holds 32-bit floats. The Export block's TIFF depth
+    /// is for exports only.
+    pub tiff_float: bool,
 }
 
 /// An export under way.
@@ -157,8 +160,9 @@ impl Studio {
     /// Exports the picture at `place` to `path`. What the document does
     /// not stretch at that place is written as its samples are, since the
     /// view stretch is for looking only: an input before its Stretch step
-    /// is linear. With `for_editor`, the file is a 16-bit TIFF of the
-    /// whole frame, and a layer that shows it is added once it is written.
+    /// is linear. With `for_editor`, the file is the whole frame, in the
+    /// format chosen in Settings, and a layer that shows it is added once
+    /// it is written.
     /// Returns why the export did not start, if it did not.
     pub(super) fn start_export_of(
         &mut self,
@@ -182,8 +186,7 @@ impl Studio {
         } else {
             RenderRegion::Crop
         };
-        // An editor reads 16 bits.
-        let tiff_float = self.tiff_float && for_editor.is_none();
+        let tiff_float = for_editor.map_or(self.tiff_float, |editor| editor.tiff_float);
         let jpeg_sdr_only = self.jpeg_sdr_only;
         let display = self.canvas_settings.export_space.space();
         // A file for an editor is not saved to the server's project, so it

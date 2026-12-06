@@ -325,12 +325,21 @@ fn tools() -> Value {
         },
         {
             "name": "studio_open_in_editor",
-            "description": "Exports the final picture as a 16-bit TIFF of the whole frame beside the document and adds a layer on top of every layer that shows the file, as Open in external editor does; with `row` true, what the selected row's pane shows. With `layer`, a file layer's id, there is no export: the answer is the file that layer follows. The file opens in its default app only with `launch` true; without it, write the file yourself and the layer shows the new content. Answers with the file's path. Follow it with studio_wait_idle.",
+            "description": "Exports the final picture of the whole frame beside the document, in the format studio_editor_settings chooses (a 16-bit TIFF unless changed), and adds a layer on top of every layer that shows the file, as Open in external editor does; with `row` true, what the selected row's pane shows. With `layer`, a file layer's id, there is no export: the answer is the file that layer follows. The file opens in the app studio_editor_settings chooses, or its default app, only with `launch` true; without it, write the file yourself and the layer shows the new content. Answers with the file's path. Follow it with studio_wait_idle.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "row": { "type": "boolean" },
                 "layer": { "type": "string" },
                 "launch": { "type": "boolean" }
+            }), &[]),
+        },
+        {
+            "name": "studio_editor_settings",
+            "description": "Settings › External editor, which studio_open_in_editor follows and which Studio keeps for the next start. `format` is the format a picture is written in: tiff-16, tiff-32 (32-bit floats, which keep an HDR picture's values above white), xisf or fits (both 32-bit floats). `app` is the app the file opens in: on macOS the path of an application's .app, elsewhere a program's path; null for the file's default app. Leave both out to read the settings. Answers with `format` and `app`.",
+            "inputSchema": object(json!({
+                "instance": instance,
+                "format": { "type": "string", "enum": ["tiff-16", "tiff-32", "xisf", "fits"] },
+                "app": { "type": ["string", "null"] }
             }), &[]),
         },
         {
@@ -751,6 +760,17 @@ impl Server {
                     "launch": arguments["launch"],
                 }),
             ),
+            "studio_editor_settings" => {
+                let mut params = json!({});
+                if let Some(format) = arguments.get("format") {
+                    params["format"] = format.clone();
+                }
+                // `app` null chooses the default app; left out, it is kept.
+                if let Some(app) = arguments.get("app") {
+                    params["app"] = app.clone();
+                }
+                forward(self.instance(arguments)?, "editor_settings", params)
+            }
             "studio_export_workspace" => forward(
                 self.instance(arguments)?,
                 "export_workspace",

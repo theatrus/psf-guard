@@ -136,11 +136,11 @@ pub struct Junction {
 /// The command that opens `file` in an external editor.
 ///
 /// `editor` is the application to use: on macOS an application's name, such
-/// as "Adobe Photoshop 2026", and elsewhere a program's path. With `None`
-/// the system's default application for the file opens it. The command
-/// returns once the editor has been asked to open the file; Studio does not
-/// wait for the editor to quit.
-pub fn open_in_editor_command(editor: Option<&str>, file: &Path) -> Command {
+/// as "Adobe Photoshop 2026", or the path of its `.app`, and elsewhere a
+/// program's path. With `None` the system's default application for the
+/// file opens it. The command returns once the editor has been asked to
+/// open the file; Studio does not wait for the editor to quit.
+pub fn open_in_editor_command(editor: Option<&std::ffi::OsStr>, file: &Path) -> Command {
     if cfg!(target_os = "macos") {
         let mut command = Command::new("open");
         if let Some(editor) = editor {

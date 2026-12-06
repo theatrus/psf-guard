@@ -543,11 +543,30 @@ shift slightly once.
 1. Select **Final picture**, or any row, and click **Open in external
    editor**. For a row other than Final picture, the button is in the row's
    **Export** section.
-2. Studio writes the picture as a 16-bit TIFF beside its document, adds a
-   layer on top of every layer that shows the file, and opens the file in
-   its default app, such as Photoshop. The file is the whole frame, without
-   the crop.
-3. Edit the file in that app and save it. The layer shows the edit.
+2. Studio writes the picture beside its document, adds a layer on top of
+   every layer that shows the file, and opens the file. The file is the
+   whole frame, without the crop.
+3. Edit the file in that app and save it in the same format. The layer
+   shows the edit.
+
+### Choose the format and the app
+
+Open **Settings** and go to **External editor**:
+
+- **File format** sets how Studio writes the file:
+  - **16-bit TIFF**, the default, opens in almost any editor, such as
+    Photoshop or Affinity Photo. Values brighter than white are clipped.
+  - **32-bit TIFF** keeps every value, for an HDR picture.
+  - **XISF** is PixInsight's own format, as 32-bit floats.
+  - **FITS** opens in most astronomy programs, as 32-bit floats.
+- **Open with** sets the app that opens the file. Click **Choose app…** and
+  select the app, such as PixInsight or Adobe Photoshop. On Windows and
+  Linux, select the program's file. Click **Use default app** to go back to
+  the app your system uses for the file's format.
+
+Studio keeps both settings for the next start. The format applies to the
+next file Studio writes. **Open in external editor** on a file layer opens
+the layer's file in the chosen app and keeps the file's own format.
 
 To go back to Studio's picture, hide or remove the layer. To edit the file
 again, select the layer and click **Open in external editor**. The file
@@ -731,8 +750,8 @@ color around the stroke. Studio measures the match in the background, so a
 long stroke does not stop the window: the heal copies its source as it is
 until the match is measured. A heal of an input copies its source as it is.
 
-**Open in external editor** exports the picture as a 16-bit TIFF, adds a
-layer that shows the file, and opens the file in its default app; see
+**Open in external editor** exports the picture, adds a layer that shows
+the file, and opens the file in the app chosen in Settings; see
 [Edit a picture in another app](#edit-a-picture-in-another-app).
 
 ## Run the native canvas
@@ -845,7 +864,8 @@ returns the rows of Settings, `studio_install` installs one row, and
 that shows an image file. `studio_set_background_reference` gives a
 Background extraction step its reference image, or removes it. `studio_open_in_editor` exports a picture for an
 external editor and adds its layer; it opens no app unless `launch` is
-true, so a test can write the file itself. `studio_export_workspace` and
+true, so a test can write the file itself. `studio_editor_settings` reads
+and sets the editor's file format and app. `studio_export_workspace` and
 `studio_import_workspace` write and open a workspace file. A window it opens runs `psf-studio`
 from beside the server, or `PSF_STUDIO_BIN`. It closes only windows it
 opened. `PSF_STUDIO_CONTROL_DIR` moves the sockets for both programs.

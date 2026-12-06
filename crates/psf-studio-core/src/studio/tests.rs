@@ -749,10 +749,17 @@ fn a_picture_edited_in_another_app_becomes_a_file_layer_on_top() {
 #[test]
 fn the_editor_command_names_the_application_and_the_file() {
     let file = std::path::Path::new("/tmp/linear.tif");
-    let command = open_in_editor_command(Some("Adobe Photoshop 2026"), file);
+    let command = open_in_editor_command(Some("Adobe Photoshop 2026".as_ref()), file);
     let arguments: Vec<_> = command.get_args().collect();
     assert_eq!(command.get_program(), "open");
     assert_eq!(arguments, ["-a", "Adobe Photoshop 2026", "/tmp/linear.tif"]);
+    // An application chosen in Settings is the path of its bundle.
+    let app = "/Applications/PixInsight/PixInsight.app";
+    let command = open_in_editor_command(Some(app.as_ref()), file);
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        ["-a", app, "/tmp/linear.tif"]
+    );
     let command = open_in_editor_command(None, file);
     assert_eq!(command.get_args().collect::<Vec<_>>(), ["/tmp/linear.tif"]);
 }

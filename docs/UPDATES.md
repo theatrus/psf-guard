@@ -159,7 +159,11 @@ same order, through the parser it shares with the server
 version number, so a newer release is a newer Studio. Studio reads the
 notice once a day, on a thread of its own, and keeps the result in
 `update-notice.json` in its settings folder, which every Studio window on
-the computer reads. When the notice is newer than the running Studio, the
+the computer reads. The file also stores a person's choices: whether Studio
+checks, and the release whose button they hid. A window takes the lock on
+`update-notice.json.lock` while it reads, changes and writes the file, so a
+check that ends in one window does not write back a choice another window
+changed meanwhile. When the notice is newer than the running Studio, the
 top bar shows **Update available** and Settings shows the release and how
 to install it: through PSF Guard's update for the Studio inside the desktop
 app, or from the release page for Studio on its own. A failed read is tried

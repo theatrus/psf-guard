@@ -1983,12 +1983,20 @@ Until the file is read, the pane's label lists the layer as not drawn.
 **Open in external editor**, under Final picture and in each row's Export
 section, does three things:
 
-1. It exports the row's picture as a 16-bit TIFF beside the document, as
-   `Iris.edit.tif`. The file is the whole frame, without the crop. A file
-   that is there is never written over: the next export is
-   `Iris.edit-2.tif`.
+1. It exports the row's picture beside the document, as `Iris.edit.tif`.
+   The file is the whole frame, without the crop. A file that is there is
+   never written over: the next export is `Iris.edit-2.tif`.
 2. It adds a file layer on top of every layer that shows the file.
-3. It opens the file in its default app. Studio does not wait on the app.
+3. It opens the file. Studio does not wait on the app.
+
+Settings › External editor chooses the file's format and the app
+(2026-12-05). The format is a 16-bit TIFF (the default), a TIFF of 32-bit
+floats, an XISF or a FITS: each is a format a file layer reads, and each
+holds the working space's values, so the layer shows the saved file as the
+editor left it. PNG and JPEG are left out because they are written in a
+display space. The app is the file's default app unless a person chooses
+one: on macOS an application's `.app`, opened with `open -a`, and
+elsewhere a program run with the file. Both are kept in `canvas.json`.
 
 When the app saves the file, the layer shows the edit. Hiding or removing
 the layer goes back to Studio's picture. **Open in external editor** on the

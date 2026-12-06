@@ -1,6 +1,8 @@
 //! What Studio remembers about its canvas and its window, in `canvas.json`
-//! in its settings folder: the precision the canvas holds samples at, and
-//! the width a person dragged the right pane to.
+//! in its settings folder: the precision the canvas holds samples at, the
+//! widths a person dragged the panes to, the color space of a PNG or JPEG
+//! export, and the format and app of Open in external editor
+//! ([`super::editor`]).
 //!
 //! The canvas holds each input's samples on the GPU as half floats, which
 //! keep about three significant digits. That is finer than a display
@@ -17,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// The canvas's settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct CanvasSettings {
     /// Whether the canvas holds its samples as 32-bit floats.
     #[serde(default)]
@@ -31,6 +33,14 @@ pub(super) struct CanvasSettings {
     /// The color space a PNG or a JPEG is exported in.
     #[serde(default)]
     pub export_space: ExportSpace,
+    /// The format Open in external editor writes a picture in.
+    #[serde(default)]
+    pub editor_format: super::editor::EditorFormat,
+    /// The app Open in external editor opens a file in: on macOS an
+    /// application's `.app`, elsewhere a program. `None` for the file's
+    /// default app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_app: Option<PathBuf>,
 }
 
 /// The color space a PNG or a JPEG is exported in. A TIFF, FITS or XISF
@@ -102,7 +112,7 @@ impl CanvasSettings {
             .unwrap_or_default()
     }
 
-    fn write(self, path: &std::path::Path) -> Result<(), String> {
+    fn write(&self, path: &std::path::Path) -> Result<(), String> {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
         }
@@ -117,13 +127,19 @@ impl CanvasSettings {
 }
 
 impl Studio {
+    /// Writes the settings for the next start. `what` begins the message
+    /// that says they were not saved, such as "The canvas setting".
+    pub(super) fn keep_canvas_settings(&mut self, what: &str) {
+        if let Err(error) = self.canvas_settings.write(&file()) {
+            self.say(&format!("{what} was not saved: {error}"));
+        }
+    }
+
     /// Keeps the two panes' widths for the next start.
     pub(super) fn keep_panel_width(&mut self) {
         self.canvas_settings.panel_width = Some(self.panel_width);
         self.canvas_settings.tree_width = Some(self.tree_width);
-        if let Err(error) = self.canvas_settings.write(&file()) {
-            self.say(&format!("The pane's width was not saved: {error}"));
-        }
+        self.keep_canvas_settings("The pane's width");
     }
 
     /// The right edge of the left pane: a drag of it sets that pane's
@@ -187,17 +203,13 @@ impl Studio {
         // What was sampled at the other precision is sampled again.
         self.source_generation += 1;
         self.refresh_canvas();
-        if let Err(error) = self.canvas_settings.write(&file()) {
-            self.say(&format!("The canvas setting was not saved: {error}"));
-        }
+        self.keep_canvas_settings("The canvas setting");
     }
 
     /// Keeps the color space PNGs and JPEGs are exported in.
     pub(super) fn choose_export_space(&mut self, space: ExportSpace) {
         self.canvas_settings.export_space = space;
-        if let Err(error) = self.canvas_settings.write(&file()) {
-            self.say(&format!("The export setting was not saved: {error}"));
-        }
+        self.keep_canvas_settings("The export setting");
     }
 
     /// The Settings page's Export block: the color space of a PNG or a
@@ -289,9 +301,17 @@ mod tests {
             panel_width: Some(412.0),
             tree_width: Some(360.0),
             export_space: ExportSpace::Rec2020,
+            editor_format: super::super::editor::EditorFormat::Xisf,
+            editor_app: Some(PathBuf::from("/Applications/PixInsight/PixInsight.app")),
         };
         chosen.write(&path).unwrap();
         assert_eq!(CanvasSettings::read(&path), chosen);
+        // Settings kept before the external editor's choices write a
+        // 16-bit TIFF and open it in its default app.
+        std::fs::write(&path, r#"{"float_tiles":true}"#).unwrap();
+        let before = CanvasSettings::read(&path);
+        assert_eq!(before.editor_format, Default::default());
+        assert_eq!(before.editor_app, None);
         // Settings kept before exports had a color space export Display P3.
         std::fs::write(&path, r#"{"float_tiles":true}"#).unwrap();
         assert_eq!(
