@@ -564,7 +564,9 @@ fn star_tint_plane(
     if tints.matched() == 0 {
         return Err("no Gaia star with a color is on a star of the layer".to_string());
     }
-    let [red, green, blue] = tints.planes(&patches, amount);
+    let [red, green, blue] = tints
+        .planes(&patches, amount)
+        .map_err(|error| error.to_string())?;
     Ok(match channel {
         0 => red,
         1 => green,
