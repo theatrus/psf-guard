@@ -611,7 +611,9 @@ jobs:
             # Copy .deb packages
             find target/release/bundle/deb -name "*.deb" -exec cp {} release-assets/ \; 2>/dev/null || echo "No .deb files found"
             # One AppImage serves both manual downloads and signed updates.
-            updater=$(find target/release/bundle/appimage -name "*.AppImage" -print -quit)
+            # Tauri keeps linuxdeploy's own AppImage in a tools folder
+            # below this one, and it has no signature: look no deeper.
+            updater=$(find target/release/bundle/appimage -maxdepth 1 -name "*.AppImage" -print -quit)
             test -n "$updater" && test -s "$updater.sig"
             cp "$updater" "release-assets/PSF-Guard-${APP_VERSION}-linux-x86_64.AppImage"
             cp "$updater.sig" "release-assets/PSF-Guard-${APP_VERSION}-linux-x86_64.AppImage.sig"
