@@ -114,7 +114,7 @@ pub(super) fn hub_alert(alert: &Alert, jpeg: Option<&[u8]>) -> serde_json::Value
     use base64::Engine;
     let mut body = serde_json::json!({
         "protocol_version": PROTOCOL_VERSION,
-        "kind": alert.event,
+        "kind": hub_kind(alert.event),
         "occurred_at": alert.at,
         "title": clip(&alert.title, 200),
         "message": clip(&alert.message, 2000),
@@ -125,6 +125,16 @@ pub(super) fn hub_alert(alert: &Alert, jpeg: Option<&[u8]>) -> serde_json::Value
     let id = Uuid::new_v5(&EVENT_NAMESPACE, body.to_string().as_bytes());
     body["event_id"] = serde_json::json!(id);
     body
+}
+
+/// The Hub's kind for an alert: its own for the alerts the Hub lists, and
+/// `message` for any other, which the Hub posts like the rest. A new alert
+/// therefore needs no Hub release.
+fn hub_kind(event: &str) -> &str {
+    match event {
+        "frames_turning_bad" | "goal_reached" | "stacks_refreshed" | "test" => event,
+        _ => "message",
+    }
 }
 
 fn clip(text: &str, limit: usize) -> String {

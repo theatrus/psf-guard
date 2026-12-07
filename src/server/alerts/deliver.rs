@@ -58,6 +58,17 @@ pub(super) fn send_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery>
     })
 }
 
+/// Send `alert` to every destination that is on, from the async runtime. No
+/// picture goes with it.
+pub(crate) async fn send_to_all(settings: &AlertSettings, alert: &Alert) -> Vec<Delivery> {
+    let client = client();
+    let mut deliveries = Vec::new();
+    for destination in settings.destinations.iter().filter(|d| d.on) {
+        deliveries.push(send(&client, destination, alert, None).await);
+    }
+    deliveries
+}
+
 /// Send `alert` to `destination`, whether or not it is on: the Send test
 /// button's message.
 pub async fn send_one(destination: &Destination, alert: &Alert) -> Delivery {
@@ -181,6 +192,7 @@ fn ntfy_tag(event: &str) -> &'static str {
         "frames_turning_bad" => "warning",
         "goal_reached" => "white_check_mark",
         "stacks_refreshed" => "milky_way",
+        "tonights_plan" => "telescope",
         _ => "bell",
     }
 }

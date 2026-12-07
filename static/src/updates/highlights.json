@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.15.3",
+    "deprecations": [],
+    "upgradeNotes": [],
+    "highlights": [
+      {
+        "title": "Linux packages and the update for 0.15.2's changes",
+        "body": "0.15.3 replaces 0.15.2, which has no Linux desktop packages and was never offered as an update. The two versions are otherwise the same."
+      }
+    ]
+  },
+  {
     "version": "0.15.2",
     "deprecations": [],
     "upgradeNotes": [],

@@ -21,6 +21,7 @@ fn settings() -> AlertSettings {
         },
         goal_reached: GoalReached { on: true },
         stacks_refreshed: StacksRefreshed::default(),
+        tonights_plan: TonightsPlan::default(),
         server_address: Some("https://guard.example.net/".into()),
     }
 }
@@ -93,6 +94,33 @@ fn nothing_is_on_without_an_alert_and_a_destination() {
     let mut destination_off = settings();
     destination_off.destinations[0].on = false;
     assert!(!destination_off.any_on());
+}
+
+#[test]
+fn tonights_plan_alone_starts_no_database_job() {
+    let mut plan_only = settings();
+    plan_only.frames_turning_bad.on = false;
+    plan_only.goal_reached.on = false;
+    plan_only.tonights_plan.on = true;
+    assert!(plan_only.any_on());
+    assert!(plan_only.sends_tonights_plan());
+    assert!(!plan_only.catalog_alerts_on());
+    plan_only.destinations[0].on = false;
+    assert!(!plan_only.sends_tonights_plan());
+
+    // The lead is kept within six hours, and an older registry block reads
+    // as an hour.
+    plan_only.tonights_plan.minutes_before_dusk = 100_000;
+    let checked = plan_only.checked().unwrap();
+    assert_eq!(
+        checked.tonights_plan.minutes_before_dusk,
+        MAX_MINUTES_BEFORE_DUSK
+    );
+    let older: AlertSettings = serde_json::from_value(serde_json::json!({
+        "tonights_plan": { "on": true }
+    }))
+    .unwrap();
+    assert_eq!(older.tonights_plan.minutes_before_dusk, 60);
 }
 
 #[test]
