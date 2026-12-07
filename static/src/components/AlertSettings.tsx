@@ -114,7 +114,14 @@ export default function AlertSettings() {
       </div>
     );
   }
-  const { settings: saved, can_save, min_bad_frames, max_bad_frames, paired } = loaded.data!;
+  const {
+    settings: saved,
+    can_save,
+    min_bad_frames,
+    max_bad_frames,
+    max_minutes_before_dusk,
+    paired,
+  } = loaded.data!;
   const settings = draft ?? saved;
   const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   const edit = (change: (current: Settings) => Settings) => setDraft(change(settings));
@@ -129,7 +136,10 @@ export default function AlertSettings() {
     }));
   };
   const anyAlert =
-    settings.frames_turning_bad.on || settings.goal_reached.on || settings.stacks_refreshed.on;
+    settings.frames_turning_bad.on ||
+    settings.goal_reached.on ||
+    settings.stacks_refreshed.on ||
+    settings.tonights_plan.on;
   const anyDestination = settings.destinations.some((destination) => destination.on);
   const address = settings.server_address?.trim() || null;
 
@@ -139,8 +149,9 @@ export default function AlertSettings() {
       <h3>Alerts</h3>
       <p className="review-preferences-note">
         PSF Guard sends a short message to your phone or a chat when something during the night
-        needs you, or when the night’s stacks are ready. It checks each database after frames
-        arrive, after the quality analysis, and every five minutes while an alert is on.
+        needs you, when the night’s stacks are ready, or before dusk with each rig’s plan for the
+        night. It checks each database after frames arrive, after the quality analysis, and every
+        five minutes while an alert is on.
       </p>
       {!can_save && (
         <p className="muted" role="status">
@@ -273,6 +284,54 @@ export default function AlertSettings() {
             <option value="each_target">One per target</option>
             <option value="summary">One summary per database</option>
           </select>
+        </label>
+        <label className="review-preference">
+          <input
+            type="checkbox"
+            checked={settings.tonights_plan.on}
+            onChange={(event) =>
+              edit((current) => ({
+                ...current,
+                tonights_plan: { ...current.tonights_plan, on: event.target.checked },
+              }))
+            }
+          />
+          <span>
+            Tonight’s plan
+            <small>
+              Send one message for each rig before dusk at its site: when the sky is dark, the
+              Moon, and each target the rig is planned to shoot, with its times, filters and
+              frames. The plan is the one Rigs › Nights shows. Weather, new frames or a changed
+              plan can change the night after the message is sent. A rig with no site, or with
+              no frames left to shoot, sends nothing. This alert needs Director.
+            </small>
+          </span>
+        </label>
+        <label className="review-preference alert-frames">
+          <span>
+            Minutes before dusk
+            <small>
+              How long before the sky is dark at the rig’s site PSF Guard sends the plan, up to{' '}
+              {max_minutes_before_dusk} minutes. Dusk is when the Sun is 12° below the horizon.
+            </small>
+          </span>
+          <input
+            type="number"
+            min={5}
+            max={max_minutes_before_dusk}
+            step={5}
+            value={settings.tonights_plan.minutes_before_dusk}
+            disabled={!settings.tonights_plan.on}
+            aria-label="Minutes before dusk"
+            onChange={(event) => {
+              const minutes = Number(event.target.value);
+              if (!Number.isFinite(minutes)) return;
+              edit((current) => ({
+                ...current,
+                tonights_plan: { ...current.tonights_plan, minutes_before_dusk: minutes },
+              }));
+            }}
+          />
         </label>
       </fieldset>
 

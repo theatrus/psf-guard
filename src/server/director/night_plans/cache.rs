@@ -276,6 +276,23 @@ impl Cache {
             .await
     }
 
+    /// The night plans `request` asks for, for the server's own use: kept,
+    /// or computed now as no one's work.
+    pub(super) async fn plan_unattended(
+        &self,
+        state: &Arc<AppState>,
+        service: &Arc<Service>,
+        request: Request,
+    ) -> Outcome {
+        let key = key(&request).ok_or(Error::Invalid)?;
+        let reading = self.readings.fetch_add(1, Ordering::AcqRel);
+        if let Some(kept) = self.kept(state, service, &key, &request, reading)? {
+            return Ok(kept);
+        }
+        self.wait(state, service, key, request, reading, Waiting::Automatic)
+            .await
+    }
+
     /// The kept view, when it can answer now; it starts its computation
     /// again when it aged.
     fn kept(

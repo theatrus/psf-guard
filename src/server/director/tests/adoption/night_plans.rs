@@ -1401,3 +1401,121 @@ async fn a_request_computes_each_sky_once_even_past_what_is_kept() {
     let again: Value = serde_json::from_slice(&again).unwrap();
     assert_eq!(again["data"]["rigs"], planned["data"]["rigs"]);
 }
+
+/// A webhook on this computer that keeps each message it is sent.
+async fn message_receiver() -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    let received = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = Arc::clone(&received);
+    let app = axum::Router::new().route(
+        "/hook",
+        axum::routing::post(move |Json(body): Json<Value>| {
+            let kept = Arc::clone(&kept);
+            async move {
+                kept.lock().unwrap().push(body);
+                StatusCode::OK
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (address, received)
+}
+
+/// Before dusk at a rig's site, the timer sends the rig's plan for tonight
+/// once, and remembers the night in the rig database's cache folder.
+#[tokio::test]
+async fn a_rig_near_dusk_gets_its_plan_for_tonight_once() {
+    use crate::server::alerts::{AlertSettings, Destination, DestinationKind, TonightsPlan};
+    use crate::server::director::night_plans::tonights_plan::look_with;
+
+    let a = activated().await;
+    // A site where it is about 16:20 by the Sun now. At latitude 34° the sky
+    // is dark between 17:50 and 20:50 through the year, so with six hours'
+    // lead the plan is due now on any date.
+    let utc_hours = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        % 86_400) as f64
+        / 3600.0;
+    let longitude = ((16.33 - utc_hours) * 15.0 + 540.0).rem_euclid(360.0) - 180.0;
+    let (_, view) = call(
+        &a.f.app,
+        "GET",
+        "/catalogs/rig/rig/profile",
+        Value::Null,
+        None,
+    )
+    .await;
+    let edit = json!({
+        "expected_revision": view["data"]["profile"]["revision"],
+        "optics": null,
+        "site": {"value": {"latitude_degrees": 34.2, "longitude_degrees": longitude, "elevation_meters": 400.0}, "source": {"kind":"manual"}},
+        "horizon": null,
+        "sky_quality": null,
+        "limits": {"value": {"minimum_altitude_degrees": 25.0, "maximum_altitude_degrees": 90.0, "meridian_exclusion": {"before_ms": 0, "after_ms": 0}}, "source": {"kind":"manual"}},
+    });
+    let (status, saved) = call(&a.f.app, "PUT", "/catalogs/rig/rig/profile", edit, None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    project(&a, "Heart", 25.0, 400, 0);
+
+    let (address, received) = message_receiver().await;
+    let mut settings = AlertSettings {
+        destinations: vec![Destination {
+            id: "hook".into(),
+            name: "Hook".into(),
+            kind: DestinationKind::Webhook,
+            url: address,
+            token: None,
+            on: true,
+            pairing: None,
+        }],
+        tonights_plan: TonightsPlan {
+            on: false,
+            minutes_before_dusk: 360,
+        },
+        ..AlertSettings::default()
+    };
+    let state = &a.f.state;
+
+    // Off: nothing is read and nothing is sent.
+    look_with(state, &settings).await;
+    assert!(received.lock().unwrap().is_empty());
+
+    settings.tonights_plan.on = true;
+    look_with(state, &settings).await;
+    let messages = received.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let message = &messages[0];
+    assert_eq!(message["event"], "tonights_plan");
+    let title = message["title"].as_str().unwrap();
+    assert!(title.starts_with("Tonight on "), "{title}");
+    let text = message["message"].as_str().unwrap();
+    assert!(text.starts_with("Dark from "), "{text}");
+    assert!(text.contains(" UTC "), "{text}");
+    assert!(text.contains("Planned at "), "{text}");
+    // The night is either planned on the project's target or explained.
+    assert!(
+        text.contains("Heart target: Ha ") || text.contains("No frames are planned"),
+        "{text}"
+    );
+
+    // The night is remembered beside the rig's database, so the next look,
+    // and a server started again, send nothing more.
+    let memory = state
+        .get_database("rig")
+        .unwrap()
+        .cache_dir_path
+        .join("alerts-tonights-plan.json");
+    let kept: Value = serde_json::from_slice(&std::fs::read(&memory).unwrap()).unwrap();
+    assert!(kept["sent"][a.rig.to_string()].is_string(), "{kept}");
+    look_with(state, &settings).await;
+    state
+        .director
+        .as_ref()
+        .unwrap()
+        .tonights_plan_due_for_test();
+    look_with(state, &settings).await;
+    assert_eq!(received.lock().unwrap().len(), 1);
+}

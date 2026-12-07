@@ -1,6 +1,7 @@
 //! Night alerts: short messages to a phone or a chat when the frames of a
-//! target turn bad, or a target reaches its goal. See
-//! `docs/design/night-alerts.md` and `docs/ALERTS.md`.
+//! target turn bad, a target reaches its goal, a night's frames have been
+//! stacked, or a rig's site nears dusk. See `docs/design/night-alerts.md` and
+//! `docs/ALERTS.md`.
 //!
 //! The settings are one block in the registry ([`AlertSettings`]), shared
 //! by every database. Each database has one alerts job ([`Alerts`]) that
@@ -11,6 +12,10 @@
 //! reads the catalog read-only, scores frames as the automatic stacks do,
 //! and writes only its own memory of what it sent, in the database's cache
 //! folder.
+//!
+//! The plan for tonight is the exception: it is one message for each rig,
+//! sent on a timer from the night plans
+//! (`director::night_plans::tonights_plan`).
 
 mod chatstronomy;
 mod deliver;
@@ -31,6 +36,7 @@ use crate::server::database_context::DatabaseContext;
 use crate::server::job_line::catalog::{CatalogJob, CatalogWork, Settling, Step};
 use crate::server::state::AppState;
 
+pub(crate) use deliver::send_to_all;
 pub use deliver::Delivery;
 
 /// How long the job waits after the last change, so a batch of frames is
@@ -59,6 +65,10 @@ pub const MIN_BAD_FRAMES: u32 = 2;
 pub const MAX_BAD_FRAMES: u32 = 20;
 const DEFAULT_BAD_FRAMES: u32 = 3;
 
+/// The longest before dusk a person can ask for tonight's plan, in minutes.
+pub const MAX_MINUTES_BEFORE_DUSK: u32 = 6 * 60;
+const DEFAULT_MINUTES_BEFORE_DUSK: u32 = 60;
+
 // ----------------------------------------------------------------------
 // Settings
 // ----------------------------------------------------------------------
@@ -75,6 +85,8 @@ pub struct AlertSettings {
     pub goal_reached: GoalReached,
     #[serde(default)]
     pub stacks_refreshed: StacksRefreshed,
+    #[serde(default)]
+    pub tonights_plan: TonightsPlan,
     /// The address a phone reaches this server at, such as
     /// `https://guard.example.net`. When set, messages link to the target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +178,30 @@ pub enum StacksMessages {
     Summary,
 }
 
+/// A message for each rig before dusk at its site: what the rig is planned
+/// to shoot tonight.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TonightsPlan {
+    #[serde(default)]
+    pub on: bool,
+    /// How long before dusk at the rig's site the message is sent.
+    #[serde(default = "default_minutes_before_dusk")]
+    pub minutes_before_dusk: u32,
+}
+
+impl Default for TonightsPlan {
+    fn default() -> Self {
+        Self {
+            on: false,
+            minutes_before_dusk: DEFAULT_MINUTES_BEFORE_DUSK,
+        }
+    }
+}
+
+fn default_minutes_before_dusk() -> u32 {
+    DEFAULT_MINUTES_BEFORE_DUSK
+}
+
 impl AlertSettings {
     /// Drop any pairing these settings carry, and keep each one `stored`
     /// has for the same destination, kind and Hub address. A destination
@@ -193,8 +229,19 @@ impl AlertSettings {
 
     /// Whether any alert can be sent: an alert is on and a destination is.
     pub fn any_on(&self) -> bool {
+        self.catalog_alerts_on() || self.sends_tonights_plan()
+    }
+
+    /// Whether an alert that reads a database's frames, plans or stacks can
+    /// be sent. Each database's alerts job runs only for these.
+    pub fn catalog_alerts_on(&self) -> bool {
         (self.frames_turning_bad.on || self.goal_reached.on || self.stacks_refreshed.on)
             && self.destinations.iter().any(|destination| destination.on)
+    }
+
+    /// Whether tonight's plan can be sent: it is on and a destination is.
+    pub fn sends_tonights_plan(&self) -> bool {
+        self.tonights_plan.on && self.destinations.iter().any(|destination| destination.on)
     }
 
     /// The settings as saved: names and addresses trimmed, a blank server
@@ -205,6 +252,10 @@ impl AlertSettings {
             .frames_turning_bad
             .frames
             .clamp(MIN_BAD_FRAMES, MAX_BAD_FRAMES);
+        self.tonights_plan.minutes_before_dusk = self
+            .tonights_plan
+            .minutes_before_dusk
+            .min(MAX_MINUTES_BEFORE_DUSK);
         self.server_address = self
             .server_address
             .map(|address| address.trim().trim_end_matches('/').to_owned())
@@ -354,7 +405,7 @@ impl CatalogWork for Alerts {
 
     fn run(state: &Arc<AppState>, database_id: &str, job: &Job, check: Check, stop: &Stop) {
         let settings = current();
-        if !settings.any_on() {
+        if !settings.catalog_alerts_on() {
             // Nothing to send: the runner exits, and turning an alert on
             // starts it again.
             job.queue().look_at = None;
@@ -459,7 +510,7 @@ fn next_check(queue: &mut Queue, now: Instant) -> Step<Check> {
 /// Frames arrived in a database, or its scores changed. Cheap: the check
 /// runs once changes settle, and only while an alert is on.
 pub fn note_change(state: &Arc<AppState>, database_id: &str) {
-    if !current().any_on() {
+    if !current().catalog_alerts_on() {
         return;
     }
     state
@@ -481,7 +532,7 @@ pub fn note_start(state: &Arc<AppState>) {
 /// Start the regular look of one database while an alert is on: one the
 /// server serves from now on.
 pub fn note_database(state: &Arc<AppState>, database_id: &str) {
-    if !current().any_on() {
+    if !current().catalog_alerts_on() {
         return;
     }
     state
@@ -506,6 +557,8 @@ pub(crate) enum AlertKey {
     Goal(i32),
     /// The targets a stacks-refreshed message announced.
     Stacks(Vec<i32>),
+    /// A rig's plan for tonight. Its memory is the timer's own.
+    TonightsPlan,
     Test,
 }
 
@@ -521,7 +574,8 @@ pub struct Alert {
     /// A cached preview of the newest bad frame, for Chatstronomy.
     #[serde(skip)]
     pub(crate) preview: Option<PathBuf>,
-    /// `frames_turning_bad`, `goal_reached` or `test`.
+    /// `frames_turning_bad`, `goal_reached`, `stacks_refreshed`,
+    /// `tonights_plan` or `test`.
     pub event: &'static str,
     pub title: String,
     pub message: String,
@@ -615,7 +669,7 @@ impl Memory {
                 self.complete.remove(target_id);
             }
             AlertKey::Stacks(targets) => self.stacks.forget(targets, &before.stacks),
-            AlertKey::Test => {}
+            AlertKey::TonightsPlan | AlertKey::Test => {}
         }
     }
 
@@ -636,20 +690,20 @@ impl Memory {
     }
 }
 
-fn partial_path(path: &Path) -> PathBuf {
+pub(crate) fn partial_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".partial");
     path.with_file_name(name)
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs() as i64)
         .unwrap_or_default()
 }
 
-fn rfc3339(unix: i64) -> String {
+pub(crate) fn rfc3339(unix: i64) -> String {
     chrono::DateTime::from_timestamp(unix, 0)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)

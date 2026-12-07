@@ -196,6 +196,26 @@ fn the_same_alert_keeps_its_id_and_a_changed_one_gets_another() {
 }
 
 #[test]
+fn an_alert_the_hub_does_not_list_goes_as_a_general_message() {
+    for listed in [
+        "frames_turning_bad",
+        "goal_reached",
+        "stacks_refreshed",
+        "test",
+    ] {
+        let mut known = alert();
+        known.event = listed;
+        assert_eq!(hub_alert(&known, None)["kind"], listed);
+    }
+    let mut plan = alert();
+    plan.event = "tonights_plan";
+    plan.title = "Tonight on Ridge 130: M31".into();
+    let body = hub_alert(&plan, None);
+    assert_eq!(body["kind"], "message");
+    assert_eq!(body["title"], "Tonight on Ridge 130: M31");
+}
+
+#[test]
 fn a_hub_address_is_https_unless_it_is_this_computer() {
     let at = |url: &str| destination(&url::Url::parse(url).unwrap(), None).check_url();
     assert!(at("https://hub.chatstronomy.com").is_ok());

@@ -9,7 +9,10 @@ use std::sync::Arc;
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 
-use super::{deliver, Alert, AlertSettings, Destination, MAX_BAD_FRAMES, MIN_BAD_FRAMES};
+use super::{
+    deliver, Alert, AlertSettings, Destination, MAX_BAD_FRAMES, MAX_MINUTES_BEFORE_DUSK,
+    MIN_BAD_FRAMES,
+};
 use crate::db_registry::DbRegistry;
 use crate::server::api::ApiResponse;
 use crate::server::handlers::{require_registry_path, update_registry, AppError};
@@ -23,6 +26,8 @@ pub struct AlertSettingsResponse {
     pub can_save: bool,
     pub min_bad_frames: u32,
     pub max_bad_frames: u32,
+    /// The longest before dusk tonight's plan can be sent, in minutes.
+    pub max_minutes_before_dusk: u32,
     /// The ids of the Chatstronomy destinations paired with their Hub.
     pub paired: Vec<String>,
 }
@@ -39,6 +44,7 @@ pub(super) fn response(mut settings: AlertSettings, can_save: bool) -> AlertSett
         can_save,
         min_bad_frames: MIN_BAD_FRAMES,
         max_bad_frames: MAX_BAD_FRAMES,
+        max_minutes_before_dusk: MAX_MINUTES_BEFORE_DUSK,
         paired,
     }
 }
