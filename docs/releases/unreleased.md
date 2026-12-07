@@ -12,3 +12,8 @@
   **Settings → Exports & integrations → Alerts** and set **Minutes before
   dusk**. This needs Director. See
   [Tonight's plan](../ALERTS.md#tonights-plan).
+- **Saving storage settings on Windows.** Saving **Settings → Storage &
+  backups → Folders & limits** or **Settings → Exports & integrations →
+  PixInsight** no longer fails now and then with "Access is denied". The
+  save failed when the WBPP storage cleanup read its list of run folders at
+  the same moment.
