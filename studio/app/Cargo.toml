@@ -16,8 +16,8 @@ seiza-fits = "0.14.0"
 seiza-image-io = { version = "0.19.0", features = ["avif"] }
 psf-studio-color = { path = "../color" }
 wgpu.workspace = true
-gpui = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47", features = ["runtime_shaders", "font-kit"] }
+gpui = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff" }
+gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit"] }
 pollster = "0.4"
 # The stretch the canvas shows is resolved and evaluated by Seiza.
 seiza-stretch = "0.8.0"
@@ -50,7 +50,7 @@ security-framework = "3"
 
 # GPUI's Linux windows, on X11 and on Wayland.
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "f98c2c100d217ace3ca99564cfc4573612d43d47", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
+gpui_platform = { git = "https://github.com/theatrus/zed", rev = "5a287ca74f3d2212eb713b892bfbfed9e1591cff", features = ["runtime_shaders", "font-kit", "x11", "wayland"] }
 
 # Windows and Linux draw the canvas as an image in GPUI's window.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -59,10 +59,16 @@ image = { version = "0.25", default-features = false }
 smallvec = "1"
 
 [target.'cfg(windows)'.dependencies]
+# The window's handle, for the surface that reports its display.
+raw-window-handle = "0.6"
 # Unix sockets, for the control socket: the standard library does not open
 # them on Windows yet.
 uds_windows = "1.2"
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# The Windows HDR canvas compiles DirectX 12 shaders at startup.
+[target.'cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))'.dependencies]
+wgpu = { workspace = true, features = ["static-dxc"] }
 
 [build-dependencies]
 embed-resource = "3"

@@ -221,6 +221,11 @@ pub struct Output {
     /// can filter them: twice the memory of half floats, and every sample
     /// as the store has it.
     pub float_tiles: bool,
+    /// Whether a half-float surface takes linear light in sRGB's primaries
+    /// where 1 is 80 nits (scRGB), as a Windows swap chain does. The
+    /// present pass then converts `display`'s primaries to sRGB's, which
+    /// keeps the colors outside sRGB as values below 0 and above 1.
+    pub linear_surface: bool,
 }
 
 impl Default for Output {
@@ -232,6 +237,7 @@ impl Default for Output {
             display: WorkingSpace::Srgb,
             vsync: true,
             float_tiles: false,
+            linear_surface: false,
         }
     }
 }
@@ -274,6 +280,56 @@ struct PresentUniform {
     /// Guide lines inside the frame, each from x, y to z, w as shares of
     /// the frame's width and height.
     guides: [[f32; 4]; crate::turn::MAX_GUIDES],
+    /// For a surface that takes linear light (scRGB): the display's linear
+    /// primaries to the surface's, by columns, times the surface value of
+    /// the display's SDR white. The first column's w is 1 for such a
+    /// surface and 0 for one that takes values on the display's curve.
+    to_surface: [[f32; 4]; 3],
+}
+
+/// A surface that takes linear light in sRGB's primaries, where 1 is 80
+/// nits (scRGB), as a Windows HDR swap chain does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LinearSurface {
+    /// The space the picture is composed in.
+    working: WorkingSpace,
+    /// The primaries the display transform maps the picture into.
+    display: WorkingSpace,
+    /// The surface value of the display's SDR white: its SDR white level
+    /// over 80 nits.
+    white: f32,
+}
+
+impl LinearSurface {
+    /// The uniform's `to_surface`.
+    fn to_surface(self) -> [[f32; 4]; 3] {
+        let rows = self.display.matrix_to(WorkingSpace::Srgb);
+        let mut columns = [[0.0; 4]; 3];
+        for (column, out) in columns.iter_mut().enumerate() {
+            for row in 0..3 {
+                out[row] = rows[row][column] * self.white;
+            }
+        }
+        columns[0][3] = 1.0;
+        columns
+    }
+
+    /// A surface color as the display's curve has it, where 1 is SDR
+    /// white: what a surface that takes encoded values would hold.
+    fn encoded(self, surface: [f32; 3]) -> [f32; 3] {
+        let rows = WorkingSpace::Srgb.matrix_to(self.display);
+        std::array::from_fn(|row| {
+            let light = (0..3)
+                .map(|column| rows[row][column] * surface[column])
+                .sum::<f32>()
+                / self.white;
+            if light <= 0.003_130_8 {
+                12.92 * light.max(0.0)
+            } else {
+                1.055 * light.powf(1.0 / 2.4) - 0.055
+            }
+        })
+    }
 }
 
 /// The compositor's textures for a turned picture, with one square cell
@@ -370,6 +426,8 @@ struct Screen {
     capture_next: bool,
     /// The last captured frame.
     captured: Option<Captured>,
+    /// Set for a surface that takes linear light.
+    linear: Option<LinearSurface>,
 }
 
 pub struct Renderer {
@@ -493,6 +551,22 @@ pub struct Captured {
     pub width: u32,
     pub height: u32,
     pub pixels: CapturedPixels,
+}
+
+impl Captured {
+    /// Puts a frame copied from a linear surface on the display's curve,
+    /// where 1 is SDR white, as a frame of every other surface is.
+    fn encode(&mut self, surface: LinearSurface) {
+        let CapturedPixels::Rgba16Float(halves) = &mut self.pixels else {
+            return;
+        };
+        for pixel in halves.as_chunks_mut::<4>().0 {
+            let linear = std::array::from_fn(|i| half::f16::from_bits(pixel[i]).to_f32());
+            for (half, value) in pixel.iter_mut().zip(surface.encoded(linear)) {
+                *half = half::f16::from_f32(value).to_bits();
+            }
+        }
+    }
 }
 
 /// A captured frame's samples, in the surface's own format.
@@ -792,10 +866,24 @@ impl Screen {
             cache: None,
         });
         // An extended surface takes values above SDR white (EDR).
-        let extended = if matches!(
-            color_space,
-            wgpu::SurfaceColorSpace::ExtendedSrgb | wgpu::SurfaceColorSpace::ExtendedDisplayP3
-        ) {
+        // A half-float surface whose color space was left to the backend
+        // is linear where the backend offers that space for it, as
+        // DirectX 12 does.
+        let linear = (surface.is_some()
+            && (color_space == wgpu::SurfaceColorSpace::ExtendedSrgbLinear
+                || (color_space == wgpu::SurfaceColorSpace::Auto
+                    && format == wgpu::TextureFormat::Rgba16Float
+                    && output.linear_surface)))
+            .then_some(LinearSurface {
+                working: output.working,
+                display: output.display,
+                white: 1.0,
+            });
+        let extended = if linear.is_some()
+            || matches!(
+                color_space,
+                wgpu::SurfaceColorSpace::ExtendedSrgb | wgpu::SurfaceColorSpace::ExtendedDisplayP3
+            ) {
             1.0
         } else {
             0.0
@@ -803,6 +891,7 @@ impl Screen {
         let uniform = PresentUniform {
             to_display: DisplayMapping::new(output.working, output.display),
             display: [0.0, extended, 0.0, 1.0],
+            to_surface: linear.map_or([[0.0; 4]; 3], LinearSurface::to_surface),
             ..PresentUniform::zeroed()
         };
         let present_uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -846,6 +935,7 @@ impl Screen {
             drawn_front: u64::MAX,
             capture_next: false,
             captured: None,
+            linear,
         }
     }
 
@@ -1255,6 +1345,45 @@ impl Renderer {
     /// The main canvas's size in pixels.
     pub fn size(&self) -> (u32, u32) {
         self.main().size()
+    }
+
+    /// Whether `canvas` presents to a surface that shows values above SDR
+    /// white.
+    pub fn shows_extended(&self, canvas: CanvasId) -> bool {
+        self.screens[canvas.index()]
+            .as_ref()
+            .is_some_and(|screen| screen.presenter.is_some() && screen.base.display[1] > 0.5)
+    }
+
+    /// What the platform reports of the display `window` is on, read
+    /// through this renderer's adapter. `window` is a surface made from
+    /// the window itself: a surface made from a composition handle has no
+    /// display of its own to ask.
+    pub fn display_hdr_info(&self, window: &wgpu::Surface<'_>) -> wgpu::DisplayHdrInfo {
+        window.display_hdr_info(&self.present.adapter)
+    }
+
+    /// Sets what is known of the display for every canvas whose surface
+    /// takes linear light. The surface's 1 is 80 nits, so SDR white is
+    /// drawn at `sdr_white_nits / 80`. `display` is the primaries the
+    /// picture is mapped into before it is written in the surface's own.
+    /// Returns whether a canvas changed.
+    pub fn set_display(&mut self, sdr_white_nits: f32, display: WorkingSpace) -> bool {
+        let white = (sdr_white_nits / 80.0).clamp(0.5, 16.0);
+        let mut changed = false;
+        for screen in self.screens.iter_mut().flatten() {
+            let Some(linear) = &mut screen.linear else {
+                continue;
+            };
+            if (linear.white - white).abs() > 1.0e-3 || linear.display != display {
+                linear.white = white;
+                linear.display = display;
+                screen.base.to_display = DisplayMapping::new(linear.working, display);
+                screen.base.to_surface = linear.to_surface();
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn adapter_summary(&self) -> String {
@@ -1716,11 +1845,15 @@ impl Renderer {
                 } else {
                     CapturedPixels::Bgra8(bytes)
                 };
-                screen.captured = Some(Captured {
+                let mut captured = Captured {
                     width,
                     height,
                     pixels,
-                });
+                };
+                if let Some(linear) = screen.linear {
+                    captured.encode(linear);
+                }
+                screen.captured = Some(captured);
             }
         }
 
@@ -2489,5 +2622,62 @@ mod shader_tests {
         )
         .validate(&module)
         .unwrap_or_else(|error| panic!("{error:?}"));
+    }
+}
+
+#[cfg(test)]
+mod linear_surface_tests {
+    use super::{LinearSurface, WorkingSpace};
+
+    fn surface(display: WorkingSpace, white: f32) -> LinearSurface {
+        LinearSurface {
+            working: WorkingSpace::Rec2020,
+            display,
+            white,
+        }
+    }
+
+    /// What the present pass writes for a color on the display's curve.
+    fn written(linear: LinearSurface, encoded: [f32; 3]) -> [f32; 3] {
+        let columns = linear.to_surface();
+        let light = encoded.map(|value: f32| {
+            if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        std::array::from_fn(|row| {
+            (0..3)
+                .map(|column| columns[column][row] * light[column])
+                .sum()
+        })
+    }
+
+    #[test]
+    fn sdr_white_is_written_at_the_displays_white_level() {
+        let linear = surface(WorkingSpace::Srgb, 2.5);
+        for value in written(linear, [1.0; 3]) {
+            assert!((value - 2.5).abs() < 1.0e-4, "{value}");
+        }
+        assert_eq!(linear.to_surface()[0][3], 1.0);
+    }
+
+    #[test]
+    fn a_display_p3_primary_is_written_outside_srgb() {
+        let red = written(surface(WorkingSpace::DisplayP3, 1.0), [1.0, 0.0, 0.0]);
+        assert!(red[0] > 1.0 && red[1] < 0.0 && red[2] < 0.0, "{red:?}");
+    }
+
+    #[test]
+    fn a_capture_reads_back_the_color_on_the_displays_curve() {
+        for display in [WorkingSpace::Srgb, WorkingSpace::DisplayP3] {
+            let linear = surface(display, 3.0);
+            let color = [0.8, 0.25, 0.05];
+            let back = linear.encoded(written(linear, color));
+            for (back, color) in back.iter().zip(color) {
+                assert!((back - color).abs() < 1.0e-3, "{back} for {color}");
+            }
+        }
     }
 }

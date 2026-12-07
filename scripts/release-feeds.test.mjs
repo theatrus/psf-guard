@@ -102,6 +102,12 @@ test('signed Windows updater builds carry Studio into both installers', async (t
     'psf-studio-mcp.exe',
   );
   assert.equal(config.bundle.windows.nsis.installerHooks, 'nsis/hooks.nsh');
+  const setupHooks = await readFile(
+    new URL('../' + config.bundle.windows.nsis.installerHooks, import.meta.url),
+    'utf8',
+  );
+  assert.match(setupHooks, /MUI_FINISHPAGE_SHOWREADME_TEXT "Create desktop shortcuts for both apps"/);
+  assert.match(setupHooks, /CreateShortCut "\$DESKTOP\\PSF Studio\.lnk" "\$INSTDIR\\psf-studio\.exe"/);
   assert.deepEqual(config.bundle.windows.wix.componentRefs, [
     'StudioProtocol',
     'StudioStartMenuShortcut',

@@ -1262,10 +1262,21 @@ what was measured, and what it changes.
 
 ### 1. GPUI canvas
 
-On Windows, wgpu renders the canvas into an offscreen sRGB texture. The
-render thread reads the latest frame back as BGRA for GPUI to draw. The UI
-reuses the current frame until a new one is ready. The macOS path uses a
-native Metal surface. The measurements in this section describe the macOS
+On Windows, the canvas presents to a swap chain of its own: half floats in
+scRGB, which Windows shows in HDR and in the display's whole gamut. The swap
+chain belongs to a DirectComposition surface that GPUI shows beneath the
+window's content wherever the canvas's element is painted
+(`composed_canvas.rs`). GPUI's own swap chain is 8-bit sRGB, so a canvas
+drawn inside it is SDR. Upstream GPUI composites such a view only on macOS;
+Studio pins a fork of Zed (`theatrus/zed`, branch `windows-native-view`)
+that adds it to the Windows renderer. The render thread reads the display's
+state once a second: SDR white is drawn at the display's SDR white level,
+and the picture is mapped into Display P3 when the display is in HDR mode
+and shows that gamut, into sRGB otherwise. A GPU without DirectX 12, a
+window GPUI does not draw through DirectComposition, `--output srgb8`, and
+Linux use the earlier path: wgpu renders into an offscreen sRGB texture, and
+the render thread reads the latest frame back as BGRA for GPUI to draw. The
+macOS path uses a native Metal surface. The measurements in this section describe the macOS
 investigation on 2026-11-24.
 
 The code and the result files are in
@@ -4776,7 +4787,8 @@ Display P3 for the others. On macOS the attached displays decide the
 surface (`output_for` in `studio.rs`): `p3-extended` when one of them
 shows HDR, `p3-8` when one shows Display P3, and `srgb8` otherwise;
 `--output` chooses it instead. macOS converts the surface's colors for
-the display the window is on. The Windows canvas is sRGB. A color the display cannot show is desaturated toward
+the display the window is on. The Windows canvas is scRGB, with the picture
+mapped into Display P3 or sRGB as the display allows; the Linux canvas is sRGB. A color the display cannot show is desaturated toward
 the gray of its own luminance until it fits, so it keeps its luminance and
 hue. A TIFF keeps the working space and embeds its ICC profile, which
 Studio makes with Little CMS; a PNG is mapped to Display P3 the same way
@@ -6659,8 +6671,10 @@ Built since 2026-11-27, with where each is described:
 
 Open, checked on 2026-12-06:
 
-- [ ] **HDR and wide gamut on Windows and Linux.** The canvas there shows
-  SDR sRGB. HDR export works on every platform. macOS shows P3 and HDR.
+- [ ] **HDR and wide gamut on Linux.** The canvas there shows SDR sRGB.
+  HDR export works on every platform. macOS shows P3 and HDR. Windows shows
+  HDR, and Display P3 on a display in HDR mode, through the canvas's own
+  scRGB surface (checked on an HDR display on 2026-12-06).
 - [ ] **PSD/PSB export.** Not started; see
   [PSD/PSB export](#psdpsb-export).
 - [ ] **Updates for PSF Studio on its own.** Studio shows that a release

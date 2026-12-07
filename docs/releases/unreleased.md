@@ -6,6 +6,10 @@
 
 ## Changes
 
+- Windows Setup explains that it installs PSF Guard and PSF Studio. Select
+  **Open PSF Studio** on the last page to start Studio when setup finishes.
+  **Create desktop shortcuts for both apps** adds a shortcut for each app.
+
 - PSF Studio shows the edits an assistant makes through the MCP server in a
   list over the canvas as they arrive, and **History** marks each of them
   **MCP**, so you can tell them from your own. Click **Hide** to close the
@@ -79,3 +83,11 @@
   alert posts in the Discord channels of the telescope that took the frames.
   See [Night alerts](../ALERTS.md).
 - **MCP: night plans and Live.** An agent connected to PSF Guard can now mark nights available, unavailable or limited to some hours, override what a Director rig shoots on one night, change a Target Scheduler rig's project priority and state and which targets are active, and read or refresh a site's forecast. `get_night_plans` can plan with unsaved changes and list a night's candidates and scores. `get_live` returns what **Rigs › Live** shows, and `get_plugin_history` lists the plugins' recent actions. See [Plan and follow a night](../MCP.md#plan-and-follow-a-night).
+- **PSF Studio: HDR and wide color on Windows.** On a Windows display in HDR
+  mode, the canvas now shows an HDR picture's highlights brighter than
+  white, and uses Display P3's colors when the display shows them. Before,
+  the Windows canvas was SDR sRGB on every display. Turn on **Use HDR** in
+  Windows Settings › System › Display. This needs a GPU with DirectX 12;
+  without one the canvas stays SDR. The x64 Windows app includes the shader
+  compiler it uses to open the HDR canvas faster. See
+  [HDR and wide color on Windows](../../studio/README.md#hdr-and-wide-color-on-windows).

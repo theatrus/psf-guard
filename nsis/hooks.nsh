@@ -17,6 +17,57 @@
 !include "StrFunc.nsh"
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
+!include "nsDialogs.nsh"
+
+!define PSF_SETUP_TITLE "PSF Guard and PSF Studio setup"
+Caption "${PSF_SETUP_TITLE}"
+!define MUI_WELCOMEPAGE_TITLE "${PSF_SETUP_TITLE}"
+!define MUI_WELCOMEPAGE_TEXT "This setup installs PSF Guard and PSF Studio.$\r$\n$\r$\nClick Next to continue."
+
+!macro NSIS_HOOK_PREFINISHPAGE
+  !define MUI_FINISHPAGE_TEXT "PSF Guard and PSF Studio are installed. Choose which apps to open, then click Finish."
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowStudioLaunchOption
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE OpenStudioIfSelected
+  !undef MUI_FINISHPAGE_SHOWREADME_TEXT
+  !define MUI_FINISHPAGE_SHOWREADME_TEXT "Create desktop shortcuts for both apps"
+  !undef MUI_FINISHPAGE_SHOWREADME_FUNCTION
+  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreatePSFDesktopShortcuts
+
+  Function CreatePSFDesktopShortcuts
+    Call CreateOrUpdateDesktopShortcut
+    ${If} $UpdateMode <> 1
+    ${AndIf} $NoShortcutMode <> 1
+    ${AndIf} ${FileExists} "$INSTDIR\psf-studio.exe"
+    ${AndIfNot} ${FileExists} "$DESKTOP\PSF Studio.lnk"
+      SetOutPath "$INSTDIR"
+      CreateShortCut "$DESKTOP\PSF Studio.lnk" "$INSTDIR\psf-studio.exe"
+    ${EndIf}
+  FunctionEnd
+!macroend
+
+Var StudioFinishCheckbox
+
+Function ShowStudioLaunchOption
+  StrCpy $StudioFinishCheckbox ""
+  ${IfNot} ${RebootFlag}
+  ${AndIf} ${FileExists} "$INSTDIR\psf-studio.exe"
+    ; Align with Modern UI's Run and desktop shortcut checkboxes at 90u and 110u.
+    ${NSD_CreateCheckbox} 120u 130u 195u 10u "Open PSF Studio"
+    Pop $StudioFinishCheckbox
+    SetCtlColors $StudioFinishCheckbox 000000 FFFFFF
+  ${EndIf}
+FunctionEnd
+
+Function OpenStudioIfSelected
+  Push $0
+  ${If} $StudioFinishCheckbox != ""
+    ${NSD_GetState} $StudioFinishCheckbox $0
+    ${If} $0 = ${BST_CHECKED}
+      nsis_tauri_utils::RunAsUser "$INSTDIR\psf-studio.exe" ""
+    ${EndIf}
+  ${EndIf}
+  Pop $0
+FunctionEnd
 
 ; Instantiate the StrFunc helpers we use, in both installer and uninstaller
 ; flavors (the "Un" variants are required from uninstall sections).
@@ -69,6 +120,14 @@ ${UnStrRep}
   ${If} $0 = 1
     Delete "$SMPROGRAMS\${PRODUCTNAME}\PSF Studio.lnk"
     RMDir "$SMPROGRAMS\${PRODUCTNAME}"
+  ${EndIf}
+  ${If} $UpdateMode <> 1
+    !insertmacro IsShortcutTarget "$DESKTOP\PSF Studio.lnk" "$INSTDIR\psf-studio.exe"
+    Pop $0
+    ${If} $0 = 1
+      !insertmacro UnpinShortcut "$DESKTOP\PSF Studio.lnk"
+      Delete "$DESKTOP\PSF Studio.lnk"
+    ${EndIf}
   ${EndIf}
   Pop $1
   Pop $0

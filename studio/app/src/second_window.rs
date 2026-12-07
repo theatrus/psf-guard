@@ -109,6 +109,10 @@ impl Studio {
             return;
         }
         let (canvas, studio) = (self.canvas.clone(), cx.entity());
+        // A second window has a surface of its own for the canvas where
+        // the main window has one: the renderer then presents to surfaces.
+        #[cfg(not(target_os = "macos"))]
+        let instance = self.composed.is_some().then(|| self.instance.clone());
         #[cfg(target_os = "macos")]
         let instance = self.instance.clone();
         // The window is opened once this update of the main window is
@@ -129,6 +133,8 @@ impl Studio {
                                 canvas,
                                 #[cfg(target_os = "macos")]
                                 &instance,
+                                #[cfg(not(target_os = "macos"))]
+                                instance.as_ref(),
                                 window,
                                 cx,
                             )
@@ -279,6 +285,10 @@ pub(super) struct SecondWindow {
     _ns_view: Retained<AnyObject>,
     #[cfg(not(target_os = "macos"))]
     canvas_image: Option<std::sync::Arc<gpui::RenderImage>>,
+    /// The canvas's own surface, where the window has one. Without it the
+    /// canvas is drawn as `canvas_image`.
+    #[cfg(not(target_os = "macos"))]
+    composed: Option<super::composed_canvas::ComposedCanvas>,
     handle: gpui::AnyWindowHandle,
     focus: FocusHandle,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -294,6 +304,7 @@ impl SecondWindow {
         studio: Entity<Studio>,
         canvas: CanvasHandle,
         #[cfg(target_os = "macos")] instance: &wgpu::Instance,
+        #[cfg(not(target_os = "macos"))] instance: Option<&wgpu::Instance>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -329,10 +340,23 @@ impl SecondWindow {
             Err(error) => eprintln!("the second window has no surface: {error}"),
         }
         #[cfg(not(target_os = "macos"))]
-        {
-            let frames = windows_canvas::frames(window, cx, |view| &mut view.canvas_image);
-            canvas.set_second(id, Some(SecondCanvasTarget::Image(frames)));
-        }
+        let composed =
+            match instance.map(|instance| super::composed_canvas::open(instance, window, cx)) {
+                Some(Ok(opened)) => {
+                    canvas.set_second(id, Some(SecondCanvasTarget::Surface(opened.surface)));
+                    Some(opened.canvas)
+                }
+                other => {
+                    if let Some(Err(error)) = other {
+                        eprintln!(
+                            "The second window's canvas is drawn in the window, in SDR: {error}."
+                        );
+                    }
+                    let frames = windows_canvas::frames(window, cx, |view| &mut view.canvas_image);
+                    canvas.set_second(id, Some(SecondCanvasTarget::Image(frames)));
+                    None
+                }
+            };
         // The bar's words follow the main window's selection.
         cx.observe(&studio, |_, _, cx| cx.notify()).detach();
         // Closing the window closes its canvas.
@@ -352,6 +376,8 @@ impl SecondWindow {
             _ns_view: ns_view,
             #[cfg(not(target_os = "macos"))]
             canvas_image: None,
+            #[cfg(not(target_os = "macos"))]
+            composed,
             handle,
             focus,
             canvas_bounds: Rc::default(),
@@ -651,7 +677,13 @@ impl Render for SecondWindow {
         #[cfg(target_os = "macos")]
         let bitmap = Some(self.native_view.clone().into_any_element());
         #[cfg(not(target_os = "macos"))]
-        let bitmap = windows_canvas::element(&self.canvas, self.canvas_image.as_ref());
+        let bitmap = match &self.composed {
+            // A canvas that could not render explains why in the window.
+            Some(composed) if !self.canvas.read(|shared| shared.readout.error.is_some()) => {
+                Some(composed.native_view.clone().into_any_element())
+            }
+            _ => windows_canvas::element(&self.canvas, self.canvas_image.as_ref()),
+        };
         div()
             .size_full()
             .flex()

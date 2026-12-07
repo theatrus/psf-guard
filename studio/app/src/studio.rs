@@ -737,10 +737,12 @@ struct Readout {
     layer: Option<String>,
     /// Whether the canvas holds its tiles as 32-bit floats.
     float_tiles: bool,
-    /// Whether that layer takes values brighter than SDR white. Read on
-    /// macOS, where the canvas may be HDR.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Whether the canvas's surface takes values brighter than SDR white.
     layer_extended: bool,
+    /// Whether the display the window is on is in HDR mode, as Windows
+    /// reports it.
+    #[cfg(not(target_os = "macos"))]
+    display_hdr: bool,
 }
 
 struct Shared {
@@ -800,7 +802,6 @@ struct Shared {
 }
 
 enum SecondCanvasTarget {
-    #[cfg(target_os = "macos")]
     Surface(wgpu::Surface<'static>),
     #[cfg(not(target_os = "macos"))]
     Image(windows_canvas::FrameSender),
@@ -925,13 +926,67 @@ const UNPRESENTED_WAIT: Duration = Duration::from_millis(250);
 /// canvas's, which count up from 0.
 const SECOND_VERSIONS: u64 = 1 << 40;
 
+/// How often the render thread reads the display's state on Windows.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const DISPLAY_READ_EVERY: Duration = Duration::from_secs(1);
+
+/// What Windows reports of the display the window is on.
+#[cfg(not(target_os = "macos"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DisplayState {
+    /// Whether the display is in HDR mode.
+    hdr: bool,
+    /// Whether the display shows Display P3's colors or more.
+    wide: bool,
+    /// The luminance of SDR white, which follows Windows' SDR content
+    /// brightness setting. 80 for a display that is not in HDR mode: there
+    /// the surface's 1 is the display's white.
+    sdr_white_nits: f32,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl DisplayState {
+    fn read(info: &wgpu::DisplayHdrInfo) -> Self {
+        let coarse = info.coarse.unwrap_or_default();
+        let hdr = coarse.high_dynamic_range == Some(true);
+        Self {
+            hdr,
+            wide: matches!(
+                coarse.gamut,
+                Some(wgpu::DisplayGamut::DisplayP3 | wgpu::DisplayGamut::Rec2020)
+            ),
+            sdr_white_nits: info
+                .luminance
+                .and_then(|luminance| luminance.sdr_white_nits)
+                .filter(|nits| hdr && nits.is_finite() && *nits > 0.0)
+                .unwrap_or(80.0),
+        }
+    }
+
+    /// The primaries the picture is mapped into. Windows converts the
+    /// surface's colors for the display only while the display is in HDR
+    /// mode, so a wide-gamut display in SDR mode is given sRGB, as the
+    /// rest of the window is.
+    fn space(self) -> psf_studio_render::WorkingSpace {
+        if self.hdr && self.wide {
+            psf_studio_render::WorkingSpace::DisplayP3
+        } else {
+            psf_studio_render::WorkingSpace::Srgb
+        }
+    }
+}
+
 fn render_thread(
     handle: CanvasHandle,
     mut renderer: Renderer,
     options: Options,
     #[cfg(not(target_os = "macos"))] main_frames: windows_canvas::FrameSender,
+    #[cfg(not(target_os = "macos"))] window_surface: Option<wgpu::Surface<'static>>,
 ) {
     let (lock, wake) = &*handle.0;
+    // When the display's state was last read, and what it was.
+    #[cfg(not(target_os = "macos"))]
+    let mut display_read: Option<Instant> = None;
     let mut canvas = CanvasState::new();
     let mut bench = options
         .bench_output
@@ -984,6 +1039,21 @@ fn render_thread(
             // was drawn, as while its window is covered, is drawn again
             // all the same: a capture or a sampling may wait for it.
             let (draw_main, draw_second) = loop {
+                // The display's SDR white level and gamut change with
+                // Windows' settings and with the display the window is on.
+                #[cfg(not(target_os = "macos"))]
+                if let Some(window_surface) = &window_surface
+                    && display_read.is_none_or(|read| read.elapsed() >= DISPLAY_READ_EVERY)
+                {
+                    display_read = Some(Instant::now());
+                    let display = DisplayState::read(&renderer.display_hdr_info(window_surface));
+                    if renderer.set_display(display.sdr_white_nits, display.space()) {
+                        shared.dirty = true;
+                        shared.second_dirty = shared.second.is_some();
+                    }
+                    shared.readout.layer_extended = renderer.shows_extended(CanvasId::Main);
+                    shared.readout.display_hdr = display.hdr;
+                }
                 let main_wants = shared.dirty || animate;
                 let second_wants =
                     shared.second.is_some() && (shared.second_dirty || second_animating);
@@ -1001,7 +1071,18 @@ fn render_thread(
                         .expect("canvas state")
                         .0;
                 } else {
-                    shared = wake.wait(shared).expect("canvas state");
+                    // An idle canvas still reads the display's state.
+                    #[cfg(not(target_os = "macos"))]
+                    let timed = window_surface.is_some();
+                    #[cfg(target_os = "macos")]
+                    let timed = false;
+                    shared = if timed {
+                        wake.wait_timeout(shared, DISPLAY_READ_EVERY)
+                            .expect("canvas state")
+                            .0
+                    } else {
+                        wake.wait(shared).expect("canvas state")
+                    };
                     last_frame = None;
                 }
             };
@@ -1097,20 +1178,29 @@ fn render_thread(
             second_animating = false;
             second_packed_for = None;
             match change {
-                SecondCanvasChange::Open(target) => match output(&options) {
-                    Ok(output) => match target {
-                        #[cfg(target_os = "macos")]
-                        SecondCanvasTarget::Surface(surface) => {
-                            renderer.open_second(Some(surface), &output);
+                SecondCanvasChange::Open(target) => {
+                    let composed = matches!(target, SecondCanvasTarget::Surface(_));
+                    match output(&options, composed) {
+                        Ok(output) => match target {
+                            SecondCanvasTarget::Surface(surface) => {
+                                renderer.open_second(Some(surface), &output);
+                                // The display's state reaches the new canvas.
+                                #[cfg(not(target_os = "macos"))]
+                                {
+                                    display_read = None;
+                                }
+                            }
+                            #[cfg(not(target_os = "macos"))]
+                            SecondCanvasTarget::Image(frames) => {
+                                renderer.open_second(None, &output);
+                                second_frames = Some(frames);
+                            }
+                        },
+                        Err(error) => {
+                            eprintln!("the second window's canvas did not open: {error}")
                         }
-                        #[cfg(not(target_os = "macos"))]
-                        SecondCanvasTarget::Image(frames) => {
-                            renderer.open_second(None, &output);
-                            second_frames = Some(frames);
-                        }
-                    },
-                    Err(error) => eprintln!("the second window's canvas did not open: {error}"),
-                },
+                    }
+                }
                 SecondCanvasChange::Close => {
                     renderer.close_second();
                     #[cfg(not(target_os = "macos"))]
@@ -1704,6 +1794,10 @@ pub struct Studio {
     _ns_view: Retained<AnyObject>,
     #[cfg(not(target_os = "macos"))]
     canvas_image: Option<Arc<gpui::RenderImage>>,
+    /// The canvas's own surface, where the window has one. Without it the
+    /// canvas is drawn as `canvas_image`.
+    #[cfg(not(target_os = "macos"))]
+    composed: Option<composed_canvas::ComposedCanvas>,
     canvas: CanvasHandle,
     canvas_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Where each slider was last drawn, made as a slider is first drawn.
@@ -2072,7 +2166,6 @@ pub struct Studio {
     /// What the second window shows, and the window while it is open.
     second: second_window::SecondView,
     /// The GPU instance the canvases' surfaces are made from.
-    #[cfg(target_os = "macos")]
     instance: wgpu::Instance,
     /// Where a click on the save mark opened its menu.
     save_menu: Option<Point<Pixels>>,
@@ -2137,7 +2230,7 @@ impl Studio {
             Condvar::new(),
         )));
 
-        let instance = wgpu::Instance::default();
+        let instance = wgpu::Instance::new(canvas_instance_descriptor());
         // SAFETY: the view outlives the surface, because `Studio` holds both
         // and drops the renderer's owner, `canvas`, with itself.
         #[cfg(target_os = "macos")]
@@ -2151,8 +2244,23 @@ impl Studio {
         }
         .map(Some)
         .map_err(|error| error.to_string());
+        // The canvas's own surface, unless the launch asked for the sRGB
+        // image or the window has none.
         #[cfg(not(target_os = "macos"))]
-        let surface = Ok(None);
+        let (mut composed, surface, window_surface) = match (options.output != "srgb8")
+            .then(|| composed_canvas::open(&instance, window, cx))
+        {
+            Some(Ok(opened)) => (Some(opened.canvas), Some(opened.surface), opened.window),
+            Some(Err(error)) => {
+                if cfg!(windows) {
+                    eprintln!("The canvas is drawn in the window, in SDR: {error}.");
+                }
+                (None, None, None)
+            }
+            None => (None, None, None),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let surface: Result<Option<wgpu::Surface<'static>>, String> = Ok(surface);
         #[cfg(not(target_os = "macos"))]
         let main_frames = windows_canvas::frames(window, cx, |studio| &mut studio.canvas_image);
         let workers = std::thread::available_parallelism()
@@ -2215,7 +2323,10 @@ impl Studio {
         let bands = band_info.len();
         let mut levels = 1;
         let renderer = surface
-            .and_then(|surface| Ok((surface, output(&options)?, source?)))
+            .and_then(|surface| {
+                let output = output(&options, surface.is_some())?;
+                Ok((surface, output, source?))
+            })
             .and_then(|(surface, output, source)| {
                 // A frame presented wakes the render thread, which waits
                 // for it before it draws that canvas again.
@@ -2226,6 +2337,30 @@ impl Studio {
                         handle.0 .1.notify_all();
                     }
                 });
+                // A GPU that cannot present to the canvas's own surface, as
+                // one without DirectX 12 cannot, draws the canvas as an
+                // image in the window.
+                #[cfg(not(target_os = "macos"))]
+                let (surface, output) = if surface.is_some() {
+                    match pollster::block_on(Renderer::new(
+                        &instance,
+                        surface,
+                        tile_cache_bytes(),
+                        workers,
+                        source.clone(),
+                        output,
+                        presented.clone(),
+                    )) {
+                        Ok(renderer) => return Ok(renderer),
+                        Err(error) => {
+                            eprintln!("The canvas is drawn in the window, in SDR: {error}.");
+                            composed = None;
+                            (None, self::output(&options, false)?)
+                        }
+                    }
+                } else {
+                    (surface, output)
+                };
                 pollster::block_on(Renderer::new(
                     &instance,
                     surface,
@@ -2256,6 +2391,8 @@ impl Studio {
                             options,
                             #[cfg(not(target_os = "macos"))]
                             main_frames,
+                            #[cfg(not(target_os = "macos"))]
+                            window_surface,
                         )
                     })
                     .expect("spawning the render thread");
@@ -2411,6 +2548,8 @@ impl Studio {
             _ns_view: ns_view,
             #[cfg(not(target_os = "macos"))]
             canvas_image: None,
+            #[cfg(not(target_os = "macos"))]
+            composed,
             canvas,
             canvas_bounds: Rc::default(),
             slider_bounds: RefCell::default(),
@@ -2569,7 +2708,6 @@ impl Studio {
             step_menu: None,
             save_menu: None,
             second: second_window::SecondView::default(),
-            #[cfg(target_os = "macos")]
             instance: instance.clone(),
             focus: cx.focus_handle(),
             late: late_tools::Late::default(),
@@ -3056,7 +3194,16 @@ impl Studio {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            Some("The Windows canvas draws in SDR.")
+            let (extended, display_hdr) = self
+                .canvas
+                .read(|shared| (shared.readout.layer_extended, shared.readout.display_hdr));
+            if !extended {
+                return Some("The canvas is drawing in SDR.");
+            }
+            if !display_hdr {
+                return Some("This display is not in HDR mode.");
+            }
+            None
         }
     }
 
@@ -3301,15 +3448,47 @@ fn attached_displays() -> Vec<DisplayRange> {
     }
 }
 
+fn canvas_instance_descriptor() -> wgpu::InstanceDescriptor {
+    let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
+    let descriptor = {
+        let mut descriptor = descriptor;
+        // Use the linked compiler for DX12 without looking for a Windows SDK.
+        descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
+        descriptor
+    };
+    descriptor
+}
+
 /// The surface and display transform the options ask for. With none asked
 /// for, the attached displays decide ([`output_for`]).
-fn output(options: &Options) -> Result<Output, String> {
+///
+/// `composed` is whether the canvas presents to a surface of its own. On
+/// Windows such a surface is half floats in scRGB: linear light, HDR, and
+/// the display's whole gamut. A canvas drawn as an image in the window is
+/// sRGB.
+fn output(options: &Options, composed: bool) -> Result<Output, String> {
     use psf_studio_render::WorkingSpace;
     use wgpu::{SurfaceColorSpace, TextureFormat};
     #[cfg(not(target_os = "macos"))]
     if !matches!(options.output.as_str(), "" | "srgb8") {
-        return Err("This canvas uses sRGB. Use --output srgb8.".into());
+        return Err("This canvas takes --output srgb8, or no --output.".into());
     }
+    #[cfg(not(target_os = "macos"))]
+    if composed {
+        return Ok(Output {
+            format: Some(TextureFormat::Rgba16Float),
+            color_space: SurfaceColorSpace::ExtendedSrgbLinear,
+            working: crate::canvas::WORKING_SPACE,
+            // The render thread sets Display P3 for a display that shows it.
+            display: WorkingSpace::Srgb,
+            vsync: options.vsync,
+            float_tiles: canvas_settings::CanvasSettings::load().float_tiles,
+            linear_surface: true,
+        });
+    }
+    #[cfg(target_os = "macos")]
+    let _ = composed;
     // With no surface asked for, the displays decide.
     #[cfg(target_os = "macos")]
     let asked = match options.output.as_str() {
@@ -3340,6 +3519,7 @@ fn output(options: &Options) -> Result<Output, String> {
         display,
         vsync: options.vsync,
         float_tiles: canvas_settings::CanvasSettings::load().float_tiles,
+        linear_surface: false,
     })
 }
 
@@ -3446,6 +3626,9 @@ mod brush;
 mod calibrate;
 #[path = "canvas_settings.rs"]
 mod canvas_settings;
+#[cfg(not(target_os = "macos"))]
+#[path = "composed_canvas.rs"]
+mod composed_canvas;
 #[path = "control.rs"]
 mod control;
 #[path = "crop_tool.rs"]
@@ -3543,6 +3726,18 @@ mod windows_canvas;
 mod workspace;
 #[path = "zoom.rs"]
 mod zoom;
+
+#[cfg(all(test, windows, target_arch = "x86_64", target_env = "msvc"))]
+#[test]
+fn the_windows_canvas_uses_the_linked_shader_compiler() {
+    assert_eq!(
+        canvas_instance_descriptor()
+            .backend_options
+            .dx12
+            .shader_compiler,
+        wgpu::Dx12Compiler::StaticDxc
+    );
+}
 
 #[cfg(all(test, target_os = "macos"))]
 mod output_tests {
