@@ -24,7 +24,9 @@ type UsageProbe<'a> = dyn Fn(&Path, u8) -> Option<(f64, u64)> + 'a;
 pub struct Manager {
     revision: AtomicU64,
     active: Arc<Mutex<HashMap<PathBuf, usize>>>,
-    index_write: Mutex<()>,
+    // Held to read or replace the roots index. On Windows, replacing a file
+    // fails with "Access is denied" while another handle has it open.
+    index: Mutex<()>,
     report: Mutex<Report>,
 }
 
@@ -151,8 +153,8 @@ fn index_path(state: &AppState) -> Option<PathBuf> {
 
 /// Record override roots as well, so changing a setting or restarting cannot orphan them.
 pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
-    let _one = state.wbpp_storage.index_write.lock().unwrap();
-    let roots = roots(state)?;
+    let _one = state.wbpp_storage.index.lock().unwrap();
+    let roots = roots_while_locked(state)?;
     if let Some(index) = index_path(state) {
         write_json(&index, &roots)?;
     }
@@ -161,7 +163,7 @@ pub fn remember_roots(state: &AppState) -> anyhow::Result<()> {
 
 pub fn started(state: &AppState, path: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(path)?;
-    let _one = state.wbpp_storage.index_write.lock().unwrap();
+    let _one = state.wbpp_storage.index.lock().unwrap();
     if let Some(index) = index_path(state) {
         let mut roots: Vec<PathBuf> = match std::fs::read(&index) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -394,6 +396,12 @@ fn expired(at: i64, now: i64, days: u32) -> bool {
 }
 
 fn roots(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
+    let _one = state.wbpp_storage.index.lock().unwrap();
+    roots_while_locked(state)
+}
+
+// The caller holds `Manager::index`.
+fn roots_while_locked(state: &AppState) -> anyhow::Result<Vec<PathBuf>> {
     let settings =
         super::wbpp_run::configured(state).map_err(|error| anyhow::anyhow!("{error:?}"))?;
     let mut roots = HashSet::new();
@@ -801,6 +809,22 @@ mod tests {
             usage,
         )
         .unwrap();
+    }
+    // A cleanup pass reading the roots index while a settings save replaces
+    // it made the save fail with "Access is denied" on Windows.
+    #[test]
+    fn reading_the_roots_index_waits_while_it_is_being_replaced() {
+        let (_dir, state) = fixture(WbppStoragePolicy::default());
+        remember_roots(&state).unwrap();
+        let held = state.wbpp_storage.index.lock().unwrap();
+        let reader = {
+            let state = Arc::clone(&state);
+            std::thread::spawn(move || roots(&state).unwrap())
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!reader.is_finished(), "roots read the index during a write");
+        drop(held);
+        reader.join().unwrap();
     }
     #[test]
     fn lifetimes_remove_intermediates_before_masters_and_eventually_remove_the_run() {

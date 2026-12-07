@@ -125,6 +125,7 @@ async fn json_request(
 }
 
 async fn wait_for_import(state: &Arc<AppState>, slug: &str) -> Value {
+    let mut last = Value::Null;
     for _ in 0..300 {
         let (status, body) = json_request(
             build_app(state.clone()),
@@ -138,9 +139,12 @@ async fn wait_for_import(state: &Arc<AppState>, slug: &str) -> Value {
         if progress["running"] == Value::Bool(false) && progress["stage"] != "" {
             return progress.clone();
         }
+        last = body;
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!("import job did not finish in time");
+    // Show where the import stopped: the stage and counts tell a stuck
+    // job apart from a slow one.
+    panic!("import job did not finish in 30 s; last status: {last}");
 }
 
 /// Tick at `now` until a run other than `before` has finished, and return
