@@ -366,6 +366,10 @@ jobs:
         $setup = Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
         $msi = Get-ChildItem target/release/bundle/msi -Filter '*.msi' | Select-Object -First 1
         if (!$setup -or !$msi) { throw 'Expected both Windows installers.' }
+        $nsisScript = Get-ChildItem target/release/nsis -Recurse -Filter installer.nsi | Select-Object -First 1
+        if (!$nsisScript -or !(Select-String -LiteralPath $nsisScript.FullName -Pattern '^\s*!insertmacro NSIS_HOOK_PREFINISHPAGE\b' -Quiet)) {
+          throw 'The Setup EXE must include the PSF Studio finish-page hook.'
+        }
         $nsisOut = Join-Path $env:RUNNER_TEMP 'studio-nsis-contents'
         $msiOut = Join-Path $env:RUNNER_TEMP 'studio-msi-contents'
         7z x "-o$nsisOut" $setup.FullName | Out-Null

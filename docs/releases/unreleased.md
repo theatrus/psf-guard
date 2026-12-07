@@ -6,6 +6,9 @@
 
 ## Changes
 
+- Windows Setup explains that it installs PSF Guard and PSF Studio. Select
+  **Open PSF Studio** on the last page to start Studio when setup finishes.
+
 - PSF Studio shows the edits an assistant makes through the MCP server in a
   list over the canvas as they arrive, and **History** marks each of them
   **MCP**, so you can tell them from your own. Click **Hide** to close the

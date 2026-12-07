@@ -134,7 +134,8 @@ Use Node 24.15 or newer in the 24.x LTS line, as in CI. Parse `.github/workflows
 `.github/workflows/release.yml`, then run `git diff --check`. Build a local
 Tauri bundle when app, updater, packaging, or signing code changed.
 
-For a local Windows installer build, build the frontend and run
+For a local Windows installer build, use Tauri CLI 2.13 or newer so the
+Setup EXE includes the PSF Studio launch option. Build the frontend and run
 `scripts\build-windows.bat` from the repository root. The Windows bundle
 config builds Studio and packages it beside PSF Guard and its CLI in the
 Setup EXE and MSI.
