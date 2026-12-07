@@ -8,7 +8,7 @@
 %global rustflags_debuginfo 0
 
 Name:           psf-guard
-Version:        0.15.2
+Version:        0.15.3
 Release:        1%{?dist}
 Summary:        Astronomical image analysis and quality assessment tool for N.I.N.A.
 
@@ -105,6 +105,9 @@ install -Dpm0600 packaging/rpm/systemd/psf-guard-worker.conf \
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/%{name}/worker.conf
 
 %changelog
+* Mon Dec 07 2026 Yann Ramin <github@theatr.us> - 0.15.3-1
+- Publish the Linux packages and the update feed that 0.15.2 lacked
+
 * Sun Dec 06 2026 Yann Ramin <github@theatr.us> - 0.15.2-1
 - Stack and plan comets, and send night alerts
 - Show HDR and wide color in PSF Studio on Windows
