@@ -21,3 +21,8 @@
   red or blue star turns darker (**Hue and brightness**). Catalog color
   needs the Gaia photometry catalog and a plate solve, which **Run tools**
   makes.
+- **Saving storage settings on Windows.** Saving **Settings → Storage &
+  backups → Folders & limits** or **Settings → Exports & integrations →
+  PixInsight** no longer fails now and then with "Access is denied". The
+  save failed when the WBPP storage cleanup read its list of run folders at
+  the same moment.
