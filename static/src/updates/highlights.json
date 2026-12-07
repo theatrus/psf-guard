@@ -1,5 +1,40 @@
 [
   {
+    "version": "0.15.2",
+    "deprecations": [],
+    "upgradeNotes": [],
+    "highlights": [
+      {
+        "title": "Seiza's models work in the Mac apps",
+        "body": "The PSF Guard app and PSF Studio.app for Apple silicon now include ONNX Runtime, so the Seiza noise model and Seiza sharpen model tools run once their models are installed. Before, neither app could load the ONNX Runtime that Settings downloads."
+      },
+      {
+        "title": "HDR and wide color in PSF Studio on Windows",
+        "body": "On a Windows display in HDR mode, the Studio canvas shows an HDR picture's highlights brighter than white and uses Display P3's colors when the display shows them. Turn on Use HDR in Windows Settings › System › Display. This needs a GPU with DirectX 12."
+      },
+      {
+        "title": "Comets",
+        "body": "Each channel of a comet target builds a stack made on the comet beside the one made on the stars, and RGB and LRGB color pictures join the two. A Director plan can follow a comet through the night. PSF Studio opens a comet target with the Comet over its stars recipe."
+      },
+      {
+        "title": "Night alerts",
+        "body": "PSF Guard can send a message to ntfy, Discord, Slack, Chatstronomy or a webhook when a target's newest frames all fail screening, when a target reaches its goal, or when a night's frames have been stacked. Turn them on under Settings → Exports & integrations → Alerts."
+      },
+      {
+        "title": "PSF Studio shows an assistant's edits",
+        "body": "Edits made through the MCP server appear in a list over the canvas as they arrive, and History marks each of them MCP. Click Hide to close the list."
+      },
+      {
+        "title": "Choose PSF Studio's external editor",
+        "body": "Under Settings › External editor, choose the file Open in external editor writes (16-bit or 32-bit TIFF, XISF or FITS) and the app that opens it."
+      },
+      {
+        "title": "MCP tools for night plans and Live",
+        "body": "An agent connected to PSF Guard can mark nights, override what a Director rig shoots on one night, read a site's forecast, and read what Rigs › Live shows."
+      }
+    ]
+  },
+  {
     "version": "0.15.1",
     "deprecations": [],
     "upgradeNotes": [],
