@@ -8,6 +8,7 @@
 
 - Windows Setup explains that it installs PSF Guard and PSF Studio. Select
   **Open PSF Studio** on the last page to start Studio when setup finishes.
+  **Create desktop shortcuts for both apps** adds a shortcut for each app.
 
 - PSF Studio shows the edits an assistant makes through the MCP server in a
   list over the canvas as they arrive, and **History** marks each of them
