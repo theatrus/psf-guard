@@ -77,9 +77,14 @@ pub(super) fn solve_first_file(
     use psf_studio_core::calibration::{
         read_solve, solve_stack_file, write_solve, FirstStack, KeptSolve, PointingHint,
     };
-    // The solve places Gaia's stars for color calibration, and a
-    // background extraction's reference image on the picture.
-    if !super::open::wants_calibration(picture) && !has_reference(picture) {
+    // The solve places Gaia's stars for color calibration and for a star
+    // layer's Catalog color, and a background extraction's reference image
+    // on the picture.
+    let catalog_color = picture
+        .layers()
+        .iter()
+        .any(|layer| layer.star_catalog_color > 0.0);
+    if !super::open::wants_calibration(picture) && !has_reference(picture) && !catalog_color {
         return Ok(None);
     }
     let first = FirstStack::read(folder)?;

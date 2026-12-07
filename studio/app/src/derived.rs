@@ -156,6 +156,7 @@ impl DeriveTask {
             DerivedKind::Fine => "Measuring star cores",
             DerivedKind::ReducedStars { .. } => "Reducing stars",
             DerivedKind::StretchedStars { .. } => "Stretching stars",
+            DerivedKind::StarTint { .. } => "Reading the stars' catalog colors",
             DerivedKind::File { .. } => "Reading a layer's file",
             DerivedKind::Tool { .. } => "Reading a tool's result",
         }

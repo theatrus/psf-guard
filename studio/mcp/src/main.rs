@@ -143,7 +143,7 @@ fn tools() -> Value {
         },
         {
             "name": "studio_set_layer",
-            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. A null removes its key.",
+            "description": "Changes a layer: `patch` is merged into the layer as the document stores it, such as {\"opacity\": 0.5}, {\"visible\": false}, {\"blend\": \"screen\"} or {\"star_reduction\": 0.5}. On a layer that shows the stars of one input, {\"star_catalog_color\": 1} draws each star in the color the Gaia catalog measured, from 0 (off) to 2. A null removes its key.",
             "inputSchema": object(json!({
                 "instance": instance,
                 "layer": { "type": "string" },

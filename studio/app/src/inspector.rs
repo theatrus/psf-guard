@@ -245,6 +245,7 @@ impl Studio {
             ))
             .children(self.group_star_stretch_block(layer, cx))
             .children(self.star_reduction_block(layer, cx))
+            .children(self.star_catalog_color_block(layer, cx))
             .child(self.blend_block(layer, cx))
             .child(self.mask_block(layer, cx))
             .child(self.shared_mask_block(layer, cx))
@@ -513,6 +514,34 @@ impl Studio {
                     ))
                 }))
                 .children(Self::help(help)),
+        )
+    }
+
+    /// The Catalog color slider, for a layer that shows the stars a tool
+    /// took out of one input.
+    fn star_catalog_color_block(
+        &self,
+        layer: &LayerRecord,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if !matches!(&layer.source, LayerSource::Band { band } if band.is_stars()) {
+            return None;
+        }
+        let most = crate::studio_model::STAR_CATALOG_COLOR_MOST;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(self.labelled_slider(
+                    format!("Catalog color {:.2}", layer.star_catalog_color),
+                    SliderId::StarCatalogColor,
+                    layer.star_catalog_color / most,
+                    cx,
+                ))
+                .children(Self::help(
+                    "Draws each star in the color the Gaia catalog measured for it. Use it for stars taken from one channel, such as H-alpha, and set this layer's color to white. At 0 the stars keep the layer's color, 1 is the measured color, and a higher setting strengthens it. The catalog lists stars to magnitude 15; a fainter star takes the typical color of the listed stars. Catalog color needs the picture's plate solve and the Gaia photometry catalog: install the catalog in Settings, under Catalogs and models, then click Run tools. Each new amount works out the colors from the whole image, which takes a moment.",
+                )),
         )
     }
 

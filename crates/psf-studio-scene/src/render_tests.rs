@@ -583,6 +583,68 @@ fn a_narrowband_stars_layer_is_reduced() {
     );
 }
 
+/// A layer of one input's stars with a Catalog color asks for the catalog's
+/// colors as three planes of the whole image. A store with no plate solve
+/// has none to give, and the picture is drawn without them.
+#[test]
+fn a_stars_layer_with_a_catalog_color_asks_for_its_three_planes() {
+    use crate::derived::DerivedKind;
+    use crate::studio_model::LayerSource;
+    let folder = tempfile::tempdir().unwrap();
+    let names = ["ha", "oiii", "ha@stars"];
+    let pixel = starless_and_stars(SIZE.0, SIZE.1, 2);
+    let store = write_store(folder.path(), SIZE.0, SIZE.1, &names, &pixel);
+    let mut document = bare(document(&names));
+    stretch_inputs_with(&mut document, "asinh");
+    assert!(!planes_wanted(&document, &store)
+        .iter()
+        .any(|kind| matches!(kind, DerivedKind::StarTint { .. })));
+    let stars = document
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha@stars"))
+        .map(|layer| layer.id)
+        .expect("a stars layer");
+    let plain = render(&document, &store, &Place::Final);
+    document.layer_mut(stars).unwrap().star_catalog_color = 1.25;
+    let mut channels: Vec<u8> = planes_wanted(&document, &store)
+        .into_iter()
+        .filter_map(|kind| match kind {
+            DerivedKind::StarTint {
+                channel,
+                amount_milli: 1250,
+            } => Some(channel),
+            _ => None,
+        })
+        .collect();
+    channels.sort_unstable();
+    assert_eq!(channels, [0, 1, 2]);
+    // A layer that is not of stars asks for none.
+    let mut other = bare(crate::render_tests::document(&names));
+    stretch_inputs_with(&mut other, "asinh");
+    let nebula = other
+        .layers()
+        .iter()
+        .find(|layer| matches!(&layer.source, LayerSource::Band { band } if band == "ha"))
+        .map(|layer| layer.id)
+        .expect("a starless layer");
+    other.layer_mut(nebula).unwrap().star_catalog_color = 1.0;
+    assert!(!planes_wanted(&other, &store)
+        .iter()
+        .any(|kind| matches!(kind, DerivedKind::StarTint { .. })));
+    // The store has no plate solve: the stars are drawn as they were.
+    let rendered = render(&document, &store, &Place::Final);
+    assert_eq!(rendered.image.data, plain.image.data);
+    assert!(
+        rendered
+            .not_drawn
+            .iter()
+            .any(|reason| reason.contains("catalog color")),
+        "{:?}",
+        rendered.not_drawn
+    );
+}
+
 /// An Output stretch on the picture is resolved from every pixel of the
 /// picture beneath it, as Seiza resolves it from that picture.
 #[test]

@@ -553,6 +553,7 @@ fn plane_words(kind: DerivedKind) -> &'static str {
         DerivedKind::Fine => "star-core compression",
         DerivedKind::ReducedStars { .. } => "reduced stars",
         DerivedKind::StretchedStars { .. } => "stretched stars",
+        DerivedKind::StarTint { .. } => "the stars' catalog color",
         DerivedKind::File { .. } => "a layer's file",
         DerivedKind::Tool { .. } => "a tool's result",
     }

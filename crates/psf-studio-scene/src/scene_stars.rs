@@ -165,6 +165,67 @@ pub(super) fn stretched_stars_planes(
     })
 }
 
+/// The three planes, red, green and blue, of the colors the Gaia catalog
+/// gives the stars in `band`, at `amount` of a layer's Catalog color, when
+/// the store has them ([`DerivedKind::StarTint`]). A layer of those stars
+/// multiplied by them shows each star in its catalog color.
+///
+/// The planes are worked out from the whole image, so one not done yet is
+/// asked for in `asked`. Until it is done, the planes of the same stars at
+/// the nearest other amount stand in, so moving the slider does not show
+/// the stars without color. `None` at an amount of 0, and while no plane of
+/// the stars is known.
+pub(super) fn star_tint_planes(
+    bands: &Bands,
+    band: usize,
+    amount: f32,
+    asked: &mut LayerPlanes,
+) -> Option<[usize; 3]> {
+    let most = crate::studio_model::STAR_CATALOG_COLOR_MOST;
+    let milli = (amount.clamp(0.0, most) * 1000.0).round() as u32;
+    if milli == 0 {
+        return None;
+    }
+    let key = |channel: u8, amount_milli: u32| DerivedKey {
+        kind: DerivedKind::StarTint {
+            channel,
+            amount_milli,
+        },
+        bands: vec![band],
+        states: vec![BandState::default()],
+        range: (0.0, 1.0),
+    };
+    let known = bands.derived_planes();
+    let mut planes = [None; 3];
+    for (channel, plane) in planes.iter_mut().enumerate() {
+        let channel = channel as u8;
+        let wanted = key(channel, milli);
+        let exact = known
+            .iter()
+            .find(|(known, _)| *known == wanted)
+            .map(|(_, plane)| *plane);
+        asked.note(wanted, exact.is_some());
+        *plane = exact.or_else(|| {
+            known
+                .iter()
+                .filter_map(|(known, plane)| match known.kind {
+                    DerivedKind::StarTint { amount_milli, .. }
+                        if *known == key(channel, amount_milli) =>
+                    {
+                        Some((amount_milli.abs_diff(milli), *plane))
+                    }
+                    _ => None,
+                })
+                .min_by_key(|(apart, _)| *apart)
+                .map(|(_, plane)| plane)
+        });
+    }
+    let [Some(red), Some(green), Some(blue)] = planes else {
+        return None;
+    };
+    Some([red, green, blue])
+}
+
 /// The Star stretch's curve at `amount`, with its highlights preserved by
 /// `preserve`, as a transfer of the plane of stars before the curve: see
 /// [`crate::derived::star_sdr_curve`].

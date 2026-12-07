@@ -5549,6 +5549,39 @@ brightest input stretched as Seiza's star stretch does by default, so the
 star floor is set where stars show. A stars layer whose background
 correction is blended in cannot be reduced too, and its pane says so.
 
+**Catalog color** on a layer of one input's stars draws each star in the
+color the Gaia catalog measured for it. The stars of one input, such as
+`ha@stars`, have one channel and no color of their own. Set the layer's
+color to white, then raise Catalog color: 0 leaves the stars as they are, 1
+is the measured color, and up to 2 strengthens it.
+
+Seiza works the colors out (`StarTints`). `StarPatches::find_linear` finds
+the stars on the input as the store holds it, and each Gaia star on the
+picture is matched to the star within 2 pixels of it. A star's color is what
+a camera with Chroma red, green and blue filters on an IMX571, calibrated
+to draw a star like the Sun white, records of a star of that Gaia BP − RP,
+with the brightest channel at 1. Where two Gaia stars share one blended
+star, each part takes the color of the nearer one. The catalog lists stars
+to magnitude 15; a fainter star takes the median color of the listed stars,
+so the faint stars of a reddened field are not white beside the bright ones.
+
+The colors are three planes of multipliers worked out from the whole image
+at the amount set (`DerivedKind::StarTint`), 1 outside the stars. The scene
+multiplies them over the layer and its adjustments in the layer's own
+group, before the layer's own steps, so a star is never brighter than it
+was. While the planes for a new amount are worked out, the canvas draws
+the planes of the nearest amount it has. The color says nothing of how
+bright a star is in broadband light, which a narrowband input does not
+record: the stars keep the brightness and size they have in the input.
+
+Catalog color needs the plate solve the picture's sources folder keeps and
+the Gaia photometry catalog. Run tools solves the first stack when a layer
+has a Catalog color. Without the solve or the catalog the layer is drawn
+without the colors, and Studio reports that the stars' catalog color
+could not be worked out. A layer whose tool is mixed with the layer before
+it, or one nested as deep as Seiza's groups go, is drawn without the colors
+too.
+
 An earlier version blended each star toward a one-pixel cross erosion.
 On the Iris at a star stretch of 8, that dimmed small stars without making
 the bright ones smaller, and turned stars grey: the colour of a strongly

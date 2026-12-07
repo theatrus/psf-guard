@@ -1725,6 +1725,19 @@ fn can_mix_tool(layers: &[Layer]) -> bool {
     open < seiza_compose::picture::MAX_GROUP_DEPTH
 }
 
+/// Whether a layer's stars can be multiplied by their catalog colors: the
+/// layer and the colors are each a group, so the layer must be two levels
+/// short of as deep as Seiza's groups go. `layers` is the scene up to the
+/// layer.
+fn can_tint_stars(layers: &[Layer]) -> bool {
+    let open = layers.iter().fold(0_usize, |open, entry| match entry.mark {
+        Mark::GroupBegin => open + 1,
+        Mark::GroupEnd => open.saturating_sub(1),
+        _ => open,
+    });
+    open + 1 < seiza_compose::picture::MAX_GROUP_DEPTH
+}
+
 /// Whether a view of `channel` alone, up to `up_to`, applies the document's
 /// Star stretch step: the step is among the channel's steps, at or before
 /// the last one the view applies.
@@ -2503,6 +2516,17 @@ fn scene_sampled_at(
                 )
             })
             .flatten();
+        // A layer of one input's stars with a Catalog color is multiplied
+        // by the catalog's colors, star by star, in the layer's own group.
+        // A layer drawn alone in gray shows the stars without it.
+        let tint = layer
+            .filter(|layer| {
+                !planned.gray
+                    && matches!(&layer.source, LayerSource::Band { band } if band.is_stars())
+            })
+            .and_then(|layer| {
+                star_tint_planes(bands, band, layer.star_catalog_color, &mut layer_planes)
+            });
         // Stars a layer reduces are read from the plane of them reduced,
         // which is worked out from the whole image.
         // A background correction blended in by nothing leaves the slot free.
@@ -2831,7 +2855,17 @@ fn scene_sampled_at(
             }
             Vec::new()
         };
-        let wrapped = !own_step_layers.is_empty();
+        // A tool mixed with the layer before it is a group already, and a
+        // layer as deep in groups as Seiza's groups go has no room for the
+        // group that holds the colors.
+        let tint = match tint {
+            Some(_) if mixed.is_some() || !can_tint_stars(&layers) => {
+                omitted.push(format!("catalog color of the stars on {}", layer.name));
+                None
+            }
+            tint => tint,
+        };
+        let wrapped = !own_step_layers.is_empty() || tint.is_some();
         match mixed {
             None if wrapped => {
                 layers.push(Layer {
@@ -2988,6 +3022,26 @@ fn scene_sampled_at(
             layer,
             &after_baked,
         );
+        if let Some(planes) = tint {
+            // The catalog's colors as an image of multipliers, red, green
+            // and blue, multiplied over the layer and its adjustments.
+            layers.push(Layer {
+                mark: Mark::GroupBegin,
+                ..plain_layer()
+            });
+            push_channels(
+                &mut layers,
+                &mut layer_bands,
+                &mut layer_stretches,
+                &planes,
+                false,
+            );
+            layers.push(Layer {
+                mark: Mark::GroupEnd,
+                blend: Blend::Multiply,
+                ..plain_layer()
+            });
+        }
         if wrapped {
             // Each step at its own opacity, within its own mask, over the
             // layer alone.

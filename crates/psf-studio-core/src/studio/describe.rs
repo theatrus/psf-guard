@@ -301,6 +301,12 @@ fn layer_changes(before: &Document, after: &Document, changes: &mut Vec<String>)
                 percent(layer.star_reduction)
             ));
         }
+        if was.star_catalog_color != layer.star_catalog_color {
+            changes.push(format!(
+                "{name}: catalog color {:.2} → {:.2}",
+                was.star_catalog_color, layer.star_catalog_color
+            ));
+        }
         // An adjustment layer's step changes are named by the layer.
         if let (Some(a), Some(b)) = (was.source.adjustment_step(), layer.source.adjustment_step())
             && a.kind != b.kind

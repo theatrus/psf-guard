@@ -94,7 +94,7 @@ pub use document::{
     LayerRecord, LayerSource, MaskRecord, MaskShape, PaletteUse, PixelMathTemplate, SharedMask,
     Stage, StageKind, StepKind, StepRecord, TemplateExpressions, DOCUMENT_VERSION,
     EDITED_LAYER_NAME, MAX_GROUP_DEPTH, PIXEL_MATH_CHANNELS, PIXEL_MATH_RGB, PIXEL_MATH_TEMPLATES,
-    UNTITLED_PICTURE,
+    STAR_CATALOG_COLOR_MOST, UNTITLED_PICTURE,
 };
 pub use edit::{apply_edits, EditCommand, EDITOR_ONLY};
 pub use error::StudioError;

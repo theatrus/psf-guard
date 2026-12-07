@@ -58,6 +58,13 @@ pub enum DerivedKind {
         /// stretch with a Headroom amount.
         under_white: bool,
     },
+    /// One channel (`channel`: red, green or blue) of the colors the Gaia
+    /// catalog gives the stars of one band, `bands[0]`, as multipliers of
+    /// a layer that shows those stars: each star's color in the samples of
+    /// the star, and 1 everywhere else. `amount_milli` thousandths is how
+    /// strongly the colors show, 1000 as the catalog measured them. See
+    /// `seiza_compose::StarTints`.
+    StarTint { channel: u8, amount_milli: u32 },
     /// One channel of the file a file layer shows, read from the
     /// picture's copy of it.
     File { layer: uuid::Uuid, channel: u8 },
@@ -312,6 +319,13 @@ pub fn work_out(
             stop,
         );
     }
+    if let DerivedKind::StarTint {
+        channel,
+        amount_milli,
+    } = key.kind
+    {
+        return star_tint(store, key, reads, channel, amount_milli, progress, stop);
+    }
     let (black, white) = key.range;
     let span = (white - black).max(f32::MIN_POSITIVE);
     let unit = |value: f32| (value - black) / span;
@@ -326,7 +340,9 @@ pub fn work_out(
         DerivedKind::Tool { .. } | DerivedKind::File { .. } => {
             return Err("it is read from its file".to_string());
         }
-        DerivedKind::StretchedStars { .. } => unreachable!("worked out above"),
+        DerivedKind::StretchedStars { .. } | DerivedKind::StarTint { .. } => {
+            unreachable!("worked out above")
+        }
         _ => None,
     };
     let mut brightest = if reduced.is_some() {
@@ -451,6 +467,109 @@ impl DerivedPlane {
             scale,
         }
     }
+}
+
+/// The Sun's Gaia BP − RP: the star a Catalog color draws white.
+const WHITE_BP_RP: f64 = seiza_compose::SOLAR_BP_RP as f64;
+
+/// One channel of the Gaia catalog's colors for the stars of one band, as
+/// [`DerivedKind::StarTint`] says. The stars are found on the band as the
+/// store holds it, each Gaia star on the picture is matched to the star it
+/// falls on, and a star's color is what a camera with red, green and blue
+/// filters, calibrated to draw a star like the Sun white, records of a
+/// star of that Gaia color.
+fn star_tint(
+    store: &StoreTiles,
+    key: &DerivedKey,
+    reads: &[BandRead],
+    channel: u8,
+    amount_milli: u32,
+    progress: &AtomicU32,
+    stop: &(dyn Fn() -> bool + Sync),
+) -> Result<DerivedPlane, String> {
+    let [read] = reads else {
+        return Err("a catalog color reads the stars of one input".to_string());
+    };
+    if channel > 2 {
+        return Err("no such channel of a catalog color".to_string());
+    }
+    let level = store
+        .full_level()
+        .ok_or_else(|| "the store has no levels".to_string())?;
+    let shape = level.shape();
+    let (width, height) = (shape.width, shape.height);
+    // The catalog first: a picture without a plate solve or a catalog says
+    // so before the store is read.
+    let gaia = store.catalog_stars()?;
+    let mut stars = vec![f32::NAN; width * height];
+    let strip = 256.min(height.max(1));
+    let mut y = 0;
+    while y < height {
+        if stop() {
+            return Err(crate::render::STOPPED.to_string());
+        }
+        let rows = strip.min(height - y);
+        let samples = level
+            .read_planes(Region::new(0, y, width, rows), &[read.plane])
+            .map_err(|error| error.to_string())?;
+        stars[y * width..(y + rows) * width].copy_from_slice(&samples);
+        y += rows;
+        progress.store((500 * y / height) as u32, Ordering::Relaxed);
+    }
+    progress.store(600, Ordering::Relaxed);
+    let plane = star_tint_plane(
+        &stars,
+        width,
+        height,
+        &gaia,
+        channel,
+        amount_milli as f32 / 1000.0,
+    )?;
+    drop(stars);
+    if stop() {
+        return Err(crate::render::STOPPED.to_string());
+    }
+    progress.store(900, Ordering::Relaxed);
+    let mut plane = DerivedPlane::of_samples(
+        key.clone(),
+        width,
+        height,
+        plane,
+        store.pyramid().levels as usize,
+    );
+    // A multiplier of 1 changes nothing, whatever the largest in the plane.
+    plane.scale = 1.0;
+    progress.store(1000, Ordering::Relaxed);
+    Ok(plane)
+}
+
+/// One channel, 0 red to 2 blue, of the multipliers that give the stars of
+/// the linear plane `stars` the colors of the Gaia stars `gaia`, at `amount`
+/// of a layer's Catalog color: each star's tint, and 1 everywhere else. A
+/// star the catalog does not list takes the typical tint of the listed
+/// ones, so it is not left white beside them.
+fn star_tint_plane(
+    stars: &[f32],
+    width: usize,
+    height: usize,
+    gaia: &[seiza_compose::ColorReferenceStar],
+    channel: u8,
+    amount: f32,
+) -> Result<Vec<f32>, String> {
+    let patches = seiza_compose::StarPatches::find_linear(stars, width, height);
+    let model = seiza_compose::spectral::SpectralModel::chroma_rgb_imx571();
+    let tints = seiza_compose::StarTints::from_catalog(&patches, gaia, &model, WHITE_BP_RP)
+        .map_err(|error| error.to_string())?
+        .color_unlisted();
+    if tints.matched() == 0 {
+        return Err("no Gaia star with a color is on a star of the layer".to_string());
+    }
+    let [red, green, blue] = tints.planes(&patches, amount);
+    Ok(match channel {
+        0 => red,
+        1 => green,
+        _ => blue,
+    })
 }
 
 /// The stretched stars `key` names, from the store at full resolution: two
@@ -934,6 +1053,53 @@ fn halve(samples: &[f32], width: usize, height: usize) -> (usize, usize, Vec<f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A star on a Gaia star redder than the Sun keeps its red and loses
+    /// blue, one on a bluer star the other way, and a star the catalog does
+    /// not list takes the typical tint of the two.
+    #[test]
+    fn catalog_colors_tint_each_star_and_leave_the_sky() {
+        let (width, height) = (96, 32);
+        let mut stars = vec![0.0_f32; width * height];
+        for (cx, peak) in [(16.0_f32, 0.8_f32), (48.0, 0.5), (80.0, 0.3)] {
+            for (at, value) in stars.iter_mut().enumerate() {
+                let (x, y) = ((at % width) as f32 - cx, (at / width) as f32 - 16.0);
+                *value += peak * (-(x * x + y * y) / 6.0).exp();
+            }
+        }
+        let gaia = |x: f64, bp_rp: f32| seiza_compose::ColorReferenceStar {
+            x,
+            y: 16.0,
+            g: 11.0,
+            bp_rp: Some(bp_rp),
+            source_id: None,
+        };
+        let listed = [gaia(16.0, 2.4), gaia(48.0, 0.1)];
+        let plane = |channel: u8, amount: f32| {
+            star_tint_plane(&stars, width, height, &listed, channel, amount).unwrap()
+        };
+        let at = |x: usize| 16 * width + x;
+        let (red, green, blue) = (plane(0, 1.0), plane(1, 1.0), plane(2, 1.0));
+        // The red star.
+        assert_eq!(red[at(16)], 1.0);
+        assert!(blue[at(16)] < green[at(16)] && green[at(16)] < 1.0);
+        // The blue star.
+        assert_eq!(blue[at(48)], 1.0);
+        assert!(red[at(48)] < green[at(48)] && green[at(48)] < 1.0);
+        // The unlisted star lies between the two.
+        assert!(blue[at(80)] > blue[at(16)] && blue[at(80)] <= 1.0);
+        assert!(red[at(80)] > red[at(48)] && red[at(80)] <= 1.0);
+        // The sky is unchanged.
+        for channel in [&red, &green, &blue] {
+            assert_eq!(channel[at(32)], 1.0);
+            assert_eq!(channel[0], 1.0);
+        }
+        // Twice the amount is the tint squared.
+        let doubled = plane(2, 2.0);
+        assert!((doubled[at(16)] - blue[at(16)] * blue[at(16)]).abs() < 1e-6);
+        // With no Gaia star on a star there is nothing to color by.
+        assert!(star_tint_plane(&stars, width, height, &[], 0, 1.0).is_err());
+    }
 
     /// A plane kept on disk reads back as it was, by the store's key and
     /// its own; a file that is not whole is not read, and the oldest kept

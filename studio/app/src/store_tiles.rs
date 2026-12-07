@@ -124,10 +124,17 @@ impl TileSource for Blank {
     }
 }
 
-pub fn source(open: Option<&Path>) -> Result<(Arc<dyn TileSource>, Bands), String> {
+/// The canvas's source of tiles for the store at `open`, or a synthetic
+/// one. `gaia` is where a star layer's Catalog color reads the Gaia
+/// photometry catalog: the place color calibration reads it.
+pub fn source(
+    open: Option<&Path>,
+    gaia: psf_studio_core::calibration::GaiaSource,
+) -> Result<(Arc<dyn TileSource>, Bands), String> {
     match open {
         Some(path) => {
-            let (store, mut bands) = open_store(path)?;
+            let (mut store, mut bands) = open_store(path)?;
+            store.read_gaia_from(gaia);
             let store = Arc::new(store);
             // A canvas does not wait for a layered stretch's white to be
             // measured from the whole store: `Studio::follow_derived`

@@ -2709,7 +2709,8 @@ impl StoreOpening {
         std::thread::Builder::new()
             .name("open store".into())
             .spawn(move || {
-                let opened = crate::store_tiles::source(Some(&at));
+                let opened =
+                    crate::store_tiles::source(Some(&at), super::settings::photometry_source());
                 *result.lock().expect("store opening") = Some(opened);
             })
             .expect("spawning a task");
