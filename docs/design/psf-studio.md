@@ -5553,7 +5553,15 @@ correction is blended in cannot be reduced too, and its pane says so.
 color the Gaia catalog measured for it. The stars of one input, such as
 `ha@stars`, have one channel and no color of their own. Set the layer's
 color to white, then raise Catalog color: 0 leaves the stars as they are, 1
-is the measured color, and up to 2 strengthens it.
+is the measured color, and up to 2 strengthens it. **Changes** chooses what
+the color does to each star:
+
+- **Hue**, the default: each star keeps its brightness. A red star's red
+  rises above its value in the input, and its green and blue fall.
+- **Hue and brightness**: each star keeps its brightest channel and loses
+  some of the others' light, so a red or blue star is darker than a white
+  one. On the Heart of the Soul, a field reddened by dust, half as many star
+  pixels stayed above mid-gray at Catalog color 1.
 
 Seiza works the colors out (`StarTints`). `StarPatches::find_linear` finds
 the stars on the input as the store holds it, and each Gaia star on the
@@ -5566,13 +5574,19 @@ to magnitude 15; a fainter star takes the median color of the listed stars,
 so the faint stars of a reddened field are not white beside the bright ones.
 
 The colors are three planes of multipliers worked out from the whole image
-at the amount set (`DerivedKind::StarTint`), 1 outside the stars. The scene
-multiplies them over the layer and its adjustments in the layer's own
-group, before the layer's own steps, so a star is never brighter than it
-was. While the planes for a new amount are worked out, the canvas draws
-the planes of the nearest amount it has. The color says nothing of how
-bright a star is in broadband light, which a narrowband input does not
-record: the stars keep the brightness and size they have in the input.
+at the amount and change set (`DerivedKind::StarTint`), 1 outside the
+stars. With Hue, Seiza divides each tint by its luminance in Rec. 2020, the
+working space (`TintChange::Hue`), so its multipliers go above 1. Canvas
+tiles hold 0 to 1, and the canvas and the renderer read a plane alike only
+over a scale of 1, so a Hue plane holds its multipliers divided by 8
+(`star_tint_range`) and the scene multiplies them back through the layer's
+color. The scene multiplies
+the planes over the layer and its adjustments in the layer's own group,
+before the layer's own steps. While the planes for a new amount are worked
+out, the canvas draws the planes of the nearest amount it has with the same
+change. The color says nothing of how bright a star is in broadband light,
+which a narrowband input does not record: with Hue the stars keep the
+brightness and size they have in the input.
 
 Catalog color needs the plate solve the picture's sources folder keeps and
 the Gaia photometry catalog. Run tools solves the first stack when a layer

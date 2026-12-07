@@ -2525,7 +2525,13 @@ fn scene_sampled_at(
                     && matches!(&layer.source, LayerSource::Band { band } if band.is_stars())
             })
             .and_then(|layer| {
-                star_tint_planes(bands, band, layer.star_catalog_color, &mut layer_planes)
+                star_tint_planes(
+                    bands,
+                    band,
+                    layer.star_catalog_color,
+                    layer.star_catalog_change,
+                    &mut layer_planes,
+                )
             });
         // Stars a layer reduces are read from the plane of them reduced,
         // which is worked out from the whole image.
@@ -3024,7 +3030,9 @@ fn scene_sampled_at(
         );
         if let Some(planes) = tint {
             // The catalog's colors as an image of multipliers, red, green
-            // and blue, multiplied over the layer and its adjustments.
+            // and blue, multiplied over the layer and its adjustments. The
+            // planes hold them divided by their range, which each layer's
+            // color multiplies back.
             layers.push(Layer {
                 mark: Mark::GroupBegin,
                 ..plain_layer()
@@ -3036,6 +3044,11 @@ fn scene_sampled_at(
                 &planes,
                 false,
             );
+            let range = crate::derived::star_tint_range(layer.star_catalog_change);
+            let pushed = layers.len() - planes.len();
+            for tint in &mut layers[pushed..] {
+                tint.color = tint.color.map(|value| value * range);
+            }
             layers.push(Layer {
                 mark: Mark::GroupEnd,
                 blend: Blend::Multiply,

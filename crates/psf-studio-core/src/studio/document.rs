@@ -836,10 +836,42 @@ pub struct LayerRecord {
     /// does list.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub star_catalog_color: f32,
+    /// What [`LayerRecord::star_catalog_color`] changes: each star's hue
+    /// alone, or its brightness too.
+    #[serde(default, skip_serializing_if = "StarCatalogChange::is_hue")]
+    pub star_catalog_change: StarCatalogChange,
 }
 
 /// The most [`LayerRecord::star_catalog_color`] goes to.
 pub const STAR_CATALOG_COLOR_MOST: f32 = 2.0;
+
+/// What a layer's Catalog color changes about each star.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StarCatalogChange {
+    /// The hue alone: a star keeps its brightness, and its brightest
+    /// channel rises above its value.
+    #[default]
+    Hue,
+    /// The hue and the brightness: a star keeps its brightest channel and
+    /// loses some of the others' light, so a red or blue star is darker
+    /// than a white one.
+    HueAndBrightness,
+}
+
+impl StarCatalogChange {
+    fn is_hue(&self) -> bool {
+        *self == Self::Hue
+    }
+
+    /// The choice's label, as the inspector shows it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hue => "Hue",
+            Self::HueAndBrightness => "Hue and brightness",
+        }
+    }
+}
 
 fn is_zero(value: &f32) -> bool {
     *value == 0.0
@@ -866,6 +898,7 @@ impl LayerRecord {
             palette: None,
             star_reduction: 0.0,
             star_catalog_color: 0.0,
+            star_catalog_change: StarCatalogChange::Hue,
         }
     }
 }

@@ -168,7 +168,9 @@ pub(super) fn stretched_stars_planes(
 /// The three planes, red, green and blue, of the colors the Gaia catalog
 /// gives the stars in `band`, at `amount` of a layer's Catalog color, when
 /// the store has them ([`DerivedKind::StarTint`]). A layer of those stars
-/// multiplied by them shows each star in its catalog color.
+/// multiplied by them, each times [`crate::derived::star_tint_range`],
+/// shows each star in its catalog color. `change` says whether a star
+/// keeps its brightness.
 ///
 /// The planes are worked out from the whole image, so one not done yet is
 /// asked for in `asked`. Until it is done, the planes of the same stars at
@@ -179,6 +181,7 @@ pub(super) fn star_tint_planes(
     bands: &Bands,
     band: usize,
     amount: f32,
+    change: crate::studio_model::StarCatalogChange,
     asked: &mut LayerPlanes,
 ) -> Option<[usize; 3]> {
     let most = crate::studio_model::STAR_CATALOG_COLOR_MOST;
@@ -190,6 +193,7 @@ pub(super) fn star_tint_planes(
         kind: DerivedKind::StarTint {
             channel,
             amount_milli,
+            change,
         },
         bands: vec![band],
         states: vec![BandState::default()],

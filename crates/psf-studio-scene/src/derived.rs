@@ -11,7 +11,7 @@
 
 use crate::image_steps::Region;
 use crate::store_tiles::{BandState, StoreTiles};
-use crate::studio_model::RegionReader;
+use crate::studio_model::{RegionReader, StarCatalogChange};
 use crate::tiles::{TileKey, TileSource, TILE};
 use seiza_compose::ReferenceRegion;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -62,9 +62,15 @@ pub enum DerivedKind {
     /// catalog gives the stars of one band, `bands[0]`, as multipliers of
     /// a layer that shows those stars: each star's color in the samples of
     /// the star, and 1 everywhere else. `amount_milli` thousandths is how
-    /// strongly the colors show, 1000 as the catalog measured them. See
+    /// strongly the colors show, 1000 as the catalog measured them, and
+    /// `change` whether a star keeps its brightness. The plane holds the
+    /// multipliers divided by [`star_tint_range`]. See
     /// `seiza_compose::StarTints`.
-    StarTint { channel: u8, amount_milli: u32 },
+    StarTint {
+        channel: u8,
+        amount_milli: u32,
+        change: StarCatalogChange,
+    },
     /// One channel of the file a file layer shows, read from the
     /// picture's copy of it.
     File { layer: uuid::Uuid, channel: u8 },
@@ -322,9 +328,17 @@ pub fn work_out(
     if let DerivedKind::StarTint {
         channel,
         amount_milli,
+        change,
     } = key.kind
     {
-        return star_tint(store, key, reads, channel, amount_milli, progress, stop);
+        return star_tint(
+            store,
+            key,
+            reads,
+            (channel, amount_milli, change),
+            progress,
+            stop,
+        );
     }
     let (black, white) = key.range;
     let span = (white - black).max(f32::MIN_POSITIVE);
@@ -482,8 +496,7 @@ fn star_tint(
     store: &StoreTiles,
     key: &DerivedKey,
     reads: &[BandRead],
-    channel: u8,
-    amount_milli: u32,
+    (channel, amount_milli, change): (u8, u32, StarCatalogChange),
     progress: &AtomicU32,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> Result<DerivedPlane, String> {
@@ -524,7 +537,11 @@ fn star_tint(
         &gaia,
         channel,
         amount_milli as f32 / 1000.0,
-    )?;
+        change,
+    )?
+    .into_iter()
+    .map(|value| value / star_tint_range(change))
+    .collect();
     drop(stars);
     if stop() {
         return Err(crate::render::STOPPED.to_string());
@@ -537,17 +554,32 @@ fn star_tint(
         plane,
         store.pyramid().levels as usize,
     );
-    // A multiplier of 1 changes nothing, whatever the largest in the plane.
+    // The plane is read as it is: the canvas's tiles and the renderer's
+    // reads agree only over a scale of 1. A multiplier above 1 is kept
+    // below it by the tint's range.
     plane.scale = 1.0;
     progress.store(1000, Ordering::Relaxed);
     Ok(plane)
+}
+
+/// What a stored sample of 1 stands for in a plane of catalog colors
+/// changed as `change` says: the scene multiplies the plane by it. A tint
+/// that keeps a star's luminance has multipliers above 1, up to the inverse
+/// of the smallest luminance weight for a tint all of one channel; a
+/// catalog star's tint at the strongest Catalog color stays well within 8.
+pub fn star_tint_range(change: StarCatalogChange) -> f32 {
+    match change {
+        StarCatalogChange::Hue => 8.0,
+        StarCatalogChange::HueAndBrightness => 1.0,
+    }
 }
 
 /// One channel, 0 red to 2 blue, of the multipliers that give the stars of
 /// the linear plane `stars` the colors of the Gaia stars `gaia`, at `amount`
 /// of a layer's Catalog color: each star's tint, and 1 everywhere else. A
 /// star the catalog does not list takes the typical tint of the listed
-/// ones, so it is not left white beside them.
+/// ones, so it is not left white beside them. With `change` the hue alone,
+/// each tint keeps the star's luminance in the working space.
 fn star_tint_plane(
     stars: &[f32],
     width: usize,
@@ -555,6 +587,7 @@ fn star_tint_plane(
     gaia: &[seiza_compose::ColorReferenceStar],
     channel: u8,
     amount: f32,
+    change: StarCatalogChange,
 ) -> Result<Vec<f32>, String> {
     let patches = seiza_compose::StarPatches::find_linear(stars, width, height);
     let model = seiza_compose::spectral::SpectralModel::chroma_rgb_imx571();
@@ -564,8 +597,12 @@ fn star_tint_plane(
     if tints.matched() == 0 {
         return Err("no Gaia star with a color is on a star of the layer".to_string());
     }
+    let change = match change {
+        StarCatalogChange::Hue => seiza_compose::TintChange::Hue(crate::canvas::WORKING_SPACE),
+        StarCatalogChange::HueAndBrightness => seiza_compose::TintChange::HueAndBrightness,
+    };
     let [red, green, blue] = tints
-        .planes(&patches, amount)
+        .planes(&patches, amount, change)
         .map_err(|error| error.to_string())?;
     Ok(match channel {
         0 => red,
@@ -1077,8 +1114,9 @@ mod tests {
             source_id: None,
         };
         let listed = [gaia(16.0, 2.4), gaia(48.0, 0.1)];
+        let darker = StarCatalogChange::HueAndBrightness;
         let plane = |channel: u8, amount: f32| {
-            star_tint_plane(&stars, width, height, &listed, channel, amount).unwrap()
+            star_tint_plane(&stars, width, height, &listed, channel, amount, darker).unwrap()
         };
         let at = |x: usize| 16 * width + x;
         let (red, green, blue) = (plane(0, 1.0), plane(1, 1.0), plane(2, 1.0));
@@ -1099,8 +1137,55 @@ mod tests {
         // Twice the amount is the tint squared.
         let doubled = plane(2, 2.0);
         assert!((doubled[at(16)] - blue[at(16)] * blue[at(16)]).abs() < 1e-6);
+        // The hue alone keeps each star's luminance in the working space,
+        // in the same hue.
+        let hue = |channel: u8| {
+            star_tint_plane(
+                &stars,
+                width,
+                height,
+                &listed,
+                channel,
+                1.0,
+                StarCatalogChange::Hue,
+            )
+            .unwrap()
+        };
+        let (hue_red, hue_green, hue_blue) = (hue(0), hue(1), hue(2));
+        let space = crate::canvas::WORKING_SPACE;
+        for x in [16, 48, 80] {
+            let kept = [hue_red[at(x)], hue_green[at(x)], hue_blue[at(x)]];
+            assert!((space.luma(kept) - 1.0).abs() < 1e-4, "{kept:?}");
+            let ratio = kept[2] / blue[at(x)];
+            assert!((kept[0] / red[at(x)] - ratio).abs() < 1e-4);
+        }
+        assert!(hue_red[at(16)] > 1.0);
+        assert_eq!(hue_red[at(32)], 1.0);
         // With no Gaia star on a star there is nothing to color by.
-        assert!(star_tint_plane(&stars, width, height, &[], 0, 1.0).is_err());
+        assert!(star_tint_plane(&stars, width, height, &[], 0, 1.0, darker).is_err());
+    }
+
+    /// A tint that keeps a star's luminance fits its plane's range for any
+    /// star the catalog colors, at the strongest Catalog color.
+    #[test]
+    fn hue_tints_fit_their_range() {
+        let model = seiza_compose::spectral::SpectralModel::chroma_rgb_imx571();
+        let most = crate::studio_model::STAR_CATALOG_COLOR_MOST;
+        let range = star_tint_range(StarCatalogChange::Hue);
+        let space = crate::canvas::WORKING_SPACE;
+        let mut largest = 0.0_f32;
+        for step in 0..=120 {
+            let bp_rp = -0.5 + f64::from(step) * 0.05;
+            let tint = model
+                .star_rgb(bp_rp, WHITE_BP_RP)
+                .unwrap()
+                .map(|value| value.powf(most));
+            let luma = space.luma(tint);
+            largest = tint
+                .into_iter()
+                .fold(largest, |largest, value| largest.max(value / luma));
+        }
+        assert!(largest > 1.0 && largest < range, "{largest}");
     }
 
     /// A plane kept on disk reads back as it was, by the store's key and

@@ -589,7 +589,7 @@ fn a_narrowband_stars_layer_is_reduced() {
 #[test]
 fn a_stars_layer_with_a_catalog_color_asks_for_its_three_planes() {
     use crate::derived::DerivedKind;
-    use crate::studio_model::LayerSource;
+    use crate::studio_model::{LayerSource, StarCatalogChange};
     let folder = tempfile::tempdir().unwrap();
     let names = ["ha", "oiii", "ha@stars"];
     let pixel = starless_and_stars(SIZE.0, SIZE.1, 2);
@@ -607,18 +607,30 @@ fn a_stars_layer_with_a_catalog_color_asks_for_its_three_planes() {
         .expect("a stars layer");
     let plain = render(&document, &store, &Place::Final);
     document.layer_mut(stars).unwrap().star_catalog_color = 1.25;
-    let mut channels: Vec<u8> = planes_wanted(&document, &store)
-        .into_iter()
-        .filter_map(|kind| match kind {
-            DerivedKind::StarTint {
-                channel,
-                amount_milli: 1250,
-            } => Some(channel),
-            _ => None,
-        })
-        .collect();
-    channels.sort_unstable();
-    assert_eq!(channels, [0, 1, 2]);
+    let channels_of = |document: &Document, wanted: StarCatalogChange| {
+        let mut channels: Vec<u8> = planes_wanted(document, &store)
+            .into_iter()
+            .filter_map(|kind| match kind {
+                DerivedKind::StarTint {
+                    channel,
+                    amount_milli: 1250,
+                    change,
+                } if change == wanted => Some(channel),
+                _ => None,
+            })
+            .collect();
+        channels.sort_unstable();
+        channels
+    };
+    assert_eq!(channels_of(&document, StarCatalogChange::Hue), [0, 1, 2]);
+    // A layer whose color changes the brightness too asks for its own.
+    let mut darker = document.clone();
+    darker.layer_mut(stars).unwrap().star_catalog_change = StarCatalogChange::HueAndBrightness;
+    assert_eq!(
+        channels_of(&darker, StarCatalogChange::HueAndBrightness),
+        [0, 1, 2]
+    );
+    assert!(channels_of(&darker, StarCatalogChange::Hue).is_empty());
     // A layer that is not of stars asks for none.
     let mut other = bare(crate::render_tests::document(&names));
     stretch_inputs_with(&mut other, "asinh");

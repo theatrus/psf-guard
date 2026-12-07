@@ -307,6 +307,13 @@ fn layer_changes(before: &Document, after: &Document, changes: &mut Vec<String>)
                 was.star_catalog_color, layer.star_catalog_color
             ));
         }
+        if was.star_catalog_change != layer.star_catalog_change {
+            changes.push(format!(
+                "{name}: catalog color changes {} → {}",
+                was.star_catalog_change.label().to_lowercase(),
+                layer.star_catalog_change.label().to_lowercase()
+            ));
+        }
         // An adjustment layer's step changes are named by the layer.
         if let (Some(a), Some(b)) = (was.source.adjustment_step(), layer.source.adjustment_step())
             && a.kind != b.kind

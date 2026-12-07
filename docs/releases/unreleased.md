@@ -16,6 +16,8 @@
   as H-alpha, the colors the Gaia catalog measured for them. Select the
   stars layer, set its color to white, and raise **Catalog color**: red
   stars turn orange and hot stars blue, as they are in an RGB picture. Stars
-  fainter than the catalog lists take the typical color of the field. It
+  fainter than the catalog lists take the typical color of the field.
+  **Changes** chooses whether each star keeps its brightness (**Hue**) or a
+  red or blue star turns darker (**Hue and brightness**). Catalog color
   needs the Gaia photometry catalog and a plate solve, which **Run tools**
   makes.
