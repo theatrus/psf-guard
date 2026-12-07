@@ -84,5 +84,6 @@
   white, and uses Display P3's colors when the display shows them. Before,
   the Windows canvas was SDR sRGB on every display. Turn on **Use HDR** in
   Windows Settings › System › Display. This needs a GPU with DirectX 12;
-  without one the canvas stays SDR. See
+  without one the canvas stays SDR. The x64 Windows app includes the shader
+  compiler it uses to open the HDR canvas faster. See
   [HDR and wide color on Windows](../../studio/README.md#hdr-and-wide-color-on-windows).

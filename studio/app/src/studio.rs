@@ -2230,7 +2230,7 @@ impl Studio {
             Condvar::new(),
         )));
 
-        let instance = wgpu::Instance::default();
+        let instance = wgpu::Instance::new(canvas_instance_descriptor());
         // SAFETY: the view outlives the surface, because `Studio` holds both
         // and drops the renderer's owner, `canvas`, with itself.
         #[cfg(target_os = "macos")]
@@ -3448,6 +3448,18 @@ fn attached_displays() -> Vec<DisplayRange> {
     }
 }
 
+fn canvas_instance_descriptor() -> wgpu::InstanceDescriptor {
+    let descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+    #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
+    let descriptor = {
+        let mut descriptor = descriptor;
+        // Use the linked compiler for DX12 without looking for a Windows SDK.
+        descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::StaticDxc;
+        descriptor
+    };
+    descriptor
+}
+
 /// The surface and display transform the options ask for. With none asked
 /// for, the attached displays decide ([`output_for`]).
 ///
@@ -3714,6 +3726,18 @@ mod windows_canvas;
 mod workspace;
 #[path = "zoom.rs"]
 mod zoom;
+
+#[cfg(all(test, windows, target_arch = "x86_64", target_env = "msvc"))]
+#[test]
+fn the_windows_canvas_uses_the_linked_shader_compiler() {
+    assert_eq!(
+        canvas_instance_descriptor()
+            .backend_options
+            .dx12
+            .shader_compiler,
+        wgpu::Dx12Compiler::StaticDxc
+    );
+}
 
 #[cfg(all(test, target_os = "macos"))]
 mod output_tests {

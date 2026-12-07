@@ -66,6 +66,10 @@ raw-window-handle = "0.6"
 uds_windows = "1.2"
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
+# The Windows HDR canvas compiles DirectX 12 shaders at startup.
+[target.'cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))'.dependencies]
+wgpu = { workspace = true, features = ["static-dxc"] }
+
 [build-dependencies]
 embed-resource = "3"
 
