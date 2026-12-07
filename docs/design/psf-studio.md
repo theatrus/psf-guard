@@ -6674,7 +6674,7 @@ Open, checked on 2026-12-06:
 - [ ] **HDR and wide gamut on Linux.** The canvas there shows SDR sRGB.
   HDR export works on every platform. macOS shows P3 and HDR. Windows shows
   HDR, and Display P3 on a display in HDR mode, through the canvas's own
-  scRGB surface; that is written and awaits a test on a Windows HDR display.
+  scRGB surface (checked on an HDR display on 2026-12-06).
 - [ ] **PSD/PSB export.** Not started; see
   [PSD/PSB export](#psdpsb-export).
 - [ ] **Updates for PSF Studio on its own.** Studio shows that a release
