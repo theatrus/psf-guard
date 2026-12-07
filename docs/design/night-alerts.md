@@ -136,6 +136,33 @@ its filter with the most integration time. A summary uses the target that
 gained the most, and carries a profile only when every target in it shares
 one.
 
+### Tonight's plan
+
+This alert is about a rig, not a database, and it runs on a clock, so it
+does not use the database jobs. A timer
+(`director::night_plans::tonights_plan`) looks every five minutes while the
+alert and a destination are on:
+
+1. It reads each rig's dusk from a one-night summary of the night plans,
+   computed as automatic work and kept by the night plans' own cache.
+2. For each rig between `minutes_before_dusk` before dusk and dusk, whose
+   night has not been sent, it asks the night plans for that night's
+   schedule, for those rigs only.
+3. It sends one message for each rig and records the night in
+   `alerts-tonights-plan.json` in the rig database's cache folder.
+
+Between looks the timer remembers when the next message is due and reads
+nothing until then, or for an hour, so a quiet day costs one summary an
+hour. A rig that owes no frames is recorded without a message. A message no
+destination accepted is not recorded, and the next look sends it again until
+dusk.
+
+Times in the message use the site's IANA time zone (`jiff`), or UTC without
+one. The alert's `profile_id` is the profile the rig's database plans, so
+Chatstronomy posts in that telescope's channels. The Hub lists the alert
+kinds it accepts; PSF Guard sends this alert, and any later one the Hub does
+not list, as the Hub's general kind `message` (`chatstronomy::hub_kind`).
+
 ## Settings and stored state
 
 The settings are one block in the database registry, `alerts`, beside the
@@ -150,6 +177,7 @@ export and storage settings:
   "frames_turning_bad": {"on": true, "frames": 3},
   "goal_reached": {"on": false},
   "stacks_refreshed": {"on": true, "send": "each_target"},
+  "tonights_plan": {"on": true, "minutes_before_dusk": 60},
   "server_address": "https://guard.example.net"
 }
 ```

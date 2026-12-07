@@ -4573,6 +4573,7 @@ dependencies = [
  "image",
  "imageproc",
  "include_dir",
+ "jiff 0.2.38",
  "libc",
  "mime_guess",
  "nalgebra",

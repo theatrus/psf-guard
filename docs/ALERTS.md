@@ -1,7 +1,7 @@
 # Night alerts
 
-PSF Guard can send a short message to your phone or a chat while your rigs
-image:
+PSF Guard can send a short message to your phone or a chat before and while
+your rigs image:
 
 - **Frames turning bad**: the newest frames of a target and filter all fail
   screening, so you can check the sky or the rig before more of the night is
@@ -10,6 +10,8 @@ image:
   it asks for.
 - **Stacks refreshed**: a night's frames have been stacked. The message lists
   each filter's integration time and what the night added.
+- **Tonight's plan**: before dusk at a rig's site, what the rig is planned to
+  shoot tonight.
 
 Every alert is off until you turn it on. Only an editor can see or change the
 alerts settings.
@@ -24,6 +26,9 @@ alerts settings.
    - **Goal reached**.
    - **Stacks refreshed**. Choose **Stacks messages**: **One per target** or
      **One summary per database**.
+   - **Tonight's plan**. Set **Minutes before dusk**: how long before dusk
+     at the rig's site PSF Guard sends the plan. The default is 60; you can
+     choose up to 360.
 3. Under **Destinations**, click **Add destination**. Choose a **Service**,
    enter its **Address**, and give the destination a **Name**.
 4. Click **Send test**. The result appears beside the button: **Test message
@@ -32,7 +37,8 @@ alerts settings.
    PSF Guard at, such as `https://guard.example.net`. Each message then
    links to the target's page. PSF Guard cannot know which address your
    phone uses, so messages carry no link until you enter one.
-6. Click **Save**. PSF Guard starts checking every database.
+6. Click **Save**. PSF Guard starts checking every database, and looks for
+   rigs near dusk when **Tonight's plan** is on.
 
 **Send test** uses the destination as the form shows it, so you can test
 before you save. Clear **Send to this destination** to keep a destination
@@ -70,8 +76,10 @@ A webhook receives:
 }
 ```
 
-`event` is `frames_turning_bad`, `goal_reached` or `test`. `target`, `filter`
-and `link` are left out when they do not apply.
+`event` is `frames_turning_bad`, `goal_reached`, `stacks_refreshed`,
+`tonights_plan` or `test`. `target`, `filter` and `link` are left out when
+they do not apply. A `tonights_plan` message has several lines, separated by
+line breaks.
 
 ## Post alerts with Chatstronomy
 
@@ -195,6 +203,50 @@ nothing for them. Stacks that grow only from frames captured more than 36
 hours ago, such as an imported night, send nothing either. Stacks that shrink,
 for example when you reject frames, send nothing.
 
+### Tonight's plan
+
+This alert needs Director, and a rig with a site: choose the site in Rig
+setup. PSF Guard sends one message for each rig, **Minutes before dusk**
+before dusk at the rig's site. Dusk is when the Sun is 12° below the horizon,
+as on **Rigs › Nights**. Rigs at sites in different time zones therefore get
+their messages at different times.
+
+The message is the first night of the rig's schedule on **Rigs › Nights**,
+planned at the moment it is sent:
+
+```text
+Tonight on Ridge 130: M31, NGC 2244
+Dark from 18:00 to 05:30 PST (11h 30m). Moon 43% lit.
+18:10–22:00 M31: Ha 24 × 300 s, OIII 12 × 300 s
+22:00–03:00 NGC 2244: L 90 × 120.5 s
+126 frames, 6h 1m of exposure.
+Planned at 17:00. Weather, new frames or a changed plan can change the night.
+```
+
+- Times are in the site's time zone. A site without a time zone gets UTC
+  times; choose the time zone in the site's settings.
+- The plan is an estimate. A Target Scheduler rig decides each target when
+  it runs, and clouds, new frames or a changed plan can change the night
+  after the message is sent. PSF Guard does not send a second message when
+  the plan changes.
+- When the server address is set, the message links to the rig's night on
+  **Rigs › Nights**.
+- A night with frames still to shoot but nothing planned sends a message
+  that explains why: the night is marked unavailable, or no target that needs
+  frames is inside the rig's limits.
+- A rig whose plans need no more frames sends nothing.
+- Each rig sends once a night. When no destination accepts the message, PSF
+  Guard tries again every five minutes until dusk. A server that starts
+  after dusk sends nothing for that night.
+
+PSF Guard looks for rigs near dusk every five minutes, so a message can
+arrive up to five minutes after the time you set.
+
+On Chatstronomy, the message posts in the channels of the telescope paired
+from the rig's N.I.N.A. profile. PSF Guard sends it to the Hub as a general
+message. A Hub older than the release that added general messages refuses
+it, and the server log records the Hub's answer.
+
 ## Troubleshooting
 
 - **No messages arrive.** Click **Send test**. When the test is not sent,
@@ -212,6 +264,10 @@ for example when you reject frames, send nothing.
   refresh stack previews** is on and that the project has stack previews. The
   message waits until no frame has arrived for 90 minutes and no stack build
   is queued or running for the project.
+- **No plan arrives before dusk.** Check that Director is on, that the rig
+  has a site with a location, and that the rig still has frames to shoot.
+  **Rigs › Nights** shows the same plan. A rig sends once a night, and
+  nothing after dusk.
 - **The server cannot save alerts settings.** The Alerts page shows this for
   a server started without a registry file. Start it with one
   (`--registry`), as the desktop app does.
@@ -219,6 +275,7 @@ for example when you reject frames, send nothing.
 PSF Guard keeps what it sent for each database in `alerts-state.json` in that
 database's cache folder. If you delete the file, the next check records the
 goals again without sending anything, and may repeat a message for frames
-that are still failing.
+that are still failing. The nights already sent for **Tonight's plan** are in
+`alerts-tonights-plan.json` in the rig database's cache folder.
 
 Design: [Night alerts](design/night-alerts.md).

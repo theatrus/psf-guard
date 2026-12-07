@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod cache;
+pub(super) mod tonights_plan;
 pub(super) use cache::{Cache, REFRESH_EVERY};
 
 const DEFAULT_NIGHTS: u32 = 7;

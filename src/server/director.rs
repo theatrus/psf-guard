@@ -199,6 +199,8 @@ pub struct Service {
     forecast_turn: tokio::sync::Mutex<()>,
     /// The night plans kept, and those being computed.
     night_plans: night_plans::Cache,
+    /// When the plan for tonight is next due at any rig.
+    tonights_plan: night_plans::tonights_plan::Due,
     /// The skies of each night at each site, kept across requests.
     skies: night_sky::Skies,
     /// What the visible sky keeps across requests: night grids, and the
@@ -231,9 +233,28 @@ pub(crate) fn spawn_night_plan_refresh(state: &Arc<AppState>) {
     );
 }
 
+/// Send each rig's plan for tonight before dusk at its site, while that
+/// alert is on.
+pub(crate) fn spawn_tonights_plan_alerts(state: &Arc<AppState>) {
+    crate::server::schedule::every(
+        state,
+        "tonight's plan alerts",
+        crate::server::schedule::Every::period(night_plans::tonights_plan::LOOK_EVERY),
+        night_plans::tonights_plan::look,
+    );
+}
+
 pub(crate) fn spawn_collaboration(state: Arc<AppState>) {
     collaboration_auth::transfers::spawn(state.clone());
     collaboration_auth::background::spawn(state);
+}
+
+#[cfg(test)]
+impl Service {
+    /// Have the next look for tonight's plans read the rigs' dusks again.
+    pub(crate) fn tonights_plan_due_for_test(&self) {
+        self.tonights_plan.clear_for_test();
+    }
 }
 
 impl Service {
@@ -280,6 +301,7 @@ impl Service {
             resending: Mutex::new(std::collections::BTreeSet::new()),
             forecast_turn: tokio::sync::Mutex::new(()),
             night_plans: night_plans::Cache::default(),
+            tonights_plan: Default::default(),
             skies: night_sky::Skies::default(),
             visible_sky: visible_sky::Kept::default(),
             live_rigs: live_rigs::LiveRigs::default(),

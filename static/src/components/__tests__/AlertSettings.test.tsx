@@ -21,6 +21,7 @@ const off: Settings = {
   frames_turning_bad: { on: false, frames: 3 },
   goal_reached: { on: false },
   stacks_refreshed: { on: false, send: 'each_target' },
+  tonights_plan: { on: false, minutes_before_dusk: 60 },
   server_address: null,
 };
 
@@ -30,6 +31,7 @@ const loaded = (settings: Settings, can_save = true, paired: string[] = []): Ale
   can_save,
   min_bad_frames: 2,
   max_bad_frames: 20,
+  max_minutes_before_dusk: 360,
   paired,
 });
 
@@ -59,6 +61,10 @@ describe('AlertSettings', () => {
     expect(stacksMessages).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: /Stacks refreshed/ }));
     fireEvent.change(stacksMessages, { target: { value: 'summary' } });
+    const beforeDusk = screen.getByRole('spinbutton', { name: 'Minutes before dusk' });
+    expect(beforeDusk).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tonight’s plan/ }));
+    fireEvent.change(beforeDusk, { target: { value: '90' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add destination' }));
     const destination = screen.getByRole('region', { name: 'ntfy destination' });
     fireEvent.change(within(destination).getByRole('textbox', { name: 'Name' }), {
@@ -76,6 +82,7 @@ describe('AlertSettings', () => {
     expect(saved!.frames_turning_bad).toEqual({ on: true, frames: 4 });
     expect(saved!.goal_reached).toEqual({ on: false });
     expect(saved!.stacks_refreshed).toEqual({ on: true, send: 'summary' });
+    expect(saved!.tonights_plan).toEqual({ on: true, minutes_before_dusk: 90 });
     expect(saved!.server_address).toBe('https://guard.example.net');
     expect(saved!.destinations).toEqual([
       expect.objectContaining({
