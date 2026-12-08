@@ -384,8 +384,8 @@ pub(super) fn wants_calibration(picture: &crate::studio_model::Document) -> bool
 /// its comet ([`is_comet_stack_file`]), is its channel's stack made on the
 /// comet: the stacks made on the comet are the picture's second set, placed
 /// by the stacks of their channels made on the stars, and a new picture
-/// starts from the comet recipe. The document's tools run on `host`. `run` shows what is
-/// being done, and stops the work when a person asks. The files are listed
+/// starts from the comet recipe. The document's tools run on `host`. `run`
+/// shows what is being done, and stops the work when a person asks. The files are listed
 /// in the sources folder, so Run tools can prepare the picture again.
 fn prepare_files(
     host: &psf_studio_core::tools::host::LocalHost,

@@ -503,12 +503,13 @@ mod stack_facts_tests {
         // A picture with no store has nothing to read twice.
         assert!(stack_facts_due(&stack, Some(&read), None));
         assert!(!stack_facts_due(&stack, Some(&read_for(None)), None));
-        // No other row needs the facts.
-        assert!(!stack_facts_due(&Row::Combined, None, Some(store)));
-        assert!(!stack_facts_due(
+        // An input's row shows where its stack saturates.
+        assert!(stack_facts_due(
             &Row::Input("ha".to_string()),
             None,
             Some(store)
         ));
+        // No other row needs the facts.
+        assert!(!stack_facts_due(&Row::Combined, None, Some(store)));
     }
 }

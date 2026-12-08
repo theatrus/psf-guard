@@ -726,7 +726,7 @@ impl Studio {
                 ))
             }))
             .children(Self::help(
-                "Where this stack's samples saturate, in the units of its file: 65535 for a 16-bit stack and for a WBPP master. Continuum subtraction leaves stars that peak near it out of its fit. A level set here replaces the one the file gives.",
+                "Where this stack's samples saturate, on its 16-bit scale: 65535 for a 16-bit stack, and for a WBPP master, whose 0 to 1 samples PSF Studio reads on that scale. Continuum subtraction leaves stars that peak near this level out of its fit. A level set here replaces the one the file gives.",
             ))
     }
 }

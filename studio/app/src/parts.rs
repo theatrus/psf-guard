@@ -300,10 +300,17 @@ impl Studio {
 
     /// The menus over the layers: start from a recipe, or add a part.
     /// Makes the picture from a recipe's parts. A recipe that shows stars
-    /// apart has them separated.
+    /// apart has them separated. The comet recipe is fitted to the comet,
+    /// as a new comet picture's is: the stars are masked around it and its
+    /// stretches reach its head.
     pub(super) fn choose_recipe(&mut self, recipe: &crate::studio_model::Recipe) {
         let inputs = self.inputs();
         self.document.use_recipe(recipe, &inputs);
+        if recipe.name == crate::studio_model::COMET_RECIPE.name
+            && let Some(store) = self.store_path().map(std::path::Path::to_path_buf)
+        {
+            super::target_open::fit_comet(&mut self.document, &store);
+        }
         self.selected = Row::Final;
         self.separate_stars();
     }

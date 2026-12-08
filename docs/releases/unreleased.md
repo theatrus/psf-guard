@@ -5,3 +5,13 @@
 > Then reset this file. See [the release guide](../RELEASING.md).
 
 ## Changes
+
+- PSF Studio opens a comet picture from files. Open each channel's stack
+  made on the stars with its stack made on the comet, or add a comet stack
+  from PixInsight's CometAlignment with **Add comet stack from a file…**.
+  PSF Studio finds the nucleus of a comet stack whose headers do not record
+  the comet.
+- PSF Studio subtracts continuum from line stacks opened from files, such
+  as WBPP masters. It reads where each stack saturates from its headers or
+  its full scale. To set a level yourself, use the new **Saturation level**
+  field.
