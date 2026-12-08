@@ -2596,7 +2596,14 @@ impl RegisteredChannels {
                     &self.saturated[name],
                     touch_ups,
                 )));
-                revisions.push(format!("{}:{name}", crate::saturated_stars::MEASUREMENT));
+                // The revision names the mask, touch-ups included.
+                revisions.push(format!(
+                    "{}:{name}:{}",
+                    crate::saturated_stars::MEASUREMENT,
+                    crate::prepare::short_digest(
+                        &serde_json::to_string(touch_ups).unwrap_or_default()
+                    )
+                ));
             }
             let source = |at: usize| {
                 let input = inputs[at];

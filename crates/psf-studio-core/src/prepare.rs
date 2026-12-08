@@ -1347,7 +1347,7 @@ pub fn record_is_of_store(record: &serde_json::Value, store: &Path) -> bool {
 }
 
 /// The first 16 bytes of the SHA-256 of `text`, in hex.
-fn short_digest(text: &str) -> String {
+pub(crate) fn short_digest(text: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(text.as_bytes())
         .iter()
