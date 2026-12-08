@@ -757,6 +757,43 @@ pub fn open_linear_frame(
     Ok(frame)
 }
 
+/// The top of the range a frame's samples are declared to span, on the
+/// scale [`open_linear_frame`] reads them on, from its header alone: a
+/// float XISF frame that declares `bounds="0:1"` spans
+/// [`NORMALIZED_FULL_SCALE`], and a FITS or XISF frame of 8- or 16-bit
+/// integers spans what its encoding holds. `None` for a float frame that
+/// declares no such range, whose samples can run anywhere, and for a file
+/// that cannot be read.
+pub fn declared_full_scale(path: &Path) -> Option<f64> {
+    if seiza_xisf::is_xisf_path(path) {
+        let info = seiza_xisf::inspect(path).ok()?;
+        let image = info.images.first()?;
+        if image.bounds == Some((0.0, 1.0)) {
+            return Some(f64::from(NORMALIZED_FULL_SCALE));
+        }
+        return match image.sample_format {
+            seiza_xisf::SampleFormat::UInt8 => Some(255.0),
+            seiza_xisf::SampleFormat::UInt16 => Some(65535.0),
+            _ => None,
+        };
+    }
+    let header = seiza_image_io::read_header(path).ok()?;
+    let number = |key: &str| {
+        header
+            .cards
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .and_then(|(_, value)| value.as_f64())
+    };
+    let largest = match number("BITPIX")? {
+        8.0 => 255.0,
+        16.0 => 32767.0,
+        _ => return None,
+    };
+    let level = largest * number("BSCALE").unwrap_or(1.0) + number("BZERO").unwrap_or(0.0);
+    (level.is_finite() && level > 0.0).then_some(level)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

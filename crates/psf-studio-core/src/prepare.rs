@@ -625,6 +625,18 @@ where
             }
         }
     }
+    // A stack without a clipping map, whose saturation level no person
+    // gave, saturates where its file says.
+    let emission = emission.map(|config| {
+        let (config, declared) = with_declared_saturation(&config, stacks);
+        for (role, level, from) in declared {
+            report(&format!(
+                "  {} saturates at {level} ({from}): the continuum fit leaves out stars near it",
+                role.label()
+            ));
+        }
+        config
+    });
     let continuum = emission
         .clone()
         .map(|config| ChannelContinuum { config, clipping });
@@ -1187,6 +1199,7 @@ pub fn planned_key(stacks: &[PrepareStack], document: &Document, tools: bool) ->
     };
     let (emission, input_stretches) =
         continuum_and_stretches(&document.for_stack_set(1, &first.own))?;
+    let emission = emission.map(|config| with_declared_saturation(&config, &first.stacks).0);
     let mut ran = document.clone();
     for set in &sets {
         let roles: Vec<StackColorRole> = set.stacks.iter().map(|stack| stack.role).collect();
@@ -1346,6 +1359,58 @@ pub fn clipping_map_usable(path: &Path) -> std::result::Result<bool, String> {
         ));
     }
     Ok(true)
+}
+
+/// Where the samples of the stack file at `path` saturate, as the file
+/// says, on the scale PSF Studio reads them on, with what the level came
+/// from: the file's SATURATE or SATLEVEL header, or else the top of the
+/// range its samples are declared to span
+/// ([`crate::image_io::declared_full_scale`]), such as a WBPP master's
+/// 0 to 1. `None` for a float file that declares neither, as many stackers
+/// write: a person gives its level.
+pub fn stack_saturation_level(path: &Path) -> Option<(f64, &'static str)> {
+    let header = seiza_image_io::read_header(path).ok()?;
+    for key in ["SATURATE", "SATLEVEL"] {
+        let level = header
+            .cards
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .and_then(|(_, value)| value.as_f64())
+            .filter(|level| level.is_finite() && *level > 0.0);
+        if let Some(level) = level {
+            return Some((level, "the file's saturation header"));
+        }
+    }
+    crate::image_io::declared_full_scale(path).map(|level| (level, "the file's full scale"))
+}
+
+/// `config` with a saturation level for each of `stacks` that has no usable
+/// clipping map and whose level no person gave: the level its file declares
+/// ([`stack_saturation_level`]). Continuum subtraction fits only inputs it
+/// knows the saturation of. With each level added and what it came from.
+///
+/// [`prepare_store`] and [`planned_key`] both fill the levels with this,
+/// so a store's key is the one planned for it.
+fn with_declared_saturation(
+    config: &EmissionProcessing,
+    stacks: &[&PrepareStack],
+) -> (EmissionProcessing, Vec<(StackColorRole, f64, &'static str)>) {
+    let mut config = config.clone();
+    let mut declared = Vec::new();
+    for stack in stacks {
+        let mapped = stack
+            .clipping
+            .as_deref()
+            .is_some_and(|path| clipping_map_usable(path) == Ok(true));
+        if mapped || config.saturation.contains_key(&stack.role) {
+            continue;
+        }
+        if let Some((level, from)) = stack_saturation_level(&stack.path) {
+            config.saturation.insert(stack.role, level);
+            declared.push((stack.role, level, from));
+        }
+    }
+    (config, declared)
 }
 
 /// A stack's clipping map: `Ok(None)` when there is none at `path`, and an
@@ -1859,6 +1924,12 @@ pub struct StackFacts {
     pub file: Option<PathBuf>,
     /// The one-shot-color stack the channel was split from, with how.
     pub osc: Option<OscOrigin>,
+    /// Whether the stack has a clipping map, which records where it
+    /// saturated pixel by pixel.
+    pub clipping_map: bool,
+    /// Where the stack saturates as its file says, with what that came
+    /// from ([`stack_saturation_level`]), when it does.
+    pub saturation: Option<(f64, &'static str)>,
 }
 
 /// What a picture's sources folder records about each input's stack, in
@@ -1876,7 +1947,31 @@ pub fn stack_facts(folder: &Path) -> Vec<StackFacts> {
         .iter()
         .filter_map(|record| {
             let text = |key: &str| record[key].as_str().map(str::to_string);
+            // The stack's own file and its clipping map, read in place or
+            // downloaded.
+            let listed = serde_json::from_value::<StackColorRole>(record["role"].clone())
+                .ok()
+                .zip(record["job_id"].as_str())
+                .map(|(role, job)| {
+                    listed_stack(
+                        folder,
+                        role,
+                        job,
+                        record["group_index"].as_u64().unwrap_or(0),
+                        record["artifact_revision"].as_str().unwrap_or_default(),
+                    )
+                });
+            let clipping_map = listed.as_ref().is_some_and(|stack| {
+                stack
+                    .clipping
+                    .as_deref()
+                    .is_some_and(|path| clipping_map_usable(path) == Ok(true))
+            });
             Some(StackFacts {
+                clipping_map,
+                saturation: listed
+                    .as_ref()
+                    .and_then(|stack| stack_saturation_level(&stack.path)),
                 channel: text("role")?,
                 label: text("label"),
                 filter: text("filter_name"),
@@ -3142,6 +3237,140 @@ mod tests {
         let refused = clipping_map_usable(&map).unwrap_err();
         assert!(refused.contains("cut short"), "{refused}");
         assert_eq!(planned(Some(&map)), without);
+    }
+
+    /// A stack without a clipping map saturates where its file says: its
+    /// saturation header, else the top of its declared range. The level
+    /// joins the continuum subtraction's settings, and the planned key,
+    /// unless a person set one or the stack has a map. A float file that
+    /// declares neither gives none.
+    #[test]
+    fn a_stack_saturates_where_its_file_says() {
+        use seiza_fits::{HeaderValue, ImagePart, ImageSamples, WriteHeaderCard};
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let samples = vec![0.25_f32; 8 * 8];
+        let float_fits = |name: &str, cards: &[WriteHeaderCard]| {
+            seiza_fits::write_f32_image(
+                path(name),
+                8,
+                8,
+                seiza_fits::F32ImageData::Mono(&samples),
+                cards,
+            )
+            .unwrap();
+            path(name)
+        };
+        let plain = float_fits("plain.fits", &[]);
+        let declared = float_fits(
+            "declared.fits",
+            &[WriteHeaderCard::new(
+                "SATURATE",
+                HeaderValue::Float(50_000.0),
+            )],
+        );
+        let sixteen = path("sixteen.fits");
+        seiza_fits::write_images(
+            &sixteen,
+            &[ImagePart {
+                name: None,
+                width: 8,
+                height: 8,
+                samples: ImageSamples::U16 {
+                    samples: &[1000; 64],
+                    planes: 1,
+                },
+                headers: &[],
+            }],
+        )
+        .unwrap();
+        // A WBPP master: float samples declared to run from 0 to 1.
+        let master = path("master.xisf");
+        seiza_xisf::write_f32_image_with_options(
+            &master,
+            8,
+            8,
+            seiza_fits::F32ImageData::Mono(&samples),
+            &[],
+            &seiza_xisf::WriteOptions {
+                bounds: Some((0.0, 1.0)),
+                ..seiza_xisf::WriteOptions::default()
+            },
+        )
+        .unwrap();
+        // Seiza's writer declares the samples' own range unless told.
+        let observed = path("observed.xisf");
+        seiza_xisf::write_f32_image(
+            &observed,
+            8,
+            8,
+            seiza_fits::F32ImageData::Mono(&samples),
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(stack_saturation_level(&plain), None);
+        assert_eq!(stack_saturation_level(&observed), None);
+        assert_eq!(
+            stack_saturation_level(&declared),
+            Some((50_000.0, "the file's saturation header"))
+        );
+        assert_eq!(
+            stack_saturation_level(&sixteen),
+            Some((65535.0, "the file's full scale"))
+        );
+        assert_eq!(
+            stack_saturation_level(&master),
+            Some((65535.0, "the file's full scale"))
+        );
+
+        // Ha's level comes from its file; OIII's a person set; red has a
+        // clipping map; green's file says nothing.
+        let stack = |role: StackColorRole, file: &Path| StackFile::new(role, file).unwrap().stack();
+        let map = path("red-clipped.fits");
+        seiza_fits::write_f32_image(&map, 8, 8, seiza_fits::F32ImageData::Mono(&[0.0; 64]), &[])
+            .unwrap();
+        let ha = stack(StackColorRole::Ha, &master);
+        let oiii = stack(StackColorRole::Oiii, &sixteen);
+        let red = PrepareStack {
+            clipping: Some(map),
+            ..stack(StackColorRole::Red, &sixteen)
+        };
+        let green = stack(StackColorRole::Green, &plain);
+        let mut config = EmissionProcessing::default();
+        config.saturation.insert(StackColorRole::Oiii, 30_000.0);
+        let (filled, added) = with_declared_saturation(&config, &[&ha, &oiii, &red, &green]);
+        assert_eq!(
+            added,
+            [(StackColorRole::Ha, 65535.0, "the file's full scale")]
+        );
+        assert_eq!(
+            filled.saturation,
+            BTreeMap::from([
+                (StackColorRole::Ha, 65535.0),
+                (StackColorRole::Oiii, 30_000.0)
+            ])
+        );
+
+        // The level is part of the store's key.
+        let document = crate::studio::document_from_color_setup(
+            "Lines",
+            &serde_json::json!({ "emission": {} }),
+            &["ha", "red"],
+        )
+        .unwrap();
+        let key = |ha: &Path| {
+            planned_key(
+                &[
+                    stack(StackColorRole::Ha, ha),
+                    stack(StackColorRole::Red, &plain),
+                ],
+                &document,
+                false,
+            )
+            .unwrap()
+        };
+        assert_ne!(key(&declared), key(&plain));
     }
 
     use crate::channels::{ChainResult, ChainRun, LinearProgram, LinearStep};

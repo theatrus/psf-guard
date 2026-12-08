@@ -347,6 +347,39 @@ impl Studio {
         }
     }
 
+    /// The saturation level set for the input `channel` in the continuum
+    /// subtraction's settings, if any.
+    pub(super) fn saturation_set(&self, channel: &str) -> Option<f64> {
+        let (_, settings) = self.continuum_step()?;
+        settings["saturation"][channel].as_f64()
+    }
+
+    /// Sets the saturation level of the input `channel` for continuum
+    /// subtraction, or with `None` takes it from the stack's file again.
+    /// It takes effect when the store is prepared again.
+    pub(super) fn set_saturation(&mut self, channel: &str, level: Option<f64>) {
+        let Some((id, settings)) = self.continuum_step() else {
+            return;
+        };
+        let mut settings =
+            crate::studio_model::filled_settings(flow_operations::EMISSION, &settings);
+        if !settings["saturation"].is_object() {
+            settings["saturation"] = serde_json::json!({});
+        }
+        let levels = settings["saturation"]
+            .as_object_mut()
+            .expect("an object of levels");
+        match level {
+            Some(level) => {
+                levels.insert(channel.to_string(), level.into());
+            }
+            None => {
+                levels.remove(channel);
+            }
+        }
+        self.document.set_step_settings(id, settings);
+    }
+
     /// Records which tools the store the canvas draws was prepared with:
     /// `ran`, the tools a run that just prepared it was given; else the
     /// record kept beside the store, when it is of the store as it is now;
