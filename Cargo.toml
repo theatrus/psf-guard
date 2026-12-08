@@ -18,7 +18,7 @@ keywords = ["astronomy", "telescope", "imaging", "analysis", "nina"]
 categories = ["command-line-utilities", "science"]
 
 [workspace]
-members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner"]
+members = ["crates/psf-studio-core", "crates/psf-studio-scene", "crates/psf-stacking", "crates/director-core", "crates/director-ffi", "crates/director-runtime", "crates/director-ledger", "crates/director-meta", "crates/director-interop", "crates/ts-planner"]
 default-members = ["."]
 resolver = "3"
 
@@ -76,6 +76,9 @@ psf-studio-core = { path = "crates/psf-studio-core", features = ["noise-model", 
 # A Studio document and its tile store as a Seiza picture: the scene PSF
 # Studio draws and exports. Built here without Seiza's GPU compositor.
 psf-studio-scene = { path = "crates/psf-studio-scene", features = ["avif"] }
+# The calibration library, master builds and channel stacking, shared with
+# PSF Studio.
+psf-stacking = { path = "crates/psf-stacking" }
 # XISF reading. Already in the tree through seiza-stacking, which decodes both
 # containers into the same `seiza_fits::FitsImage`.
 seiza-xisf = "0.15.0"
@@ -157,6 +160,7 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [dev-dependencies]
+psf-stacking = { path = "crates/psf-stacking", features = ["test-support"] }
 
 [features]
 default = []

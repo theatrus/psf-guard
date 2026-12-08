@@ -731,4 +731,6 @@ pub async fn post_light_choice_options(
 }
 
 #[cfg(test)]
+mod override_tests;
+#[cfg(test)]
 mod tests;

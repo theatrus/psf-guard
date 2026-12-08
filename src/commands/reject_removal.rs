@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 /// The folder, in each image directory, that removed files wait in. Folder
 /// scans and imports skip it.
-pub const TRASH_DIR: &str = ".psf-guard-trash";
+pub use psf_stacking::hosted::TRASH_DIR;
 /// How long a reject must have been rejected before it can be removed.
 pub const DEFAULT_MIN_AGE_DAYS: u32 = 7;
 /// How long removed files stay in the trash before emptying it deletes them.

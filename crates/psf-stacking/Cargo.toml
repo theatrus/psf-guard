@@ -1,0 +1,47 @@
+[package]
+name = "psf-stacking"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0"
+publish = false
+description = "PSF Guard's calibration library, master builds and channel stacking, which PSF Guard and PSF Studio both run"
+
+# PSF Guard builds this crate in its workspace, and PSF Studio builds it from
+# its own workspace by path, so both programs match calibration frames, build
+# masters and stack a channel with the same code.
+
+[features]
+# Synthetic frames and the settings lock, for tests in the programs that
+# build on this crate.
+test-support = []
+
+[dependencies]
+anyhow = "1.0"
+thiserror = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+rusqlite = { version = "0.43", features = ["backup", "bundled", "hooks"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v5"] }
+sha2 = "0.11"
+rayon = "1"
+tracing = "0.1"
+tempfile = "3.27"
+dunce = "1"
+# `Stop::stopped`, which async work races against.
+tokio = { version = "1", features = ["time"] }
+seiza = "0.65.0"
+seiza-fits = "=0.14.0"
+seiza-image-io = "0.19.0"
+seiza-stacking = "0.73.0"
+seiza-calibration = "0.13.0"
+psf-studio-core = { path = "../psf-studio-core" }
+
+# Platform memory probes for worker budgets in `concurrency`. Linux reads
+# /proc/meminfo and needs no crate.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }

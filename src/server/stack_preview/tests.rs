@@ -1,3 +1,15 @@
+/// `StackScoringSettings::default()` is written out in the shared stacking
+/// crate, which has no analyzer. This holds it equal to the analyzer's own
+/// defaults, so a stack built with no overrides scores as the Sequence view
+/// does.
+#[test]
+fn default_scoring_matches_the_sequence_analyzer_defaults() {
+    assert_eq!(
+        super::StackScoringSettings::default(),
+        super::scoring_from_overrides(&crate::server::api::ScoringOverrideQuery::default())
+    );
+}
+
 #[test]
 fn hot_pixel_filter_follows_each_session_s_dark() {
     use super::SessionCosmetics;
@@ -1519,7 +1531,7 @@ fn scoring_snapshot_normalizes_request_overrides() {
         star_source: Some(crate::sequence_analysis::StarSource::Capture),
     };
 
-    let normalized = StackScoringSettings::from_overrides(&overrides);
+    let normalized = scoring_from_overrides(&overrides);
     assert_eq!(
         normalized,
         StackScoringSettings {

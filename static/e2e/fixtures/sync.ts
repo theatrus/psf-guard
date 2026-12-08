@@ -4,7 +4,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TS_SCHEMA_DIR = path.resolve(__dirname, '../../../src/ts_schema');
+const TS_SCHEMA_DIR = path.resolve(__dirname, '../../../crates/psf-stacking/src/ts_schema');
 
 /**
  * Bearer keys the running server accepts for `/api/sync/v1/*`. A key is scoped
@@ -26,7 +26,7 @@ export const REVIEW_DB = 'e2e-review';
  * engine, the importer, and the upload path each read columns the shorthand
  * did not have, and each failure looked like a product bug. Replaying the
  * vendored initial schema and migrations keeps one source of truth, so these
- * catalogs move with `src/ts_schema` instead of drifting from it.
+ * catalogs move with `crates/psf-stacking/src/ts_schema` instead of drifting from it.
  */
 export function applyRealSchema(db: InstanceType<typeof Database>): void {
   db.exec(fs.readFileSync(path.join(TS_SCHEMA_DIR, 'initial_schema.sql'), 'utf8'));

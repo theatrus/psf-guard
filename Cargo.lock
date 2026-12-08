@@ -4581,6 +4581,7 @@ dependencies = [
  "psf-guard-director-interop",
  "psf-guard-director-meta",
  "psf-guard-ts-planner",
+ "psf-stacking",
  "psf-studio-core",
  "psf-studio-scene",
  "quick-xml",
@@ -4718,6 +4719,33 @@ dependencies = [
  "serde",
  "serde_json",
  "sofars",
+]
+
+[[package]]
+name = "psf-stacking"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dunce",
+ "libc",
+ "psf-studio-core",
+ "rayon",
+ "rusqlite",
+ "seiza",
+ "seiza-calibration",
+ "seiza-fits",
+ "seiza-image-io",
+ "seiza-stacking",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

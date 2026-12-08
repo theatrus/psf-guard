@@ -326,7 +326,7 @@ pub async fn get_progress(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calibration::test_frames::{noise, write_frame};
+    use psf_stacking::test_support::{noise, write_frame};
 
     /// A catalog with three steady darks and one that caught light.
     fn dark_catalog(root: &std::path::Path) -> String {

@@ -14,8 +14,6 @@
 
 use std::path::{Path, PathBuf};
 
-/// Stack outputs and their indices, below the stack root.
-pub const STACKS: &str = "stack-previews";
 /// Saved stretch and processing choices per stack, below the stack root.
 pub const STACK_PROCESSING: &str = "stack-processing";
 /// WBPP work folders when neither the settings nor the database name one,
@@ -25,7 +23,7 @@ pub const WBPP_RUNS: &str = "wbpp";
 /// root: one folder per pass, which Seiza removes when the pass ends.
 pub const STACK_SCRATCH: &str = "stack-scratch";
 /// Built calibration masters, below the calibration root.
-pub const CALIBRATION_MASTERS: &str = "calibration-masters";
+pub use psf_stacking::hosted::{calibration_masters, CALIBRATION_MASTERS};
 
 /// Pictures of raw calibration frames, and the session medians they are
 /// compared with, below the cache root.
@@ -36,27 +34,7 @@ pub const PREVIEW_CATEGORIES: [&str; 4] = ["previews", "annotated", "stars", CAL
 /// Preview folders whose files carry the configured image encoding.
 pub const ENCODED_PREVIEW_CATEGORIES: [&str; 2] = ["previews", "annotated"];
 
-/// Folders below [`STACKS`] that are not stack jobs.
-pub mod stack_kind {
-    pub const COLOR: &str = "color";
-    pub const COLOR_INPUTS: &str = "color-inputs";
-    pub const STRETCH: &str = "stretch";
-    pub const DECONVOLUTION: &str = "deconvolution";
-    pub const RC_ASTRO: &str = "rc-astro";
-    pub const ARTIFACT_SEARCHES: &str = "artifact-searches";
-    pub const REFERENCE_SCORES: &str = "reference-scores";
-    pub const RESUME: &str = "resume";
-}
-
-/// `<stack_root>/stack-previews`.
-pub fn stacks(stack_root: &Path) -> PathBuf {
-    stack_root.join(STACKS)
-}
-
-/// `<stack_root>/stack-previews/<kind>`, for one of [`stack_kind`].
-pub fn stack_folder(stack_root: &Path, kind: &str) -> PathBuf {
-    stacks(stack_root).join(kind)
-}
+pub use psf_stacking::hosted::{stack_folder, stack_kind, stacks, STACKS};
 
 /// `<stack_root>/stack-scratch`.
 pub fn stack_scratch(stack_root: &Path) -> PathBuf {
@@ -66,11 +44,6 @@ pub fn stack_scratch(stack_root: &Path) -> PathBuf {
 /// `<stack_root>/stack-processing`.
 pub fn stack_processing(stack_root: &Path) -> PathBuf {
     stack_root.join(STACK_PROCESSING)
-}
-
-/// `<calibration_root>/calibration-masters`.
-pub fn calibration_masters(calibration_root: &Path) -> PathBuf {
-    calibration_root.join(CALIBRATION_MASTERS)
 }
 
 /// The three folders a server keeps its generated files in. Each database

@@ -231,36 +231,9 @@ pub const MISSING_CALIBRATION_NOTE: &str = "MISSING-CALIBRATION.txt";
 /// measured change ([`ExportPlan::flat_note`]).
 pub const FLATS_NOTE: &str = "FLATS-ACROSS-A-CHANGE.txt";
 
-/// How an export arranges its files under the destination root.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ExportLayout {
-    /// PSF Guard's own tree, grouped by target first:
-    /// `<target>/LIGHT/<filter>/`, `<target>/FLAT/<filter>/`, and `BIAS/`,
-    /// `DARK/`, `DARKFLAT/` at the root.
-    #[default]
-    Standard,
-    /// One root per frame type, which is what WeightedBatchPreprocessing
-    /// wants: `lights/`, `flats/`, `darks/`, `bias/`.
-    ///
-    /// Dark flats live under `darks/` beside the lights' darks, because WBPP
-    /// has no dark-flat type — it matches a dark to a flat by exposure like
-    /// any other. Keeping them apart, as the standard layout does, means
-    /// adding one folder to WBPP twice.
-    Wbpp,
-}
-
-/// The grouping keyword the WBPP layout writes into paths, and hands WBPP
-/// as `keywords=SESSION`. WBPP reads a keyword's value out of a path
-/// component shaped `SESSION_<value>`, and pairs lights with the flats
-/// whose value matches; bias and darks carry no value and serve every
-/// session.
-pub const SESSION_KEYWORD: &str = "SESSION";
-
-/// The path component that carries a session label to WBPP.
-pub fn session_component(label: &str) -> String {
-    format!("{SESSION_KEYWORD}_{}", sanitize_component(label))
-}
+pub use psf_stacking::hosted::{
+    sanitize_component, session_component, ExportLayout, SESSION_KEYWORD,
+};
 
 /// The grouping keyword that keeps two dark masters of one exposure and gain
 /// apart, when lights in one export were matched to different darks. WBPP
@@ -396,34 +369,32 @@ fn with_folder_before_file(path: &Path, folder: &str) -> PathBuf {
     }
 }
 
-impl ExportLayout {
-    /// Where one light frame lands. `session` is the flat session the light
-    /// calibrates in; the WBPP layout tags the light's path with it so WBPP
-    /// pairs the light with that session's flats.
-    fn light_destination(
-        self,
-        target: &str,
-        filter: &str,
-        session: Option<&str>,
-        basename: &str,
-    ) -> PathBuf {
-        let (target, filter, basename) = (
-            sanitize_component(target),
-            sanitize_component(filter),
-            sanitize_component(basename),
-        );
-        match self {
-            Self::Standard => PathBuf::from(target)
-                .join("LIGHT")
-                .join(filter)
-                .join(basename),
-            Self::Wbpp => {
-                let mut path = PathBuf::from("lights").join(target).join(filter);
-                if let Some(session) = session {
-                    path.push(session_component(session));
-                }
-                path.join(basename)
+/// Where one light frame lands in `layout`. `session` is the flat session
+/// the light calibrates in; the WBPP layout tags the light's path with it so
+/// WBPP pairs the light with that session's flats.
+fn light_destination(
+    layout: ExportLayout,
+    target: &str,
+    filter: &str,
+    session: Option<&str>,
+    basename: &str,
+) -> PathBuf {
+    let (target, filter, basename) = (
+        sanitize_component(target),
+        sanitize_component(filter),
+        sanitize_component(basename),
+    );
+    match layout {
+        ExportLayout::Standard => PathBuf::from(target)
+            .join("LIGHT")
+            .join(filter)
+            .join(basename),
+        ExportLayout::Wbpp => {
+            let mut path = PathBuf::from("lights").join(target).join(filter);
+            if let Some(session) = session {
+                path.push(session_component(session));
             }
+            path.join(basename)
         }
     }
 }
@@ -496,25 +467,6 @@ pub struct ExportSummary {
     /// One of them and why.
     #[serde(default)]
     pub flat_warning_example: Option<String>,
-}
-
-/// Make a name safe as a single path component (target and filter names are
-/// free text in the scheduler DB).
-pub fn sanitize_component(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_matches('.').to_string();
-    if trimmed.is_empty() {
-        "unnamed".to_string()
-    } else {
-        trimmed
-    }
 }
 
 /// Select frames and resolve them to on-disk files. Pure planning — no
@@ -663,7 +615,8 @@ pub fn plan_export_in(
         // The basename comes from the row's metadata JSON; sanitize it too so
         // a degenerate FileName (e.g. "..") can never shift the destination
         // or produce a traversal-shaped archive entry name.
-        let mut relative_dest = options.layout.light_destination(
+        let mut relative_dest = light_destination(
+            options.layout,
             &target_name,
             &image.filter_name,
             flat_session.as_deref(),
@@ -1822,7 +1775,7 @@ mod tests {
     /// would have taken.
     mod settings {
         use super::*;
-        use crate::calibration::tests::{RulesInForce, POLICY_LOCK};
+        use psf_stacking::test_support::{RulesInForce, POLICY_LOCK};
         use serde_json::json;
 
         /// `seed`'s catalog and a calibration library, as tiny FITS files in
@@ -2298,7 +2251,7 @@ mod tests {
 
             // Grouping flats by time exports as it always did: the night's
             // one session.
-            let _rules = crate::calibration::tests::RulesInForce::global(&[(
+            let _rules = psf_stacking::test_support::RulesInForce::global(&[(
                 "flat_grouping",
                 serde_json::json!("time"),
             )]);

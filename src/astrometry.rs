@@ -1992,6 +1992,21 @@ pub(crate) fn persisted_analysis_path(cache_dir: &Path, image_id: i32) -> PathBu
     astrometry_cache_path(cache_dir, image_id)
 }
 
+/// The astrometry cache, as the flat-grouping job reads a light's solve.
+pub struct CachedPixelSolves;
+
+impl crate::calibration::flat_groups::epochs::PixelSolves for CachedPixelSolves {
+    fn path(&self, cache: &Path, light: i32) -> PathBuf {
+        persisted_analysis_path(cache, light)
+    }
+
+    fn cd(&self, cache: &Path, light: i32) -> Option<[[f64; 2]; 2]> {
+        persisted_current_pixel_analysis(cache, light)?
+            .solution
+            .map(|solution| solution.wcs.cd)
+    }
+}
+
 /// True when the FITS file named in the persisted fingerprint is unchanged.
 fn source_still_matches(cached: &AstrometryAnalysis) -> bool {
     source_fingerprint(Path::new(&cached.source_fingerprint.canonical_path))

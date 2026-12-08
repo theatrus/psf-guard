@@ -65,7 +65,7 @@ change. Raise a conflict; do not work around one.
 - **No live editing.** Every change is **Apply processing**, a queued job, and
   a PNG.
 - **GPU use.** Seiza runs debayering, detection, resampling and rejection on
-  the GPU through wgpu (`src/server/stack_preview/gpu.rs`). There is no
+  the GPU through wgpu (`crates/psf-stacking/src/stacking/gpu.rs`). There is no
   display-side GPU rendering.
 - **MCP.** `src/server/mcp/` has stack tools but cannot return image content.
 - **Cache janitor and budgets.** `stack_preview/janitor.rs` and

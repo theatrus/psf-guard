@@ -19,7 +19,7 @@
 //! folder that gained new subs only adds the new ones.
 
 pub mod grouping;
-pub mod headers;
+pub use psf_stacking::frame_headers as headers;
 pub mod scan_rules;
 
 use crate::ts_schema::new_guid;
@@ -2163,6 +2163,125 @@ mod tests {
     use super::*;
     use crate::ts_schema;
 
+    #[test]
+    fn project_report_says_which_nights_have_their_own_flats() {
+        // Two nights of lights; flats exist only for the first. The report
+        // must mark the first night as covered by same-night flats, the
+        // second as using flats from days away, and warn about the missing
+        // kinds and the uncovered night.
+        let temp = tempfile::tempdir().unwrap();
+        let night_one = 1_750_000_000i64; // an evening
+        let night_two = night_one + 5 * 86_400;
+
+        let mut calibration_meta = Vec::new();
+        for index in 0..2 {
+            let path = temp.path().join(format!("flat-{index}.fits"));
+            psf_stacking::test_support::write_test_fits(&path, "FLAT", 1_000 + index);
+            let mut meta = headers::read_frame_meta(&path);
+            meta.timestamp = Some(night_one + 3_600 + index as i64);
+            calibration_meta.push(meta);
+        }
+
+        let mut lights = Vec::new();
+        for (index, timestamp) in [(0, night_one), (1, night_two)] {
+            let path = temp.path().join(format!("light-{index}.fits"));
+            psf_stacking::test_support::write_test_fits(&path, "LIGHT", 1_100);
+            let mut meta = headers::read_frame_meta(&path);
+            meta.timestamp = Some(timestamp);
+            meta.object = Some("M 31".into());
+            meta.ra_deg = Some(10.68);
+            meta.dec_deg = Some(41.27);
+            lights.push(meta);
+        }
+
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::ts_schema::apply_schema(&conn).unwrap();
+        {
+            let tx = conn.transaction().unwrap();
+            crate::calibration::import_calibration_frames(&tx, &calibration_meta, Some("profile"))
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        let outcome = import_frames(&mut conn, lights, &ImportOptions::default()).unwrap();
+        assert_eq!(outcome.imported, 2);
+
+        let project_id: i32 = conn
+            .query_row("SELECT id FROM project LIMIT 1", [], |row| row.get(0))
+            .unwrap();
+        let tree = crate::directory_tree::DirectoryTree::build_multiple(&[temp.path()]).unwrap();
+        let report =
+            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
+                .unwrap();
+
+        assert_eq!(report.nights.len(), 2);
+        // Newest night first; it has no same-night flats.
+        let newest = &report.nights[0];
+        let oldest = &report.nights[1];
+        assert!(newest.night > oldest.night);
+        let newest_filter = &newest.filters[0];
+        assert!(!newest_filter.nightly_flats);
+        assert_eq!(newest_filter.flat_frames, 2);
+        assert!(newest_filter.flat_age_days.is_some_and(|age| age > 4.0));
+        let oldest_filter = &oldest.filters[0];
+        assert!(oldest_filter.nightly_flats);
+        assert!(oldest_filter.flat_age_days.is_some_and(|age| age < 1.0));
+        assert!(oldest_filter.missing.contains(&"bias".to_string()));
+
+        let flat_summary = report
+            .kinds
+            .iter()
+            .find(|summary| summary.kind == "flat")
+            .unwrap();
+        assert_eq!(flat_summary.matching_frames, 2);
+        assert_eq!(flat_summary.sessions.len(), 1);
+        assert!(report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("No bias frames")));
+        assert!(report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("1 of 2 nights have no same-night flats")));
+        assert_eq!(report.lights_missing_files, 0);
+        assert_eq!(report.rejected_lights, 0);
+
+        // Rejecting the second night's light drops that night, and its
+        // warning, unless the report is asked to include rejects.
+        conn.execute(
+            "UPDATE acquiredimage SET gradingStatus = 2 WHERE acquireddate = ?1",
+            [night_two],
+        )
+        .unwrap();
+        let report =
+            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
+                .unwrap();
+        assert_eq!(report.nights.len(), 1);
+        assert_eq!(report.nights[0].night, oldest.night);
+        assert_eq!(report.rejected_lights, 1);
+        assert!(!report.rejected_included);
+        assert!(!report
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("same-night flats")));
+        let report =
+            crate::calibration::project_calibration_report(&conn, project_id, &tree, true, None)
+                .unwrap();
+        assert_eq!(report.nights.len(), 2);
+        assert_eq!(report.rejected_lights, 1);
+        assert!(report.rejected_included);
+
+        // With every light rejected there is nothing to match, so no kind
+        // reads as missing.
+        conn.execute("UPDATE acquiredimage SET gradingStatus = 2", [])
+            .unwrap();
+        let report =
+            crate::calibration::project_calibration_report(&conn, project_id, &tree, false, None)
+                .unwrap();
+        assert!(report.nights.is_empty());
+        assert_eq!(report.rejected_lights, 2);
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    }
+
     fn light(object: &str, filter: &str, ts: i64) -> FrameMeta {
         FrameMeta {
             path: PathBuf::from(format!("/data/{object}_{filter}_{ts}.fits")),
@@ -2926,7 +3045,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let frame = |name: &str, cards: &[&str]| {
             let path = temp.path().join(name);
-            headers::tests::write_fits(&path, cards);
+            psf_stacking::test_support::write_fits(&path, cards);
             headers::read_frame_meta(&path)
         };
         let frames = vec![

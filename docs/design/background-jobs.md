@@ -9,7 +9,7 @@ moment is a **job**. A job:
 
 1. has one runner per catalog, which merges the requests made while it
    waits or runs;
-2. runs at a [`Priority`](../../src/concurrency.rs) tier (below);
+2. runs at a [`Priority`](../../crates/psf-stacking/src/concurrency.rs) tier (below);
 3. plans and leases its workers from the shared budgets;
 4. reports its progress on a status route, and shows as a row in the
    header's job line while it works.

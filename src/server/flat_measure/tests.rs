@@ -2,11 +2,11 @@ use super::*;
 use crate::calibration::flat_groups::job::{Rigs, Scope};
 use crate::calibration::flat_groups::store;
 use crate::calibration::import_calibration_frames;
-use crate::calibration::test_frames::write_frame_with;
 use crate::commands::import::headers::{read_frame_meta, FrameMeta};
 use crate::server::extract::DbContext;
 use axum::extract::State;
 use axum::Json;
+use psf_stacking::test_support::write_frame_with;
 use serde_json::json;
 
 const SIZE: (usize, usize) = (240, 160);
@@ -70,7 +70,7 @@ fn test_state() -> AppState {
 /// Settings are per thread in tests; the lock keeps them from other tests
 /// that change the process's.
 fn settings_lock() -> std::sync::MutexGuard<'static, ()> {
-    crate::calibration::tests::POLICY_LOCK
+    psf_stacking::test_support::POLICY_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -280,7 +280,7 @@ fn a_rig_grouped_by_time_is_not_measured_until_it_is_switched() {
     let job = Job::default();
     let before = crate::calibration::rule_book();
     {
-        let _time = crate::calibration::tests::RulesInForce::with(
+        let _time = psf_stacking::test_support::RulesInForce::with(
             &[],
             &[(library.a.as_str(), "A", &[("flat_grouping", json!("time"))])],
         );
@@ -296,7 +296,7 @@ fn a_rig_grouped_by_time_is_not_measured_until_it_is_switched() {
         assert_eq!(library.measured_rigs(), std::slice::from_ref(&library.b));
 
         // Back to measured: rig A alone is queued, and measured.
-        let _measured = crate::calibration::tests::RulesInForce::global(&[]);
+        let _measured = psf_stacking::test_support::RulesInForce::global(&[]);
         let measured = crate::calibration::rule_book();
         let rigs_now = rigs_to_measure_after(&time, &measured);
         assert_eq!(rigs_now, Rigs::of([library.a.clone()]));
@@ -317,7 +317,7 @@ fn a_grouping_limit_regroups_without_grading_or_reading() {
 
     let before = crate::calibration::rule_book();
     let _loose =
-        crate::calibration::tests::RulesInForce::global(&[("flat_split_dust_pct", json!(10.0))]);
+        psf_stacking::test_support::RulesInForce::global(&[("flat_split_dust_pct", json!(10.0))]);
     let after = crate::calibration::rule_book();
     assert!(!before.grades_differ(&after), "no regrade");
     // Regrouped from the stored rows, on read.
@@ -871,6 +871,7 @@ fn the_rig_a_page_shows_goes_first() {
         goes_first: &|rig| rig == last,
         find_light: &|_| None,
         pool: None,
+        solves: &crate::astrometry::CachedPixelSolves,
     })
     .unwrap();
     assert_eq!(order.first(), Some(&last), "{order:?}");
@@ -897,6 +898,7 @@ fn a_pass_counts_the_rigs_after_this_one() {
         goes_first: &|_| false,
         find_light: &|_| None,
         pool: None,
+        solves: &crate::astrometry::CachedPixelSolves,
     })
     .unwrap();
     let counts: Vec<usize> = after.iter().map(|(_, count)| *count).collect();
